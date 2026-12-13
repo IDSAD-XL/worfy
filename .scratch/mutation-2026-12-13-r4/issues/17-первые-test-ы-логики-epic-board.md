@@ -1,7 +1,9 @@
 # 17 — Первые test-ы логики epic-board
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
+Branch: mutation-2026-12-13-r4/17
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M17
 
@@ -49,8 +51,13 @@ test-файла у него нет: его запускают только `harn
       «убрать `notMerged.has(b.name)`» (`:55`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает
       файл (`bash harness/bin/tests/epic-board.test.sh`), снимает mutant (`git checkout -- harness/bin/epic-board`) и
       записывает exit code каждого из трёх прогонов с mutant-ом (не 0) и прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-board.test.sh` with mutant harness/bin/epic-board:197 (if (st === null) {}) exit 1 · mac - · a625c3ecf1ff6e7c4b56b0addb7458964a9c86c7
+  - evidence: test-run pass · `bash harness/bin/tests/epic-board.test.sh` with mutant harness/bin/epic-board:229 (done >= 1 instead of done === all.length) exit 1 · mac - · a625c3ecf1ff6e7c4b56b0addb7458964a9c86c7
+  - evidence: test-run pass · `bash harness/bin/tests/epic-board.test.sh` with mutant harness/bin/epic-board:55 (notMerged.has(b.name) removed) exit 1 · mac - · a625c3ecf1ff6e7c4b56b0addb7458964a9c86c7
+  - evidence: test-run pass · `bash harness/bin/tests/epic-board.test.sh` without a mutant exit 0 · mac - · a625c3ecf1ff6e7c4b56b0addb7458964a9c86c7
 - [ ] Ни один существующий test не изменён; новый файл не трогает настоящие `HOME` и harness home (как
       `silent-mode.test.sh`).
+  - evidence: test-run pass · `bash harness/bin/tests/epic-board.test.sh` exit 0 with its real-home snapshot check passing; the diff adds one new test file and changes no existing test · mac - · a625c3ecf1ff6e7c4b56b0addb7458964a9c86c7
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -63,3 +70,19 @@ test-файла у него нет: его запускают только `harn
 - `harness/bin/epic-board` — `pickRefs` (`:45`), невлитые ветки (`:55`), неизвестный blocker (`:197`), `stageOf` (`:225`), `closed` (`:229`).
 - `harness/bin/tests/epic-board.test.sh` — новый файл.
 - `harness/bin/tests/silent-mode.test.sh` — образец окружения (`:39`, `:47`) и запуска epic-board (`:130`).
+
+## Итог
+
+- Новый `harness/bin/tests/epic-board.test.sh`: временные `HOME`, `HARNESS_HOME` и `CLAUDE_CONFIG_DIR`, свой
+  registry и profile Full mode, fixture-репозиторий с тремя Epic-ами (`half`, `whole`, `marks`) и ветками
+  `merged-br` (влита в main, потом main сменил статус Ticket-а 01) и `live-br` (не влита). Запуск —
+  `epic-board --no-open --out`, проверки — по HTML одного Epic-а или одной строки Ticket-а. В конце сверяется снимок
+  настоящего `~/.claude` (как в `silent-mode.test.sh`). 7 проверок, exit 0.
+- Mutant-ы, каждый отдельно в своём worktree, снят `git checkout -- harness/bin/epic-board`:
+  `:197` `if (st === null) {}` — exit 1; `:229` `done >= 1` — exit 1; `:229` `closed` никогда — exit 1; `:55` без
+  `notMerged.has(b.name)` — exit 1 (и вариант, где из списка исключён только main, — тоже exit 1). Без mutant-а —
+  exit 0.
+- Код `epic-board` не менялся: на нём test зелёный, ошибки в логике страницы не нашлось.
+- Файл находится по маске `harness/{bin,hooks}/tests/*.test.sh` (`test/harness-shell-tests.ts`), отдельной
+  записи в CI ему не нужно; `test/contract/ci-workflow.test.ts` и `test/contract/windows-tests-workflow.test.ts` —
+  exit 0. Время на Windows не измерено: в разбиении по job-ам он считается за 20 с (`UNMEASURED_SECONDS`).

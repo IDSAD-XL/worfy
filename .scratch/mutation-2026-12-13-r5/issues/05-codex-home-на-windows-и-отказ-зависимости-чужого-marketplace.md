@@ -1,7 +1,8 @@
 # 05 — CODEX_HOME на Windows и отказ зависимости чужого marketplace
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
@@ -53,7 +54,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`node scripts/vitest-electron.mjs test/contract/harness-codex-install.test.ts`), снимает mutant
       (`git checkout -- src/main/harness/codex-install.ts`) и записывает exit code каждого из двух прогонов с mutant-ом
       (не 0) и прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-codex-install.test.ts` exit 1 with mutant M5 (line 151 compares name === CODEX_HOME on every platform), exit 1 with mutant M6 (line 438 if (false)), exit 0 without a mutant (28 of 28) · mac - · 968f1f57679105a2bc6e7c99a9aa3019bd778e44
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-codex-install.test.ts` exit 0, 28 of 28 passed; the diff only adds two it blocks and two imports · mac - · 968f1f57679105a2bc6e7c99a9aa3019bd778e44
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -65,3 +68,20 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/harness/codex-install.ts` — `withCodexHome` (`:149`), сравнение имени (`:151`), вызов для account-а (`:301`), `plan` (`:399`), `ownPlan` (`:425`), отказ чужой зависимости (`:437`–`:439`).
 - `src/main/harness/install.ts` — `DEPENDENCY_MARKETPLACE` (`:91`).
 - `test/contract/harness-codex-install.test.ts` — импорт (`:15`), `DEP` (`:26`), `makeBundle` (`:179`), `codexHarness` (`:200`), `codexCalls` (`:233`), блоки `:264` и `:411`.
+
+## Итог
+
+- В блок `Install Harness in Codex` добавлен test `a dependency from another marketplace is refused…`
+  (`test/contract/harness-codex-install.test.ts:409`): bundle из `makeBundle`, зависимости в его
+  `.claude-plugin/plugin.json` переписаны на `['x@other']`; `codexHarness(bundle).plan()` отклоняется `CodexStepError`
+  со `step === 'dependency add'` и `x@other` в тексте, а в журнале stand-in-а codex нет ни `plugin add`, ни
+  `plugin marketplace add`.
+- В блок `the CODEX_HOME of each Codex account` добавлен test `the environment of an account names its CODEX_HOME
+  once…` (`:495`): `withCodexHome({ Codex_Home: 'a', PATH: 'p' }, 'b', 'win32')` → `{ PATH: 'p', CODEX_HOME: 'b' }`
+  без ключа `Codex_Home`; с `'darwin'` ключ `Codex_Home` остаётся, а прежний `CODEX_HOME` заменяется.
+  В импорт (`:15`) добавлены `CodexStepError` и `withCodexHome`.
+- Код верен и сейчас: без mutant-а test-файл зелёный (exit 0, 28 из 28). Код не менялся, существующие test-ы не
+  менялись.
+- Mutant M5 (`:151` сравнивает `name === 'CODEX_HOME'` на всех платформах) — exit 1, падает новый test `withCodexHome`.
+- Mutant M6 (`:438` `if (foreign.length > 0)` → `if (false)`) — exit 1, падает новый test чужого marketplace.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. Gate не запускался (по брифу); `ci-ok` на head PR не ждали.

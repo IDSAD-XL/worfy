@@ -12,6 +12,8 @@
 #   4. claim prunes at most once a day (the mtime of worktree-sessions/.pruned), and an unreadable registry
 #      folder leaves claim at exit 0 with an empty stdout.
 #   5. An entry written by claim or beat carries root, the top folder of the tree.
+#   6. claim warns a second session about the first one in the same tree; beat names a session that came
+#      later; an entry older than the TTL (a crashed session) warns no one.
 # Run: bash harness/bin/tests/worktree-lock-prune.test.sh; exit code 0 means everything passed.
 # HOME and HARNESS_HOME are temporary folders: the real ~/.claude and its registry are neither read nor written.
 set -u
@@ -220,6 +222,37 @@ if [ "$WIN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
 else
     echo "skip unreadable registry folder and EACCES: Windows or root"
 fi
+
+# --- 6b. The warning about a second session in the same tree ---------------------------------------------
+# claim and beat print the hook's JSON to stdout when another live session is in the tree; an entry older
+# than the TTL (60 min: wl unsets WORKTREE_LOCK_TTL_MIN) is a crashed session's and warns no one.
+H="$T/c6b"; A="$T/c6b-trees/a"
+tree "$A"
+outA="$(claim "$H" "$A" aaaa1111-first 2>&1)"
+outB="$(claim "$H" "$A" bbbb2222-second 2>&1)"
+check "the first session in a tree: claim prints nothing" [ -z "$outA" ]
+check "a second session in the same tree: claim warns 'held by session' about the first" \
+    holds '[ "${outB#*held by session aaaa1111}" != "$outB" ]'
+
+H="$T/c6c"; A="$T/c6c-trees/a"
+tree "$A"
+beatA() { (cd "$A" && printf '{"session_id":"%s","cwd":"%s"}' aaaa1111-first "$A" | wl "$H" beat); }
+out1="$(beatA 2>&1)"
+claim "$H" "$A" bbbb2222-second >/dev/null 2>&1
+out2="$(beatA 2>&1)"
+check "beat of a session alone in its tree prints nothing" [ -z "$out1" ]
+check "a session told of no one: its next beat names the session that came after it, 'are here too'" \
+    holds '[ "${out2#*bbbb2222}" != "$out2" ] && [ "${out2#*are here too}" != "$out2" ]'
+
+H="$T/c6d"; REG="$H/worktree-sessions"; A="$T/c6d-trees/a"
+tree "$A"; mkdir -p "$REG"
+top="$(git -C "$A" rev-parse --show-toplevel)"
+old="$(node -e 'process.stdout.write(String(Date.now() - 7200000))')"   # two hours ago, past the 60 min TTL
+printf '{"aaaa1111-crashed":{"started":%s,"seen":%s,"cwd":"%s","root":"%s","branch":"main"}}\n' \
+    "$old" "$old" "$top" "$top" >"$REG/$(slug "$top").json"
+out="$(claim "$H" "$A" bbbb2222-second 2>&1)"
+check "an entry last seen two hours ago (a crashed session): the next claim prints nothing" [ -z "$out" ]
+check "that claim read the same registry file (no second file under another name)" [ "$(json_files "$REG")" = 1 ]
 
 # --- 7. usage and the header name prune -----------------------------------------------------------------
 check "usage names prune" grep -q 'claim|beat|release|status|prune>' "$BIN/worktree-lock"

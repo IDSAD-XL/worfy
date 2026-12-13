@@ -7,6 +7,7 @@
 //   it was, and no settings channel is called.
 // - A click on a placeholder: Send as is puts it on the message's list of placeholders sent as is; Always mask asks
 //   main to put the value on the own word list. A selection: Mask gives it a placeholder, wherever it stands.
+//   A send that fails keeps the message's choices with the text it puts back, so the retry carries them.
 // - Preview for the model shows main's answer for the field's text and choices.
 // - The boundary hints (ticket 09): the shield's menu says what Masking does not cover; a pasted image and a file named
 //   with `@` each get their line under the attachments.
@@ -97,7 +98,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount() {
+/** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
+async function mount(failures: (string | null)[] = []) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const { flushDrafts } = await import('../../src/renderer/session/drafts')
   render(
@@ -109,7 +111,7 @@ async function mount() {
       recipient="Session"
       onSend={(message) => {
         sent.push(message)
-        return Promise.resolve(null)
+        return Promise.resolve(failures.shift() ?? null)
       }}
       onInterrupt={() => undefined}
     />,
@@ -205,6 +207,34 @@ describe('a masked piece and a selection', () => {
     expect(sent[0]?.text).toContain('‹API_KEY_1›')
     expect(sent[0]?.text).not.toContain(KEY)
     expect(sent[0]?.masking).toEqual({ reveal: ['‹API_KEY_1›'] })
+  })
+
+  it('a send that fails keeps Send as is with the text: the retry carries the same choice', async () => {
+    const { field, paste } = await mount(['Session is not running'])
+    await paste(LOG)
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    const at = field.value.indexOf('‹API_KEY_1›') + 3
+    await act(async () => {
+      field.setSelectionRange(at, at)
+      fireEvent.click(field)
+    })
+    const menu = await screen.findByTestId('masked-piece-menu')
+    await act(async () => {
+      fireEvent.click(within(menu).getByTestId('masked-piece-as-is'))
+    })
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.masking).toEqual({ reveal: ['‹API_KEY_1›'] })
+    // Not sent: the text is back in the field.
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    expect(sent).toHaveLength(2)
+    expect(sent[1]?.text).toBe(sent[0]?.text)
+    expect(sent[1]?.masking).toEqual({ reveal: ['‹API_KEY_1›'] })
   })
 
   it('Mask on a selection gives the piece a placeholder wherever it stands in the field', async () => {

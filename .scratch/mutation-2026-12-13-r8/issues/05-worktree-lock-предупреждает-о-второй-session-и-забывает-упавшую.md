@@ -1,7 +1,8 @@
 # 05 — worktree-lock предупреждает о второй Session и забывает упавшую
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H6; раздел «Выжившие — MED», находки M2 и M7
 
@@ -56,11 +57,15 @@ prune и поле `root` записи, но не текст, который `cla
       `others.length < 2`» (`harness/bin/worktree-lock:341`) он красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает файл (`bash harness/bin/tests/worktree-lock-prune.test.sh`), снимает mutant
       (`git checkout -- harness/bin/worktree-lock`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant H6 (others.length < 2 at harness/bin/worktree-lock:341), exit 0 without it · mac - · ab4dd37e0
 - [ ] Test 2 там же: с mutant-ом M2 «убрать `|| prev !== ids`» (`:431`) он красный, без mutant-а — зелёный; оба exit
       code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant M2 (no || prev !== ids at harness/bin/worktree-lock:431), exit 0 without it · mac - · ab4dd37e0
 - [ ] Test 3 там же: с mutant-ом M7 «убрать `now - e.seen <= TTL_MS`» (`:245`) он красный, без mutant-а — зелёный;
       оба exit code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant M7 (no now - e.seen <= TTL_MS at harness/bin/worktree-lock:245), exit 0 without it · mac - · ab4dd37e0
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 0 (passed 42, failed 0; only a new section 6b added) · mac - · ab4dd37e0
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -72,3 +77,16 @@ prune и поле `root` записи, но не текст, который `cla
 
 - `harness/bin/worktree-lock` — `TTL_MS` (`:177`), `sane` (`:238`, TTL `:245`), удаление неживых записей (`:309`), `describe` (`:339`, `:341`, текст `:357`), `claim` (`:389`), `beat` (`:417`, `:431`).
 - `harness/bin/tests/worktree-lock-prune.test.sh` — helper-ы (`:36`–`:50`), `beat` из папки дерева (`:76`), старые записи prune (`:85`), раздел 7 (`:224`).
+
+## Итог
+
+- Новый раздел 6b в `harness/bin/tests/worktree-lock-prune.test.sh:226-255`, перед разделом 7, со своими
+  `HARNESS_HOME` и деревьями: `claim` второй Session выводит «held by session aaaa1111» о первой, а `claim` первой
+  молчит; второй `beat` Session A называет пришедшую после неё Session B (`bbbb2222`) и содержит «are here too»;
+  запись с `started` и `seen` два часа назад не даёт `claim` новой Session ничего вывести, и `claim` читает тот же
+  файл registry (второго файла нет — test не проходит впустую при другом имени файла).
+- Код верен и сейчас: правки в `harness/bin/worktree-lock` нет. Существующие test-ы не тронуты, к заголовку файла
+  добавлен пункт 6; файл — 42 passed, 0 failed.
+- Mutant H6 (`others.length < 2`, `worktree-lock:341`) — exit 1, красные test-ы `claim` и `beat`; mutant M2 (убрано
+  `|| prev !== ids`, `:431`) — exit 1, красный test `beat`; mutant M7 (убрано `now - e.seen <= TTL_MS`, `:245`) —
+  exit 1, красный test записи упавшей Session. Без mutant-а — exit 0.

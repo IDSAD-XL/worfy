@@ -116,3 +116,24 @@ describe('DocsHub.hold: the watch closes, the subscribers stay', () => {
     await until('a change at the new root', () => states.some((state) => state.adrs.length === 1))
   })
 })
+
+// DocsHub.close: the watcher of a Project stays while it has a subscriber, and closes once the last one leaves.
+// A stub watcher: the test counts opens and closes only, with no file events and no wait for the file system.
+describe('DocsHub.close: the watch stays while a subscriber is left', () => {
+  it('closing one of two subscribers keeps the watch; closing the second closes it once', async () => {
+    const close = vi.fn(async () => undefined)
+    const watcher = { read: true, current: { handoff: null, adrs: [] }, relabel: async () => undefined, close }
+    const starts = vi.spyOn(DocsWatcher, 'start').mockResolvedValue(watcher as unknown as DocsWatcher)
+    await hub.open('p', root, { id: 1, send: () => undefined })
+    await hub.open('p', root, { id: 2, send: () => undefined })
+    expect(starts).toHaveBeenCalledTimes(1)
+
+    expect(await hub.close('p', 1)).toBe(true)
+    expect(hub.projects).toStrictEqual(['p'])
+    expect(close).not.toHaveBeenCalled()
+
+    expect(await hub.close('p', 2)).toBe(true)
+    expect(hub.projects).toStrictEqual([])
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+})

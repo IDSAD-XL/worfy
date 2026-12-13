@@ -253,6 +253,42 @@ describe('the Runs of a Project', () => {
         warn.mockRestore()
       }
     })
+
+    it('a Ticket the Run only queued (status open, never worked) reads no marks file: only alpha-01 is read', async () => {
+      const data = await folder('data')
+      const id = makeRunId(new Date(at('10:00')), 'abcdef')
+      const on = (epic: string, hhmm: string, kind: string, fields: Record<string, unknown> = {}) => ({ at: at(hhmm), run: id, project: 'p-1', epic, kind, ...fields })
+      await writeJournal(data, id, [
+        on('alpha', '10:00', 'run-started', { epics: ['alpha', 'beta'] }),
+        on('alpha', '10:01', 'wave-started', { wave: 1, tickets: ['01'] }),
+        on('alpha', '10:02', 'ticket-status', { ticket: '01', state: 'claimed' }),
+        on('alpha', '10:10', 'wave-finished', { wave: 1, tickets: ['01'] }),
+        on('alpha', '10:11', 'epic-finished', { outcome: 'done' }),
+        on('beta', '10:11', 'epic-started', { index: 2, of: 2 }),
+        on('beta', '10:12', 'wave-started', { wave: 1, tickets: ['01'] }),
+        // beta/01 stays in the queue: its only status is open, the Run never worked on it.
+        on('beta', '10:13', 'ticket-status', { ticket: '01', state: 'open' }),
+        on('beta', '10:20', 'run-stopped', { reason: 'stopped' }),
+      ])
+      const harnessHome = await folder('harness')
+      // Both marks files are broken on purpose: a read one is named in a warning, an unread one never is.
+      const alpha = markFilePath(harnessHome, 'worfy', 'alpha', 1)
+      const beta = markFilePath(harnessHome, 'worfy', 'beta', 1)
+      for (const file of [alpha, beta]) {
+        await mkdir(join(file, '..'), { recursive: true })
+        await writeFile(file, 'not json')
+      }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const recorder = new FlightRecorder({ env: { WORFY_DATA_DIR: data }, harnessHome, projectRoot: () => base, profile: async () => profileOf({ mode: 'silent' }), gh: async () => '[]', running: () => false, git: noGit })
+        await recorder.view('p-1', id)
+        const named = (file: string) => warn.mock.calls.some(([message]) => String(message).includes(`the marks of ${file} `))
+        expect(named(alpha)).toBe(true)
+        expect(named(beta)).toBe(false)
+      } finally {
+        warn.mockRestore()
+      }
+    })
   })
 })
 

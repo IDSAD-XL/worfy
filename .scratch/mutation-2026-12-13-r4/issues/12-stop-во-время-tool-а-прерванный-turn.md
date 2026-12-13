@@ -1,7 +1,8 @@
 # 12 — Stop во время tool-а — прерванный turn
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M8
 
@@ -34,7 +35,9 @@ Agent SDK в событие модели worfy. Turn, остановленный
       (`src/shared/vendors/claude/events.ts:397`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/claude-events.test.ts`), снимает
       mutant (`git checkout -- src/shared/vendors/claude/events.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts` exit 1 with the mutant without the aborted_tools check (events.ts:397), exit 0 without it · mac - · a7563d69f022591939f256f524c439faa9cacd4f
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts` exit 0, 46 tests; diff adds one describe block only · mac - · a7563d69f022591939f256f524c439faa9cacd4f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -45,3 +48,16 @@ Agent SDK в событие модели worfy. Turn, остановленный
 
 - `src/shared/vendors/claude/events.ts` — `mapResult` (`:374`), `interrupted` (`:397`).
 - `test/unit/claude-events.test.ts` — импорт `sdkMessageToEvents` (`:12`), блок `the Claude translation of SDK messages` (`:24`).
+
+## Итог
+
+- Новый блок test-ов `test/unit/claude-events.test.ts:76` («a turn stopped by Stop is interrupted, whatever it was
+  doing»): `sdkMessageToEvents` над сообщением `result` с `is_error: true`, `subtype: 'error_during_execution'` и
+  тремя причинами. `aborted_tools` и `aborted_streaming` дают событие `result` с `interrupted: true`, `model_error` —
+  с `interrupted: false`; `terminalReason` в событии равен причине, событие проходит схему модели `agentEvent`.
+- Код верен и сейчас: test без mutant-а зелёный (exit 0), код не менялся.
+- Mutant «убрать `|| m.terminal_reason === 'aborted_tools'`» (`src/shared/vendors/claude/events.ts:397`) — test
+  красный, exit 1: красный только случай `aborted_tools`.
+- Mutant «`interrupted: m.is_error`» (`:397`) — exit 1: красные случай `model_error` и прежний test записи
+  `no-login.jsonl`.
+- Существующие test-ы не менялись: новый блок стоит отдельно, перед test-ом `leaves only the model …`.

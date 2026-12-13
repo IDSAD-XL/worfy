@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_MARK, CODEX_AGENT_SOURCES, codexAgentFiles, writeCodexAgents } from '../../src/main/harness/codex-agents'
-import { CodexHarness, codexInstallBinary, codexMarketplacesOf, codexPluginsOf, type CodexInstallerOptions, type CodexPlan } from '../../src/main/harness/codex-install'
+import { CodexHarness, codexInstallBinary, codexMarketplacesOf, codexPluginsOf, CodexStepError, withCodexHome, type CodexInstallerOptions, type CodexPlan } from '../../src/main/harness/codex-install'
 import { confirmationText, DEPENDENCY_MARKETPLACE_SOURCE, HARNESS_PLUGIN_ID, HarnessInstaller, type InstallPlan } from '../../src/main/harness/install'
 import { harnessHome } from '../../src/main/storage/paths'
 import { harnessStatusSchema, skippedAgentsText } from '../../src/shared/ipc/harness'
@@ -404,6 +404,26 @@ describe('Install Harness in Codex', () => {
     mkdirSync(sb.codexHome)
     expect(await installer(bundle, codexHarness(bundle, { codex: undefined })).status()).not.toHaveProperty('codex')
   })
+
+  // mutation-2026-12-13-r5 ticket 05: worfy adds dependencies only from DEPENDENCY_MARKETPLACE; another one's is refused.
+  it('a dependency from another marketplace is refused with the dependency add step, and no codex add command runs', async () => {
+    const bundle = makeBundle('foreign', V1)
+    const manifestPath = join(bundle, '.claude-plugin', 'plugin.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>
+    writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, dependencies: ['x@other'] }, null, 2)}\n`)
+
+    const failure: unknown = await codexHarness(bundle)
+      .plan()
+      .then(
+        () => null,
+        (error: unknown) => error,
+      )
+
+    expect(failure).toBeInstanceOf(CodexStepError)
+    expect((failure as CodexStepError).step).toBe('dependency add')
+    expect((failure as CodexStepError).message).toContain('x@other')
+    expect(codexCalls().filter((line) => line.includes('plugin add') || line.includes('plugin marketplace add'))).toEqual([])
+  })
 })
 
 // worfy-accounts ticket 10: the Harness goes into the CODEX_HOME of each Codex Vendor account as into the first one, with
@@ -468,6 +488,16 @@ describe('the CODEX_HOME of each Codex account', () => {
     expect([firstPlugins[HARNESS_PLUGIN_ID], accountPlugins(spare)[HARNESS_PLUGIN_ID], accountPlugins(work)[HARNESS_PLUGIN_ID]]).toEqual([V2, V2, V1])
     expect(status.codex?.state).toMatchObject({ kind: 'error' })
     expect(status.codex?.state.kind === 'error' ? status.codex.state.reason : '').toContain(work)
+  })
+
+  // mutation-2026-12-13-r5 ticket 05: on Windows a variable name has any letter case, so no other spelling of CODEX_HOME
+  // stays beside the account's; elsewhere the case matters and another spelling is another variable.
+  it('the environment of an account names its CODEX_HOME once, in any letter case on Windows', () => {
+    const onWindows = withCodexHome({ Codex_Home: 'a', PATH: 'p' }, 'b', 'win32')
+    expect(onWindows).toEqual({ PATH: 'p', CODEX_HOME: 'b' })
+    expect(onWindows).not.toHaveProperty('Codex_Home')
+    expect(withCodexHome({ Codex_Home: 'a', PATH: 'p' }, 'b', 'darwin')).toEqual({ Codex_Home: 'a', PATH: 'p', CODEX_HOME: 'b' })
+    expect(withCodexHome({ CODEX_HOME: 'a', PATH: 'p' }, 'b', 'darwin')).toEqual({ PATH: 'p', CODEX_HOME: 'b' })
   })
 })
 

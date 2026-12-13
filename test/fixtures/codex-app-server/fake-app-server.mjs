@@ -9,6 +9,11 @@
 //   {"expect":"<method>","error":{...}}   the same, answered with this JSON-RPC error ({code, message})
 //   {"expect":"<method>"}                 wait for worfy's notification <method> (`initialized`)
 //   {"notify":"<method>","params":{...}}  send this notification
+//   {"notify":"<method>","params":{...},"after":"<request>"}
+//                                         the same, once worfy has sent the request <request>; that request
+//                                         stays unanswered for the steps after this one: the turn goes on
+//                                         while worfy's request is on its way (a turn/steer that reaches
+//                                         Codex once the turn/completed of its turn is out)
 //   {"request":"<method>","params":{...}} send this request to worfy (an approval) and wait for its answer
 //   {"exit":<code>}                       exit with this code at once, without waiting for worfy to close
 //                                         stdin and without SessionEnd: the app-server died (worfy-faults 06)
@@ -67,7 +72,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { hookInput, hooksList, loadHooks, runHooks } from './hook-runner.mjs'
 
-const STEP_KEYS = { expect: ['expect', 'result', 'error'], notify: ['notify', 'params'], request: ['request', 'params'] }
+const STEP_KEYS = { expect: ['expect', 'result', 'error'], notify: ['notify', 'params', 'after'], request: ['request', 'params'] }
 /** The keys that make a notify step an act of the agent, the notification each goes with, and its other keys. */
 const ACT_KEYS = {
   tool: { notify: 'item/completed', keys: ['agentType', 'agentId', 'input', 'writes'] },
@@ -116,6 +121,7 @@ function loadScript(dir, name) {
       if (act === 'tool' && typeof step.params?.item?.id !== 'string') fail(`${where}: a "tool" step has the item of the tool in params.item`)
       if ((act === 'start' || step[act] === 'subagent') && typeof step.agentType !== 'string') fail(`${where}: a Subagent step names its "agentType"`)
     }
+    if ('after' in step && typeof step.after !== 'string') fail(`${where}: "after" is the method of a request of worfy`)
     steps.push({ ...step, kind, act, where })
   }
   return steps
@@ -167,6 +173,15 @@ async function nextMessage() {
     await new Promise((resolve) => (wake = resolve))
   }
   return incoming.shift()
+}
+
+/** Waits until worfy has sent the request `method`, which stays among its messages; false once stdin is closed first. */
+async function sent(method) {
+  while (!incoming.some((message) => isRequest(message) && message.method === method)) {
+    if (closed) return false
+    await new Promise((resolve) => (wake = resolve))
+  }
+  return true
 }
 
 /** Answers or reports a message that is not the one `waitingFor` describes. */
@@ -410,6 +425,7 @@ async function play() {
       process.exit(step.exit)
     }
     if (step.kind === 'notify') {
+      if (step.after !== undefined && !(await sent(step.after))) return
       if (step.act === 'tool') await playTool(step)
       else if (step.act === 'stop') skip = await playStop(step)
       else if (step.act === 'start') await playStart(step)

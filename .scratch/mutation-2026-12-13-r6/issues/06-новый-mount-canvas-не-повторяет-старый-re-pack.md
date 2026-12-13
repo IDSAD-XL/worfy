@@ -1,7 +1,9 @@
 # 06 — Новый mount Canvas не повторяет старый Re-pack
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
+Branch: mutation-2026-12-13-r6/06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
 
@@ -36,7 +38,9 @@ Epic-ов двигаются без команды.
       зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/palette-commands.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/canvas/sources/epics.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-commands.test.tsx` exit 1 with mutant M7 (epics.ts:344 <= to <), exit 0 without it · mac - · f8f017a3fd4c2381be8dc01bdee6655769d60413
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-commands.test.tsx` exit 0, 64 passed; diff adds one test and one import name only · mac - · f8f017a3fd4c2381be8dc01bdee6655769d60413
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -48,3 +52,20 @@ Epic-ов двигаются без команды.
 - `src/renderer/canvas/sources/epics.ts` — `requestRepack` (`:335`), `useRepackRequests` (`:340`), `handled` (`:342`), граница (`:344`).
 - `src/renderer/canvas/overlays/CanvasMenu.tsx` — вызов `useRepackRequests` (`:49`).
 - `test/unit/palette-commands.test.tsx` — импорт (`:12`), блок (`:85`), test Re-pack (`:321`), mount hook-а (`:331`).
+
+## Итог
+
+Только test, код не менялся: новый test показал, что код сейчас верен. В `test/unit/palette-commands.test.tsx` (`:342`)
+добавлен test «a Canvas mounted after a Re-pack request does not run that old request again, only the next one»:
+`requestRepack('p1')`, потом mount `useRepackRequests('p1', fresh)` — `fresh` не вызван; ещё один `requestRepack('p1')` —
+`fresh` вызван ровно один раз. В импорт из `src/renderer/canvas/sources/epics` добавлен `requestRepack`; существующие
+test-ы не тронуты.
+
+Mutant-ы (`node scripts/vitest-electron.mjs test/unit/palette-commands.test.tsx`, каждый снят `git checkout`):
+- M7: `request.seq <= handled.current` → `<` (`epics.ts:344`) — exit 1, падает новый test, 63 остальных зелёные.
+- `handled` начинается с `0`, а не с `seq` из store (`epics.ts:342`) — exit 1.
+- проверка `request.seq` убрана из условия выхода (`epics.ts:344`) — exit 1.
+- без mutant-а — exit 0, 64 test-а.
+
+`pnpm typecheck` — exit 0, `pnpm lint` — exit 0. Gate не запускался (на этом Mac он зависает, по брифу); `ci-ok`
+проверяет Orchestrator.

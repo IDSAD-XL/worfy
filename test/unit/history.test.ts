@@ -1024,6 +1024,23 @@ describe('history: changes made on another screen', () => {
     expect(place('n')).toEqual({ x: 0, y: 100 })
   })
 
+  it("another screen's change made before the step does not make it out of date when main's answer carries no revision", async () => {
+    // A channel that applies the operation as `mine` does but does not tell the revision (SendAnswer undefined).
+    const blind: LayoutChannel = {
+      send: (op) => {
+        sends.push(op)
+        store.apply(SCREENS, op, screenId())
+        return Promise.resolve(undefined)
+      },
+      layout: () => here(),
+    }
+    make('n', 0)
+    other({ op: 'move', id: 'n', x: 0, y: 100 })
+    expect(await applyRecorded(SCREENS, { op: 'move', id: 'n', x: 0, y: 300 }, blind)).toBeUndefined()
+    expect(await steps().undo()).toBe(true)
+    expect(place('n')).toEqual({ x: 0, y: 100 })
+  })
+
   it('a deleted Node that another screen changed after ⌘Z brought it back is not deleted again by ⇧⌘Z', async () => {
     make('n', 0)
     expect(await trashRecorded(SCREENS, 'n', trash)).toBeUndefined()

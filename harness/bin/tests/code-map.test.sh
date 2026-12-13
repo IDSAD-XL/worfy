@@ -10,7 +10,9 @@
 #   - a commit that changes a file in a folder makes that folder stale, a commit in another folder
 #     does not; a folder whose name starts another folder's name (src/a, src/ab) is not confused with
 #     it; a file moved out of a folder makes it stale; a commit the repository does not have makes the
-#     folder stale and says so on stderr; a map with CRLF line ends reads the same;
+#     folder stale and says so on stderr; a map with CRLF line ends reads the same; the root section
+#     `.` goes stale with a change of any file; a section with no commit line is stale and named on
+#     stderr;
 #   - one name per folder: `src//a`, `src/./a`, `./src/a/` and `SRC/A` on a case-insensitive disk write
 #     the section src/a;
 #   - refusals: no description, a folder that is not there, leaves the repository (an existing one,
@@ -107,6 +109,30 @@ stale_is "a commit in docs/ adds nothing" "src/a"
 change src/ab/two.txt 'two, changed'
 stale_is "a commit in src/ab makes src/ab stale too, in map order" "src/a
 src/ab"
+
+# --- 4a. The root section and a section with no commit line ------------------------------------------
+# Both change the map, so it is put back afterwards: the sections below count on src/a, src/ab, src/b.
+cp "$MAP" "$T/map-before-4a"
+# `put .` describes the whole repository: a change of any file makes it stale, also of a file in a
+# folder the map has no section for (docs/).
+put_desc . 'The root: the whole sample repository.'
+[ "$rc" -eq 0 ] && [ "$(grep -cx '## \.' "$MAP")" = 1 ] && ok "put .: exit 0, the section . is written" \
+    || bad "put .: exit $rc; stderr: $(cat "$T/err")"
+stale_is "right after put . the root is not stale" "src/a
+src/ab"
+change docs/readme.txt 'docs, changed for the root'
+stale_is "a commit in docs/ makes the root section . stale, in map order" ".
+src/a
+src/ab"
+cp "$T/map-before-4a" "$MAP"
+# A section written by hand, or damaged, with no commit line cannot say when it was described: stale.
+printf '\n## src\n\nWritten by hand, with no commit line.\n' >>"$MAP"
+stale_is "a section with no commit line is stale" "src/a
+src/ab
+src"
+grep -qF 'section src has no commit line' "$T/err" && ok "a section with no commit line is named on stderr" \
+    || bad "stderr does not name the section with no commit line: $(cat "$T/err")"
+cp "$T/map-before-4a" "$MAP"
 
 # --- 5. put again replaces the section --------------------------------------------------------------
 put_desc src/a 'Folder a: described again.'

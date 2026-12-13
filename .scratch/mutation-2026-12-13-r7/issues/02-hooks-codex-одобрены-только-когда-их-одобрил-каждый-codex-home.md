@@ -1,7 +1,8 @@
 # 02 — Hooks Codex одобрены, только когда их одобрил каждый CODEX_HOME
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H3
 
@@ -48,7 +49,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       запускает test (`node scripts/vitest-electron.mjs test/contract/harness-changed.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/harness.ts`) и записывает оба exit code как evidence. Если исполнитель
       экспортировал код для test-а, mutant ставится в тот же код после этого изменения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-changed.test.ts` exit 1 with the mutant every -> some at src/main/ipc/harness.ts:138 (2 of 20 red, the new tests not-approved and unknown), exit 0 without it (20 of 20) · mac - · f3bcff4f02f68939e48cac6fca77190fb2409393
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-changed.test.ts` exit 0, 20 of 20; the diff only adds imports, a vendors/registry mock and a new describe block · mac - · f3bcff4f02f68939e48cac6fca77190fb2409393
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -62,3 +65,22 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 - `src/main/vendors/accounts-store.ts` — `vendorAccountStore` (`:160`).
 - `src/main/vendors/harness-hooks.ts` — `trustIn` (`:27`).
 - `test/contract/harness-changed.test.ts` — mock installer-а (`:59`), `modules` (`:111`), `firstWindowCaller` (`:117`).
+
+## Итог
+
+- Код верен: новые test-ы зелёные на текущем `src/main/ipc/harness.ts`, правки кода нет, `accountHooksTrust` не
+  экспортирована — test-ы идут через handler `harness.codexHooks` (`firstWindowCaller`).
+- В `test/contract/harness-changed.test.ts` добавлены: mock `../../src/main/vendors/registry` (`:110`), который при
+  заданном сценарии подменяет `harnessHooks` драйвера Codex (`trust()` и `trustIn` по папке, папки запоминаются), и
+  блок `harness.codexHooks` (`:330`). Два Codex account-а добавлены в настоящий список account-ов
+  (`vendorAccountStore().add`, `WORFY_DATA_DIR` — папка test-а), их папки созданы под `env.scratch`; после блока
+  account-ы снимаются (`remove`). Status installer-а в этих test-ах читается через `vi.spyOn` на экземпляре
+  `appInstaller()`: fake installer файла на `status()` отвечает отказом, сам fake не менялся.
+- Test-ы: папки отвечают `approved` и `not-approved` → `trust: 'not-approved'` (`:364`); обе `approved` →
+  `approved` (`:369`); `approved` и `unknown` → `unknown` (`:374`). В первых двух проверено, что спрошены обе папки.
+- Mutant «`every` → `some`» (`harness.ts:138`): exit 1, красные test-ы `not-approved` и `unknown`; без него — exit 0,
+  20 из 20.
+- Mutant «всегда `not-approved`» вместо `answers.includes('not-approved') ? … : 'unknown'` (`harness.ts:139`): exit 1,
+  красный test `unknown`.
+- Mutant «account-ы не спрашиваются» (`harness.ts:212`, `trust = first`): exit 1, красные все три новых test-а.
+- Существующие test-ы не тронуты; `pnpm typecheck`, `pnpm lint` — exit 0.

@@ -1,7 +1,9 @@
 # 02 — Пустой id Vendor account в файле Project-а читается как первый account
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
+Branch: mutation-2026-12-13-r6/02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 
@@ -37,7 +39,9 @@ account: `projectVendorAccount` (`:462`) отвечает `settings.vendorAccoun
       (`src/shared/projects/action-templates.ts:406`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts`),
       снимает mutant (`git checkout -- src/shared/projects/action-templates.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts` with mutant M1 (drop && accounts[vendor] !== empty string) exit 1, without it exit 0 · mac - · 025d1716ea83f2670767169c420867ab62b01fa0
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-accounts.test.ts` exit 0, 19 of 19; diff adds one test and one import, no existing test changed · mac - · 025d1716ea83f2670767169c420867ab62b01fa0
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -50,3 +54,16 @@ account: `projectVendorAccount` (`:462`) отвечает `settings.vendorAccoun
 - `src/main/projects/settings.ts` — `readProjectSettings` (`:42`).
 - `src/shared/vendors/account.ts` — `firstVendorAccountId` (`:99`).
 - `test/contract/project-accounts.test.ts` — импорты (`:14`, `:17`, `:18`), блок `an old client` (`:147`), test неизвестного Vendor-а (`:159`).
+
+## Итог
+
+- Код верен: новый test зелёный на текущем `action-templates.ts`, правки кода нет.
+- Один test в `test/contract/project-accounts.test.ts` (`:164`), в блоке `an old client` сразу за test-ом неизвестного
+  Vendor-а: файл с `vendorAccounts: { claude: '' }` читается без `claude`, а `projectVendorAccount` отвечает
+  `firstVendorAccountId('claude')`. `projectVendorAccount` добавлен в импорт (`:17`); существующие test-ы не тронуты.
+- Mutant M1 (убрано `&& accounts[vendor] !== ''`, `action-templates.ts:406`): новый test красный, exit 1
+  (`expected { claude: '' } to not have property "claude"`); без него — 19 из 19, exit 0.
+- Второй mutant: `projectVendorAccount` (`action-templates.ts:463`) отвечает `''` вместо `firstVendorAccountId(vendor)`
+  — новый test красный, exit 1 (`expected '' to be 'claude-first'`).
+- `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не запускался (бриф: на этом Mac он зависает); `ci-ok` ждёт
+  Orchestrator.

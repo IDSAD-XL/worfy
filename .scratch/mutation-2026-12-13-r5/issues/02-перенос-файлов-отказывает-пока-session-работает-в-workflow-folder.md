@@ -1,7 +1,8 @@
 # 02 — Перенос файлов отказывает, пока Session работает в Workflow folder
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 
@@ -42,7 +43,9 @@ Workflow folder. После `sessions = []` перенос в Full проход�
       mutant-а — зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/profile-move.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/profile-edit.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts` exit 0 without the mutant; exit 1 with the mutant (folders list without the current Workflow folder, the new test red) · mac - · b5ae8fe35e3406076a2ac1a18de988a9942ec752
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts` exit 0, 8 of 8 passed; the diff adds one test and changes no existing one · mac - · b5ae8fe35e3406076a2ac1a18de988a9942ec752
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -53,3 +56,19 @@ Workflow folder. После `sessions = []` перенос в Full проход�
 
 - `src/main/ipc/profile-edit.ts` — `profileEditMove` (`:330`), текущая Workflow folder (`:336`), список папок (`:337`), поиск занятой Session (`:338`).
 - `test/contract/profile-move.test.ts` — `sessions` (`:49`), `move` (`:151`), `workflow` (`:174`), блок (`:208`), test занятой Session (`:237`).
+
+## Итог
+
+- Код верен: правки в `src/main/ipc/profile-edit.ts` нет, PR добавляет только test.
+- Новый test `test/contract/profile-move.test.ts:253-270` переносит Project в Silent mode, кладёт занятую Session в
+  `join(workflow, 'x')` (Workflow folder вне корня репозитория) и ждёт отказа переноса в Full с причиной
+  `a Session of the Project is at work`: `profile-set --move` не вызван второй раз, Profile не изменился, файлы
+  остались в Workflow folder. После `sessions = []` перенос в Full проходит, и файлы снова в корне.
+- Mutant-ы (`node scripts/vitest-electron.mjs test/contract/profile-move.test.ts`): «текущая Workflow folder убрана из
+  списка папок» (`profile-edit.ts:337`, `[checked, ...(folder === null ? [] : [folder])]`) — exit 1, упал новый test;
+  «вместо `workflow.folder` прочитано поле `mode`» (`profile-edit.ts:336`) — exit 1, упал новый test. Без mutant-а —
+  exit 0, 8 из 8.
+- Прогон того же файла после снятия mutant-ов упал на другом test-е — `the real Tickets and documents watches follow
+  the files to the Workflow folder and back` (`:329`, ожидание нового Ticket-а из Workflow folder, `timed out`); тот же
+  test упал по timeout-у и в прогоне с mutant-ом 2. Новый test в этих прогонах вёл себя как ожидалось. Повтора ради
+  зелёного не было; это test наблюдения за файлами, не код этого Ticket-а.

@@ -288,6 +288,25 @@ describe('Orchestrator Session', () => {
     expect(second.data()).toStrictEqual({ sessionId: sdkId, costUsd: 0.0125, reportedUsd: 0.0125 })
   })
 
+  it('after a restart keeps the new session id that the resumed session reports, and its cost (mutation-2026-12-13-r3 ticket 04)', async () => {
+    savedNode({ sessionId: 'sdk-a', costUsd: 1 })
+    // Claude Code resumes the saved conversation under another session id: the fake agent's system/init carries 'sdk-b'.
+    const newId = (fake: QueryFactory): QueryFactory => (request) => fake(request.resume === 'sdk-a' ? { ...request, resume: 'sdk-b' } : request)
+    const h = harness({ factory: newId })
+    await h.orchestrators.open(PROJECT)
+    expect(h.requests.map((request) => request.resume)).toEqual(['sdk-a'])
+    h.registry.get(h.sessionId()).send('one')
+    // Turn 1 of the script answers with its block after system/init and holds the turn open.
+    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+    // The next restart resumes 'sdk-b', not the older conversation; the cost is the resumed session's, not zero.
+    expect(h.view().sessionId).toBe('sdk-b')
+    expect(h.data()).toStrictEqual({ sessionId: 'sdk-b', costUsd: 1 })
+    expect(h.view().costUsd).toBe(1)
+    void h.registry.get(h.sessionId()).interrupt()
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    expect(h.data()).toMatchObject({ sessionId: 'sdk-b' })
+  })
+
   it('reads the Vendor of the saved session; a Vendor this build does not run is dropped, the session id and the cost stay (worfy-multi-vendor ticket 37)', () => {
     expect(readOrchestratorData({ sessionId: 'thr-1', costUsd: 1, vendor: 'codex' })).toStrictEqual({ sessionId: 'thr-1', costUsd: 1, vendor: 'codex' })
     expect(readOrchestratorData({ sessionId: 'sdk-1', costUsd: 1, vendor: 'gemini' })).toStrictEqual({ sessionId: 'sdk-1', costUsd: 1 })

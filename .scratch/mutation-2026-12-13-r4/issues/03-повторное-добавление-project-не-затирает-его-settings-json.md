@@ -1,7 +1,9 @@
 # 03 — Повторное добавление Project не затирает его settings.json
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
+Branch: mutation-2026-12-13-r4/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H3
 
@@ -33,7 +35,9 @@ test не добавляет Project дважды при своём `settings.js
       (`src/main/projects/settings.ts:224`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/project-store.test.ts`), снимает mutant
       (`git checkout -- src/main/projects/settings.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-store.test.ts` exit 1 with the mutant without !existsSync in ensureProjectSettings, exit 0 without it · mac - · eae01906712bed0a1c5885aafac4c2b5e34e5290
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-store.test.ts` exit 0, 6 of 6, no existing test changed · mac - · eae01906712bed0a1c5885aafac4c2b5e34e5290
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -45,3 +49,15 @@ test не добавляет Project дважды при своём `settings.js
 - `src/main/projects/settings.ts` — `ensureProjectSettings` (`:223`), условие (`:224`), `readProjectSettings` (`:42`), `writeProjectSettings` (`:65`).
 - `src/main/projects/store.ts` — `add` (`:306`), вызов `ensureProjectSettings` (`:319`).
 - `test/unit/project-store.test.ts` — fake git (`:15`), `addId` (`:22`), `beforeEach` (`:30`).
+
+## Итог
+
+- Новый test «keeps the saved action template when the same folder is added again»
+  (`test/unit/project-store.test.ts:55`, свой блок `describe` перед `ProjectStore.onChange`) добавляет папку,
+  записывает в её `settings.json` свой template `shipTicket` и добавляет ту же папку ещё раз — template остаётся. Потом
+  удаляет Project и добавляет его снова (папка данных остаётся) — template тоже остаётся.
+- Код верен и сейчас: правки в `src/main/projects/settings.ts` и `src/main/projects/store.ts` нет. Существующие test-ы
+  файла не тронуты.
+- Mutant-ы, каждый снят `git checkout --`: «убрать `!existsSync(...)`» в `ensureProjectSettings` — exit 1;
+  «проверять `settings` вместо `settings.json`» там же — exit 1; «`remove` удаляет всю папку данных Project-а, а не
+  только Card pictures» (`store.ts:344`) — exit 1, красная вторая половина test-а. Без mutant-а — exit 0, 6 из 6.

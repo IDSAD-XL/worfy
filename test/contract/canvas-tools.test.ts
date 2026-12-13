@@ -12,7 +12,7 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import { CANVAS_SERVER_NAME, TOOL_SIZE_MAX, type ListedNode } from '../../src/shared/canvas/tools'
 import { layoutSchema, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../src/shared/layout/types'
 import type { LayoutStore } from '../../src/main/layout/store'
-import type { CanvasContext, CanvasDeps, CanvasWorkflow, ToolResult } from '../../src/main/mcp/canvas-server'
+import type { CanvasContext, CanvasDeps, CanvasLayout, CanvasWorkflow, ToolResult } from '../../src/main/mcp/canvas-server'
 import type { QueryRequest } from '../../src/main/agent/session'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
@@ -516,6 +516,56 @@ describe('canvas tools: hide_node of a Session Node (worfy-browser ticket 06, AD
     } finally {
       unset()
     }
+  })
+
+  // The wait for the Browsers' pages may be long (a page may ask the person), and the Node may
+  // change meanwhile: the tool checks it again after the wait, not only before it.
+  it('a Session Node the user archived while its Browsers answered is refused as archived and stays not hidden', async () => {
+    store.apply(PROJECT, { op: 'create', node: { id: 'session:a', kind: 'session', x: 0, y: 0, w: 300, h: 120, data: { sessionId: 'a', origin: 'external', source: 'terminal', cwd: '/p' } } })
+    store.apply(PROJECT, { op: 'create', node: { id: 'browser-a1', kind: 'browser', x: 0, y: 600, w: 640, h: 440, data: { profile: 'p', openedBy: 'a' } } })
+    const unset = store.setBrowserKeeper(
+      () => false,
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        store.apply(PROJECT, { op: 'archive', batch: 'b', nodes: [{ id: 'session:a', rule: 'idle' }] })
+      },
+    )
+    try {
+      const rpc = await connect()
+      const result = await rpc.call('hide_node', { id: 'session:a', hidden: true })
+      expect(result.isError, textOf(result)).toBe(true)
+      expect(textOf(result)).toMatch(/archived/)
+      expect(nodeOf('session:a')).toMatchObject({ hidden: false })
+    } finally {
+      unset()
+    }
+  })
+
+  it('a Node that became locked while the Browsers answered is refused as locked, and no hide is applied', async () => {
+    store.apply(PROJECT, note('n1'))
+    let waited = false
+    const applied: LayoutOpInput[] = []
+    const layout: CanvasLayout = {
+      // After the wait the Node reads as locked; before it, as the store holds it.
+      get: (projectId) => {
+        const state = store.get(projectId)
+        if (!waited) return state
+        return { ...state, layout: { ...state.layout, nodes: state.layout.nodes.map((node) => (node.id === 'n1' ? { ...node, locked: true } : node)) } }
+      },
+      apply: (projectId, op) => {
+        applied.push(op)
+        return store.apply(projectId, op)
+      },
+      askBrowsersFirst: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        waited = true
+      },
+    }
+    const rpc = await connect(context({ layout }))
+    await refused(rpc, 'hide_node', { id: 'n1', hidden: true }, /locked/)
+    expect(waited).toBe(true)
+    expect(applied.filter((op) => op.op === 'hide')).toEqual([])
+    expect(nodeOf('n1')).toMatchObject({ hidden: false })
   })
 })
 

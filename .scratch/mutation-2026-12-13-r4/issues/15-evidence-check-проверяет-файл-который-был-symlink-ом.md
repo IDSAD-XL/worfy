@@ -1,7 +1,8 @@
 # 15 — evidence-check проверяет файл, который был symlink-ом
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M14
 
@@ -37,7 +38,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`harness/bin/evidence-check:841`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает файл (`bash harness/bin/tests/evidence-check.test.sh`), снимает mutant
       (`git checkout -- harness/bin/evidence-check`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/evidence-check.test.sh` exit 0 without the mutant, exit 1 with the mutant without st !== "T" (evidence-check:841) · mac - · 07a5cb6a99e80bd365d20ae114ebb2d5e5f1c481
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/evidence-check.test.sh` exit 0, passed 241, failed 0 · mac - · 07a5cb6a99e80bd365d20ae114ebb2d5e5f1c481
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -49,3 +52,17 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `harness/bin/evidence-check` — список изменённых файлов (`:832`), фильтр статусов (`:841`).
 - `harness/bin/tests/evidence-check.test.sh` — раздел 6 (`:251`), чистая ветка `$C` (`:312`), stand-in домашний путь `$MAC_PATH` (`:42`).
+
+## Итог
+
+- Код верен: правки в `harness/bin/evidence-check` нет, PR добавляет только test.
+- Новый test `harness/bin/tests/evidence-check.test.sh:342-360` — после раздела 6, в своём временном репозитории
+  `$T/typechange`: в базе запись режима `120000` (symlink) в `.scratch/ep/issues/01-link.md`, на ветке на её месте
+  обычный файл с `$MAC_PATH`. Test требует статус `T` в `git diff --name-status`, exit 1, finding
+  `.scratch/ep/issues/01-link.md:1: home-path: jd…(4)` и что значение не напечатано целиком.
+- Обе записи индекса пишет `git update-index --cacheinfo`, без `ln -s`: случай идёт и в Git Bash на Windows без
+  symlink-ов, пропуск не нужен (пропуск раздела 7 не понадобился).
+- Mutant-ы: «убрать `st !== "T"`» (`evidence-check:841`) — exit 1, красный один новый test (`ok (0 files)`);
+  «`st !== "T"` → `st !== "D"`» — exit 1, красный; «файл `T` читается целиком, как новый» (`:855`) — exit 0,
+  выжил: у файла, который был symlink-ом, все строки новые, чтение целиком находит то же. Без mutant-ов — exit 0,
+  passed 241, failed 0.

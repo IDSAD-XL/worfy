@@ -1,7 +1,9 @@
 # 01 — hide_node не скрывает Node, который ушёл в архив во время ожидания Browser-ов
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
+Branch: mutation-2026-12-13-r7/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -47,7 +49,9 @@ Browser-ы отвечали, всё равно становится скрыты
       (`src/main/mcp/canvas-server.ts:276`) каждый красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test-ы (`node scripts/vitest-electron.mjs test/contract/canvas-tools.test.ts`), снимает
       mutant (`git checkout -- src/main/mcp/canvas-server.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/canvas-tools.test.ts` exit 1 with mutant id: checked().id -> id: op.id (2 new tests red), exit 0 without it (56 passed) · mac - · 7590ba37aa4121a673d63e25fa848bfed61f916b
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/canvas-tools.test.ts` exit 0 (56 passed, 2 skipped); diff adds tests only · mac - · 7590ba37aa4121a673d63e25fa848bfed61f916b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -60,3 +64,16 @@ Browser-ы отвечали, всё равно становится скрыты
 - `src/main/layout/store.ts` — `case 'hide'` (`:254`), `setBrowserKeeper` (`:470`), `askBrowsersFirst` (`:486`).
 - `src/shared/layout/types.ts` — операция `archive` (`:183`).
 - `test/contract/canvas-tools.test.ts` — `context` (`:125`), блок закреплённых Node-ов (`:478`), блок `hide_node of a Session Node` (`:495`).
+
+## Итог
+
+- Код верен: новые test-ы зелёные на текущем `canvas-server.ts`, правки кода нет.
+- Два test-а в блоке `hide_node of a Session Node` (`test/contract/canvas-tools.test.ts:523`, `:544`):
+  Node Session, который ушёл в архив, пока Browser-ы отвечали, получает отказ `archived` и остаётся `hidden: false`;
+  Node, который после ожидания читается закреплённым (свой `CanvasLayout` поверх настоящего store), получает отказ
+  `locked`, и операция `hide` в `apply` не приходит.
+- Mutant «`id: checked().id` → `id: op.id`» (`canvas-server.ts:276`): оба новых test-а красные, exit 1; без него —
+  56 passed, 2 skipped, exit 0.
+- Второй mutant: ожидание Browser-ов без `await` (`void layout.askBrowsersFirst?.(…)`, `:275`) — exit 1, красные оба
+  новых test-а и существующий test на `:496`; его и до Ticket-а ловил существующий test.
+- Существующие test-ы не тронуты. `pnpm typecheck`, `pnpm lint` — exit 0.

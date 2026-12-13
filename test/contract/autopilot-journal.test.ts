@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readRecentRuns, readRun } from '../../src/main/autopilot/journal'
+import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
 import { JOURNAL_EVENT_KINDS, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { removeTestTree } from '../remove'
 
@@ -237,6 +237,20 @@ describe('openRun and append', () => {
     expect(lines).toHaveLength(2)
     const last = JSON.parse(lines[1]!) as Record<string, unknown>
     expect(last).toEqual({ kind: 'run-stopped', reason: 'epic-done', at: new Date(T0 + 3000).toISOString(), run: journal.run, project: PROJECT, epic: EPIC })
+  })
+
+  it('a reopened run ends a torn last line first, so its own next line stays readable (mutation-2026-12-13-r5 ticket 01)', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0), suffix: suffixes('a1b2c3') })
+    await journal.append({ kind: 'resumed' })
+    // The app was killed in the middle of writing a line: the file ends without a newline.
+    appendFileSync(journal.file, '{"at":"2026-12-13T10:00:00.000Z","kind":')
+
+    const reopened = await reopenRun(journal.run, { now: ticking(T0 + 60_000) })
+    await reopened.append({ kind: 'run-continued', after: 'crash' })
+
+    const read = await readRun(journal.run)
+    expect(read?.events.map((event) => event.kind)).toEqual(['run-started', 'resumed', 'run-continued'])
+    expect(read?.skipped).toBe(1)
   })
 })
 

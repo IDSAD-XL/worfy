@@ -140,6 +140,42 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
   })
 
+  it('nothing follows run-suspended: a guard refusal the run reads as it lets its Session go after the line stays out of the journal, and the start continues the Run after quit (mutation-2026-12-13-r3 ticket 05)', async () => {
+    const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    // Every Session gets a guard file (WORFY_GUARD_LOG), as in the app, so the run follows its Orchestrator's.
+    Object.assign(h.registry, { guardLogFolder: join(h.dataRoot, 'guard-log') })
+    mkdirSync(join(h.dataRoot, 'guard-log'), { recursive: true })
+    await inWave1(h)
+    const session = (h.journal(1).find((event) => event.kind === 'wave-started') as Extract<JournalEvent, { kind: 'wave-started' }>).session!
+    const guardLog = h.registry.find(session)?.guardLog ?? null
+    expect(guardLog).not.toBeNull()
+
+    // The quit's steps (quitSteps of src/main/quit-grace.ts); the guard refused once more in the Session's last moments,
+    // after the halt read its file, so the run reads that line only as it lets the Session go — after run-suspended.
+    h.autopilot.suspendAll()
+    await h.autopilot.recordKilled()
+    await h.registry.haltAll(100)
+    const refusal = { time: new Date().toISOString(), rule: 'uncommitted-work', agent: null, agent_id: null, ticket: null, tool: 'Bash', command: 'git reset --hard', session: null }
+    appendFileSync(guardLog!, `${JSON.stringify(refusal)}\n`)
+    await h.autopilot.recordQuit('quit')
+
+    // run-suspended stays the run's last line: the journal reads as cut off by the quit, not as anything after it.
+    expect(h.journal(1).at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01', '02'] })
+    const run = runOf(h)
+
+    const autopilot = h.restartApp()
+    // The Orchestrator after the restart claims nothing again: the Tickets are claimed already.
+    h.setMarks('none')
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ status: 'running', epic: EPIC, run })
+    await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
+    expect(h.journals()).toHaveLength(1)
+    expect(h.kinds(1).slice(-3)).toEqual(['run-suspended', 'run-continued', 'wave-started'])
+    expect(h.journal(1).at(-2)).toMatchObject({ kind: 'run-continued', after: 'quit', run })
+
+    await autopilot.forceStop(PROJECT)
+    expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
   it('a crash without run-suspended: the start continues the Run all the same, with run-continued after crash', async () => {
     const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
     await inWave1(h)

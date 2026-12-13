@@ -18,6 +18,11 @@
 #     one line (gate-resolve.mjs prints the plan as JSON, which keeps such a name whole), and the
 #     warning about changes outside workspaces names such a file the same way (not on Windows,
 #     where a file name cannot hold a tab or a line break);
+#   - a workspace that depends on exactly one changed workspace is in scope too, added as its dependent;
+#   - under GATE_SCOPE=all, an uncommitted edit in a workspace after a green run runs again the script
+#     of the workspace that depends on it, not its old green from the cache (the fingerprint of a
+#     package covers its workspace dependencies);
+#   - under GATE_SCOPE=all, the root scripts run even when root_if matches none of the changed paths;
 #   - a plan the gate cannot read (the old tab-separated form) is "not verified", exit 3, not green.
 # Run: bash harness/hooks/tests/gate-scope.test.sh; exit code 0 means everything passed.
 # HOOKS_DIR runs the test on another copy of the hooks (for example, on the version before an edit).
@@ -124,7 +129,25 @@ if [ "$WIN" -ne 1 ]; then
     git -C "$E" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
     git -C "$E" update-ref refs/remotes/origin/main HEAD
 fi
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" '{repos: [
+D="$T/dependent"    # key "d": packages/api depends on packages/shared, only shared changes
+F="$T/fingerprint"  # key "f": the same two packages, checked with GATE_SCOPE=all before and after an edit in shared
+R="$T/rootall"      # key "r": a root script limited by root_if to .ts, checked with GATE_SCOPE=all
+# $1 = repository: workspaces packages/shared and packages/api, api depends on shared ("pkg-shared"),
+# committed; origin/main is that commit.
+deprepo() {
+    newrepo "$1" packages/shared packages/api
+    jq '. + {dependencies: {"pkg-shared": "workspace:*"}}' "$1/packages/api/package.json" >"$T/api.json" && mv "$T/api.json" "$1/packages/api/package.json"
+    git -C "$1" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
+    git -C "$1" update-ref refs/remotes/origin/main HEAD
+}
+deprepo "$D"
+deprepo "$F"
+# The root of «rootall» has a "check" script and no workspaces.
+newrepo "$R"
+jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
+git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
+git -C "$R" update-ref refs/remotes/origin/main HEAD
+jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" '{repos: [
     {key: "m", match: $m, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "s", match: $s, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "q", match: $q, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -134,6 +157,9 @@ jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "
     {key: "t", match: $p, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "x", match: $x, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "y", match: $y, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "d", match: $d, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "f", match: $f, pm: "npm", root: {}, workspace: {fast: ["check"]}},
+    {key: "r", match: $r, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}},
     {key: "e", match: $e, pm: "npm", root: {fast: ["check"]}, root_if: "\\.ts$", workspace: {}}
 ]}' >"$CLAUDE_GATE_CONFIG"
 
@@ -267,6 +293,37 @@ else
         ok "files outside workspaces with a tab or a line break: the warning names them escaped, in quotes, on one line"
     else bad "the warning about files outside workspaces: «$warn», out: ${out:0:600}"; fi
 fi
+
+# --- 9a. A dependent workspace, its fingerprint, and root scripts under GATE_SCOPE=all ------------
+# The green line of the gate without the trailing «\r» Git Bash may leave; empty when there is none.
+green_line() { printf '%s\n' "$out" | tr -d '\r' | grep '^\[gate\] green (fast):'; }
+# packages/api depends on packages/shared alone: an edit in shared alone puts api in scope too.
+echo 'export const more = 1' >>"$D/packages/shared/mod.ts"
+gate "$D"
+scoped "an edit in packages/shared alone: packages/api, which depends on it, is in the scope too" packages/shared packages/api
+if [[ "$scope" == *"added as dependents: packages/api (from packages/shared)"* ]]; then ok "an edit in packages/shared alone: the scope line says packages/api was added as its dependent"
+else bad "an edit in packages/shared alone: packages/api is not named as its dependent: $scope"; fi
+
+# Green under GATE_SCOPE=all, then an uncommitted edit in shared: the fingerprint of api covers
+# shared, so the script of api runs again instead of coming from the cache. The check reads the
+# green line, not npm.log: on Windows the fake npm writes no log.
+out="$(cd "$F" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+first="$(green_line)"
+echo 'export const more = 1' >>"$F/packages/shared/mod.ts"
+out="$(cd "$F" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+second="$(green_line)"
+fresh="${second%% (cache*}"
+if [ -n "$first" ] && [ "$rc" -eq 0 ] && [ -n "$second" ] && [[ "$fresh" == *" f/packages/api:check"* ]] && [[ "$fresh" == *" f/packages/shared:check"* ]]; then
+    ok "GATE_SCOPE=all, an uncommitted edit in packages/shared after a green run: the script of packages/api runs again, not from the cache"
+else bad "GATE_SCOPE=all, an edit in packages/shared after a green run: first green «${first}», then rc=$rc, «${second}», out: ${out:0:600}"; fi
+
+# root_if limits the root script to .ts, and only notes.md changes: GATE_SCOPE=all still runs it
+# (wave-gate runs every gate as GATE_SCOPE=all and must not get «nothing ran» for documents).
+printf 'notes\n' >"$R/notes.md"
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(green_line)" = "[gate] green (fast): r/.:check" ]; then
+    ok "GATE_SCOPE=all with only notes.md changed and root_if on .ts: the root script runs"
+else bad "GATE_SCOPE=all with only notes.md changed and root_if on .ts: rc=$rc, out: ${out:0:600}"; fi
 
 # --- 10. A plan the gate cannot read -----------------------------------------------------------------
 # A resolver that prints the old tab-separated plan (an old copy of the hooks), or JSON of another

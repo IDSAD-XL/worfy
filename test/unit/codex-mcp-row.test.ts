@@ -124,4 +124,13 @@ describe('codexIntegrationRow: the row of an Integration`s server', () => {
     expect(codexIntegrationRow(waiting, 'Jira — client A', null)).toMatchObject({ status: 'needs-auth', actions: ['reconnect'] })
     expect(codexIntegrationRow({ ...given, status: 'failed', error: 'connection refused', actions: ['reconnect'] }, 'Jira — client A', null)).toMatchObject({ status: 'failed', actions: ['reconnect'] })
   })
+
+  // mutation-2026-12-13-r5 ticket 06: worfy's own Sign in needs a person at the Session — an unattended one (Autopilot's)
+  // has nobody to press it, so a refused sign-in of an OAuth Integration offers Reconnect only there.
+  it('offers worfy`s own Sign in for a refused OAuth sign-in only when a person is at the Session', () => {
+    const failed = { ...given, status: 'failed' as const, error: 'connection refused', actions: ['reconnect' as const] }
+    expect(codexIntegrationRow(failed, 'L', 'err', { id: 'i', oauth: true, attended: false, note: null }).actions).toEqual(['reconnect'])
+    expect(codexIntegrationRow(failed, 'L', 'err', { id: 'i', oauth: true, attended: true, note: null }).actions).toEqual(['sign-in', 'reconnect'])
+    expect(codexIntegrationRow(failed, 'L', 'err', { id: 'i', oauth: false, attended: true, note: null }).actions).toEqual(['reconnect'])
+  })
 })

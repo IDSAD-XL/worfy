@@ -130,6 +130,15 @@ done
 rm -f "$GATE_DIR/none"
 "$WG" check "$S" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ "$(q "$S" s.status)" = green ] && ok "unverified: check again, now green" || bad "unverified: second check exit $rc status $(q "$S" s.status)"
+# red on the first run, then "not verified" (exit 3) on the repeat: the set is unverified, not green with flaky tests,
+# and merge merges nothing — nobody checked these PRs
+new_world unv-retry 1:a.txt 2:b.txt
+S="$W/state.json"; state "$S" null 1 2; touch "$GATE_DIR/redthen3"
+"$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" -eq 3 ] && [ "$(q "$S" s.status)" = unverified ] && [ "$(gate_count)" = 2 ] \
+    && ok "red then exit 3 on the repeat: status unverified, exit 3, 2 runs" || bad "red then exit 3: exit $rc status $(q "$S" s.status 2>&1) runs $(gate_count): $(tail -5 "$W/out")"
+"$WG" merge "$S" >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 0 ] && [ ! -s "$GH_LOG" ] && ok "red then exit 3 on the repeat: merge refuses, no gh call" || bad "red then exit 3: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
 
 # --- the Russian verdict lines of the gate of the release before --------------------------------
 # shortcut: accepts the old Russian token, remove after the next release

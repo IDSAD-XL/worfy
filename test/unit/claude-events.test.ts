@@ -70,6 +70,49 @@ describe('the Claude translation of SDK messages', () => {
     })
   })
 
+  // Stop ends a turn with aborted_streaming while the model writes, or with aborted_tools while a tool
+  // runs (a long Bash command); both are an interrupted turn, not a failed one. The recorded messages
+  // carry only aborted_streaming (mutation-2026-12-13-r4 ticket 12).
+  describe('a turn stopped by Stop is interrupted, whatever it was doing', () => {
+    const stopped = (terminalReason: string) => ({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      errors: [],
+      duration_ms: 1200,
+      num_turns: 2,
+      total_cost_usd: 0.01,
+      usage: { input_tokens: 10, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      terminal_reason: terminalReason,
+      uuid: 'u-1',
+      session_id: 's-1',
+    })
+
+    it.each([
+      ['aborted_tools', true],
+      ['aborted_streaming', true],
+      ['model_error', false],
+    ])('a result that ended with %s gives interrupted %s', (terminalReason, interrupted) => {
+      const events = sdkMessageToEvents(stopped(terminalReason), AT)
+      expect(events).toEqual([
+        {
+          type: 'result',
+          subtype: 'error_during_execution',
+          isError: true,
+          error: 'error_during_execution',
+          text: null,
+          costUsd: 0.01,
+          durationMs: 1200,
+          numTurns: 2,
+          usage: { inputTokens: 10, outputTokens: 20, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+          terminalReason,
+          interrupted,
+        },
+      ])
+      for (const event of events) expect(model.agentEvent.safeParse(event).success).toBe(true)
+    })
+  })
+
   it('leaves only the model in src/shared/agent/events.ts', () => {
     expect(Object.keys(model)).not.toContain('sdkMessageToEvents')
     expect(Object.keys(model)).not.toContain('toolResultText')

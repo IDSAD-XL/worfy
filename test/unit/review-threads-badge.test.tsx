@@ -229,6 +229,21 @@ describe('ReviewThreads on a Ticket', () => {
     // Read-only: the badge asked main for the snapshot and the model, never for a write.
     expect([...new Set(invoked)].sort()).toEqual(['prInbox.get', 'workflow.open'])
   })
+
+  it('a Ticket with two PRs, changes requested only on the first: the Ticket still waits for changes, and both PRs are its', async () => {
+    tickets = [ticket(12, { repos: ['web', 'api'], prs: [{ repo: 'web', number: 41 }, { repo: 'api', number: 7 }] })]
+    inbox = snapshotOf({ 'needs-fix': [row(WEB, 41, { reviewDecision: 'CHANGES_REQUESTED' })], waiting: [row(API, 7)] })
+    const { reviewsByTicket, default: ReviewThreads } = await load()
+    const reviews = reviewsByTicket(inbox, tickets).get('shop/12')
+    expect(reviews?.pulls.map((pull) => [pull.repo, pull.number, pull.changesRequested])).toEqual([
+      [WEB, 41, true],
+      [API, 7, false],
+    ])
+    expect(reviews?.changesRequested).toBe(true)
+    render(<ReviewThreads subject={subject(12)} />)
+    await screen.findByTestId('badge-review-threads')
+    expect(screen.getByTestId('review-threads-changes').textContent).toBe('changes requested')
+  })
 })
 
 // The approvals chip on the Ticket card (worfy-pr-review ticket 03, Q5 (a)): only while the PR is open and short of

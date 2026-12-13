@@ -1,7 +1,8 @@
 # 06 — неудачная отправка сообщения сохраняет выбор Masking для повтора
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
 
@@ -42,7 +43,9 @@ render рядом; существующие test-ы не меняются. Де�
       `masking.reset()`» (`src/renderer/session/MessageInput.tsx:457`) красный, без mutant-а — зелёный. Исполнитель
       ставит mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/session/MessageInput.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx` exit 1 with the mutant (if (failure === null) masking.reset() -> masking.reset()), exit 0 without it · mac - · 71b5eebc9053bae60a462a733def7cbc691c19f7
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx` exit 0, 13 passed; diff under test/ only adds a test and a default-off mount option · mac - · 71b5eebc9053bae60a462a733def7cbc691c19f7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +57,16 @@ render рядом; существующие test-ы не меняются. Де�
 - `src/renderer/session/MessageInput.tsx` — `send` (`:437`), `masking.choice()` (`:452`), `onSend` (`:453`), `reset` только после отправки (`:457`), текст обратно (`:460`).
 - `src/renderer/session/composer/masking-input.ts` — `choice` (`:214`), `reset` (`:215`).
 - `test/unit/masking-input-field.test.tsx` — `mount` (`:100`, `onSend` на `:110`), test уровня shield (`:154`), test «Send as is» (`:181`).
+
+## Итог
+
+- Новый test «a send that fails keeps Send as is with the text: the retry carries the same choice»
+  (`test/unit/masking-input-field.test.tsx:212`) в блоке «a masked piece and a selection»: paste ключа, клик по
+  placeholder-у, «Send as is», Enter — первая отправка не удалась, текст вернулся в поле, второй Enter уходит с тем же
+  `masking` `{ reveal: [‹API_KEY_1›] }`.
+- `mount` получил необязательный список ответов `onSend` (`:102`, `:114`); по умолчанию он пуст, и все прежние test-ы
+  идут как раньше: файл — 13 passed, ни один существующий test не изменён.
+- Код верен и сейчас: правки в `src/renderer/session/MessageInput.tsx` нет.
+- Mutant M4 (`if (failure === null) masking.reset()` → `masking.reset()`, `MessageInput.tsx:457`) — exit 1, красный
+  только новый test (у второй отправки `masking` нет). Второй mutant (`failure === null` → `failure !== null`) — exit 1,
+  красные новый test и test уровня shield. Без mutant-а — exit 0.

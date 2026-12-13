@@ -1,7 +1,8 @@
 # 10 — Turn, который после Stop всё же закончился нормально, не помечается прерванным
 
 Type: task
-Status: open
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M8
 
@@ -34,7 +35,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       `this.interrupted`» (`src/main/agent/session.ts:1369`) он красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/agent-session.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 1 with the mutant this.interrupted in session.ts:1369, exit 0 without it · mac - · 83182ddcd977076e9785d6d7e4c53da2a55f44af
 - [ ] Ни один существующий test и ни один существующий сценарий fake agent-а не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 (37 passed), only a new test and a new script interrupt-finished.jsonl added · mac - · 83182ddcd977076e9785d6d7e4c53da2a55f44af
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -46,3 +49,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/agent/session.ts` — событие `result` (`:1366`), правило `interrupted` (`:1367`, `:1369`).
 - `test/contract/agent-session.test.ts` — test Stop посреди turn-а (`:257`).
 - `test/fixtures/agent-scripts/` — сценарии fake agent-а, образец `interrupt.jsonl`.
+
+## Итог
+
+- Новый test «a turn that ends normally after interrupt is not marked interrupted»
+  (`test/contract/agent-session.test.ts:274`) идёт сразу за test-ом Stop. Новый сценарий fake agent-а
+  `test/fixtures/agent-scripts/interrupt-finished.jsonl` на `agent.interrupt` отвечает обычным концом turn-а: полный
+  ответ и `result` с `is_error: false`, `terminal_reason: "completed"`. Test ждёт `result` с `isError: false`,
+  `interrupted: false` и Session `idle`.
+- Код верен и сейчас: правки в `src/main/agent/session.ts` нет. Ни один существующий test и сценарий не тронут.
+- Mutant-ы в своём worktree: `(this.interrupted && event.isError)` → `this.interrupted` — exit 1, красный только новый
+  test; `(this.interrupted && event.isError)` → `(this.interrupted || event.isError)` — exit 1, тот же test. Без
+  mutant-а — exit 0, 37 test-ов.

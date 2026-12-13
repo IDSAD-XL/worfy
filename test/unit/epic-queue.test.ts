@@ -98,6 +98,13 @@ describe('epicOutcome', () => {
       tickets: [t(1, 'blocked', [], owner), t(2, 'open', [], { blockedParsed: false })],
       expected: STOP,
     },
+    // The numbers read from an unparsed line are not its real blockers, so pointing only at the owner Ticket proves nothing.
+    {
+      name: 'an open Ticket with an unparsed Blocked by line that names only the owner Ticket stops the Run',
+      reason: 'no-ready-wave',
+      tickets: [t(1, 'blocked', [], owner), t(2, 'open', [1], { blockedParsed: false })],
+      expected: STOP,
+    },
     { name: 'an open Ticket behind a missing blocker stops the Run', reason: 'no-ready-wave', tickets: [t(1, 'blocked', [], owner), t(2, 'open', [9])], expected: STOP },
     { name: 'a Ticket still in work stops the Run', reason: 'no-ready-wave', tickets: [t(1, 'blocked', [], owner), t(2, 'work')], expected: STOP },
     {

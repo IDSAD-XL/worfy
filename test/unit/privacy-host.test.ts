@@ -13,6 +13,7 @@ type Privacy = {
   hostNeedles: (hostname: unknown) => string[]
   findings: (text: string, options?: { hostname?: string }) => Finding[]
   maskText: (text: string, options?: { hostname?: string }) => string
+  mask: (value: unknown) => string
 }
 
 const privacy = createRequire(import.meta.url)('../../harness/lib/privacy.cjs') as Privacy
@@ -98,6 +99,58 @@ describe('findings and maskText with options.hostname', () => {
   it('a model-suffixed host is judged by the name before the suffix', () => {
     expect(rules(`the ${MB}-Pro answers`, `${MB}-Pro${LOCAL}`)).toEqual([])
     expect(rules('ssh qbits-iMac now', `qbits-iMac${LOCAL}`)).toEqual(['host'])
+  })
+})
+
+describe('findings and mask at the edges of a rule', () => {
+  // Paths, tokens and addresses are built from pieces too, so the personal data check does not find them here.
+  const MAC_HOME = '/Us' + 'ers/'
+  const WIN_HOME = 'C:\\Us' + 'ers\\'
+  const DOTTED = 'jane' + '.roe'
+  const TOKEN_BODY = 'aB3dE5fG7hJ9kL2mN4pQ6rS8'
+  const CGNAT = '10' + '0.'
+
+  const ruleAndText = (text: string): { rule: string; value: string }[] =>
+    privacy.findings(text).map((f) => ({ rule: f.rule, value: text.slice(f.index, f.index + f.length) }))
+
+  it.each([
+    ['a macOS home path', `see ${MAC_HOME}${DOTTED}/x now`],
+    ['a Windows home path', `see ${WIN_HOME}${DOTTED}\\x now`],
+  ])('a home folder name with a dot inside is a home-path finding in %s', (_label, text) => {
+    expect(ruleAndText(text)).toEqual([{ rule: 'home-path', value: DOTTED }])
+  })
+
+  it('a home folder name that starts with a dot is still a stand-in', () => {
+    expect(privacy.findings(`see ${MAC_HOME}.config/x now`)).toEqual([])
+  })
+
+  it.each(['p', 'o', 'u', 's', 'r'])('a GitHub token with the prefix gh%s_ is a token finding', (letter) => {
+    const token = `gh${letter}_${TOKEN_BODY}`
+    expect(ruleAndText(`token ${token} here`)).toEqual([{ rule: 'token', value: token }])
+  })
+
+  it.each([
+    ['', '…(0)'],
+    ['a', '…(1)'],
+    ['ab', 'a…(2)'],
+    ['abc', 'a…(3)'],
+    ['abcd', 'ab…(4)'],
+  ])('mask(%j) is %j', (value, masked) => {
+    expect(privacy.mask(value)).toBe(masked)
+  })
+
+  it.each([
+    ['the first address of the range', `${CGNAT}64.0.1`],
+    ['the last address of the range', `${CGNAT}127.255.254`],
+  ])('%s is a tailscale-ip finding', (_label, address) => {
+    expect(ruleAndText(`peer ${address} up`)).toEqual([{ rule: 'tailscale-ip', value: address }])
+  })
+
+  it.each([
+    ['just below the range', `${CGNAT}63.255.254`],
+    ['just above the range', `${CGNAT}128.0.1`],
+  ])('an address %s is no finding', (_label, address) => {
+    expect(privacy.findings(`peer ${address} up`)).toEqual([])
   })
 })
 

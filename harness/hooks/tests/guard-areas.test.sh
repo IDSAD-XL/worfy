@@ -370,6 +370,24 @@ console.log([at("C:\\Profiles\\someone\\AppData\\Roaming\\npm\\x"), at("c:/profi
 [ "$win" = "appdata claude-home ssh - worfy-data harness-home claude-home - true" ] && ok "the module on Windows: %APPDATA%, letter case, Git Bash, Cards open, worfy data, the Harness home, a folder above, Temp" \
     || bad "the module on Windows: $win"
 
+# --- the module on macOS paths, on any system ------------------------------------------------------------------------
+# The macOS file system ignores letter case by default: ~/.SSH/id is the file ~/.ssh/id, so the areas match in any case.
+# On Linux ~/.SSH is another folder. The platform is an argument, not the runner's, so every runner checks both.
+mac="$(node -e '
+const m = require(process.argv[1])
+const at = (p, home, platform) => {
+  const areas = m.protectedAreas({ env: { HOME: home }, platform, homedir: home, harnessHome: home + "/.claude/worfy-harness" })
+  const open = m.openPlaces(areas, { env: {}, platform })
+  return m.areaOf(p, areas, open, { platform })?.id || "-"
+}
+// A macOS home outside the usual root: the plugin carries no real-looking home folder path.
+const mh = "/Volumes/home/someone"
+console.log([at(mh + "/.SSH/id", mh, "darwin"), at(mh + "/.Claude/settings.json", mh, "darwin"),
+  at("/home/someone/.SSH/id", "/home/someone", "linux"), at("/home/someone/.ssh/id", "/home/someone", "linux")].join(" "))
+' "$LIB")"
+[ "$mac" = "ssh claude-home - ssh" ] && ok "the module on macOS: ~/.SSH and ~/.Claude are the protected folders; on Linux ~/.SSH is not, ~/.ssh is" \
+    || bad "the module on macOS: $mac"
+
 # --- the real home -----------------------------------------------------------------------
 after="$(real_home_snapshot "$REAL_HOME" "$T")"
 [ "$before" = "$after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" \

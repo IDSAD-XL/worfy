@@ -339,6 +339,25 @@ done
 (cd "$C" && node "$CHECK" --changed --root "$R/.scratch" --base HEAD) >"$T/out-root-other.txt" 2>&1; rc=$?
 [ "$rc" -eq 1 ] && grep -qF ".scratch/ep/issues/04-staged.md:1: email: " "$T/out-root-other.txt" \
     && ok "--root in a repository, run from another repository -> the root's repository is checked" || bad "--root from another repo: exit $rc: $(head -c 600 "$T/out-root-other.txt")"
+# A file that changed type (git status T): a symbolic link in the base, a regular file with a home path on the
+# branch. Both index entries are written with update-index --cacheinfo, so the case runs where Git Bash has no
+# symbolic links too; the file is checked like a changed one.
+TC="$T/typechange"; mkdir -p "$TC/.scratch/ep/issues"
+tg() { git -C "$TC" -c user.name=t -c user.email=t@example.com "$@"; }
+tg init -q -b main
+printf '../notes.md' >"$T/tc-link.txt"
+tg update-index --add --cacheinfo "120000,$(tg hash-object -w "$T/tc-link.txt"),.scratch/ep/issues/01-link.md"
+tg commit -q -m base
+tg checkout -q -b feature
+printf 'see %s\n' "$MAC_PATH" >"$TC/.scratch/ep/issues/01-link.md"
+tg update-index --cacheinfo "100644,$(tg hash-object -w .scratch/ep/issues/01-link.md),.scratch/ep/issues/01-link.md"
+tg commit -q -m feature
+tg diff --name-status main feature >"$T/tc-status.txt"
+(cd "$TC" && node "$CHECK" --changed --base main) >"$T/out-typechange.txt" 2>&1; rc=$?
+[ "$rc" -eq 1 ] && grep -q '^T' "$T/tc-status.txt" && grep -qF ".scratch/ep/issues/01-link.md:1: home-path: jd…(4)" "$T/out-typechange.txt" \
+    && ok "--changed: a link replaced by a file (status T) is checked -> home-path finding" \
+    || bad "type change: exit $rc, status $(cat "$T/tc-status.txt"): $(head -c 600 "$T/out-typechange.txt")"
+l="$(leaks "$T/out-typechange.txt")"; [ -z "$l" ] && ok "type change: no value printed whole" || bad "type change leaks: $l"
 
 # --- 7. clips (.webm, .mp4): container metadata, sound, size, duration ------------------------------------------------
 # The clips are built from bytes by fixtures/evidence/mkclip.cjs: EBML elements and ISO BMFF boxes, no frames. Each

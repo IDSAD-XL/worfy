@@ -18,7 +18,7 @@ import { AUTOPILOT_OWNS_ORCHESTRATOR, Orchestrators } from '../../src/main/agent
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore, UNATTENDED_MODE_MESSAGE } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
-import { Autopilot, alreadyRunning, selfProjectRefusal, SELF_PROJECT_MESSAGE, STOP_TEXT, type AutopilotDeps } from '../../src/main/autopilot/run'
+import { Autopilot, alreadyRunning, RunningElsewhere, runningElsewhere, selfProjectRefusal, SELF_PROJECT_MESSAGE, STOP_TEXT, type AutopilotDeps } from '../../src/main/autopilot/run'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { autopilotHandlers, gitCommonDir, workflowWatch } from '../../src/main/ipc/autopilot'
 import { sendFromCard } from '../../src/main/ipc/card-api'
@@ -1199,6 +1199,27 @@ describe('the autopilot channels', () => {
     }
     expect(calls).toEqual([])
     expect(await invoke('autopilot.start', { projectId: 'p', epic: 'busy' })).toEqual({ ok: false, error: 'autopilot.start failed: The Orchestrator is in a turn' })
+  })
+
+  it('autopilot.start without override is not «Start anyway»: the run gets override false and its refusal for a Run on another Machine comes back as runningElsewhere (mutation-2026-12-13-r4 ticket 02)', async () => {
+    const overrides: unknown[] = []
+    const autopilot = {
+      start: (_projectId: string, epic: string, options?: { override?: boolean }) => {
+        overrides.push(options?.override)
+        // Autopilot.start refuses a run the same Epic has on another Machine unless the start is «Start anyway».
+        if (options?.override !== true) return Promise.reject(new RunningElsewhere(epic, 'Studio'))
+        return Promise.resolve(state())
+      },
+      stop: () => Promise.resolve(state()),
+      forceStop: () => Promise.resolve(state()),
+      state: () => state(),
+    }
+    const invoke = await ipcOver({ './autopilot.ts': async () => autopilotHandlers(() => autopilot as never) })
+    const refused = { ok: true, value: { runningElsewhere: { epic: 'e', machine: 'Studio', message: runningElsewhere('e', 'Studio') } } }
+    expect(await invoke('autopilot.start', { projectId: 'p', epic: 'e' })).toEqual(refused)
+    expect(await invoke('autopilot.start', { projectId: 'p', epic: 'e', override: false })).toEqual(refused)
+    expect(await invoke('autopilot.start', { projectId: 'p', epic: 'e', override: true })).toEqual({ ok: true, value: state() })
+    expect(overrides).toEqual([false, false, true])
   })
 
   it('autopilot.stop and autopilot.state pass only the Project and strip unknown keys', async () => {
