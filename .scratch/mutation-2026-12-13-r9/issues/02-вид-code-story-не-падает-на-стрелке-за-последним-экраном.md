@@ -1,7 +1,7 @@
 # 02 — вид Code story не падает на → за последним экраном
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:35Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M10
 
@@ -38,7 +38,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/renderer/stories/StoryView.tsx:600`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/story-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/stories/StoryView.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-view.test.tsx` exit 1 with the mutant next > screens.length at StoryView.tsx:600 (only the new test red, 20 of 21 green), exit 0 without it (21 of 21) · mac - · 098710248aa9cb747ebeb8af5cdc1dfc9ef50f79
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-view.test.tsx` exit 0, 21 of 21; the diff only adds one test · mac - · 098710248aa9cb747ebeb8af5cdc1dfc9ef50f79
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -49,3 +51,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/renderer/stories/StoryView.tsx` — `go` (`:599`, граница на `:600`), `markOf(screens[index]!)` (`:622`), клавиши (`:652`), клик по сцене (`:669`), `screens[index]!` (`:672`).
 - `test/unit/story-view.test.tsx` — `press` (`:56`), `clickStage` (`:59`), test листания (`:67`).
+
+## Итог
+
+- Новый test `stays on the last screen when → or the right half asks for one past it` в
+  `test/unit/story-view.test.tsx:97-112`, в блоке «the story of a PR…», сразу после test-а листания: клик по последнему
+  сегменту pr-ru («5 of 5»), затем → и клик по правой половине сцены (`clickStage(800)`); после каждого — «5 of 5»,
+  последний сегмент `data-state="current"`, заголовок экрана тот же.
+- Код верен и сейчас: правки в `src/renderer/stories/StoryView.tsx` нет. Существующие test-ы не тронуты; файл — 21 passed.
+- Mutant M10 (`next >= screens.length` → `next > screens.length`, `StoryView.tsx:600`) — exit 1, красный только новый
+  test. Второй mutant (клик по сцене зовёт `setIndex(...)` вместо `go(...)`, `StoryView.tsx:669`) — exit 1, тоже красный
+  только новый test: до него клик по правой половине на последнем экране не держал ни один test. Без mutant-ов — exit 0.
+- Code story: [stories/02-вид-code-story-не-падает-на-стрелке-за-последним-экраном.md](../stories/02-вид-code-story-не-падает-на-стрелке-за-последним-экраном.md).
