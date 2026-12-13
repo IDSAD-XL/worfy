@@ -97,6 +97,29 @@ describe('dedup and gluing', () => {
     expect(core.items(PROJECT).map((item) => item.state)).toEqual(['new', 'dismissed'])
   })
 
+  it('a snoozed item stays snoozed when its subject has news the same day', () => {
+    const time = clock('2026-11-13T09:00:00Z')
+    const core = coreOver(dataRoot(), time.now)
+    const snoozed = core.ingest(waits(1, 'r1'))!
+    core.mark(PROJECT, snoozed.id, 'snoozed')
+    time.add(HOUR)
+    core.ingest(waits(1, 'r2'))
+    expect(core.items(PROJECT).map((item) => [item.id, item.revision, item.events, item.state])).toEqual([[snoozed.id, 'r2', 2, 'snoozed']])
+  })
+
+  it('an open item of yesterday stays open when its subject has news today; the news is an item of its own', () => {
+    const time = clock('2026-11-12T09:00:00Z')
+    const core = coreOver(dataRoot(), time.now)
+    const yesterday = core.ingest(waits(1, 'r1'))!
+    time.set('2026-11-13T09:00:00Z')
+    const today = core.ingest(waits(1, 'r2'))!
+    expect(today.id).not.toBe(yesterday.id)
+    expect(core.items(PROJECT).map((item) => [item.id, item.revision, item.state])).toEqual([
+      [yesterday.id, 'r1', 'new'],
+      [today.id, 'r2', 'new'],
+    ])
+  })
+
   it('resolve closes the open items of the subject; a later event opens it again', () => {
     const time = clock('2026-11-13T09:00:00Z')
     const core = coreOver(dataRoot(), time.now)
