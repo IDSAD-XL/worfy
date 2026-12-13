@@ -133,3 +133,21 @@ LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$S" --watch >"$W/out" 2>&1; rc=$?
    Ответ: review требует, чтобы red, который видел этот run, дошёл до verdict-а; выбрасывается только ожидание CI,
    из-за которого run ждал бы впустую.
    Строки: `harness/bin/land:2195-2195`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED: worfy-polish/245 — a pass that flushes nothing keeps the last flush result and drops only the documents PR's own CI wait
+>
+> Review depth: medium (narrow round 2, lens correctness).
+>
+> - The round 1 finding is closed: with the round 1 head's land, "watch kept" and "watch red" are red (exit 0 instead of 2); with 09d65b6da both are green. "watch gone" (the original endless "waiting 300 s for CI") stays green on both heads.
+> - Loop read at harness/bin/land:2159-2203: a stale `ci` wait is dropped on a pass without a flush, a flushing pass replaces `flushed` whole, a fresh red is not lost (only `kind === "ci"` is dropped). The two CI waits still kept (a held entry, a failed flush's own wait) are pre-existing and not made worse.
+> - harness/bin/land:2195 [low] — when the queue file cannot be read between passes (a broken file or EACCES), `docsPrOpen` and `flushDue` answer false and a pass-1 `ci` wait is dropped: green where main would say unverified. Read only, not reproduced; keep the wait when the queue read fails.
+>
+> Checked: mutants "drop a wait of any kind" (watch red FAIL) and "never drop" (watch gone FAIL, exit 3) are red; land-docs-hold.test.sh 38 passed, land.test.sh, land-check, land-docs-queue, land-epic-story, land-stage, land-story exit 0; story-check exit 0 on 09d65b6da; «Итог» and the code story match the code.
+
+Code: `harness/bin/land:2195-2195` · key lines: 2195
+
+```
+        if (!flushedNow && flushed.prWait && flushed.prWait.result.kind === "ci") {
+```

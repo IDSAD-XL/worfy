@@ -1,7 +1,7 @@
 # 245 — `land --watch` не ждёт documents PR, который влил другой run
 
 Type: task
-Status: claimed 2026-12-13T06:17Z
+Status: done 2026-12-13T07:09Z
 PR: #2984
 Branch: worfy-polish/245
 Blocked by: —
@@ -40,15 +40,20 @@ Source: Orchestrator 2026-12-13, land #2928 завис после merge.
   когда documents PR влил другой run (один poll, `LAND=green`, exit 0, а не poll за poll-ом до `LAND_WATCH_S`).
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-hold.test.sh` exit 0 (passed 36; before the fix failed 1, watch gone: exit 3, LAND=unverified after polls until LAND_WATCH_S) · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-hold.test.sh` exit 0 (passed 38; rework r1: watch kept and watch red failed on the r0 head, exit 0 instead of 2) · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
+  - evidence: review pass · PR #2984 · - - · 09d65b6dab41bd61cd05761ed21104a664ad9b6a
 - [ ] Ни один существующий test не изменён; все shell test-ы `land` и vitest-файлы, которые читают `bin/land`,
   зелёные.
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-check`, `land-docs-queue`, `land-epic-story`, `land-stage`, `land-story` exit 0; `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts test/unit/dev-speed.test.ts test/contract/ci-workflow.test.ts test/contract/harness-evals-run.test.ts` exit 0; only an added case in land-docs-hold.test.sh · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-check`, `land-docs-queue`, `land-epic-story`, `land-stage`, `land-story` exit 0; `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0; only added cases in land-docs-hold.test.sh · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
+  - evidence: review pass · PR #2984 · - - · 09d65b6dab41bd61cd05761ed21104a664ad9b6a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
+  - evidence: review pass · PR #2984 · - - · 09d65b6dab41bd61cd05761ed21104a664ad9b6a
 - [ ] Windows job `harness-scripts` в CI зелёный (правка скрипта Harness — платформенный PR).
+  - evidence: review pass · PR #2984 · - - · 09d65b6dab41bd61cd05761ed21104a664ad9b6a
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49078599734/job/150972085862 · ci - · 09d65b6dab41bd61cd05761ed21104a664ad9b6a
 
 ## Тесты
 
