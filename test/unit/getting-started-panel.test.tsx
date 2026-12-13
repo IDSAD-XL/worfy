@@ -332,6 +332,17 @@ describe('the Getting started panel', () => {
     expect(useGuide.getState().open).toBe(true)
   })
 
+  it('"Show steps" on the screen Done brings back the list of the six steps', async () => {
+    const steps6 = Object.fromEntries(['1', '2', '3', '4', '5', '6'].map((step) => [step, '2026-10-30T09:00:00.000Z']))
+    await renderPanel(snapshot({ steps: steps6 }))
+    const panel = await waitFor(region)
+    expect(within(panel).queryByRole('list', { name: 'Steps' })).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show steps' }))
+    const list = within(panel).getByRole('list', { name: 'Steps' })
+    expect(within(list).getAllByTestId('getting-started-step')).toHaveLength(6)
+    expect(within(panel).queryByRole('button', { name: 'Show steps' })).toBeNull()
+  })
+
   it('step 1: "Open checks" opens the first-run checks', async () => {
     const { useFirstRun } = await import('../../src/renderer/shell/first-run-store')
     useFirstRun.setState({ open: false, report: { checks: [], checkedAt: '2026-10-30T09:00:00.000Z' } })
