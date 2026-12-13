@@ -509,6 +509,34 @@ describe('the secret variables of a stdio server', () => {
       await exited
     }
   }, ms(20_000))
+
+  /** A stdio Integration that needs a token and one secret variable, `A`; the server is never started here. */
+  const addStdioWithToken = async (b: Bench): Promise<string> => {
+    const added = (await b.call('integrations.add', {
+      projectId: 'p1',
+      service: 'custom',
+      label: 'Local tool with a token',
+      auth: 'bearer',
+      transport: { kind: 'stdio', command: 'local-tool', args: [], env: {}, secretEnv: ['A'] },
+    })) as { integration: { id: string } }
+    return added.integration.id
+  }
+
+  it('with only its token set it still needs sign-in: every secret is needed, not one of them', async () => {
+    const b = bench()
+    const id = await addStdioWithToken(b)
+    expect(await setSecret(b, id, ALPHA)).toEqual({ status: { state: 'needs-sign-in' } })
+    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' } }] })
+  })
+
+  it('with its variable and then its token set it is signed-in, and no HTTP check of the token was made', async () => {
+    const b = bench()
+    const id = await addStdioWithToken(b)
+    expect(await b.call('integrations.setSecret', { id, part: 'env:A', value: 'stdio-variable-value' })).toEqual({ status: { state: 'needs-sign-in' } })
+    expect(await setSecret(b, id, ALPHA)).toEqual({ status: { state: 'signed-in' } })
+    expect(stub.log).toEqual([])
+    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'signed-in' } }] })
+  })
 })
 
 // worfy-connector-catalogue ticket 02 (Seam 2): a row from Claude plugins does not say how it signs in, and its server
