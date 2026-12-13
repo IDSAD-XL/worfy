@@ -1,7 +1,7 @@
 # 06 — Silent mode: репозиторий внутри Workflow folder остаётся только для чтения
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:14Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M3
 
