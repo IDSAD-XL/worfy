@@ -1,7 +1,8 @@
 # 05 — preflight: устаревший main, дубликат ADR в Full mode, номер migration ветки
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:09Z
+Branch: mutation-2026-12-13-r4/05
 Blocked by: —
 Source: [spec.md](../spec.md), разделы «Выжившие — HIGH» и «Выжившие — MED», находки H5, H6 и M9
 
@@ -53,7 +54,9 @@ Source: [spec.md](../spec.md), разделы «Выжившие — HIGH» и �
       worktree, запускает файл (`bash harness/bin/tests/preflight.test.sh`), снимает mutant
       (`git checkout -- harness/bin/preflight`) и записывает exit code каждого из трёх прогонов с mutant-ом (не 0) и
       прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/preflight.test.sh` exit 1 with mutant H5 (block of a stale main removed, preflight:583), exit 1 with H6 (block of a duplicate ADR on the base removed, :668), exit 1 with M9 (brMax >= next to brMax > next, :733), exit 0 without a mutant (58 passed) · mac - · d2235ad7a7a0718e02f42e9f65a39a970dce4779
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/preflight.test.sh` exit 0, 58 passed, 0 failed; the diff only adds section 4h2, no existing line changed · mac - · d2235ad7a7a0718e02f42e9f65a39a970dce4779
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -65,3 +68,20 @@ Source: [spec.md](../spec.md), разделы «Выжившие — HIGH» и �
 
 - `harness/bin/preflight` — `checkMain` (`:556`), устаревший main (`:583`), `checkAdr` (`:661`), дубликат ADR (`:668`), `checkMigrations` (`:695`), номер в ветке (`:733`).
 - `harness/bin/tests/preflight.test.sh` — проект `reg` (`:56`), раздел 4d (`:146`), раздел 4h (`:220`), проверка migration (`:255`).
+
+## Итог
+
+- Новый раздел 4h2 в `harness/bin/tests/preflight.test.sh:268` — три проекта Full mode со своим origin в локальном
+  bare-репозитории:
+  - `:275` — устаревший main: второй clone пушит commit, первый делает `git fetch` и работает на самой ветке main →
+    последняя строка `BLOCKED: working on a stale main (behind by 1)`, exit 1 (`:284`). Контрольный случай (`:287`):
+    то же дерево на ветке `work` → только предупреждение `! main is behind origin/main by 1 — …` и GO.
+  - `:291` — на `origin/main` лежат `docs/adr/0005-a.md` и `docs/adr/0005-b.md` → последняя строка начинается с
+    `BLOCKED: duplicate ADR 0005 on origin/main`, exit 1 (`:307`).
+  - тот же прогон: локальный journal кончается на idx 2, ветка `origin/feat/m` взяла idx 3 → строка
+    `! migration number 0003 taken in origin/feat/m — a rebase will not free it: …` (`:311`).
+- Код верен и сейчас: правки в `harness/bin/preflight` нет. Существующие test-ы файла не тронуты.
+- Mutant-ы в своём worktree (каждый снят `git checkout -- harness/bin/preflight`): H5 — убран
+  `block(working on a stale main …)` — exit 1; H6 — убран `block(duplicate ADR … on …)` — exit 1; M9 —
+  `brMax >= next` → `brMax > next` — exit 1; дополнительный — `if (BRANCH === MAIN)` → `if (true)` — exit 1
+  (красный контрольный случай на ветке `work`). Без mutant-а — exit 0, 58 test-ов.
