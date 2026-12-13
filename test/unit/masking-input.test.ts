@@ -112,6 +112,20 @@ describe('Send as is', () => {
     expect(masker.forDriver(sent.text, [], null, { reveal: ['‹API_KEY_1›'], maskedIn: { masker, id: null } })).toBe(`key ${KEY} mail ‹EMAIL_1›\n\n${MODEL_LINE}`)
   })
 
+  it('gives the driver and the preview the value byte for byte, its `$` signs included', () => {
+    // String.prototype.replaceAll reads `$$`, `$&`, `` $` `` and `$'` in a replacement string as patterns.
+    const { masker } = bench({ level: 'secrets' })
+    const value = 'pa$$w$&rd'
+    const placeholder = masker.maskPiece(value, null)
+    const choice = { reveal: [placeholder] }
+    const sent = masker.message(`login ${placeholder} now`, [], null, choice)
+    expect(sent.text).toBe(`login ${placeholder} now`)
+    const driver = masker.forDriver(sent.text, [], null, { ...choice, maskedIn: { masker, id: null } })
+    // Its only placeholder goes as it is, so no model line follows.
+    expect(driver).toBe(`login ${value} now`)
+    expect(masker.preview(`login ${placeholder} now`, null, choice)).toBe(driver)
+  })
+
   it('opens nothing for a placeholder of no value in this Session', () => {
     const { masker } = bench({ level: 'secrets' })
     expect(masker.forDriver('see ‹API_KEY_4›', [], null, { reveal: ['‹API_KEY_4›'], maskedIn: { masker, id: null } })).toBe(`see ‹API_KEY_4›\n\n${MODEL_LINE}`)

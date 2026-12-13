@@ -1,7 +1,8 @@
 # 01 — «Send as is» отдаёт агенту и в preview значение байт в байт, со знаками `$` тоже
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:17Z
+Branch: audit-code-2026-12-13/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Masking», находка correctness-integrations-1
 
