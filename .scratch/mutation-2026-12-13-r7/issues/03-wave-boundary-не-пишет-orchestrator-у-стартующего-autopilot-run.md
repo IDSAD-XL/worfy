@@ -1,7 +1,8 @@
 # 03 — Wave boundary не пишет Orchestrator-у, которого берёт стартующий Autopilot run
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:52Z
+Branch: mutation-2026-12-13-r7/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H4
 
