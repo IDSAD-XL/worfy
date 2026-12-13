@@ -1,7 +1,7 @@
 # 07 — тег сохраняется, когда человек уходит из поля без Enter; Pin двигает только незакреплённые Node
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:51Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S27-M14 и S27-M15
 
