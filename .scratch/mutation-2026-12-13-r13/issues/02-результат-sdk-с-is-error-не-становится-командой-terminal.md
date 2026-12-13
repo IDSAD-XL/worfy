@@ -1,7 +1,7 @@
 # 02 — результат SDK с `is_error` не становится командой в строке Terminal
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:35Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M6
 
