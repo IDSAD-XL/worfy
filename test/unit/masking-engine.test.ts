@@ -102,6 +102,36 @@ describe('Secrets in assignments and options', () => {
     expect(mask(`key:\n${block}\ndone`, secrets)).toBe('key:\n‹PRIVATE_KEY_1›\ndone')
   })
 
+  it('masks a password that only starts like a reference or has brackets inside its quotes', () => {
+    expect(mask('password="Ab(1)x9Z"', secrets)).toBe('password="‹PASSWORD_1›"')
+    expect(mask('PASSWORD=$ecr3t!x', secrets)).toBe('PASSWORD=‹PASSWORD_1›')
+    expect(mask('mysql://root:%40dm1n@host', secrets)).toBe('mysql://root:‹PASSWORD_1›@host')
+  })
+
+  it.each([
+    'PASSWORD=$DB_PASSWORD',
+    'PASSWORD=${X}',
+    'token = process.env.X',
+    'password: <password>',
+    "password='%s'",
+    'password="{{ secrets.DB }}"',
+    'PASSWORD=%DB_PASSWORD%',
+    'PASSWORD=$env:DB_PASSWORD',
+    'PASSWORD="$(cat /run/secrets/db)"',
+    'curl -u deploy:$(cat token.txt) https://ci.example.com',
+    'password: "%{db_password}"',
+    'mysql://root:${DB_PASSWORD}@localhost',
+  ])('leaves the reference %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  it.each(['const token = {value: x}', 'const password = <string>input', 'password = (await vault.read("db")).value'])(
+    'leaves the code %s as it is',
+    (text) => {
+      expect(mask(text, secrets)).toBe(text)
+    },
+  )
+
   it('leaves the working folder of PWD alone and masks a *_PWD password', () => {
     expect(mask('PWD=/home/someone/app', secrets)).toBe('PWD=/home/someone/app')
     expect(mask('DB_PWD=Hunter42x', secrets)).toBe('DB_PWD=‹PASSWORD_1›')
