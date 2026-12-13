@@ -1,7 +1,7 @@
 # 01 — Сообщение агента не пропадает после tool-а и служебного текста
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:32Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1; раздел «Выжившие — MED», находка M3
 
@@ -44,9 +44,12 @@ Test-ы остаются зелёными. Блок `foldTranscript` (`test/unit
       (`src/renderer/session/fold.ts:181`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/session-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/session/fold.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 1 with mutant H1 (fold.ts:181 reset removed, new test red), exit 0 without it (100 passed) · mac - · 5127424531f11022479c16dff605f68b951fb7fe
 - [ ] Test 2 там же: с mutant-ом M3 «`event.synthetic ? null : streamingText` → `streamingText`» (`:175`) он красный,
       без mutant-а — зелёный; оба exit code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 1 with mutant M3 (fold.ts:175 slot = streamingText, new test red), exit 0 without it (100 passed) · mac - · 5127424531f11022479c16dff605f68b951fb7fe
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx` exit 0 (100 passed); the diff only adds two tests · mac - · 5127424531f11022479c16dff605f68b951fb7fe
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +60,15 @@ Test-ы остаются зелёными. Блок `foldTranscript` (`test/unit
 
 - `src/renderer/session/fold.ts` — `foldTranscript` (`:97`), `streamingText` (`:103`), ветка `delta` (`:160`), ветка `text` (`:173`), служебный текст (`:175`), сброс (`:181`), ветка `tool_use` (`:198`).
 - `test/unit/session-view.test.tsx` — helper-ы (`:42`, `:50`, `:51`), блок `foldTranscript` (`:58`).
+
+## Итог
+
+- Код верен: оба новых test-а зелёные на текущем `src/renderer/session/fold.ts`, правки кода нет.
+- Два test-а в `test/unit/session-view.test.tsx`, в блоке `foldTranscript`, сразу за первым test-ом:
+  `:71` — delta A → text A → tool_use → delta B → text B даёт строки `text`, `tools`, `text` (`A whole` и
+  `B whole`, обе `streaming: false`); `:78` — delta `part`, потом text с `synthetic: true` даёт две строки `text`:
+  `part` с `streaming: true` и `service` с `synthetic: true`.
+- Mutant H1 (убран `streamingText = null`, `fold.ts:181`): test `:71` красный, exit 1; без него — 100 из 100, exit 0.
+- Mutant M3 (`event.synthetic ? null : streamingText` → `streamingText`, `fold.ts:175`): test `:78` красный, exit 1;
+  без него — 100 из 100, exit 0.
+- `pnpm typecheck` и `pnpm lint` — exit 0. `ci-ok` на head PR ждёт Orchestrator.
