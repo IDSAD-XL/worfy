@@ -47,9 +47,23 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       S27-M9 «удалено `?? sent?.text`» (`:466`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает
       test-ы (`node scripts/vitest-electron.mjs test/unit/quote-comments-ui.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/session/QuoteCommentParts.tsx`) и записывает exit code с mutant-ом и без как evidence.
+  - evidence: test-run pass · S27-M7, S27-M8, S27-M9 each applied alone: `node scripts/vitest-electron.mjs test/unit/quote-comments-ui.test.tsx` exit 1 (one new test red each); without mutants exit 0 · mac - · 579859a45f47384a36281dde1ba59da1d87fbdd6
 - [ ] Test-ы проходят через то, что видит и делает человек (роли, текст, события ввода); ни один существующий test не
       изменён; остальные test-ы файла и `test/unit/composer-popovers.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quote-comments-ui.test.tsx test/unit/composer-popovers.test.tsx` exit 0 (58 tests) · mac - · 579859a45f47384a36281dde1ba59da1d87fbdd6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 579859a45f47384a36281dde1ba59da1d87fbdd6
+
+## Итог
+
+Код не менялся: три новых test-а зелёные на нём как есть. В `test/unit/quote-comments-ui.test.tsx` добавлены:
+«Esc in a popover changed by an image alone…» и «a paste of plain text into the field is left to the field…» в блоке
+«the popover» (`:273`, `:286`); «the card of a sent comment shows the text it went with…» (`:511`) — в блоке «the popover
+and the card on the kit», рядом со своим образцом (`:487`), потому что берёт оттуда helper `settle`. Каждый mutant
+поставлен отдельно: S27-M7 — exit 1, красный только test картинки и Esc; S27-M8 — exit 1, красный только test вставки
+текста; S27-M9 — exit 1, красный только test карточки. Без mutant-ов — exit 0 (51 test); вместе с
+`test/unit/composer-popovers.test.tsx` — exit 0 (58). Существующие test-ы не тронуты. `pnpm lint`, `pnpm typecheck` —
+exit 0. `ci-ok` на head PR этот исполнитель не ждал.
 
 ## Тесты
 
