@@ -56,11 +56,15 @@ prune и поле `root` записи, но не текст, который `cla
       `others.length < 2`» (`harness/bin/worktree-lock:341`) он красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает файл (`bash harness/bin/tests/worktree-lock-prune.test.sh`), снимает mutant
       (`git checkout -- harness/bin/worktree-lock`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant H6 (others.length < 2 at harness/bin/worktree-lock:341), exit 0 without it · mac - · ab4dd37e0
 - [ ] Test 2 там же: с mutant-ом M2 «убрать `|| prev !== ids`» (`:431`) он красный, без mutant-а — зелёный; оба exit
       code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant M2 (no || prev !== ids at harness/bin/worktree-lock:431), exit 0 without it · mac - · ab4dd37e0
 - [ ] Test 3 там же: с mutant-ом M7 «убрать `now - e.seen <= TTL_MS`» (`:245`) он красный, без mutant-а — зелёный;
       оба exit code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 1 with mutant M7 (no now - e.seen <= TTL_MS at harness/bin/worktree-lock:245), exit 0 without it · mac - · ab4dd37e0
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/worktree-lock-prune.test.sh` exit 0 (passed 42, failed 0; only a new section 6b added) · mac - · ab4dd37e0
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
