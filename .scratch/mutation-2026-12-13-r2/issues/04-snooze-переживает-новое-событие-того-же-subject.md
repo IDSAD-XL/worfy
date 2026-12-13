@@ -42,7 +42,9 @@ test `test/unit/assistant-attention-core.test.ts:88` берёт `seen` (он и 
       красные, без mutant-а — зелёные. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts`), снимает mutant (`git checkout`) и
       записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts` exit 1 with mutant M5 at attention-core.ts:362 (2 new tests red), exit 0 after git checkout · mac - · 5b11a8cd2a2585968fa3b572b6240a85b2c885c7
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-attention-core.test.ts` exit 0, 25 of 25; diff adds tests only · mac - · 5b11a8cd2a2585968fa3b572b6240a85b2c885c7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +56,15 @@ test `test/unit/assistant-attention-core.test.ts:88` берёт `seen` (он и 
 - `src/main/assistant/core/attention-core.ts` — `ingest` (`:185`, вызов `settle` `:193`, склейка `:214`), `mark` (`:321`), `settle` (`:354`, условие `:362`).
 - `src/shared/assistant/attention.ts` — `OPEN_STATES` (`:42`).
 - `test/unit/assistant-attention-core.test.ts` — `waits` (`:39`), test `seen` и `dismissed` (`:88`).
+
+## Итог
+
+- Код верен: новые test-ы зелёные на текущем `attention-core.ts`, правки кода нет.
+- Два test-а в `test/unit/assistant-attention-core.test.ts` (`:100`, `:110`), сразу за test-ом `seen` и `dismissed`:
+  snoozed item после события того же subject-а в тот же день остаётся `snoozed` (событие склеено в него: `r2`,
+  `events: 2`); item вчерашнего дня остаётся `new`, а событие сегодняшнего дня — отдельный item.
+- Mutant M5 (убрано `(state === 'stale' && item.condition === undefined)`, `attention-core.ts:362`): оба новых test-а
+  красные, exit 1; без него — 25 из 25, exit 0.
+- Второй mutant: склейка (`attention-core.ts:214`) делает `new` всё, кроме `dismissed` (`glued.state !== 'dismissed'`).
+  Его ловит только новый test snooze — exit 1, один красный; до Ticket-а он выживал бы.
+- Существующие test-ы не тронуты.
