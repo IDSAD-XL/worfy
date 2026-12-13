@@ -68,7 +68,10 @@
 //     code PRs wait; fix forward until <time + 1 h>, then revert #<PR>`: the culprit is the PR whose merge commit has
 //     the first red push run after the last green one (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`), <time>
 //     when that run finished; with no green run among the newest 50, the culprit is older and the reason says to find
-//     it by hand. A PR with documents only still merges: docs_only, the project's rule, gets the PR's changed paths
+//     it by hand. Runs of code between the two that finished cancelled tested less (worfy's CI cancels the waiting macOS
+//     jobs of an older push when a newer one comes): unless a job of the stage is the red one, their PRs are suspects
+//     too, `(#<PR>, <time>; or #<A> and #<B> before it, whose push runs were cancelled)` and `then revert the culprit
+//     among #<A>, #<B> and #<PR>` (untestedBefore). A PR with documents only still merges: docs_only, the project's rule, gets the PR's changed paths
 //     and exits 0. The newest run being rerun holds code PRs until its verdict. gh unable to read the
 //     runs — the PR waits (unverified), never merges. Each reading of the runs keeps the file
 //     <gate state>/main-red-<key>.json for worfy (see markMain): written while the branch is red, removed once it is not,
@@ -701,7 +704,8 @@ function runlessWait(st, sha) {
 // --- the marker of a red main branch: <gate state>/main-red-<key>.json -------------------------------------------
 // worfy reads it (by the same key as the gate markers) instead of asking gh itself: {sha, pr, since, url, line, at} — the commit of
 // the first red push run after the last green one, its PR's number (null: no PR, or older than the runs read), when that
-// run finished, its URL, the line for the orchestrator (mainRed) and when the file was written. mainGreen writes it on
+// run finished, its URL, the line for the orchestrator (mainRed) and when the file was written. `pr` is the culprit's PR
+// alone: the other candidates (the PRs of cancelled runs below a red one, untestedBefore) are only in `line`. mainGreen writes it on
 // every reading that finds the branch red and removes it on every reading that finds it not red; a rerun of the red run
 // in progress and a reading that failed leave it as it is. key is the gate registry's entry for the checkout
 // (hooks/gate-resolve.mjs --which, the key of the gate's own markers red-<key>-<tag>), the folder the gate's state folder
@@ -750,6 +754,21 @@ function markMain(st, red) {
         } catch {}
     }
 }
+// The commits a red job outside the stage may come from besides the culprit's: those of code whose push runs between the
+// culprit's run and the last green one finished cancelled (cancelled: the runs listed newest first). Such a run checked
+// less than the others: a project whose CI cancels the waiting jobs of an older push when a newer one comes (worfy runs the
+// macOS jobs of the newest push only, ci.yml) leaves them untested there, and the red run tests their code with its own.
+// Returns their PRs ("#N", else the short SHA), oldest first; a red job of the stage is the culprit's own (a cancelled
+// run whose stage went red would be the culprit itself), and so is every red without a cancelled run below it.
+// shortcut: with a red job of the stage it names no cancelled run, even one cancelled before its own stage passed; redo when
+// a whole push run on main gets cancelled (ci.yml gives each push its own group, so only the macOS jobs are cancelled now).
+function untestedBefore(st, cancelled, stageRed) {
+    if (stageRed) return []
+    return cancelled
+        .filter((r) => !documentsCommit(st, r.headSha))
+        .reverse()
+        .map((r) => culpritPr(st, r.headSha) || short(r.headSha))
+}
 // The state of the main branch: throws Wait when a PR with code may not merge now. The culprit is the first red push
 // run after the last green one. With no green one among the newest MAIN_RUNS, the culprit is older than they are, unless
 // they are the whole history of the branch.
@@ -767,8 +786,12 @@ function mainGreen(st) {
     let stagePassed = false
     // the commits whose finished green run gave no verdict on the stage: runlessCode goes past them, as this loop does
     const silent = new Set()
+    // the cancelled runs below the red one so far (untestedBefore), and whether its red job is one of the stage
+    let cancelledBelow = []
+    let stageRed = false
     for (const r of newest) {
         const done = r.status === "completed"
+        if (first && done && r.conclusion === "cancelled") cancelledBelow.push(r)
         // a run in progress, or (with a stage) one cancelled: its stage decides, as far as it got
         if (!done || (stage && r.conclusion === "cancelled")) {
             if (!done && !first && Number(r.attempt) > 1) {
@@ -796,6 +819,8 @@ function mainGreen(st) {
                 // red as a finished red run is, since its red job finished: the run will end red
                 log(`push run ${r.databaseId} on ${short(r.headSha)} (${how}): ${s.red.name} ${s.red.conclusion}, red`)
                 first = { ...r, updatedAt: s.red.completed_at || r.updatedAt }
+                cancelledBelow = []
+                stageRed = true
                 running = before
             } else if (s.passed) stagePassed = true
             // open, or no green job of an entry (changes failed): code PRs wait for the verdict of this run
@@ -831,6 +856,8 @@ function mainGreen(st) {
             break
         }
         first = r
+        cancelledBelow = []
+        stageRed = false
     }
     if (!first) {
         mainRed = null
@@ -846,6 +873,7 @@ function mainGreen(st) {
         // the hour runs from the first red job of the stage, as while the run was in progress, not from the end of the run
         try {
             const s = stageOf(st, first, stage)
+            if (s.red) stageRed = true
             if (s.red && s.red.completed_at) first = { ...first, updatedAt: s.red.completed_at }
         } catch (e) {
             if (!(e instanceof Wait)) throw e
@@ -861,8 +889,11 @@ function mainGreen(st) {
     }
     const pr = culpritPr(st, first.headSha)
     const since = first.updatedAt || first.createdAt
-    const head = `${st.branch} red since ${short(first.headSha)} (${pr || "no PR"}, ${since})`
-    const tail = `code PRs wait; fix forward until ${plusHour(since)}, then revert ${pr || short(first.headSha)}`
+    const also = untestedBefore(st, cancelledBelow, stageRed)
+    const whose = also.length > 1 ? "whose push runs were" : "whose push run was"
+    const head = `${st.branch} red since ${short(first.headSha)} (${pr || "no PR"}, ${since}${also.length ? `; or ${listed(also)} before it, ${whose} cancelled` : ""})`
+    const culprit = pr || short(first.headSha)
+    const tail = `code PRs wait; fix forward until ${plusHour(since)}, then revert ${also.length ? `the culprit among ${listed([...also, culprit])}` : culprit}`
     mainRed = `${head} — ${tail}`
     markMain(st, { sha: first.headSha, pr: pr ? Number(pr.slice(1)) : null, since, url, line: mainRed })
     // a newer run in progress may bring the green verdict: a later pass may merge (--watch keeps asking)

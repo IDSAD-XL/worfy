@@ -115,6 +115,23 @@ name: CI
 # at most 20 of them (lint-typecheck, 3 linux-tests, 6 windows, 8 windows-e2e and the Linux and
 # Windows parts of harness-standalone); test/contract/ci-workflow.test.ts counts them.
 #
+# The macOS jobs of a push. With a run per merge those 8 jobs queued behind each other: on 2026-12-04
+# macos-e2e (1/3) of push run 47429696673 waited 4 h 17 min for a runner, its red reached main hours
+# after 37 more merges, and pull requests waited behind the queue. So each macOS job of a push, each
+# shard and the macOS part of harness-standalone, has a concurrency group shared by every push to
+# main, without cancel-in-progress: one job runs to its verdict, the job of the newest push waits, and
+# GitHub cancels an older waiting one when a newer push comes (worfy-dev-speed ticket 14). The newest
+# commit's verdict covers the commits whose jobs it cancelled, as its code holds theirs. ci-ok of such
+# a run is green for that cancel when main has moved past its commit and the cancelled job never
+# started (scripts/ci-ok.mjs reads the run's jobs; a job cancelled by its timeout-minutes, or a failed
+# Linux or Windows part of harness-standalone, stays red), and the run
+# ends cancelled: harness/bin/land reads it as no verdict, and when a later run turns red outside its
+# stage, land names the PRs of the cancelled runs between the last green run and the red one beside
+# the culprit. The cost: one commit's macOS verdict comes with the next set that runs, at most about
+# two sets of macOS jobs after its merge, not one per merge in a queue. Lint, Linux and Windows still
+# run on every push. A rerun (attempt 2 and later), a pull request and a run by hand get a group of
+# their own run: nothing waits for them, and a rerun never cancels the newest push's waiting job.
+#
 # The manual run stays: Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <ref> -f
 # job=check` (lint, typecheck and the Linux shards — the batch run of a Wave) and `-f job=full-macos`
 # (lint, typecheck and the macOS jobs).
@@ -347,6 +364,12 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['macos-tests']
     runs-on: macos-latest
+    # A push to main runs each part for its newest commit only: one runs, the newest waits, an older
+    # waiting one is cancelled ("The macOS jobs of a push" at the top). Any other run, and a rerun,
+    # gets a group of its own and waits for nothing.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == '1' && format('ci-push-macos-tests-{0}', matrix.shard) || format('ci-{0}-macos-tests-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
     # The whole suite in one job took 41-45 min on main of 2026-12-02 and once ran into this limit
     # (run 46869624041). The limit stays and the suite runs in parts: three for every file, one for
     # the list of a pull request (scripts/ci-scope.mjs, MACOS_TESTS_SHARDS), so a pull request starts
@@ -415,6 +438,10 @@ jobs:
     if: fromJSON(needs.changes.outputs.expect)['macos-e2e']
     runs-on: macos-latest
     timeout-minutes: 45
+    # The newest push only, each shard: as macos-tests.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == '1' && format('ci-push-macos-e2e-{0}', matrix.shard) || format('ci-{0}-macos-e2e-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
     # The shards come from scripts/ci-scope.mjs: three for every spec file, fewer when a pull request
     # runs only the smoke list and the spec files of its macOS paths (output macos-e2e-files), so no
     # runner starts for nothing.
@@ -502,6 +529,10 @@ jobs:
     if: fromJSON(needs.changes.outputs.expect)['macos-package']
     runs-on: macos-latest
     timeout-minutes: 45
+    # The newest push only: as macos-tests.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == '1' && 'ci-push-macos-package' || format('ci-{0}-macos-package', github.run_id) }}
+      cancel-in-progress: false
     # electron-builder skips signing in a pull request unless told otherwise, and the packaged tests
     # check the ad-hoc signature. The signature is ad-hoc (identity '-' in electron-builder.yml): no
     # certificate and no secret is involved.
@@ -684,6 +715,10 @@ jobs:
     if: fromJSON(needs.changes.outputs.expect)['harness-standalone']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    # The macOS part: the newest push only, as macos-tests; the Linux and Windows parts run on every push.
+    concurrency:
+      group: ${{ github.event_name == 'push' && github.run_attempt == '1' && matrix.os == 'macos-latest' && 'ci-push-harness-standalone-macos' || format('ci-{0}-harness-standalone-{1}', github.run_id, matrix.os) }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -783,11 +818,36 @@ jobs:
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    # actions: read for the jobs of its own run (the step "The jobs of this run"); the only job with more
+    # than the workflow's contents: read.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # A macOS job of a push cancelled while it waited is superseded when main has moved past the
+      # commit and the job never started (scripts/ci-ok.mjs). The repository is public: ls-remote
+      # needs no token. A failed read leaves the tip empty, and the cancel red.
+      - name: The tip of main now
+        id: tip
+        if: github.event_name == 'push'
+        run: echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"
+      # Whether a cancelled macOS job ever started: the REST API list of this run's jobs, the latest
+      # attempt of each, all on one page (about 30 jobs). A job that ran into its timeout-minutes also
+      # ends cancelled, but a runner took it. A failed read leaves the file missing or not JSON, and
+      # the cancel red.
+      - name: The jobs of this run
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read, so a cancelled macOS job stays red'
       - name: Every job the run needs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
+          CI_EVENT: ${{ github.event_name }}
+          CI_SHA: ${{ github.sha }}
+          CI_MAIN_TIP: ${{ steps.tip.outputs.sha }}
+          CI_JOBS_FILE: ${{ runner.temp }}/ci-jobs.json
         run: node scripts/ci-ok.mjs

@@ -253,6 +253,63 @@ main_runs "$(mrun 5 "$C5" completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(b
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z) — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42" "$W/out" \
     && [ "$(q "$MR" 's.since')" = 2026-11-09T10:20:00Z ] \
     && ok "stage: the red run finished at 10:55 -> main red since 10:20 still, the first red job of its stage" || bad "stage red finished: exit $rc: $(cat "$W/out")"
+# A push to main runs the macOS jobs of its newest commit only (worfy's ci.yml): GitHub cancels the
+# waiting macOS job of an older push when a newer push comes, and that run ends cancelled, its stage passed. Commits C5
+# (#42) and C6 (#43) have such runs between the green run 1 and the red run 7 of C7 (#44): a red macOS job of run 7 may be
+# the code of any of the three, so the line names them all; a red job of the stage is C7's own, as before.
+superseded_runs() {
+    main_push c5.txt; C5="$TIP"; main_push c6.txt; C6="$TIP"; main_push c7.txt; C7="$TIP"
+    main_runs "$(mrun 7 "$C7" completed failure 1 2026-11-09T10:00:00Z 2026-11-09T10:50:00Z)" "$(mrun 6 "$C6" completed cancelled 1 2026-11-09T09:50:00Z 2026-11-09T10:30:00Z)" \
+        "$(mrun 5 "$C5" completed cancelled 1 2026-11-09T09:40:00Z 2026-11-09T10:20:00Z)" "$(base_run)"
+    printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/pulls-$C5"; printf '[{"number":43,"merge_commit_sha":"%s"}]' "$C6" >"$GHD/pulls-$C6"
+    printf '[{"number":44,"merge_commit_sha":"%s"}]' "$C7" >"$GHD/pulls-$C7"
+    for id in 1 5 6; do
+        jobs_of "$id" "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed "$([ "$id" = 1 ] && echo success || echo cancelled)")"
+    done
+}
+new_world stage-superseded 1
+gate_state stage-superseded
+state 1
+stage_on; superseded_runs
+jobs_of 7 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed failure 2026-11-09T10:45:00Z)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+SUPERSEDED_LINE="main red since ${C7:0:8} (#44, 2026-11-09T10:50:00Z; or #42 and #43 before it, whose push runs were cancelled) — code PRs wait; fix forward until 2026-11-09T11:50:00Z, then revert the culprit among #42, #43 and #44"
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$SUPERSEDED_LINE" "$W/out" \
+    && grep -qxF "#1 waits: main red since ${C7:0:8} (#44, 2026-11-09T10:50:00Z; or #42 and #43 before it, whose push runs were cancelled), run https://github.com/o/r/actions/runs/7 — code PRs wait; fix forward until 2026-11-09T11:50:00Z, then revert the culprit among #42, #43 and #44" "$W/out" \
+    && [ "$(q "$MR" 's.pr')" = 44 ] && [ "$(q "$MR" 's.line')" = "$SUPERSEDED_LINE" ] \
+    && ok "stage: macos-e2e red in run 7 of #44, the runs of #42 and #43 between it and the green one cancelled -> the line names all three, the marker keeps #44" || bad "stage superseded: exit $rc: $(cat "$W/out")"
+echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
+echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowName":"CI"}]' >"$GHD/runs-$(head_of 1)"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && grep -qF "main red since ${C7:0:8} (#44, 2026-11-09T10:50:00Z; or #42 and #43 before it, whose push runs were cancelled)" "$W/out" \
+    && ok "stage: land --check names the same three PRs -> not ready, exit 1" || bad "stage superseded check: exit $rc: $(cat "$W/out")"
+new_world stage-superseded-stage-red 1
+state 1
+stage_on; superseded_runs
+jobs_of 7 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed failure 2026-11-09T10:25:00Z)" "$(job 'macos-e2e (1/3)' completed success)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "main red since ${C7:0:8} (#44, 2026-11-09T10:25:00Z) — code PRs wait; fix forward until 2026-11-09T11:25:00Z, then revert #44" "$W/out" \
+    && ok "stage: linux-tests red in run 7 of #44, whose stage passed in the cancelled runs of #42 and #43 -> the culprit is #44 alone" || bad "stage superseded stage red: exit $rc: $(cat "$W/out")"
+# Red A, cancelled B, red C: run 5 of C5 (#42) is the first red run after the green run 1, so #42 is the culprit. The
+# cancelled run 6 of C6 (#43) lies between the two red runs, above the culprit, not below it: #43 is no suspect.
+new_world stage-red-cancelled-red 1
+gate_state stage-red-cancelled-red
+state 1
+stage_on
+main_push c5.txt; C5="$TIP"; main_push c6.txt; C6="$TIP"; main_push c7.txt; C7="$TIP"
+main_runs "$(mrun 7 "$C7" completed failure 1 2026-11-09T10:00:00Z 2026-11-09T10:50:00Z)" "$(mrun 6 "$C6" completed cancelled 1 2026-11-09T09:50:00Z 2026-11-09T10:30:00Z)" \
+    "$(mrun 5 "$C5" completed failure 1 2026-11-09T09:40:00Z 2026-11-09T10:20:00Z)" "$(base_run)"
+printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/pulls-$C5"; printf '[{"number":43,"merge_commit_sha":"%s"}]' "$C6" >"$GHD/pulls-$C6"
+printf '[{"number":44,"merge_commit_sha":"%s"}]' "$C7" >"$GHD/pulls-$C7"
+jobs_of 1 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed success)"
+jobs_of 5 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed failure 2026-11-09T10:15:00Z)"
+jobs_of 6 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed cancelled)"
+jobs_of 7 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/3)' completed success)" "$(job 'macos-e2e (1/3)' completed failure 2026-11-09T10:45:00Z)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+RED_CANCELLED_RED_LINE="main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z) — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42"
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$RED_CANCELLED_RED_LINE" "$W/out" && ! grep -qF '#43' "$W/out" \
+    && [ "$(q "$MR" 's.pr')" = 42 ] && [ "$(q "$MR" 's.line')" = "$RED_CANCELLED_RED_LINE" ] \
+    && ok "stage: red run 5 of #42, cancelled run 6 of #43, red run 7 of #44 -> the culprit is #42 alone, no 'or #43'" || bad "stage red cancelled red: exit $rc: $(cat "$W/out")"
 # --watch: the red run in progress is the culprit, not a newer run that may bring a green verdict: no further pass
 new_world stage-red-watch 1
 state 1
