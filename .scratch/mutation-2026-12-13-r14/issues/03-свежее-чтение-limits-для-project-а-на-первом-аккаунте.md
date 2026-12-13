@@ -1,7 +1,7 @@
 # 03 — свежее чтение Limits для Project-а на первом аккаунте спрашивает Limits, а не отвечает сразу
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:48Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S26-M1
 

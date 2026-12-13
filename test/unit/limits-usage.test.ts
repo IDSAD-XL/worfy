@@ -162,6 +162,19 @@ describe('the app\'s Limits probe and refresher', () => {
     }
   })
 
+  it('refreshAppUsage for a Project on the first account asks the usage again through the app\'s own refresher, not the refreshers of the other accounts (mutation-2026-12-13-r14 ticket 03)', async () => {
+    const stop = await installLimitsRefresh({})
+    try {
+      await vi.waitFor(() => expect(app.recorded).toHaveLength(1))
+      expect(app.queries).toHaveLength(1)
+      // appProjectAccountOf answers claude-first for p1: the first account, which only the app's refresher reads.
+      await refreshAppUsage(0, 'claude', 'p1')
+      expect(app.queries).toHaveLength(2)
+    } finally {
+      stop()
+    }
+  })
+
   it('installLimitsRefresh polls Codex through its driver too, records its windows under its name, and its stop aborts that poll', async () => {
     const stop = await installLimitsRefresh({})
     try {
