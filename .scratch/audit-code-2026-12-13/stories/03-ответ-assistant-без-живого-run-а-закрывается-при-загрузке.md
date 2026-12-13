@@ -101,3 +101,18 @@ Code: `test/unit/assistant-window.test.ts:637-657` · key lines: 650, 655, 656
 2. Когда закрытый ответ попадает в `window.json`?
    Ответ: со следующей записью состояния; само чтение файл не пишет.
    Строки: `test/unit/assistant-window.test.ts:654-656`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2901 (audit-code-2026-12-13/03), head d9dbf1ee6234a0ed56128c415ae95e23d6feb036, lens correctness, depth medium.
+>
+> - A live pending answer of this process cannot become failed: one AssistantWindow per process (app.ts:90 `shared ??=`), a single instance per data folder (index.ts:106), this.state is never reset to null, send() adds its answer through save() which calls load() first (view.ts:252), the Assistant switch (session/switch.ts:77) only calls changed(); the window state is not synced over Link.
+> - On disk the old pending stays in window.json until the next write, and every start closes it again in memory; the renderer (AssistantPanel.tsx:385) reads view() from main, so the typing dots never show. «I was turned off before I answered.» fits.
+> - Commands: pnpm install exit 0; vitest on the 4 brief files (95) and on assistant-settings, assistant-intro, assistant-card-closed exit 0; pnpm typecheck exit 0; check-feature-docs exit 0. Mutant «no closing in load()» — red (the new test); mutant «at: now when closing» — survived.
+>
+> Low (no block): no test checks that the closed answer keeps its time `at` (view.ts:245).
+>
+> Review depth: medium — ticket audit-code-2026-12-13 03
+> Review tokens: 71343
