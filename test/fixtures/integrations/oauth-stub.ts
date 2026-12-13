@@ -9,7 +9,8 @@
 //   (a loopback one on any port, RFC 8252 7.3), PKCE S256 and the `resource` of the MCP server (RFC 8707);
 // - /token exchanges a code once, checking its `code_verifier`, and refreshes with rotation: every refresh gives a
 //   new refresh token and ends the old one, so a second refresh with the same token is refused (invalid_grant) —
-//   or, with `rotate: false`, keeps the refresh token and gives no new one;
+//   or, with `rotate: false`, keeps the refresh token and gives no new one; with `codeRefresh: false` a code gives no
+//   refresh token at all;
 // - /revoke (RFC 7009).
 // Each registered client is a dataset of its own (`client-1`, `client-2`…): `whoami` answers it, so two Integrations
 // on one address tell themselves apart by what the server answers; `careless` quotes the Authorization header back, the
@@ -34,6 +35,12 @@ export interface OAuthStubOptions {
   registration?: boolean
   /** Whether a refresh gives a new refresh token and ends the old one; true by default, as Atlassian and Linear do. */
   rotate?: boolean
+  /**
+   * Whether exchanging a code gives a refresh token too; true by default. False — the answer to grant
+   * `authorization_code` carries only the access token, as a service that issues no refresh token does. The answer to a
+   * refresh is `rotate`'s.
+   */
+  codeRefresh?: boolean
   /** How many refreshes, first, get 200 with an HTML page instead of tokens, the refresh token not spent; none by default. */
   badRefreshes?: number
   /**
@@ -216,6 +223,11 @@ export async function startOAuthStub(options: OAuthStubOptions = {}): Promise<OA
           const ok = given !== undefined && verifierMatched && form.get('client_id') === given.clientId && form.get('redirect_uri') === given.redirectUri && resource === given.resource
           tokenRequests.push({ grant, resource, verifierMatched, outcome: ok ? 'issued' : 'refused' })
           if (!ok || given === undefined) return json(response, 400, { error: 'invalid_grant', error_description: 'The code is not valid' })
+          if (options.codeRefresh === false) {
+            const { refresh_token: unissued, ...rest } = issue(given.clientId)
+            refresh.delete(String(unissued))
+            return json(response, 200, rest)
+          }
           return json(response, 200, issue(given.clientId))
         }
         if (grant === 'refresh_token') {
