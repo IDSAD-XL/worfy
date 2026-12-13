@@ -516,6 +516,21 @@ describe('access on', () => {
     expect(b.service.settings.get().projectsAccess).toBe(true)
   })
 
+  it('refuses claudeHome.agentTurn at read-only and full access: B reads no turn and starts no `codex app-server` for A (worfy-agent-turn leaves the Sequence of a Linked machine out)', async () => {
+    const transcriptPath = vi.spyOn(claudeHome, 'transcriptPath')
+    try {
+      const input = { projectRoot: repo, sessionId: '77777777-7777-4777-8777-777777777777', turn: { at: 0 } }
+      for (const level of ['read', 'all'] as const) {
+        setAccess(level)
+        expect(await callB('claudeHome.agentTurn', input), level).toEqual(notOpen('claudeHome.agentTurn'))
+      }
+      // The refusal comes before the handler: it never looked for the Session's transcript.
+      expect(transcriptPath).not.toHaveBeenCalled()
+    } finally {
+      transcriptPath.mockRestore()
+    }
+  })
+
   it('refuses B\'s diagnostics: no log line written, no log read, no profiler started (worfy-polish ticket 226)', async () => {
     setAccess('all')
     const frames = [{ at: Date.now(), ms: 150, label: 'render' }]
