@@ -1,7 +1,7 @@
 # 04 — Topic Gate and GitHub: красный main, чипы из PR inbox, GitHub access, Failure records, очередь gate
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `gate-and-github`; находки `gate-*` в [map.md](../map.md)
 

@@ -1,23 +1,27 @@
 {
   "title": "Gate and GitHub",
   "summary": [
-    "The Gate is the Harness's check of whether the changes in a worktree are ready: it runs the Project's checks on what changed and gives one verdict. worfy never runs it. It shows the verdict as a chip on Tickets and Sessions, and the PR, its CI and review on GitHub as chips on Tickets."
+    "The Gate is the Harness's check of whether the changes in a worktree are ready: it runs the Project's checks on what changed and gives one verdict. worfy never runs it. It shows the verdict as a chip on Tickets and Sessions, and on Tickets the PR, its CI and review from GitHub, and from the PR inbox the review threads that wait for your answer and the approvals a PR still lacks."
   ],
   "scene": {
-    "description": "The Gate and GitHub in worfy. On this Machine, outside the Canvas, stand the Gate and the worktree it checks. On the Canvas lie a Ticket and a Session, the Nodes that show the chips. On GitHub is the PR, with its CI checks and the review mark. A Session runs the Gate, which checks what changed in the worktree; worfy shows the Gate's verdict as a chip on the Ticket and the Session. The Session opens a PR on GitHub; worfy shows the PR, its CI and the review verdict as chips on the Ticket.",
+    "description": "The Gate and GitHub in worfy. On this Machine, outside the Canvas, stand the Gate and the worktree it checks, land, the Harness script that merges, and the PR inbox, worfy's reader of your open PRs. On the Canvas lie a Ticket and a Session, the Nodes that show the chips. On GitHub is the PR, with its CI checks and the review mark. A Session runs the Gate, which checks what changed in the worktree; worfy shows the Gate's verdict as a chip on the Ticket and the Session. The Session opens a PR on GitHub; worfy shows the PR, its CI and the review verdict as chips on the Ticket. The PR inbox reads your PRs on GitHub and adds the chips of open threads and approvals to the Ticket. land merges the PR on GitHub.",
     "labels": {
       "thisMachine": "THIS MACHINE",
       "githubRegion": "GITHUB",
       "canvas": "Canvas",
       "canvasNote": "the chips are on its Nodes",
       "ticket": "Ticket",
-      "ticketNote": "gate, PR, CI, verdict chips",
+      "ticketNote": "gate, PR, CI, review chips",
       "session": "Session",
       "sessionNote": "its worktree's gate chip",
       "gate": "Gate",
       "gateNote": "one program of the Harness",
       "worktree": "Worktree",
       "worktreeNote": "a branch checked out",
+      "land": "land",
+      "landNote": "merges ready PRs one by one",
+      "prInbox": "PR inbox",
+      "prInboxNote": "your open PRs and their threads",
       "github": "GitHub",
       "githubNote": "the PR, CI, the review mark",
       "runsIt": "runs it",
@@ -25,16 +29,21 @@
       "checksChanges": "checks what changed",
       "opensPr": "pushes, opens a PR",
       "prChips": "PR, CI, verdict chips",
+      "yourPrs": "your PRs, their threads",
+      "inboxChips": "threads, approvals chips",
+      "merges": "merges the PR",
       "step1": "An agent or a hook of the Harness runs the Gate in a worktree. The Gate runs the Project's checks on what changed there.",
-      "step2": "The verdict is green, red, not verified, or nothing ran. worfy reads it and shows it as a chip on the Ticket and the Session. Nothing ran is never green.",
+      "step2": "The verdict is green, red, not verified, or nothing ran. worfy shows it on the Ticket and the Session: gate green, gate red, gate unverified, or gate: no data, which nothing ran gives too and which is never green. On Windows, in %TEMP% warns that the worktree lies in the temporary folder.",
       "step3": "While the worktree's last run is red, a hook of the Harness holds the end of the agent's turn and tells it to run the Gate and fix what it points to, at most twice.",
-      "step4": "The agent pushes its branch and opens a PR. worfy reads the PR, its CI checks and the review mark with gh and shows them as chips on the Ticket. It changes nothing on GitHub.",
-      "step5": "What a merge needs, the Profile says: Gate full, the complete check, before the merge; or, as in worfy's own repository, the final CI check and the review mark on the PR."
+      "step4": "The agent pushes its branch and opens a PR. worfy reads it with gh and shows on the Ticket: PR #31, CI passing, failing or running, VERIFIED or REJECTED. When gh does not answer, the chip says gh unavailable; when GitHub refuses gh's sign-in, GitHub sign-in, whose card offers Open Health check. worfy changes nothing on GitHub.",
+      "step5": "The PR inbox reads your open PRs on GitHub. From it the Ticket gets 3 open threads, the review threads that wait for your answer, changes requested, and 1/2 approvals while an open PR is short of approvals. A click on them opens the Pull requests view at the first PR that waits.",
+      "step6": "What a merge needs, the Profile says: Gate full before the merge, or, as in worfy's own repository, the final CI check and the review mark on the PR. The Harness's land merges, and while the newest push run of main is red it holds every PR with code: only the fix, its revert and PRs with documents only go through. The reason names the PR that broke main and the deadline: an hour to fix forward, then revert that PR.",
+      "step7": "When one Machine of a Project cannot run Gate full, labelled PRs wait for the other Machine. There Process gate queue, in the Project menu and the Command palette, hands the queue to the Orchestrator. A PR that has waited over an hour gets a notification. worfy's own repository has no such queue."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of the badges. The Gate writes the outcome of a run into its state folder: markers and a verdict file. GitHub holds the PRs, their checks and the review mark. In the main process, GateReader reads the Gate's state for each worktree, and PrTracker lists the PRs with gh pr list. The checks.get handler joins both into one snapshot for useChecks in the renderer, which ChecksBadges draws as chips.",
+      "description": "The data flow of the badges. The Gate writes the outcome of a run into its state folder: markers and a verdict file. GitHub holds the PRs, their checks and the review mark. In the main process, GateReader reads the Gate's state for each worktree, and PrTracker lists the PRs with gh pr list. While the window has focus, useChecks in the renderer subscribes with checks.watch; the handler joins both reads into one snapshot. Main reads again after a change of the Gate's state or of a transcript, on focus and every 30 s, and sends the snapshot only when it changed. ChecksBadges draws the snapshot as chips.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
@@ -42,10 +51,10 @@
         "badges": "ChecksBadges",
         "badgesNote": "picks the worktree and PR",
         "useChecks": "useChecks",
-        "useChecksNote": "one copy, every 10 s in focus",
+        "useChecksNote": "one copy, subscribed in focus",
         "gateReader": "GateReader",
         "gateReaderNote": "markers, verdict, transcripts",
-        "handler": "checks.get",
+        "handler": "checks.watch",
         "handlerNote": "readChecks, git worktree list",
         "prTracker": "PrTracker",
         "prTrackerNote": "PR list at most once per 60 s",
@@ -60,28 +69,36 @@
         "perWorktree": "Gate per worktree",
         "prList": "gh pr list",
         "prs": "PR, CI, verdict",
-        "get": "checks.get",
-        "snapshot": "snapshot",
+        "watch": "subscribes in focus",
+        "snapshot": "snapshot, when changed",
         "draws": "the snapshot"
       }
     },
     "text": [
       "A marker of the worktree goes before the verdict file, because a run that checked nothing never clears red. A verdict about another commit than HEAD is set aside.",
-      "The renderer may ask often: one tracker in main decides when gh runs, for the badges, Autopilot and the Stage alike. gh runs as the Profile's github.account when the Profile names one, else as the login shell's account; the token is never kept."
+      "The renderer may ask often: one tracker in main decides when gh runs, for the badges, Autopilot and the Stage alike. The chips of threads and approvals come from the PR inbox's snapshot and run no gh of their own.",
+      "Whose token gh takes for a Project: with its github.account, that login's token, ahead of any GH_TOKEN of the environment; without one, GH_TOKEN, then GITHUB_TOKEN, then gh's active account. The token is never kept. Settings → Health has a GitHub access row per Project on github.com: the login, the source of its token, and whether it reaches each repository. When GitHub refuses a feature's sign-in, the row fails at once and the Ticket shows GitHub sign-in. Use <login> writes github.account when one login may push.",
+      "A red Gate run leaves failure records: an entry per failed test, or per failed step without tests such as lint, with the SHA, the computer and the command that reruns that test alone. The Harness command gate-failures lists them, reruns the failed tests alone on the same SHA, tells flaky from stable red, and moves records between computers. Paths, host and user names are scrubbed before an entry is written. CI writes no records."
     ],
     "files": {
       "harness/hooks/gate.mjs": "The Gate: scope, cache, scripts, the verdict",
       "harness/hooks/stop.mjs": "The hook that holds a turn while red",
+      "harness/bin/land": "land: merges, holds code PRs while main is red",
+      "harness/bin/gate-failures": "Failure records: list, rerun, report, export",
       "src/main/gate/state.ts": "GateReader: markers, verdict file, transcripts",
       "src/main/github/prs.ts": "PrTracker: gh, the account, CI and verdict",
-      "src/main/ipc/checks.ts": "checks.get: what it accepts, readChecks",
-      "src/renderer/canvas/badges/use-checks.ts": "The renderer's copy and its polling",
-      "src/renderer/canvas/badges/ChecksBadges.tsx": "The chips"
+      "src/main/github/auth-diagnosis.ts": "Whose token gh takes",
+      "src/main/github/gate-queue.ts": "The gate queue: role, which PR waits, intervals",
+      "src/main/ipc/checks.ts": "checks.watch and checks.get: what they accept, readChecks",
+      "src/renderer/canvas/badges/use-checks.ts": "The renderer's copy and its subscription",
+      "src/renderer/canvas/badges/ChecksBadges.tsx": "The chips",
+      "src/renderer/canvas/badges/ReviewThreads.tsx": "The chips of threads and approvals"
     },
     "limits": [
       "Normally the Gate checks only what differs from origin/main. GATE_SCOPE=all, or a branch over 50 commits ahead or 300 behind, makes it check everything.",
       "A hook gives the Gate 900 seconds. A red turn is held at most twice per session and worktree.",
-      "The list of PRs is read at most once per 60 s per folder, up to 32 minutes after failures, and holds the 100 latest PRs. A Ticket branch missing from it is looked up on its own, each at most once per 5 minutes."
+      "The list of PRs is read at most once per 60 s per folder, up to 32 minutes after failures, and holds the 100 latest PRs. A Ticket branch missing from it is looked up on its own, each at most once per 5 minutes.",
+      "The gate queue is read at most once per 5 minutes per Project, at most 100 labelled PRs. Failure records live 60 days."
     ]
   }
 }
