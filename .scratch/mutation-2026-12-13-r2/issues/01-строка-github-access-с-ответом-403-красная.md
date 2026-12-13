@@ -1,7 +1,7 @@
 # 01 — Строка GitHub access первого запуска красная, когда GitHub отвечает на репозиторий 403
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
