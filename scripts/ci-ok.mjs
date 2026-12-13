@@ -61,7 +61,8 @@ function runJobs(file) {
 
 /** Whether a runner ever took the job: a runner, or a step. Missing fields count as started. */
 function started(part) {
-  const noRunner = (part.runner_name ?? '') === '' && (part.runner_id ?? 0) === 0
+  const empty = (field) => field in part && (part[field] === null || part[field] === '' || part[field] === 0)
+  const noRunner = empty('runner_name') && empty('runner_id')
   return !(noRunner && Array.isArray(part.steps) && part.steps.length === 0)
 }
 

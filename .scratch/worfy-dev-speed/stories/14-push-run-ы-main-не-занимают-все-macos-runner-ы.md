@@ -57,12 +57,13 @@ Code: `.github/workflows/ci.yml:841-845` · key lines: 845
 
 ## 4. «Superseded» — только отмена job-а, который не начинался
 
-Code: `scripts/ci-ok.mjs:62-82` · key lines: 65, 75, 76, 77
+Code: `scripts/ci-ok.mjs:62-83` · key lines: 64, 66, 76, 77, 78
 
 ```js
 /** Whether a runner ever took the job: a runner, or a step. Missing fields count as started. */
 function started(part) {
-  const noRunner = (part.runner_name ?? '') === '' && (part.runner_id ?? 0) === 0
+  const empty = (field) => field in part && (part[field] === null || part[field] === '' || part[field] === 0)
+  const noRunner = empty('runner_name') && empty('runner_id')
   return !(noRunner && Array.isArray(part.steps) && part.steps.length === 0)
 }
 
@@ -84,7 +85,7 @@ function superseded(name, jobs, inGroup) {
 ```
 
 - Что делает: на push-е, commit которого `main` уже прошёл, отменённый job из списка — зелёный, только если каждая его
-  часть успешна или отменена до старта: без runner-а и без шагов. Часть, которую runner взял и которая кончилась
+  часть успешна или отменена до старта: поля `runner_name` и `runner_id` есть и пусты, `steps` — пустой массив. Часть, которую runner взял и которая кончилась
   `cancelled` (timeout или вручную), упавшая часть, часть без полей runner-а — красный. У `harness-standalone` группу на
   все push-и имеет только часть `harness-standalone (macos-latest)`; отмена или падение частей Linux и Windows — красный.
 - Почему здесь: `scripts/ci-ok.mjs` назван в «Где в коде»; правило — из review первого раунда. `started_at` не
@@ -132,7 +133,9 @@ Code: `harness/bin/land:892-896` · key lines: 892, 894, 896
   `bash harness/bin/tests/plugin-neutral.test.sh` — exit 0.
 - Мутанты раунда 2 в `scripts/ci-ok.mjs`, все убиты: `started` всегда `false` (6 test-ов красные), любая часть
   `harness-standalone` в группе (1), упавшая часть пропускается (2), без проверки `total_count` (1). В `land`:
-  `cancelledBelow = []` → `void 0` — красный случай «красный A, отменённый B, красный C».
+  `cancelledBelow = []` → `void 0` — красный случай «красный A, отменённый B, красный C». Раунд 3: случаи «нет полей
+  runner-а, `steps: []`» и «нет `runner_id`, `steps: []`» красные до правки (2 failed), после — exit 0, 363 passed; mutant
+  `noRunner` → `true` убит (4 test-а красные).
 - `pnpm typecheck`, `pnpm lint` — exit 0. Windows verdict и push run-ы — CI после PR и merge.
 
 ## Проверить себя
@@ -143,7 +146,7 @@ Code: `harness/bin/land:892-896` · key lines: 892, 894, 896
 2. Почему `ci-ok` не верит одному `needs.<job>.result == 'cancelled'`?
    - Ответ: так же кончается job, упёршийся в `timeout-minutes`, и общий результат matrix-а `harness-standalone`; только
      отмена до старта (без runner-а и шагов) — вытеснение.
-   - Строки: `scripts/ci-ok.mjs:76`
+   - Строки: `scripts/ci-ok.mjs:77`
 3. Когда `land` не добавляет отменённые run-ы в строку?
    - Ответ: когда красный job — из стадии: стадия отменённых run-ов прошла, так что красное — код красного run-а.
    - Строки: `harness/bin/land:766`

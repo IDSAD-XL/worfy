@@ -2442,6 +2442,10 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
     ['its list holds fewer jobs than the run has', listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)') }, { total_count: 140 })],
     ['its list has no part of macos-e2e', JSON.stringify({ total_count: 1, jobs: [ran('ci-ok', 'success')] })],
     ['its list has the waited part without its runner fields', listOf({ 'macos-e2e (1/3)': { name: 'macos-e2e (1/3)', status: 'completed', conclusion: 'cancelled' } })],
+    ['its list has the waited part with no step but a runner', listOf({ 'macos-e2e (1/3)': { ...waited('macos-e2e (1/3)'), runner_name: 'GitHub Actions 7' } })],
+    ['its list has the waited part with no step but a runner id', listOf({ 'macos-e2e (1/3)': { ...waited('macos-e2e (1/3)'), runner_id: 7 } })],
+    ['its list has the waited part with no step and no runner fields', listOf({ 'macos-e2e (1/3)': { name: 'macos-e2e (1/3)', status: 'completed', conclusion: 'cancelled', steps: [] } })],
+    ['its list has the waited part with no step and no runner_id', listOf({ 'macos-e2e (1/3)': { name: 'macos-e2e (1/3)', status: 'completed', conclusion: 'cancelled', runner_name: null, steps: [] } })],
   ])('ci-ok is red on a cancelled macos-e2e of a push behind main when the jobs of the run cannot be told: %s', (_name, jobs) => {
     const result = ok({ 'macos-e2e': 'cancelled' }, BEHIND, jobs)
     expect(result.status).toBe(1)
