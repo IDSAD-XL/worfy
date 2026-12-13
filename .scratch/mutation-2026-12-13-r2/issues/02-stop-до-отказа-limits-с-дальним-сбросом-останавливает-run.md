@@ -1,7 +1,7 @@
 # 02 — Stop, нажатый до отказа Limits со сбросом дальше 24 h, останавливает run Autopilot без ожидания
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 

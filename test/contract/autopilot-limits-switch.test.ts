@@ -542,6 +542,36 @@ describe('Autopilot, the Limits and the Auto-continue switch (worfy-retry ticket
     expect(await h.kinds()).not.toContain('resumed')
   })
 
+  it("on: a Stop clicked as the turn is refused with a reset 3 days away, its step behind the refusal's: the run ends with user-stop and never waits (mutation-2026-12-13-r2 ticket 02)", async () => {
+    // The Wave's turn is held until released, then refused; the turn of STOP_TEXT queued behind it is refused too.
+    const refused = refusedOnly(WEEKLY)
+    const lines = [...refused.slice(0, 2), { fake: 'wait_release', name: 'refusal' }, ...refused.slice(2), ...refused]
+    const h = harness({ script: WEEKLY, lines, on: true })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.messages().length === 1, 'the Wave')
+    // The click lands as the refused turn's result arrives: the run has queued the refusal's step and
+    // not run it yet, so Stop is only requested and its own step waits behind the refusal's.
+    let answer: Promise<AutopilotState> | null = null
+    const unobserve = h.registry.observe((_sessionId, event) => {
+      if (event.type !== 'result' || answer !== null) return
+      answer = h.autopilot.stop(PROJECT)
+    })
+    h.releases.release('refusal')
+    await until(() => h.state().status === 'stopped', 'the run to stop')
+    unobserve()
+    expect(answer).not.toBeNull()
+    expect(await answer).toMatchObject({ status: 'stopped', reason: 'user-stop', resumesAt: null })
+    expect(h.state()).toMatchObject({ reason: 'user-stop', resumesAt: null })
+    const kinds = await h.kinds()
+    expect(kinds).toContain('limits-hit')
+    expect(kinds).not.toContain('waiting-until')
+    expect(kinds).not.toContain('resumed')
+    expect(h.live()).toEqual([])
+    await tick()
+    expect(h.continuations()).toEqual([])
+    expect(h.messages()).toEqual([WAVE_1])
+  })
+
   it('on: the switch turned off during a far wait, and a turn starting while the run ends: keep-awake is taken again for that turn, which goes on in the Session given back (ADR-0029, worfy-autopilot-queue ticket 08)', async () => {
     const all = scriptLines(WEEKLY)
     const second = all.findIndex((line, i) => i > 0 && line.fake === 'wait_message')
