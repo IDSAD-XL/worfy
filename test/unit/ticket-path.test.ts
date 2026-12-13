@@ -307,6 +307,17 @@ describe('a Ticket of a manual Wave (no Run)', () => {
     expect(path.done).toBe(false)
   })
 
+  it('keeps the Stage the Ticket entered at the very end of its span, though it lasted no time', () => {
+    // The PR opened at `now`, with no CI seen: the Ticket moved on to Agent review and stands there for zero
+    // time. That last Stage is still its own: the path does not end on the Stage before it.
+    const path = ticketPath({ ticket: 'e/01', events: [claimed('10:00'), prOpened('10:30')], pipeline: DEFAULT_PIPELINE, now: T('10:30') })
+    expect(path.attempts.map((item) => [item.label, item.attempt, item.start, item.end])).toEqual([
+      ['Implementing + CI', 1, at('10:00'), at('10:30')],
+      ['Agent review', 1, at('10:30'), null],
+    ])
+    expect([path.stages.at(-1)?.id, path.attempts.at(-1)?.stages]).toEqual(['agent-review', ['agent-review']])
+  })
+
   it('with no events has no path', () => {
     const path = ticketPath({ ticket: 'e/01', events: [], pipeline: DEFAULT_PIPELINE, now: T('12:00') })
     expect([path.attempts, path.stages, path.returns, path.arcs, path.returnCount]).toEqual([[], [], [], [], 0])
