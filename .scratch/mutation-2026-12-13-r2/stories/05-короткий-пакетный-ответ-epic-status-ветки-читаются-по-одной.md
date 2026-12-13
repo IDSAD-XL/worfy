@@ -83,3 +83,23 @@ Code: `test/contract/workflow-reader.test.ts:2896-2908` · key lines: 2897, 2902
    Ответ: не верить пакетному ответу вовсе и прочитать каждую ветку отдельным запуском — поэтому в журнале запусков
    три строки.
    Строки: `test/contract/workflow-reader.test.ts:2902-2904`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13-r2 05 (a short batched epic-status answer falls back to per-branch reads). Test-only: no file under src/ changed, no existing test changed (only new tests). No sleep or timing bound added. The «Итог» line numbers and exit codes match.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): mutant «`list.length !== refs.length` removed» (`reader.ts:216`) → exit 1 (`TypeError … 'ok'`); clean → exit 0 (111 passed, 1 skipped). The stub's new `short` mode fires only with two or more refs and `STUB_MODE=short` (`test/fixtures/workflow-stub/epic-status.mjs:111`); other modes unchanged; `beforeEach` (`workflow-reader.test.ts:326`) resets `STUB_MODE`.
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13-r2 05 (one reviewer for five test-only PRs)
+> Review tokens: 90587 for the five PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 010a7fb3a, now 4385a4107.
+
+Code: `test/fixtures/workflow-stub/epic-status.mjs:111-111` · key lines: 111
+
+```mjs
+  refs.length > 1 && process.env.STUB_MODE === 'short'
+```

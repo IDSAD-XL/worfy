@@ -1,7 +1,8 @@
 # 05 — Короткий пакетный ответ `epic-status`: ветки worktree-ов читаются по одной
 
 Type: task
-Status: claimed 2026-12-13T02:21Z
+Status: done 2026-12-13T06:45Z
+PR: #2931
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M6
 
@@ -43,9 +44,12 @@ ref-ами, потом по одному на ветку; `branchErrors` пус�
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts`), снимает
       mutant (`git checkout`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "fewer entries"` exit 1 with the mutant (no list.length !== refs.length), `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts` exit 0 without it · mac - · 55ab6c107399f7f3d8c58c3772e44a14e3fa6715
+  - evidence: review pass · PR #2931 · - - · 4385a41072368131ac4f2b0925ce9b930a8200f4
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts` exit 0 (111 passed, 1 skipped) · mac - · 55ab6c107399f7f3d8c58c3772e44a14e3fa6715
+  - evidence: review pass · PR #2931 · - - · 4385a41072368131ac4f2b0925ce9b930a8200f4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058283355/job/150909678310 · ci - · 4385a41072368131ac4f2b0925ce9b930a8200f4
 
 ## Тесты
 
