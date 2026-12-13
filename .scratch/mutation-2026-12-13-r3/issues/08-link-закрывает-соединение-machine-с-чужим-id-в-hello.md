@@ -1,7 +1,8 @@
 # 08 — Link закрывает соединение Machine, которая в `hello` называет чужой id
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:01Z
+Branch: mutation-2026-12-13-r3/08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M5
 

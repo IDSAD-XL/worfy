@@ -8,6 +8,7 @@ import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkingWindows } from '../../src/main/ipc/link'
+import { CLOSE_UNLINKED } from '../../src/main/link/connection'
 import { LinkConnections } from '../../src/main/link/connections'
 import { LinkDiscovery, type MdnsBackend } from '../../src/main/link/discovery'
 import { stopLink, stopLinkOnQuit, wireAppLink, type LinkService } from '../../src/main/link/service'
@@ -140,6 +141,32 @@ describe('revoking from either side', () => {
     expect(linkedIds(b)).toEqual([a.service.machine.id])
     keep(b)
     await until(() => linkedIds(b).length === 0)
+  })
+
+  // mutation-2026-12-13-r3 ticket 08: onHello in src/main/link/service.ts checks the id a `hello` names.
+  // A closes with CLOSE_UNLINKED and the wire reason "wrong machine"; the receiving side reads only the
+  // code (connection.ts), so the warning is what names this cause.
+  it('a Linked machine whose hello names another id is cut off as unlinked, with a warning, and its record keeps the old name and port', async () => {
+    const a = await bench.machine('a')
+    const b = await bench.machine('b')
+    const aId = a.service.machine.id
+    const bId = b.service.machine.id
+    // The next dial is a minute away: the connection the test cuts stays cut.
+    keep(a, { firstDelayMs: 60_000, maxDelayMs: 60_000 })
+    await bench.link(a, b)
+    await until(() => online(a, b))
+    const before = recordOf(a, b)
+    const reasons: string[] = []
+    a.service.on('disconnected', ({ id, reason }) => {
+      if (id === bId) reasons.push(reason)
+    })
+
+    const otherId = '99999999-9999-4999-8999-999999999999'
+    b.service.connectionTo(aId)?.send({ t: 'msg', name: 'hello', payload: { id: otherId, name: 'Someone else', protocol: 3, build: '0.1.0+other', port: 1 } })
+    await until(() => !online(a, b))
+    expect(reasons).toEqual([`closed by this Machine, code ${CLOSE_UNLINKED}`])
+    expect(bench.captured.join('\n')).toContain(`Machine ${bId} introduced itself as ${otherId}; the connection is closed`)
+    expect(recordOf(a, b)).toEqual({ ...before, connected: false })
   })
 })
 
