@@ -1,7 +1,7 @@
 # 12 — Stop во время tool-а — прерванный turn
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:16Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M8
 
