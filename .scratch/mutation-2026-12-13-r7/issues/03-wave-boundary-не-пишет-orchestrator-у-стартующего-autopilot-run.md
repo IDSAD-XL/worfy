@@ -1,7 +1,8 @@
 # 03 — Wave boundary не пишет Orchestrator-у, которого берёт стартующий Autopilot run
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:52Z
+Branch: mutation-2026-12-13-r7/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H4
 
@@ -51,7 +52,11 @@ Test: `appUpdate()`, опции `WaveBoundary` → `seen.runs.set('alpha', …)`
       (`src/main/ipc/update.ts:392`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает test (`node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/update.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 1 with the mutant (|| sharedAutopilot().running(project.id) removed at src/main/ipc/update.ts:392), exit 0 without it · mac - · 7af979d83c16e8ef97c45e1ce85e015ac742ac42
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 1 with the mutant (|| sharedAutopilot().running(project.id) removed at src/main/ipc/update.ts:392, red :184), exit 0 without it (review round 1) · mac - · 659af890f4c05f858018dcbb19029d75e66a2172
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 0, 6 of 6 (3 old tests unchanged, 3 new); the new block alone (-t "Wave boundary") exit 0 · mac - · 7af979d83c16e8ef97c45e1ce85e015ac742ac42
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wiring.test.ts` exit 0, 6 of 6; with --sequence.shuffle --sequence.seed=1..6 exit 0 each; -t "Wave boundary" exit 0 (review round 1) · mac - · 659af890f4c05f858018dcbb19029d75e66a2172
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -65,3 +70,46 @@ Test: `appUpdate()`, опции `WaveBoundary` → `seen.runs.set('alpha', …)`
 - `src/main/autopilot/run.ts` — `running` (`:1335`), `starting` (`:1364`), `setUnattended` при старте (`:1412`).
 - `src/main/agent/orchestrator.ts` — `isUnattended` (`:616`).
 - `test/contract/update-wiring.test.ts` — `NotedRestarts` (`:34`), mock Autopilot (`:49`), mock store (`:57`), блок (`:76`).
+
+## Итог
+
+Код не менялся: новый test показал, что `appWaveBoundary` и сейчас ведёт себя верно. Добавлен блок
+«appUpdate() wires the wait for a Wave boundary» в `test/contract/update-wiring.test.ts` (`:159`), три test-а:
+
+- открытый Orchestrator, которого ведёт человек, с Epic-ом в работе, получает сообщение (`:173`);
+- Orchestrator, которого держит стартующий Autopilot run (`running()` true, `isUnattended()` ещё false), его не
+  получает (`:180`) — убивает mutant H4;
+- unattended Orchestrator и закрытый тоже не получают (`:186`).
+
+Mock-и добавлены рядом со старыми, сами старые test-ы и их mock-и не тронуты: `NotedWaveBoundary` поверх настоящего
+`WaveBoundary` (через `importOriginal`) запоминает опции, `sharedOrchestrators()` подменён (`:85`), `readWorkflow`
+отдаёт один Ticket в работе (`:93`). `path` Project-ам не добавлялся: mock `readWorkflow` его не читает, а mock store
+(`:57`) остался как был.
+
+Mutant-ы (ставились в worktree, снимались `git checkout -- src/main/ipc/update.ts`), файл `update-wiring.test.ts`:
+
+- убрано `|| sharedAutopilot().running(project.id)` (`src/main/ipc/update.ts:392`) — exit 1, красный test `:180`;
+- убрано `|| open.isUnattended(project.id)` — exit 1, красный test `:186`;
+- убрано `open.liveSession(project.id) === null ||` — exit 1, красный test `:186`;
+- без mutant-а — exit 0, 6 из 6.
+
+Заметка о test-е: блок, запущенный один (`-t "Wave boundary"`), без `beforeAll` (`:163`) падал — первый вызов
+`projects()` получал настоящий Project store (пустой, из папки данных `test/setup-contract.ts`), а не mock; со второго
+вызова — mock. В прогоне всего файла модули уже загружает первый блок. `beforeAll` делает один вызов `projects()`
+до test-ов; причина в загрузке модулей vitest, не в коде worfy.
+
+Rework r1 (review REJECTED, две находки). Номера строк выше — первого раунда; теперь блок Wave boundary на `:162`,
+его test-ы на `:177`, `:184`, `:190`, `beforeAll` на `:167`.
+
+- [med] При перемешивании test-ов (`--sequence.shuffle`, seed 3) новый блок мог пойти первым. Тогда его `appUpdate()`
+  становился первым в файле, и старый test «takes Autopilot as at work until its module is loaded» (`:126`) падал.
+  Оба блока теперь внутри одного внешнего `describe('appUpdate()', { shuffle: false })` (`:122`). Старый блок
+  перенесён внутрь без изменений тела: изменились только отступы и обёртка. Без `{ shuffle: false }` у внешнего блока
+  seed 3 даёт exit 1, с ним seeds 1–6 дают exit 0 каждый.
+- [low] Пробный вызов `projects()` в `beforeAll` заменён ожиданием загрузки модулей idle watch-а, как в старом блоке:
+  `vi.waitFor(() => expect(restartsOptions().idle.recheck()).toBe(true))`. Комментарий называет гонку: idle watch
+  (`src/main/ipc/update.ts:342`) и `projects()` (`:382`) оба импортируют `../projects/store` динамически, и пока
+  первый импорт не закончился, vitest отдаёт второму настоящий модуль вместо mock-а. Без ожидания блок, запущенный один,
+  даёт exit 1 (красный `:177`), с ожиданием — exit 0.
+- Mutant H4 после правки: exit 1, красный `:184`; без mutant-а — exit 0, 6 из 6. В этом раунде mutant ставился и
+  снимался через Edit, без `git checkout`.
