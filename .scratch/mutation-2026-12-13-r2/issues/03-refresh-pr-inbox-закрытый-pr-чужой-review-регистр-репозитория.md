@@ -1,7 +1,8 @@
 # 03 — `refresh` PR inbox: закрытый PR уходит, «Review requested» только для текущего пользователя, репозиторий без учёта регистра
 
 Type: task
-Status: claimed 2026-12-13T02:21Z
+Status: done 2026-12-13T06:18Z
+PR: #2930
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M2, M3 и M4
 
@@ -48,9 +49,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts`), снимает mutant (`git checkout`) и записывает
       exit code каждого из трёх прогонов с mutant-ом и прогона без mutant-а как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 1 with each mutant (M2 inbox.ts:606 state check removed, M3 :607 reviewRequested on any request, M4 :590 case-sensitive repo), exit 0 without · mac - · 0c3baa1ddb1f56bedc774ec0d9e9303cee8537ea
+  - evidence: review pass · PR #2930 · - - · 6087c368f590ce68ac2867a34481cd7544cf3e48
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 0, 66 of 66; the diff only adds three tests · mac - · 0c3baa1ddb1f56bedc774ec0d9e9303cee8537ea
+  - evidence: review pass · PR #2930 · - - · 6087c368f590ce68ac2867a34481cd7544cf3e48
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058278768/job/150911053143 · ci - · 6087c368f590ce68ac2867a34481cd7544cf3e48
 
 ## Тесты
 
