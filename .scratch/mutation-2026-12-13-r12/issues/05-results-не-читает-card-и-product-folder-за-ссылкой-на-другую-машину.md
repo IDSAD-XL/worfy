@@ -1,7 +1,7 @@
 # 05 — Results не читает Card и Product folder за ссылкой на другую машину
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S23-M5 и S23-M6
 
@@ -48,12 +48,16 @@ CI.
 
 - [ ] Новый test в `test/contract/results-list.test.ts`: с mutant-ом «`.filter((info) => info.exists)` убран»
       (`src/main/results/sources.ts:297`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts -t "leaves out a Card the Card store says is not there"` exit 0; with mutant S23-M5 (filter info.exists removed) exit 1 · mac - · b747de234f97d0c444e652f1af44ab82541b14d2
 - [ ] Новый test там же: с mutant-ом «`|| (await linkRefusal(...)) !== null` убрано»
       (`src/main/results/sources.ts:315`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts -t "reads no prototype when the Product Session folder"` exit 0; with mutant S23-M6 (linkRefusal check removed) exit 1 · mac - · b747de234f97d0c444e652f1af44ab82541b14d2
 - [ ] Для каждого из двух mutant-ов исполнитель ставит его в своём worktree, запускает новые test-ы
       (`node scripts/vitest-electron.mjs test/contract/results-list.test.ts -t '<имя test-а>'`), снимает mutant
       (`git checkout -- src/main/results/sources.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts -t <name>` S23-M5 applied exit 1, S23-M6 applied exit 1, both removed by git checkout exit 0 · mac - · b747de234f97d0c444e652f1af44ab82541b14d2
 - [ ] Ни один существующий test не изменён.
+  - evidence: commit pass · test(results): a Card not there and a Product folder behind a link to another host are no Results · - - · b747de234f97d0c444e652f1af44ab82541b14d2
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -66,3 +70,23 @@ CI.
 - `src/main/product/topic.ts` — `linkRefusal` (`:80`).
 - `src/main/cards/store.ts` — `exists` (`:204`).
 - `test/contract/results-list.test.ts` — `list` (`:147`), `byId` (`:153`), `ResultSources` (`:220`), test списка (`:266`).
+
+## Итог
+
+Код не менялся: оба новых test-а зелёные на нынешнем коде, проверки `exists` и `linkRefusal` в
+`src/main/results/sources.ts` уже делают своё.
+
+- `test/contract/results-list.test.ts:312` — обёртка над настоящим CardStore отвечает для `c1` `exists: false`, папка
+  `cards/c1` на диске. В Results нет `card:c1`. Mutant S23-M5 (фильтр `exists` убран) — exit 1, без него — exit 0.
+- `test/contract/results-list.test.ts:332` — `docs/product` по внедрённым `links` — ссылка на `\\files\share\product`.
+  В Results нет ни одного `prototype:`, `readlink` спрошен ровно о папке Product Session, о самой share ничего не
+  спрошено. Mutant S23-M6 (проверка `linkRefusal` убрана) — exit 1, без него — exit 0.
+
+Отступление от Ticket-а. Одних `links` мало: `walkLinks` (`src/main/remote-links.ts`) работает только при правилах путей
+Windows (`paths.sep === '\\'`), на Mac и Linux он сразу отвечает «local» и `links` не спрашивает. Поэтому test даёт
+`ResultSources` ещё и `paths` — функции путей этой машины с разделителем Windows. На Windows это ровно её правила; на
+Mac и Linux файлы по-прежнему читаются с диска, а обход ссылок идёт по внедрённым `links`.
+
+`beforeEach` теперь сохраняет части `ResultSources` в переменную `parts`, чтобы новый test собирал свои источники из
+тех же частей, меняя одну. Существующие test-ы не менялись. Test-ы watcher-а (`results.changed`) в этом файле на Mac
+красные и без изменений (spec.md, «Заметки прогонов»); их судит CI.
