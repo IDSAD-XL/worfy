@@ -1,7 +1,7 @@
 # 12 — Раскладка Epic-а: цикл рядом с неразобранным blocker-ом в «Needs attention», зазор над y = 0
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:07Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M1 и M2
 

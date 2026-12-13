@@ -11,6 +11,7 @@ import {
   EDGE_CORNER_RADIUS,
   FRAME_GAP,
   FRAME_PADDING,
+  frameColumnX,
   HEADER_CHROME_WIDTH,
   HEADER_HEIGHT,
   headerWidth,
@@ -362,6 +363,17 @@ describe('layoutEpic by ELK', () => {
     expect(placed(layout, 1).attention).toBeNull()
   })
 
+  it('keeps a cycle member in "Needs attention" when its other blocker has an unreadable "Blocked by"', () => {
+    const tickets = [
+      ticket(1, blocked(2, 3)),
+      ticket(2, blocked(1)),
+      ticket(3, { blockedRaw: 'after the release', blockedNums: [], blockedParsed: false }),
+    ]
+    const { columns, attention } = epicColumns(tickets)
+    expect(attention.get(1)).toEqual({ kind: 'cycle', cycle: [1, 2] })
+    expect(columns.map((c) => `${c.label}: ${c.tickets.map((t) => t.num).join(',')}`)).toEqual(['Needs attention: 1,2,3'])
+  })
+
   it('moves a Ticket with no "Blocked by" line to "Needs attention" and says the line is missing (worfy-polish 169)', async () => {
     const tickets = [ticket(1), ticket(2, { blockedRaw: null, blockedNums: [], blockedParsed: false })]
     const layout = await laidOut(tickets)
@@ -440,6 +452,12 @@ describe('layoutEpic by ELK', () => {
     expect(layout.doneStack).toBeNull()
     expect(layout.readyCount).toBe(0)
     expect(layout.height).toBe(HEADER_HEIGHT)
+  })
+})
+
+describe('frameColumnX', () => {
+  it('keeps FRAME_GAP below a Node that ends just above y = 0', () => {
+    expect(frameColumnX(300, 500, [{ x: 0, y: -30, w: 100, h: 25 }])).toBe(100 + FRAME_GAP)
   })
 })
 
