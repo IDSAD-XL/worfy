@@ -2,31 +2,39 @@
 // the tests can read them: AUTOPILOT_SCENE, one run as a person sees it (Scene.tsx), and
 // AUTOPILOT_FLOW, the data flow of a run in Under the hood (Flow.tsx). A thing drawn in both has the
 // same group in both, so the same colour: the Orchestrator is `harness`, as scene-colours.ts says,
-// and worfy's own code of a run (the run, its cycle, the launcher) is `workflow`.
+// and worfy's own code of a run (the run, its cycle, the launcher, the approval policy) is `workflow`.
+//
+// worfy-guide-refresh ticket 06 brought both up to the pages of 2026-12: the Modes button under the
+// Orchestrator (part of it, so it stands under its Node with no Edge), Needs you of the Project panel
+// that a run leaves things to, and the journal read back as the run's checkpoint after a restart.
 import type { SceneSpec } from '../../scene/model'
 
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const AUTOPILOT_SCENE: SceneSpec = {
-  width: 860,
-  height: 510,
-  regions: [{ label: 'notNodes', x: 680, y: 68 }],
+  width: 1046,
+  height: 520,
+  regions: [{ label: 'notNodes', x: 630, y: 68 }],
   frames: [
-    { block: 'canvas', kind: 'canvas', x: 16, y: 32, width: 600, height: 392 },
-    { block: 'epic', kind: 'epic', x: 36, y: 96, width: 560, height: 124 },
+    { block: 'canvas', kind: 'canvas', x: 16, y: 32, width: 560, height: 392 },
+    { block: 'epic', kind: 'epic', x: 36, y: 96, width: 520, height: 124 },
   ],
   blocks: [
-    // On the Canvas: the Epic frame with its Tickets and Wave, the Orchestrator and its implementers.
+    // On the Canvas: the Epic frame with its Tickets and Wave, the Orchestrator with its Modes and its
+    // implementers.
     { id: 'canvas', x: 32, y: 16, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },
     { id: 'epic', x: 52, y: 80, group: 'workflow', topic: 'workflow', page: page('workflow'), shape: 'tab', width: 72 },
-    { id: 'wave', x: 420, y: 83, group: 'workflow', topic: 'workflow', page: page('workflow'), shape: 'chip', width: 150 },
+    { id: 'wave', x: 380, y: 83, group: 'workflow', topic: 'workflow', page: page('workflow'), shape: 'chip', width: 150 },
     { id: 'tickets', x: 64, y: 140, group: 'workflow', topic: 'workflow', page: page('workflow') },
-    { id: 'implementers', x: 64, y: 330, group: 'agents', topic: 'sessions', page: page('sessions') },
-    { id: 'orchestrator', x: 392, y: 330, group: 'harness', topic: 'sessions', page: page('sessions') },
-    // Not Nodes: the run, the Limits it waits for and its journal.
-    { id: 'limits', x: 680, y: 80, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
-    { id: 'autopilot', x: 680, y: 330, group: 'workflow' },
-    { id: 'journal', x: 680, y: 444, group: 'machine' },
+    { id: 'implementers', x: 64, y: 300, group: 'agents', topic: 'sessions', page: page('sessions') },
+    { id: 'orchestrator', x: 372, y: 300, group: 'harness', topic: 'sessions', page: page('sessions') },
+    // The button under the Orchestrator's input field: the Orchestrator's own, so in its group.
+    { id: 'modes', x: 372, y: 370, group: 'harness', page: page('orchestrator-modes'), shape: 'chip', width: 160 },
+    // Not Nodes: the run, the Limits it waits for, its journal, and Needs you of the Project panel.
+    { id: 'limits', x: 630, y: 80, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
+    { id: 'autopilot', x: 630, y: 300, group: 'workflow' },
+    { id: 'journal', x: 630, y: 444, group: 'machine' },
+    { id: 'needsYou', x: 870, y: 300, group: 'project', page: page('project-panel') },
   ],
   edges: [
     // Into the chip from below, side by side.
@@ -38,14 +46,19 @@ export const AUTOPILOT_SCENE: SceneSpec = {
     { from: 'orchestrator', to: 'implementers', label: 'startsInBackground' },
     { from: 'implementers', to: 'tickets', label: 'workOn' },
     { from: 'autopilot', to: 'limits', label: 'waitsForReset', fromShift: 20, toShift: 20 },
-    { from: 'autopilot', to: 'journal', label: 'records' },
+    // Down to the journal and back up after a restart: two upright lines, apart.
+    { from: 'autopilot', to: 'journal', label: 'records', fromShift: 20, toShift: 20 },
+    { from: 'journal', to: 'autopilot', label: 'readBack', fromShift: -20, toShift: -20 },
+    { from: 'autopilot', to: 'needsYou', label: 'leavesToYou' },
   ],
   steps: [
     { caption: 'step1', blocks: ['epic', 'tickets', 'wave', 'autopilot'] },
-    { caption: 'step2', blocks: ['autopilot', 'orchestrator'], edges: ['autopilot->orchestrator'] },
+    { caption: 'step2', blocks: ['autopilot', 'orchestrator', 'modes'], edges: ['autopilot->orchestrator'] },
     { caption: 'step3', blocks: ['orchestrator', 'implementers', 'tickets'] },
     { caption: 'step4', blocks: ['orchestrator', 'tickets', 'wave', 'autopilot'], edges: ['orchestrator->autopilot', 'tickets->wave', 'autopilot->wave'] },
-    { caption: 'step5', blocks: ['autopilot', 'limits', 'journal'] },
+    { caption: 'step5', blocks: ['autopilot', 'limits', 'orchestrator', 'modes'], edges: ['autopilot->limits'] },
+    { caption: 'step6', blocks: ['autopilot', 'journal'], edges: ['autopilot->journal', 'journal->autopilot'] },
+    { caption: 'step7', blocks: ['autopilot', 'needsYou'], edges: ['autopilot->needsYou'] },
   ],
 }
 
@@ -62,6 +75,7 @@ export const AUTOPILOT_FLOW: SceneSpec = {
     { id: 'launcher', x: 580, y: 250, group: 'workflow' },
     { id: 'power', x: 580, y: 380, group: 'machine' },
     { id: 'session', x: 840, y: 250, group: 'harness' },
+    { id: 'policy', x: 840, y: 380, group: 'workflow' },
   ],
   edges: [
     // Down and back up between the button and IPC, side by side.
@@ -76,13 +90,20 @@ export const AUTOPILOT_FLOW: SceneSpec = {
     // Up and over the launcher, into the run's right side above the Edge to the launcher.
     { from: 'session', to: 'run', label: 'events', fromSide: 'top', toSide: 'right', toShift: -18 },
     { from: 'watch', to: 'run', label: 'ticketsChanged', toSide: 'bottom', toShift: -40 },
-    { from: 'run', to: 'journal', label: 'lines', fromSide: 'bottom', toSide: 'top', fromShift: 20, toShift: 20 },
+    // Down to the journal and back up after a restart, right of the watch's Edge.
+    { from: 'run', to: 'journal', label: 'lines', fromSide: 'bottom', toSide: 'top', fromShift: 30, toShift: 30 },
+    { from: 'journal', to: 'run', label: 'checkpoint', fromSide: 'top', toSide: 'bottom', fromShift: -10, toShift: -10 },
     { from: 'run', to: 'power', label: 'keepAwake', fromSide: 'right', toSide: 'left', fromShift: 20 },
+    // There and back between the Session and the policy below it, side by side.
+    { from: 'session', to: 'policy', label: 'request', fromShift: -24, toShift: -24 },
+    { from: 'policy', to: 'session', label: 'decision', fromShift: 24, toShift: 24 },
   ],
   steps: [
     { caption: 'step1', blocks: ['button', 'ipc', 'run'], edges: ['button->ipc', 'ipc->run'] },
     { caption: 'step2', blocks: ['run', 'session', 'journal', 'power', 'watch'], edges: ['run->journal', 'run->power', 'watch->run'] },
     { caption: 'step3', blocks: ['run', 'cycle', 'launcher', 'session'], edges: ['run->cycle', 'cycle->run', 'run->launcher', 'launcher->session'] },
     { caption: 'step4', blocks: ['session', 'watch', 'run', 'ipc', 'button'], edges: ['session->run', 'watch->run', 'run->ipc', 'ipc->button'] },
+    { caption: 'step5', blocks: ['session', 'policy'], edges: ['session->policy', 'policy->session'] },
+    { caption: 'step6', blocks: ['journal', 'run'], edges: ['journal->run'] },
   ],
 }
