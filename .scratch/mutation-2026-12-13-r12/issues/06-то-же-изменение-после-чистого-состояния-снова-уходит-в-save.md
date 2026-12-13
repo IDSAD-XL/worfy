@@ -1,7 +1,7 @@
 # 06 — То же изменение после чистого состояния снова уходит в Save
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:24Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S16-M3
 
