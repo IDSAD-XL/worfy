@@ -35,8 +35,11 @@ Test-ы first-run зависают, когда идут вместе (spec.md, �
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts -t "the
       first-run screen at start"`), снимает mutant (`git checkout -- src/main/ipc/first-run.ts`) и записывает оба exit
       code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts -t "the first-run screen at start"` exit 1 with the mutant (drop !mark.failing.includes(check.id)), exit 0 without it · mac - · a97f0e24bfecd5016e85554a43c6a685ee49f04a
 - [ ] Ни один существующий test не изменён; остальные test-ы блока зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts` exit 0 (114 passed); the diff only adds a test · mac - · a97f0e24bfecd5016e85554a43c6a685ee49f04a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · a97f0e24bfecd5016e85554a43c6a685ee49f04a
 
 ## Тесты
 
@@ -46,3 +49,15 @@ Test-ы first-run зависают, когда идут вместе (spec.md, �
 
 - `src/main/ipc/first-run.ts` — `firstRunStartup` (`:392`), новый fail (`:404`).
 - `test/contract/first-run-checks.test.ts` — блок `the first-run screen at start` (`:1270`), образец со строками `rows` (`:1364`).
+
+## Итог
+
+- Новый test `test/contract/first-run-checks.test.ts:1466` («a fail the user already saw and closed does not open the
+  screen again…»): строка `harness` в fail, mark `failing: ['harness']` → `startup()` отвечает `show: false`; та же
+  строка при mark `failing: []` → `show: true`.
+- Код верен и сейчас: test без mutant-а зелёный (exit 0), код не менялся.
+- Mutant «убрать `&& !mark.failing.includes(check.id)`» (`src/main/ipc/first-run.ts:404`) — exit 1, красный только
+  новый test.
+- Mutant «`readMark` теряет `failing`» (`:286`, `failing: []`) до этого тоже выживал — exit 1, красный только новый test.
+- Mutant «`&&` → `||`» (`:404`) — exit 1, красные новый test и четыре прежних.
+- Весь файл `test/contract/first-run-checks.test.ts` одним запуском — exit 0, 114 test-ов, не завис.
