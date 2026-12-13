@@ -9,8 +9,8 @@
 // prototype's key; a change of the file asks for a new one; each theme has its own.
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { join, win32 } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SNAPSHOT_PARTITION } from '../../src/main/browser/attach-policy'
 import { CARD_SCHEME } from '../../src/main/cards/protocol'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
@@ -26,11 +26,13 @@ import {
   PROTOTYPE_VIEWER_CSP,
   prototypeNavigationAllowed,
   prototypeUrl,
+  resolvePrototypeFile,
   type SnapshotPrototypePage,
 } from '../../src/main/results/prototype-pages'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { cardPictureName, CARD_PICTURE_FILE_PATTERN, type PictureTheme } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
+import { FILE, FOLDER, linkTo, windowsDisk } from '../unit/windows-disk'
 
 const PROJECT = 'demo-0000000a'
 const LABEL = '0000000a'
@@ -72,6 +74,29 @@ afterEach(() => removeTestTree(scratch))
 function directives(csp: string): Map<string, string> {
   return new Map(csp.split(';').map((part) => part.trim().split(/\s+/u)).map(([name = '', ...values]) => [name, values.join(' ')]))
 }
+
+// worfy-windows ticket 18 for a prototype, as for a Card: on Windows realpath of a link to \\host\share makes the
+// system contact that host with the user's credentials, so the links on the way to the file are read first and such a
+// file never reaches realpath. The disk is a model (test/unit/windows-disk.ts) under path.win32: the case runs anywhere.
+describe('a prototype behind a link to a network share is refused before realpath', () => {
+  it('the link is read, realpath is never asked about it and no host is contacted; a plain file does go to realpath', async () => {
+    const disk = windowsDisk({
+      'C:\\topic': FOLDER,
+      'C:\\topic\\remote.html': linkTo('\\\\worfy-no-such-host\\share\\x.html'),
+      'C:\\topic\\plain.html': FILE,
+    })
+    const real = vi.fn(async (path: string) => path)
+    expect(await resolvePrototypeFile('C:\\topic', 'remote.html', { paths: win32, links: disk.links, real })).toBeNull()
+    expect(real).not.toHaveBeenCalled()
+    expect(disk.contacts).toEqual([])
+    expect(disk.calls).toContain('readlink C:\\topic\\remote.html')
+
+    // The same call for a plain file of the topic gets past the links to realpath of the folder and of the file.
+    await resolvePrototypeFile('C:\\topic', 'plain.html', { paths: win32, links: disk.links, real })
+    expect(real.mock.calls).toEqual([['C:\\topic'], ['C:\\topic\\plain.html']])
+    expect(disk.contacts).toEqual([])
+  })
+})
 
 describe('the prototype scheme serves only the .html files of the topic of the picture under way', () => {
   let page: SnapshotPrototypePage | null

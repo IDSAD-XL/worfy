@@ -165,6 +165,8 @@ export interface PrototypeFileOptions {
   paths?: PathRules & Pick<typeof nativePath, 'basename'>
   /** lstat and readlink for the links on the way to the file (remote-links.ts). */
   links?: LinkFs
+  /** realpath; rejects when there is nothing at the path. */
+  real?: (path: string) => Promise<string>
 }
 
 /** What the prototype handler is given beyond the file options: the CSP of its pages, PROTOTYPE_CSP by default. */
@@ -180,12 +182,13 @@ export interface PrototypeHandlerOptions extends PrototypeFileOptions {
  */
 export async function resolvePrototypeFile(topicDir: string, file: string, options: PrototypeFileOptions = {}): Promise<string | null> {
   const paths = options.paths ?? nativePath
+  const real = options.real ?? realpath
   if (!isPrototypeName(file)) return null
   try {
     const candidate = paths.join(topicDir, file)
     if (await leadsToRemote(candidate, [topicDir], { paths, links: options.links })) return null
-    const realTopic = await realpath(topicDir)
-    const target = await realpath(candidate)
+    const realTopic = await real(topicDir)
+    const target = await real(candidate)
     if (paths.dirname(target) !== realTopic || !isPrototypeFile(paths.basename(target))) return null
     const stats = await stat(target)
     if (!stats.isFile() || stats.size > PROTOTYPE_FILE_LIMIT_BYTES) return null

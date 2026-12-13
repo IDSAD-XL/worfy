@@ -1,7 +1,7 @@
 # 01 — prototype за ссылкой на сетевую папку не доходит до `realpath`: Windows не обращается к чужому host-у
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:47Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S26-M2
 
