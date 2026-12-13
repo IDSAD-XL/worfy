@@ -1,0 +1,46 @@
+# 13 — Неразобранный «Blocked by» позади Ticket-а владельца останавливает очередь Epic-ов
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M3
+
+Кто: агент. Глубина review — `low`.
+
+## Что происходит
+
+На коммите `76a5016f1` очередь Autopilot (несколько Epic-ов подряд) решает, что делать, когда в Epic-е нет готовой
+Волны (`epicOutcome`, `src/shared/autopilot/epic-queue.ts:83`). Если всё, что осталось, ждёт владельца, очередь идёт к
+следующему Epic-у; иначе останавливается. Ждущим владельца считается и Ticket, все незакрытые blocker-ы которого ждут
+владельца (`behindOwnerOnly`, `:72`), но только если его строка «Blocked by» разобрана (`:74`).
+
+Выживший mutant: убрано `if (!ticket.blockedParsed) return false` (`:74`). Test-ы остаются зелёными: test-ы
+`epicOutcome` (`test/unit/epic-queue.test.ts:40`) не берут Ticket с неразобранной строкой позади Ticket-а владельца.
+С таким кодом Ticket, чью строку «Blocked by» не разобрать (а значит, его настоящие blocker-ы неизвестны), считается
+ждущим владельца. Очередь уходит к следующему Epic-у вместо остановки, и человек не узнаёт, что Ticket сломан.
+
+## Что делаем
+
+Добавить test в `test/unit/epic-queue.test.ts`, в блок `epicOutcome` (`:40`):
+`epicOutcome('no-ready-wave', [1 blocked, Waits: owner; 2 open, blockedParsed: false, blockedNums: [1]], …)` →
+`{ kind: 'stop' }`.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+## Готово, когда
+
+- [ ] Новый test в `test/unit/epic-queue.test.ts`: с mutant-ом «убрать `if (!ticket.blockedParsed) return false`»
+      (`src/shared/autopilot/epic-queue.ts:74`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
+      worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts`), снимает mutant
+      (`git checkout`) и записывает оба exit code как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/unit/epic-queue.test.ts` — критерии 1 и 2 (extend: блок `epicOutcome`, `:40`)
+
+## Где в коде
+
+- `src/shared/autopilot/epic-queue.ts` — `behindOwnerOnly` (`:72`), проверка разобранной строки (`:74`), `epicOutcome` (`:83`).
+- `test/unit/epic-queue.test.ts` — блок `epicOutcome` (`:40`).

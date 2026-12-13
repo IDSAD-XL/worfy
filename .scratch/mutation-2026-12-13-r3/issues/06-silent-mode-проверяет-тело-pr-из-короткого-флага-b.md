@@ -1,0 +1,49 @@
+# 06 — В проекте Silent mode guard проверяет тело PR, переданное коротким флагом `-b`
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M13
+
+Кто: агент. Глубина review — `low`.
+
+## Что происходит
+
+На коммите `76a5016f1` раздел 3 hook-а guard (`harness/hooks/guard.mjs:801`, «Traces of the workflow») в проекте
+Silent mode (проект, где следы workflow — номера Ticket-ов, имена Epic-ов, ADR — не должны попадать в git и GitHub)
+отказывает командам `gh pr create/edit/comment/review/merge`, чей текст несёт такие следы. Тексты команды собираются в
+`:1236`–`:1246`: `:1243` берёт значение после `-t`, `--title`, `-b`, `--body`, `--subject`.
+
+Выживший mutant: из списка на `:1243` убран `-b`. Test-ы остаются зелёными: test-ы Silent mode пишут тело только
+длинным флагом `--body` (`harness/hooks/tests/guard-silent.test.sh:74`, `:81`). С таким кодом
+`gh pr comment 5 -b "<epic>/03"` проходит, и имя Epic-а с номером Ticket-а уходит в комментарий PR проекта, который
+просил их не показывать.
+
+## Что делаем
+
+Добавить test в `harness/hooks/tests/guard-silent.test.sh`, рядом с `gh pr comment --body` (`:81`; проект Silent mode
+`$R`): `gh pr comment 5 -b "checkout-flow/03"` → deny. И то же для `gh pr create --title "Fix" -b "Follows ADR-0042"`
+→ deny с причиной про ADR number.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+Это изменение скриптов Harness: кроме `ci-ok`, должен быть зелёным CI job Windows harness-scripts.
+
+## Готово, когда
+
+- [ ] Новые test-ы в `harness/hooks/tests/guard-silent.test.sh`: с mutant-ом «убрать `-b` из списка флагов текста»
+      (`harness/hooks/guard.mjs:1243`) хотя бы один из них красный, без mutant-а все зелёные. Исполнитель ставит mutant
+      в своём worktree, запускает файл (`bash harness/hooks/tests/guard-silent.test.sh`), снимает mutant
+      (`git checkout -- harness/hooks/guard.mjs`) и записывает оба exit code как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+- [ ] CI job Windows harness-scripts зелёный на head PR.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `harness/hooks/tests/guard-silent.test.sh` — критерии 1 и 2 (extend: рядом с `gh pr comment --body`, `:81`)
+
+## Где в коде
+
+- `harness/hooks/guard.mjs` — раздел 3 (`:801`), тексты `gh pr …` (`:1236`), флаги текста (`:1243`).
+- `harness/hooks/tests/guard-silent.test.sh` — `gh pr create --body` (`:74`), `gh pr comment --body` (`:81`).
