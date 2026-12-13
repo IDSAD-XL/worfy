@@ -450,8 +450,11 @@ case. With `workflow.merge: null` (people merge) every agent's
 Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`, a
 shell's `-c` script, `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
 `time`, `coproc`, a function body, and zsh's `noglob`, `nocorrect`, `repeat <N>`) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
-in no Project is not checked; a Profile that cannot be read refuses a merge and a status write, and a push is judged
-by the main branch git names.
+in no Project is not checked, and neither is any folder on a machine with no gate registry at all (no
+`gate/config.json` in the Harness home nor in the old place `~/.claude/gate/`, and no `CLAUDE_GATE_CONFIG`): no
+Project is registered there and there is no `land` to send a merge or a push to. A Profile that cannot be read, a
+registry that is there but cannot be read among them, refuses a merge and a status write, and a push is judged by the
+main branch git names.
 
 **A scheduled run on Codex does not push.** With `WORFY_SCHEDULED_RUN=1`, which worfy sets for the Session of a
 Schedule's run, a Codex Session is refused every `git push` and `gh pr create` (also as gh's alias `gh pr new`), in any

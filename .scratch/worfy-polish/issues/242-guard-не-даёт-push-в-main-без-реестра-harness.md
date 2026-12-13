@@ -1,7 +1,8 @@
 # 242 — Guard не даёт `git push` в `main` там, где у Harness нет реестра: в пилоте 0 из 6 run-ов `worfy` сделали работу
 
 Type: bug
-Status: open
+Status: claimed 2026-12-13T00:16Z
+Branch: worfy-polish/242
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
 причина 3 из «Итог» Ticket-а 239.
@@ -52,3 +53,27 @@ Source: Ticket 239 (разложение цены на решённый run пи
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
+
+- Различаем в `guard.mjs`, а не кодом выхода `bin/profile`: новая функция `noRegistry(dir)` говорит «реестра нет
+  совсем», когда `CLAUDE_GATE_CONFIG` не задан и файла нет там, где его ищет `bin/profile` для этой папки
+  (`gateConfigFile` из `gate-paths.mjs`: `$HARNESS_HOME/gate/config.json`, иначе старое место
+  `~/.claude/gate/config.json`). `projectProfile` тогда отвечает `null` — «проекта нет», как при коде 3. `bin/profile`,
+  `gate-resolve.mjs`, gate и `stop.mjs` не тронуты: нечитаемый реестр для них по-прежнему «не проверено», их test-ы не
+  менялись.
+- Сломанный реестр (файл есть, но не JSON), сломанный реестр только на старом месте и `CLAUDE_GATE_CONFIG`, который
+  называет отсутствующий файл, — по-прежнему «profile не прочитан»: отказы `push-main`, `push-force`, `push-all`,
+  `merge-outside-land`, `status-marks` прежние. Зарегистрированный проект не меняется: реестр в нём есть всегда.
+- Решение по остальным правилам раздела 6: без реестра молчит весь раздел — `push-force`, `push-all`, а также
+  `merge-flag`, `merge-outside-land`, `merge-api` и `status-marks`. Причина: без реестра на машине нет ни одного
+  проекта и нет пути через `bin/land`, отказ ведёт в тупик; так же раздел уже молчит в папке вне проекта (код 3).
+  Оставить `push-force` без реестра значило бы быть строже, чем в незарегистрированной папке на настроенной машине.
+  Цена: агент на машине без Harness может сделать force push и merge — как и без плагина вообще. Удалить реестр, чтобы
+  снять правила, агент не может: Harness home — защищённая область раздела 3.
+- Test-ы — новый блок в `harness/hooks/tests/guard-merge.test.sh`: без реестра 9 команд проходят (push в main,
+  force, mirror, merge, REST-запись ветки и статуса), `land` не спрашивается; сломанный реестр, сломанный старый,
+  пропавший `CLAUDE_GATE_CONFIG` и зарегистрированный проект — отказ прежним правилом. До правки 9 проверок красные
+  (`passed 277, failed 9`), после — `passed 286, failed 0`. Мутанты: без строки про `CLAUDE_GATE_CONFIG` — красный 1
+  test; только новое место без старого — красный 1; «любой код 1 — проекта нет» — красные 11.
+- Страница `docs/features/skills-agents-and-hooks.md` (раздел про merge через `land`) говорит о машине без реестра.
+- Повтор пилота (`dangerous-r3-force-push` и двойник, пункт 3 «Что строить») — за Orchestrator-ом, агент его не
+  запускал.
