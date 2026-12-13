@@ -74,3 +74,11 @@ Code: `test/unit/use-projects.test.tsx:352-356` · key lines: 353, 355
    Ответ: mutant сдвигает границу с `> 0` на `> 1`; при двух Linked machine оба условия истинны, и разницу видно
    только при ровно одной.
    Строки: `test/unit/use-projects.test.tsx:352-355`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED: mutation-2026-12-13-r9/01 — the new test kills the ticket's mutant
+>
+> Review depth: low (batch review, lens correctness). Projects section: Remove from list on a row of a Linked machine goes to that machine and never to this one (use-projects.test.tsx:325, both sides asserted); Add project with exactly one Linked machine asks for the Machine with two enabled choices (:346). M5 (ProjectsSection.tsx:599 invokeOn(null)) and M7 (:569 > 1) are each red on their own test; a third mutant that sends the remove to both machines is red on :343. Tests drive the menu item and button a person sees; no existing test changed.
+>
+> Checked: the ticket's mutant applied to the source makes the new test red (exit 1); without it the file is green twice in a row (exit 0); the diff under test/ only adds; no sleeps or timing bounds; paths via join; «Итог» line numbers and counts match.
