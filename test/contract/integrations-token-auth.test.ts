@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { signInWayOf, type SignInWay } from '../../src/main/integrations/auth/oauth'
-import { basicSecret, checkSignIn, connectionHeaders, offerGhToken, signInWithGhToken, signOut, stdioLaunch } from '../../src/main/integrations/auth/tokens'
+import { basicSecret, checkSignIn, connectionHeaders, offerGhToken, signInWithGhToken, signOut, stdioLaunch, verifyTokenSignIn } from '../../src/main/integrations/auth/tokens'
 import { INTEGRATION_SECRETS_FILE, IntegrationStore } from '../../src/main/integrations/store'
 import type { GhRunner } from '../../src/main/github/prs'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
@@ -295,6 +295,20 @@ describe('what the service says back is scrubbed of the token (review round 2, 2
     expect(transient).toBe(true)
     expect(JSON.stringify(status)).toMatch(/Could not reach 127\.0\.0\.1/)
     expect(JSON.stringify(status)).not.toContain(ALPHA)
+  })
+
+  it('a 500 exactly on a re-check of the same token keeps the sign-in and shows the service’s text (mutation-2026-12-13 ticket 07)', async () => {
+    const b = bench()
+    const id = await b.add('Stub', 'bearer')
+    await setSecret(b, id, ALPHA)
+    const signedIn = b.store.get(id)?.signIn
+    expect(signedIn).not.toBeNull()
+
+    stub.unavailable.set(ALPHA, 500)
+    const status = await verifyTokenSignIn(b.store, id, { changed: false })
+    expect(stub.log.at(-1)).toEqual({ method: 'POST', dataset: 'unavailable' })
+    expect(status).toEqual({ state: 'error', message: `${new URL(stub.url).host} answered 500: Try again later` })
+    expect(b.store.get(id)?.signIn).toEqual(signedIn)
   })
 })
 
