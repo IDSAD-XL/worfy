@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests of harness/bin/profile. Run: bash harness/bin/tests/profile.test.sh; exit code 0 — everything passed.
 #
-# Some checks run against the live registry (gate/config.json) and the projects registered there;
-# the others against a synthetic repository in a temporary directory with its own config, to
+# The "live" checks run against a registry (gate/config.json) in a fixture Harness state folder and the
+# projects registered there, the way profile reads the real one; one check reads this machine's registry; the others against a synthetic repository in a temporary directory with its own config, to
 # check a worktree OUTSIDE the match prefix (identification via git common dir). Schema 2 and the
 # profile's place on the machine: profile-schema2.test.sh, profile-attribution.test.sh and profile-user.test.sh.
 set -u
@@ -10,10 +10,27 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-world.sh"
 
 # --- live registry ----------------------------------------------------------------
-# Every project of the live registry whose directory exists: profile recognises its repositories,
+# Every project of a registry whose directory exists: profile recognises its repositories,
 # a worktree of one of them, the same directory spelled in lower case on a case-insensitive file
 # system, and the common directory above the repositories of a project of several repositories.
-# The expected values come from the registry itself, so the checks hold for anyone's projects.
+# The expected values come from the registry itself. The registry is a fixture in a Harness state folder
+# of its own ($HARNESS_HOME, which profile reads the registry and the profiles from), not this machine's:
+# the machine's registry made the checks red wherever it held a stale entry, and skipped them where there was none.
+# The fixture: one profile of two repositories in a common directory, a worktree of one of them outside it.
+LIVE_HH="$T/live-hh"
+mkdir -p "$LIVE_HH/gate" "$LIVE_HH/projects/suite" "$T/Live/Suite/AppRepo" "$T/Live/Suite/ApiRepo"
+git -C "$T/Live/Suite/AppRepo" init -q -b main
+git -C "$T/Live/Suite/AppRepo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$T/Live/Suite/AppRepo" worktree add -q --detach "$T/Live/app-wt" 2>/dev/null
+git -C "$T/Live/Suite/ApiRepo" init -q -b main
+printf '{"schema":1,"name":"suite","commands":{"test":"make test"}}\n' >"$LIVE_HH/projects/suite/profile.json"
+printf '# suite rules\n' >"$LIVE_HH/projects/suite/rules.md"
+printf '{"repos":[{"key":"app","match":"%s","profile":"suite"},{"key":"api","match":"%s","profile":"suite"}]}\n' \
+    "$T/Live/Suite/AppRepo" "$T/Live/Suite/ApiRepo" >"$LIVE_HH/gate/config.json"
+HARNESS_HOME_REAL="${HARNESS_HOME-unset}"
+LIVE_GATE_REAL="$LIVE_GATE"
+export HARNESS_HOME="$LIVE_HH"
+LIVE_GATE="$LIVE_HH/gate/config.json"
 if [ -f "$LIVE_GATE" ]; then
     lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
     # TSV: profile \t match, one line per entry with a profile and an existing directory
@@ -22,7 +39,7 @@ const fs = require("fs")
 const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
 for (const r of c.repos || []) if (r && r.profile && r.match && fs.existsSync(r.match)) console.log(r.profile + "\t" + r.match)
 ' "$LIVE_GATE" 2>/dev/null)"
-    [ -n "$live" ] || echo "skip live registry checks: no registered project with an existing directory in $LIVE_GATE"
+    [ -n "$live" ] || { fail=$((fail + 1)); echo "FAIL live registry: no project with an existing directory in the fixture $LIVE_GATE"; }
     while IFS=$'\t' read -r prof dir; do
         [ -n "$prof" ] || continue
         check "live $prof: --name" 0 "$prof" "$PROFILE" -C "$dir" --name
@@ -42,8 +59,9 @@ for (const r of c.repos || []) if (r && r.profile && r.match && fs.existsSync(r.
     while IFS=$'\t' read -r prof ws; do
         [ -n "$prof" ] && [ "$ws" != "$HOME" ] && ! git -C "$ws" rev-parse --git-dir >/dev/null 2>&1 || continue
         check "live $prof: workspace root -> $prof" 0 "$prof" "$PROFILE" -C "$ws" --name
-        check "live $prof: workspace root _resolved.workspace" 0 "$ws" "$PROFILE" -C "$ws" --field _resolved.workspace
-        check "live $prof: workspace briefing names workspace" 0 "workspace: $ws" "$PROFILE" -C "$ws"
+        # The path as profile prints it: with backslashes on Windows, unchanged elsewhere.
+        check "live $prof: workspace root _resolved.workspace" 0 "$(printed "$ws")" "$PROFILE" -C "$ws" --field _resolved.workspace
+        check "live $prof: workspace briefing names workspace" 0 "workspace: $(printed "$ws")" "$PROFILE" -C "$ws"
     done < <(printf '%s\n' "$live" | node -e '
 const path = require("path")
 const by = {}
@@ -57,8 +75,12 @@ for (const [p, ds] of Object.entries(by)) {
   if (c.length > 1) console.log(p + "\t" + c.join("/"))
 }')
 else
-    echo "skip live registry checks: $LIVE_GATE missing"
+    fail=$((fail + 1))
+    echo "FAIL live registry: the fixture $LIVE_GATE was not written"
 fi
+# Back to this machine's Harness state folder and registry for the rest of the file.
+if [ "$HARNESS_HOME_REAL" = unset ]; then unset HARNESS_HOME; else export HARNESS_HOME="$HARNESS_HOME_REAL"; fi
+LIVE_GATE="$LIVE_GATE_REAL"
 
 # --- synthetic ----------------------------------------------------------------------
 mkdir -p "$T/repo/sub" "$T/profiles/demo" "$T/plain" "$T/repo2"
@@ -135,6 +157,9 @@ cp "$T/demo-profile.json" "$T/profiles/demo/profile.json"
 check "no verification field -> --field verification.paths exit 4 (no defaults any more)" 4 "" "$PROFILE" -C "$T/repo" --field verification.paths
 with_fields '{"workflow":{"ci_check":""}}'
 check "workflow.ci_check blank -> exit 1" 1 "" "$PROFILE" -C "$T/repo" --name
+# A line break inside the name (JSON "a\nb"): no CI check is called that, and land would wait for it forever.
+with_fields '{"workflow":{"ci_check":"a\nb"}}'
+check "workflow.ci_check with a line break -> exit 1 naming the field" 1 "workflow.ci_check" bash -c "'$PROFILE' -C '$T/repo' --name 2>&1 >/dev/null"
 # workflow.main_stage_jobs (bin/land): a non-empty list of job names as written; anything else is a broken profile
 with_fields '{"workflow":{"main_stage_jobs":["lint-typecheck","linux-tests"]}}'
 check "workflow.main_stage_jobs a list of names -> as written" 0 '"linux-tests"' "$PROFILE" -C "$T/repo" --field workflow.main_stage_jobs
@@ -220,6 +245,14 @@ check "workspace: in_worktree false at workspace root" 0 "false" "$PROFILE" -C "
 check "registered repo inside workspace: own key" 0 "a" "$PROFILE" -C "$T/ws/a" --field _resolved.gate_key
 check "parent holding another profile's repo -> 3" 3 "" "$PROFILE" -C "$T/mixed"
 check "parent of the workspace -> 3" 3 "" "$PROFILE" -C "$T"
+# A gate-only repository (a registry entry without "profile") in the common directory: the gate runs there for
+# another project, so the common directory is not this profile's workspace.
+mkdir -p "$T/ws/gate-only" && git -C "$T/ws/gate-only" init -q -b main
+printf '{"repos":[{"key":"a","match":"%s","profile":"multi"},{"key":"b","match":"%s","profile":"multi"},{"key":"g","match":"%s"}]}\n' \
+    "$T/ws/a" "$T/ws/b" "$T/ws/gate-only" >"$T/ws-gate-only.json"
+check "common directory holding a gate-only repo -> 3" 3 "" env CLAUDE_GATE_CONFIG="$T/ws-gate-only.json" "$PROFILE" -C "$T/ws" --name
+check "non-git subdir of a common directory holding a gate-only repo -> 3" 3 "" \
+    env CLAUDE_GATE_CONFIG="$T/ws-gate-only.json" "$PROFILE" -C "$T/ws/notes" --name
 # the common directory itself became a git repository (git init in it): it and its directories outside nested
 # repositories are still a workspace; an unregistered nested repository — exit 3
 git -C "$T/ws" init -q -b main
