@@ -42,7 +42,9 @@ ref-ами, потом по одному на ветку; `branchErrors` пус�
       (`src/main/workflow/reader.ts:216`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts`), снимает
       mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "fewer entries"` exit 1 with the mutant (no list.length !== refs.length), `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts` exit 0 without it · mac - · 55ab6c107399f7f3d8c58c3772e44a14e3fa6715
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts` exit 0 (111 passed, 1 skipped) · mac - · 55ab6c107399f7f3d8c58c3772e44a14e3fa6715
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +56,19 @@ ref-ами, потом по одному на ветку; `branchErrors` пус�
 - `src/main/workflow/reader.ts` — `run.refs` (`:190`), `refAnswersOf` (`:208`, условие `:216`), `readBranches` (`:825`, `settle` `:846`, пакетное чтение `:861`).
 - `test/contract/workflow-reader.test.ts` — пакетный test (`:2835`), test старого скрипта (`:2857`).
 - `test/fixtures/workflow-stub/epic-status.mjs` — режимы `STUB_MODE` (`:108-115`).
+
+## Итог
+
+Код не менялся: test показал, что `refAnswersOf` уже отвергает короткий список, и чтение уходит по одной ветке.
+
+- Stub `epic-status` получил режим `STUB_MODE=short` (`test/fixtures/workflow-stub/epic-status.mjs:109-115`): запуск
+  с двумя и более ref-ами печатает `{"refs":[…]}` только с первым ref-ом. Режимы `single`, `fail`, `garbage` и ответ
+  по умолчанию не изменились.
+- Новый test `reads the branches one run each when the run with several refs answers with fewer entries than refs
+  asked` (`test/contract/workflow-reader.test.ts:2885`): ветки `demo/02` и `demo/03`, в `STUB_RUNS` — запуск с обоими
+  ref-ами, потом по одному на ветку; `branchErrors` пуст; оба Ticket-а в `work` со своей ветки.
+- Mutant-ы в `src/main/workflow/reader.ts:216`, оба сняты через `git checkout`:
+  - убрано `list.length !== refs.length` — новый test красный (exit 1, `TypeError: Cannot read properties of
+    undefined (reading 'ok')`);
+  - `list.length !== refs.length` заменено на `list.length > refs.length` — новый test красный (exit 1, тот же `TypeError`).
+- Без mutant-а весь файл зелёный: exit 0, 111 passed, 1 skipped. Существующие test-ы не менялись.
