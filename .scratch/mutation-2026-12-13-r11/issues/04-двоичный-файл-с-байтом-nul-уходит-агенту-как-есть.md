@@ -42,8 +42,11 @@ into a copy; a file with NUL bytes and no BOM goes as it is» (`test/contract/ma
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/masking-send.test.ts`), снимает mutant
       (`git checkout -- src/main/agent/session/masking.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 1 with mutant S15-M1 (if (false) return null), 2 failed (claude, codex); exit 0 without it, 38 passed · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0, 38 passed; the diff only adds one it · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0; ci-ok not awaited · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
 
 ## Тесты
 
@@ -53,3 +56,14 @@ into a copy; a file with NUL bytes and no BOM goes as it is» (`test/contract/ma
 
 - `src/main/agent/session/masking.ts` — `textOf` (`:198`, проверка NUL на `:201`), `maskedFile` (`:623`, оригинал при `null` на `:635`).
 - `test/contract/masking-send.test.ts` — `KEY` (`:53`), `harness` (`:105`), блок `:256`, test UTF-16 и `data.bin` (`:325`, `:335`–`:336`).
+
+## Итог
+
+- Новый test `a binary file with a NUL byte goes as it is, though its ASCII part holds a key: no copy is written` в
+  `test/contract/masking-send.test.ts:351-365`, в блоке «what Session.send keeps as it is on %s» (оба Vendor-а), сразу
+  после test-а UTF-16: `data.bin` — байт `0x00` и за ним ASCII `token=<ключ>\n`; в тексте для агента путь самого файла,
+  ни одного пути под `copiesDir`, и байты файла не изменены.
+- Mutant S15-M1 (`if (bytes.includes(0)) return null` → `if (false) return null`, `masking.ts:201`): exit 1, красный
+  только новый test на claude и codex. Второй mutant `bytes.indexOf(0) > 0` (NUL считается только не в первом байте):
+  exit 1, тоже красный только новый test. Без mutant-ов — exit 0, 38 passed.
+- Код верен и сейчас: правки в `src/main/agent/session/masking.ts` нет. Существующие test-ы не тронуты.
