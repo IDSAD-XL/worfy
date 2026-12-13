@@ -44,7 +44,9 @@ Harness home) и хелперы — из `test/contract/harness-migrate-harness.
       (`src/main/harness/migrate/apply.ts:556`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts`), снимает
       mutant (`git checkout -- src/main/harness/migrate/apply.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts` exit 1 with mutant S18-M6 (apply.ts skip line removed), exit 0 without it · mac - · 167528e5844aee70fdde0546e52c4e6e177f5e6d
 - [ ] Ни один существующий test не изменён (и `harness-migrate-harness.ts` тоже); остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts` exit 0, 55 passed; the diff adds one test and edits no existing one · mac - · 167528e5844aee70fdde0546e52c4e6e177f5e6d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,16 @@ Harness home) и хелперы — из `test/contract/harness-migrate-harness.
 - `src/main/harness/migrate/plan.ts` — состояния с `merge: true` (`:502`–`:503`), обещание плана (`:514`).
 - `test/contract/harness-migrate.test.ts` — блок «the move» (`:318`).
 - `test/contract/harness-migrate-harness.ts` — `plan` (`:242`), `selection` (`:245`), `applyOptions` (`:252`).
+
+## Итог
+
+- Новый test в `test/contract/harness-migrate.test.ts:589`, последний в блоке «the move»: в Harness home уже лежит
+  `gate/state/a.json` с текстом `old`, в Claude home — свои `gate/state/a.json` и `gate/state/b.json`; перенос со
+  строкой `state:gate-state` = remove отвечает `outcome: 'done'`, `a.json` в Harness home остаётся `old`, `b.json`
+  скопирован из Claude home.
+- Код верен и сейчас: правки в `src/main/harness/migrate/apply.ts` и `plan.ts` нет. Существующие test-ы и
+  `harness-migrate-harness.ts` не тронуты; файл — 55 passed.
+- Mutant S18-M6 (строка `if (state.merge && existsSync(join(harnessHome, state.to, rel))) continue` удалена,
+  `apply.ts:556`) — весь файл exit 1, красный только новый test: `outcome: 'failed'` вместо `done`. Второй mutant
+  (та же строка проверяет файл в Claude home, `join(claudeHome, state.from, rel)`) — exit 1: `b.json` не скопирован.
+  Без mutant-ов — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
