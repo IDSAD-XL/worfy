@@ -365,7 +365,9 @@ describe('stories.stop and a story made by the button (stories.make)', () => {
     }
     await making
     expect(mocks.requests).toHaveLength(1)
-    expect(mocks.requests[0]!.opts.readFolders).toEqual([own])
+    // git prints worktree paths with forward slashes on Windows too, while join() gives backslashes there.
+    const slashes = (path: string): string => path.replace(/\\/g, '/')
+    expect((mocks.requests[0]!.opts.readFolders as string[]).map(slashes)).toEqual([slashes(own)])
   })
 
   it('the lines and the end of a build by the button reach every client, not only the window that pressed', () => {
