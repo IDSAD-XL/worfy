@@ -1,7 +1,7 @@
 # 07 — Start now не отдаёт сообщения человека из очереди в Session Autopilot-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:10Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M9
 
