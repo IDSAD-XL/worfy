@@ -1,7 +1,7 @@
 # 12 — строка Needs you открывает карточку своего запроса, а не первого запроса Session
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:56Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M8
 
