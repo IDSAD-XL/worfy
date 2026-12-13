@@ -40,7 +40,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/main/product/save-signal.ts:478`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts`), снимает
       mutant (`git checkout -- src/main/product/save-signal.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 without the mutant; with S16-M3 (this.sent.delete(projectId) removed) exit 1, expected already to be sent · mac - · e3f31a20bb60d343d94af8108dec2857ad2e6894
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0, 60 passed, existing tests unchanged · mac - · e3f31a20bb60d343d94af8108dec2857ad2e6894
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -51,3 +53,10 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/product/save-signal.ts` — `once` (`:467`), сброс памяти при `nothing` (`:478`), ответ `already` (`:482`).
 - `test/contract/product-save-signal.test.ts` — `signal` (`:88`), `onlyReads` (`:111`), test двух сигналов (`:145`).
+
+## Итог
+
+- Код верен: правки в `src/main/product/save-signal.ts` нет, PR добавляет только test.
+- Новый test `test/contract/product-save-signal.test.ts:159-173`: правка C → `sent`; файл возвращён `git checkout --` → `nothing`; та же правка C снова → `sent`, в очереди два сообщения; git только читает.
+- Mutant S16-M3 (`this.sent.delete(projectId)` удалено, `save-signal.ts:478`) — exit 1: `expected 'already' to be 'sent'`. Mutant «память сбрасывается под чужим ключом» — тоже exit 1. Без mutant-ов весь файл — exit 0, 60 test-ов.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. `ci-ok` на head PR не ждали: его ждёт Orchestrator.
