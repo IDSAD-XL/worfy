@@ -5,7 +5,7 @@
     "What is not a Node works around the Canvas. The Harness carries out the work by each Project's Profile, the Gate checks whether changes are ready, and Autopilot runs Waves without a person. Click a block to read more about it."
   ],
   "scene": {
-    "description": "The Map of worfy. A Linked machine is linked to this Machine by a 6-digit code and, if access is on, opens the Canvas. This Machine hosts the Project and has one Harness. The Harness runs the Project by its Profile, guides the agents and includes the Gate. The Project has exactly one Canvas. On the Canvas, an Epic frame holds a Ticket and the Ready wave chip; a Session starts a Subagent, and both are bound to the Ticket; the Session may change a Card and arrives signed in to a Browser; a Terminal stands beside them. Autopilot runs the Wave without a person and waits for Limits to reset.",
+    "description": "The Map of worfy. A Linked machine is linked to this Machine by a 6-digit code and, if access is on, opens the Canvas. This Machine hosts the Project and has one Harness. The Harness runs the Project by its Profile, guides the agents and includes the Gate. The Project has exactly one Canvas. On the Canvas, an Epic frame holds a Ticket and the Ready wave chip; a Session starts a Subagent, and both are bound to the Ticket; the Session may change a Card and arrives signed in to a Browser; a Terminal stands beside them. Autopilot runs the Wave without a person and waits for Limits to reset. On the Canvas also lies a Product Session. Beside Autopilot and Limits stand Run history, Schedule and the Assistant. Around the Canvas, below it, stand Getting started and Update, then Vendor, Integration and Masking, then Pull requests, Code story and Evidence.",
     "labels": {
       "otherMachine": "OTHER MACHINE",
       "thisMachine": "THIS MACHINE",
@@ -43,6 +43,30 @@
       "browserNote": "built-in Chromium",
       "terminal": "Terminal",
       "terminalNote": "your shell; agents do not use it",
+      "productSession": "Product Session",
+      "productSessionNote": "advises the owner, writes no code",
+      "runHistory": "Run history",
+      "runHistoryNote": "the timeline of an Autopilot run",
+      "schedule": "Schedule",
+      "scheduleNote": "starts a Session at a set time",
+      "assistant": "Assistant",
+      "assistantNote": "worfy's own agent, one per Machine",
+      "gettingStarted": "Getting started",
+      "gettingStartedNote": "six steps for a new user",
+      "update": "Update",
+      "updateNote": "a new build of main, with its Harness",
+      "vendor": "Vendor",
+      "vendorNote": "Claude Code or Codex: a Session runs on one",
+      "integration": "Integration",
+      "integrationNote": "an account of a service such as Jira",
+      "masking": "Masking",
+      "maskingNote": "hides confidential values from the model",
+      "pullRequests": "Pull requests",
+      "pullRequestsNote": "your open PRs and review requests",
+      "codeStory": "Code story",
+      "codeStoryNote": "a short account of a finished change",
+      "evidence": "Evidence",
+      "evidenceNote": "what proved an item of a Ticket",
       "opensIfAllowed": "opens it, if access is on",
       "hosts": "hosts",
       "hasOne": "has exactly one",
@@ -61,7 +85,12 @@
       "step1": "An Epic is a set of Tickets for one goal. The Tickets that can be taken in parallel right now are its Wave. Autopilot runs Waves without a person and waits for Limits to reset.",
       "step2": "The Harness runs each Project by its Profile. Sessions and their Subagents work on the Ticket they are bound to, and the Gate checks whether the changes are ready.",
       "step3": "Next to the agents lie the tools: Cards that agents build, Browsers they arrive at signed in, and your Terminal, which agents do not use.",
-      "notNodes": "NOT NODES"
+      "step4": "Each Session runs on a Vendor, Claude Code or Codex, and gets the tools of the Integrations its Project turned on. In a text worfy gives an agent, Masking puts placeholders in place of confidential values. A Product Session is a Session that advises the owner instead of writing code.",
+      "step5": "Beside Autopilot, more works on this Machine: a Schedule starts a Session at its time without a person, the Assistant notices work that stands or waits for you, and Run history shows what happened during each Autopilot run.",
+      "step6": "Pull requests gathers your open PRs and the review requests to you. A Code story explains a finished change to the person responsible for the code, and Evidence says what proved each item of a Ticket's done section.",
+      "step7": "Getting started takes a new user from the First run checks of this Machine to a merged Ticket of the Demo project. Update replaces the Stable copy with a new build of main, together with its Harness.",
+      "notNodes": "NOT NODES",
+      "aroundCanvas": "AROUND THE CANVAS"
     }
   },
   "underTheHood": {

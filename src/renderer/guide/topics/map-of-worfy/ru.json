@@ -5,7 +5,7 @@
     "То, что не Node, работает вокруг Canvas. Harness ведёт работу по Profile каждого Project-а, Gate проверяет, готовы ли изменения, а Autopilot ведёт Wave-ы без человека. Нажмите на блок, чтобы узнать о нём больше."
   ],
   "scene": {
-    "description": "Map of worfy. Linked machine связана с этой Machine кодом из 6 цифр и, если доступ включён, открывает Canvas. Эта Machine — дом Project-а, и на ней один Harness. Harness ведёт Project по его Profile, ведёт работу агентов и включает Gate. У Project-а ровно один Canvas. На Canvas рамка Epic-а держит Ticket и плашку Ready wave; Session запускает Subagent-а, и оба привязаны к Ticket-у; Session может менять Card и приходит в Browser со входом; рядом стоит Terminal. Autopilot ведёт Wave без человека и ждёт сброса Limits.",
+    "description": "Map of worfy. Linked machine связана с этой Machine кодом из 6 цифр и, если доступ включён, открывает Canvas. Эта Machine — дом Project-а, и на ней один Harness. Harness ведёт Project по его Profile, ведёт работу агентов и включает Gate. У Project-а ровно один Canvas. На Canvas рамка Epic-а держит Ticket и плашку Ready wave; Session запускает Subagent-а, и оба привязаны к Ticket-у; Session может менять Card и приходит в Browser со входом; рядом стоит Terminal. Autopilot ведёт Wave без человека и ждёт сброса Limits. На Canvas лежит и Product Session. Рядом с Autopilot и Limits стоят Run history, Schedule и Assistant. Вокруг Canvas, под ним, стоят Getting started и Update, затем Vendor, Integration и Masking, затем Pull requests, Code story и Evidence.",
     "labels": {
       "otherMachine": "Другая Machine",
       "thisMachine": "Эта Machine",
@@ -43,6 +43,30 @@
       "browserNote": "встроенный Chromium",
       "terminal": "Terminal",
       "terminalNote": "ваш shell; агенты им не пользуются",
+      "productSession": "Product Session",
+      "productSessionNote": "советует владельцу, кода не пишет",
+      "runHistory": "Run history",
+      "runHistoryNote": "ход одного run-а Autopilot",
+      "schedule": "Schedule",
+      "scheduleNote": "запускает Session в заданное время",
+      "assistant": "Assistant",
+      "assistantNote": "свой агент worfy, один на Machine",
+      "gettingStarted": "Getting started",
+      "gettingStartedNote": "шесть шагов для нового пользователя",
+      "update": "Update",
+      "updateNote": "новая сборка main вместе с Harness",
+      "vendor": "Vendor",
+      "vendorNote": "Claude Code или Codex: на нём идёт Session",
+      "integration": "Integration",
+      "integrationNote": "аккаунт сервиса, например Jira",
+      "masking": "Masking",
+      "maskingNote": "прячет от модели конфиденциальное",
+      "pullRequests": "Pull requests",
+      "pullRequestsNote": "ваши открытые PR и запросы на ревью",
+      "codeStory": "Code story",
+      "codeStoryNote": "короткий рассказ о готовом изменении",
+      "evidence": "Evidence",
+      "evidenceNote": "чем доказан пункт Ticket-а",
       "opensIfAllowed": "открывает при включённом доступе",
       "hosts": "держит",
       "hasOne": "ровно один",
@@ -61,7 +85,12 @@
       "step1": "Epic — набор Ticket-ов под одну цель. Ticket-ы, которые можно брать параллельно прямо сейчас, — его Wave. Autopilot ведёт Wave-ы без человека и ждёт сброса Limits.",
       "step2": "Harness ведёт каждый Project по его Profile. Session-ы и их Subagent-ы работают над Ticket-ом, к которому привязаны, а Gate проверяет, готовы ли изменения.",
       "step3": "Рядом с агентами — инструменты: Card-ы, которые собирают агенты, Browser-ы, куда они приходят со входом, и ваш Terminal, которым агенты не пользуются.",
-      "notNodes": "Не Node-ы"
+      "step4": "Каждая Session идёт на одном Vendor-е, Claude Code или Codex, и получает инструменты Integration-ов, которые включил её Project. В тексте, который worfy отдаёт агенту, Masking ставит placeholder-ы на место конфиденциальных значений. Product Session — это Session, которая советует владельцу вместо того, чтобы писать код.",
+      "step5": "Рядом с Autopilot на этой Machine работает и другое: Schedule запускает Session в своё время без человека, Assistant замечает работу, которая стоит или ждёт вас, а Run history показывает, что было за каждый run Autopilot.",
+      "step6": "Pull requests собирает ваши открытые PR и запросы ревью к вам. Code story объясняет готовое изменение тому, кто отвечает за код, а Evidence говорит, чем доказан каждый пункт раздела «готово» Ticket-а.",
+      "step7": "Getting started ведёт нового пользователя от проверок First run этой Machine до влитого Ticket-а Demo project. Update заменяет Stable copy новой сборкой main вместе с её Harness.",
+      "notNodes": "Не Node-ы",
+      "aroundCanvas": "Вокруг Canvas"
     }
   },
   "underTheHood": {
