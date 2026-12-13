@@ -1,7 +1,7 @@
 # 02 — Start без «Start anyway» не проходит мимо Run на другой Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:09Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -34,7 +34,9 @@ Start без «Start anyway» (поле не передано) идёт как �
       (`src/main/ipc/autopilot.ts:118`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/autopilot.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot.test.ts` exit 1 with mutant override !== false at src/main/ipc/autopilot.ts:118, exit 0 without it · mac - · 8daf065c60d2dbbd4ad3b1de3188ff808bcc6426
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot.test.ts` exit 0, 60 of 60; the diff adds one it block and two imports only · mac - · 8daf065c60d2dbbd4ad3b1de3188ff808bcc6426
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -46,3 +48,16 @@ Start без «Start anyway» (поле не передано) идёт как �
 - `src/main/ipc/autopilot.ts` — handler `autopilotStart` (`:115`), `override` (`:118`).
 - `src/main/autopilot/run.ts` — отказ `RunningElsewhere` без `override` (`:1372`).
 - `test/contract/autopilot.test.ts` — блок `the autopilot channels` (`:1103`), `register()` (`:1106`).
+
+## Итог
+
+- Только test: код и так был верен, новый test без mutant-а зелёный.
+- `test/contract/autopilot.test.ts:1204` — свой stub `start` записывает `options.override` и, как `Autopilot.start`,
+  отказывает `RunningElsewhere`, когда запуск не «Start anyway». Вызов без `override` и с `override: false` → ответ
+  `runningElsewhere` (Epic, Machine и текст отказа), stub получил `false`; с `override: true` → состояние Run-а, stub
+  получил `true`.
+- С mutant-ом «`override === true` → `override !== false`» (`src/main/ipc/autopilot.ts:118`) — exit 1, красный только
+  новый test; с mutant-ом «`override: true`» — exit 1, красный только новый test; без mutant-ов — exit 0, 60 из 60.
+  Каждый mutant снят `git checkout -- src/main/ipc/autopilot.ts`.
+- `register()` и остальные test-ы не менялись; в import из `src/main/autopilot/run` добавлены `RunningElsewhere` и
+  `runningElsewhere`.
