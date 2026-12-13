@@ -1,7 +1,7 @@
 # 03 — «Hide rejected» прячет всю ветку отклонённой Decision при любом порядке узлов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:36Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 

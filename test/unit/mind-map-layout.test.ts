@@ -135,6 +135,17 @@ describe('buildMindMapGraph', () => {
     expect(buildMindMapGraph(topic(nodes), { hideRejected: false }).nodes).toHaveLength(6)
   })
 
+  it('«Hide rejected» leaves out the whole branch when the file lists a child before its parent', () => {
+    // The first node walked decides the whole path up to the Decision: every node on it must be hidden,
+    // not only the one the walk started from (mutation-2026-12-13-r9 ticket 03).
+    const nodes: MindMapNode[] = [
+      { id: 'deeper', kind: 'idea', text: 'Deeper', from: 'under-no' },
+      { id: 'under-no', kind: 'idea', text: 'Under no', from: 'no' },
+      decision('no', 'ticket:01', 'rejected'),
+    ]
+    expect(buildMindMapGraph(topic(nodes), { hideRejected: true }).nodes.map((node) => node.id)).toEqual([ROOT_ID, 'ticket:01'])
+  })
+
   it('builds and lays out synchronously a chain 4000 nodes deep, with a rejected Decision at its top hidden with all of it', () => {
     const nodes: MindMapNode[] = [decision('n0', null, 'rejected')]
     for (let index = 1; index < 4000; index += 1) nodes.push({ id: `n${index}`, kind: 'idea', text: `Step ${index}`, from: `n${index - 1}` })
