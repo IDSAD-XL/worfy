@@ -133,3 +133,26 @@ Code: `test/contract/pr-inbox.test.ts:358-373` · key lines: 360, 364, 367, 370
 3. Где PR коллеги стоит после `refresh`, если review запрошен не у текущего пользователя?
    - Ответ: в inbox (`search.found`), но не в `needs-review`.
    - Строки: `test/contract/pr-inbox.test.ts:353-355`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13-r2 03 (PR inbox refresh: a closed PR leaves, review requested only for the current user, repo compared case-insensitively). Test-only: no file under src/ changed, no existing test changed (only new tests). No sleep or timing bound added. The «Итог» line numbers and exit codes match.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): M2 (`inbox.ts:606`), M3 (`:607`), M4 (`:590`) → each exit 1, exactly its own test red; clean → exit 0 (66/66). Registering the PR upper-case in the gh stand-in (which compares case-sensitively) does not bypass line 590: the Project reads the lower-case name and `refresh` is called upper-case.
+>
+> Low (does not block): `test/contract/pr-inbox.test.ts:373-374` — no blank line before `it('11 PRs…')`.
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13-r2 03 (one reviewer for five test-only PRs)
+> Review tokens: 90587 for the five PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head c3bed432c, now 6087c368f.
+
+Code: `test/contract/pr-inbox.test.ts:373-374` · key lines: 373
+
+```ts
+  })
+  it('11 PRs: their details in pages of 10 and 1', async () => {
+```
