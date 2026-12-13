@@ -340,6 +340,28 @@ describe('a live Session', () => {
     expect(turns[0]?.sections[1]?.waits).toEqual([{ start: 7010, end: 7090, toolUseId: 'toolu_l_read1' }])
     expect(turns[0]?.sections[0]?.waits).toEqual([{ start: 2100, end: 2900, toolUseId: null }])
   })
+
+  it('a live turn takes no quiet marks from the pauses between its records, even with a journal and no event `quiet`', () => {
+    const minute = 60_000
+    const events: AgentEvent[] = [
+      { type: 'prompt', text: 'Run the tests.', at: 0 },
+      init(1),
+      { type: 'tool_use', id: 'bash', name: 'Bash', input: { command: 'pnpm test' }, parentToolUseId: null, at: 10 },
+      // 11 minutes with no record of the turn: a file would call it quiet; live, only an event `quiet` says so.
+      { type: 'tool_result', toolUseId: 'bash', content: 'ok', isError: false, parentToolUseId: null, at: 10 + 11 * minute },
+      resultAt(20 + 11 * minute),
+    ]
+    const journal = { since: -minute, waits: [], results: [], compacting: [] }
+    const [turn] = agentTurns(events, { journal })
+    expect(turn?.journal).toBe(true)
+    expect(turn?.quiet).toEqual([])
+    // The same pause read from a file, with the same journal, is quiet: the test above holds only because the turn is live.
+    const [file] = agentTurns(
+      events.filter((event) => event.type !== 'init' && event.type !== 'result'),
+      { journal },
+    )
+    expect(file?.quiet).toEqual([{ start: 10, end: 10 + 11 * minute }])
+  })
 })
 
 describe('Codex', () => {
