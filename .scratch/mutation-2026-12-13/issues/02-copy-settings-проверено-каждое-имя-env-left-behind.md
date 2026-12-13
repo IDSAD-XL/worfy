@@ -1,7 +1,8 @@
 # 02 — «Copy settings»: test проверяет каждое имя `ENV_LEFT_BEHIND`
 
 Type: task
-Status: claimed 2026-12-13T01:12Z
+Status: done 2026-12-13T03:48Z
+PR: #2912
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -43,9 +44,12 @@ test-а, и mutant выживет. Если test покажет, что код �
       (`node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts`), снимает mutant (`git checkout`)
       и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts` with the mutant (AWS_SESSION_TOKEN dropped from ENV_LEFT_BEHIND) exit 1, the new test red; without it exit 0 · mac - · 42f480966cb6d1c04bd61e41c3312dce53c06deb
+  - evidence: review pass · PR #2912 · - - · 1137a2cd3c39261baad5899799473a60c68dd1da
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts test/contract/vendors-accounts-ipc.test.ts test/contract/first-run-checks.test.ts` exit 0 (149 tests), no existing test changed · mac - · 42f480966cb6d1c04bd61e41c3312dce53c06deb
+  - evidence: review pass · PR #2912 · - - · 1137a2cd3c39261baad5899799473a60c68dd1da
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058252343/job/150909879517 · ci - · 1137a2cd3c39261baad5899799473a60c68dd1da
 
 ## Тесты
 

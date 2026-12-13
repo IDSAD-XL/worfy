@@ -105,3 +105,17 @@ Code: `test/contract/vendor-account-folders.test.ts:223-253` · key lines: 240, 
    Ответ: она показывает, что `env` не выброшен целиком: пустой `env` код удаляет, и без неё test прошёл бы и у кода,
    который стирает весь `env`.
    Строки: `test/contract/vendor-account-folders.test.ts:243`, `test/contract/vendor-account-folders.test.ts:251`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 02 (Copy settings leaves every name of `ENV_LEFT_BEHIND` behind). Test-only: no file under src/ changed, no existing test changed (only new `it` blocks, imports and mocks). The new test asserts behaviour, mocks nothing under test, adds no sleep or timing bound, builds paths with `join`. The «Итог» line numbers match the tests; every evidence SHA is an ancestor of the branch.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): without `AWS_SESSION_TOKEN` → exit 1; reviewer's own without `CODEX_HOME` → exit 1; clean → exit 0 (12/12).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: medium — ticket mutation-2026-12-13 02 (one reviewer for six test-only PRs)
+> Review tokens: 100449 for the six PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head d3fb34c40, now 1137a2cd3.
