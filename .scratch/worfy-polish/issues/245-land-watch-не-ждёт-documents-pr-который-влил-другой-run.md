@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-13T06:17Z
+PR: #2984
 Branch: worfy-polish/245
 Blocked by: —
 Source: Orchestrator 2026-12-13, land #2928 завис после merge.
