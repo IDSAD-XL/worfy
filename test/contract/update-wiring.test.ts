@@ -106,43 +106,6 @@ function restartsOptions(): RestartsOptions {
   return seen.restarts[0] as RestartsOptions
 }
 
-// Not shuffled: the first look must be taken in the same turn as the file's first appUpdate(), before the modules
-// load, and the modules load once per file.
-describe('appUpdate() wires Restarts', { shuffle: false }, () => {
-  it('takes Autopilot as at work until its module is loaded, though nothing runs', async () => {
-    const { idle } = restartsOptions()
-    expect(idle.recheck()).toBe(false)
-    // Once loaded, the same quiet world reads as quiet.
-    await vi.waitFor(() => expect(idle.recheck()).toBe(true))
-  })
-
-  it('a run in the Wait for the Limits of one Project does not hold the restart; a run with a Wave in work does', async () => {
-    const { idle } = restartsOptions()
-    // The modules are loaded: the quiet world reads as quiet, also when this test runs alone.
-    await vi.waitFor(() => expect(idle.recheck()).toBe(true))
-    seen.runs.set('beta', LIMITS)
-    expect(idle.recheck()).toBe(true)
-    seen.runs.set('alpha', WAVE)
-    expect(idle.recheck()).toBe(false)
-    seen.runs.clear()
-    expect(idle.recheck()).toBe(true)
-  })
-
-  it('quits for the restart helper through the quit coordinator with the cause update, not app.quit()', () => {
-    const { quit } = restartsOptions()
-    const causes: SuspendCause[] = []
-    setAppQuitGrace({
-      leave: (cause: SuspendCause) => {
-        causes.push(cause)
-        return Promise.resolve()
-      },
-    } as unknown as QuitGrace)
-    quit()
-    expect(causes).toEqual(['update'])
-    expect(seen.quits).toBe(0)
-  })
-})
-
 /** The options appUpdate() gave the wait for a Wave boundary. */
 function waveBoundaryOptions(): WaveBoundaryOptions {
   appUpdate()
@@ -155,39 +118,81 @@ async function told(): Promise<string[]> {
   return (await waveBoundaryOptions().projects()).map((project) => project.projectId)
 }
 
-// The wait tells only an Orchestrator a person runs (ADR-0108): one a Run holds keeps the Run's own way through a restart.
-describe('appUpdate() wires the wait for a Wave boundary', { shuffle: false }, () => {
-  // projects() loads its modules on its first look, as the idle watch does. In a run of this block alone, that first
-  // look read the real Project store (empty: the data folder of setup-contract.ts) instead of its fake; in a
-  // whole-file run the block above has loaded them already. One look first, its answer not judged.
-  beforeAll(async () => {
-    await waveBoundaryOptions().projects()
+// The blocks are not shuffled either: the first test of the Restarts block must make the file's first appUpdate().
+describe('appUpdate()', { shuffle: false }, () => {
+  // Not shuffled: the first look must be taken in the same turn as the file's first appUpdate(), before the modules
+  // load, and the modules load once per file.
+  describe('appUpdate() wires Restarts', { shuffle: false }, () => {
+    it('takes Autopilot as at work until its module is loaded, though nothing runs', async () => {
+      const { idle } = restartsOptions()
+      expect(idle.recheck()).toBe(false)
+      // Once loaded, the same quiet world reads as quiet.
+      await vi.waitFor(() => expect(idle.recheck()).toBe(true))
+    })
+
+    it('a run in the Wait for the Limits of one Project does not hold the restart; a run with a Wave in work does', async () => {
+      const { idle } = restartsOptions()
+      // The modules are loaded: the quiet world reads as quiet, also when this test runs alone.
+      await vi.waitFor(() => expect(idle.recheck()).toBe(true))
+      seen.runs.set('beta', LIMITS)
+      expect(idle.recheck()).toBe(true)
+      seen.runs.set('alpha', WAVE)
+      expect(idle.recheck()).toBe(false)
+      seen.runs.clear()
+      expect(idle.recheck()).toBe(true)
+    })
+
+    it('quits for the restart helper through the quit coordinator with the cause update, not app.quit()', () => {
+      const { quit } = restartsOptions()
+      const causes: SuspendCause[] = []
+      setAppQuitGrace({
+        leave: (cause: SuspendCause) => {
+          causes.push(cause)
+          return Promise.resolve()
+        },
+      } as unknown as QuitGrace)
+      quit()
+      expect(causes).toEqual(['update'])
+      expect(seen.quits).toBe(0)
+    })
   })
 
-  afterEach(() => {
-    seen.runs.clear()
-    waves.closed.clear()
-    waves.unattended.clear()
-  })
+  // The wait tells only an Orchestrator a person runs (ADR-0108): one a Run holds keeps the Run's own way through a
+  // restart.
+  describe('appUpdate() wires the wait for a Wave boundary', { shuffle: false }, () => {
+    // The idle watch (src/main/ipc/update.ts:342) and projects() (:382) both import ../projects/store dynamically; a
+    // projects() whose import starts while the watch's is still pending is handed the real store by vitest, not its
+    // fake. So the block waits for the watch's load first, as the Restarts block does: run alone, it would else
+    // read the real, empty store of the data folder of setup-contract.ts.
+    beforeAll(async () => {
+      await vi.waitFor(() => expect(restartsOptions().idle.recheck()).toBe(true))
+    })
 
-  it('tells each open Orchestrator a person runs, with the Epic in work', async () => {
-    expect(await waveBoundaryOptions().projects()).toEqual([
-      { projectId: 'alpha', epic: 'epic-a' },
-      { projectId: 'beta', epic: 'epic-a' },
-    ])
-  })
+    afterEach(() => {
+      seen.runs.clear()
+      waves.closed.clear()
+      waves.unattended.clear()
+    })
 
-  it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {
-    // The run is accepted and waits for its Orchestrator: running() is true, isUnattended() still false.
-    seen.runs.set('alpha', { status: 'waiting', waitingFor: 'orchestrator', stopping: false })
-    expect(await told()).toEqual(['beta'])
-  })
+    it('tells each open Orchestrator a person runs, with the Epic in work', async () => {
+      expect(await waveBoundaryOptions().projects()).toEqual([
+        { projectId: 'alpha', epic: 'epic-a' },
+        { projectId: 'beta', epic: 'epic-a' },
+      ])
+    })
 
-  it('leaves out an unattended Orchestrator and a closed one', async () => {
-    waves.unattended.add('alpha')
-    expect(await told()).toEqual(['beta'])
-    waves.unattended.clear()
-    waves.closed.add('beta')
-    expect(await told()).toEqual(['alpha'])
+    it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {
+      // The run is accepted and waits for its Orchestrator: running() is true, isUnattended() still false.
+      seen.runs.set('alpha', { status: 'waiting', waitingFor: 'orchestrator', stopping: false })
+      expect(await told()).toEqual(['beta'])
+    })
+
+    it('leaves out an unattended Orchestrator and a closed one', async () => {
+      waves.unattended.add('alpha')
+      expect(await told()).toEqual(['beta'])
+      waves.unattended.clear()
+      waves.closed.add('beta')
+      expect(await told()).toEqual(['alpha'])
+    })
   })
 })
