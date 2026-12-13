@@ -206,6 +206,17 @@ describe('a transcript that lies in two folders of the Claude home', () => {
     expect([...(await olderCopies([one, two], files))]).toEqual([join(first, `${A}.jsonl`)])
     expect([...(await olderCopies([two, one], files))]).toEqual([join(first, `${A}.jsonl`)])
   })
+
+  it('picks the newest copy by modification time, not by its folder', async () => {
+    // The same two folders with the times swapped: now the copy in the second folder is the older one.
+    const swapped = {
+      stat: async (file: string): Promise<Stamp | null> => (file === join(first, `${A}.jsonl`) ? { mtimeMs: 2, size: 10, isFile: true } : file === join(second, `${A}.jsonl`) ? { mtimeMs: 1, size: 10, isFile: true } : null),
+    }
+    const one = { dir: first, names: [`${A}.jsonl`] }
+    const two = { dir: second, names: [`${A}.jsonl`] }
+    expect([...(await olderCopies([one, two], swapped))]).toEqual([join(second, `${A}.jsonl`)])
+    expect([...(await olderCopies([two, one], swapped))]).toEqual([join(second, `${A}.jsonl`)])
+  })
 })
 
 describe('the threads of Codex', () => {
