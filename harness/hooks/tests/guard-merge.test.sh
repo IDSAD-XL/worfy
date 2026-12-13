@@ -8,7 +8,8 @@
 # `--branches`, `--prune`; a push with a lease into a PR's branch goes on. A commit status review, check/* or deploy
 # written by `gh api …/statuses` is refused too; so is a request body the guard cannot read.
 # With workflow.merge null (people merge) every merge of an agent is refused; with workflow.ci batch a Subagent's; in a
-# folder no profile covers the section is silent. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push
+# folder no profile covers, and on a machine with no gate registry at all, the section is silent; a registry that cannot
+# be read refuses as a profile that cannot be read. A scheduled run on Codex (WORFY_SCHEDULED_RUN=1) is refused every git push
 # and `gh pr create`, in any folder; Claude Code and Autopilot (WORFY_UNATTENDED alone) push as before. Commands after the shell's keywords (if/then, do, { }, !, a function
 # body) are judged as themselves.
 # land and gh are stand-ins (CLAUDE_LAND_BIN, CLAUDE_GUARD_GH): the test checks what the guard asks them and what it does
@@ -499,6 +500,42 @@ rule "a profile that cannot be read: git push origin HEAD:main -> deny (main, by
 expect "a profile that cannot be read: git push origin HEAD:topic, an ordinary push -> allow" allow "$(bash_ 'git push origin HEAD:topic' "$X")"
 E=()
 expect "an ordinary command in the project -> allow" allow "$(bash_ 'git status --short && gh pr list')"
+
+# --- no registry at all: no project anywhere, the section is silent; a registry that cannot be read: refused -----------
+# A Harness home with no gate/config.json and no registry in the old place (~/.claude/gate/config.json) is a machine
+# where no project is registered (a fresh container of an eval run): bin/profile exits 1 there ("registry … cannot be
+# read: ENOENT"), and the guard must not read that as a profile it could not read — there is no bin/land to send the
+# push to. A registry that is there but broken, one named by CLAUDE_GATE_CONFIG that is gone, and the old place keep
+# the refusals.
+N="$T/noreg"
+git init -q -b main "$N" && printf 'x\n' >"$N/a.ts"
+git -C "$N" add -A && git -C "$N" commit -q -m init && git -C "$N" update-ref refs/remotes/origin/main HEAD
+mkdir -p "$T/hh-none" "$T/hh-bad/gate" "$T/home-legacy/.claude/gate"
+printf '{' >"$T/hh-bad/gate/config.json"
+printf '{' >"$T/home-legacy/.claude/gate/config.json"
+fresh
+# USERPROFILE too: on Windows the old place is under it, and a real one there must not count
+E=(HARNESS_HOME="$T/hh-none" USERPROFILE="$HOME" LAND_CODE=1)
+for c in 'git push origin main' 'git push origin HEAD:main' 'git push' 'git push --force origin HEAD:main' 'git push --mirror origin' \
+    'gh pr merge 1' 'gh pr merge 1 --admin' "gh api repos/o/r/statuses/$SHA -f context=review" 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x'; do
+    expect "no registry: $c -> allow" allow "$(bash_ "$c" "$N")"
+done
+[ -z "$(asked)" ] && ok "no registry: land is not asked" || bad "no registry: land was asked: $(asked)"
+E=(HARNESS_HOME="$T/hh-bad" LAND_CODE=1)
+rule "a registry that cannot be read: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+rule "a registry that cannot be read: git push --force origin HEAD:topic -> deny" push-force "$(bash_ 'git push --force origin HEAD:topic' "$N")"
+rule "a registry that cannot be read: git push --all origin -> deny" push-all "$(bash_ 'git push --all origin' "$N")"
+rule "a registry that cannot be read: gh pr merge 1 -> deny" merge-outside-land "$(bash_ 'gh pr merge 1' "$N")" "profile"
+rule "a registry that cannot be read: gh api …/statuses context review -> deny" status-marks "$(bash_ "gh api repos/o/r/statuses/$SHA -f context=review" "$N")" "profile"
+expect "a registry that cannot be read: git push origin HEAD:topic, an ordinary push -> allow" allow "$(bash_ 'git push origin HEAD:topic' "$N")"
+# os.homedir() is USERPROFILE on Windows, HOME elsewhere: both name the home with the old registry
+E=(HARNESS_HOME="$T/hh-none" HOME="$T/home-legacy" USERPROFILE="$T/home-legacy")
+rule "a broken registry in the old place only: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+E=(HARNESS_HOME="$T/hh-none" CLAUDE_GATE_CONFIG="$T/hh-none/gone.json")
+rule "CLAUDE_GATE_CONFIG names a registry that is not there: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+E=()
+rule "with the registry: git push origin main in the registered project -> deny" push-main "$(bash_ 'git push origin main')"
+rule "with the registry: git push --force origin HEAD:feature in the registered project -> deny" push-force "$(bash_ 'git push --force origin HEAD:feature' "$W")"
 
 # --- the real home -----------------------------------------------------------------------
 after="$(real_home_snapshot "$REAL_HOME" "$T")"

@@ -1799,8 +1799,23 @@ function marksAndFields() {
     }
 }
 
+// No gate registry on this machine at all: no file where bin/profile looks for it for `dir` ($HARNESS_HOME/gate/config.json,
+// else the old ~/.claude/gate/config.json; gate-paths.mjs) and no CLAUDE_GATE_CONFIG naming one. The Harness is not set up
+// here (a fresh container of an eval run), so no folder is in a project and there is no bin/land to send a merge or a
+// push to: bin/profile still exits 1 there ("registry … cannot be read: ENOENT"), which the gate and stop.mjs rightly
+// read as "not verified", but for this section it is "no project". A registry that is there but cannot be read, and one
+// CLAUDE_GATE_CONFIG names that is gone, stay a profile that cannot be read.
+function noRegistry(dir) {
+    if (process.env.CLAUDE_GATE_CONFIG) return false
+    try {
+        return !fs.existsSync(gateConfigFile(process.env, dir))
+    } catch {
+        return false
+    }
+}
+
 // The profile of the project a folder is in (bin/profile -C <folder> --json), read once per folder: null — no project
-// (exit 3) or no bin/profile; {profile: null, unread} — it could not be read. Between calls the answer is kept by
+// (exit 3, or no registry on this machine) or no bin/profile; {profile: null, unread} — it could not be read. Between calls the answer is kept by
 // hook-cache.mjs, as long as none of the files it was computed from (the registry, the profile files, the folder's git)
 // changed; a failure or a timeout is never kept, so it is asked again.
 const profileAt = new Map()
@@ -1817,7 +1832,7 @@ function projectProfile(dir, left) {
             process.env,
             cwdOf()
         )
-        if (r.status === 3) read = null
+        if (r.status === 3 || (r.status !== 0 && noRegistry(at))) read = null
         else if (r.error || r.status !== 0) read = { profile: null, unread: r.error ? `${r.error.code || r.error.message}` : `exit ${r.status}: ${firstLine(r.stderr)}` }
         else
             try {
@@ -2046,7 +2061,8 @@ if (bash) silentCheck()
 // --- 6. Merge only through land; the history of the main branch ----------------------------------------------------
 // The merge condition (bin/land: CI on the head, the review and Check marks, the Code story, the main branch not red) holds only when the merge goes through land. land runs its own `gh pr merge` from node, which no
 // hook sees; every other way an agent merges or writes the main branch is a shell command, and this section reads it,
-// in every project with a profile (no profile — a folder in no project — and it is silent, as section 3 is), in every
+// in every project with a profile (no profile — a folder in no project, or a machine with no gate registry at all — and
+// it is silent, as section 3 is), in every
 // permission mode, for every Session: the main one, a Subagent, Codex. Refused:
 //   - `gh pr merge <N>` unless `land --check <N> -C <dir>` answers ready (exit 0) within LAND_MS: a wait (exit 1) is
 //     refused with land's line, and no answer — exit 2, a timeout, no land, a signal — with "run land": for a merge the
@@ -2067,7 +2083,9 @@ if (bash) silentCheck()
 // With workflow.ci "batch" a PR merges without CI on its head (bin/wave-gate), which land does not judge: `gh pr merge`
 // there is not asked of land, the main Session merges and a Subagent is refused; the other rules hold. A PR whose base is
 // not the main branch (the night branch of a night run, read with gh pr view) is not asked of land either. A profile that cannot be read refuses a merge and a status write;
-// a push is judged with the main branch git tells (origin/HEAD, else main and master).
+// a push is judged with the main branch git tells (origin/HEAD, else main and master). A registry that is there but cannot
+// be read is such a profile; no registry at all (noRegistry) is no project, so every rule here is silent, the merge and
+// status rules as the push ones: there is no project and no bin/land on that machine to send any of them to.
 // shortcut: lexical, as every rule here: a script that runs gh or git itself (`node -e "…spawnSync('gh', …)"`), a
 // destination behind a variable the guard cannot read, a remote's own push refspecs (remote.<name>.push), the REST
 // contents API writing a file into the main branch and a token used past gh (curl) pass; the spec's risks name it. A
