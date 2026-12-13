@@ -94,8 +94,11 @@ Vendor»; рядом с «Outside worfy» нужен источник Codex, т�
 
 - [ ] Topic не говорит ничего, чему противоречат его страницы: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждая находка `stale`, `high`, `med`, `scene` и `page` этого Ticket-а в [map.md](../map.md) покрыта, или «Итог» говорит, почему нет.
+  - evidence: commit pass · worfy-guide-refresh/01: Topic Sessions covers Vendors, restart, quiet turns, message tools, MCP and Claude memory · - - · f9f0fed304521e8dc84b92378ebfa96606c9fc10
 - [ ] `topic.json` называет все семь страниц с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `sessions`.
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no sessions line · mac - · f9f0fed304521e8dc84b92378ebfa96606c9fc10
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · f9f0fed304521e8dc84b92378ebfa96606c9fc10
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Sessions: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Sessions.
 
