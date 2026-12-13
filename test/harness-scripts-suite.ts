@@ -334,7 +334,7 @@ export function harnessScripts(file: number): void {
     it(`runs its share of the shell tests (part ${process.env.HARNESS_SCRIPTS_PART || 'none'}), in the start order`, () => {
       expect(Number.isInteger(file) && file >= 1 && file <= count, `file ${file} of ${count}`).toBe(true)
       const part = parsePart(process.env.HARNESS_SCRIPTS_PART)
-      const expected = part ? (file === 1 ? inPart(names, part) : []) : inFile(names, file, count, MEASURED)
+      const expected = part ? (file === 1 ? inPart(names, part, MEASURED) : []) : inFile(names, file, count, MEASURED)
       expect([...toRun].sort()).toEqual([...expected].sort())
       expect(toRun).toEqual(startOrder(toRun, MEASURED))
       // A file meant to run shell tests runs at least one, so a Windows job of a part (file 1 with
@@ -349,10 +349,10 @@ export function harnessScripts(file: number): void {
       })
 
       it(`gives every shell test file exactly one case in the ${count} files, with and without a part`, () => {
-        for (const part of [undefined, { index: 1, count: 2 }, { index: 2, count: 2 }]) {
+        for (const part of [undefined, { index: 1, count: 2 }, { index: 2, count: 2 }, { index: 1, count: 3 }, { index: 3, count: 3 }]) {
           const all = Array.from({ length: count }, (_, at) => shareOf(names, at + 1, count, part, MEASURED)).flat()
           expect(new Set(all).size, JSON.stringify(part)).toBe(all.length)
-          expect([...all].sort(), JSON.stringify(part)).toEqual(part ? inPart(names, part) : names)
+          expect([...all].sort(), JSON.stringify(part)).toEqual(part ? [...inPart(names, part, MEASURED)].sort() : names)
         }
       })
 

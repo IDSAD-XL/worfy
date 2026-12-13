@@ -38,13 +38,15 @@ export function parsePart(value: string | undefined): Part | undefined {
 }
 
 /**
- * The names of one part: sorted by name, the k-th name (from 0) goes to part k mod count + 1. Every
- * name is in exactly one of the parts 1/count … count/count. In the slow Windows run 40805903962 this
- * split the 52 shell tests into parts of 340 and 347 s at five at a time, with land.test.sh (306 s)
- * started first.
+ * The names of one part, split by `measured` seconds as inFile splits the files, every part running
+ * SHELL_TESTS_AT_ONCE at once (one CI job each): in start order each name goes to the part that would
+ * end first with it. Every name is in exactly one of the parts 1/count … count/count, whatever order
+ * `names` comes in. Until 2026-12-13 a part took every count-th name by sorted name: by the Windows
+ * seconds two parts ended at 314 and 457 s; split by seconds, three end together within land.test.sh
+ * (345 s), which one part runs alone (worfy-dev-speed ticket 13).
  */
-export function inPart(names: readonly string[], part: Part): string[] {
-  return [...names].sort().filter((_, at) => at % part.count === part.index - 1)
+export function inPart(names: readonly string[], part: Part, measured: Seconds): string[] {
+  return splitBySeconds(names, part.count, () => SHELL_TESTS_AT_ONCE, measured)[part.index - 1] ?? []
 }
 
 /** The test files that run the shell tests: file n (from 1) is at index n - 1 and calls harnessScripts(n). */
@@ -260,16 +262,25 @@ export function fileEnds(seconds: readonly number[], slots: number): number {
  * files end together. Every name is in exactly one of the files 1/count … count/count.
  */
 export function inFile(names: readonly string[], index: number, count: number, measured: Seconds): string[] {
-  const files: number[][] = Array.from({ length: count }, () => [])
-  const share: string[] = []
+  return splitBySeconds(names, count, (at) => atOnce(at + 1, count, undefined), measured)[index - 1] ?? []
+}
+
+/**
+ * `names` in `count` groups by `measured` seconds, each in start order: in start order each name goes to
+ * the group that would end first with it (fileEnds, group `at` from 0 running slots(at) at once), the
+ * lowest index on a tie (longest processing time first).
+ */
+function splitBySeconds(names: readonly string[], count: number, slots: (at: number) => number, measured: Seconds): string[][] {
+  const groups: string[][] = Array.from({ length: count }, () => [])
+  const taken: number[][] = Array.from({ length: count }, () => [])
   for (const name of startOrder(names, measured)) {
     const seconds = secondsOf(measured, name)
-    const ends = files.map((taken, at) => fileEnds([...taken, seconds], atOnce(at + 1, count, undefined)))
+    const ends = taken.map((group, at) => fileEnds([...group, seconds], slots(at)))
     const first = ends.indexOf(Math.min(...ends))
-    files[first]?.push(seconds)
-    if (first === index - 1) share.push(name)
+    taken[first]?.push(seconds)
+    groups[first]?.push(name)
   }
-  return share
+  return groups
 }
 
 /**
@@ -279,6 +290,6 @@ export function inFile(names: readonly string[], index: number, count: number, m
  * run five shell tests per file at once on a 4-CPU runner. Without a part, file n runs inFile(n).
  */
 export function shareOf(names: readonly string[], file: number, count: number, part: Part | undefined, measured: Seconds): string[] {
-  if (part) return file === 1 ? startOrder(inPart(names, part), measured) : []
+  if (part) return file === 1 ? inPart(names, part, measured) : []
   return startOrder(inFile(names, file, count, measured), measured)
 }

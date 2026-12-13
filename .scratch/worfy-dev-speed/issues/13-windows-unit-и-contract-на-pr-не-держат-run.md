@@ -1,7 +1,7 @@
 # 13: Job-ы `windows` (unit и contract test-ы на Windows) не держат code run PR дольше 12 min
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:29Z
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Медиана wall time code run-а CI на PR» (17.4 min при цели
 ≤ 15 min) и «Job, который чаще всего critical path» (`windows`, 185 из 365); [spec.md](../spec.md), «Цель и числа»

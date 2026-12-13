@@ -215,7 +215,7 @@ merges then. Each reading keeps the `main-red-<key>.json` marker above.
 (worfy: `lint-typecheck` and `linux-tests`, the lint, the typecheck and the unit and contract tests on Linux), `land` also
 reads the jobs of the newest push run of code still in progress. While a job of that stage is queued or running, a PR with
 code waits with the reason `main push run <URL> of #<PR> has not passed lint-typecheck and linux-tests yet`, and
-`land --watch` asks again every 5 minutes. A job counts by its name or by its name with a matrix suffix (`linux-tests (2/4)`).
+`land --watch` asks again every 5 minutes. A job counts by its name or by its name with a matrix suffix (`linux-tests (2/3)`).
 A job not listed yet, queued, running or cancelled keeps the stage open. Once every job of the stage is finished green,
 skipped or neutral, with at least one green job for each entry, the PR merges; the macOS and Windows jobs of that run are
 not waited for. A run whose stage finished with no green job for an entry (`linux-tests` skipped as a whole, for a commit

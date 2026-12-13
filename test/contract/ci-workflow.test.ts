@@ -362,12 +362,17 @@ describe('ci.yml: every pull request and every push to main, one check for the m
   })
 
   it('splits the tests into shards that together cover every file', () => {
-    expect(shards('linux-tests')).toHaveLength(4)
+    // Three Linux shards, not four: the fourth gave its place to the third Windows part of the shell
+    // tests under the limit of 20 Linux and Windows jobs (worfy-dev-speed ticket 13; a Linux shard
+    // took 4-5 min, the median Windows part 11-14).
+    expect(shards('linux-tests')).toHaveLength(3)
     // One Windows job ran the heavy contract files side by side on one runner; three shards share them out.
     expect(shards('windows')).toHaveLength(3)
-    // The Harness shell tests (354-617 s on Windows as one file) run beside them in two jobs of their
-    // own, each with half of them; nothing else is in the matrix.
-    expect(shards('windows', 'harness-scripts ')).toHaveLength(2)
+    // The Harness shell tests (354-617 s on Windows as one file) run beside them in three jobs of their
+    // own, each a third of them by measured seconds; nothing else is in the matrix. In two parts the
+    // longer one was the job that ended last in 117 of the 365 code runs of pull requests of
+    // 2026-11-30 … 12-07 (worfy-dev-speed ticket 13).
+    expect(shards('windows', 'harness-scripts ')).toHaveLength(3)
     // The shards of macos-tests, macos-e2e and windows-e2e come from scripts/ci-scope.mjs: see the
     // describes of the macos-tests parts and of the e2e spec files of a pull request below.
     for (const name of ['linux-tests', 'macos-tests', 'macos-e2e', 'windows-e2e']) {
@@ -380,6 +385,30 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     // pass it unseen, so each listed matrix is compared whole. Only windows has a second, prefixed set.
     expect(matrix('linux-tests')).toEqual(shards('linux-tests'))
     expect(matrix('windows')).toEqual([...shards('windows'), ...shards('windows', 'harness-scripts ')])
+  })
+
+  // The free plan runs 20 Linux and Windows jobs at a time across the account; a run that asks for more
+  // leaves the rest queued until one of its own jobs ends. changes ends before any other job starts and
+  // ci-ok starts after every other has ended, so neither adds to the jobs that run at once.
+  it('asks for at most 20 Linux and Windows jobs in one run, counted at their largest', () => {
+    const LIMIT = 20
+    const macos = (os: string): boolean => os.startsWith('macos')
+    const count = (name: string): number => {
+      const lines = job(name)
+      const runsOn = value(lines, 'runs-on')
+      if (runsOn === '${{ matrix.os }}') return items(under(under(under(lines, '    strategy:'), '      matrix:'), '        os:')).filter((os) => !macos(os)).length
+      // windows calls windows-tests.yml, whose job full-suite runs on windows-latest.
+      if (runsOn !== undefined && macos(runsOn)) return 0
+      if (!lines.includes('    strategy:')) return 1
+      const shard = value(under(under(lines, '    strategy:'), '      matrix:'), 'shard')
+      // A matrix from scripts/ci-scope.mjs: at most the shards of a full run.
+      if (shard === '${{ fromJSON(needs.changes.outputs.windows-e2e-shards) }}') return E2E_SHARDS['windows-e2e']
+      expect(shard, `${name}: a matrix this test does not count`).toBe('')
+      return matrix(name).length
+    }
+    const counted = Object.fromEntries(JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok').map((name) => [name, count(name)]))
+    expect(counted).toEqual({ 'lint-typecheck': 1, 'linux-tests': 3, 'macos-tests': 0, 'macos-e2e': 0, 'macos-package': 0, windows: 6, 'windows-e2e': 8, 'harness-standalone': 2 })
+    expect(Object.values(counted).reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(LIMIT)
   })
 
   it('runs the whole macOS suite in three parts of one job, each to its end, under the same 45 min', () => {
@@ -664,7 +693,7 @@ describe('Windows CI: every unit and contract test file, and every Harness shell
   it('runs the harness-scripts files in jobs of their own, with no other file, and in no shard of the suite', async () => {
     const jobs = await windowsJobs(matrix('windows'), ownJobFiles())
     const own = jobs.filter((job) => job.files.some(isHarnessScripts))
-    expect(own.map((job) => job.name)).toEqual(['harness-scripts 1/2', 'harness-scripts 2/2'])
+    expect(own.map((job) => job.name)).toEqual(['harness-scripts 1/3', 'harness-scripts 2/3', 'harness-scripts 3/3'])
     for (const job of own) expect(job.files, job.name).toEqual([...HARNESS_SCRIPTS].sort())
     // Each job of its own runs a part, not every shell test.
     for (const job of own) expect(job.shellTests.length, job.name).toBeLessThan(shellTests(join(REPO, 'harness')).length)
@@ -688,9 +717,12 @@ describe('Windows CI: every unit and contract test file, and every Harness shell
     // The shards no longer leave it out: every shell test runs in a shard and in a job of its own.
     expect(await twice(real, [])).toEqual(shell)
     // A part missing or repeated.
-    const firstHalf = inPart(shellTests(join(REPO, 'harness')), { index: 1, count: 2 }).map((name) => `harness/${name}`)
-    expect(await none(real.filter((entry) => entry !== 'harness-scripts 1/2'), exclude)).toEqual(firstHalf)
-    expect(await twice([...real, 'harness-scripts 1/2'], exclude)).toEqual(firstHalf)
+    const firstPart = inPart(shellTests(join(REPO, 'harness')), { index: 1, count: 3 }, MEASURED_SECONDS.windows)
+      .map((name) => `harness/${name}`)
+      .sort()
+    expect(firstPart.length).toBeGreaterThan(0)
+    expect(await none(real.filter((entry) => entry !== 'harness-scripts 1/3'), exclude)).toEqual(firstPart)
+    expect(await twice([...real, 'harness-scripts 1/3'], exclude)).toEqual(firstPart)
   })
 
   it('runs each file of a pull request\'s list in exactly one Windows job, and no other file', async () => {
@@ -878,14 +910,43 @@ describe('test/harness-shell-tests.ts: the part of the Harness shell tests one W
     for (const wrong of ['3/2', '0/2', '1/0', '1', '1/2 ', 'a/b', '-1/2', '1/2/3']) expect(() => parsePart(wrong), wrong).toThrow(/HARNESS_SCRIPTS_PART/)
   })
 
-  it('puts every name in exactly one part, by sorted name, whatever order it is given in', () => {
+  it('puts every name in exactly one part, by measured seconds, whatever order it is given in', () => {
+    // Each part runs five at once. a (50 s) ends part 1 at 50 s whatever runs beside it; the others, 100 s
+    // in all, end part 2 at 40 s, its longest: by count (a, c, e and b, d) part 1 would end at 50 and part 2
+    // at 40 too, but with 30 s more in part 1.
+    const measured = { a: 50, b: 40, c: 30, d: 20, e: 10 }
+    for (const names of [['e', 'a', 'd', 'b', 'c'], ['a', 'b', 'c', 'd', 'e']]) {
+      expect(inPart(names, { index: 1, count: 2 }, measured), names.join('')).toEqual(['a'])
+      expect(inPart(names, { index: 2, count: 2 }, measured), names.join('')).toEqual(['b', 'c', 'd', 'e'])
+    }
+    // Equal seconds: a part runs five at once, so five names end it as soon as one does; the sixth ends
+    // part 1 later and goes to part 2, the lowest index of those that end first.
+    const equal = Object.fromEntries([...'abcdef'].map((name) => [name, 10]))
+    expect([1, 2, 3].map((index) => inPart(Object.keys(equal), { index, count: 3 }, equal))).toEqual([['a', 'b', 'c', 'd', 'e'], ['f'], []])
     const names = ['e', 'a', 'd', 'b', 'c']
-    expect(inPart(names, { index: 1, count: 2 })).toEqual(['a', 'c', 'e'])
-    expect(inPart(names, { index: 2, count: 2 })).toEqual(['b', 'd'])
     for (const count of [1, 2, 3, 7]) {
-      const parts = Array.from({ length: count }, (_, at) => inPart(names, { index: at + 1, count }))
+      const parts = Array.from({ length: count }, (_, at) => inPart(names, { index: at + 1, count }, measured))
       expect(parts.flat().sort(), String(count)).toEqual([...names].sort())
     }
+  })
+
+  it('splits the real shell tests into parts that end together: no two further apart than the longest shell test', () => {
+    const shell = shellTests(join(REPO, 'harness'))
+    for (const [platform, seconds] of Object.entries(MEASURED_SECONDS)) {
+      const longest = Math.max(...shell.map((name) => seconds[name] ?? UNMEASURED_SECONDS))
+      const partEnds = (count: number): number[] =>
+        Array.from({ length: count }, (_, at) => fileEnds(inPart(shell, { index: at + 1, count }, seconds).map((name) => seconds[name] ?? UNMEASURED_SECONDS), SHELL_TESTS_AT_ONCE))
+      for (const count of [2, 3, 4]) {
+        const ends = partEnds(count)
+        expect(Math.max(...ends) - Math.min(...ends), `${platform} ${count}: ${ends.join(' ')}`).toBeLessThanOrEqual(longest)
+        // A job of a part that runs no shell test is red (harnessScripts): every part has one.
+        expect(Math.min(...ends), `${platform} ${count}: ${ends.join(' ')}`).toBeGreaterThan(0)
+      }
+    }
+    // The Windows jobs of ci.yml: their longest part ends sooner than the longer of two parts did.
+    const windows = MEASURED_SECONDS.windows
+    const partsOf = (count: number): number => Math.max(...Array.from({ length: count }, (_, at) => fileEnds(inPart(shell, { index: at + 1, count }, windows).map((name) => windows[name] ?? UNMEASURED_SECONDS), SHELL_TESTS_AT_ONCE)))
+    expect(partsOf(shards('windows', 'harness-scripts ').length)).toBeLessThan(partsOf(2))
   })
 
   it('starts the longest measured first, an unmeasured one at UNMEASURED_SECONDS, equal seconds by name, without losing or repeating one', () => {
@@ -922,13 +983,13 @@ describe('test/harness-shell-tests.ts: the part of the Harness shell tests one W
     }
   })
 
-  it('runs every real shell test exactly once: in the files of a local run, and across the parts of each CI job (linux-tests 1/4…4/4, Windows 1/2…2/2, macOS and a Windows dispatch 1/1)', () => {
+  it('runs every real shell test exactly once: in the files of a local run, and across the parts of each CI job (linux-tests, Windows and macOS 1/3…3/3, a Windows dispatch 1/1)', () => {
     const shell = shellTests(join(REPO, 'harness'))
     const count = HARNESS_SCRIPTS_FILES.length
     for (const [platform, seconds] of Object.entries(MEASURED_SECONDS)) {
       const local = Array.from({ length: count }, (_, at) => shareOf(shell, at + 1, count, undefined, seconds)).flat()
       expect([...local].sort(), `${platform}, no part`).toEqual(shell)
-      for (const parts of [4, 2, 1]) {
+      for (const parts of [4, 3, 2, 1]) {
         const job = Array.from({ length: parts }, (_, part) =>
           Array.from({ length: count }, (_, at) => shareOf(shell, at + 1, count, { index: part + 1, count: parts }, seconds)).flat(),
         ).flat()
@@ -950,7 +1011,7 @@ describe('test/harness-shell-tests.ts: the part of the Harness shell tests one W
     }
     expect(() => atOnce(1, 6, undefined)).toThrow(/cannot share 5/)
     // A CI job of a part: file 1 runs the whole part alone, five at once, as before the split.
-    for (const part of [{ index: 1, count: 2 }, { index: 2, count: 2 }, { index: 1, count: 1 }]) expect(atOnce(1, count, part), JSON.stringify(part)).toBe(5)
+    for (const part of [{ index: 1, count: 3 }, { index: 3, count: 3 }, { index: 1, count: 2 }, { index: 2, count: 2 }, { index: 1, count: 1 }]) expect(atOnce(1, count, part), JSON.stringify(part)).toBe(5)
   })
 
   it('gives a file its share in start order without a part, and the whole part to file 1 alone with one', () => {
@@ -959,7 +1020,9 @@ describe('test/harness-shell-tests.ts: the part of the Harness shell tests one W
     // Two files run 3 and 2 at once: file 1 ends with b (9 s) whatever runs beside it, file 2 gets the rest.
     expect(shareOf(names, 1, 2, undefined, measured)).toEqual(['b'])
     expect(shareOf(names, 2, 2, undefined, measured)).toEqual(['d', 'c', 'a'])
-    expect(shareOf(names, 1, 2, { index: 2, count: 2 }, measured)).toEqual(['b', 'd'])
+    // Part 2 of 2, five at once each: b (9 s) ends part 1 alone, so the rest goes to part 2, in start order.
+    expect(shareOf(names, 1, 2, { index: 2, count: 2 }, measured)).toEqual(['d', 'c', 'a'])
+    expect(shareOf(names, 1, 2, { index: 1, count: 2 }, measured)).toEqual(['b'])
     expect(shareOf(names, 2, 2, { index: 2, count: 2 }, measured)).toEqual([])
   })
 })
