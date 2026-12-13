@@ -1,7 +1,7 @@
 # 10 — Правило памяти Assistant-а одного Project-а не прячет items другого
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:32Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S23-M7
 

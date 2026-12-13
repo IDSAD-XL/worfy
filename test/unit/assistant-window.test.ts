@@ -406,6 +406,21 @@ describe('like and dislike', () => {
     expect(view.hidden.map((each) => [each.item.id, each.rule.id])).toEqual([[id, rule!.id]])
   })
 
+  it('a dislike rule of one Project hides nothing of another: the same Slack message of another Project still waits, not under hidden (mutation-2026-12-13-r12 ticket 10)', () => {
+    w.core.ingest({
+      ...slack(),
+      id: 'C1/2',
+      projectId: MOBILE,
+      subject: { kind: 'message', id: 'slack:C1/2', label: 'teammate A' },
+      text: 'Teammate A asks you to look at the release notes before 15:00',
+    })
+    const mobile = byTitle(w.window.view(), 'Teammate A asks you to look at the release notes before 15:00')!.id
+    const rule = w.window.rate({ kind: 'item', id }, 'dislike')!
+    const view = w.window.view()
+    expect(view.hidden.map((each) => [each.item.id, each.rule.id])).toEqual([[id, rule.id]])
+    expect(view.items.map((item) => item.id)).toEqual([mobile])
+  })
+
   it('taking a dislike back deletes its rule, and the item waits again', () => {
     w.window.rate({ kind: 'item', id }, 'dislike')
     expect(w.window.rate({ kind: 'item', id }, null)).toBeNull()
