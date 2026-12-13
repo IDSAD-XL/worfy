@@ -113,6 +113,12 @@ describe('the wait for the person from the journal', () => {
     expect(waitedIn(call, [{ start: 25, end: null, toolUseId: 'c1' }])).toBe(0)
   })
 
+  it('a wait that names another call takes nothing off this one, though it lies inside it', () => {
+    const call = { id: 'c1', start: 10, end: 20 }
+    expect(waitedIn(call, [{ start: 12, end: 18, toolUseId: 'c2' }])).toBe(0)
+    expect(waitedIn({ id: 'c1', start: 10, end: null }, [{ start: 12, end: null, toolUseId: 'c2' }], 30)).toBe(0)
+  })
+
   it('a call still running with a wait still open (the live turn, ticket 06): the wait counts up to `now`, and nothing yet without it — never Infinity', () => {
     const running = { id: 'c1', start: 10, end: null }
     expect(waitedIn(running, [{ start: 12, end: null, toolUseId: 'c1' }], 30)).toBe(18)

@@ -1,7 +1,8 @@
 # 08 — Agent turn: ожидание другого вызова и отметки тишины живого turn-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
+Branch: mutation-2026-12-13-08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
