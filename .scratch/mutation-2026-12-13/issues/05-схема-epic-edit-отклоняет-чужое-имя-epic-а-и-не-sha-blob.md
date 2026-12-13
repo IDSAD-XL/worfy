@@ -42,7 +42,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts`), снимает mutant (`git checkout`) и
       записывает оба exit code каждого как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` with M1 (regex EPIC_NAME removed) exit 1, without exit 0; with M2 (OBJECT_ID /^.+$/u) exit 1, without exit 0 · mac - · 19979406a04c90cd5dd08e81ea2389663e7f884e
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` exit 0 (19 of 19); git diff of the file adds two tests only · mac - · 19979406a04c90cd5dd08e81ea2389663e7f884e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -55,3 +57,20 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/ipc/epic-edit.ts` — `blobText` (`:99`), вызов (`:121`).
 - `src/main/ipc/epic.ts` — `readOnlyReason` (`:403`), файл Epic-а (`:409`).
 - `test/contract/epic-edit.test.ts` — раздел «the edit channels» (`:134`).
+
+## Итог
+
+- Код не менялся: схема `epic.edit` и `epic.undo` уже отклоняет оба случая. Добавлены два test-а в
+  `test/contract/epic-edit.test.ts`; существующие test-ы не тронуты.
+- Test 1 (`:368`, раздел «Silent mode»): файл `product/sync/run.sh` в Workflow folder, вне папки Epic-а. С Epic
+  `demo-sync` правка отклонена как product code; с Epic `'../..'` и `'..'` `epic.edit` и `epic.undo` отклонены схемой
+  (`invalid input`, поле `epic`), файл и Workflow folder не изменены, в data folder ничего не записано. С mutant-ом
+  M1 test красный (exit 1): правка с `'../..'` проходит (`ok: true`) и переписывает файл кода.
+- Test 2 (`:248`, раздел «Full mode»): blob `--batch` и `HEAD:src/app.ts` отклонены схемой (`invalid input`, поле
+  `version`); git-runner, подставленный в `deps.git`, ни разу не получил этот blob аргументом; в data folder ничего
+  нет. С mutant-ом M2 test красный (exit 1): `--batch` уходит в `git cat-file blob`, ответ — «the version --batch is
+  no blob of the repository».
+- Без mutant-ов файл зелёный: 19 из 19, exit 0.
+- Test-ы лежат в разделах «Full mode» и «Silent mode», а не в «the edit channels», как предлагал Ticket: у того
+  раздела нет fixture-а — ни git-репозитория с main, где blob доходит до git, ни Workflow folder Silent mode, где
+  правка пишет файл на диск. Без них test 1 не мог бы показать, что файл не тронут, а test 2 — что git не запущен.
