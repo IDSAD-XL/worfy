@@ -79,3 +79,17 @@ Code: `test/unit/assistant-attention-core.test.ts:110-121` · key lines: 114, 11
    Ответ: событие того же дня склеилось бы в item и сделало бы его `new` при любом `settle`; только на новом дне
    вчерашний item остаётся отдельным, и его `stale` видно.
    Строки: `test/unit/assistant-attention-core.test.ts:110-121`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13-r2 04 (a snooze survives a new event of the same subject). Test-only: no file under src/ changed, no existing test changed (only new tests). No sleep or timing bound added. The «Итог» line numbers and exit codes match.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): M5 (`attention-core.ts:362`) → exit 1, both new tests red; clean → exit 0 (25/25).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13-r2 04 (one reviewer for five test-only PRs)
+> Review tokens: 90587 for the five PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head d1967376b, now 8b62359a1.
