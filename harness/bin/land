@@ -704,7 +704,8 @@ function runlessWait(st, sha) {
 // --- the marker of a red main branch: <gate state>/main-red-<key>.json -------------------------------------------
 // worfy reads it (by the same key as the gate markers) instead of asking gh itself: {sha, pr, since, url, line, at} — the commit of
 // the first red push run after the last green one, its PR's number (null: no PR, or older than the runs read), when that
-// run finished, its URL, the line for the orchestrator (mainRed) and when the file was written. mainGreen writes it on
+// run finished, its URL, the line for the orchestrator (mainRed) and when the file was written. `pr` is the culprit's PR
+// alone: the other candidates (the PRs of cancelled runs below a red one, untestedBefore) are only in `line`. mainGreen writes it on
 // every reading that finds the branch red and removes it on every reading that finds it not red; a rerun of the red run
 // in progress and a reading that failed leave it as it is. key is the gate registry's entry for the checkout
 // (hooks/gate-resolve.mjs --which, the key of the gate's own markers red-<key>-<tag>), the folder the gate's state folder

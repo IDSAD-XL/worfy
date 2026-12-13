@@ -88,8 +88,8 @@ macOS job ждёт runner 0–67 min, а 2026-12-04 ждал 4 h 17 min. Commit,
 
 **Чего правка не даёт.** Один набор push-а — всё ещё 8 macOS job-ов при 5 runner-ах. Очередь из десятков наборов
 исчезает, но PR может ждать runner до длины одного macOS job-а push-а. Ограничить ширину набора (`max-parallel`) — следующий
-шаг, если замер п. 3 покажет долю macOS как critical path выше 20 %. Предел правила в `ci-ok`: job, отменённый по своему
-`timeout-minutes` на commit-е, который `main` уже прошёл, тоже читается как «superseded»; новый run гоняет тот же job снова.
+шаг, если замер п. 3 покажет долю macOS как critical path выше 20 %. (Предел первого раунда — job, отменённый по своему
+`timeout-minutes`, тоже читался как «superseded» — снят во втором раунде, см. ниже.)
 
 **Не сделано в этом PR.**
 - Amendment ADR-0083: бриф не назвал ни номер, ни форму, а implementer пишет Amendment только по брифу. Текст для
@@ -100,3 +100,19 @@ macOS job ждёт runner 0–67 min, а 2026-12-04 ждал 4 h 17 min. Commit,
   (цена — не больше одного merge-а с кодом на полный macOS e2e push-а), это меняет его решение 2026-11-29, 11 (Q2 (б)).
 - Run-конклюзия `cancelled` для run-а, где `ci-ok` зелёный, а один job отменён группой `concurrency`, — поведение
   GitHub, локально не проверить; первый такой push run на `main` его покажет.
+
+**Раунд 2 (review PR #2933: REJECTED).** Review нашёл, что job, упёршийся в `timeout-minutes`, тоже кончается `cancelled`
+и читался как «superseded»: зависание macOS-job-а на `main` никогда не делало run красным, пока идут merge-и. Теперь
+«superseded» — только отмена job-а, который не начинался. Job `ci-ok` (и только он) получил `permissions: actions: read`;
+на push-е шаг `The jobs of this run` читает `gh api …/actions/runs/<run>/jobs?filter=latest&per_page=100` в файл, а
+`scripts/ci-ok.mjs` смотрит каждую часть отменённого job-а: часть успешна или отменена без runner-а (`runner_name` и
+`runner_id` пусты) и без шагов — тогда «superseded»; часть, которую runner взял, отменённая (timeout или вручную), упавшая,
+и любая ошибка чтения (нет файла, не JSON, ответ-ошибка API, `total_count` больше списка, нет полей runner-а) — красный.
+`started_at` не используется: GitHub заполняет его и у ждущего job-а. У `harness-standalone` «superseded» может быть только
+часть `harness-standalone (macos-latest)`: упавшая или отменённая часть Linux или Windows — красный, при любом общем
+`needs`-результате. Contract test-ы — в `test/contract/ci-workflow.test.ts` (красные до правки: 24); четыре mutant-а
+`scripts/ci-ok.mjs` убиты. В `land-stage.test.sh` добавлен случай «красный A, отменённый B, красный C»: виновник — A, строка
+без «or #B» (mutant `cancelledBelow = []` → `void 0` теперь убит). Marker `main-red-<key>.json`: `pr` — только виновник,
+список кандидатов — только в `line` (комментарий в `harness/bin/land` и `docs/features/gate-and-github.md`). Не проверено
+локально: что GitHub отдаёт у job-а, отменённого группой `concurrency` до старта, пустые `runner_name`/`runner_id` и
+`steps: []`; если нет — отмена остаётся красной (как до тикета), а не ложно зелёной.

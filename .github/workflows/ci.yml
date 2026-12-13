@@ -122,7 +122,9 @@ name: CI
 # main, without cancel-in-progress: one job runs to its verdict, the job of the newest push waits, and
 # GitHub cancels an older waiting one when a newer push comes (worfy-dev-speed ticket 14). The newest
 # commit's verdict covers the commits whose jobs it cancelled, as its code holds theirs. ci-ok of such
-# a run is green for that cancel when main has moved past its commit (scripts/ci-ok.mjs), and the run
+# a run is green for that cancel when main has moved past its commit and the cancelled job never
+# started (scripts/ci-ok.mjs reads the run's jobs; a job cancelled by its timeout-minutes, or a failed
+# Linux or Windows part of harness-standalone, stays red), and the run
 # ends cancelled: harness/bin/land reads it as no verdict, and when a later run turns red outside its
 # stage, land names the PRs of the cancelled runs between the last green run and the red one beside
 # the culprit. The cost: one commit's macOS verdict comes with the next set that runs, at most about
@@ -816,21 +818,36 @@ jobs:
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    # actions: read for the jobs of its own run (the step "The jobs of this run"); the only job with more
+    # than the workflow's contents: read.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # A macOS job of a push cancelled while it waited is superseded when main has moved past the
-      # commit (scripts/ci-ok.mjs). The repository is public: ls-remote needs no token. A failed
-      # read leaves the tip empty, and the cancel red.
+      # commit and the job never started (scripts/ci-ok.mjs). The repository is public: ls-remote
+      # needs no token. A failed read leaves the tip empty, and the cancel red.
       - name: The tip of main now
         id: tip
         if: github.event_name == 'push'
         run: echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"
+      # Whether a cancelled macOS job ever started: the REST API list of this run's jobs, the latest
+      # attempt of each, all on one page (about 30 jobs). A job that ran into its timeout-minutes also
+      # ends cancelled, but a runner took it. A failed read leaves the file missing or not JSON, and
+      # the cancel red.
+      - name: The jobs of this run
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read: a cancelled macOS job stays red'
       - name: Every job the run needs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
           CI_EVENT: ${{ github.event_name }}
           CI_SHA: ${{ github.sha }}
           CI_MAIN_TIP: ${{ steps.tip.outputs.sha }}
+          CI_JOBS_FILE: ${{ runner.temp }}/ci-jobs.json
         run: node scripts/ci-ok.mjs

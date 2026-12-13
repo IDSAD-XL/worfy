@@ -147,9 +147,11 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(items(under(input, '        options:'))).toEqual(['check', 'full-macos'])
   })
 
-  it('may only read the repository: permissions are contents: read and nothing else', () => {
-    expect(code().filter((line) => /permissions/.test(line))).toEqual(['permissions:'])
+  it('may only read the repository: permissions are contents: read and nothing else, but ci-ok also reads the jobs of its run', () => {
+    // The one job-level block is ci-ok's (the describe of the macOS jobs of a push): contents: read and actions: read.
+    expect(code().filter((line) => /permissions/.test(line))).toEqual(['permissions:', '    permissions:'])
     expect(under(code(), 'permissions:')).toEqual(['  contents: read'])
+    expect(under(job('ci-ok'), '    permissions:')).toEqual(['      contents: read', '      actions: read'])
   })
 
   it('runs one run per pull request and cancels the older one; a push to main has a group of its own commit', () => {
@@ -467,8 +469,12 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(items(under(ok, '    needs:'))).toEqual(JOBS.filter((name) => name !== 'ci-ok'))
     expect(value(ok, 'if')).toBe('always()')
     expect(ok).toContain('          NEEDS: ${{ toJSON(needs) }}')
-    // The tip of main first, for a superseded macOS job of a push (the describe of the macOS jobs of a push).
-    expect(runs('ci-ok')).toEqual(['echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"', 'node scripts/ci-ok.mjs'])
+    // The tip of main and the jobs of the run first, for a superseded macOS job of a push (the describe of the macOS jobs of a push).
+    expect(runs('ci-ok')).toEqual([
+      'echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"',
+      'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read: a cancelled macOS job stays red\'',
+      'node scripts/ci-ok.mjs',
+    ])
   })
 
   it('harness-standalone installs the Harness without the app on Linux, macOS and Windows in Git Bash, with the Claude Code of the app\'s Agent SDK', () => {
@@ -2320,13 +2326,22 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
     for (const name of ['macos-tests', 'macos-e2e']) expect(MAIN_GROUP[name], name).toContain('matrix.shard')
   })
 
-  it('ci-ok reads the tip of main on a push and hands it, the event and the commit to scripts/ci-ok.mjs', () => {
+  it('ci-ok reads the tip of main and the jobs of its own run on a push, and hands them, the event and the commit to scripts/ci-ok.mjs', () => {
     const lines = job('ci-ok')
     expect(stepOf(lines, 'The tip of main now')).toEqual([
       'name: The tip of main now',
       'id: tip',
       "if: github.event_name == 'push'",
       'run: echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"',
+    ])
+    // The REST API list of the run's jobs, the latest attempt of each, all of them on one page; a failed read leaves the
+    // file missing or not JSON, and scripts/ci-ok.mjs keeps the cancel red.
+    expect(stepOf(lines, 'The jobs of this run')).toEqual([
+      'name: The jobs of this run',
+      "if: github.event_name == 'push'",
+      'env:',
+      'GH_TOKEN: ${{ github.token }}',
+      'run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read: a cancelled macOS job stays red\'',
     ])
     expect(stepOf(lines, 'Every job the run needs succeeded')).toEqual([
       'name: Every job the run needs succeeded',
@@ -2335,8 +2350,14 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
       'CI_EVENT: ${{ github.event_name }}',
       'CI_SHA: ${{ github.sha }}',
       'CI_MAIN_TIP: ${{ steps.tip.outputs.sha }}',
+      'CI_JOBS_FILE: ${{ runner.temp }}/ci-jobs.json',
       'run: node scripts/ci-ok.mjs',
     ])
+  })
+
+  it('ci-ok alone may read the runs of Actions, for the jobs of its own run', () => {
+    expect(under(job('ci-ok'), '    permissions:')).toEqual(['      contents: read', '      actions: read'])
+    for (const name of JOBS.filter((each) => each !== 'ci-ok')) expect(job(name), name).not.toContain('    permissions:')
   })
 
   type Needs = Record<string, { result: string; outputs?: Record<string, string> }>
@@ -2347,13 +2368,115 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
   })
   const SHA = 'a'.repeat(40)
   const NEWER = 'b'.repeat(40)
-  const ok = (results: Record<string, string>, env: Record<string, string>) =>
-    spawnSync(scriptNode(), [OK], { encoding: 'utf8', env: { ...process.env, CI_EVENT: '', CI_SHA: '', CI_MAIN_TIP: '', NEEDS: JSON.stringify(needs(results)), ...env } })
+  const BEHIND = { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: NEWER }
+  const AT = '2026-12-13T10:00:00Z'
+  type Part = Record<string, unknown>
+  // A job that ran: a runner took it and it has steps. A job that hit its timeout-minutes ends cancelled too, after it ran.
+  const ran = (name: string, conclusion: string): Part => ({
+    name,
+    status: 'completed',
+    conclusion,
+    started_at: AT,
+    runner_id: 7,
+    runner_name: 'GitHub Actions 7',
+    steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success', number: 1 }],
+  })
+  // A job its group cancelled while it waited: no runner, no step. Its started_at is filled all the same.
+  const waited = (name: string): Part => ({ name, status: 'completed', conclusion: 'cancelled', started_at: AT, runner_id: null, runner_name: null, steps: [] })
+  // The names the REST API gives the parts of each job: `<job> (<matrix value>)`, the bare name with no matrix.
+  const PARTS: Record<string, string[]> = {
+    'macos-tests': ['macos-tests (1/3)', 'macos-tests (2/3)', 'macos-tests (3/3)'],
+    'macos-e2e': ['macos-e2e (1/3)', 'macos-e2e (2/3)', 'macos-e2e (3/3)'],
+    'macos-package': ['macos-package'],
+    'harness-standalone': ['harness-standalone (ubuntu-26.04)', 'harness-standalone (macos-latest)', 'harness-standalone (windows-latest)'],
+  }
+  // The part of each job whose waiting job a newer push cancels in the cases below.
+  const WAITED: Record<string, string> = { 'macos-tests': 'macos-tests (2/3)', 'macos-e2e': 'macos-e2e (1/3)', 'macos-package': 'macos-package', 'harness-standalone': 'harness-standalone (macos-latest)' }
+  /** The REST API answer for the jobs of a run: every part of every job above green but those `parts` names. */
+  const listOf = (parts: Record<string, Part> = {}, extra: Partial<{ total_count: number }> = {}): string => {
+    const jobs = [ran('ci-ok', 'success'), ...Object.values(PARTS).flat().map((name) => parts[name] ?? ran(name, 'success'))]
+    jobs[0] = { ...jobs[0], status: 'in_progress', conclusion: null }
+    return JSON.stringify({ total_count: jobs.length, jobs, ...extra })
+  }
+  let scratch = ''
+  let files = 0
+  beforeAll(() => {
+    scratch = mkdtempSync(join(tmpdir(), 'worfy-ci-ok-'))
+  })
+  afterAll(() => {
+    removeTestTree(scratch)
+  })
+  /** ci-ok over these results; `jobs` is the text of the file CI_JOBS_FILE names (undefined: no such file). */
+  const ok = (results: Record<string, string>, env: Record<string, string>, jobs?: string) => {
+    const file = join(scratch, `jobs-${(files += 1)}.json`)
+    if (jobs !== undefined) writeFileSync(file, jobs)
+    return spawnSync(scriptNode(), [OK], { encoding: 'utf8', env: { ...process.env, CI_EVENT: '', CI_SHA: '', CI_MAIN_TIP: '', CI_JOBS_FILE: file, NEEDS: JSON.stringify(needs(results)), ...env } })
+  }
 
-  it.each(Object.keys(MAIN_GROUP))('ci-ok is green when %s of a push was cancelled and main is at a newer commit now', (name) => {
-    const result = ok({ [name]: 'cancelled' }, { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: NEWER })
+  it.each(Object.keys(MAIN_GROUP))('ci-ok is green when %s of a push was cancelled before it started and main is at a newer commit now', (name) => {
+    const part = WAITED[name] ?? ''
+    const result = ok({ [name]: 'cancelled' }, BEHIND, listOf({ [part]: waited(part) }))
     expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout).toContain(`${name}: cancelled (needed; superseded: main is at bbbbbbbb now, and its push run runs ${name})`)
+    expect(result.stdout).toContain(`${name}: cancelled (needed; superseded: main is at bbbbbbbb now, and its push run runs ${name}; never started: ${part})`)
+  })
+
+  it.each(Object.keys(MAIN_GROUP))('ci-ok is red when %s of a push was cancelled after it started (its timeout-minutes), though main is at a newer commit', (name) => {
+    const part = WAITED[name] ?? ''
+    const result = ok({ [name]: 'cancelled' }, BEHIND, listOf({ [part]: ran(part, 'cancelled') }))
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain(`${name}: cancelled (needed; not superseded: ${part} was cancelled after it started`)
+    expect(result.stderr).toMatch(new RegExp(`${name}: cancelled, expected success`))
+  })
+
+  it('ci-ok is red when one shard of macos-e2e waited and another ran into its timeout', () => {
+    const result = ok({ 'macos-e2e': 'cancelled' }, BEHIND, listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)'), 'macos-e2e (3/3)': ran('macos-e2e (3/3)', 'cancelled') }))
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('macos-e2e: cancelled (needed; not superseded: macos-e2e (3/3) was cancelled after it started')
+  })
+
+  it.each([
+    ['its list is missing', undefined],
+    ['its list is empty', ''],
+    ['its list is not JSON', '{"jobs": ['],
+    ['the API answered an error', '{"message":"Resource not accessible by integration","status":"403"}'],
+    ['its list holds fewer jobs than the run has', listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)') }, { total_count: 140 })],
+    ['its list has no part of macos-e2e', JSON.stringify({ total_count: 1, jobs: [ran('ci-ok', 'success')] })],
+    ['its list has the waited part without its runner fields', listOf({ 'macos-e2e (1/3)': { name: 'macos-e2e (1/3)', status: 'completed', conclusion: 'cancelled' } })],
+  ])('ci-ok is red on a cancelled macos-e2e of a push behind main when the jobs of the run cannot be told: %s', (_name, jobs) => {
+    const result = ok({ 'macos-e2e': 'cancelled' }, BEHIND, jobs)
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('macos-e2e: cancelled (needed; not superseded: ')
+    expect(result.stderr).toMatch(/macos-e2e: cancelled, expected success/)
+  })
+
+  it('ci-ok is red when CI_JOBS_FILE names no file at all', () => {
+    const result = ok({ 'macos-e2e': 'cancelled' }, { ...BEHIND, CI_JOBS_FILE: '' }, listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)') }))
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/macos-e2e: cancelled, expected success/)
+  })
+
+  // needs.harness-standalone.result is one result for the three parts: a Linux or Windows failure is never superseded.
+  it.each([
+    ['its Linux part failed', 'cancelled', { 'harness-standalone (ubuntu-26.04)': ran('harness-standalone (ubuntu-26.04)', 'failure') }, 'harness-standalone (ubuntu-26.04): failure'],
+    ['its Windows part failed', 'cancelled', { 'harness-standalone (windows-latest)': ran('harness-standalone (windows-latest)', 'failure') }, 'harness-standalone (windows-latest): failure'],
+    ['its Linux part was cancelled before it started', 'cancelled', { 'harness-standalone (ubuntu-26.04)': waited('harness-standalone (ubuntu-26.04)') }, 'harness-standalone (ubuntu-26.04) was cancelled before it started, but has no group across pushes'],
+  ])('ci-ok is red on harness-standalone of a push behind main, its macOS part cancelled while it waited, when %s', (_name, aggregate, parts, why) => {
+    const result = ok({ 'harness-standalone': aggregate }, BEHIND, listOf({ 'harness-standalone (macos-latest)': waited('harness-standalone (macos-latest)'), ...parts }))
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain(`harness-standalone: cancelled (needed; not superseded: ${why})`)
+    expect(result.stderr).toMatch(/harness-standalone: cancelled, expected success/)
+  })
+
+  it('ci-ok is red when harness-standalone ends failure, its macOS part cancelled while it waited and its Linux part failed', () => {
+    const result = ok({ 'harness-standalone': 'failure' }, BEHIND, listOf({ 'harness-standalone (macos-latest)': waited('harness-standalone (macos-latest)'), 'harness-standalone (ubuntu-26.04)': ran('harness-standalone (ubuntu-26.04)', 'failure') }))
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(/harness-standalone: failure, expected success/)
+  })
+
+  it('ci-ok is red when a job was cancelled though no part of it was: the list explains no cancel', () => {
+    const result = ok({ 'macos-package': 'cancelled' }, BEHIND, listOf())
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('macos-package: cancelled (needed; not superseded: no part of macos-package was cancelled while it waited)')
   })
 
   it.each([
@@ -2361,8 +2484,8 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
     ['the tip of main is not known', { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: '' }],
     ['the run is of a pull request', { CI_EVENT: 'pull_request', CI_SHA: SHA, CI_MAIN_TIP: NEWER }],
     ['the run is by hand', { CI_EVENT: 'workflow_dispatch', CI_SHA: SHA, CI_MAIN_TIP: NEWER }],
-  ])('ci-ok is red on a cancelled macos-e2e when %s', (_name, env) => {
-    const result = ok({ 'macos-e2e': 'cancelled' }, env)
+  ])('ci-ok is red on a cancelled macos-e2e that never started when %s', (_name, env) => {
+    const result = ok({ 'macos-e2e': 'cancelled' }, env, listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)') }))
     expect(result.status).toBe(1)
     expect(result.stderr).toMatch(/macos-e2e: cancelled, expected success/)
   })
@@ -2372,7 +2495,7 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
     ['a failed macOS job', { 'macos-tests': 'failure' }, /macos-tests: failure, expected success/],
     ['a failed job beside a superseded one', { 'macos-e2e': 'cancelled', 'linux-tests': 'failure' }, /linux-tests: failure, expected success/],
   ])('ci-ok is red on a push behind main with %s', (_name, results, reason) => {
-    const result = ok(results, { CI_EVENT: 'push', CI_SHA: SHA, CI_MAIN_TIP: NEWER })
+    const result = ok(results, BEHIND, listOf({ 'macos-e2e (1/3)': waited('macos-e2e (1/3)') }))
     expect(result.status).toBe(1)
     expect(result.stderr).toMatch(reason)
   })

@@ -213,7 +213,9 @@ merges then. Each reading keeps the `main-red-<key>.json` marker above. A run of
 red one that finished cancelled tested less than the others: in worfy's repository a push cancels the waiting macOS jobs
 of an older push (see How it works). So when the red job is not one of the stage below, the reason also names the PRs of
 those runs: `main red since <sha> (#44, <time>; or #42 and #43 before it, whose push runs were cancelled)`, and it ends
-`then revert the culprit among #42, #43 and #44`. The marker keeps the PR of the red run.
+`then revert the culprit among #42, #43 and #44`. The marker's `pr` holds the PR of the red run only; the list of candidates
+is only in its `line`. A cancelled run newer than the first red one names no one: with runs red, cancelled and red again,
+the culprit is the older red run alone.
 
 **The next code PR waits for the stage of the push run before it.** When the Profile names `workflow.main_stage_jobs`
 (worfy: `lint-typecheck` and `linux-tests`, the lint, the typecheck and the unit and contract tests on Linux), `land` also
@@ -359,8 +361,13 @@ The free plan runs 5 macOS jobs at a time, and a push to `main` asks for 8: 3 `m
 and the macOS part of `harness-standalone`. With one set per merge they queued for hours, and PRs waited behind them. So each of
 these jobs, shard by shard, has a concurrency group shared by every push to `main`: one job runs to its verdict, the job of the
 newest push waits, and GitHub cancels an older waiting one when a newer push comes. The newest commit's verdict covers the
-commits it skipped, since its code holds theirs. `ci-ok` of a run with such a cancel is green when `main` has moved past its
-commit (`scripts/ci-ok.mjs` reads the tip of `main`), and the run ends cancelled, which `land` reads as no verdict. The cost: a
+commits it skipped, since its code holds theirs. `ci-ok` of a push run with such a cancel is green when `main` has moved past
+its commit (`scripts/ci-ok.mjs` reads the tip of `main`) and every part of the cancelled job either succeeded or never
+started: `ci-ok` reads the jobs of its own run through the GitHub API (`actions: read`, its job only), and a part counts as
+never started when no runner took it and it has no step. Superseded is only such a cancel, in a part that has the group
+across pushes. A job cancelled after it started, which is how a job that hits its `timeout-minutes` ends, stays red; so does a
+failed or cancelled Linux or Windows part of `harness-standalone`, whose three parts share one result; and so does every
+cancel when the jobs of the run cannot be read. The run then ends cancelled, which `land` reads as no verdict. The cost: a
 commit's macOS verdict comes with the next set that runs, up to about two sets of macOS jobs after its merge. Lint, the Linux
 and Windows jobs run on every push. A pull request, a run by hand and a rerun of a failed job have groups of their own and
 wait for nothing.
