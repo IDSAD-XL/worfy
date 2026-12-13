@@ -46,6 +46,7 @@ Source: Ticket 239 (разложение цены на решённый run пи
 - [ ] В папке без profile-а `inject-rules.mjs orchestrator` печатает короткую часть, в проекте с profile-ом —
   полную; test-ы зелёные, до правки красные.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (432 passed; red before the fix) · mac - · 7b6452891d7e9bcb1929e5c007d53c1c393fbc6e
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 (441 passed; status block labels red before the fix) · mac - · 8e9a1b958d61aa891f511ee6e2b0bb1761dab892
 - [ ] Размер короткой части и оценка экономии на наборе пилота — в «Итог».
   - evidence: commit pass · worfy-polish/241: short orchestrator rules where no profile covers the folder · - - · 7b6452891d7e9bcb1929e5c007d53c1c393fbc6e
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
