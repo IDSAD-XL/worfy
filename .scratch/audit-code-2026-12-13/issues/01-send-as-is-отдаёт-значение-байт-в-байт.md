@@ -1,7 +1,8 @@
 # 01 — «Send as is» отдаёт агенту и в preview значение байт в байт, со знаками `$` тоже
 
 Type: task
-Status: claimed 2026-12-13T00:17Z
+Status: done 2026-12-13T00:56Z
+PR: #2899
 Branch: audit-code-2026-12-13/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Masking», находка correctness-integrations-1
@@ -33,10 +34,13 @@ placeholder вида `‹SECRET_1›`, в нём нет `$`.
       selection (`maskPiece`), его placeholder открыт через `reveal`; `forDriver()` и `preview()` содержат `pa$$w$&rd`
       байт в байт. До исправления test красный (exit 1, записано в PR), после — зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts` exit 0 (exit 1 before the fix) · mac - · 93ed05f865ee7eec3c70b84d2b62bbb5b51f81ae
+  - evidence: review pass · PR #2899 · - - · 4881fb2c1761cf0d8625a0c01ca162a3b14f3ede
 - [ ] Остальные test-ы `test/unit/masking-input.test.ts` и `test/contract/masking-send.test.ts` (там «Send as is»
       через Session, `:393`) зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-history.test.ts test/contract/masking-send.test.ts test/contract/masking-link.test.ts test/contract/actions.test.ts test/contract/update-wave-boundary.test.ts` exit 0 · mac - · 93ed05f865ee7eec3c70b84d2b62bbb5b51f81ae
+  - evidence: review pass · PR #2899 · - - · 4881fb2c1761cf0d8625a0c01ca162a3b14f3ede
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49045237424/job/150864272943 · ci - · 4881fb2c1761cf0d8625a0c01ca162a3b14f3ede
 
 ## Тесты
 

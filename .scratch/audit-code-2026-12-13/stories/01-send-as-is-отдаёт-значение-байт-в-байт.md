@@ -81,3 +81,24 @@ Code: `test/unit/masking-input.test.ts:115-127` · key lines: 118, 125, 126
 2. Почему человек не видел порчи до исправления?
    Ответ: preview строится через тот же `revealIn`, что и текст агента, и показывал ту же порчу.
    Строки: `test/unit/masking-input.test.ts:126`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2899 (audit-code-2026-12-13/01), head 4881fb2c1761cf0d8625a0c01ca162a3b14f3ede, lens correctness, depth medium.
+>
+> - revealIn (src/main/agent/session/masking.ts:121) inserts the value through a replacer function: any value reaches forDriver() and preview() as it is; both go through the same revealIn.
+> - Other replacements in masking.ts and src/shared/masking are safe: masking.ts:370 inserts a placeholder whose form ‹[A-Z_]…_N› (placeholders.ts:13, :26) has no `$`; the rest replace with literals or their own patterns.
+> - Commands: pnpm install --frozen-lockfile exit 0; six masking test files 319 tests exit 0; pnpm typecheck exit 0. Mutant «string replacement back» — red (the new test). Mutants «replace instead of replaceAll» and «escape only $$ and $&» — survived (test gaps, the code is right).
+>
+> Low (no block): the test lacks `` $` `` and `$'` values and a placeholder that occurs twice; revealIn reveals placeholders one after another, so a masked value that itself contains another placeholder's text would be replaced again (pre-existing; whether such a selection is possible is unchecked).
+>
+> Review depth: medium — ticket audit-code-2026-12-13 01
+> Review tokens: 64343
+
+Code: `src/main/agent/session/masking.ts:121-121` · key lines: 121
+
+```ts
+    if (value !== undefined) opened = opened.replaceAll(placeholder, () => value)
+```

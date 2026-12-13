@@ -1,7 +1,8 @@
 # 03 — Ответ Assistant, который ждал до выхода worfy, после перезапуска закрывается как «не ответил»
 
 Type: task
-Status: claimed 2026-12-13T00:17Z
+Status: done 2026-12-13T00:56Z
+PR: #2901
 Branch: audit-code-2026-12-13/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Assistant», находка correctness-services-1; [ADR-0114](../../../docs/adr/0114-assistant-app-session.md)
@@ -38,13 +39,17 @@ Source: [spec.md](../spec.md), раздел «Находки», «Assistant», �
       `AssistantWindow` над этим store в `view().conversation` показывает ответ в `failed` с текстом «I was turned off
       before I answered.». До исправления test красный (exit 1, записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts` exit 0 (exit 1 before the fix) · mac - · 45d34396f7eb37c76d85acbb588320c244469048
+  - evidence: review pass · PR #2901 · - - · d9dbf1ee6234a0ed56128c415ae95e23d6feb036
 - [ ] Существующие test-ы раздела «the conversation» зелёные: ответ, который ещё идёт в этом запуске, по-прежнему
       `pending` (`:613-627`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-window.test.ts test/unit/assistant-window-app.test.ts test/unit/assistant-switch.test.ts test/contract/assistant-two-machines.test.ts` exit 0 · mac - · 45d34396f7eb37c76d85acbb588320c244469048
+  - evidence: review pass · PR #2901 · - - · d9dbf1ee6234a0ed56128c415ae95e23d6feb036
 - [ ] `docs/features/assistant.md`, абзац **Chat** (`:170-172`): одно предложение — ответ, который не пришёл до выхода
       worfy, после перезапуска показан как «I was turned off before I answered.».
   - evidence: commit pass · audit-code-2026-12-13/03: close an Assistant answer left pending by an earlier run · - - · 45d34396f7eb37c76d85acbb588320c244469048
+  - evidence: review pass · PR #2901 · - - · d9dbf1ee6234a0ed56128c415ae95e23d6feb036
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49045351855/job/150866051959 · ci - · d9dbf1ee6234a0ed56128c415ae95e23d6feb036
 
 ## Тесты
 
