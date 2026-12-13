@@ -150,3 +150,15 @@ expect_part "CLAUDE_GATE_CONFIG names a registry that is not there" orchestrator
 2. Что получит Session, если `bin/profile` не ответил за 5 s?
    Ответ: полную часть и одну строку в stderr: при сомнении hook не урезает правила.
    Строки: `harness/hooks/inject-rules.mjs:163-166`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of ticket worfy-polish 241 (head cb11ee133). The round-1 finding is fixed: `harness/hooks/rules/orchestrator-no-profile.md` has «Phase 3 — status block» again — the four fixed English labels `— Stage:` / `— Now:` / `— Next:` / `— Waiting:`, Stage as one plain phrase, only verified state, skipped on purely conversational turns. The part is 1,469 characters, under the 1,500 limit. `rules-hooks.test.sh` section 2c now checks each label line and the five phrases of the rule (red before the fix, 9 FAIL, per the implementer). «Итог» names the ENOTDIR case (round-1 low 2) and the recounted saving. The delta touches only the short part, its test, the docs page, the ticket and the story.
+>
+> Commands (Orchestrator, on the head): bash harness/hooks/tests/rules-hooks.test.sh 441 passed exit 0; bash harness/bin/tests/plugin-neutral.test.sh exit 0. Implementer: guard-merge 288, start-context 167, agents-text 661, 11 vitest files (946 passed), pnpm lint, pnpm typecheck — exit 0.
+> Left as noted (low, round 1): the 10,000-character limit of the full part is held only by tests.
+>
+> Review depth: medium — ticket worfy-polish 241, narrow round 2 (Orchestrator)
+> Review tokens: not measured
