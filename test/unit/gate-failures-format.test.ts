@@ -237,6 +237,15 @@ describe('scrub', () => {
     expect(scrub('JDOES-LAPTOP refused', CTX)).toBe('<host> refused')
   })
 
+  it('replaces a user name of three letters as a word', () => {
+    expect(scrub('x bob y', { user: 'bob' })).toBe('x <user> y')
+  })
+
+  it('refuses the user name as a computer name, in any case', () => {
+    expect(checkComputerName(USER, { user: USER })).not.toBeNull()
+    expect(checkComputerName('JDoe', { user: USER })).not.toBeNull()
+  })
+
   it('leaves a host name that is a common word as it is, and accepts it as a computer name', () => {
     const ctx = { ...CTX, host: 'Mac.lan' }
     expect(scrub('skipped on mac: no display', ctx)).toBe('skipped on mac: no display')

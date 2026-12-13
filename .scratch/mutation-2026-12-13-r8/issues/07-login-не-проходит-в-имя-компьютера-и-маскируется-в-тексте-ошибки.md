@@ -1,7 +1,7 @@
 # 07 — Login не проходит в имя компьютера и маскируется в тексте ошибки
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:29Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
@@ -49,9 +49,12 @@ host name and the user name as words» (`:235`) и test-ами имени ком
       (`harness/hooks/gate-failures.mjs:391`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/gate-failures-format.test.ts`), снимает
       mutant (`git checkout -- harness/hooks/gate-failures.mjs`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · M5 (same(user) removed at harness/hooks/gate-failures.mjs:391) applied: `node scripts/vitest-electron.mjs test/unit/gate-failures-format.test.ts` exit 1 (refuses the user name as a computer name fails); mutant removed: same command exit 0 · mac - · da80245ba0a71c0349d1573e8b54765a280e22c8
 - [ ] Test 2 там же: с mutant-ом M6 «`name.length >= 3` → `name.length > 3`» (`:261`) он красный, без mutant-а —
       зелёный; оба exit code записаны как evidence тем же порядком.
+  - evidence: test-run pass · M6 (name.length > 3 at harness/hooks/gate-failures.mjs:261) applied: `node scripts/vitest-electron.mjs test/unit/gate-failures-format.test.ts` exit 1 (replaces a user name of three letters as a word fails); mutant removed: same command exit 0 · mac - · da80245ba0a71c0349d1573e8b54765a280e22c8
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/gate-failures-format.test.ts` exit 0 (63 passed; the diff only adds two tests) · mac - · da80245ba0a71c0349d1573e8b54765a280e22c8
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -63,3 +66,15 @@ host name and the user name as words» (`:235`) и test-ами имени ком
 
 - `harness/hooks/gate-failures.mjs` — `personalName` (`:260`, порог `:261`), `scrub` (`:270`, замена login-а `:281`), `checkComputerName` (`:383`, `same` `:388`, проверка `:391`).
 - `test/unit/gate-failures-format.test.ts` — `USER` (`:50`), блок `scrub` (`:119`), login и host как слова (`:235`), имя компьютера (`:240`–`:251`).
+
+## Итог
+
+- Два новых test-а в блоке `scrub` файла `test/unit/gate-failures-format.test.ts:240-247`, сразу после test-а «replaces
+  the host name and the user name as words»: `scrub('x bob y', { user: 'bob' })` → `'x <user> y'`;
+  `checkComputerName('jdoe', { user: 'jdoe' })` и `checkComputerName('JDoe', { user: 'jdoe' })` — не `null`.
+- Код верен и сейчас: правки в `harness/hooks/gate-failures.mjs` нет. Существующие test-ы не тронуты; файл — 63 passed.
+- Mutant M5 (убрано `same(user) ||`, `gate-failures.mjs:391`) — exit 1, красный только test «refuses the user name as
+  a computer name, in any case». Mutant M6 (`name.length > 3`, `gate-failures.mjs:261`) — exit 1, красный только test
+  «replaces a user name of three letters as a word». Без mutant-а — exit 0.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. CI job Windows harness-scripts и `ci-ok` на head PR не ждал:
+  их ждёт Orchestrator.
