@@ -93,3 +93,11 @@ mode ok
 2. Зачем test запускает gate дважды?
    Ответ: если первый запуск оставил бы запись cache, только второй показал бы ответ из cache вместо запуска скрипта.
    Строки: `harness/hooks/tests/gate-verdict.test.sh:45-51`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED: mutation-2026-12-13-r8/02 — the new test kills the ticket's mutant
+>
+> Review depth: medium (batch review, lens correctness). gate.mjs in a repo without commits answers red (exit 2, verdict head null) instead of a cache green: H2 (:1133 fp && removed) makes section 1a red (4 checks), a second mutant (:274 head "" instead of null) too. The shared fixture gate-verdict-world.sh gains repo $E and registry entry e: the other files look repos up by key and tag, never enumerate the registry, and their counts are the same as with the origin/main world file (signals 71, inside 35). Low note: a mutant at :1190 (cache written without fp) survives but cannot be read back, since the read at :1133 requires a non-empty fingerprint.
+>
+> Checked: the ticket's mutant applied to the source makes the new test red (exit 1); without it the file is green twice in a row (exit 0); the diff under test/ only adds; no sleeps or timing bounds; paths via join; «Итог» line numbers and counts match.
