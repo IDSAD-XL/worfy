@@ -944,6 +944,32 @@ describe('from a Linked machine (the link adapter)', () => {
     expect(projectsFile().activeId).toBe(local.project.id)
   })
 
+  it('projects.add with Vendor accounts from a Linked machine keeps activeId in projects.json and writes the accounts into the new Project', async () => {
+    // The account path of addWithAccounts (worfy-accounts ticket 05): a second Claude account «Work» of this Machine.
+    const work = 'a1b2c3d4e5f60718'
+    mkdirSync(dataDir, { recursive: true })
+    writeFileSync(
+      join(dataDir, 'vendor-accounts.json'),
+      JSON.stringify({
+        version: 1,
+        accounts: [
+          { id: 'claude-first', vendor: 'claude', label: 'Personal', folder: null, signIn: null, addedAt: null },
+          { id: work, vendor: 'claude', label: 'Work', folder: '/Users/someone/.claude-work', signIn: null, addedAt: '2026-12-08T10:00:00.000Z' },
+        ],
+      }),
+    )
+    const mine = (await addOk(makeRepo('auberge'))).project
+    const linked = await linkedCaller(true)
+    const remote = makeRepo('shop')
+    const result = await linked('projects.add', { path: remote, vendorAccounts: { claude: work } })
+    expect(result).toMatchObject({ ok: true, value: { status: 'added' } })
+    const added = (result.ok ? (result.value as Extract<Added, { status: 'added' }>) : null)?.project
+    expect(projectsFile().activeId).toBe(mine.id)
+    expect(projectsFile().projects.map((project) => project.path)).toEqual([mine.path, remote])
+    const settings = JSON.parse(readFileSync(join(dataDir, added?.id ?? 'missing', 'settings.json'), 'utf8')) as Record<string, unknown>
+    expect(settings.vendorAccounts).toEqual({ claude: work })
+  })
+
   it('projects.connect.inspect of a folder the Harness knows adds it without switching the active Project for a Linked machine', async () => {
     // No capture of an environment: the scripts get this process's, which has node on PATH for the
     // Node stub of profile. A capture starts real processes — a login shell, or on Windows PowerShell

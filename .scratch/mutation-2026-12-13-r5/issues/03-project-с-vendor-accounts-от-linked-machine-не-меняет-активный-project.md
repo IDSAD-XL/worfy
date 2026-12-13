@@ -1,7 +1,7 @@
 # 03 — Project с Vendor accounts от Linked machine не меняет активный Project
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:49Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
