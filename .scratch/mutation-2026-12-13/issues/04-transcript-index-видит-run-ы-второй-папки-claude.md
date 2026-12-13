@@ -1,7 +1,8 @@
 # 04 — Transcript index видит Run-ы второй папки Claude: test-ы на `answersOf` и `runFile`
 
 Type: task
-Status: claimed 2026-12-13T01:12Z
+Status: done 2026-12-13T04:04Z
+PR: #2917
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H4 и H5
 
@@ -44,10 +45,13 @@ index не использует две папки Claude.
       (`node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts`), снимает mutant
       (`git checkout`) и записывает оба exit code каждого как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0; mutant H5 (runFile returns paths[0]) exit 1, both new tests red; mutant H4 (homes sliced to the first folder) exit 1, the answersOf test red · mac - · 600d517e9a71a918c5d3530f4a4d8ef21884b991
+  - evidence: review pass · PR #2917 · - - · 4258578e1ec1aff1b391c03d6b427b681a9369d9
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/contract/transcript-index-worker.test.ts`
       зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts test/contract/transcript-index-worker.test.ts` exit 0 · mac - · 600d517e9a71a918c5d3530f4a4d8ef21884b991
+  - evidence: review pass · PR #2917 · - - · 4258578e1ec1aff1b391c03d6b427b681a9369d9
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058263178/job/150909628885 · ci - · 4258578e1ec1aff1b391c03d6b427b681a9369d9
 
 ## Тесты
 

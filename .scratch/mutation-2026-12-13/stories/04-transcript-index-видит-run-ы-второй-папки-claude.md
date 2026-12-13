@@ -67,3 +67,17 @@ Code: `test/contract/transcript-index-failed-reads.test.ts:405-409` · key lines
 2. Почему с mutant-ом H4 test 1 остаётся зелёным?
    Ответ: test 1 зовёт `runFile` со своим списком папок, мимо `answersOf`, где H4 обрезает `homes`.
    Строки: `test/contract/transcript-index-failed-reads.test.ts:372`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 04 (transcript-index sees Runs in the second Claude folder). Test-only: no file under src/ changed, no existing test changed (only new `it` blocks, imports and mocks). The new test asserts behaviour, mocks nothing under test, adds no sleep or timing bound, builds paths with `join`. The «Итог» line numbers match the tests; every evidence SHA is an ancestor of the branch.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): H5 `paths[0]` → exit 1; H4 `.slice(0, 1)` → exit 1; clean with transcript-index-worker.test.ts → exit 0 (26 passed, 1 skipped).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13 04 (one reviewer for six test-only PRs)
+> Review tokens: 100449 for the six PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head af9a2e4db, now 4258578e1.
