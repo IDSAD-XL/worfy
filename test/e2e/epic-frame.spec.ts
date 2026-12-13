@@ -16,7 +16,7 @@ import { epicStatusSchema, type Ticket } from '../../src/shared/workflow/types'
 import { readyWave, ticketLevels } from '../../src/shared/workflow/waves'
 import { canvasReady, expectSettledWithoutOverlaps, flowPositionsInOnePass, launchApp, oneBoxEachInOnePass, parkPointer, repoRoot, settledBoxes, settledRead, showSidebarSection, ticketCardCuts, type LaunchedApp } from './helpers'
 import { snapshotThemes } from './snapshots'
-import { measuresReference, RUNNER_START_CAP_MS, START_RATIO, startBudget } from './start-budget'
+import { measuresReference, RUNNER_START_CAP_MS, startBudget, startFailures } from './start-budget'
 import { settled } from './wait'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
@@ -124,10 +124,15 @@ function makeProject(fill: (scratchDir: string) => void, viewport = FRAMES_IN_VI
   git(repo, 'init', '-q')
   git(repo, 'add', '.')
   git(repo, 'commit', '-q', '-m', 'init')
+  listProject(repo, viewport, nodes)
+  return repo
+}
+
+/** Lists `repo` in the app data `dataDir` as the only and active Project, the Canvas starting at `viewport` with the saved `nodes`. */
+function listProject(repo: string, viewport = FRAMES_IN_VIEW, nodes: unknown[] = []): void {
   mkdirSync(join(dataDir, PROJECT_ID), { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT_ID, name: 'demo', path: repo }], activeId: PROJECT_ID }))
   writeFileSync(join(dataDir, PROJECT_ID, 'layout.json'), JSON.stringify({ nodes, viewport }))
-  return repo
 }
 
 const launch = (): Promise<LaunchedApp> => launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
@@ -1118,11 +1123,19 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
   const starts: number[] = []
   if (measuresReference(process.env)) {
     let small: { json: string; biggest: string } | undefined
-    makeProject((dir) => {
+    const repo = makeProject((dir) => {
       small = generateEpics(dir, [1])
     })
     writeFileSync(answer, small!.json)
     for (let n = 0; n < REFERENCE_STARTS; n += 1) {
+      // Every reference start gets app data of its own, as the Auberge-sized start below does: the app
+      // data is Electron's userData, so a start in it again would find the caches of the one before and
+      // start warm, against a cold Auberge-sized start (worfy-polish ticket 244).
+      if (n > 0) {
+        dataDir = join(scratch, `data-reference-${n}`)
+        mkdirSync(dataDir)
+        listProject(repo)
+      }
       const reference = await launch()
       try {
         starts.push(await interactiveAfter(reference.window, small!.biggest))
@@ -1202,14 +1215,21 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
     test.info().annotations.push({ type: 'perf', description: `hoverToLit=${hoverMs}ms` })
     if (enforce) expect(hoverMs).toBeLessThanOrEqual(100)
 
-    const budget = startBudget(referenceMs, process.env)
-    const reference = starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, median ${referenceMs} ms` : 'no one-Ticket reference off GitHub Actions'
+    const ratioBudget = startBudget(referenceMs, process.env)
+    const budget = measuresReference(process.env) ? `ratio budget ${ratioBudget} ms, ceiling ${RUNNER_START_CAP_MS} ms` : `budget ${ratioBudget} ms`
+    const reference =
+      starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms` : 'no one-Ticket reference off GitHub Actions'
     console.log(
-      `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; budget ${budget} ms); ` +
+      `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; ${budget}); ` +
         `pan/zoom 5 s: ${frames.length} frames, median ${fps} fps, longest frame ${longest} ms; ${ticketsDrawn} Ticket Nodes in the DOM`,
     )
-    test.info().annotations.push({ type: 'perf', description: `interactive=${interactiveMs}ms reference=${referenceMs}ms medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}` })
-    expect(interactiveMs, `interactive within ${budget} ms: 3 s, or on GitHub Actions ${START_RATIO} × the ${referenceMs} ms of a one-Ticket Project, at most ${RUNNER_START_CAP_MS} ms`).toBeLessThanOrEqual(budget)
+    test.info().annotations.push({
+      type: 'perf',
+      description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
+    })
+    // Three checks, each failing with its own text: the one-Ticket start against the runner's known start,
+    // the Auberge-sized start against the runner's ceiling, and against 5 × the one-Ticket start (3 s off GitHub Actions).
+    expect(startFailures(interactiveMs, referenceMs, process.env), `interactive in ${interactiveMs} ms against a one-Ticket Project's ${referenceMs} ms`).toEqual([])
     // Frame rates depend on the machine: CI only prints them, WORFY_PERF=1 on the developer's Mac checks them.
     if (enforce) {
       expect(fps).toBeGreaterThanOrEqual(55)
