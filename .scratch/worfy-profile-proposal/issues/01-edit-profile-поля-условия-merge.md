@@ -1,7 +1,8 @@
 # 01: Edit profile получает поля условия merge, которых в нём нет
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
+Branch: worfy-profile-proposal/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения без владельца», D3, D5; история 4
 

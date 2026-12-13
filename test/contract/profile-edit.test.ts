@@ -262,6 +262,41 @@ describe('profileEdit over the real bin/profile-set', () => {
     expect((await read(module)).values.title).toBe('Changed')
   })
 
+  it('worfy-profile-proposal 01: workflow.ci_check is written through profile-set and bin/profile prints it; over a changed Profile nothing is written', async () => {
+    const module = handlers()
+    const state = await read(module)
+    expect(state.values).toMatchObject({ 'workflow.ci_check': null, 'workflow.merge': null, 'workflow.ci': null, 'workflow.ci_batch_run': null, 'tickets.root': null })
+    const values = { ...state.values, 'workflow.ci_check': 'ci-ok' }
+    expect(await call(module, 'profileEdit.check', { root: repo, values })).toEqual([])
+    expect(await call(module, 'profileEdit.write', { root: repo, values, expected: state.fingerprint })).toMatchObject({ status: 'saved', warning: null })
+    expect(profileField('workflow.ci_check')).toBe('ci-ok')
+    // The merge fields the form left as null stay absent.
+    expect((JSON.parse(profileText()) as { workflow: Record<string, unknown> }).workflow).toEqual({ ...PROFILE.workflow, ci_check: 'ci-ok' })
+    expect((JSON.parse(profileText()) as { tickets: Record<string, unknown> }).tickets).toEqual(PROFILE.tickets)
+
+    // A conflict: the Profile changed after the read; the stale write is refused and changes nothing.
+    const stale = await read(module)
+    writeFileSync(profileJson, `${JSON.stringify({ ...JSON.parse(profileText()), title: 'Changed' }, null, 2)}\n`)
+    const before = profileText()
+    expect(await call(module, 'profileEdit.write', { root: repo, values: { ...stale.values, 'workflow.ci_check': 'checks-ok' }, expected: stale.fingerprint })).toEqual({ status: 'conflict' })
+    expect(profileText()).toBe(before)
+    expect(profileField('workflow.ci_check')).toBe('ci-ok')
+  })
+
+  it('worfy-profile-proposal 01: a workflow.ci_check of spaces only, and CI batch without its command, are refused at their field; nothing written', async () => {
+    const module = handlers()
+    const state = await read(module)
+    const before = profileText()
+    const blank = { ...state.values, 'workflow.ci_check': '   ' }
+    expect(await call(module, 'profileEdit.check', { root: repo, values: blank })).toEqual([{ path: 'workflow.ci_check', message: String.raw`must match the pattern "^[^\\r\\n]*\\S[^\\r\\n]*$"` }])
+    expect(await call(module, 'profileEdit.write', { root: repo, values: blank, expected: state.fingerprint })).toMatchObject({ status: 'invalid', issues: [{ path: 'workflow.ci_check' }] })
+    const batch = { ...state.values, 'workflow.ci': 'batch' }
+    const issues = (await call(module, 'profileEdit.check', { root: repo, values: batch })) as { path: string }[]
+    expect(issues.length).toBeGreaterThan(0)
+    expect(await call(module, 'profileEdit.write', { root: repo, values: batch, expected: state.fingerprint })).toMatchObject({ status: 'invalid' })
+    expect(profileText()).toBe(before)
+  })
+
   it('a value for a field outside the form is not passed on: mode stays', async () => {
     const module = handlers()
     const state = await read(module)

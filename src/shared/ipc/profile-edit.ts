@@ -32,6 +32,13 @@ export const PROFILE_EDIT_FIELDS = [
   'tickets.done_section',
   'tickets.branch',
   'workflow.finish',
+  // The merge condition (worfy-profile-proposal ticket 01): the fields the Harness's guard closes to agents, so the
+  // owner it sends to this form finds them here. `worktree.base`, the sixth, stands with the worktree fields.
+  'workflow.merge',
+  'workflow.ci',
+  'workflow.ci_check',
+  'workflow.ci_batch_run',
+  'tickets.root',
   'review.lenses',
   'review.ticket_lenses',
   'mcp.allowed',
@@ -56,6 +63,15 @@ export const PROFILE_EDIT_FIELDS = [
   'worktree.reviewer',
 ] as const
 export type ProfileEditField = (typeof PROFILE_EDIT_FIELDS)[number]
+
+/**
+ * The fields an agent may propose a change of, for the owner to accept (worfy-profile-proposal, spec D3): the
+ * merge-condition fields the Harness's guard closes to agents, without `workflow.pipeline`, which `bin/profile-set
+ * --set` never writes. Never `mode`, `workflow.folder` or the Pipeline. Each is a field of PROFILE_EDIT_FIELDS, so a
+ * proposal is written by the same `bin/profile-set` chain as Save of the form.
+ */
+export const PROFILE_PROPOSABLE_FIELDS = ['workflow.ci_check', 'workflow.merge', 'workflow.ci', 'workflow.ci_batch_run', 'worktree.base', 'tickets.root'] as const satisfies readonly ProfileEditField[]
+export type ProfileProposableField = (typeof PROFILE_PROPOSABLE_FIELDS)[number]
 
 /** The fields shown and never written here. */
 export const PROFILE_FIXED_FIELDS = ['mode', 'workflow.folder'] as const
