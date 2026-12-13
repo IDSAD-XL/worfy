@@ -66,3 +66,17 @@ Code: `test/contract/health-github-access.test.ts:179-184` · key lines: 181, 18
 2. Почему test сравнивает detail целиком, а не только status?
    Ответ: так он ловит и mutant, который теряет HTTP status в тексте отказа.
    Строки: `test/contract/health-github-access.test.ts:183`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13-r2 01 (the first-run GitHub access row is red on a 403). Test-only: no file under src/ changed, no existing test changed (only new tests). No sleep or timing bound added. The «Итог» line numbers and exit codes match.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): mutant `refused` removed from `denied` (`checks.ts:705`) → exit 1; reviewer's own «403 gives `no-access`» (`auth-diagnosis.ts:155`) → exit 1; clean → exit 0 (26/26).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: medium — ticket mutation-2026-12-13-r2 01 (one reviewer for five test-only PRs)
+> Review tokens: 90587 for the five PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 0f595d1ff, now 783e7a379.
