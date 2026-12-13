@@ -1,7 +1,7 @@
 # 02 — «Copy settings»: test проверяет каждое имя `ENV_LEFT_BEHIND`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 

@@ -220,6 +220,38 @@ describe('Copy settings from the first account', () => {
     expect(copied).not.toMatch(/fake-|somewhere/u)
   })
 
+  // Every name of the list, written out rather than read from ENV_LEFT_BEHIND: a name dropped from the list must turn
+  // this test red, not vanish from it too (mutation-2026-12-13/02). The values are made up.
+  it('none of the sign-in and folder variables of `env` reaches the copy, each named on its own', async () => {
+    const root = tempRoot()
+    const first = join(root, 'first-claude')
+    write(
+      join(first, 'settings.json'),
+      JSON.stringify({
+        env: {
+          ANTHROPIC_API_KEY: 'fake-api-key',
+          ANTHROPIC_AUTH_TOKEN: 'fake-auth-token',
+          ANTHROPIC_CUSTOM_HEADERS: 'X-Fake: fake-header',
+          ANTHROPIC_FOUNDRY_API_KEY: 'fake-foundry-key',
+          CLAUDE_CODE_OAUTH_TOKEN: 'fake-oauth-token',
+          AWS_BEARER_TOKEN_BEDROCK: 'fake-bedrock-token',
+          AWS_ACCESS_KEY_ID: 'fake-access-key-id',
+          AWS_SECRET_ACCESS_KEY: 'fake-secret-access-key',
+          AWS_SESSION_TOKEN: 'fake-session-token',
+          CLAUDE_CONFIG_DIR: 'fake-folder/.claude',
+          CODEX_HOME: 'fake-folder/.codex',
+          DISABLE_TELEMETRY: '1',
+        },
+      }),
+    )
+    const folder = join(root, '.claude-work')
+    createAccountFolder('claude', folder)
+    await copyAccountSettings('claude', first, folder)
+    const copied = readFileSync(join(folder, 'settings.json'), 'utf8')
+    expect(JSON.parse(copied)).toEqual({ env: { DISABLE_TELEMETRY: '1' } })
+    expect(copied).not.toMatch(/fake/iu)
+  })
+
   it('an `env` left with nothing is dropped', async () => {
     const root = tempRoot()
     const first = join(root, 'first-claude')
