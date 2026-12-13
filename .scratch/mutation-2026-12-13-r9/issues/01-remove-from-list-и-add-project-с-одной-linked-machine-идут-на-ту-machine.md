@@ -1,7 +1,8 @@
 # 01 — «Remove from list» и «Add project» с одной Linked machine идут на ту Machine
 
 Type: task
-Status: claimed 2026-12-13T07:34Z
+Status: done 2026-12-13T08:42Z
+PR: #3010
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M7
 
@@ -54,12 +55,16 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/shell/sidebar/ProjectsSection.tsx`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` with mutant M5 (invokeOn(null, projects.remove)) exit 1, without it exit 0 · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
+  - evidence: review pass · PR #3010 · - - · 0418053a306ed197b73d9532e3ca66a5401e3b1d
 - [ ] Test M7 там же: с mutant-ом «`(link?.linked.length ?? 0) > 0` → `> 1`» (`ProjectsSection.tsx:569`) красный, без
       mutant-а — зелёный; оба exit code записаны так же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` with mutant M7 (linked.length > 1) exit 1, without it exit 0 · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
+  - evidence: review pass · PR #3010 · - - · 0418053a306ed197b73d9532e3ca66a5401e3b1d
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/use-projects.test.tsx` exit 0 (27 passed; the diff only adds two tests) · mac - · 78b77b45c41271ab508ae01dc184dda2949f869d
+  - evidence: review pass · PR #3010 · - - · 0418053a306ed197b73d9532e3ca66a5401e3b1d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49082880155/job/150984653161 · ci - · 0418053a306ed197b73d9532e3ca66a5401e3b1d
 
 ## Тесты
 
