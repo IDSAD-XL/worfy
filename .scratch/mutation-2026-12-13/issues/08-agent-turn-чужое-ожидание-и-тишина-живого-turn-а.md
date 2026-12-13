@@ -1,7 +1,8 @@
 # 08 — Agent turn: ожидание другого вызова и отметки тишины живого turn-а
 
 Type: task
-Status: claimed 2026-12-13T01:12Z
+Status: done 2026-12-13T05:02Z
+PR: #2916
 Branch: mutation-2026-12-13-08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
@@ -42,9 +43,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`node scripts/vitest-electron.mjs test/unit/agent-turn-time.test.ts test/unit/agent-turn-model.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code каждого как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-time.test.ts test/unit/agent-turn-model.test.ts` exit 1 with M5 (toolUseId check of waitedIn removed), exit 1 with M6 (!live removed before fileQuiet), exit 0 with neither · mac - · d9f52c27e8dc82b49aca978cd552e0fb8bf4dff6
+  - evidence: review pass · PR #2916 · - - · 6a0845f9a5070ab0da6af2e4bbd967d09adafcdf
 - [ ] Ни один существующий test не изменён; остальные test-ы обоих файлов зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts test/unit/sequence-live-script.test.ts test/contract/transcript-parse.test.ts test/unit/agent-turn-time.test.ts test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts` exit 0 (102 tests, git diff shows only added tests) · mac - · d9f52c27e8dc82b49aca978cd552e0fb8bf4dff6
+  - evidence: review pass · PR #2916 · - - · 6a0845f9a5070ab0da6af2e4bbd967d09adafcdf
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058260421/job/150905479304 · ci - · 6a0845f9a5070ab0da6af2e4bbd967d09adafcdf
 
 ## Тесты
 
