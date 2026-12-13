@@ -738,9 +738,32 @@ phase2="${phase2# }"
 [[ "$phase2" == *'**Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests included, before reporting to the user.'* ]] \
     && ok "orchestrator.md Phase 2: a larger change gets a reviewer over the whole diff" \
     || bad "orchestrator.md Phase 2: no rule that a larger change gets a reviewer over the whole diff, tests included"
-grep -qxF '4. Review before reporting (Phase 2), unless the change is small enough to skip it there.' "$RULES/orchestrator.md" 2>/dev/null \
-    && ok "orchestrator.md Default loop: the review step names the small-change exemption" \
-    || bad "orchestrator.md Default loop: step 4 orders a review with no word of the small-change exemption"
+grep -qxF '4. Review before reporting (Phase 2), unless the change is small enough to skip it there or no profile covers the directory.' "$RULES/orchestrator.md" 2>/dev/null \
+    && ok "orchestrator.md Default loop: the review step names the small-change and the no-profile exemptions" \
+    || bad "orchestrator.md Default loop: step 4 orders a review with no word of the small-change or the no-profile exemption"
+
+# "Phase 2" in a directory no profile covers (profile exit 3): no worfy:reviewer by default. In a pilot
+# run in such a directory the reviewer ran on every larger change, cost about a fifth of the price gap
+# to Claude Code without the plugin, and the false "done" rate did not drop. The Session runs the tests
+# itself and says in one line that no subagent reviewed; the user may still ask for a review. The
+# exemption is a bullet of its own that stands before the size rules (an exemption worded after an
+# order was skipped), is keyed on exit 3 alone (a broken profile, exits 1 and 2, gets no exemption),
+# and hands a project with a profile back to the size rules unchanged.
+noprof='**No profile — no reviewer by default.** When `profile` exits `3` (no project profile covers the directory), run no `worfy:reviewer` agent unless the user asks for a review. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why. In a project with a profile, the two rules that follow decide.'
+[[ "$phase2" == *"$noprof"* ]] \
+    && ok "orchestrator.md Phase 2: no reviewer by default where no profile covers the directory; tests and one line instead" \
+    || bad "orchestrator.md Phase 2: no rule that a directory without a profile (exit 3) gets no reviewer by default, or it lost the tests, the report line or the hand-back to the size rules"
+before_small="${phase2%%'**Small change — no reviewer.**'*}"
+[[ "$before_small" == *'**No profile — no reviewer by default.**'* ]] \
+    && ok "orchestrator.md Phase 2: the no-profile exemption stands before the size rules" \
+    || bad "orchestrator.md Phase 2: the no-profile exemption is missing or comes after the size rules"
+[ "$(grep -o 'no reviewer by default' "$RULES/orchestrator.md" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] \
+    && [[ "$phase2" != *'exits `1`'* && "$phase2" != *'exits `2`'* && "$phase2" != *'exits `4`'* ]] \
+    && ok "orchestrator.md Phase 2: the no-profile exemption is one rule, keyed on exit 3 alone" \
+    || bad "orchestrator.md Phase 2: the no-profile exemption is repeated or reaches another exit code of profile"
+[[ "$oflat_all" == *'- `3` — no profile (unregistered directory). Say so once, then fall back: no qmd query, no ticket CLI, no reviewer unless the user asks (Phase 2),'* ]] \
+    && ok "orchestrator.md Project profile: the exit-3 fallback names no reviewer unless asked" \
+    || bad "orchestrator.md Project profile: the exit-3 fallback does not name the reviewer exemption"
 
 # common.md holds exactly Plain language, Evidence before "green", Context hygiene and Shell commands
 # without a confirmation (the agents point at that section by its name).
