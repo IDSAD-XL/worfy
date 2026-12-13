@@ -1,7 +1,8 @@
 # 17 — Первые test-ы логики epic-board
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:22Z
+Branch: mutation-2026-12-13-r4/17
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M17
 
