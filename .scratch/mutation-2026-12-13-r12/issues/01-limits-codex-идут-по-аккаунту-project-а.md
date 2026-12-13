@@ -1,7 +1,7 @@
 # 01 — Limits Codex идут по аккаунту Project-а, первый аккаунт Codex — Limits Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S20-M1 и S20-M2
 
@@ -49,12 +49,16 @@ Codex видит свои Limits Codex неизвестными. Test-ы про�
 
 - [ ] Новый test в `test/contract/limits-accounts.test.ts`: с mutant-ом «`windowsOf` берёт `this.first` для любого
       Vendor-а» (`src/main/agent/limits.ts:434`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` exit 1 with mutant S20-M1 (windowsOf reads this.first), exit 0 without it · mac - · 5c458edcb8164ca78f8a4ab6b20f81d94c8b5100
 - [ ] Новый test в `test/contract/limits-accounts.test.ts`: с mutant-ом «`isFirstAccount` проверяет только
       `VENDOR_IDS.slice(0, 1)`» (`src/main/agent/limits.ts:52`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` exit 1 with mutant S20-M2 (isFirstAccount checks VENDOR_IDS.slice(0, 1)), exit 0 without it · mac - · 5c458edcb8164ca78f8a4ab6b20f81d94c8b5100
 - [ ] Для каждого из двух mutant-ов исполнитель ставит его в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts`), снимает mutant
       (`git checkout -- src/main/agent/limits.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` exit 1 with S20-M1, exit 1 with S20-M2, exit 0 after git checkout -- src/main/agent/limits.ts · mac - · 5c458edcb8164ca78f8a4ab6b20f81d94c8b5100
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts` exit 0, 8 of 8 tests, the 6 existing tests unchanged · mac - · 5c458edcb8164ca78f8a4ab6b20f81d94c8b5100
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -66,3 +70,27 @@ Codex видит свои Limits Codex неизвестными. Test-ы про�
 - `src/main/agent/limits.ts` — `isFirstAccount` (`:52`), `limitsFileOf` (`:61`), `setWindows` (`:189`), `LimitsByAccount` (`:393`), `of` (`:403`), `forAccounts` (`:431`, `windowsOf` на `:434`).
 - `src/main/agent/project-limits.ts` — `projectLimitsOf` (`:47`), `projectLimitsDeps` (`:52`).
 - `test/contract/limits-accounts.test.ts` — `ACCOUNTS` (`:29`), `limitsByAccount` (`:51`), test файлов первого аккаунта (`:97`), test ожидания Limits (`:155`).
+
+## Итог
+
+Код не менялся: оба новых test-а зелёные на нынешнем коде.
+
+Новые test-ы — блок «the Limits of two Codex accounts» в `test/contract/limits-accounts.test.ts:174`, сразу за блоком
+ожидания Limits у Autopilot. Список аккаунтов — `ACCOUNTS` плюс второй аккаунт Codex `codexwork0000example`;
+существующий `ACCOUNTS` не тронут.
+
+- Первый test: у tracker-а Machine окна Codex на 10 %, у второго аккаунта Codex — на 90 %. Через `projectLimitsDeps`
+  Project `work`, назначивший Codex второй аккаунт, получает 90 %, Project `own` — 10 %.
+- Второй test: `limits.of('codex-first')` — тот же tracker, что `limits.of(null)`; `limitsFileOf('codex-first')` и
+  `statuslineFileOf('codex-first')` — `limits.json` и `statusline-limits.json`.
+
+Mutant-ы (ставились в своём worktree, снимались `git checkout -- src/main/agent/limits.ts`), команда
+`node scripts/vitest-electron.mjs test/contract/limits-accounts.test.ts`:
+
+- S20-M1, `windowsOf: (vendor) => this.first.windowsOf(vendor)` (`limits.ts:434`) — exit 1, красный первый test
+  (у `work` 10 % вместо 90 %).
+- S20-M2, `VENDOR_IDS.slice(0, 1).some(...)` в `isFirstAccount` (`limits.ts:52`) — exit 1, красные оба новых test-а:
+  `codex-first` получает свой пустой tracker, и у Project-а `own` окон Codex нет.
+- Без mutant-ов — exit 0, 8 из 8.
+
+Не проверено: `ci-ok` на head PR — его ждёт Orchestrator. Gate fast не запускался: по брифу он на этом Mac зависает.
