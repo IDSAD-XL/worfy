@@ -6,10 +6,12 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } fro
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
+import type { LedgerQuestion, LedgerRun } from '../../src/main/usage/ledger-view'
 import { AgentFiles, KnownAnswers, patched, plainAgentFs, type AgentFs, type SubagentTree, type Versioned, type VersionedTree } from '../../src/main/usage/transcript-index/agents'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
-import { indexedAgentFs } from '../../src/main/usage/transcript-index/protocol'
+import { answersOf, indexedAgentFs, runFile } from '../../src/main/usage/transcript-index/protocol'
 import { listDir, statOf, type Tail } from '../../src/main/work-track/transcripts'
 
 const SESSION = '33333333-3333-4333-8333-333333333333'
@@ -342,5 +344,68 @@ describe('a stat or a listing of the transcript index that failed once', () => {
     const after = (await ask(files, 'bindingSignals')).answer as { subagents: unknown[] }
     expect(after.subagents).toHaveLength(2)
     expect(after).toEqual(await fresh('bindingSignals'))
+  })
+})
+
+// Two Claude Code folders on one Machine, one per account (worfy-polish ticket 234): a Run whose Session was in the
+// second one is read from there too (mutation-2026-12-13 ticket 04).
+describe('a Run in the second Claude Code folder', () => {
+  const RUN_SESSION = '44444444-4444-4444-8444-444444444444'
+  const START = '2026-06-01T09:00:00.000Z'
+  const STOP = '2026-06-01T10:00:00.000Z'
+  let first: string
+  let second: string
+  /** Where the transcript of `session` lies in the Claude Code folder `folder`. */
+  const transcriptIn = (folder: string, session: string): string => join(folder, 'projects', projectDirName(CWD), `${session}.jsonl`)
+
+  beforeEach(async () => {
+    first = join(home, 'first-account')
+    second = join(home, 'second-account')
+    await mkdir(join(first, 'projects', projectDirName(CWD)), { recursive: true })
+    await mkdir(join(second, 'projects', projectDirName(CWD)), { recursive: true })
+    const usage = { input_tokens: 11, output_tokens: 7, cache_read_input_tokens: 300, cache_creation_input_tokens: 20 }
+    const response = line({ sessionId: RUN_SESSION, type: 'assistant', timestamp: '2026-06-01T09:10:00.000Z', isSidechain: false, message: { type: 'message', role: 'assistant', id: 'msg_second', model: 'm', content: [{ type: 'text', text: 'Synthetic answer.' }], usage } })
+    await writeFile(transcriptIn(second, RUN_SESSION), response)
+  })
+
+  it('runFile gives the path in the folder that has the transcript, though it is not the first', () => {
+    expect(runFile([first, second], CWD, RUN_SESSION)).toBe(transcriptIn(second, RUN_SESSION))
+  })
+
+  it('the ledger asked through the index of both folders finds the Run and its Session in the second', async () => {
+    const index = new TranscriptIndex({ homes: [first, second], watch: () => ({ close: () => undefined }) })
+    const run: LedgerRun = {
+      source: { file: 'journal-of-the-run', version: 1, live: false, run: { epic: 'demo', root: CWD, startedAt: START, stoppedAt: STOP, waves: [{ number: 1, startedAt: START, finishedAt: STOP, tickets: ['demo/01'], session: RUN_SESSION }] } },
+      facts: {} as LedgerRun['facts'],
+      usage: [],
+      marks: [],
+      sessions: [RUN_SESSION],
+      track: { facts: [], waves: [] },
+      start: Date.parse(START),
+      end: Date.parse(STOP),
+      vendor: null,
+      actual: null,
+    }
+    const question: LedgerQuestion = {
+      projectId: 'demo',
+      scope: { kind: 'run', run: 'run-in-the-second-folder' },
+      now: Date.parse(STOP),
+      root: CWD,
+      platform: 'linux',
+      canvas: [],
+      limits: null,
+      assistant: null,
+      runs: [run],
+      over: [],
+      live: [],
+      codex: null,
+      exclude: [],
+      bindings: [],
+    }
+    try {
+      expect(await answersOf(index).ledgerSessions(question)).toEqual([{ session: RUN_SESSION, transcript: transcriptIn(second, RUN_SESSION) }])
+    } finally {
+      index.close()
+    }
   })
 })
