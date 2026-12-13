@@ -78,3 +78,16 @@ Code: `test/unit/codex-limits.test.ts:327-341` · key lines: 330, 331, 335, 336,
    Ответ: `accountCodexStarter` сначала зовёт `mkdirSync`, потом `codexAskStarter` зовёт `CodexAppServer.start`; оба
    подменены в файле и пишут в `started`, и test требует, чтобы оба списка остались пустыми.
    Строки: `test/unit/codex-limits.test.ts:336-337`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 09 (polling limits of a second Codex account without its folder does not start app-server). Test-only: 17 added lines in `test/unit/codex-limits.test.ts`, none removed; no file under src/ changed. The test asserts behaviour: the result is `null`, and neither `mkdirSync` nor `CodexAppServer.start` is called. `CODEX_HOME` and `WORFY_CLAUDE_HOME` are set with `vi.stubEnv` and undone with `vi.unstubAllEnvs()` in `finally`; no other stubbed env in the file or the `node` project setup, and the whole file stays green after the new test.
+>
+> Mutants (`node scripts/vitest-electron.mjs test/unit/codex-limits.test.ts`): M7 (own `codexHomes` removed, `limits.ts:216`) → exit 1; reviewer's own (poll the parent folder via `slice`) → exit 1; clean → exit 0 (57/57). pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13 09
+> Review tokens: 56852
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 9cd6ce630, now de08b70fb.
