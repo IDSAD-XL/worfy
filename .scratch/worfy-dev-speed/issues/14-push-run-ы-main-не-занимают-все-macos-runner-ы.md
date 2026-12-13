@@ -54,6 +54,7 @@ push. Очередь видна в run-ах:
       до правки, exit 0 после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (red before the change: 7 failed) · mac - · b351318a86f0de2d4dbfd1d4332066f50dbccb92
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (round 2: 359 passed; red before the change: 24 failed) · mac - · d77a157d7a8577f272177a07186281ed80498ea8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (round 3: 363 passed; red before the change: 2 failed) · mac - · 56098b4acfcf769566d3b97d8b2ab76f66892faa
 - [ ] Shell test `land` на новый вид push run-а (пропущенный или отменённый commit между двумя run-ами) — виновник и
       строка `main red since …` верные — exit 0, если правка трогает `land`.
   - evidence: test-run pass · `bash harness/bin/tests/land-stage.test.sh` exit 0 (passed 63; red before the change: 2 failed) · mac - · b351318a86f0de2d4dbfd1d4332066f50dbccb92
