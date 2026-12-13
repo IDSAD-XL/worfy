@@ -1,7 +1,7 @@
 # 02 — результат SDK с `is_error` не становится командой в строке Terminal
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:35Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M6
 
@@ -41,7 +41,9 @@ helper-ы файла: `world()` (`:205`), `start(service, feature, over)` (`:225
       → `m.subtype === 'success'`» (`src/main/terminal-ai/assist.ts:517`) красный, без mutant-а — зелёный. Исполнитель
       ставит mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/terminal-ai-assist.test.ts`),
       снимает mutant (`git checkout -- src/main/terminal-ai/assist.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-assist.test.ts` exit 1 with mutant S21-M6 applied, exit 0 without it · mac - · d6e3f90e8449c4ed4a30eb4b099504c7bb1dd833
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-assist.test.ts` exit 0, 49 passed; diff under test/ only adds · mac - · d6e3f90e8449c4ed4a30eb4b099504c7bb1dd833
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +54,14 @@ helper-ы файла: `world()` (`:205`), `start(service, feature, over)` (`:225
 
 - `src/main/terminal-ai/assist.ts` — чтение потока (`:506`–`:520`, проверка на `:517`), ответ ошибкой (`:533`), ответ командой (`:534`).
 - `test/contract/terminal-ai-assist.test.ts` — query stand-in (`:59`), `world` (`:205`), `start` (`:225`), блок «a request in flight» (`:429`).
+
+## Итог
+
+- Новый test `fails a request whose success result is flagged is_error, never offering its text as a command` в
+  `test/contract/terminal-ai-assist.test.ts:547-557`, в блоке «a request in flight»: запрос `request` («status»), в query
+  приходит `{ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 Overloaded' }`, поток кончается, claim
+  запасного процесса доводится `resolveClaim()`; ответ — `{ ok: false, reason: 'failed' }` без поля `command`.
+- Код верен и сейчас: правки в `src/main/terminal-ai/assist.ts` нет. Существующие test-ы не тронуты; файл — 49 passed.
+- Mutant S21-M6 (`&& m.is_error !== true` удалено, `:517`): exit 1, красный только новый test. Второй mutant
+  (`else error = …` → `else text = …`, `:518`): exit 1, красные новый test и `does not retry a cold query twice…`.
+- `pnpm typecheck`, `pnpm lint` — exit 0. `ci-ok` на head PR не ждал: его ждёт Orchestrator.
