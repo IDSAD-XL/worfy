@@ -1461,6 +1461,21 @@ describe('the first-run screen at start (src/main/ipc/first-run.ts)', () => {
     expect(checkOf({ checks: rows, checkedAt: '' }, 'harness')).toMatchObject({ status: 'fail', detail: 'not installed' })
     expect(await app.startup()).toMatchObject({ show: true })
   })
+
+  // mutation-2026-12-13-r4 ticket 09: only a fail that is new since the screen was closed opens it.
+  it('a fail the user already saw and closed does not open the screen again; the same fail not in the mark does', async () => {
+    const app = await handlers(() => 'fail')
+    // The screen was closed with the Harness row in fail: the mark remembers it.
+    writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: ['harness'] })}\n`)
+    const seen = (await app.startup()) as { show: boolean; report: FirstRunReport }
+    expect(checkOf(seen.report, 'harness')).toMatchObject({ status: 'fail' })
+    expect(checkOf(seen.report, 'harness').opensFirstRun).not.toBe(false)
+    expect(seen.show).toBe(false)
+
+    // The same row, closed while nothing failed: the fail is new, and the screen opens.
+    writeFileSync(join(data, 'first-run.json'), `${JSON.stringify({ closedAt: new Date(0).toISOString(), failing: [] })}\n`)
+    expect(await app.startup()).toMatchObject({ show: true })
+  })
 })
 
 describe('askAccount: the Claude Code query of the sign-in check', () => {

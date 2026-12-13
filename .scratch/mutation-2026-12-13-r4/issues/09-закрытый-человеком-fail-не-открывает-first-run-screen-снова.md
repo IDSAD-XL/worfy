@@ -1,7 +1,7 @@
 # 09 — Закрытый человеком fail не открывает first-run screen снова
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:10Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
 
