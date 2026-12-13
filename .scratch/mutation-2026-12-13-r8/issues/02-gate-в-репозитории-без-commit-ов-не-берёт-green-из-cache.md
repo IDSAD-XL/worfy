@@ -1,7 +1,8 @@
 # 02 — Gate в репозитории без commit-ов не берёт green из cache
 
 Type: task
-Status: claimed 2026-12-13T07:28Z
+Status: done 2026-12-13T08:26Z
+PR: #3006
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -47,12 +48,16 @@ origin scope становится «все пакеты» (`:1025`), план з
       запускает файл (`bash harness/hooks/tests/gate-verdict.test.sh`), снимает mutant
       (`git checkout -- harness/hooks/gate.mjs`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 1 with the mutant (fp && removed at harness/hooks/gate.mjs:1133; 4 failed, all in section 1a), exit 0 without it (passed 66, failed 0) · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
+  - evidence: review pass · PR #3006 · - - · b0bdd8ecd287852d0fab0139b08aef54c829c3a1
 - [ ] Ни один существующий test не изменён (в `gate-verdict-world.sh` только дописан новый репозиторий и его запись
       в registry); остальные test-ы файла зелёные.
   - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0, `bash harness/hooks/tests/gate-verdict-signals.test.sh` exit 0, `bash harness/hooks/tests/gate-verdict-inside.test.sh` exit 0; the world file gains only the new repository and its registry entry · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
+  - evidence: review pass · PR #3006 · - - · b0bdd8ecd287852d0fab0139b08aef54c829c3a1
 - [ ] CI job Windows harness-scripts зелёный на head PR.
+  - evidence: review pass · PR #3006 · - - · b0bdd8ecd287852d0fab0139b08aef54c829c3a1
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 (ci-ok on the PR head is not part of this line) · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49082606189/job/150983760695 · ci - · b0bdd8ecd287852d0fab0139b08aef54c829c3a1
 
 ## Итог
 
