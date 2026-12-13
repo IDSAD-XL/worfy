@@ -1,7 +1,8 @@
 # 14 — profile: gate-only репозиторий в общей папке, перенос строки в ci_check, test-ы без настоящего registry
 
 Type: task
-Status: claimed 2026-12-13T05:17Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M10, M18 и M19
 

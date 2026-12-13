@@ -1,7 +1,8 @@
 # 06 — Unattended Codex Session без Sign in у OAuth Integration
 
 Type: task
-Status: claimed 2026-12-13T05:49Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
 

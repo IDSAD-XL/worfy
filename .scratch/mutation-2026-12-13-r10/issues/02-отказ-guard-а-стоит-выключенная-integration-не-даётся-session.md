@@ -1,7 +1,8 @@
 # 02 — Отказ guard-а стоит; выключенная Integration Session не даётся
 
 Type: task
-Status: claimed 2026-12-13T08:18Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Branch: mutation-2026-12-13-r10/02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S12-H1; раздел «Выжившие — MED», находка S12-M2

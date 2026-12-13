@@ -1,7 +1,8 @@
 # 01 — wave-gate не сливает набор PR, если повтор gate не проверен
 
 Type: task
-Status: claimed 2026-12-13T07:28Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Branch: mutation-2026-12-13-r8/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1

@@ -1,7 +1,8 @@
 # 03 — Privacy: имя с точкой в домашнем пути, все префиксы token-ов GitHub, маска из 3 символов, границы Tailscale
 
 Type: task
-Status: claimed 2026-12-13T04:00Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H6 и H7; раздел «Выжившие — MED», находки M14 и M15
 

@@ -1,7 +1,8 @@
 # 14 — Changes requested на первом из двух PR Ticket-а остаётся на badge
 
 Type: task
-Status: claimed 2026-12-13T04:08Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
 

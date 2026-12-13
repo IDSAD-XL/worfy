@@ -1,7 +1,8 @@
 # 06 — silent-check видит переименование и большой untracked-файл
 
 Type: task
-Status: claimed 2026-12-13T07:29Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Branch: mutation-2026-12-13-r8/06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M3 и M4

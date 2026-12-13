@@ -1,7 +1,8 @@
 # 15 — evidence-check проверяет файл, который был symlink-ом
 
 Type: task
-Status: claimed 2026-12-13T05:21Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M14
 

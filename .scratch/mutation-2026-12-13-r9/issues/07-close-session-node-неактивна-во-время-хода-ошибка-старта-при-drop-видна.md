@@ -1,7 +1,8 @@
 # 07 — Close Session Node неактивна во время хода; ошибка старта Session при drop файла остаётся видна
 
 Type: task
-Status: claimed 2026-12-13T07:42Z
+Status: done 2026-12-13T08:51Z
+PR: #3027
 Branch: mutation-2026-12-13-r9/07
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M8 и M9
