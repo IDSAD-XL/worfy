@@ -45,7 +45,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       mutant отдельно в своём worktree, запускает файл (`node scripts/vitest-electron.mjs test/unit/epic-layout.test.ts`),
       снимает mutant (`git checkout`) и записывает exit code каждого из двух прогонов с mutant-ом и прогона без
       mutant-а как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-layout.test.ts` exit 1 with mutant M1 (drop && !own.has(blocker)), exit 1 with mutant M2 (-FRAME_GAP < to 0 <), exit 0 without mutants · mac - · b2d06e1a42a04569a4a5627a2b9e65d16abbfdbf
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-layout.test.ts` exit 0 (50 passed; diff only adds tests) · mac - · b2d06e1a42a04569a4a5627a2b9e65d16abbfdbf
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,16 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/renderer/canvas/epic-layout.ts` — `FRAME_GAP` (`:32`), `own` (`:187`), `deps` (`:198`), `epicColumns` (`:242`), `frameColumnX` (`:484`, `:486`).
 - `src/shared/workflow/waves.ts` — `ownProblem` (`:143`), `ticketLevels` (`:153`).
 - `test/unit/epic-layout.test.ts` — test «Needs attention» (`:347`).
+
+## Итог
+
+- Оба test-а легли в `test/unit/epic-layout.test.ts`; существующие test-ы не тронуты, `src/` не менялся.
+- Test 1 (`:366`, рядом с test-ом «Needs attention»): `epicColumns` на Ticket-ах 1 (blocked by 2, 3), 2 (blocked by 1),
+  3 (строка «Blocked by» не разобрана). Ticket 1 получает attention `{ kind: 'cycle', cycle: [1, 2] }`, колонка одна —
+  «Needs attention: 1,2,3».
+- Test 2 (`:458`, новый блок `describe('frameColumnX')`): Node `{ x: 0, y: -30, w: 100, h: 25 }` кончается на y = -5;
+  полоса ширины 300 до `bottom` 500 встаёт на x = 100 + `FRAME_GAP`, а не на 0. Точное значение строже, чем «больше 0»
+  из раздела «Что делаем».
+- Mutant M1 (убрано `&& !own.has(blocker)`, `epic-layout.ts:198`): exit 1, красный test 1 (Ticket 1 уходит в Level 1).
+  Mutant M2 (`-FRAME_GAP <` → `0 <`, `epic-layout.ts:486`): exit 1, красный test 2. Без mutant-ов — exit 0, 50 test-ов.
+- Код и сейчас верен: оба test-а зелёные на базе.
