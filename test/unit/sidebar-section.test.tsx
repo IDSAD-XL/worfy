@@ -204,6 +204,19 @@ describe('Sessions: New Product Session', () => {
     expect(useNavigation.getState().view).toBe('canvas')
   })
 
+  // "New session" beside it has a handler of its own (newSession): main's refusal of `sessions.new`
+  // shows in the section too, or the click would do nothing visible. With no Vendor list from main
+  // (this preload refuses `sessions.vendors`), the menu starts the Session on the default Vendor at once.
+  it("New session shows main's refusal in the section", async () => {
+    const asked = preload({ ok: false, error: 'Codex is not signed in' })
+    await draw()
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('sidebar-new-session'))
+    })
+    expect((await screen.findByRole('alert')).textContent).toBe('Codex is not signed in')
+    expect(asked.filter((each) => each.channel === 'sessions.new').map((each) => each.input)).toEqual([{ projectId: PROJECT_ID }])
+  })
+
   it('on a read-only screen it is inactive with the hint of New session, and a click starts nothing', async () => {
     const asked = preload({ ok: true, value: { nodeId: 'session-new-1' } })
     const entry = await draw(HINT)
