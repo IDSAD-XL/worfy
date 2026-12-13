@@ -175,6 +175,17 @@ describe('a Vendor with two accounts', () => {
     expect(same.dataset.state).toBe('signed-in')
   })
 
+  it('another e-mail in the same organisation is another account', async () => {
+    preload([PERSONAL, WORK, CODEX_FIRST], {
+      'claude-first': SIGNED_IN_PERSONAL,
+      [WORK.id]: { signedIn: true, signIn: { email: 'other@example.com', organization: 'Example Org' }, plan: 'Claude Team' },
+    })
+    await renderSection()
+    const work = await accountRow(WORK.id)
+    await waitFor(() => expect(within(work).getByTestId('vendor-account-state').textContent).toBe('Signed in as another account: other@example.com · Example Org'))
+    expect(work.dataset.state).toBe('other-account')
+  })
+
   it('has no Add account button', async () => {
     preload([PERSONAL, WORK, CODEX_FIRST], { 'claude-first': SIGNED_IN_PERSONAL, [WORK.id]: SIGNED_IN_WORK })
     await renderSection()
