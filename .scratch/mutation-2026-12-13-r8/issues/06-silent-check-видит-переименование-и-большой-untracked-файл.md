@@ -1,7 +1,8 @@
 # 06 — silent-check видит переименование и большой untracked-файл
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:29Z
+Branch: mutation-2026-12-13-r8/06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M3 и M4
 
@@ -59,9 +60,12 @@ Test-ы остаются зелёными: раздел 3 (`harness/bin/tests/si
       (`harness/bin/silent-check:215`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает файл (`bash harness/bin/tests/silent-mode.test.sh`), снимает mutant
       (`git checkout -- harness/bin/silent-check`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/silent-mode.test.sh` with mutant M3 (--diff-filter=A) exit 1, 2 failed; without it exit 0, 104 passed · mac - · 070520b2f04b2ab561fe04692f2245901be649af
 - [ ] Test 2 там же: с mutant-ом M4 «`1 << 20` → `1 << 8`» (`:195`) он красный, без mutant-а — зелёный; оба exit code
       записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/bin/tests/silent-mode.test.sh` with mutant M4 (1 << 8) exit 1, 1 failed; without it exit 0, 104 passed · mac - · 070520b2f04b2ab561fe04692f2245901be649af
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/silent-mode.test.sh` exit 0, 104 passed 0 failed; the diff only adds lines after section 3 cleanup · mac - · 070520b2f04b2ab561fe04692f2245901be649af
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -74,3 +78,15 @@ Test-ы остаются зелёными: раздел 3 (`harness/bin/tests/si
 - `harness/bin/silent-check` — `--untracked` (`:89`), untracked-файлы (`:184`, порог `:195`), имена diff-а (`:215`, `:230`).
 - `harness/lib/workflow-traces.cjs` — правила `epic/NN` (`:87`), голое имя Epic-а (`:88`), `.scratch` и `HANDOFF` (`:94`–`:95`); только читается.
 - `harness/bin/tests/silent-mode.test.sh` — `$R` (`:46`), Epic `checkout-flow` (`:56`), раздел 3 (`:134`), индекс (`:159`), уборка (`:164`).
+
+## Итог
+
+- Три новых test-а в `harness/bin/tests/silent-mode.test.sh:165-183`, сразу после уборки за проверкой `--diff <rev>`,
+  в репозитории проекта Silent mode `$R`: `git mv notes.md HANDOFF.md` → `--cached` exit 1 с
+  `index file names HANDOFF.md: HANDOFF`; `git mv` дальше в `checkout-flow/03.md` → exit 1 с
+  `epic/NN "checkout-flow/03"`; untracked `notes.txt` больше 2000 байт с `Ticket 05` в строке 31 → `--untracked`
+  exit 1 с `untracked notes.txt:31: ticket number`. После каждого случая репозиторий возвращён в прежнее состояние.
+- Код верен и сейчас: правки в `harness/bin/silent-check` нет. Существующие test-ы не тронуты; файл — 104 passed, 0 failed.
+- Mutant M3 (`--diff-filter=ACR` → `--diff-filter=A`, `silent-check:215`) — exit 1, красные оба test-а
+  переименования. Mutant M4 (`1 << 20` → `1 << 8`, `silent-check:195`) — exit 1, красный только test 2 KB-файла.
+  Без mutant-а — exit 0.
