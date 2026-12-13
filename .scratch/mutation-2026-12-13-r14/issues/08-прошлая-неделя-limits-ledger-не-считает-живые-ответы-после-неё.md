@@ -1,7 +1,7 @@
 # 08 — прошлая неделя в Limits ledger не считает живые ответы, пришедшие после её конца
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:51Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S24-M2
 
