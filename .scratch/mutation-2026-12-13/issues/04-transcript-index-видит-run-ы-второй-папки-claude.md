@@ -43,8 +43,10 @@ index не использует две папки Claude.
       mutant-а — зелёный. Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts`), снимает mutant
       (`git checkout`) и записывает оба exit code каждого как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0; mutant H5 (runFile returns paths[0]) exit 1, both new tests red; mutant H4 (homes sliced to the first folder) exit 1, the answersOf test red · mac - · 600d517e9a71a918c5d3530f4a4d8ef21884b991
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/contract/transcript-index-worker.test.ts`
       зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts test/contract/transcript-index-worker.test.ts` exit 0 · mac - · 600d517e9a71a918c5d3530f4a4d8ef21884b991
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -56,3 +58,16 @@ index не использует две папки Claude.
 
 - `src/main/usage/transcript-index/protocol.ts` — `runFile` (`:87`), `answersOf` (`:122`), `homes` (`:126`).
 - `test/contract/transcript-index-failed-reads.test.ts` — импорт из `protocol.ts` (`:12`).
+
+## Итог
+
+- Оба test-а легли в `test/contract/transcript-index-failed-reads.test.ts`, раздел «a Run in the second Claude Code
+  folder» (`:352`); `test/contract/transcript-index-worker.test.ts` не менялся. Существующие test-ы не тронуты.
+- Test 1 (`:371`): `runFile([first, second], root, session)`, transcript лежит только во второй папке — возвращён путь
+  во второй.
+- Test 2 (`:375`): `answersOf` над `TranscriptIndex` с `homes: [first, second]`, вопрос `ledgerSessions` со scope
+  `run`. Run (не live) читается через `RunReads` с `homes` индекса, затем путь Session-а берёт `runFile`. Ответ — Session
+  Run-а с путём во второй папке. Worker не понадобился: `answersOf` вызывается прямо.
+- Mutant H5 (`runFile` возвращает `paths[0]`, `protocol.ts:89`): exit 1, красные оба новых test-а. Mutant H4 (`homes`
+  обрезан `.slice(0, 1)`, `protocol.ts:126`): exit 1, красный test 2. Без mutant-ов — exit 0.
+- Код и сейчас верен: test-ы зелёные на базе, `src/` не менялся.
