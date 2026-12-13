@@ -118,3 +118,30 @@ rule "CLAUDE_GATE_CONFIG names a registry that is not there: git push origin mai
    Ответ: явно названный реестр, которого нет, — ошибка настройки, а не машина без Harness; при ней раздел
    закрывается, как при сломанном реестре.
    Строки: `harness/hooks/guard.mjs:1809-1809`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket worfy-polish 242 (guard section 6 stays silent on a machine with no Harness registry). Every case that must refuse still refuses: a broken registry, a broken registry only in the old place, CLAUDE_GATE_CONFIG pointing to a missing file, a registered project. `noRegistry()` resolves the registry path through `gateConfigFile` (`gate-paths.mjs:27`) and `harnessHome`, the same lookup `bin/profile:116-121` uses. `projectProfile` is reached only from section 6 (`guard.mjs:2212`). The registry itself stays protected from deletion (`harness/lib/protected-areas.cjs:54,119`). Tests only add checks; the docs claim matches the code.
+>
+> Low finding (does not block):
+> 1. `harness/hooks/guard.mjs:1811` — `fs.existsSync` is false on any `stat` error, not only on a missing file: a dangling symlink or an unsearchable `gate/` folder would read as "no registry" and silence section 6. Fix: `lstat` and treat only `ENOENT` as missing.
+>
+> Commands: guard-merge.test.sh 286 passed exit 0; rules-hooks.test.sh 392 passed exit 0; plugin-neutral.test.sh 38 passed exit 0; pnpm install --frozen-lockfile exit 0; vitest on guard-deny, guard-policy-parity, harness-codex-hooks, harness-evals-run, harness-migrate (843 passed) exit 0; two mutants (CLAUDE_GATE_CONFIG line, old registry place) both killed.
+> Not checked: Windows USERPROFILE path by run (code read only; the Windows harness-scripts job decides).
+>
+> Review depth: medium — ticket worfy-polish 242
+> Review tokens: 75407
+
+Code: `harness/lib/protected-areas.cjs:54-54` · key lines: 54
+
+```cjs
+const HOME_AREAS = [
+```
+
+Code: `harness/hooks/guard.mjs:1811-1811` · key lines: 1811
+
+```mjs
+        return !fs.existsSync(gateConfigFile(process.env, dir))
+```
