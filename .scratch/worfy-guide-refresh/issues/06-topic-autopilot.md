@@ -70,9 +70,13 @@ Topic `autopilot` (`src/renderer/guide/topics/autopilot/`) сверен с `auto
 
 - [ ] Topic не говорит ничего, чему противоречат его страницы: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждая находка `stale`, `high`, `med` и `page` этого Ticket-а в [map.md](../map.md) покрыта, или «Итог» говорит, почему нет.
+  - evidence: commit pass · worfy-guide-refresh/06: Topic Autopilot covers restart, countdown, Run mode, Modes and Auto-approval · - - · efe41f06e75f28af12b0cf78141bc6f319ce2032
 - [ ] `topic.json` называет шесть страниц с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `autopilot`.
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no autopilot line · mac - · efe41f06e75f28af12b0cf78141bc6f319ce2032
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide.test.tsx` exit 0 · mac - · efe41f06e75f28af12b0cf78141bc6f319ce2032
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-*.test.ts* test/unit/map-of-worfy-svg.test.tsx` exit 0 (11 files, 207 tests), `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · efe41f06e75f28af12b0cf78141bc6f319ce2032
 - [ ] (вручную) Снимки Topic-а Autopilot: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Autopilot.
 
 ## Тесты
@@ -86,3 +90,73 @@ Topic `autopilot` (`src/renderer/guide/topics/autopilot/`) сверен с `auto
 ## Где в коде
 
 - `src/renderer/guide/topics/autopilot/`
+
+## Итог
+
+Topic `autopilot` (`src/renderer/guide/topics/autopilot/`) сверен с шестью страницами. `topic.json` называет каждую с
+последним commit-ом страницы на origin/main: `autopilot.md` 36c5b5da, `autopilot-faults.md` 139c3eab,
+`autopilot-chat.md` 005b7d52, `run-planning.md` 6ae7deb2, `orchestrator-modes.md` 2d76c3e5, `auto-approval.md`
+196d903b. `node scripts/guide-lag.mjs` — exit 0, строки `autopilot` нет (22 behind, все — других Topic-ов).
+
+Схема (`Scene.tsx`, `spec.ts`): `viewBox` 1046×520, 11 блоков, 10 связей, 7 шагов (было 5). Новое:
+- chip Modes прямо под Node Orchestrator-а, без связи: кнопка стоит под его полем ввода, положение означает
+  принадлежность; группа `harness`, как у Orchestrator-а; ведёт на Full page `orchestrator-modes.md` (Topic-а нет);
+- блок Needs you в области «NOT NODES», группа `project` (панель Project-а), связь «leaves to you»; ведёт на Full page
+  `project-panel.md`;
+- обратная связь Journal → Autopilot «read back at start» — по желанию автора из «Схема»: журнал как checkpoint.
+Canvas сужен с 600 до 560, чтобы колонка «NOT NODES» и Needs you поместились без связи короче подписи.
+
+Поток (`Flow.tsx`): блок Approval policy (`policy.ts`, группа `workflow` — код worfy в Run-е, как run, cycle и launcher)
+под Session, связи «permission request» и «allow, deny, park, hard deny»; связь Journal → Run «checkpoint after a
+restart»; шаги 5 и 6. Новой группы цвета нет; `scene-colours.ts`, `content.ts`, `registry.ts` не тронуты (ключи
+палитры прежние).
+
+**Находки map.md.** Покрыты все `stale`, `high`, `med` и `page`:
+
+| Находка | Где в Topic-е |
+|---|---|
+| `autopilot-S1` | шаг 2, summary, Under the hood (Auto-approval), поток, шаг 5 |
+| `autopilot-H1` | шаг 6, Under the hood (checkpoint), limits (правило часа, 60 секунд выхода), summary |
+| `autopilot-H2` | шаг 5 (строка отсчёта), Under the hood (Modes), limits (5 повторов, Cancel) |
+| `autopilot-M1` | summary (Add to queue), шаг 4 (Epic только с Ticket-ами владельца), строка статуса и плашки в Under the hood, limits (Start anyway, Add to queue в конце Wave) |
+| `autopilot-M2` | Under the hood, абзац строки статуса |
+| `autopilot-M3` | шаг 7, блок Needs you |
+| `autopilot-M4` | summary, шаг 1 |
+| `page-run-planning` | summary, шаг 1, шаг 5, Under the hood (Run mode, Start window 23:00–07:00, Epic forecast) |
+| `page-orchestrator-modes` | chip Modes, шаги 2 и 5, Under the hood (Modes, Auto-continue) |
+| `page-auto-approval` | шаг 2, Under the hood (Off, Shadow, On, policy, park, журнал, строка в чате), поток, limits |
+
+Low не взяты: `autopilot-L1` (проверка hooks на Codex), `autopilot-L2` (блок Guard в Run history — Topic `run-history`,
+Ticket 20), `autopilot-L3` (Ticket-ы после Force stop). Ссылку на Topic `run-history` ставит Ticket 23.
+
+**Утверждения и их источники.** a = `autopilot.md`, f = `autopilot-faults.md`, c = `autopilot-chat.md`,
+rp = `run-planning.md`, om = `orchestrator-modes.md`, aa = `auto-approval.md`, pp = `project-panel.md` (все в
+`docs/features/`). UTH — Under the hood.
+
+| Что в тексте или на схеме | Источник |
+|---|---|
+| Summary: окно Start Autopilot с Epic forecast и Run mode Fastest, Budget-aware, Start window | a:23-30, rp:24-28, rp:120-122 |
+| Summary: Run all accepted — то же окно над очередью принятых Epic-ов | a:34-38 |
+| Summary: Add to queue в ⋯ ставит Epic в конец очереди во время Run-а | a:152-153 |
+| Summary: старт из чата командой и просьбой словами | c:12-14, c:47-55 |
+| Summary: Start now не ждёт; вопросы отклоняются; Auto-approval решает запрос разрешения | a:74-76, a:188-193 |
+| Summary: выход приостанавливает Run, при старте он обычно продолжается; новый Run сам не начинается | f:109, f:165, f:186-188, a:91 |
+| Шаг 1: окно — Ticket-ы и Wave-ы, forecast против бюджета, Run mode | a:24-30 |
+| Шаг 2, chip Modes: Off отклоняет, Shadow отклоняет и пишет, On — по policy; кнопка под полем ввода | om:3-4, om:16, om:54-55, aa:18-22 |
+| Шаг 4: Epic со всеми done или только с Ticket-ами владельца уступает следующему; иначе остановка | a:131-138 |
+| Шаг 5: Run mode перед Wave; сброс плюс 2 минуты; 5 повторов; строка отсчёта с Retry now и Cancel | a:254-256, f:12-13, f:39-42, f:54-56, f:67-70, om:109-112 |
+| Шаг 6, связь «read back at start»: журнал — checkpoint; выход приостанавливает; продолжение в том же журнале; `cut off by restart · 14:05` с Resume и Discard | f:109, f:134-135, f:165, f:186-190, a:121 |
+| Шаг 7, блок Needs you: Resume и Discard; сбой с причиной, Start again…, Dismiss; Checked, include; остановленный человеком Run Ask не даёт | a:125-128, pp:151-156 |
+| UTH: Run mode задан при старте, только перед Wave; Fastest, Budget-aware, Start window 23:00–07:00; forecast ничего не останавливает | rp:13-22, rp:40-41, rp:120-122 |
+| UTH: строки статуса и плашки очереди | a:104-123, a:145-149 |
+| UTH: Eco mode — Sonnet с effort medium в Profile; Auto-continue: 500–504, 529, соединение; 1, 5, 15, 30, 60 минут; ручной ход ждёт Limits; в Run-е — ожидание дольше 24 часов; не шлёт сообщение и команду Wave повторно | om:30, om:59-62, om:66-69, om:73-80, f:17-18 |
+| UTH: Auto-approval в `app-settings.json`, читается при каждом запросе; Off, Shadow, On; корни allow; deny с подсказкой; park; hard deny; push никогда; Run history и строка в чате | aa:13-22, aa:26-48, aa:50-53, aa:59-71 |
+| UTH: checkpoint по строкам журнала; run-suspended при выходе, Restart now, выключении; падение — тоже прерван; run-continued; ожидание до срока; номер Wave после прерванной; unknown side effects, только транскрипты Claude Code | f:109, f:134-143, f:165-182 |
+| Поток: approval policy — чистая функция запроса и контекста, четыре ответа | `src/main/agent/auto-approve/policy.ts:1-5`, aa:24-48 |
+| Поток: checkpoint читает Run по строкам | `src/shared/autopilot/checkpoint.ts:1-4`, f:124, f:167 |
+| Limits: 10 Epic-ов; Add to queue в конце Wave; порядок не меняется; Start anyway | a:36, a:153-156, a:61-63 |
+| Limits: не больше 5 повторов; не временная ошибка и вызов без результата — turn-error; Cancel | f:54-57, f:71-73 |
+| Limits: park ждёт 60 минут; debugging port — Off | aa:68-69, aa:15-16, om:46-49 |
+| Limits: выход ждёт 60 секунд, Quit now; правило часа; пока нет Resume или Discard, Run-ы Project-а не начинаются | f:114-119, f:186-190 |
+
+Tokens автора: не известны (счётчик агенту не виден).
