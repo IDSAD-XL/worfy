@@ -20,3 +20,15 @@ caveat afterwards.
 **No profile — no reviewer by default.** Run no `worfy:reviewer` agent unless the user asks for a
 review; a ticket naming a review depth counts as asking. Run the project's tests yourself and say
 in one line of the report that no subagent reviewed the change, and why.
+
+## Phase 3 — status block
+
+Every turn that does work ends with a four-line status block after the prose. The labels are fixed
+English tokens worfy parses; the text after each follows the language of reports:
+
+    — Stage: <one plain phrase naming the stage>
+    — Now: <what is true right now>
+    — Next: <the single next step>
+    — Waiting: <what is needed from the user, or "nothing" in the language of reports>
+
+Only verified state goes in. Skip it on purely conversational turns.

@@ -351,6 +351,15 @@ done
 for p in 'Wave' 'Quota' '`land`' 'epic-status' 'Phase 0' 'worfy:implementer'; do
     [[ "$nflat" != *"$p"* ]] && ok "orchestrator-no-profile.md has no $p" || bad "orchestrator-no-profile.md carries $p"
 done
+# The four-line status block stays: worfy parses it for the Orchestrator Node, and a Project worfy lists may have no
+# profile. Same labels as the whole part (section 6); with no tickets the Stage line is one plain phrase.
+for label in Stage Now Next Waiting; do
+    grep -qE "^[[:space:]]*(—|–|-)[[:space:]]*$label[[:space:]]*:" "$SHORT" 2>/dev/null \
+        && ok "orchestrator-no-profile.md: status line '— $label:'" || bad "orchestrator-no-profile.md: no status line '— $label:'"
+done
+for p in 'four-line status block' 'fixed English tokens' 'one plain phrase naming the stage' 'Only verified state goes in' 'purely conversational'; do
+    [[ "$nflat" == *"$p"* ]] && ok "orchestrator-no-profile.md: the status block rule names $p" || bad "orchestrator-no-profile.md: the status block rule does not name $p"
+done
 SHARED_REVIEW='un no `worfy:reviewer` agent unless the user asks for a review; a ticket naming a review depth counts as asking. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why.'
 oflat_review="$(tr '\n' ' ' <"$RULES/orchestrator.md" 2>/dev/null | tr -s ' ')"
 [[ "$nflat" == *"$SHARED_REVIEW"* && "$oflat_review" == *"$SHARED_REVIEW"* ]] \

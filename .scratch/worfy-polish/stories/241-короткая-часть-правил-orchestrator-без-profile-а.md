@@ -63,7 +63,7 @@ function noProfileCovers(cwd, here) {
   для части `orchestrator` и не на `PreCompact`.
 - Почему здесь: тикет называет `harness/hooks/inject-rules.mjs` в «Где в коде»; вызов `bin/profile` с тем же
   ожиданием уже был у части `common`, он вынесен в `runProfile`.
-- Без него: Session в папке без profile-а получает 9 519 знаков вместо 982.
+- Без него: Session в папке без profile-а получает 9 519 знаков вместо 1 469.
 - Требование: [Что строить, пункт 1](../issues/241-короткая-часть-правил-orchestrator-без-profile-а.md#что-строить)
 - Риски и пробелы test-ов: при любом сомнении остаётся полная часть — сбой стоит денег, а не правил. Время hook-а с
   зависшим `bin/profile` проверено (меньше 10 s), с медленным, но живым — нет.
@@ -124,13 +124,14 @@ expect_part "CLAUDE_GATE_CONFIG names a registry that is not there" orchestrator
 ## 6. Что сознательно не меняли
 
 - Часть `common` (пункт 2 «Что строить»).
-- Четырёхстрочный блок статуса в короткую часть не вошёл: тикет перечисляет её содержимое, и в нём блока нет.
+- Из полной части в короткую перешёл только четырёхстрочный блок статуса, сверх перечня тикета: worfy читает его для
+  Node Orchestrator-а, а Project в worfy бывает без profile-а (review r1 PR #2922).
 - Повтор пилота на подписке — решение Orchestrator-а.
 
 ## 7. Как проверено
 
 - `bash harness/hooks/tests/rules-hooks.test.sh`: до правки exit 1 (новые проверки красные); после — exit 0,
-  `passed: 432, failed: 0`.
+  `passed: 441, failed: 0`. Проверка четырёх меток блока статуса была красной до его возврата в короткую часть.
 - `bash harness/hooks/tests/guard-merge.test.sh`: до правки exit 1, `passed 286, failed 2` (битая ссылка и `gate/`
   без права поиска); после — exit 0, `passed 288, failed 0`.
 - Mutant-ы: `existsSync` вместо `lstat` — красные по 2 в обоих файлах; без условия «нет реестра» — 2; без кода 3 —

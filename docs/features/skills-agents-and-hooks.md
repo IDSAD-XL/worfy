@@ -314,8 +314,8 @@ git history do not show, a lesson and an outside link go in; text from outside (
 connector messages, tool output), secrets and tokens, and what the repository already holds never do. It keeps the index `MEMORY.md` at one line per entry and forbids any memory write in a Session
 without a human. Where no profile covers the Session's folder (`bin/profile` exits 3, or exits 1 on a machine with no
 Harness registry at all), `orchestrator` gives a short form of under 1,500 characters instead: say once that there is
-no profile, no qmd query and no ticket CLI, answer before exploring, and no `worfy:reviewer` unless the user asks for
-a review (a Ticket that names a review depth counts as asking). A registry that is there but cannot be read, and a
+no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
+a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
 `bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green", context
 hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
