@@ -1,7 +1,7 @@
 # 06 — Ticket, которого Run не трогал, не получает local verdict
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:00Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M3
 
