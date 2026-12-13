@@ -56,6 +56,7 @@ where it goes stale, and follow the code through it line by line:
   minute, the start-up step it relies on has not run yet;
 - the input lacks what the code assumes: an event without the field, an empty or missing folder, a
   call that never answers (no time limit).
+
 A scenario the code gets wrong is fixed before the PR, with a test that is red without the fix. Report
 `{"where": "path:line", "scenario": "<one line>", "test": "<test file>"}`: the test that walks the
 scenario; `"test": null` only when no test can, and `not_verified` says why.

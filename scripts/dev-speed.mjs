@@ -17,8 +17,8 @@
 // The documents rule of a pull request is scripts/ci-scope.mjs --documents, the rule bin/land uses.
 //
 // --review-reasons (worfy-dev-speed ticket 16) reads the merged pull requests only, one gh call: for each Ticket PR
-// whose first Gate verdict is REJECTED, the lens the comment names and the kind of its first finding (rejectionReason
-// below), counted into a table "kind → PRs". The kinds are a keyword rule over one line of text, a sorting aid for
+// whose first Gate verdict is REJECTED, the lenses the comment names and the kind of its first finding (rejectionReason
+// below), counted into the tables "kind → PRs" and "lens → PRs". The kinds are a keyword rule over one line of text, a sorting aid for
 // choosing what to fix first, not a judgement of each finding.
 //
 // The output holds numbers, job names and the guard's rule ids: no user name, path, host or repository name. The
@@ -400,7 +400,7 @@ function lensesOf(text) {
  * else the first list item before a non-blocking group, else the verdict line's own text, without its list mark and
  * without the remedy after "Fix:". '' when the verdict names nothing; null when the text's verdict is not REJECTED.
  */
-export function firstFinding(body) {
+function firstFinding(body) {
   const found = findVerdict(body)
   if (found === null || found.verdict !== 'REJECTED') return null
   const head = found.line.replace(/^(?:NARROW:[ \t]*)?REJECTED[*_`]*\s*[:—–-]?\s*/, '').trim()
@@ -454,7 +454,7 @@ function findingKind(text) {
 const sortedCounts = (counts) => Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
 
 /** The first review round of the Ticket PRs by their verdict comments, and the reasons of its REJECTED. */
-export function reviewRound(merged, account) {
+function reviewRound(merged, account) {
   let ticketPrs = 0
   let withVerdict = 0
   const byKind = {}
