@@ -35,6 +35,13 @@ const stand = vi.hoisted(() => ({ registry: null as unknown, agent: {} as Record
 vi.mock('../../src/main/agent/app-registry', async (original) => ({ ...(await original<object>()), sharedRegistry: () => stand.registry }))
 // The agent environment the Sessions get: a stand-in that names no folder of Claude Code or Codex.
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: stand.agent, from: 'login-shell', error: null }) }))
+// The process listing the check of a previous process reads (`ps`, or Win32_Process on Windows): a test sets its own,
+// none runs the real one then; null keeps the module's own.
+const listing = vi.hoisted(() => ({ text: null as string | null }))
+vi.mock('../../src/main/agent/continuity', async (original) => {
+  const real = await original<typeof import('../../src/main/agent/continuity')>()
+  return { ...real, processListing: (...args: Parameters<typeof real.processListing>) => (listing.text === null ? real.processListing(...args) : Promise.resolve(listing.text)) }
+})
 
 const REPO = join(import.meta.dirname, '..', '..')
 const PROJECT = 'example-acc00002'
@@ -190,6 +197,29 @@ describe('the folder of a Vendor account in the list of folders of the Machine (
     const record = { nodeId: 'node-1', kind: 'session-node' as const, vendor: 'claude' as const, vendorSessionId: LIVE, state: 'busy' as const, queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }
     const transcript = await restartCheckParts().transcript(project, record)
     expect(transcript?.entries.length).toBeGreaterThan(0)
+  })
+
+  it("the continuation after a restart never takes another program's Claude Code whose parent is gone for the process worfy left behind", async () => {
+    // The kill of a previous process (restartCheckParts().kill, SIGKILL) follows only `orphan: true`
+    // (mutation-2026-12-13 ticket 01): a Claude Code a person started in a terminal on the same Session keeps running
+    // when that terminal's window closed.
+    const { restartCheckParts } = await import('../../src/main/agent/app-orchestrators')
+    const project = { id: PROJECT, root: repo, dataDir: join(scratch, 'data', PROJECT) }
+    const record = { nodeId: 'node-1', kind: 'session-node' as const, vendor: 'claude' as const, vendorSessionId: LIVE, state: 'busy' as const, queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }
+    const entry = join(claudeWork, 'sessions', `${process.pid}.json`)
+    const recorded = { pid: process.pid, sessionId: LIVE, cwd: repo, status: 'idle' }
+    // The process of the live record is listed with no parent (pid 1 on macOS and Linux): parentState gives `orphan`.
+    listing.text =
+      process.platform === 'win32' ? JSON.stringify([{ ProcessId: process.pid, ParentProcessId: 1, CreationDate: null }]) : `${process.pid} 1\n`
+    try {
+      expect(await restartCheckParts().previous(project, record)).toEqual({ pid: process.pid, orphan: false })
+      // The same record written by worfy's own Agent SDK process: it is the one left behind.
+      writeFileSync(entry, JSON.stringify({ ...recorded, entrypoint: 'sdk-ts' }))
+      expect(await restartCheckParts().previous(project, record)).toEqual({ pid: process.pid, orphan: true })
+    } finally {
+      listing.text = null
+      writeFileSync(entry, JSON.stringify({ ...recorded, entrypoint: 'cli' }))
+    }
   })
 
   it('the Masking keeps the tables of the Sessions whose history is in the account folders, and drops one whose history is nowhere', async () => {

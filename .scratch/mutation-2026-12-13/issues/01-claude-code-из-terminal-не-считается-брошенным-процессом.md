@@ -1,7 +1,8 @@
 # 01 — Claude Code, запущенный в terminal, не считается брошенным процессом worfy: test на `previous()`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
+Branch: mutation-2026-12-13-01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
