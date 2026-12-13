@@ -1,7 +1,7 @@
 # 01 — push guard доходит до настоящего Claude Code: `git push` запуска по расписанию ждёт владельца
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T09:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S19-H1
 
