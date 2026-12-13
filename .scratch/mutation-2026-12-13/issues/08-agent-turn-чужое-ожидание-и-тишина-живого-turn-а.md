@@ -41,7 +41,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       зелёный. Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/agent-turn-time.test.ts test/unit/agent-turn-model.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code каждого как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-time.test.ts test/unit/agent-turn-model.test.ts` exit 1 with M5 (toolUseId check of waitedIn removed), exit 1 with M6 (!live removed before fileQuiet), exit 0 with neither · mac - · d9f52c27e8dc82b49aca978cd552e0fb8bf4dff6
 - [ ] Ни один существующий test не изменён; остальные test-ы обоих файлов зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-turn-model.test.ts test/unit/sequence-live-script.test.ts test/contract/transcript-parse.test.ts test/unit/agent-turn-time.test.ts test/contract/agent-turn-run-history.test.ts test/contract/agent-turn-read.test.ts` exit 0 (102 tests, git diff shows only added tests) · mac - · d9f52c27e8dc82b49aca978cd552e0fb8bf4dff6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -55,3 +57,16 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/shared/agent-turn/model.ts` — `agentTurns` (`:231`), `live` (`:234`), отметки тишины (`:431`).
 - `test/unit/agent-turn-time.test.ts` — test-ы `waitedIn` (`:112`).
 - `test/unit/agent-turn-model.test.ts`.
+
+## Итог
+
+- Только test-ы: код и так был верен, ни один test не красный без mutant-а.
+- `test/unit/agent-turn-time.test.ts:116` — ожидание с `toolUseId: 'c2'` внутри вызова `c1` даёт `waitedIn` 0, у
+  законченного вызова и у вызова, который ещё идёт (`now`). С mutant-ом M5 (снята проверка `toolUseId` в
+  `src/shared/agent-turn/time.ts:49`) — exit 1, без него — exit 0.
+- `test/unit/agent-turn-model.test.ts:344` — живой turn (`init` и `result`), journal без событий `quiet`, пауза 11 минут
+  между записями: отметок тишины нет. Те же события без `init` и `result` (как из файла) с тем же journal-ом дают
+  отметку — так test показывает, что дело именно в `live`. С mutant-ом M6 (`!live` снят в
+  `src/shared/agent-turn/model.ts:431`) — exit 1, без него — exit 0.
+- Существующие test-ы не менялись; все test-ы модулей `agent-turn/model` и `agent-turn/time` (6 файлов, 102 test-а) —
+  exit 0.
