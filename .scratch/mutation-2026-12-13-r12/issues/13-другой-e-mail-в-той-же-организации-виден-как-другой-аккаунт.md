@@ -1,7 +1,8 @@
 # 13 — Вход другим e-mail в той же организации виден как другой аккаунт
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:02Z
+Branch: mutation-2026-12-13-r12/13
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка SX-1
 
@@ -50,7 +51,9 @@ e-mail той же организации, показывает «Signed in», �
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/settings-vendor-accounts.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/settings/VendorsSection.tsx`) и записывает оба exit code как
       evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendor-accounts.test.tsx` exit 1 with mutant SX-1 (e-mail comparison removed in sameSignIn), exit 0 without it · mac - · a1ddaf4e8bcf2c5100d6b0fa3f6399076c123b90
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-vendor-accounts.test.tsx test/unit/settings-vendors.test.tsx` exit 0, 19 tests; diff adds one test and changes none · mac - · a1ddaf4e8bcf2c5100d6b0fa3f6399076c123b90
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -61,3 +64,16 @@ e-mail той же организации, показывает «Signed in», �
 
 - `src/renderer/settings/VendorsSection.tsx` — `sameSignIn` (`:92`, e-mail и организация на `:93`), `AccountItem` (`:119`), сравнение входов (`:179`), `data-state` (`:182`), строка «Signed in as another account» (`:191`).
 - `test/unit/settings-vendor-accounts.test.tsx` — `WORK_SIGN_IN` (`:21`), `preload` (`:47`), `SIGNED_IN_PERSONAL` (`:101`), `renderSection` (`:103`), `accountRow` (`:111`), test другого входа (`:151`).
+
+## Итог
+
+- Новый test `another e-mail in the same organisation is another account` в
+  `test/unit/settings-vendor-accounts.test.tsx:178-187`, в блоке «a Vendor with two accounts», сразу после test-а
+  Ticket-а r11/05. Папка аккаунта Work вошла под `other@example.com` в той же организации «Example Org»: строка
+  показывает «Signed in as another account: other@example.com · Example Org» и `data-state="other-account"`.
+- Код верен и сейчас: правки в `src/renderer/settings/VendorsSection.tsx` нет. Существующие test-ы не тронуты; оба файла
+  test-ов раздела Vendors — 19 passed.
+- Mutant SX-1 (удалена часть про e-mail в `sameSignIn`, `VendorsSection.tsx:93`) — exit 1, красный только новый test.
+  Второй mutant (`&&` между e-mail и организацией заменён на `||`) — exit 1, красные новый test и test r11/05.
+  Без mutant-ов — exit 0.
+- Code story: [stories/13-другой-e-mail-в-той-же-организации-виден-как-другой-аккаунт.md](../stories/13-другой-e-mail-в-той-же-организации-виден-как-другой-аккаунт.md).
