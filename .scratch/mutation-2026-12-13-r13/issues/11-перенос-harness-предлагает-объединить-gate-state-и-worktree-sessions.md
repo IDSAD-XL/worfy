@@ -1,7 +1,8 @@
 # 11 — перенос Harness предлагает объединить `gate/state` и `worktree-sessions`, которые уже есть в Harness home
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:01Z
+Branch: mutation-2026-12-13-r13/11
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M3
 

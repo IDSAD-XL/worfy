@@ -313,6 +313,27 @@ describe('the plan of the form', () => {
       ['worfy', 'full', 'off'],
     ])
   })
+
+  it('Gate markers and worktree locks already in the Harness home still move, merged; a Gate registry already there is kept', () => {
+    // mutation-2026-12-13-r13 ticket 11: a plugin that already ran the gate has <harnessHome>/gate/state and
+    // worktree-sessions. Those folders merge, so the target being there does not make their rows Keep-only.
+    for (const rel of [join('gate', 'state'), 'worktree-sessions']) {
+      expect(existsSync(join(sandbox.claudeHome, rel)), rel).toBe(true)
+      mkdirSync(join(sandbox.harnessHome, rel), { recursive: true })
+    }
+    // The registry does not merge: one already in the Harness home leaves the old one in ~/.claude.
+    writeFileSync(join(sandbox.harnessHome, 'gate', 'config.json'), '{}\n')
+
+    const view = plan()
+    const state = (id: string) => view.rows.find((row) => row.id === id)
+    for (const id of ['state:gate-state', 'state:worktree-sessions']) {
+      expect(state(id)?.choices, id).toEqual(['remove', 'keep'])
+      expect(state(id)?.defaultChoice, id).toBe('remove')
+      expect(state(id)?.note, id).toBe('files already in the target stay as they are')
+    }
+    expect(state('state:gate-config')?.choices).toEqual(['keep'])
+    expect(state('state:gate-config')?.note).toBe(`${shown(join(sandbox.harnessHome, 'gate', 'config.json'))} is already there`)
+  })
 })
 
 describe('the move', () => {
