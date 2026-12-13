@@ -1,7 +1,8 @@
 # 03 — Ответ Assistant, который ждал до выхода worfy, после перезапуска закрывается как «не ответил»
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:17Z
+Branch: audit-code-2026-12-13/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Assistant», находка correctness-services-1; [ADR-0114](../../../docs/adr/0114-assistant-app-session.md)
 
