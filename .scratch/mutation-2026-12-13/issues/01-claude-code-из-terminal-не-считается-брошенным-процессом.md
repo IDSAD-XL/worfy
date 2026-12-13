@@ -1,7 +1,8 @@
 # 01 — Claude Code, запущенный в terminal, не считается брошенным процессом worfy: test на `previous()`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
+Branch: mutation-2026-12-13-01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
@@ -43,7 +44,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       (`src/main/agent/app-orchestrators.ts:314`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts` exit 1 with the mutant `const ours = true` (app-orchestrators.ts:314), exit 0 without it · mac - · dbc5377a474fc875e0820d37114a12dc4f96fcbd
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-homes.test.ts` exit 0, 7 of 7 passed; the diff adds one it and a mock of processListing only · mac - · dbc5377a474fc875e0820d37114a12dc4f96fcbd
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -55,3 +58,19 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 - `src/main/agent/app-orchestrators.ts` — `previous()` (`:301`), `ours` (`:314`), `kill` (`:327`), `run` (`:277`).
 - `src/main/agent/continuity.ts` — `parentState` (`:178`), `processListing` (`:878`).
 - `test/contract/vendor-account-homes.test.ts` — живая запись `entrypoint: 'cli'` (`:100`), `restartCheckParts` (`:188`).
+
+## Итог
+
+- Код не менялся: test подтвердил, что `previous()` и сейчас верен — Claude Code с `entrypoint: 'cli'` без родителя
+  получает `orphan: false`.
+- Новый test `test/contract/vendor-account-homes.test.ts:202` подменяет список процессов: `vi.mock` модуля
+  `continuity` заменяет только `processListing` (`:38-44`); пока `listing.text` равен `null`, работает настоящая
+  функция, так что остальные test-ы файла идут как раньше. В подменённом списке процесс записи Session — сам
+  процесс test-а — стоит с родителем pid 1 (на Windows — JSON формы `Win32_Process`), и `parentState` даёт `orphan`.
+- Первый случай: запись `entrypoint: 'cli'` — `{ pid, orphan: false }`. Контрольный: та же запись с `entrypoint: 'sdk-ts'`
+  — `{ pid, orphan: true }`. После test-а файл записи возвращается к `entrypoint: 'cli'`.
+- Mutant «`ours` всегда `true`» (`src/main/agent/app-orchestrators.ts:314`) — test красный, exit 1. Mutant «`ours`
+  только при `entrypoint === undefined`» (без `'sdk-ts'`) — красный контрольный случай, exit 1. Без mutant-ов — exit 0,
+  7 test-ов файла.
+- Ветка названа `mutation-2026-12-13-01`, а не `mutation-2026-12-13/01`: ветка Epic-а `mutation-2026-12-13` уже есть
+  в origin, и git не создаёт рядом с ней ветку `mutation-2026-12-13/…`.
