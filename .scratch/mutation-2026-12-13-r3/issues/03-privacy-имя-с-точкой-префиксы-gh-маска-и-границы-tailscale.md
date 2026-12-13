@@ -1,7 +1,7 @@
 # 03 — Privacy: имя с точкой в домашнем пути, все префиксы token-ов GitHub, маска из 3 символов, границы Tailscale
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:00Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H6 и H7; раздел «Выжившие — MED», находки M14 и M15
 
@@ -59,7 +59,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       (`node scripts/vitest-electron.mjs test/unit/privacy-host.test.ts`), снимает mutant
       (`git checkout -- harness/lib/privacy.cjs`) и записывает exit code каждого из четырёх прогонов с mutant-ом (не 0)
       и прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · mutant H6 (standInName regex without ^): `node scripts/vitest-electron.mjs test/unit/privacy-host.test.ts` exit 1; mutant H7 (gh[pous]_): same command exit 1; mutant M14 (>= 3 in mask): exit 1; mutant M15 (6[5-9]): exit 1; without a mutant: exit 0 · mac - · 17c48898dd48e7afcc27ddddb845bcbea0453143
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные; `node scripts/check-personal.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/privacy-host.test.ts test/unit/check-personal.test.ts` exit 0 (97 passed); `node scripts/check-personal.mjs` exit 0; git diff origin/main shows only added lines in the test file · mac - · 17c48898dd48e7afcc27ddddb845bcbea0453143
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -71,3 +73,18 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 
 - `harness/lib/privacy.cjs` — `STAND_IN_NAMES` (`:75`), `home-path` (`:83`, `:85`), `tailscale-ip` (`:95`), token-ы GitHub (`:99`), `standInName` (`:110`), `mask` (`:212`).
 - `test/unit/privacy-host.test.ts` — тип `Privacy` (`:11`), подключение модуля (`:18`), значения из частей (`:20`–`:25`), блок `findings` (`:77`).
+
+## Итог
+
+- Новый блок `findings and mask at the edges of a rule` (`test/unit/privacy-host.test.ts:105`): имя домашней папки
+  с точкой внутри (`jane.roe`) на пути macOS и Windows — одна находка `home-path` (`:116`); имя, которое начинается
+  с точки, по-прежнему stand-in (`:123`); token с каждым префиксом `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` — находка
+  `token` (`:127`); `mask` для 0–4 символов (`:132`); первый (100.64.x.x) и последний (100.127.x.x) адрес диапазона —
+  `tailscale-ip`, адреса 100.63.x.x и 100.128.x.x — нет (`:142`, `:149`). Пути, token-ы и адреса собираются из частей, все значения выдуманные.
+- В тип `Privacy` дописан `mask` (`:16`). Существующие test-ы не тронуты: в diff файла только добавленные строки.
+- Код верен и сейчас: правки в `harness/lib/privacy.cjs` нет.
+- Mutant-ы в своём worktree, `node scripts/vitest-electron.mjs test/unit/privacy-host.test.ts`: H6 (`^` убран из
+  regex `standInName`, `:111`) — exit 1, красные оба test-а пути с точкой; H7 (`gh[pous]_`, `:99`) — exit 1, красный
+  test `ghr_`; M14 (`>= 3` в `mask`, `:214`) — exit 1, красный `mask("abc")`; M15 (`6[5-9]`, `:95`) — exit 1,
+  красный test первого адреса; сверх Ticket-а `12[0-8]` вместо `12[0-7]` — exit 1, красный test адреса над
+  диапазоном. Без mutant-а — exit 0.
