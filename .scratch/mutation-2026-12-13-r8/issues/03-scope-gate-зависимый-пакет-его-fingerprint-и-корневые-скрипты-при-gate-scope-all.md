@@ -66,13 +66,31 @@ Test-ы остаются зелёными: в `harness/hooks/tests/gate-scope.te
       (`harness/hooks/gate-resolve.mjs:211`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает файл (`bash harness/hooks/tests/gate-scope.test.sh`), снимает mutant
       (`git checkout -- harness/hooks/gate-resolve.mjs`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-scope.test.sh` exit 1 with mutant H3 (from.length > 1 in gate-resolve.mjs:211), exit 0 without it · mac - · 81b10861293ee7445d188bf2c54b92a59dad5d94
 - [ ] Test 2 там же: с mutant-ом H4 «fingerprint = `[dir]`» (`:235`) он красный, без mutant-а — зелёный; оба exit
       code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-scope.test.sh` exit 1 with mutant H4 (fingerprint = [dir] in gate-resolve.mjs:235), exit 0 without it · mac - · 81b10861293ee7445d188bf2c54b92a59dad5d94
 - [ ] Test 3 там же: с mutant-ом M1 «убрать `ALL ||`» (`:112`) он красный, без mutant-а — зелёный; оба exit code
       записаны как evidence тем же порядком.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-scope.test.sh` exit 1 with mutant M1 (ALL || removed in gate-resolve.mjs:112), exit 0 without it · mac - · 81b10861293ee7445d188bf2c54b92a59dad5d94
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-scope.test.sh` exit 0 (passed: 34, failed: 0); the diff adds lines and three --arg to the registry jq call, no test changed · mac - · 81b10861293ee7445d188bf2c54b92a59dad5d94
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- Код верен и сейчас: все три новых test-а зелёные без правки `harness/hooks/gate-resolve.mjs`.
+- `harness/hooks/tests/gate-scope.test.sh`: три новых репозитория — `d` и `f` (`packages/api` зависит от
+  `pkg-shared`, helper `deprepo`) и `r` (корневой `check`, `root_if: "\\.ts$"`, `workspace: {}`) — и их записи в
+  registry; в вызов `jq` добавлены `--arg d`, `--arg f`, `--arg r`, прежние записи и test-ы не изменены. Новый раздел
+  9a между разделами 9 и 10; все случаи идут и на Windows.
+- Test-ы 9a: правка только в `packages/shared` ставит `packages/api` в scope как зависимый; `GATE_SCOPE=all` green,
+  затем незакоммиченная правка в `shared` — `f/packages/api:check` стоит в строке green до `(cache:`; с
+  `GATE_SCOPE=all` и изменённым только `notes.md` строка green — `[gate] green (fast): r/.:check`.
+- Mutant H3 (`from.length > 1`, `:211`) — exit 1, 2 failed; mutant H4 (fingerprint = `[dir]`, `:235`) — exit 1,
+  1 failed; mutant M1 (убрано `ALL ||`, `:112`) — exit 1, 1 failed. Без mutant-ов — exit 0, 34 passed.
+- Транзитивная зависимость (пакет через пакет) и профиль full этими test-ами не проверены.
 
 ## Тесты
 
