@@ -1,7 +1,7 @@
 # 13 — Неразобранный «Blocked by» позади Ticket-а владельца останавливает очередь Epic-ов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:08Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M3
 
