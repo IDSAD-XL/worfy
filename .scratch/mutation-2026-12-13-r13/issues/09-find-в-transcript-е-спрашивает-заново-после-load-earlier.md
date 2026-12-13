@@ -1,7 +1,7 @@
 # 09 — find в transcript-е спрашивает main заново, когда «Load earlier» открыл пропущенные совпадения
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:40Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M9
 
@@ -46,7 +46,9 @@ transcript-е строки, где были пропущенные совпад�
       (`src/renderer/session/transcript-find.ts:346`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/session-find.test.tsx`), снимает
       mutant (`git checkout -- src/renderer/session/transcript-find.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-find.test.tsx` exit 1 with mutant S22-M9 (`|| (answer.skipped > 0 && earlier < answer.before)` removed), exit 0 without it · mac - · 4d707b0ae8f77a4210a8734085d225875cdd8674
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-find.test.tsx` exit 0 (34 passed, existing tests unchanged) · mac - · 4d707b0ae8f77a4210a8734085d225875cdd8674
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,15 @@ transcript-е строки, где были пропущенные совпад�
 
 - `src/renderer/session/transcript-find.ts` — решение о запросе (`:344`–`:348`, условие на `:346`), запрос `claudeHome.transcriptFind` (`:356`–`:357`).
 - `test/unit/session-find.test.tsx` — `View` (`:77`), `press` (`:88`), `count` (`:97`), `type` (`:98`), блок «the matches before the rows» (`:419`), образец (`:486`).
+
+## Итог
+
+- Код верен: новый test зелёный на текущем `transcript-find.ts`, правки кода нет.
+- Новый test в `test/unit/session-find.test.tsx:517`, блок «the matches before the rows»: строки с `earlier` 600, первый ответ main —
+  `hits: [{ offset: 500, count: 1 }]`, `skipped: 3` (счётчик `5 of 5`); кнопка `load earlier` добавляет две строки спереди и ставит
+  `earlier` 400. Ждём второй запрос с начала (`[undefined, 400]`) и счётчик `5 of 5`: четыре совпадения в строках и одно, которое
+  main ещё держит до строки 400, — а не 7, если бы три пропущенных считались ещё раз.
+- Mutant S22-M9 (`transcript-find.ts:346`, удалено `|| (answer.skipped > 0 && earlier < answer.before)`): красный только новый test,
+  exit 1 (второго запроса нет); без mutant-а — 34 из 34, exit 0.
+- Ещё два mutant-а той же строки: `earlier > answer.before` и `answer.skipped > 3` — оба красные (новый test), exit 1.
+- Существующие test-ы не тронуты. `pnpm typecheck`, `pnpm lint` — exit 0.

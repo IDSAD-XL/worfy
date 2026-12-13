@@ -514,6 +514,37 @@ describe('the matches before the rows', () => {
     expect(count()).toBe('4 of 4')
   })
 
+  it('asks main again from the start when «Load earlier» shows lines its answer left out, so they are not counted twice', async () => {
+    // A long transcript: main kept the match of line 500 and left three older ones out (`skipped`).
+    // «Load earlier» shows lines 400..599 — line 500 and line 450 with two of the left-out matches.
+    function Shrinking() {
+      const [state, setState] = useState({ events: [prompt('zebra in the rows')], first: 0, earlier: 600 })
+      const source: FindSource = { root: '/repo', sessionId: 'session-1', earlier: state.earlier, earlierNow: () => state.earlier, loadEarlier: async () => undefined }
+      return (
+        <>
+          <button type="button" onClick={() => setState({ events: [answer('zebra and zebra in line 450'), prompt('the zebra of line 500'), ...state.events], first: -2, earlier: 400 })}>
+            load earlier
+          </button>
+          <View events={state.events} firstIndex={state.first} source={source} />
+        </>
+      )
+    }
+    reply = (request) => ({ ok: true, value: request.before === 600 ? { found: true, hits: [{ offset: 500, count: 1 }], total: 0, skipped: 3 } : { found: true, hits: [{ offset: 100, count: 1 }], total: 0, skipped: 0 } })
+    render(<Shrinking />)
+    await press({ key: 'f', metaKey: true })
+    await type('zebra')
+    await wait(FIND_DEBOUNCE_MS + 50)
+    expect(count()).toBe('5 of 5')
+    fireEvent.click(screen.getByText('load earlier'))
+    await wait(FIND_DEBOUNCE_MS + 50)
+    expect(requests.map(({ from, before }) => [from, before])).toEqual([
+      [undefined, 600],
+      [undefined, 400],
+    ])
+    // Four in the rows and the one main still has before line 400 — not the three it left out as well.
+    expect(count()).toBe('5 of 5')
+  })
+
   it('drops what main said of a file opened again from its end (replaced or cut), and asks about the new one from its start', async () => {
     function Reopened() {
       const [state, setState] = useState({ opening: 1, earlier: 1000 })
