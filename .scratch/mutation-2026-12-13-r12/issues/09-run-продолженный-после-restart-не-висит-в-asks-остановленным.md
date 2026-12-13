@@ -1,7 +1,7 @@
 # 09 — Run, продолженный после restart, не висит в Asks остановленным
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:28Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S23-M4
 
@@ -41,7 +41,9 @@ parts of the app» (`:489`), по образцу `:620`.
       (`src/main/asks/sources.ts:167`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает test (`node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts`), снимает mutant
       (`git checkout -- src/main/asks/sources.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 1 with mutant S23-M4 (run-continued returns run), exit 0 without it · mac - · a4592fbfd7ceebcdb5530d742099f930484caaa2
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0, 27 passed, only an added test in the diff · mac - · a4592fbfd7ceebcdb5530d742099f930484caaa2
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +54,13 @@ parts of the app» (`:489`), по образцу `:620`.
 
 - `src/main/asks/sources.ts` — `runAfter` (`:166`, `run-continued` на `:167`), `runOf` (`:174`), `onLine` (`:419`).
 - `test/contract/asks-hub.test.ts` — `pass` (`:145`), `h.line` (`:537`), `start` (`:608`), test источников (`:620`, строки journal на `:632`–`:633`).
+
+## Итог
+
+- Новый test «a Run continued after a restart takes its stop back: the window's run-failed Ask goes»
+  (`test/contract/asks-hub.test.ts:661`) шлёт через `h.line` `run-started` и `run-stopped` (`main-red`) — в последнем
+  списке окна ровно `['run-failed']`; затем `run-continued` того же Run-а (`after: 'update'`) — список пуст.
+- Код верен и сейчас: правки в `src/main/asks/sources.ts` нет. Существующие test-ы файла не тронуты, все 27 зелёные.
+- Mutant-ы в своём worktree (`node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts`): S23-M4 — на
+  `run-continued` `runAfter` возвращает `run` (`:167`) — exit 1, красный только новый test; `onLine` применяет только
+  `run-stopped`, а `run-continued` пропускает, и Run в памяти hub-а остаётся остановленным (`:421`) — exit 1, тот же test. Без mutant-а — exit 0.
