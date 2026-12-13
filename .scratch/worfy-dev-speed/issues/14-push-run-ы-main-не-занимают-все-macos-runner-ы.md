@@ -52,8 +52,10 @@ push. Очередь видна в run-ах:
 
 - [ ] `test/contract/ci-workflow.test.ts`: условие п. 1 (группа `concurrency` macOS-части push-а или расписание) — красный
       до правки, exit 0 после.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (red before the change: 7 failed) · mac - · b351318a86f0de2d4dbfd1d4332066f50dbccb92
 - [ ] Shell test `land` на новый вид push run-а (пропущенный или отменённый commit между двумя run-ами) — виновник и
       строка `main red since …` верные — exit 0, если правка трогает `land`.
+  - evidence: test-run pass · `bash harness/bin/tests/land-stage.test.sh` exit 0 (passed 63; red before the change: 2 failed) · mac - · b351318a86f0de2d4dbfd1d4332066f50dbccb92
 - [ ] Замер п. 3 в «Итог»: доля macOS как critical path ≤ 20 %; медиана ожидания macOS job-а push-а — число; merge-и
       поверх красного push-run-а и часы красного `main` — числа.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
