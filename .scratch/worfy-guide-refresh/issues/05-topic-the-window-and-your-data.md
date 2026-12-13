@@ -68,8 +68,11 @@ Scene.
 
 - [ ] Topic не говорит ничего, чему противоречат его страницы: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждая находка `stale`, `high`, `med` и `scene` этого Ticket-а в [map.md](../map.md) покрыта, или «Итог» говорит, почему нет.
+  - evidence: commit pass · worfy-guide-refresh/05: the result of the ticket, claims and their sources · - - · 94c8c618e186488280d7b73c9d199f9e4047b0c9
 - [ ] `topic.json` называет три страницы с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `the-window-and-your-data`.
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line for the-window-and-your-data · mac - · 94c8c618e186488280d7b73c9d199f9e4047b0c9
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 94c8c618e186488280d7b73c9d199f9e4047b0c9
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а The window and your data: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ The window and your data.
 
