@@ -500,4 +500,25 @@ describe('Review mode', () => {
     expect(screen.queryByTestId('pr-review-viewed')).toBeNull()
     expect(screen.queryByTestId('pr-review-viewed-count')).toBeNull()
   })
+
+  it('View on this Machine (opened read only, no read-only reason): «Read only», no draft started (mutation-2026-12-13-r13 04)', async () => {
+    preload()
+    const mode = { ...(await import('../../src/renderer/pr-review/ReviewMode')), ...(await import('../../src/renderer/pr-review/review-store')) }
+    mode.openReviewMode({ projectId: PROJECT, repo: REPO, number: NUMBER }, 'myself', true)
+    render(<mode.ReviewMode projectId={PROJECT} row={row()} readOnly={null} onRefresh={vi.fn()} />)
+    await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByTestId('changes-hunk').length).toBeGreaterThan(0))
+    expect(screen.getByTestId('pr-review-read-only').textContent).toBe('Read only')
+    expect(calls('prReview.start')).toEqual([])
+    expect(calls('prReview.draft')).toEqual([])
+  })
+
+  it('a resolved thread is not counted in the tree: the file whose threads are all resolved has no number (mutation-2026-12-13-r13 04)', async () => {
+    preload()
+    const open = row().threads[0]!
+    await mountReview({ row: row({ threads: [{ ...open, isResolved: true }] }) })
+    await waitFor(() => expect(calls('prReview.start')).toHaveLength(1))
+    await waitFor(() => expect(screen.getAllByTestId('changes-hunk').length).toBeGreaterThan(0))
+    expect(within(treeFile('src/net/retry.ts')).queryByTestId('pr-review-tree-count')).toBeNull()
+  })
 })
