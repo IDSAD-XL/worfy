@@ -1,7 +1,8 @@
 # 04 — PR inbox: Project одного repo и обновление после ошибки входа
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:20Z
+Branch: mutation-2026-12-13-r5/04
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M3 и M4
 
