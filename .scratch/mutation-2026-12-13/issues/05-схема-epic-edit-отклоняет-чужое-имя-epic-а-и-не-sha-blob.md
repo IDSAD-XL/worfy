@@ -1,7 +1,8 @@
 # 05 — Схема `epic.edit` отклоняет чужое имя Epic-а и blob, который не SHA
 
 Type: task
-Status: claimed 2026-12-13T01:12Z
+Status: done 2026-12-13T04:15Z
+PR: #2919
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M1 и M2
 
@@ -43,9 +44,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts`), снимает mutant (`git checkout`) и
       записывает оба exit code каждого как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` with M1 (regex EPIC_NAME removed) exit 1, without exit 0; with M2 (OBJECT_ID /^.+$/u) exit 1, without exit 0 · mac - · 19979406a04c90cd5dd08e81ea2389663e7f884e
+  - evidence: review pass · PR #2919 · - - · 87a1e7e0b1955e7b55fcec182b5f841df8162991
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-edit.test.ts` exit 0 (19 of 19); git diff of the file adds two tests only · mac - · 19979406a04c90cd5dd08e81ea2389663e7f884e
+  - evidence: review pass · PR #2919 · - - · 87a1e7e0b1955e7b55fcec182b5f841df8162991
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058267405/job/150910591467 · ci - · 87a1e7e0b1955e7b55fcec182b5f841df8162991
 
 ## Тесты
 

@@ -104,3 +104,31 @@ Code: `test/contract/epic-edit.test.ts:368-385` · key lines: 376, 378, 379, 380
    Ответ: так видно, что файл — код под защитой, и что отказ для `'../..'` и `'..'` даёт именно схема, а не правило
    product code.
    Строки: `test/contract/epic-edit.test.ts:376-379`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 05 (the epic.edit schema refuses a foreign Epic name and a non-SHA blob). Test-only: no file under src/ changed, no existing test changed (only new `it` blocks, imports and mocks). The new test asserts behaviour, mocks nothing under test, adds no sleep or timing bound, builds paths with `join`. The «Итог» line numbers match the tests; every evidence SHA is an ancestor of the branch.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): M1 without `.regex(EPIC_NAME)` → exit 1; M2 `/^.+$/u` → exit 1; clean → exit 0 (19/19). `deps.git` is read at call time (`src/main/ipc/epic-edit.ts:279`), so «git did not get the blob» checks something.
+>
+> Low finding (does not block): `src/shared/ipc/epic-edit.ts:17` — the reviewer's mutant removing the `^` anchor of `OBJECT_ID` survives (`<anything><40 hex>` passes); a third blob such as `'HEAD:' + 'a'.repeat(40)` would kill it.
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: medium — ticket mutation-2026-12-13 05 (one reviewer for six test-only PRs)
+> Review tokens: 100449 for the six PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 9eefd4125, now 87a1e7e0b.
+
+Code: `src/main/ipc/epic-edit.ts:279-279` · key lines: 279
+
+```ts
+        return hasRef(reading) ? editFull(reading, dataDir, target, deps.git) : editSilent(reading, dataDir, target)
+```
+
+Code: `src/shared/ipc/epic-edit.ts:17-17` · key lines: 17
+
+```ts
+const OBJECT_ID = /^[0-9a-f]{40,64}$/u
+```
