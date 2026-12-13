@@ -1,7 +1,7 @@
 # 01 — ответ 408 на Submit review оставляет отметку «не подтверждено»: второй Submit не публикует копию
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M1
 
@@ -43,7 +43,9 @@ review мог дойти: черновик возвращается в `draft` �
       (`src/main/github/pr-review-submit.ts:435`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/pr-review-submit.test.ts`), снимает
       mutant (`git checkout -- src/main/github/pr-review-submit.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-submit.test.ts` exit 0 without the mutant; exit 1 with `|| status === '408'` removed (src/main/github/pr-review-submit.ts:435) · mac - · 0ad7eda7ca8ce5ad8170feb52dd7d16b58ac5b80
 - [ ] Ни один существующий test не изменён (и `gh-stub.mjs` тоже); остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-submit.test.ts` exit 0, 25 passed; diff adds one test, changes no existing test and no gh-stub.mjs · mac - · 0ad7eda7ca8ce5ad8170feb52dd7d16b58ac5b80
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -55,3 +57,14 @@ review мог дойти: черновик возвращается в `draft` �
 - `src/main/github/pr-review-submit.ts` — проверка сначала на GitHub (`:171`–`:186`), POST (`:242`), откат черновика (`:246`–`:252`), `refusedByGithub` (`:433`, 408 на `:435`).
 - `test/contract/pr-review-submit.test.ts` — `draftOf` (`:117`), `setup` (`:131`), блок «Submit review» (`:189`), test GitHub 500 (`:285`).
 - `test/fixtures/gh/gh-stub.mjs` — `postReview` (`:499`).
+
+## Итог
+
+- Новый test в `test/contract/pr-review-submit.test.ts` (`:317`), блок «Submit review», сразу после test-а GitHub 500:
+  POST отвечает 408 → Submit `failed` с `UNCONFIRMED`, черновик на диске — `draft` с `submittingAt`; второй Submit
+  сразу → `refused` с `NOT_LISTED_YET`, POST за оба Submit-а один.
+- Код верен и сейчас: правки в `src/main/github/pr-review-submit.ts` нет. Существующие test-ы и `gh-stub.mjs` не
+  тронуты; файл — 25 passed, exit 0.
+- Mutant S21-M1 (`|| status === '408'` удалено, `pr-review-submit.ts:435`) — exit 1, красный только новый test.
+  Ещё один mutant сверх Ticket-а: `'408'` → `'409'` на той же строке — тоже exit 1, красный только новый test.
+- `pnpm typecheck` и `pnpm lint` — exit 0. `ci-ok` на head PR — ждёт Orchestrator.
