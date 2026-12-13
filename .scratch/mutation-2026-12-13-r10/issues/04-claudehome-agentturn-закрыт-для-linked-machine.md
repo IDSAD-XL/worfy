@@ -41,7 +41,9 @@ handler-ы `claudeHome.*` уже зарегистрированы (`:256`, regis
       `claudeHomeAgentTurn` (`src/shared/ipc/claude-home.ts:557`) красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/link-access.test.ts`),
       снимает mutant (`git checkout -- src/shared/ipc/claude-home.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-access.test.ts` exit 0 without the mutant; exit 1 with the mutant local -> project, read (new test red at level read) · mac - · 4a2cf25f123bf3d3e37192c8fd11b2f303973005
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-access.test.ts` exit 0 (27 passed, 1 skipped); the diff only adds one test · mac - · 4a2cf25f123bf3d3e37192c8fd11b2f303973005
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -53,3 +55,24 @@ handler-ы `claudeHome.*` уже зарегистрированы (`:256`, regis
 - `src/shared/ipc/claude-home.ts` — `claudeHomeAgentTurn` (`:553`, метка доступа на `:557`), комментарий `:547`–`:552`.
 - `src/main/ipc/claude-home.ts` — handler `claudeHome.agentTurn` (`:678`–`:681`).
 - `test/contract/link-access.test.ts` — регистрация handler-ов (`:256`), хелперы (`:367`–`:382`), test `local`-каналов (`:495`).
+
+## Итог
+
+Код не менялся: новый test зелёный на нынешнем коде, метка `'local'` канала `claudeHome.agentTurn`
+(`src/shared/ipc/claude-home.ts:557`) уже закрывает его для Linked machine.
+
+Новый test — `test/contract/link-access.test.ts:519`, сразу за test-ом `desktop`- и `local`-каналов. При доступе
+`read` и `all` Machine A зовёт `claudeHome.agentTurn` на Machine B с валидным входом (путь Project-а B, id Session,
+ход `{ at: 0 }`) и получает «not open to Linked machines». Spy на `claudeHome.transcriptPath` — ни одного вызова: отказ
+стоит до handler-а и до чтения файлов.
+
+Mutant-ы (ставились в своём worktree, снимались `git checkout`), команда
+`node scripts/vitest-electron.mjs test/contract/link-access.test.ts`:
+
+- `'local',` → `'project', 'read',` (S13-M2) — exit 1, красный только новый test: на уровне `read` ответ `ok: true`.
+  Без mutant-а — exit 0, 27 passed, 1 skipped.
+- `'local',` → `'project', 'write',` — exit 1, красный только новый test: на уровне `read` приходит отказ только-чтения.
+- `'local',` → `'desktop',` — exit 0, выживает; для Linked machine он эквивалентен: `desktop`-каналы закрыты тем же
+  текстом.
+
+Не проверено: `ci-ok` на head PR — его ждёт Orchestrator. Gate fast не запускался: по брифу он на этом Mac зависает.
