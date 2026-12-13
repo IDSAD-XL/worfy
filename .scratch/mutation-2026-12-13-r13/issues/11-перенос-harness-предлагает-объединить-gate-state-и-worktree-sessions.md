@@ -48,8 +48,11 @@ sandbox-а, `:134`).
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts`), снимает mutant
       (`git checkout -- src/main/harness/migrate/plan.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts` exit 1 with mutant S21-M3 (plan.ts taken without !state.merge), exit 0 without it (56 of 56) · mac - · 9e86c74612b2a44088edcd051856f870afcccec3
 - [ ] Ни один существующий test не изменён (и `harness-migrate-harness.ts` тоже); остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts` exit 0, 56 of 56; diff adds one test, harness-migrate-harness.ts untouched · mac - · 9e86c74612b2a44088edcd051856f870afcccec3
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 (ci-ok on the PR head is the orchestrator check) · mac - · 9e86c74612b2a44088edcd051856f870afcccec3
 
 ## Тесты
 
@@ -60,3 +63,18 @@ sandbox-а, `:134`).
 - `src/main/harness/migrate/plan.ts` — `choices` строки (`:305`), `buildPlan` (`:330`), строки состояния (`:500`–`:504`), `taken` (`:507`), note (`:514`).
 - `test/contract/harness-migrate.test.ts` — блок «the plan of the form» (`:115`), строки состояния (`:191`), блок «the move» (`:318`).
 - `test/contract/harness-migrate-harness.ts` — sandbox (`:134`), `plan` (`:242`).
+
+## Итог
+
+- Новый test в `test/contract/harness-migrate.test.ts`, блок «the plan of the form», последним (`:317`): в Harness
+  home sandbox-а заранее созданы `gate/state/`, `worktree-sessions/` и `gate/config.json`. Строки
+  `state:gate-state` и `state:worktree-sessions` — `choices` `['remove', 'keep']`, по умолчанию `remove`, note
+  «files already in the target stay as they are»; строка `state:gate-config` — только `['keep']` с note
+  «… is already there». Код верен, правки кода нет; существующие test-ы и `harness-migrate-harness.ts` не тронуты.
+- Mutant-ы (каждый поставлен в worktree и снят `git checkout -- src/main/harness/migrate/plan.ts`), запуск
+  `node scripts/vitest-electron.mjs test/contract/harness-migrate.test.ts -t "Gate markers and worktree locks"`:
+  S21-M3 (`!state.merge &&` удалено) — exit 1, `choices` `['keep']`; ветка note `state.merge ? … : null` заменена
+  на `null` — exit 1; `taken` всегда `false` (registry, который уже есть, снова предлагает Remove) — exit 1. Без
+  mutant-ов весь файл — exit 0, 56 из 56.
+- `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не запускался (бриф: на этом Mac он зависает); `ci-ok` ждёт
+  Orchestrator.
