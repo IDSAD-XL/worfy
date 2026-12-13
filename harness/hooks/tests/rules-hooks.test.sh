@@ -29,6 +29,15 @@ USER_RULES="$HARNESS_HOME/user/rules.md"
 # The kind of Session worfy started (WORFY_SESSION_KIND, section 2b): none, unless a check sets it, so a
 # run of this file inside a Product Session checks the same as anywhere else.
 unset WORFY_SESSION_KIND
+# The part orchestrator depends on the folder (section 2c): the whole part where a profile covers it, a short one
+# where none does. A registry of this file's own, with one registered project: run_inject runs the hook from that
+# project and hands it this registry, unless a check names other values.
+REG="$T/reg"
+mkdir -p "$REG/repo" "$REG/profiles/reg"
+git -C "$REG/repo" init -q
+REGD="$(cd "$REG/repo" && { pwd -W 2>/dev/null || pwd -P; })"
+echo '{"schema":1,"name":"reg"}' >"$REG/profiles/reg/profile.json"
+printf '{"repos":[{"key":"reg","match":"%s","profile":"reg"}]}\n' "$REGD" >"$REG/registry.json"
 
 # One additionalContext string is cut to a preview above this many characters.
 LIMIT=10000
@@ -64,7 +73,8 @@ for f in ${parts[@]+"${parts[@]}"}; do
     [ "$n" -le "$LIMIT" ] && ok "$name.md: $n characters <= $LIMIT" || bad "$name.md: $n characters > $LIMIT"
     first="$(head -n 1 "$f")"
     case "$name" in
-        orchestrator) want="# worfy Harness — orchestrator rules" ;;
+        # The short part is the orchestrator rules of a folder no profile covers: the same label (section 2c).
+        orchestrator | orchestrator-no-profile) want="# worfy Harness — orchestrator rules" ;;
         common) want="# worfy Harness — common rules" ;;
         *) want="# worfy Harness — $name rules" ;;
     esac
@@ -92,13 +102,19 @@ run_inject() {
     local part="$1" input="$2"; shift 2
     (printf '%s' "$input" | env "$@" node "$INJECT" "$part" >"$T/out" 2>"$T/err"); rc=$?
 }
+# The registry of this file, for a run of the part orchestrator in $REGD that expects the whole part. Not handed to
+# the other parts: bin/profile gives a registered project a language of reports, which changes the part common.
+IN_PROJECT=(CLAUDE_GATE_CONFIG="$REG/registry.json" CLAUDE_PROFILES_DIR="$REG/profiles")
+# project_env <part>: IN_PROJECT for the part orchestrator, nothing for any other (an array that may be empty).
+project_env() { reg=(); [ "$1" = orchestrator ] && reg=("${IN_PROJECT[@]}"); return 0; }
 ctx() { out_field additionalContext; }
 event() { out_field hookEventName; }
 
 for ev in SessionStart SubagentStart; do
     for part in orchestrator common; do
-        input="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/t.jsonl\",\"cwd\":\"/tmp\",\"hook_event_name\":\"$ev\",\"source\":\"startup\",\"agent_id\":\"a-1\",\"agent_type\":\"general-purpose\"}"
-        run_inject "$part" "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
+        input="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/t.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"$ev\",\"source\":\"startup\",\"agent_id\":\"a-1\",\"agent_type\":\"general-purpose\"}"
+        project_env "$part"
+        run_inject "$part" "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin ${reg[@]+"${reg[@]}"}
         [ "$rc" -eq 0 ] && ok "$ev/$part: exit 0" || bad "$ev/$part: exit $rc"
         [ "$(event)" = "$ev" ] && ok "$ev/$part: hookEventName is $ev" || bad "$ev/$part: hookEventName '$(event)'"
         expected="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$part.md")"
@@ -124,7 +140,8 @@ kind_of() {
     esac
 }
 for part in orchestrator common product assistant; do
-    run_inject "$part" '{"hook_event_name":"SessionStart"}' CLAUDE_PLUGIN_ROOT="$LONG_ROOT" WORFY_SESSION_KIND="$(kind_of "$part")"
+    project_env "$part"
+    run_inject "$part" "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}" CLAUDE_PLUGIN_ROOT="$LONG_ROOT" WORFY_SESSION_KIND="$(kind_of "$part")" ${reg[@]+"${reg[@]}"}
     n="$(ctx | chars)"
     [ "$n" -gt 0 ] && [ "$n" -le "$LIMIT" ] && ok "$part: $n characters with a long plugin root" || bad "$part: $n characters (empty or > $LIMIT) with a long plugin root"
 done
@@ -134,7 +151,7 @@ done
 # hands its environment to the hook. Such a Session gets common + product and not orchestrator; any other Session, as before,
 # orchestrator + common. A part that is not for this Session prints nothing and says nothing on stderr:
 # it is not a failure.
-SS='{"hook_event_name":"SessionStart","cwd":"/tmp"}'
+SS="{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}"
 # $1 description: exit 0, empty stdout, empty stderr
 expect_silent() {
     [ "$rc" -eq 0 ] && [ ! -s "$T/out" ] && [ ! -s "$T/err" ] \
@@ -154,7 +171,7 @@ run_inject common "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND=
 for kind in '' plain Product; do
     run_inject product "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind"
     expect_silent "kind '$kind': product"
-    run_inject orchestrator "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind"
+    run_inject orchestrator "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind" "${IN_PROJECT[@]}"
     [ "$rc" -eq 0 ] && [ "$(ctx)" = "$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/orchestrator.md")" ] \
         && ok "kind '$kind': orchestrator as before" || bad "kind '$kind': orchestrator rc=$rc, first line '$(ctx | head -n 1)'"
 done
@@ -242,6 +259,113 @@ c="$(ctx)"
 [ "$rc" -eq 0 ] && [[ "$c" == *"node \"$WROOT/hooks/gate.mjs\" fast"* ]] \
     && ok "plugin root C:/… with \$& and \$1: substituted literally" || bad "plugin root not substituted literally: rc=$rc"
 
+# --- 2c. The part orchestrator where no profile covers the folder -------------------------------
+# Almost all of orchestrator.md (epics, Waves, tickets, qmd, land, Quota) needs a profile, and a pilot
+# run in folders without one paid for it on every model call. Where no profile covers the session's folder,
+# "orchestrator" prints the short part rules/orchestrator-no-profile.md instead: bin/profile exits 3 there, or exits 1
+# on a machine with no Harness registry at all (no gate/config.json in the Harness home, none in the old place, no
+# CLAUDE_GATE_CONFIG; gate-paths.mjs noGateRegistry). A registry that is there but cannot be read — broken, a dangling
+# link, a folder that cannot be searched — is a broken profile, not a missing one: the whole part, which says what to
+# do then. So is a bin/profile that does not answer.
+SHORT="$RULES/orchestrator-no-profile.md"
+SHORT_MAX=1500
+[ -f "$SHORT" ] && ok "orchestrator-no-profile.md exists" || bad "orchestrator-no-profile.md missing"
+short_n="$(chars "$SHORT" 2>/dev/null)"
+full_n="$(chars "$RULES/orchestrator.md")"
+[ -n "$short_n" ] && [ "$short_n" -gt 0 ] && [ "$short_n" -le "$SHORT_MAX" ] \
+    && ok "orchestrator-no-profile.md: $short_n characters <= $SHORT_MAX (the whole part: $full_n)" \
+    || bad "orchestrator-no-profile.md: '${short_n:-none}' characters, want 1..$SHORT_MAX"
+with_root() { sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md" 2>/dev/null; }
+mkdir -p "$T/plain" "$T/hh-none" "$T/home-none" "$T/hh-broken/gate" "$T/hh-link/gate" "$T/hh-locked/gate" "$T/home-legacy/.claude/gate"
+PLAIN="$(cd "$T/plain" && { pwd -W 2>/dev/null || pwd -P; })"
+printf '{' >"$T/hh-broken/gate/config.json"
+printf '{' >"$T/home-legacy/.claude/gate/config.json"
+# no_registry: no registry anywhere for bin/profile and the hook — an empty Harness home, a home folder without the old
+# place (USERPROFILE: os.homedir() on Windows), no CLAUDE_GATE_CONFIG.
+NO_REG=(CLAUDE_GATE_CONFIG= CLAUDE_PROFILES_DIR= HARNESS_HOME="$T/hh-none" HOME="$T/home-none" USERPROFILE="$T/home-none")
+# expect_part <description> <part>: exit 0, the part with the plugin root substituted, nothing on stderr
+expect_part() {
+    [ "$rc" -eq 0 ] && [ "$(event)" = SessionStart ] && [ "$(ctx)" = "$(with_root "$2")" ] && [ ! -s "$T/err" ] \
+        && ok "$1: the part $2" \
+        || bad "$1: rc=$rc, want the part $2, got first lines '$(ctx | head -n 3 | tr '\n' '|')', stderr '$(head -c 200 "$T/err")'"
+}
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+expect_part "a folder the registry does not cover (profile exit 3)" orchestrator-no-profile
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+expect_part "a registered project (profile exit 0)" orchestrator
+started=$SECONDS
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}"
+expect_part "a git repository on a machine with no Harness registry at all (profile exit 1, ENOENT)" orchestrator-no-profile
+[ $((SECONDS - started)) -lt 10 ] && ok "no registry: the hook ends inside its 10 s timeout" || bad "no registry: the hook took $((SECONDS - started)) s"
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}"
+expect_part "a plain folder on a machine with no Harness registry at all" orchestrator-no-profile
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}" HARNESS_HOME="$T/hh-broken"
+expect_part "a registry that cannot be read (profile exit 1)" orchestrator
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}" HOME="$T/home-legacy" USERPROFILE="$T/home-legacy"
+expect_part "a broken registry in the old place only" orchestrator
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}" CLAUDE_GATE_CONFIG="$T/hh-none/gone.json"
+expect_part "CLAUDE_GATE_CONFIG names a registry that is not there" orchestrator
+# A dangling link where the registry goes is a registry that cannot be read, though fs.existsSync says no file. Git Bash
+# on Windows copies instead of linking unless told otherwise: the case runs only where a link was made.
+ln -s "$T/nowhere.json" "$T/hh-link/gate/config.json" 2>/dev/null
+if [ -L "$T/hh-link/gate/config.json" ]; then
+    run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}" HARNESS_HOME="$T/hh-link"
+    expect_part "a dangling link where the registry goes" orchestrator
+else
+    echo "skip a dangling link where the registry goes: this system made no symbolic link"
+fi
+# A gate/ folder that cannot be searched: whether the registry is in it is unknown, so it is not missing. Not as root
+# and not on Windows, where the mode does not stop the owner.
+chmod 000 "$T/hh-locked/gate"
+if [ ! -x "$T/hh-locked/gate" ]; then
+    run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${NO_REG[@]}" HARNESS_HOME="$T/hh-locked"
+    expect_part "a gate/ folder that cannot be searched" orchestrator
+else
+    echo "skip a gate/ folder that cannot be searched: the mode does not stop this user"
+fi
+chmod 755 "$T/hh-locked/gate"
+# bin/profile that does not answer: the whole part after its wait, with one line on stderr, inside the timeout.
+printf 'setTimeout(() => {}, 60000)\n' >"$T/hung-orch-profile.js"
+started=$SECONDS
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin \
+    CLAUDE_PROFILE_BIN="$(cd "$T" && { pwd -W 2>/dev/null || pwd -P; })/hung-orch-profile.js"
+took=$((SECONDS - started)) lines="$(wc -l <"$T/err" | tr -d ' ')"
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$(with_root orchestrator)" ] && [ "$lines" = 1 ] && [ "$took" -lt 10 ] \
+    && ok "bin/profile hangs: the whole part, one line on stderr, $took s" \
+    || bad "bin/profile hangs: rc=$rc, $lines stderr lines, $took s, first line '$(ctx | head -n 1)'"
+# The kind of Session still decides first: a Product Session and the Assistant's get neither form.
+for kind in product assistant; do
+    run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind"
+    expect_silent "kind '$kind' outside any project: orchestrator"
+    run_inject orchestrator-no-profile "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$PLAIN\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind"
+    expect_silent "kind '$kind': the short part asked for by name"
+done
+# What the short part keeps: the fallback without a profile, answering before exploring and the Phase 2 exemption of the
+# whole part, word for word; nothing of the epics, Waves, Quota or land.
+nflat="$(tr '\n' ' ' <"$SHORT" 2>/dev/null | tr -s ' ')"
+for p in '`${CLAUDE_PLUGIN_ROOT}/bin/profile` exits `3`' 'or `1` on a machine with no Harness registry at all' \
+    'no qmd query, no ticket CLI' 'look for a state file in the repo and ask before creating one' \
+    'A question is not a ticket. Answer it first' 'lead with the number' '**No profile — no reviewer by default.**'; do
+    [[ "$nflat" == *"$p"* ]] && ok "orchestrator-no-profile.md names $p" || bad "orchestrator-no-profile.md does not name $p"
+done
+for p in 'Wave' 'Quota' '`land`' 'epic-status' 'Phase 0' 'worfy:implementer'; do
+    [[ "$nflat" != *"$p"* ]] && ok "orchestrator-no-profile.md has no $p" || bad "orchestrator-no-profile.md carries $p"
+done
+# The four-line status block stays: worfy parses it for the Orchestrator Node, and a Project worfy lists may have no
+# profile. Same labels as the whole part (section 6); with no tickets the Stage line is one plain phrase.
+for label in Stage Now Next Waiting; do
+    grep -qE "^[[:space:]]*(—|–|-)[[:space:]]*$label[[:space:]]*:" "$SHORT" 2>/dev/null \
+        && ok "orchestrator-no-profile.md: status line '— $label:'" || bad "orchestrator-no-profile.md: no status line '— $label:'"
+done
+for p in 'four-line status block' 'fixed English tokens' 'one plain phrase naming the stage' 'Only verified state goes in' 'purely conversational'; do
+    [[ "$nflat" == *"$p"* ]] && ok "orchestrator-no-profile.md: the status block rule names $p" || bad "orchestrator-no-profile.md: the status block rule does not name $p"
+done
+SHARED_REVIEW='un no `worfy:reviewer` agent unless the user asks for a review; a ticket naming a review depth counts as asking. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why.'
+oflat_review="$(tr '\n' ' ' <"$RULES/orchestrator.md" 2>/dev/null | tr -s ' ')"
+[[ "$nflat" == *"$SHARED_REVIEW"* && "$oflat_review" == *"$SHARED_REVIEW"* ]] \
+    && ok "both forms of the orchestrator rules carry the same no-profile review rule" \
+    || bad "the no-profile review rule differs between orchestrator.md and orchestrator-no-profile.md, or is missing"
+
 # --- 3. Plugin root from the script's own path; failures stay quiet ----------------------------
 
 run_inject common '{"hook_event_name":"SubagentStart"}' -u CLAUDE_PLUGIN_ROOT
@@ -293,7 +417,7 @@ for ev in SessionStart SubagentStart; do
     [ ! -s "$T/err" ] && ok "$ev/common + user rules: nothing on stderr" || bad "$ev/common + user rules: stderr '$(head -c 200 "$T/err")'"
 done
 # Only the common part carries the user rules: it reaches the main session and every subagent.
-run_inject orchestrator '{"hook_event_name":"SessionStart"}' CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
 [ "$(ctx)" = "$(part_with_root orchestrator)" ] && ok "orchestrator part: no user rules" || bad "orchestrator part: changed by the user rules"
 
 # An empty file adds nothing.
@@ -747,23 +871,37 @@ grep -qxF '4. Review before reporting (Phase 2), unless the change is small enou
 # to Claude Code without the plugin, and the false "done" rate did not drop. The Session runs the tests
 # itself and says in one line that no subagent reviewed; the user may still ask for a review. The
 # exemption is a bullet of its own that stands before the size rules (an exemption worded after an
-# order was skipped), is keyed on exit 3 alone (a broken profile, exits 1 and 2, gets no exemption),
-# and hands a project with a profile back to the size rules unchanged.
-noprof='**No profile — no reviewer by default.** When `profile` exits `3` (no project profile covers the directory), run no `worfy:reviewer` agent unless the user asks for a review. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why. In a project with a profile, the two rules that follow decide.'
-[[ "$phase2" == *"$noprof"* ]] \
-    && ok "orchestrator.md Phase 2: no reviewer by default where no profile covers the directory; tests and one line instead" \
-    || bad "orchestrator.md Phase 2: no rule that a directory without a profile (exit 3) gets no reviewer by default, or it lost the tests, the report line or the hand-back to the size rules"
+# order was skipped), is keyed on exit 3 and on exit 1 with no Harness registry on the machine at all
+# (the pilot ran on such machines; a broken profile or registry gets no exemption), counts
+# a ticket that names a review depth as a request for review, and hands a project with a profile back to
+# the size rules unchanged. The item is compared whole, up to the next bullet: a sentence added to it is
+# a change of the rule.
+noprof='**No profile — no reviewer by default.** When `profile` exits `3`, or `1` with no Harness registry, run no `worfy:reviewer` agent unless the user asks for a review; a ticket naming a review depth counts as asking. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why. In a project with a profile, the two rules that follow decide.'
+item="${phase2#*'- **No profile — no reviewer by default.**'}"
+item="**No profile — no reviewer by default.**${item%%' - **'*}"
+[[ "$phase2" == *'- **No profile — no reviewer by default.**'* && "$item" == "$noprof" ]] \
+    && ok "orchestrator.md Phase 2: no reviewer by default where no profile covers the directory; tests and one line instead (the item whole)" \
+    || bad "orchestrator.md Phase 2: the no-profile item differs from the rule (exit 3 or no registry, a review depth counts as asking, tests, the report line, the hand-back to the size rules): '$item'"
 before_small="${phase2%%'**Small change — no reviewer.**'*}"
 [[ "$before_small" == *'**No profile — no reviewer by default.**'* ]] \
     && ok "orchestrator.md Phase 2: the no-profile exemption stands before the size rules" \
     || bad "orchestrator.md Phase 2: the no-profile exemption is missing or comes after the size rules"
 [ "$(grep -o 'no reviewer by default' "$RULES/orchestrator.md" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] \
-    && [[ "$phase2" != *'exits `1`'* && "$phase2" != *'exits `2`'* && "$phase2" != *'exits `4`'* ]] \
-    && ok "orchestrator.md Phase 2: the no-profile exemption is one rule, keyed on exit 3 alone" \
+    && [[ "$phase2" != *'`2`'* && "$phase2" != *'`4`'* ]] \
+    && ok "orchestrator.md Phase 2: the no-profile exemption is one rule, keyed on exit 3 and no registry alone" \
     || bad "orchestrator.md Phase 2: the no-profile exemption is repeated or reaches another exit code of profile"
-[[ "$oflat_all" == *'- `3` — no profile (unregistered directory). Say so once, then fall back: no qmd query, no ticket CLI, no reviewer unless the user asks (Phase 2),'* ]] \
-    && ok "orchestrator.md Project profile: the exit-3 fallback names no reviewer unless asked" \
-    || bad "orchestrator.md Project profile: the exit-3 fallback does not name the reviewer exemption"
+# The exit codes of "Project profile", each bullet whole: exit 3 and exit 1 with no registry fall back (no reviewer
+# unless asked among them); exits 1 and 2 of a broken profile or registry are reported, with nothing else.
+pp="$(awk '/^## Project profile/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
+pp="${pp% }"
+exit3='- `3` — no profile (unregistered directory), or `1` with no Harness registry. Say so once, then fall back: no qmd query, no ticket CLI, no reviewer unless the user asks (Phase 2), look for a state file in the repo and ask before creating one.'
+exit12='- `1` / `2` — the profile or registry is broken. Report it; do not guess paths or commands.'
+[[ "$pp" == *" $exit3 - \`1\` / \`2\` "* ]] \
+    && ok "orchestrator.md Project profile: the exit-3 fallback, whole, covers no registry and names no reviewer unless asked" \
+    || bad "orchestrator.md Project profile: the exit-3 bullet differs (no registry, no reviewer unless asked)"
+[[ "$pp" == *" $exit12" ]] \
+    && ok "orchestrator.md Project profile: the exit 1/2 bullet, whole, is the last one" \
+    || bad "orchestrator.md Project profile: the exit 1/2 bullet differs or is followed by more text"
 
 # common.md holds exactly Plain language, Evidence before "green", Context hygiene and Shell commands
 # without a confirmation (the agents point at that section by its name).

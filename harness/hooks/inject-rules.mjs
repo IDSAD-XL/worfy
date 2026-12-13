@@ -30,6 +30,12 @@
 // "assistant" print nothing. A part that is not for this Session prints nothing on stdout or
 // stderr: that is not a failure.
 //
+// The folder decides the form of "orchestrator". Where no project profile covers the session's folder — bin/profile
+// exits 3 there, or fails on a machine with no gate registry at all (gate-paths.mjs noGateRegistry) — it prints the
+// short part rules/orchestrator-no-profile.md: almost all of the whole part (epics, Waves, tickets, qmd, land, Quota)
+// needs a profile, and a Session pays for its text on each model call. A profile or registry that cannot be read, and
+// a bin/profile that does not answer (one line on stderr), get the whole part, which says what to do then.
+//
 // Always exits 0: a broken hook must not break the session. When it cannot do its job (no part
 // file, empty or unreadable stdin, stdin that is not JSON, an internal error) it prints nothing on
 // stdout and one line on stderr.
@@ -40,6 +46,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { isCodexInput } from "./codex-input.mjs"
 import { harnessHome } from "./eval-env.cjs"
+import { noGateRegistry } from "./gate-paths.mjs"
 
 const TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 // Claude Code cuts one additionalContext string to a preview above this many characters, and the stdout
@@ -51,15 +58,17 @@ const PRE_COMPACT = "PreCompact"
 // of Session worfy starts).
 const KIND_VARIABLE = "WORFY_SESSION_KIND"
 const KINDS = ["product", "assistant"]
+// The form of the part orchestrator for a folder no project profile covers.
+const NO_PROFILE_PART = "orchestrator-no-profile"
 
 /**
  * Whether `part` is for a Session of this kind: product and assistant only in a Session of their kind,
- * orchestrator only in a Session of neither, common in every Session but the Assistant's.
+ * orchestrator (in either form) only in a Session of neither, common in every Session but the Assistant's.
  */
 function forThisSession(part) {
     const kind = process.env[KIND_VARIABLE]
     if (KINDS.includes(part)) return kind === part
-    if (part === "orchestrator") return !KINDS.includes(kind)
+    if (part === "orchestrator" || part === NO_PROFILE_PART) return !KINDS.includes(kind)
     if (part === "common") return kind !== "assistant"
     return true
 }
@@ -76,13 +85,7 @@ function main() {
     if (part.includes("/") || part.includes("\\") || part.startsWith(".")) fail(`bad part name '${part}'`)
 
     const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))
-    const file = path.join(here, "rules", `${part}.md`)
-    let text
-    try {
-        text = fs.readFileSync(file, "utf8")
-    } catch {
-        fail(`no rules part '${part}' (${file})`)
-    }
+    let text = readPart(here, part)
 
     let root = process.env.CLAUDE_PLUGIN_ROOT || path.dirname(here)
     if (!process.env.CLAUDE_PLUGIN_ROOT && process.platform === "win32") root = root.replaceAll("\\", "/")
@@ -105,6 +108,7 @@ function main() {
     }
     const event = { name: hook?.hook_event_name, cwd: hook?.cwd }
     if (typeof event.name !== "string" || !event.name) fail(`no hook_event_name on stdin; rules part '${part}' not injected`)
+    if (part === "orchestrator" && event.name !== PRE_COMPACT && noProfileCovers(event.cwd, here)) text = readPart(here, NO_PROFILE_PART)
 
     // split/join replaces the placeholder literally: no regex, no replacement patterns ($&) in the path.
     let additionalContext = text.replace(/\n+$/, "").split(TOKEN).join(root)
@@ -116,21 +120,57 @@ function main() {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event.name, additionalContext } }) + "\n")
 }
 
-// How long bin/profile may take before the part goes without the language: well inside the 10 s timeout
-// hooks.json gives this hook. A normal run takes well under a second.
+// The text of rules/<part>.md next to this script (`here`); a missing part is a quiet failure.
+function readPart(here, part) {
+    const file = path.join(here, "rules", `${part}.md`)
+    try {
+        return fs.readFileSync(file, "utf8")
+    } catch {
+        fail(`no rules part '${part}' (${file})`)
+    }
+}
+
+// How long bin/profile may take before the part goes without the language (common) or whole (orchestrator): well
+// inside the 10 s timeout hooks.json gives this hook. A normal run takes well under a second.
 const PROFILE_WAIT_MS = 5000
 
-// The part "common" with the section that names the language of reports for the session's folder `cwd`
-// (see the head of this file). `here` is this script's folder; bin/profile lies next to it, in the plugin.
-function withLanguage(base, cwd, here) {
-    const dir = typeof cwd === "string" && cwd && isDir(cwd) ? cwd : process.cwd()
+// The session's folder: `cwd` of the hook input when it is a folder, else this process's.
+const folderOf = (cwd) => (typeof cwd === "string" && cwd && isDir(cwd) ? cwd : process.cwd())
+
+// One run of bin/profile -C `dir` --json (CLAUDE_PROFILE_BIN replaces it in tests). `here` is this script's folder;
+// bin/profile lies next to it, in the plugin.
+function runProfile(dir, here) {
     const profileBin = process.env.CLAUDE_PROFILE_BIN || path.join(path.dirname(here), "bin", "profile")
-    const run = spawnSync(process.execPath, [profileBin, "-C", dir, "--json"], {
+    return spawnSync(process.execPath, [profileBin, "-C", dir, "--json"], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: PROFILE_WAIT_MS,
         windowsHide: true,
     })
+}
+
+// Whether no project profile covers the session's folder `cwd` (see the head of this file): bin/profile exits 3, or
+// fails with no gate registry on the machine at all. Any doubt — no folder to ask about, a bin/profile that does not
+// answer — is "covered", so the Session keeps the whole part.
+function noProfileCovers(cwd, here) {
+    let dir
+    try {
+        dir = folderOf(cwd)
+    } catch {
+        return false
+    }
+    const run = runProfile(dir, here)
+    if (run.error) {
+        process.stderr.write(`inject-rules: bin/profile did not answer (${run.error.code || run.error.message}); the whole orchestrator part goes\n`)
+        return false
+    }
+    return run.status === 3 || (run.status !== 0 && noGateRegistry(process.env, dir))
+}
+
+// The part "common" with the section that names the language of reports for the session's folder `cwd`
+// (see the head of this file). `here` is this script's folder.
+function withLanguage(base, cwd, here) {
+    const run = runProfile(folderOf(cwd), here)
     if (run.error) process.stderr.write(`inject-rules: bin/profile did not answer (${run.error.code || run.error.message}); the language of reports comes from user.json alone\n`)
     let profile
     if (run.status === 0) {
