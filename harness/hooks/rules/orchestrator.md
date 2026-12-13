@@ -109,9 +109,9 @@ config.
   review depth is reviewed at that depth, whatever its size.
 - **Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests
   included, before reporting to the user. Give it one lens — from the profile's `review.lenses`;
-  with no profile (a review the user asked for), one of correctness, module boundaries, leaked secrets, test coverage — and the
-  subagent contract. Several lenses in parallel when the change is large. Do not substitute your
-  own self-check for this.
+  with no profile (a review the user asked for), one of correctness, module boundaries, leaked
+  secrets, test coverage — and the subagent contract. Several lenses in parallel when the change is
+  large. Do not substitute your own self-check for this.
 
 Before asking the owner to accept a new epic's `spec.md`, run `worfy:critic` on it and follow
 `${CLAUDE_PLUGIN_ROOT}/agents/critic.md`, "Before a spec is accepted": a `Critic:` line in the spec
