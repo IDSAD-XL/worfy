@@ -1,7 +1,7 @@
 # 04 — двоичный файл с байтом NUL уходит агенту как есть
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T09:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S15-M1
 
@@ -42,8 +42,14 @@ into a copy; a file with NUL bytes and no BOM goes as it is» (`test/contract/ma
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/masking-send.test.ts`), снимает mutant
       (`git checkout -- src/main/agent/session/masking.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 1 with mutant S15-M1 (if (false) return null), 2 failed (claude, codex); exit 0 without it, 38 passed · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 1 with each mutant (S15-M1 if (false), indexOf(0) > 0, bytes[0] === 0), 2 failed each (claude, codex); exit 0 without them, 38 passed · mac - · ec9e750a9a5e6b4bc41c51abf8b768773acb0fbb
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0, 38 passed; the diff only adds one it · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` exit 0, 38 passed; the diff only adds one it · mac - · ec9e750a9a5e6b4bc41c51abf8b768773acb0fbb
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0; ci-ok not awaited · mac - · 54e4b01aca1e1210d7be4ef10aea73b48d1df820
+  - evidence: test-run pass · `pnpm typecheck` exit 0; `pnpm exec eslint test/contract/masking-send.test.ts` exit 0; ci-ok not awaited · mac - · ec9e750a9a5e6b4bc41c51abf8b768773acb0fbb
 
 ## Тесты
 
@@ -53,3 +59,17 @@ into a copy; a file with NUL bytes and no BOM goes as it is» (`test/contract/ma
 
 - `src/main/agent/session/masking.ts` — `textOf` (`:198`, проверка NUL на `:201`), `maskedFile` (`:623`, оригинал при `null` на `:635`).
 - `test/contract/masking-send.test.ts` — `KEY` (`:53`), `harness` (`:105`), блок `:256`, test UTF-16 и `data.bin` (`:325`, `:335`–`:336`).
+
+## Итог
+
+- Новый test `a binary file with a NUL byte goes as it is, though its ASCII part holds a key: no copy is written` в
+  `test/contract/masking-send.test.ts:351-371`, в блоке «what Session.send keeps as it is on %s» (оба Vendor-а), сразу
+  после test-а UTF-16. Два файла: `first.bin` — байт `0x00` и за ним ASCII `token=<ключ>\n`; `middle.bin` —
+  `token=<ключ>\n`, байт `0x00`, `trailer\n`. В тексте для агента пути обоих файлов, ни одного пути под `copiesDir`, байты
+  файлов не изменены. Один файл не держит все mutant-ы: NUL только первым пропускает `bytes[0] === 0`, NUL только в
+  середине — `indexOf(0) > 0`; поэтому файлов два (после review, round 2).
+- Mutant-ы на `masking.ts:201`, команда `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts`:
+  S15-M1 (`if (bytes.includes(0)) return null` → `if (false) return null`) — exit 1; `bytes.indexOf(0) > 0` — exit 1;
+  `bytes[0] === 0` — exit 1. Каждый раз красный только новый test, на claude и codex (2 failed). Без mutant-ов — exit 0,
+  38 passed.
+- Код верен и сейчас: правки в `src/main/agent/session/masking.ts` нет. Существующие test-ы не тронуты.
