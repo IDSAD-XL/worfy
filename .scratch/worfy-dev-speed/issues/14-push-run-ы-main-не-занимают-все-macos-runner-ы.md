@@ -1,7 +1,8 @@
 # 14: Push run-ы `main` не занимают все macOS runner-ы — PR не ждёт macOS в очереди, красный `main` виден за минуты
 
 Type: task
-Status: claimed 2026-12-13T02:13Z
+Status: done 2026-12-13T08:09Z
+PR: #2933
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрики «Доля code run-ов PR, где macOS job — critical path» (39.5 %
 при цели ≤ 20 %), «Merge-и с кодом поверх красного push-run-а, больше всего в одном эпизоде» (15 при цели ≤ 1) и «Часы
@@ -56,13 +57,17 @@ push. Очередь видна в run-ах:
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (round 2: 359 passed; red before the change: 24 failed) · mac - · d77a157d7a8577f272177a07186281ed80498ea8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (round 3: 363 passed; red before the change: 2 failed) · mac - · 56098b4acfcf769566d3b97d8b2ab76f66892faa
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (round 4: 364 passed; the YAML check red before the change on the run line) · mac - · 6685f00e87e1bca81f3b90401d756c93c405934b
+  - evidence: review pass · PR #2933 · - - · f1349d10198366ef246d15641107dfdf6c6c8649
 - [ ] Shell test `land` на новый вид push run-а (пропущенный или отменённый commit между двумя run-ами) — виновник и
       строка `main red since …` верные — exit 0, если правка трогает `land`.
   - evidence: test-run pass · `bash harness/bin/tests/land-stage.test.sh` exit 0 (passed 63; red before the change: 2 failed) · mac - · b351318a86f0de2d4dbfd1d4332066f50dbccb92
   - evidence: test-run pass · `bash harness/bin/tests/land-stage.test.sh` exit 0 (round 2: passed 64; the case red A, cancelled B, red C fails on the mutant of cancelledBelow) · mac - · d77a157d7a8577f272177a07186281ed80498ea8
+  - evidence: review pass · PR #2933 · - - · f1349d10198366ef246d15641107dfdf6c6c8649
 - [ ] Замер п. 3 в «Итог»: доля macOS как critical path ≤ 20 %; медиана ожидания macOS job-а push-а — число; merge-и
       поверх красного push-run-а и часы красного `main` — числа.
+  - evidence: review pass · PR #2933 · - - · f1349d10198366ef246d15641107dfdf6c6c8649
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49080779083/job/150989794747 · ci - · f1349d10198366ef246d15641107dfdf6c6c8649
 
 ## Итог
 
