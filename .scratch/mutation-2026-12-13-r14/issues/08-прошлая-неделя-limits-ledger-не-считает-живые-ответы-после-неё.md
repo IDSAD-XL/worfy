@@ -42,6 +42,7 @@ Run-а, как его шлёт сервис, даёт helper `asked` (`:425`); `
       → `record.ts >= bounds.start`» (`src/main/usage/ledger-view.ts:211`) красный, без mutant-а — зелёный. Исполнитель
       ставит mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts`),
       снимает mutant (`git checkout -- src/main/usage/ledger-view.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts` exit 1 with the replacement mutant (both upper bounds removed, ledger-view.ts:211 and ledger.ts:479; only the new test red), exit 0 without it (15 of 15); S24-M2 alone is equivalent: buildLedger drops responses outside the period at src/shared/usage/ledger.ts:479 and ledgerView cuts cache losses by the same bounds at src/main/usage/ledger-view.ts:296 · mac - · a8b9f4e7c114c11fb0aad2ce768d08069262e7f2
 - [ ] Ни один существующий test не изменён; остальные test-ы файла, `test/contract/transcript-index-worker.test.ts` и
       `test/contract/usage-service.test.ts` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/transcript-index-worker.test.ts test/contract/usage-service.test.ts` exit 0, 61 passed 1 skipped; the diff only adds one test · mac - · a8b9f4e7c114c11fb0aad2ce768d08069262e7f2
@@ -74,4 +75,7 @@ Run-а, как его шлёт сервис, даёт helper `asked` (`:425`); `
   «expected 1 to be +0», красный только новый test; только граница `ledger.ts:479` — exit 0 (её держит отбор
   `ledger-view.ts:211` для живых ответов); первый живой ответ недели отброшен (`live.filter(inBounds).slice(1)`) — exit 1,
   «expected 6 to be 7».
+- Orchestrator принял S24-M2 как эквивалентный mutant (`buildLedger`, `src/shared/usage/ledger.ts:479`, и отбор потерь
+  cache, `src/main/usage/ledger-view.ts:296`, режут по тем же границам периода); пункт 1 держит замена — обе верхние
+  границы сняты (`ledger-view.ts:211` и `ledger.ts:479`), новый test красный (exit 1), без mutant-а зелёный (exit 0).
 - Code story: [stories/08-прошлая-неделя-limits-ledger-не-считает-живые-ответы-после-неё.md](../stories/08-прошлая-неделя-limits-ledger-не-считает-живые-ответы-после-неё.md).
