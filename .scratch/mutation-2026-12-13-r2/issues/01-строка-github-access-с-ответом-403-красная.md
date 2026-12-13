@@ -1,7 +1,8 @@
 # 01 — Строка GitHub access первого запуска красная, когда GitHub отвечает на репозиторий 403
 
 Type: task
-Status: claimed 2026-12-13T02:21Z
+Status: done 2026-12-13T05:36Z
+PR: #2928
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
@@ -43,10 +44,13 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 1 with the mutant (refused dropped from denied, src/main/first-run/checks.ts:705), exit 0 without it · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
+  - evidence: review pass · PR #2928 · - - · 783e7a379d1101038cbe47d11ca5ffc2d1611ae6
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 0, 26 tests; git diff shows only an added test · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
+  - evidence: review pass · PR #2928 · - - · 783e7a379d1101038cbe47d11ca5ffc2d1611ae6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058272120/job/150908754476 · ci - · 783e7a379d1101038cbe47d11ca5ffc2d1611ae6
 
 ## Тесты
 
