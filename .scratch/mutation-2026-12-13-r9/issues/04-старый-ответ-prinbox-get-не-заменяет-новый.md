@@ -1,7 +1,7 @@
 # 04 — старый ответ `prInbox.get` не заменяет новый в Pull requests
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:38Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
@@ -43,7 +43,9 @@ test-е на `:1346` (`preload` и `render(<PullRequestsView />)`): `view()` (`:
       зелёный. Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/pr-inbox/usePrInbox.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 1 with the mutant (newest() without the request-order check), exit 0 without it · mac - · 1de9f3cbb678d7a8f41f33628ecbdb310db4e54a
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/pr-inbox-view.test.tsx` exit 0, 100 passed; the diff only adds a test · mac - · 1de9f3cbb678d7a8f41f33628ecbdb310db4e54a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +56,15 @@ test-е на `:1346` (`preload` и `render(<PullRequestsView />)`): `view()` (`:
 
 - `src/renderer/pr-inbox/usePrInbox.ts` — `newest` (`:52`, проверка на `:53`), `load` (`:59`), `readPrInboxOnOpen` (`:130`).
 - `test/unit/pr-inbox-view.test.tsx` — `row` (`:48`), `snapshotOf` (`:96`), `Answers` (`:162`), `preload` (`:165`), блок polish 125 (`:1327`).
+
+## Итог
+
+- Новый test в `test/unit/pr-inbox-view.test.tsx:1408`, последний в блоке «the read on opening the view
+  (worfy-polish 125)». Обычный `prInbox.get` придержан на promise, который test отпускает сам; чтение при открытии вида
+  отвечает snapshot-ом со строкой «New title» сразу. Потом первый запрос отвечает snapshot-ом со строкой «Old title» —
+  в списке остаётся «New title», «Old title» нет. Таймеров нет.
+- Код верен и сейчас: правки в `src/renderer/pr-inbox/usePrInbox.ts` нет. Существующие test-ы не тронуты; файл —
+  100 passed.
+- Mutant M2 (убрано `|| (applied.get(projectId) ?? 0) > request`, `usePrInbox.ts:53`) — exit 1, красный только новый
+  test. Ещё два mutant-а тоже красные только на нём: убрано `applied.set(projectId, request)` (`:54`) и в `load`
+  `if (!newest(projectId, request)) return` заменено на вызов без проверки (`:71`). Без mutant-а — exit 0.
