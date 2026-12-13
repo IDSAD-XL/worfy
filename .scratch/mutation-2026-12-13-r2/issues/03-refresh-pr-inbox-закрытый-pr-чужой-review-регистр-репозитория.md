@@ -1,0 +1,60 @@
+# 03 — `refresh` PR inbox: закрытый PR уходит, «Review requested» только для текущего пользователя, репозиторий без учёта регистра
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M2, M3 и M4
+
+Кто: агент. Глубина review — `low`.
+
+## Что происходит
+
+На коммите `9bd6ece6f` PR inbox (список PR-ов, которые ждут человека) умеет перечитать один PR вне очереди поиска —
+`refresh(repo, number)` (`src/main/github/inbox.ts:583`; его зовут уведомления GitHub, `src/main/github/inbox-notifications.ts:264`, и чтение
+одного PR для pr-follow, `src/main/ipc/actions.ts:56`):
+
+- `:590` — Project берёт PR, если его репозиторий совпадает с одним из репозиториев Profile без учёта регистра.
+- `:606` — PR, которого нет или который уже не `OPEN` (влит, закрыт), уходит из inbox (`state.members.delete`).
+- `:607` — новый PR входит в inbox; `reviewRequested` — только если review запрошен у текущего пользователя
+  (`cache.viewer`).
+
+Три выживших mutant-а, test-ы остаются зелёными. Test `refresh` (`test/contract/pr-inbox.test.ts:310`) проверяет только
+открытый PR, review у текущего пользователя и то же написание репозитория.
+
+- M2 — убрано `pull.state !== 'OPEN'` (`:606`): влитый или закрытый PR остаётся в inbox до следующего поиска (до 5
+  минут, `INBOX_SEARCH_INTERVAL_MS`, `:59`), хотя уведомление о слиянии уже пришло.
+- M3 — `reviewRequested` по любому запросу review (`:607`): после `refresh()` PR, где review ждут от коллеги, попадает
+  в «Review requested» человека.
+- M4 — сравнение репозитория с учётом регистра (`:590`): `refresh('Owner/Repo', n)` при `owner/repo` в Profile ничего
+  не делает, и PR из уведомления не обновляется. Ключ PR (`keyOf`, `:139`) регистр уже опускает.
+
+## Что делаем
+
+Добавить три test-а в `test/contract/pr-inbox.test.ts`, рядом с test-ом `refresh` (`:310`):
+
+1. PR в inbox после `tick()`, потом stand-in GitHub отдаёт его с `state: 'MERGED'` (`stubPull` переносит `extra.pull`,
+   `:71`); после `refresh(API, n)` этого PR нет ни в одной группе `snapshot`.
+2. Новый PR, review запрошен у другого login-а (не `ME`); после `refresh(API, n)` PR в inbox, но не в группе
+   `needs-review`.
+3. Новый PR в `API`; `refresh` с тем же именем в другом регистре (`API.toUpperCase()`): PR прочитан и стоит в inbox.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+## Готово, когда
+
+- [ ] Новые test-ы в `test/contract/pr-inbox.test.ts` убивают каждый свой mutant: «убрать `pull.state !== 'OPEN'`»
+      (`src/main/github/inbox.ts:606`), «`reviewRequested` по любому запросу» (`:607`), «сравнение репозитория с учётом
+      регистра» (`:590`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает файл
+      (`node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts`), снимает mutant (`git checkout`) и записывает
+      exit code каждого из трёх прогонов с mutant-ом и прогона без mutant-а как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/contract/pr-inbox.test.ts` — критерии 1 и 2 (extend: рядом с test-ом `refresh`, `:310`)
+
+## Где в коде
+
+- `src/main/github/inbox.ts` — `keyOf` (`:139`), `refresh` (`:583`), сравнение репозитория (`:590`), уход PR (`:606`), `reviewRequested` (`:607`).
+- `test/contract/pr-inbox.test.ts` — `stubPull` (`:71`), test `refresh` (`:310`).
