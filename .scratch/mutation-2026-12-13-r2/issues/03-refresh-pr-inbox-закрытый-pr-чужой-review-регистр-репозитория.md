@@ -1,7 +1,7 @@
 # 03 — `refresh` PR inbox: закрытый PR уходит, «Review requested» только для текущего пользователя, репозиторий без учёта регистра
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M2, M3 и M4
 
