@@ -1019,6 +1019,20 @@ describe('SessionPanel', () => {
     expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
   })
 
+  // mutation-2026-12-13-r11 ticket 06: a turn waiting for a permission answer still runs, and the
+  // chat's own line points at Interrupt — so the header's Interrupt stays enabled and stops the turn.
+  it('interrupts from the header while the Session waits for a permission answer this window cannot show', async () => {
+    answers['orchestrator.view'] = () => ({ view: view({ state: 'needs_permission' }) })
+    answers['agent.requests'] = () => ({ requests: [] })
+    await mountPanel()
+    await vi.waitFor(() => expect(screen.getByTestId('session-request-unseen').textContent).toBe('The Session waits for an answer this window cannot show. Interrupt refuses the request.'))
+    const interrupt = screen.getByTestId('session-interrupt') as HTMLButtonElement
+    expect(interrupt.textContent).toMatch(/^Interrupt/u)
+    expect(interrupt.disabled).toBe(false)
+    fireEvent.click(interrupt)
+    expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
+  })
+
   // worfy-polish ticket 208: SnippetRuns around the chat's Transcript.
   it('a command block of the chat has Run, over the Session Claude Code names', async () => {
     answers['terminal.snippet.list'] = () => []
