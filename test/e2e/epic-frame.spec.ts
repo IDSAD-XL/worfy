@@ -16,7 +16,7 @@ import { epicStatusSchema, type Ticket } from '../../src/shared/workflow/types'
 import { readyWave, ticketLevels } from '../../src/shared/workflow/waves'
 import { canvasReady, expectSettledWithoutOverlaps, flowPositionsInOnePass, launchApp, oneBoxEachInOnePass, parkPointer, repoRoot, settledBoxes, settledRead, showSidebarSection, ticketCardCuts, type LaunchedApp } from './helpers'
 import { snapshotThemes } from './snapshots'
-import { measuresReference, REFERENCE_LIMIT_MS, START_RATIO, slowReference, startBudget } from './start-budget'
+import { measuresReference, RUNNER_START_CAP_MS, startBudget, startFailures } from './start-budget'
 import { settled } from './wait'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
@@ -1215,20 +1215,21 @@ test('an Auberge-sized Project is interactive within 3 s and pans and zooms smoo
     test.info().annotations.push({ type: 'perf', description: `hoverToLit=${hoverMs}ms` })
     if (enforce) expect(hoverMs).toBeLessThanOrEqual(100)
 
-    const budget = startBudget(referenceMs, process.env)
+    const ratioBudget = startBudget(referenceMs, process.env)
+    const budget = measuresReference(process.env) ? `ratio budget ${ratioBudget} ms, ceiling ${RUNNER_START_CAP_MS} ms` : `budget ${ratioBudget} ms`
     const reference =
       starts.length > 0 ? `a one-Ticket Project ${starts.join(', ')} ms, each in app data of its own, median ${referenceMs} ms` : 'no one-Ticket reference off GitHub Actions'
     console.log(
-      `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; budget ${budget} ms); ` +
+      `auberge-size: interactive ${interactiveMs} ms after the window's page started loading (${reference}; ${budget}); ` +
         `pan/zoom 5 s: ${frames.length} frames, median ${fps} fps, longest frame ${longest} ms; ${ticketsDrawn} Ticket Nodes in the DOM`,
     )
     test.info().annotations.push({
       type: 'perf',
       description: `interactive=${interactiveMs}ms reference=${referenceMs}ms referenceStarts=${starts.join('/') || 'none'} referenceData=fresh medianFps=${fps} longestFrame=${longest}ms frames=${frames.length}`,
     })
-    // The one-Ticket start is checked on its own first: a slow one must not raise the budget with it.
-    expect(slowReference(referenceMs, process.env), `the one-Ticket start against the runner's known start, at most ${REFERENCE_LIMIT_MS} ms`).toBeNull()
-    expect(interactiveMs, `interactive within ${budget} ms: 3 s, or on GitHub Actions ${START_RATIO} × the ${referenceMs} ms of a one-Ticket Project`).toBeLessThanOrEqual(budget)
+    // Three checks, each failing with its own text: the one-Ticket start against the runner's known start,
+    // the Auberge-sized start against the runner's ceiling, and against 5 × the one-Ticket start (3 s off GitHub Actions).
+    expect(startFailures(interactiveMs, referenceMs, process.env), `interactive in ${interactiveMs} ms against a one-Ticket Project's ${referenceMs} ms`).toEqual([])
     // Frame rates depend on the machine: CI only prints them, WORFY_PERF=1 on the developer's Mac checks them.
     if (enforce) {
       expect(fps).toBeGreaterThanOrEqual(55)
