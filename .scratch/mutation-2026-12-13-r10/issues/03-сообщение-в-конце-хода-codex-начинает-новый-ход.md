@@ -1,7 +1,8 @@
 # 03 — Сообщение, отправленное в конце хода Codex, начинает новый ход
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:18Z
+Branch: mutation-2026-12-13-r10/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S12-H2
 
