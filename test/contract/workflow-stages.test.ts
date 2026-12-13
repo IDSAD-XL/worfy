@@ -589,6 +589,40 @@ describe('the repository of each Ticket and the ancestry of a deployed commit (w
     expect(ticket(await readerOver(profile, () => [tracked(4, 'demo/04', true)], [], () => 0, gitCalls, git).read(second, modelOf(second, [claimed(4, null)])), 4)).toMatchObject({ stage: 'closing' })
     expect(isAncestor()).toBe(1)
   })
+
+  // mutation-2026-12-13-r3 ticket 11: the head SHA and the marks of a Ticket in work come from its open PR only, and a
+  // blocked Ticket (it waits for the owner) is still read in its repository.
+  const markedPipeline: PipelineStage[] = [{ kind: 'queued' }, { kind: 'implementing' }, { kind: 'ci' }, { kind: 'agent-review' }, { kind: 'check', name: 'windows' }, { kind: 'gate-merge' }, { kind: 'closing' }, { kind: 'done' }]
+  const markedProfile: PipelineProfile = { name: '', mode: 'full', finish: 'pr-green-ci', pipeline: markedPipeline, pipelineReason: null, e2eLock: null, repos: [] }
+  const green = [{ name: 'check', state: 'success', startedAt: null, completedAt: null }]
+  const reviewed = [{ context: 'review', state: 'SUCCESS', at: '2026-10-17T11:00:00Z' }]
+
+  it('a Ticket in work whose earlier PR is closed and whose branch went on: the head of the branch, not the marks of the old PR', async () => {
+    const root = join(dir, 'closed')
+    const OLD = 'c'.repeat(40)
+    const NEW = 'd'.repeat(40)
+    // The closed PR was reviewed on its own head; the branch has a new commit since.
+    const closed = { ...tracked(4, 'demo/04'), state: 'CLOSED', headSha: OLD, checks: green, markStatuses: reviewed } as unknown as TrackedPull
+    const gitCalls: string[][] = []
+    const plain = stubGit(() => 1, gitCalls)
+    const git: NonNullable<StageSources['git']> = async (cwd, args) => (args[0] === 'for-each-ref' ? { code: 0, stdout: `demo/04\t${NEW}\n` } : plain(cwd, args))
+    const asked: [string, string[]][] = []
+    const snapshot = await readerOver(markedProfile, () => [closed], asked, () => 1, gitCalls, git).read(root, modelOf(root, [claimed(4, null)]))
+    expect(asked).toEqual([[root, ['demo/04']]])
+    // No open PR and no mark on the new head: the Ticket is still being implemented.
+    expect(ticket(snapshot, 4)).toMatchObject({ stage: 'implementing', passed: ['queued'], rework: false })
+  })
+
+  it('a blocked Ticket with an open PR keeps its PR, its CI and the marks of its head', async () => {
+    const root = join(dir, 'blocked')
+    const open = { ...tracked(5, 'demo/05'), checks: green, markStatuses: reviewed } as unknown as TrackedPull
+    const blocked: Ticket = { ...claimed(5, null), statusRaw: 'blocked 2026-10-17T15:00Z', state: 'blocked', blockedReason: 'waits for the owner', waits: 'owner' }
+    const asked: [string, string[]][] = []
+    const snapshot = await readerOver(markedProfile, () => [open], asked).read(root, modelOf(root, [blocked]))
+    expect(asked).toEqual([[root, ['demo/05']]])
+    // The open PR passes Implementing and CI, the review mark on its head passes Agent review.
+    expect(ticket(snapshot, 5)).toMatchObject({ stage: 'check/windows', passed: ['queued', 'implementing', 'ci', 'agent-review'], blocked: { reason: 'waits for the owner' }, waits: 'owner' })
+  })
 })
 
 describe('where gh and git run', () => {

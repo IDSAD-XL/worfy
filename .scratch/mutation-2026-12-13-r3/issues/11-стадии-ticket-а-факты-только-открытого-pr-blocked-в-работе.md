@@ -1,7 +1,7 @@
 # 11 — Стадии Ticket-а: headSha и marks только открытого PR; blocked Ticket остаётся в работе
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:06Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M10 и M11
 
