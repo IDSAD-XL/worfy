@@ -49,6 +49,7 @@ starts without a person» (`:157`): `hooksOf` (`:166`) зовёт `sdkQueryFacto
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts`), снимает
       mutant (`git checkout -- src/main/vendors/claude/query.ts`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts` exit 0; with mutant query.ts push guard line removed exit 1; with mutant options.ts push guard dropped from the chain exit 1 · mac - · d791afa7fd33a2749b2b32a27276a020d7d93ae5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts` exit 0 (30 passed); with mutant query.ts push guard dropped for unattended requests exit 1 · mac - · f93d0f6d011c020c70921775dcf43c02ed1aef30
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts` exit 0 (29 passed, only additions to the file) · mac - · d791afa7fd33a2749b2b32a27276a020d7d93ae5
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
@@ -76,3 +77,8 @@ starts without a person» (`:157`): `hooksOf` (`:166`) зовёт `sdkQueryFacto
 - Mutant S19-H1 (строка `...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard })` удалена,
   `query.ts:510`) — exit 1, красный только test `:224`. Второй mutant (push guard убран из цепочки `eachGuard`,
   `options.ts:967`) — exit 1, красный только test `:224`. Без mutant-ов — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
+- Доработка после review: третий test `:243` — тот же push-запрос так, как его передаёт Session по расписанию
+  (`src/main/vendors/claude/session.ts`: `unattended: true`, `attended`, `toolUse`), push guard стоит за memory
+  guard-ом и всё равно отказывает с «push waits». Mutant «push guard не передаётся при `unattended`»
+  (`|| request.unattended === true` в условии `query.ts:510`) — exit 1, красный только test `:243`; без него — exit 0,
+  30 passed. `pnpm typecheck`, `eslint` файла — exit 0.

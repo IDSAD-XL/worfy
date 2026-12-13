@@ -60,12 +60,44 @@ Code: `test/unit/agent-query-factory.test.ts:236-239` · key lines: 238
 - Требование: [Что делаем, п. 3](../issues/01-push-guard-доходит-до-настоящего-claude-code.md#что-делаем)
 - Риски и пробелы test-ов: not recorded.
 
-## 4. Как проверено
+## 4. Session по расписанию без человека: push guard за memory guard-ом
+
+Code: `test/unit/agent-query-factory.test.ts:243-254` · key lines: 247, 249, 250, 253
+
+```ts
+    it('hands the push guard of a scheduled run to the hook of a Session that starts without a person', async () => {
+      const run = await hooksOf({
+        ...request(),
+        cwd: join(home, 'repo'),
+        unattended: true,
+        attended: () => false,
+        toolUse: () => undefined,
+        pushGuard: () => ({ allow: false, reason: 'push waits' }),
+      })
+      expect(run).toBeDefined()
+      expect(await run?.(call('Bash', { command: 'git push origin main' }), new AbortController().signal)).toMatchObject({ decision: 'deny', reason: 'push waits' })
+    })
+```
+
+- Что делает: строит запрос так, как его передаёт Session по расписанию (`src/main/vendors/claude/session.ts`:
+  `unattended: true`, `attended`, `toolUse` вместе с push guard-ом), и ждёт, что hook отказывает в
+  `git push origin main` с причиной push guard-а.
+- Почему здесь: review PR нашёл, что test-ы шагов 2–3 строят запрос без `unattended`, а настоящая Session по
+  расписанию — с ним; тогда push guard стоит за memory guard-ом.
+- Без него: mutant «push guard не передаётся при `unattended`» (`|| request.unattended === true` в условии
+  `query.ts:510`) выживает и в этом файле, и в `test/contract/schedule-claude-push.test.ts`: push Session по
+  расписанию — ровно та, что без человека, — снова уходит без владельца.
+- Требование: [Что происходит](../issues/01-push-guard-доходит-до-настоящего-claude-code.md#что-происходит)
+- Риски и пробелы test-ов: `attended` здесь всегда `false`; Session, которую в том же процессе вернули человеку, с
+  push guard-ом не проверена.
+
+## 5. Как проверено
 
 `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts`: с mutant-ом S19-H1 (строка `query.ts:510`
 удалена) — exit 1, красный только test «hands the push guard…»; с mutant-ом «push guard убран из цепочки `eachGuard`»
-(`options.ts:967`) — exit 1, красный тот же test; без mutant-ов — exit 0, 29 из 29. `pnpm typecheck`, `pnpm lint` —
-exit 0.
+(`options.ts:967`) — exit 1, красный тот же test; без mutant-ов — exit 0, 29 из 29. После review: с mutant-ом
+«push guard не передаётся при `unattended`» — exit 1, красный только test шага 4; без него — exit 0, 30 из 30.
+`pnpm typecheck`, `pnpm lint` — exit 0.
 
 ## Проверить себя
 
