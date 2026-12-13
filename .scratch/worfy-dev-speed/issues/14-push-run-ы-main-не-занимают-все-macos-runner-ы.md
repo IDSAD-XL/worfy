@@ -123,3 +123,10 @@ macOS job ждёт runner 0–67 min, а 2026-12-04 ждал 4 h 17 min. Commit,
 **Раунд 3.** Часть считается не начавшейся, только если поля `runner_name` и `runner_id` есть в ответе и оба пусты (`null`,
 `''`, `0`), а `steps` — пустой массив; отсутствующее поле — «начался», красный (раньше `?? ''`/`?? 0` делали его пустым);
 новые случаи в `test/contract/ci-workflow.test.ts`, mutant `noRunner` → `true` убит.
+
+**Раунд 4 (ci.yml не принят GitHub-ом).** Причина: строка `run:` шага `The jobs of this run` без кавычек YAML содержала
+`: ` (`|| echo '… cannot be read: a cancelled …'`) — это не валидный YAML, и GitHub отклонял файл до старта job-ов (run
+`failure` без job-ов). Текст исправлен на `cannot be read, so a cancelled …`; файл читается js-yaml (10 job-ов). Новый
+contract test ищет `: ` в значениях без кавычек. Группы `concurrency` по shard-у остаются: схема GitHub
+(`job-concurrency`) разрешает в них контексты `github`, `needs`, `strategy`, `matrix`. Head раунда 1 (`63fe30832`) этой
+строки не имел и читается js-yaml без ошибки; почему его run тоже кончился без job-ов, локально не найдено.

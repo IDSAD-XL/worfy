@@ -147,6 +147,15 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(items(under(input, '        options:'))).toEqual(['check', 'full-macos'])
   })
 
+  // GitHub rejects a workflow that is not valid YAML before any job starts: the run ends failure with no job ("a workflow
+  // file issue"), and no ci-ok ever reports. An unquoted value may not hold `: ` (head ed4d75f72 of PR #2933 had
+  // `run: … || echo 'cannot be read: a cancelled …'`, and every run of its branch failed so).
+  it('is valid YAML in the lines a text check can see: no unquoted value holds ": "', () => {
+    expect(plainScalarProblems(readFileSync(WORKFLOW, 'utf8').split(/\r?\n/))).toEqual([])
+    const sample = ["        run: gh api x || echo 'cannot be read: stays red'", '      - name: a: b', '      - uses: a@1 # v6: pinned', '        run: |', '          echo "a: b"', "        run: 'quoted: fine'"]
+    expect(plainScalarProblems(sample)).toEqual(["1: run: gh api x || echo 'cannot be read: stays red'", '2: - name: a: b'])
+  })
+
   it('may only read the repository: permissions are contents: read and nothing else, but ci-ok also reads the jobs of its run', () => {
     // The one job-level block is ci-ok's (the describe of the macOS jobs of a push): contents: read and actions: read.
     expect(code().filter((line) => /permissions/.test(line))).toEqual(['permissions:', '    permissions:'])
@@ -472,7 +481,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     // The tip of main and the jobs of the run first, for a superseded macOS job of a push (the describe of the macOS jobs of a push).
     expect(runs('ci-ok')).toEqual([
       'echo "sha=$(git ls-remote origin refs/heads/main | cut -f1)" >>"$GITHUB_OUTPUT"',
-      'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read: a cancelled macOS job stays red\'',
+      'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read, so a cancelled macOS job stays red\'',
       'node scripts/ci-ok.mjs',
     ])
   })
@@ -747,6 +756,34 @@ describe('Windows CI: every unit and contract test file, and every Harness shell
     }
   })
 })
+
+/**
+ * The lines (`<number>: <trimmed text>`) whose unquoted value is not valid YAML: it holds `: ` before any ` #` comment.
+ * Comment lines and the lines of a block scalar (`run: |`) are left out.
+ */
+function plainScalarProblems(lines: string[]): string[] {
+  const problems: string[] = []
+  // the indent of the key whose block scalar the deeper lines below it belong to, -1 outside one
+  let block = -1
+  lines.forEach((line, at) => {
+    const text = line.trim()
+    if (block >= 0 && (text === '' || indent(line) > block)) return
+    block = -1
+    if (text === '' || text.startsWith('#')) return
+    const entry = text.startsWith('- ') ? text.slice(2).trimStart() : text
+    const colon = entry.endsWith(':') && !entry.includes(': ') ? entry.length - 1 : entry.indexOf(': ')
+    const value = (colon >= 0 && !/^['"]/.test(entry) ? entry.slice(colon + 1) : entry).trim()
+    if (value === '' || /^['"[{&*!]/.test(value)) return
+    if (/^[|>]/.test(value)) {
+      block = indent(line)
+      return
+    }
+    // a comment after the value (` # v6` after a pinned action) is valid YAML: only the part before it counts
+    const plain = value.split(' #')[0] ?? ''
+    if (plain.includes(': ') || plain.endsWith(':')) problems.push(`${at + 1}: ${text}`)
+  })
+  return problems
+}
 
 /** The lines of the step named `name` of a job's lines, trimmed, the `- ` of its first line removed. */
 function stepOf(lines: string[], name: string): string[] {
@@ -2341,7 +2378,7 @@ describe('ci.yml: a push to main runs the macOS jobs of its newest commit, not o
       "if: github.event_name == 'push'",
       'env:',
       'GH_TOKEN: ${{ github.token }}',
-      'run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read: a cancelled macOS job stays red\'',
+      'run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo \'The jobs of this run cannot be read, so a cancelled macOS job stays red\'',
     ])
     expect(stepOf(lines, 'Every job the run needs succeeded')).toEqual([
       'name: Every job the run needs succeeded',

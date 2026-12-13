@@ -842,7 +842,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read: a cancelled macOS job stays red'
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read, so a cancelled macOS job stays red'
       - name: Every job the run needs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}

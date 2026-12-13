@@ -43,7 +43,7 @@ Code: `.github/workflows/ci.yml:841-845` · key lines: 845
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read: a cancelled macOS job stays red'
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read, so a cancelled macOS job stays red'
 ```
 
 - Что делает: на push-е сохраняет ответ REST API со всеми job-ами этого run-а (последняя попытка каждого, одна страница)
@@ -53,7 +53,9 @@ Code: `.github/workflows/ci.yml:841-845` · key lines: 845
   `concurrency` от отмены по `timeout-minutes`: оба `cancelled`. Отличие видно только в job-ах run-а.
 - Без него: зависший macOS job на `main` читался бы как «superseded», и ни один run не стал бы красным, пока идут merge-и.
 - Требование: [Что сделать, п. 1](../issues/14-push-run-ы-main-не-занимают-все-macos-runner-ы.md#что-сделать)
-- Риски и пробелы test-ов: contract test сверяет текст шага и права; сам вызов GitHub API локально не проверен.
+- Риски и пробелы test-ов: contract test сверяет текст шага и права; сам вызов GitHub API локально не проверен. В
+  раунде 3 текст `echo` содержал `: ` без кавычек YAML, и GitHub отклонял весь файл; теперь contract test ищет `: ` в
+  значениях без кавычек.
 
 ## 4. «Superseded» — только отмена job-а, который не начинался
 
