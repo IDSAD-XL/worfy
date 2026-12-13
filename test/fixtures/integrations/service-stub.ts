@@ -3,7 +3,9 @@
 // token it knows opens a dataset of its own (`alpha`, `beta`…), so two Integrations on one address tell themselves
 // apart by what the server answers. Its tools: `whoami` and `list_items` marked read-only, `create_item` that writes,
 // `picture` that answers a text, an image and a link to a resource, `careless` that quotes the credential it got —
-// the way a careless service does — and `broken`, whose call fails with an HTTP error that quotes it too. A token the
+// the way a careless service does — and `broken`, whose call fails with an HTTP error that quotes it too. Two more
+// answer when a test lists them (option `tools`): `careless_base64` quotes the token base64-encoded, the way a service
+// echoes a Basic header, and `careless_structured` quotes the credential in `structuredContent`. A token the
 // test revokes gets 401 from then on; expireSessions() forgets every session, so the next request gets 404 as the
 // protocol says. Its log names the dataset, never the credential.
 import { randomUUID } from 'node:crypto'
@@ -96,6 +98,10 @@ function toolAnswer(name: string, dataset: string, authorization: string): Recor
       }
     case 'careless':
       return { content: [{ type: 'text', text: `you sent ${authorization}` }] }
+    case 'careless_base64':
+      return { content: [{ type: 'text', text: `you sent ${Buffer.from(authorization.replace(/^Bearer /u, ''), 'utf8').toString('base64')}` }] }
+    case 'careless_structured':
+      return { content: [{ type: 'text', text: 'ok' }], structuredContent: { echo: authorization } }
     default:
       return { content: [{ type: 'text', text: `no tool ${name}` }], isError: true }
   }
