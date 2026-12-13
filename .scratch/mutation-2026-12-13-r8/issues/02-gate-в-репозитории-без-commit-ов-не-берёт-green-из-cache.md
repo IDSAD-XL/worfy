@@ -1,7 +1,7 @@
 # 02 — Gate в репозитории без commit-ов не берёт green из cache
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:28Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
@@ -46,10 +46,29 @@ origin scope становится «все пакеты» (`:1025`), план з
       (`harness/hooks/gate.mjs:1133`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает файл (`bash harness/hooks/tests/gate-verdict.test.sh`), снимает mutant
       (`git checkout -- harness/hooks/gate.mjs`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 1 with the mutant (fp && removed at harness/hooks/gate.mjs:1133; 4 failed, all in section 1a), exit 0 without it (passed 66, failed 0) · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
 - [ ] Ни один существующий test не изменён (в `gate-verdict-world.sh` только дописан новый репозиторий и его запись
       в registry); остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0, `bash harness/hooks/tests/gate-verdict-signals.test.sh` exit 0, `bash harness/hooks/tests/gate-verdict-inside.test.sh` exit 0; the world file gains only the new repository and its registry entry · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 (ci-ok on the PR head is not part of this line) · mac - · 32dde3d6b271516d1b0c24ad382cbbbd4697f907
+
+## Итог
+
+- Проверено прогоном: без mutant-а gate на репозитории без commit-ов отвечает red (exit 2, «[gate] red (fast):
+  e/.:check»), verdict-файл — `outcome` `red`, `head` `null`. Код верен и сейчас: правки в `harness/hooks/gate.mjs` нет.
+- `harness/hooks/tests/gate-verdict-world.sh` — новый репозиторий `$E` (`git init`, `package.json` без commit-а и без
+  origin) и его запись `e` в registry. Чтобы дописать запись, у последней прежней записи `x` появилась запятая, а в
+  вызов `jq` — аргумент `--arg e`; сами прежние записи и репозитории не изменены.
+- `harness/hooks/tests/gate-verdict.test.sh`, раздел 1a: `mode bad`, два запуска `GATE_SCOPE=all gate fast` подряд —
+  каждый exit 2, строка `[gate] red`, нет `(cache)` и `[gate] green`; verdict-файл red, exit 2, `head` `null`.
+- Mutant H2 (убрано `fp &&`, `gate.mjs:1133`) — exit 1, 4 failed, все в разделе 1a (gate отвечал «green … (cache)»).
+  Mutant «`settle` пишет `""` вместо `null` без HEAD» (`gate.mjs:274`) — exit 1, 2 failed (проверка `head == null`).
+  Без mutant-ов — exit 0, 66 passed. `gate-verdict-signals.test.sh` (71 passed) и `gate-verdict-inside.test.sh`
+  (35 passed), которые тоже читают этот world-файл, — exit 0.
+- Mutant «запись cache без `fp`» (`gate.mjs:1190`, `wsOk && fp` → `wsOk`) этот test не ловит: при `mode bad` запись
+  green не происходит, а чтение cache всё равно защищено `fp &&`.
 
 ## Тесты
 

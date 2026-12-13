@@ -37,6 +37,20 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "
 else bad "an edit of a tracked file: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
 git -C "$R" checkout -q -- package.json
 
+# --- 1a. No commit yet: no fingerprint, so never a cache hit -----------------------------
+# A project right after `git init` has no HEAD: its fingerprint is empty, there is no cache file,
+# and an empty fingerprint must not equal the empty "nothing cached". The script fails, so the gate
+# is red, and a second run with nothing changed is red again, not «green … (cache)».
+mode bad
+for i in 1 2; do
+    out="$(cd "$E" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    if [ "$rc" -eq 2 ] && [[ "$out" == *"[gate] red (fast): e/.:check"* ]] && [[ "$out" != *"(cache)"* ]] && [[ "$out" != *"[gate] green"* ]]; then
+        ok "no commit, run $i: a failing script is red, not green from the cache"
+    else bad "no commit, run $i: exit 2 and «[gate] red» expected (rc=$rc, out: ${out:0:300})"; fi
+    verdict "no commit, run $i -> outcome red, exit 2, no head" "$E" '.outcome == "red" and .exit == 2 and .key == "e" and .head == null'
+done
+mode ok
+
 # --- 2. Red; a second run overwrites the file -----------------------------------------
 mode bad; touched
 out="$(cd "$R" && GATE_SCOPE=all node "$GATE" full </dev/null 2>&1)"; rc=$?
