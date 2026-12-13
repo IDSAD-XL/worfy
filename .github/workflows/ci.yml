@@ -22,7 +22,7 @@ name: CI
 #   Its limit: a push to main, or a run by hand, checks only the last commit (HEAD^1..HEAD), so a push
 #   of several commits leaves the earlier ones unchecked here. The pull request of each change was
 #   checked against its own base before the merge; a direct push of several commits is not.
-# - linux-tests: pnpm test on Linux in 4 shards (vitest --shard), files in a random order. A pull
+# - linux-tests: pnpm test on Linux in 3 shards (vitest --shard), files in a random order. A pull
 #   request runs only the unit and contract test files its diff touches (scripts/affected-tests.mjs,
 #   from the base ci-scope.mjs names, output tests-base): every shard computes the same list and
 #   hands it to vitest (WORFY_TEST_FILES, read by scripts/vitest-electron.mjs), and --shard splits the
@@ -64,9 +64,12 @@ name: CI
 #   time on one 4-CPU runner, the likely cause of its flaky tests. An earlier try with 4 shards
 #   failed on Git Bash's /tmp, which test/global-setup-git-bash.ts now fixes for every vitest process.
 #   The Harness shell tests (test/contract/harness-scripts-<n>.test.ts; as one file the longest of
-#   shard 3/3, 354-617 s) run in two jobs of their own, "windows (harness-scripts 1/2)" and
-#   "(harness-scripts 2/2)", each with half of them; the three shards leave those files out. A pull
-#   request narrows these jobs as it narrows linux-tests: the shards split the list, and the two
+#   shard 3/3, 354-617 s) run in three jobs of their own, "windows (harness-scripts 1/3)" to
+#   "(harness-scripts 3/3)", each a third of them split by their measured Windows seconds
+#   (test/harness-shell-tests.ts, inPart and MEASURED_SECONDS); the three shards leave those files
+#   out. In two parts, split by name, the longer one ended last in 117 of the 365 code runs of pull
+#   requests of 2026-11-30 … 12-07, 12-14 min a job (worfy-dev-speed ticket 13). A pull request
+#   narrows these jobs as it narrows linux-tests: the shards split the list, and the three
 #   harness-scripts jobs run only when the list has one of those files.
 # - windows-e2e: pnpm test:e2e on Windows, whenever macos-e2e runs, in 8 shards for every spec file.
 #   A pull request runs only the spec files its diff asks for (scripts/e2e-specs.table.json, output
@@ -109,8 +112,8 @@ name: CI
 # harness-standalone comes on top when it changes harness/, package.json or this file. The push to main runs
 # them all: 8 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package, harness-standalone), three of
 # which wait for a free runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for
-# at most 20 of them (lint-typecheck, 4 linux-tests, 5 windows, 8 windows-e2e and the Linux and
-# Windows parts of harness-standalone).
+# at most 20 of them (lint-typecheck, 3 linux-tests, 6 windows, 8 windows-e2e and the Linux and
+# Windows parts of harness-standalone); test/contract/ci-workflow.test.ts counts them.
 #
 # The manual run stays: Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <ref> -f
 # job=check` (lint, typecheck and the Linux shards — the batch run of a Wave) and `-f job=full-macos`
@@ -215,14 +218,16 @@ jobs:
     if: fromJSON(needs.changes.outputs.expect)['linux-tests']
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    # Three shards: the fourth gave its place to the third part of the Windows shell tests under the
+    # limit of 20 Linux and Windows jobs (worfy-dev-speed ticket 13). With four, a shard took 4-5 min
+    # (median of the pull requests of 2026-11-30 … 12-07), far from the longest Windows job.
     strategy:
       fail-fast: false
       matrix:
         shard:
-          - 1/4
-          - 2/4
-          - 3/4
-          - 4/4
+          - 1/3
+          - 2/3
+          - 3/3
     steps:
       # Two commits, as in the job changes: scripts/affected-tests.mjs compares the merge commit of a
       # pull request with its first parent.
@@ -548,8 +553,8 @@ jobs:
           retention-days: 14
 
   # pnpm test on Windows: the job full-suite of the Windows workflow, one call per shard: three vitest
-  # shards of every file but the Harness shell tests, and two parts of those shell tests. For
-  # ci-ok, needs.windows.result is the result of all five: a failed or cancelled one makes it red.
+  # shards of every file but the Harness shell tests, and three parts of those shell tests. For
+  # ci-ok, needs.windows.result is the result of all six: a failed or cancelled one makes it red.
   windows:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['windows']
@@ -560,8 +565,9 @@ jobs:
           - 1/3
           - 2/3
           - 3/3
-          - harness-scripts 1/2
-          - harness-scripts 2/2
+          - harness-scripts 1/3
+          - harness-scripts 2/3
+          - harness-scripts 3/3
     uses: ./.github/workflows/windows-tests.yml
     with:
       mode: full

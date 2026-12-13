@@ -244,8 +244,8 @@ export const SPEC_TABLE = 'scripts/e2e-specs.table.json'
 // stays. windows-e2e has 8: about 363 s of tests each by the Windows times (the longest 433 s in the
 // five measured runs) and at most 137 s of setup, within the 10 min of worfy-dev-speed ticket 01; in
 // 4 shards of Playwright's --shard the last one ended 16-22 min into the run. Its 8 jobs share the
-// limit of 20 Linux and Windows jobs at a time with the 5 of windows and the 5 of lint-typecheck and
-// linux-tests: 18 in one run.
+// limit of 20 Linux and Windows jobs at a time with the 6 of windows, the 4 of lint-typecheck and
+// linux-tests and the 2 of harness-standalone: 20 in one run (test/contract/ci-workflow.test.ts).
 export const E2E_SHARDS = { 'macos-e2e': 3, 'windows-e2e': 8 }
 // Full runs: the parts of macos-tests when it runs every file — a push to main, a run by hand, a pull
 // request whose list cannot be made. In one job the suite took 41-45 min of the job's 45 and once ran
