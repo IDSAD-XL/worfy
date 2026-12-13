@@ -697,8 +697,11 @@ files of the same name in the repository are not read. These two places are fixe
 The text can be selected. The wheel moves the Canvas until the Node is clicked, and then it scrolls the text. Find searches
 the text of HANDOFF.
 
-**The ADR section.** It is in the sidebar's rail after the Epics, with the count of ADRs in its header. It shows the active
-Project's ADRs whatever the sidebar's Project switcher says. A row shows the number, the
+**The ADR section.** It is in the sidebar's rail after the Epics, with the count of ADRs in its header. It follows the sidebar's
+Project switcher. Under one Project it shows that Project's ADRs. Under "All Projects" it shows the open Project's ADRs
+first, then those of every other Project of the window's Machine that has ADRs, each under its name; the other Projects'
+lists are read each time the section comes into the panel. A click on an ADR of another Project opens that Project, then
+the ADR. A row shows the number, the
 title and the status, sorted by number. The title is the first `# ` heading, or the file name without one. The status is
 what follows the status label, without the final dot, looked for in the first 20 lines. The label is `docs.adr_status_label`
 of the Profile, or `Status` without one; the old `Статус` is read as well. A file without such a line has no status.
