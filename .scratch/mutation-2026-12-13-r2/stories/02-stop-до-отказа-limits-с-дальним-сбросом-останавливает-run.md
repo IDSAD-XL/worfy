@@ -88,3 +88,23 @@ Code: `test/contract/autopilot-limits-switch.test.ts:552-567` · key lines: 555,
    - Ответ: `cycle.stopping` ставит только шаг Stop в очереди run-а, а он стоит позади шага отказа; синхронно `stop()`
      ставит лишь `stopRequested`.
    - Строки: `src/main/autopilot/run.ts:3577-3581`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13-r2 02 (Stop pressed before a Limits refusal with a far reset stops the Autopilot run). Test-only: no file under src/ changed, no existing test changed (only new tests). No sleep or timing bound added. The «Итог» line numbers and exit codes match.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): mutant «only `run.cycle.stopping`» (`run.ts:3578`) → exit 1, only the new test red; reviewer's own «another stop reason» (`run.ts:3579`) → exit 1; clean → exit 0 three runs in a row. The test is deterministic: `SessionRegistry` calls observers synchronously in subscription order (`src/main/agent/session/registry.ts:126`); the run's observer is subscribed at start (`run.ts:2660`), so the refusal step is queued before `stop()` sets `stopRequested` (`run.ts:1961`).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: medium — ticket mutation-2026-12-13-r2 02 (one reviewer for five test-only PRs)
+> Review tokens: 90587 for the five PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head 1a10cd54d, now 2a025176e.
+
+Code: `src/main/agent/session/registry.ts:126-126` · key lines: 126
+
+```ts
+        for (const observer of this.observers) {
+```

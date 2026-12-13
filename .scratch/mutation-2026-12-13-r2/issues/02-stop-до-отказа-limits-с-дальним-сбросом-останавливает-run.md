@@ -1,7 +1,8 @@
 # 02 — Stop, нажатый до отказа Limits со сбросом дальше 24 h, останавливает run Autopilot без ожидания
 
 Type: task
-Status: claimed 2026-12-13T02:21Z
+Status: done 2026-12-13T06:03Z
+PR: #2929
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 
@@ -43,9 +44,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts` exit 1 with the mutant run.cycle.stopping at run.ts:3578 (only the new test red: waiting-until in the journal), exit 0 after git checkout · mac - · d65f8302b6aea2ef9c3de436ff485af08bd654be
+  - evidence: review pass · PR #2929 · - - · 2a025176ed67aa1752126d4f34ec2e7cade52331
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-limits-switch.test.ts` exit 0, 21 of 21; the diff only adds one test · mac - · d65f8302b6aea2ef9c3de436ff485af08bd654be
+  - evidence: review pass · PR #2929 · - - · 2a025176ed67aa1752126d4f34ec2e7cade52331
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058274702/job/150909586403 · ci - · 2a025176ed67aa1752126d4f34ec2e7cade52331
 
 ## Тесты
 
