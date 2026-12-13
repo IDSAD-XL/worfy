@@ -1,7 +1,7 @@
 # 04 — Transcript index видит Run-ы второй папки Claude: test-ы на `answersOf` и `runFile`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:12Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H4 и H5
 
