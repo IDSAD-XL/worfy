@@ -117,7 +117,8 @@ function revealIn(text: string, reveal: readonly string[] | undefined, table: Pl
   let opened = text
   for (const placeholder of reveal ?? []) {
     const value = table.valueOf(placeholder)
-    if (value !== undefined) opened = opened.replaceAll(placeholder, value)
+    // A replacer function: a replacement string would read `$$`, `$&`, `` $` `` and `$'` in the value as patterns.
+    if (value !== undefined) opened = opened.replaceAll(placeholder, () => value)
   }
   return opened
 }
