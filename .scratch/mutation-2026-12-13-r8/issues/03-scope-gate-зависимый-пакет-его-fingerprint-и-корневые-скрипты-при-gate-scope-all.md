@@ -1,7 +1,8 @@
 # 03 — Scope gate: зависимый пакет, его fingerprint и корневые скрипты при `GATE_SCOPE=all`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:29Z
+Branch: mutation-2026-12-13-r8/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H3 и H4; раздел «Выжившие — MED», находка M1
 
