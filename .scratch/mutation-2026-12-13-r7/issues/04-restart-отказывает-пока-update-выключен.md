@@ -36,8 +36,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/main/ipc/update.ts:124`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает test (`node scripts/vitest-electron.mjs test/contract/update-restart.test.ts`), снимает mutant
       (`git checkout -- src/main/ipc/update.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts` exit 1 with the mutant (enabled check dropped in restart), exit 0 without it · mac - · 714287f6db2b21eb72a60319b3fd33c6f9705dd9
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts` exit 0, 53 passed 1 skipped, no existing test changed · mac - · 714287f6db2b21eb72a60319b3fd33c6f9705dd9
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 714287f6db2b21eb72a60319b3fd33c6f9705dd9
 
 ## Тесты
 
@@ -47,3 +50,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/ipc/update.ts` — `restart` (`:122`), проверка `enabled` (`:124`), `rollback` (`:131`), `Restarts` в `appUpdate` (`:423`).
 - `test/contract/update-restart.test.ts` — блок `The service` (`:797`), test выключенного сервиса (`:805`).
+
+## Итог
+
+- Код верен: новый test зелёный на текущем `src/main/ipc/update.ts`, правки кода нет.
+- Один test в `test/contract/update-restart.test.ts` (`:813`), в блоке `The service` сразу за test-ом выключенного
+  сервиса: `UpdateService` с `enabled: false` и stub-ом `Restarts` отказывает в `restart('now')` и в roll back, stub-ы
+  `restart` и `rollback` не вызваны. Существующие test-ы не тронуты.
+- Mutant M1 (в `restart` убрано `!this.options.enabled ||`, `update.ts:124`): новый test красный, exit 1; без него —
+  53 passed, 1 skipped, exit 0.
+- Второй mutant: то же в `rollback` (`update.ts:133`) — новый test красный, exit 1.
+- `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не запускался (бриф: на этом Mac он зависает); `ci-ok` ждёт
+  Orchestrator.
