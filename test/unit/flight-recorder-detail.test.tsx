@@ -283,6 +283,18 @@ describe('the detail panel', () => {
     expect(field('start-source')).toBe('a transcript')
     expect(field('end-source')).toBe('none: cut off at the last event about it in any source')
   })
+
+  it('Overview of a Ticket: «Block» rows of that Ticket only, not of another Ticket of the Run', async () => {
+    const at = Date.parse('2026-10-18T00:00:00.000Z')
+    const block = (ticket: string, reason: string) => ({ ticket, at, until: at + 60_000, reason, waits: null, cleared: false, source: 'journal' as const })
+    const blocks = [block('worfy-pipeline/03', 'reason A of ticket 03'), block('worfy-pipeline/05', 'reason B of ticket 05')]
+    await show(runViewSchema.parse({ ...NIGHT, timeline: { ...NIGHT.timeline, blocks } }))
+    await select('ticket:worfy-pipeline/03')
+    const rows = within(panel()).getAllByTestId('run-history-detail-block').map((row) => row.querySelector('td')?.textContent ?? '')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toContain('reason A of ticket 03')
+    expect(rows.join('\n')).not.toContain('reason B of ticket 05')
+  })
 })
 
 describe('the block «Auto-approval» (worfy-auto-approve ticket 08)', () => {
@@ -362,6 +374,29 @@ describe('«GitHub did not answer» and «Retry»', () => {
       fireEvent.click(within(screen.getByTestId('run-history-github')).getByRole('button', { name: 'Retry' }))
     })
     expect(screen.getByTestId('run-history-github').textContent).toContain('GitHub did not answer: HTTP 502')
+  })
+
+  it('a «Retry» that answers after another Run was chosen leaves that Run on screen', async () => {
+    const held = deferred()
+    const other = twoWaves()
+    await show(withoutGithub(), NIGHT, { more: [{ item: TWO_WAVES_ITEM, view: other }], retry: () => held.promise })
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('run-history-github')).getByRole('button', { name: 'Retry' }))
+    })
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('run-history-choose'), { target: { value: TWO_WAVES } })
+    })
+    const otherTicket = other.timeline.spans.find((span) => span.kind === 'ticket')!.id
+    expect(rowOf(otherTicket)).not.toBeNull()
+    // The night Run's answer comes now: the screen keeps showing the Run the person chose.
+    await act(async () => {
+      held.answer({ ok: true, value: NIGHT })
+      await held.promise
+    })
+    expect((screen.getByTestId('run-history-choose') as HTMLSelectElement).value).toBe(TWO_WAVES)
+    expect(rowOf(otherTicket)).not.toBeNull()
+    expect(rowOf('ticket:worfy-pipeline/07')).toBeNull()
+    expect(rowOf(IMPL_07_RETRY)).toBeNull()
   })
 })
 
