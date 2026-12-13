@@ -1,7 +1,8 @@
 # 05 — Последняя Stage Ticket-а не теряется в Ticket path
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:19Z
+Branch: mutation-2026-12-13-r10/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S13-M3
 
