@@ -169,6 +169,30 @@ describe('the folder of a Vendor account in the list of folders of the Machine (
     expect(snapshot(claudeWork)).toEqual(before)
   })
 
+  it('a folder the list no longer ties to an account stops marking its Sessions with the old one (mutation-2026-12-13-r3 ticket 09)', async () => {
+    // The same registry reads the list twice: first the folder belongs to account `a1`, then the list names it with no
+    // account (the account was removed in Settings → Vendors, the folder stayed). The second read carries no `account`.
+    let account: string | null = 'a1'
+    const registry = new ClaudeHomeRegistry({ homes: async () => [{ folder: claudeWork, account }], listWorktrees: async () => [] })
+    const first = await registry.sessions({ path: repo, local: true })
+    expect(first.live.map((session) => [session.sessionId, session.account])).toEqual([[LIVE, 'a1']])
+    account = null
+    const second = await registry.sessions({ path: repo, local: true })
+    expect(second.live.map((session) => [session.sessionId, session.account ?? null])).toEqual([[LIVE, null]])
+    expect(second.history.map((session) => session.account ?? null)).toEqual(second.history.map(() => null))
+    expect(second.history.length).toBeGreaterThan(0)
+    expect((await registry.live({ path: repo, local: true })).map((session) => [session.sessionId, session.account ?? null])).toEqual([[LIVE, null]])
+  })
+
+  it("live() gives the live Session of the account folder with that account's id (mutation-2026-12-13-r3 ticket 09)", async () => {
+    // Only the live Sessions, the history not read: the Project's live list must still tell the second account's
+    // Session from one of the first account.
+    const { claudeHomeFolders } = await import('../../src/main/storage/vendor-homes')
+    const registry = new ClaudeHomeRegistry({ homes: () => claudeHomeFolders(), listWorktrees: async () => [] })
+    const live = await registry.live({ path: repo, local: true })
+    expect(live.map((session) => [session.sessionId, session.account])).toEqual([[LIVE, workId]])
+  })
+
   it('the rule of Resume sees the live process in the account folder and refuses to start a second one on its transcript', async () => {
     const { knownSessions } = await import('../../src/main/agent/app-node-sessions')
     const { resumeVerdict } = await import('../../src/main/agent/resume')
