@@ -300,6 +300,34 @@ describe('the popover', () => {
     expect(localStorage.getItem(`worfy.quotes:${storeKey}`)).not.toContain(bytesOf('shot.png'))
   })
 
+  it('Save while an image is still being read keeps the popover and asks to wait: the image is not lost', async () => {
+    // main's copy of the image is held until the test lets it go; the rest answers as the common stub does.
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: unknown) => Promise<unknown> }
+    const common = bridge.invoke
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    bridge.invoke = (channel, input) => (channel === 'agent.attach' ? held.then(() => common(channel, input)) : common(channel, input))
+    render(<Harness />)
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const popover = await screen.findByTestId('quote-popover')
+    fireEvent.change(within(popover).getByTestId('quote-popover-file'), { target: { files: [new File(['x'], 'slow.png', { type: 'image/png' })] } })
+    fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: 'x' } })
+    fireEvent.click(within(popover).getByTestId('quote-popover-save'))
+    await waitFor(() => expect(within(popover).getByTestId('quote-popover-error').textContent).toBe('Wait for the images to be read.'))
+    expect(screen.getByTestId('quote-popover')).toBe(popover)
+    expect(screen.queryByTestId('quote-tray')).toBeNull()
+    expect(readQuotes(storeKey).drafts).toEqual([])
+    // The image read, Save keeps the comment with it.
+    await act(async () => release())
+    await waitFor(() => expect(within(popover).getAllByTestId('quote-popover-image')).toHaveLength(1))
+    fireEvent.click(within(popover).getByTestId('quote-popover-save'))
+    await waitFor(() => expect(screen.queryByTestId('quote-popover')).toBeNull())
+    expect(readQuotes(storeKey).drafts).toMatchObject([{ text: 'x', images: [keptImage('slow.png')] }])
+  })
+
   it('counts the images of the other comments in the tray against the 10 of a message', async () => {
     const others: QuoteComment[] = Array.from({ length: 2 }, (_, index): QuoteComment => ({
       id: `o${index}`,
