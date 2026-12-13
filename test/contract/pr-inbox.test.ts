@@ -323,6 +323,54 @@ describe('the search of a Project', () => {
     await inbox.refresh(OTHER, 3)
     expect(detailsAsked(gh)).toHaveLength(2)
   })
+
+  it('refresh(repo, number) drops a PR that is merged now, before the next search', async () => {
+    const gh = world([stubPull(API, 1), stubPull(API, 2)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    expect(inbox.snapshot('p1').search?.found).toEqual([`${API}#1`, `${API}#2`])
+    gh.set([stubPull(API, 1, { pull: { state: 'MERGED' } }), stubPull(API, 2)])
+    clock += MINUTE
+
+    await inbox.refresh(API, 1)
+    expect(searches(gh)).toHaveLength(1)
+    expect(detailsAsked(gh).at(-1)).toEqual([`${API}#1`])
+    const snapshot = inbox.snapshot('p1')
+    expect(rowsOf(snapshot)).toEqual([`${API}#2`])
+    expect(snapshot.search?.found).toEqual([`${API}#2`])
+  })
+
+  it('refresh(repo, number) of a new PR whose review waits on a colleague puts it in the inbox, not in needs-review', async () => {
+    const gh = world([stubPull(API, 1)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    gh.set([stubPull(API, 1), stubPull(API, 5, { author: ANA, requested: ['dev-bob'], updatedAt: '2026-11-10T09:01:00Z' })])
+    clock += MINUTE
+
+    await inbox.refresh(API, 5)
+    expect(detailsAsked(gh).at(-1)).toEqual([`${API}#5`])
+    const snapshot = inbox.snapshot('p1')
+    expect(snapshot.search?.found).toEqual([`${API}#1`, `${API}#5`])
+    const needsReview = snapshot.groups.find((group) => group.group === 'needs-review')!
+    expect(needsReview.rows.map((row) => row.number)).not.toContain(5)
+  })
+
+  it('refresh(repo, number) matches the repository of the Project in any letter case', async () => {
+    // GitHub spells the repository in capitals, as its notification names it; the Project reads it in lower case.
+    const spelled = API.toUpperCase()
+    const gh = world([stubPull(spelled, 1)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    gh.set([stubPull(spelled, 1), stubPull(spelled, 4, { author: ANA, requested: [ME], updatedAt: '2026-11-10T09:01:00Z' })])
+    clock += MINUTE
+
+    await inbox.refresh(spelled, 4)
+    expect(detailsAsked(gh).at(-1)).toEqual([`${spelled}#4`])
+    const snapshot = inbox.snapshot('p1')
+    expect(snapshot.search?.found).toContain(`${API}#4`)
+    const needsReview = snapshot.groups.find((group) => group.group === 'needs-review')!
+    expect(needsReview.rows.map((row) => row.number)).toEqual([4])
+  })
   it('11 PRs: their details in pages of 10 and 1', async () => {
     const gh = world(Array.from({ length: 11 }, (_, index) => stubPull(API, index + 1)))
     const inbox = reader(gh, [project('p1', [API])])

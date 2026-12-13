@@ -1,7 +1,7 @@
 # 03 — `refresh` PR inbox: закрытый PR уходит, «Review requested» только для текущего пользователя, репозиторий без учёта регистра
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T02:21Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M2, M3 и M4
 
@@ -47,7 +47,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       регистра» (`:590`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает файл
       (`node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts`), снимает mutant (`git checkout`) и записывает
       exit code каждого из трёх прогонов с mutant-ом и прогона без mutant-а как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 1 with each mutant (M2 inbox.ts:606 state check removed, M3 :607 reviewRequested on any request, M4 :590 case-sensitive repo), exit 0 without · mac - · 0c3baa1ddb1f56bedc774ec0d9e9303cee8537ea
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 0, 66 of 66; the diff only adds three tests · mac - · 0c3baa1ddb1f56bedc774ec0d9e9303cee8537ea
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -58,3 +60,20 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/github/inbox.ts` — `keyOf` (`:139`), `refresh` (`:583`), сравнение репозитория (`:590`), уход PR (`:606`), `reviewRequested` (`:607`).
 - `test/contract/pr-inbox.test.ts` — `stubPull` (`:71`), test `refresh` (`:310`).
+
+## Итог
+
+- Три новых test-а в `test/contract/pr-inbox.test.ts` (`:327`, `:343`, `:358`), сразу после test-а `refresh`;
+  существующие test-ы и код не менялись. Код и сейчас верен: без mutant-ов файл зелёный, 66 из 66, exit 0.
+- `:327` — PR, влитый после поиска (`state: 'MERGED'`), уходит из inbox после `refresh`. Строк групп мало: такой PR
+  и с mutant-ом M2 не попал бы ни в одну группу, его отсекает `groupOf` (`src/main/github/inbox-groups.ts:113`).
+  Поэтому test проверяет ещё `snapshot.search.found` — список ключей `state.members` (`src/main/github/inbox.ts:641`).
+  Mutant M2 (убрано `pull.state !== 'OPEN'`, `:606`) — exit 1.
+- `:343` — новый PR Ana, review ждут от другого login-а: PR в `search.found`, но не в группе `needs-review`.
+  Mutant M3 (`reviewRequested` по любому запросу, `:607`) — exit 1.
+- `:358` — Project читает `demo-org/api`, а GitHub и уведомление пишут репозиторий заглавными: `refresh` в другом
+  регистре читает PR, он в `search.found` и в `needs-review`. Отступление от буквы тикета: PR в stand-in GitHub
+  заведён под заглавным написанием, а не под `API`. Stand-in (`test/fixtures/gh/gh-stub.mjs:334`) сравнивает имя
+  репозитория с учётом регистра, настоящий GitHub — без; с PR под `API` запрос `DEMO-ORG/API#4` вернул бы «нет
+  такого PR» и без mutant-а. Так test не трогает stand-in, который вне следа тикета. Mutant M4 (сравнение с учётом
+  регистра, `:590`) — exit 1.
