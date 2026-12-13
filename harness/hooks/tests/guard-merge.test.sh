@@ -533,6 +533,25 @@ E=(HARNESS_HOME="$T/hh-none" HOME="$T/home-legacy" USERPROFILE="$T/home-legacy")
 rule "a broken registry in the old place only: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
 E=(HARNESS_HOME="$T/hh-none" CLAUDE_GATE_CONFIG="$T/hh-none/gone.json")
 rule "CLAUDE_GATE_CONFIG names a registry that is not there: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+# Only a registry that is not there at all is missing (gate-paths.mjs noGateRegistry): a dangling link
+# where it goes and a gate/ folder that cannot be searched are a registry that cannot be read, though fs.existsSync says
+# no file for both. Each runs only where the system made the link or the mode stops this user (not Git Bash, not root).
+mkdir -p "$T/hh-link/gate" "$T/hh-locked/gate"
+ln -s "$T/nowhere.json" "$T/hh-link/gate/config.json" 2>/dev/null
+if [ -L "$T/hh-link/gate/config.json" ]; then
+    E=(HARNESS_HOME="$T/hh-link" USERPROFILE="$HOME")
+    rule "a dangling link where the registry goes: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+else
+    echo "skip a dangling link where the registry goes: this system made no symbolic link"
+fi
+chmod 000 "$T/hh-locked/gate"
+if [ ! -x "$T/hh-locked/gate" ]; then
+    E=(HARNESS_HOME="$T/hh-locked" USERPROFILE="$HOME")
+    rule "a gate/ folder that cannot be searched: git push origin main -> deny" push-main "$(bash_ 'git push origin main' "$N")"
+else
+    echo "skip a gate/ folder that cannot be searched: the mode does not stop this user"
+fi
+chmod 755 "$T/hh-locked/gate"
 E=()
 rule "with the registry: git push origin main in the registered project -> deny" push-main "$(bash_ 'git push origin main')"
 rule "with the registry: git push --force origin HEAD:feature in the registered project -> deny" push-force "$(bash_ 'git push --force origin HEAD:feature' "$W")"

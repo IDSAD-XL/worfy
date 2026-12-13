@@ -711,17 +711,24 @@ const USER_RULES_CUT = 10_000
 const README_USER_RULES_GAP = 'User rules can push the part `common` over the limit, and it then spills:'
 
 describe('the rules contexts on Codex, against the additionalContextLimit Codex spills at', () => {
-  /** The additionalContext inject-rules.mjs of the installed plugin gives for `part` on `event`, with `userRules` in the slot of the user's own rules. */
-  function context(part: string, event: string, userRules?: string): string {
+  /**
+   * The additionalContext inject-rules.mjs of the installed plugin gives for `part` on `event`, with `userRules` in the
+   * slot of the user's own rules. `inProject`: a stand-in bin/profile answers that a profile covers the folder, so the
+   * part orchestrator is the whole one; without it the folder is in no project (an empty Harness home, no registry)
+   * and orchestrator is the short form of worfy-polish 241.
+   */
+  function context(part: string, event: string, userRules?: string, inProject = false): string {
     const harnessHome = mkdtempSync(join(root, 'rules-size-'))
     if (userRules !== undefined) {
       mkdirSync(join(harnessHome, 'user'))
       writeFileSync(join(harnessHome, 'user', 'rules.md'), userRules)
     }
+    const covered = join(harnessHome, 'covered-profile.mjs')
+    if (inProject) writeFileSync(covered, 'process.stdout.write("{}")\n')
     const own = Object.fromEntries(Object.entries(process.env).filter(([key]) => !MACHINE_VARIABLES.test(key)))
     const result = spawnSync(scriptNode(), [join(pluginRootOf(approvedHome), 'hooks', 'inject-rules.mjs'), part], {
       input: JSON.stringify({ hook_event_name: event, cwd: root }),
-      env: { ...own, CLAUDE_PLUGIN_ROOT: REAL_PLUGIN_ROOT, HARNESS_HOME: harnessHome },
+      env: { ...own, CLAUDE_PLUGIN_ROOT: REAL_PLUGIN_ROOT, HARNESS_HOME: harnessHome, ...(inProject ? { CLAUDE_PROFILE_BIN: covered } : {}) },
       encoding: 'utf8',
     })
     expect([result.status, result.stderr]).toEqual([0, ''])
@@ -730,14 +737,19 @@ describe('the rules contexts on Codex, against the additionalContextLimit Codex 
 
   // At this commit the margin is about 1 %: orchestrator 2481 tokens by bytes/4 with this root (about 2467
   // with a 60-character macOS root), common 1493. None of the three holds a path of the machine: they are the
-  // same on every runner. The suite checks the size, not the spill.
+  // same on every runner. The suite checks the size, not the spill. The short orchestrator of a folder in no project is
+  // measured too, and is shorter than the whole one.
   row(7, `the Harness's own rules contexts fit Codex's limit of ${CODEX_CONTEXT_LIMIT_TOKENS} tokens (approximate, bytes/4, as Codex's estimator is not in the repo)`, () => {
     const contexts = [
-      ['SessionStart orchestrator', context('orchestrator', 'SessionStart')],
+      ['SessionStart orchestrator', context('orchestrator', 'SessionStart', undefined, true)],
+      ['SessionStart orchestrator, no project', context('orchestrator', 'SessionStart')],
       ['SessionStart common', context('common', 'SessionStart')],
       ['SubagentStart common', context('common', 'SubagentStart')],
     ] as const
     expect(contexts[0][1]).toContain(REAL_PLUGIN_ROOT)
+    expect(contexts[0][1]).toBe(readFileSync(join(pluginRootOf(approvedHome), 'hooks', 'rules', 'orchestrator.md'), 'utf8').replace(/\n+$/, '').split('${CLAUDE_PLUGIN_ROOT}').join(REAL_PLUGIN_ROOT))
+    expect(contexts[1][1]).toContain(REAL_PLUGIN_ROOT)
+    expect(approximateTokens(contexts[1][1])).toBeLessThan(approximateTokens(contexts[0][1]))
     const sizes = contexts.map(([name, text]) => `${name}: ${approximateTokens(text)}`)
     expect(
       contexts.filter(([, text]) => approximateTokens(text) > CODEX_CONTEXT_LIMIT_TOKENS).map(([name]) => name),

@@ -31,6 +31,23 @@ export function gateConfigFile(env = process.env, cwd) {
     return !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current
 }
 
+// Whether this machine has no gate registry at all for `cwd`: no CLAUDE_GATE_CONFIG and nothing at the path
+// gateConfigFile gives ($HARNESS_HOME/gate/config.json, else the old ~/.claude/gate/config.json). The Harness is
+// not set up here (a fresh container of an eval run): bin/profile exits 1 there ("registry … cannot be read:
+// ENOENT"), which means no folder is in a project, not a profile that cannot be read. Only ENOENT of lstat counts
+// as missing: a dangling link where the registry goes, a gate/ folder that cannot be searched, and a registry
+// CLAUDE_GATE_CONFIG names that is gone are a registry that cannot be read. hooks/guard.mjs (section 6) and
+// hooks/inject-rules.mjs (the part orchestrator) read the same answer from here.
+export function noGateRegistry(env = process.env, cwd) {
+    if (env.CLAUDE_GATE_CONFIG) return false
+    try {
+        fs.lstatSync(gateConfigFile(env, cwd))
+        return false
+    } catch (e) {
+        return e?.code === "ENOENT"
+    }
+}
+
 // The folder of the markers, the verdict files and the cache; CLAUDE_GATE_STATE is for tests.
 export function gateStateDir(env = process.env, cwd) {
     return env.CLAUDE_GATE_STATE || path.join(harnessHome(env, cwd), "gate", "state")

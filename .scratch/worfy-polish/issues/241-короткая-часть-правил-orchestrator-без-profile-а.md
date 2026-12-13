@@ -1,7 +1,7 @@
 # 241 — Короткая часть правил orchestrator-а в папке без profile-а: plugin добавляет ~7 тысяч token-ов к каждому вызову модели
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:20Z
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
 причина 2 из «Итог» Ticket-а 239.
@@ -49,3 +49,41 @@ Source: Ticket 239 (разложение цены на решённый run пи
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
+
+**Правка.**
+
+- Новая короткая часть `harness/hooks/rules/orchestrator-no-profile.md` — 982 знака (полная `orchestrator.md` —
+  9 519). Первая строка та же, `# worfy Harness — orchestrator rules`. В ней: что делать без profile-а (сказать
+  один раз; без `qmd`, без ticket CLI; файл состояния искать в репозитории и спросить, прежде чем заводить), ответ до
+  поиска и пункт Phase 2 «No profile — no reviewer by default» теми же словами, что в полной части.
+- `harness/hooks/inject-rules.mjs orchestrator` один раз вызывает `bin/profile -C <папка Session-и>`. Короткая часть
+  идёт, когда `profile` выходит с кодом 3 или когда он падает на машине без реестра Harness вообще. Полная часть
+  идёт в проекте с profile-ом, при сломанном profile-е или реестре и когда `bin/profile` не ответил за 5 s (тогда
+  одна строка в stderr). Hook укладывается в свой timeout 10 s. Product Session и Session Assistant-а не получают
+  ни одной из двух форм, как и раньше.
+- Проверка «реестра нет совсем» теперь одна на двоих: `noGateRegistry` в `harness/hooks/gate-paths.mjs`. Её читают
+  раздел 6 `guard.mjs` (Ticket 242) и `inject-rules.mjs`. Отсутствующим считается только `ENOENT` от `lstat`.
+  Битая символическая ссылка на месте реестра и папка `gate/` без права поиска — это реестр, который нельзя
+  прочитать: guard по-прежнему отказывает в push в `main`, и hook даёт полную часть. Раньше `fs.existsSync` в guard
+  считал оба случая «реестра нет» (низкая находка review PR #2905, Ticket 242).
+- `orchestrator.md`: код `3` в «Project profile» и пункт Phase 2 называют оба условия: `3` и `1` без реестра
+  Harness. В папке без profile-а Ticket, где названа глубина review, считается просьбой о review. Test-ы сравнивают
+  пункт Phase 2 целиком, до следующего «- **», и строки кодов 3 и 1/2 целиком (низкие находки 2–4 review PR #2903).
+- Feature page `docs/features/skills-agents-and-hooks.md` (английская) описывает короткую форму и случаи реестра.
+
+**Экономия на наборе пилота, оценка** (4 знака ≈ 1 token; набор и цены — из Ticket-а 239). Пилот шёл на машине без
+реестра: `profile` выходил с кодом 1 (ENOENT), и теперь там идёт короткая часть.
+
+- Против части на commit-е пилота (8 361 знак): 7 379 знаков ≈ 1.8 тысячи token-ов на вызов. Запись в cache:
+  54 × 1.8 тысячи × 8 USD за миллион ≈ 0.80 USD. Чтение: 984 × 1.8 тысячи × 0.2 USD за миллион ≈ 0.36 USD. Всего
+  ≈ 1.16 USD — 6.6 % разницы цены `worfy` и `bare-bypass` (17.471 USD).
+- Против полной части сейчас (9 519 знаков, после Ticket-а 240): 8 537 знаков ≈ 2.1 тысячи token-ов на вызов;
+  ≈ 0.92 + 0.42 = 1.34 USD, 7.7 %.
+- Повторный run на подписке не делался: это решение Orchestrator-а.
+
+**Test-ы, красные до правки.** `harness/hooks/tests/rules-hooks.test.sh`, раздел 2c: папка вне реестра (код 3) и
+машина без реестра дают короткую часть; зарегистрированный проект, сломанный реестр (и в старом месте), пропавший
+`CLAUDE_GATE_CONFIG`, битая ссылка, `gate/` без права поиска и зависший `bin/profile` дают полную; размер короткой
+части ≤ 1 500 знаков. `harness/hooks/tests/guard-merge.test.sh`: битая ссылка и `gate/` без права поиска —
+отказ в push в `main`. `test/contract/codex-parity.test.ts` меряет обе формы против предела Codex: полную в
+проекте, короткую вне его.

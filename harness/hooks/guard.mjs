@@ -65,7 +65,7 @@ import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import { codexAgent, isCodexInput, isHarnessAgent, READ_ONLY_AGENTS } from "./codex-input.mjs"
 import { git as GIT, harnessHome as harnessHomeOf } from "./eval-env.cjs"
-import { gateConfigFile } from "./gate-paths.mjs"
+import { gateConfigFile, noGateRegistry } from "./gate-paths.mjs"
 import { cachedProfile } from "./hook-cache.mjs"
 
 // bin/ of this Harness: the folder above hooks/, found from this script's real file.
@@ -1799,21 +1799,6 @@ function marksAndFields() {
     }
 }
 
-// No gate registry on this machine at all: no file where bin/profile looks for it for `dir` ($HARNESS_HOME/gate/config.json,
-// else the old ~/.claude/gate/config.json; gate-paths.mjs) and no CLAUDE_GATE_CONFIG naming one. The Harness is not set up
-// here (a fresh container of an eval run), so no folder is in a project and there is no bin/land to send a merge or a
-// push to: bin/profile still exits 1 there ("registry … cannot be read: ENOENT"), which the gate and stop.mjs rightly
-// read as "not verified", but for this section it is "no project". A registry that is there but cannot be read, and one
-// CLAUDE_GATE_CONFIG names that is gone, stay a profile that cannot be read.
-function noRegistry(dir) {
-    if (process.env.CLAUDE_GATE_CONFIG) return false
-    try {
-        return !fs.existsSync(gateConfigFile(process.env, dir))
-    } catch {
-        return false
-    }
-}
-
 // The profile of the project a folder is in (bin/profile -C <folder> --json), read once per folder: null — no project
 // (exit 3, or no registry on this machine) or no bin/profile; {profile: null, unread} — it could not be read. Between calls the answer is kept by
 // hook-cache.mjs, as long as none of the files it was computed from (the registry, the profile files, the folder's git)
@@ -1832,7 +1817,7 @@ function projectProfile(dir, left) {
             process.env,
             cwdOf()
         )
-        if (r.status === 3 || (r.status !== 0 && noRegistry(at))) read = null
+        if (r.status === 3 || (r.status !== 0 && noGateRegistry(process.env, at))) read = null
         else if (r.error || r.status !== 0) read = { profile: null, unread: r.error ? `${r.error.code || r.error.message}` : `exit ${r.status}: ${firstLine(r.stderr)}` }
         else
             try {
@@ -2084,7 +2069,7 @@ if (bash) silentCheck()
 // there is not asked of land, the main Session merges and a Subagent is refused; the other rules hold. A PR whose base is
 // not the main branch (the night branch of a night run, read with gh pr view) is not asked of land either. A profile that cannot be read refuses a merge and a status write;
 // a push is judged with the main branch git tells (origin/HEAD, else main and master). A registry that is there but cannot
-// be read is such a profile; no registry at all (noRegistry) is no project, so every rule here is silent, the merge and
+// be read is such a profile; no registry at all (noGateRegistry of gate-paths.mjs) is no project, so every rule here is silent, the merge and
 // status rules as the push ones: there is no project and no bin/land on that machine to send any of them to.
 // shortcut: lexical, as every rule here: a script that runs gh or git itself (`node -e "…spawnSync('gh', …)"`), a
 // destination behind a variable the guard cannot read, a remote's own push refspecs (remote.<name>.push), the REST

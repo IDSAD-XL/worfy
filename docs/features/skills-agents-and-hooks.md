@@ -282,7 +282,7 @@ Claude Code runs these commands on its events. The limit is in seconds.
 
 | Event | Command | Limit | What it does |
 |---|---|---|---|
-| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session; nothing in a Product Session or the Session of the Assistant |
+| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session, a short form where no profile covers the folder; nothing in a Product Session or the Session of the Assistant |
 | `SessionStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules; nothing in the Session of the Assistant |
 | `SessionStart` | `inject-rules.mjs product` | 10 | The rules of a Product Session; nothing in any other Session |
 | `SessionStart` | `inject-rules.mjs assistant` | 10 | The rules of the Session of the Assistant (`WORFY_SESSION_KIND=assistant`); nothing in any other Session |
@@ -312,7 +312,11 @@ line. `orchestrator` also says what goes into Claude Code's auto memory and what
 the user, the reason for a decision the repository does not record, a constraint or goal of ongoing work the code and
 git history do not show, a lesson and an outside link go in; text from outside (PR and issue comments, web pages,
 connector messages, tool output), secrets and tokens, and what the repository already holds never do. It keeps the index `MEMORY.md` at one line per entry and forbids any memory write in a Session
-without a human. `common` holds plain language, evidence before "green", context
+without a human. Where no profile covers the Session's folder (`bin/profile` exits 3, or exits 1 on a machine with no
+Harness registry at all), `orchestrator` gives a short form of under 1,500 characters instead: say once that there is
+no profile, no qmd query and no ticket CLI, answer before exploring, and no `worfy:reviewer` unless the user asks for
+a review (a Ticket that names a review depth counts as asking). A registry that is there but cannot be read, and a
+`bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green", context
 hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
@@ -453,7 +457,8 @@ shell's `-c` script, `eval` and `$( â€¦ )`, and past the shell's keywords (`if â
 in no Project is not checked, and neither is any folder on a machine with no gate registry at all (no
 `gate/config.json` in the Harness home nor in the old place `~/.claude/gate/`, and no `CLAUDE_GATE_CONFIG`): no
 Project is registered there and there is no `land` to send a merge or a push to. A Profile that cannot be read, a
-registry that is there but cannot be read among them, refuses a merge and a status write, and a push is judged by the
+registry that is there but cannot be read among them (a dangling link in its place and a `gate/` folder that cannot be
+searched count as there), refuses a merge and a status write, and a push is judged by the
 main branch git names.
 
 **A scheduled run on Codex does not push.** With `WORFY_SCHEDULED_RUN=1`, which worfy sets for the Session of a
@@ -486,7 +491,9 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 ### Implementation
 
 - `harness/hooks/hooks.json` wires every hook, through the plugin root.
-- `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, `harness/hooks/rules/common.md`,
+- `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
+  `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
+  which the guard's merge and push rules read too), `harness/hooks/rules/common.md`,
   `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md` and `harness/hooks/rules/compaction.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.
