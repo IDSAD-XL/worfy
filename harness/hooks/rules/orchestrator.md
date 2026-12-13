@@ -18,7 +18,8 @@ profile declares it; the ticket CLI and `epic-status` apply when the project kee
 - `0` — follow the profile. A field that prints `null` or exits `4` means the project has no such
   thing: skip the step and say so in one line.
 - `3` — no profile (unregistered directory). Say so once, then fall back: no qmd query, no ticket
-  CLI, look for a state file in the repo and ask before creating one.
+  CLI, no reviewer unless the user asks (Phase 2), look for a state file in the repo and ask before
+  creating one.
 - `1` / `2` — the profile or registry is broken. Report it; do not guess paths or commands.
 
 ## Default loop
@@ -26,7 +27,7 @@ profile declares it; the ticket CLI and `epic-status` apply when the project kee
 1. Restate the task in 1–3 lines, outline a short plan.
 2. Map first (Phase 0) whenever the code is unfamiliar.
 3. Name the task's slices and who runs each; keep only what the closed list allows.
-4. Review before reporting (Phase 2), unless the change is small enough to skip it there.
+4. Review before reporting (Phase 2), unless the change is small enough to skip it there or no profile covers the directory.
 5. Record state, then report (Phase 3).
 6. Keep in main context only: plan, subagent summaries, decisions, final diffs.
 
@@ -99,12 +100,16 @@ existing test file) that only exercise this change are left out of the count. Ev
 counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test
 config.
 
+- **No profile — no reviewer by default.** When `profile` exits `3` (no project profile covers the
+  directory), run no `worfy:reviewer` agent unless the user asks for a review. Run the project's
+  tests yourself and say in one line of the report that no subagent reviewed the change, and why.
+  In a project with a profile, the two rules that follow decide.
 - **Small change — no reviewer.** What is left is one file and under ~20 lines: report without a
   `worfy:reviewer` agent. A reviewer there doubles the cost of the turn. A ticket that names a
   review depth is reviewed at that depth, whatever its size.
 - **Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests
   included, before reporting to the user. Give it one lens — from the profile's `review.lenses`;
-  with no profile, one of correctness, module boundaries, leaked secrets, test coverage — and the
+  with no profile (a review the user asked for), one of correctness, module boundaries, leaked secrets, test coverage — and the
   subagent contract. Several lenses in parallel when the change is large. Do not substitute your
   own self-check for this.
 

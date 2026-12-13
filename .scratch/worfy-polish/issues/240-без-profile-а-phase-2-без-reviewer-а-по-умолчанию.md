@@ -1,7 +1,7 @@
 # 240 — Без profile-а Phase 2 не зовёт `worfy:reviewer` по умолчанию: в пилоте он стоил 3.51 USD и не снизил ложное «готово»
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:16Z
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
 причина 1 из «Итог» Ticket-а 239.
