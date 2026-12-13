@@ -1,11 +1,12 @@
 # implementer: the self-check before the PR
 
 After a green gate fast and before the Evidence lines and the PR (`local-green`: before the report),
-look for the three findings reviews most often send back: a rule no test catches, a document that says
-what the code does not, a path that breaks on Windows. Each section ends in the report's field
+look for the four findings reviews most often send back: a rule no test catches, a document that says
+what the code does not, a path that breaks on Windows, and state that goes wrong in a scenario no test
+walked through — the most frequent of the four. Each section ends in the report's field
 `self_check`; an empty section is `[]` plus a line in `not_verified` that says why (no new rule, no
-document changed, no path in the diff). Anything this check changes — a test, a document line, a path
-helper — is a change after the gate: run the test files of the touched module again, and when code
+document changed, no path in the diff, no state kept). Anything this check changes — a test, a document
+line, a path helper, a fix of a scenario — is a change after the gate: run the test files of the touched module again, and when code
 other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no
 second gate run after a green one.
 
@@ -41,5 +42,22 @@ Read your diff for: paths joined with `/` or cut with `split('/')`, `process.env
 Bash case (`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
 Each place gets `path.*`, the project's shared helper, or a test that runs the win32 case. Report
 `{"where": "path:line", "how": "<what holds it on Windows>"}`.
+
+## 4. Scenarios against your own state
+
+A mutant finds a condition no test holds; it cannot find a case the code never handles. Read your
+diff for the state it keeps from one call or event to the next: a flag, a cache or a map, a
+subscription or a watcher, a timer, a queue entry, a record written on one event and read on another
+— at most 5, those that decide what the user sees or what runs first. For each, write one scenario
+where it goes stale, and follow the code through it line by line:
+- the thing comes back: reopened after it was done, resumed after a restart, shown again after it was
+  hidden (a hidden view is not unmounted), switched away from and back;
+- the order changes: a second event comes before the first is handled, two runs start in the same
+  minute, the start-up step it relies on has not run yet;
+- the input lacks what the code assumes: an event without the field, an empty or missing folder, a
+  call that never answers (no time limit).
+A scenario the code gets wrong is fixed before the PR, with a test that is red without the fix. Report
+`{"where": "path:line", "scenario": "<one line>", "test": "<test file>"}`: the test that walks the
+scenario; `"test": null` only when no test can, and `not_verified` says why.
 
 `minutes` is how long the whole self-check took, rounded to a whole minute.

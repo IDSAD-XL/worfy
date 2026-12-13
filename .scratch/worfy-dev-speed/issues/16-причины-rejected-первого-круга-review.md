@@ -1,7 +1,8 @@
 # 16: Причины REJECTED первого круга review — разбор окна и правка самой частой
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:29Z
+Branch: worfy-dev-speed/16
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Первый круг review REJECTED» (54.6 % по verdict-комментариям
 ticket PR при цели ≤ 25 %; база 41 % — по verdict-файлам); [spec.md](../spec.md), «Цель и числа»; решения владельца

@@ -18,7 +18,8 @@ the Workflow folder in Silent mode.
 prints it, the item you wrote its Evidence line under (step 6); `null` for a claim that proves no item.
 `self_check` — the self-check before the PR (`implementer-self-check.md`), one entry per checked place:
 `{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}],
-"windows": [{"where": "path:line", "how": "..."}], "minutes": N}`. An empty section is `[]`, and
+"windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...",
+"test": "file"}], "minutes": N}`. An empty section is `[]`, and
 `not_verified` says why; a surviving mutant stays with `"red": false` and its reason there too. The
 verifier repeats one mutant of the list in its own copy, so an entry it cannot reproduce is a rejected
 claim.

@@ -192,11 +192,14 @@ does not wait for CI. It does not merge, does not start review agents, and does 
 With `Early review: yes` in its brief (a Ticket with code in more than one module, or a diff the plan puts above ~300
 lines), it first commits red tests and the interface, pushes the branch without a PR and ends its turn with
 `early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
-Before the PR it checks itself in three ways:
+Before the PR it checks itself in four ways:
 
 - it mutates each new rule the done items name, at most 8, in a copy;
 - it checks the documents it changed against the code;
-- it reads its diff for paths that break on Windows.
+- it reads its diff for paths that break on Windows;
+- for each piece of state the change keeps between calls, at most 5, it walks one scenario where that state goes
+  stale (the thing reopened, resumed or shown again after it was hidden, events in another order, an input without
+  the field the code assumes) and fixes what fails, with a test that is red without the fix.
 
 Its report holds:
 
@@ -205,8 +208,8 @@ Its report holds:
 - `claims`, each with evidence, which another agent checks
 - `removed`, what the change removed from existing behaviour
 - `not_verified`, `out_of_scope` and `sign_in_needed`
-- `self_check`: the mutants with the test that caught each, the document claims checked, the Windows places, and the
-  minutes it took
+- `self_check`: the mutants with the test that caught each, the document claims checked, the Windows places, the
+  scenarios with the test that walks each, and the minutes it took
 
 **The reviewer.** It gets a diff and one lens, and it tries to refute "everything is fine". A finding is about a line of
 the diff, an unmet item of the Ticket, or evidence that does not hold, and each carries a severity, a scenario and a

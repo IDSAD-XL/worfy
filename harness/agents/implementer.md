@@ -158,7 +158,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-source.md` only to ma
   "commands": [{"cmd": "...", "exit_code": 0}],
   "claims": [{"text": "...", "item": 1, "evidence": "path:line | the command and its output"}],
   "removed": ["what the change removed or replaced in existing behaviour"],
-  "self_check": {"mutations": [], "docs": [], "windows": [], "minutes": 0},
+  "self_check": {"mutations": [], "docs": [], "windows": [], "scenarios": [], "minutes": 0},
   "not_verified": ["..."],
   "out_of_scope": ["path:line — what you noticed outside the ticket"],
   "sign_in_needed": ["sign-in needed as <role>", "sign-in expired in Browser profile <name>"]
