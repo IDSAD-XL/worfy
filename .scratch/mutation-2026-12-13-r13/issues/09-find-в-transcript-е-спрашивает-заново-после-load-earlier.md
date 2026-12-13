@@ -1,7 +1,7 @@
 # 09 — find в transcript-е спрашивает main заново, когда «Load earlier» открыл пропущенные совпадения
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:40Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M9
 
