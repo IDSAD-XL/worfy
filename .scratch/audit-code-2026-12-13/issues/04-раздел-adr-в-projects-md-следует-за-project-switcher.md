@@ -1,7 +1,7 @@
 # 04 — Страница projects.md описывает секцию ADR так, как она работает: по Project switcher
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T00:16Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Документация», находка documentation-1
 
