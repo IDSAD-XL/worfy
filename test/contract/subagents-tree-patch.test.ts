@@ -294,4 +294,28 @@ describe('a patch of a tree in main (KnownTrees)', () => {
     expect((await known.get('k', ask)).files.map((file) => file.agentId)).toEqual(['w', 'q'])
     expect(asked).toEqual([null, 'v1', null, 'v2', null, 'v3'])
   })
+
+  it('gives an asker two versions behind the whole tree from the index, not a patch against the version between', async () => {
+    const session = longSession()
+    const { port, replies } = indexOf(session.claudeHome)
+    const ask = (known: string | null): Promise<VersionedTree> => port.subagents(session.transcript, known)
+    const holder = new KnownTrees()
+    await holder.get('k', ask)
+    const v1 = replies.at(-1)!.version
+
+    // Another asker moves the tree on: one running Subagent writes, and it gets the patch against v1.
+    const [first, second] = [session.running[0]!, session.running[1]!]
+    await appendToSubagent(session, first, 2)
+    const v2 = await port.subagents(session.transcript, v1)
+    expect(v2.patch?.since).toBe(v1)
+
+    // Another one writes; the holder, still at v1, asks. Both writes keep every index of v1, so a patch against v2
+    // taken on v1 would be refused by nothing — the holder must get the whole tree.
+    await appendToSubagent(session, second, 3)
+    const tree = await holder.get('k', ask)
+    expect(tree.files.find((file) => file.agentId === first)?.finalText).toBe('Working 2')
+    expect(tree.files.find((file) => file.agentId === second)?.finalText).toBe('Working 3')
+    expect(tree).toEqual((await indexOf(session.claudeHome).port.subagents(session.transcript, null)).answer)
+    expect(replies.at(-1)!.patch).toBeUndefined()
+  })
 })
