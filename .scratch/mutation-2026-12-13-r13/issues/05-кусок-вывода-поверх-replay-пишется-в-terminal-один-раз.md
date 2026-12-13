@@ -1,7 +1,7 @@
 # 05 — кусок вывода, который перекрывает replay, пишется в Terminal один раз
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:36Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M4
 
@@ -42,9 +42,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/terminal-replies.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/canvas/nodes/TerminalNode.tsx`) и записывает оба exit code как
       evidence.
+  - evidence: test-run pass · with mutant S22-M4 (`chunk` written whole) `node scripts/vitest-electron.mjs test/unit/terminal-replies.test.tsx` exit 1 (abcbcd), without it exit 0 · mac - · cedc003c3d157acaab47010fd30d91a44215eba8
 - [ ] Ни один существующий test не изменён (helper `terminal()` только отдаёт ещё одно поле); остальные test-ы файла
       зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-replies.test.tsx` exit 0, 22 tests · mac - · cedc003c3d157acaab47010fd30d91a44215eba8
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · cedc003c3d157acaab47010fd30d91a44215eba8
 
 ## Тесты
 
@@ -54,3 +57,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/renderer/canvas/nodes/TerminalNode.tsx` — `written` (`:316`), `write` (`:318`, пропуск на `:319`, срез на `:321`), подписка на `terminal.output` (`:325`).
 - `test/unit/terminal-replies.test.tsx` — `terminal` (`:183`, `sink` на `:202`, ответ на `:245`), `mount` (`:249`), `parsed` (`:259`), `firstLine` (`:625`).
+
+## Итог
+
+- Новый блок «a chunk that overlaps the kept output» (`test/unit/terminal-replies.test.tsx:603`): replay `abc`
+  (конец 3), затем кусок `bcd` с концом 4 прямо через `sink.output`; на экране Terminal-а первая строка `abcd`.
+- Helper `terminal()` отдаёт ещё поле `sink` (`:245`); существующие test-ы не изменены.
+- Mutant S22-M4 (`chunk` целиком) — exit 1, на экране `abcbcd`; второй mutant (`chunk.slice(start)` вместо
+  `chunk.slice(written - start)`) — exit 1, `abccd`; без mutant-а — exit 0, 22 test-а.
+- Код верен и сейчас: правки в `src/renderer/canvas/nodes/TerminalNode.tsx` нет.
