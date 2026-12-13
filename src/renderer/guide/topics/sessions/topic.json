@@ -1,19 +1,23 @@
 {
   "sources": [
-    { "page": "docs/features/sessions.md", "sha": "7f869dfe" },
-    { "page": "docs/features/transcripts-and-usage.md", "sha": "6fb2efec" },
-    { "page": "docs/features/work-track.md", "sha": "30e04050" }
+    { "page": "docs/features/sessions.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/transcripts-and-usage.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/work-track.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/mcp-servers.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/claude-memory.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/limits-ledger.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/project-panel.md", "sha": "0ca05c7a" }
   ],
   "files": [
     "src/main/agent/session.ts",
-    "src/main/vendors/claude/options.ts",
-    "src/main/agent/resume.ts",
-    "src/shared/transcript/parse.ts",
+    "src/main/agent/continuity.ts",
+    "src/shared/agent/quiet.ts",
+    "src/main/quit-grace.ts",
     "src/main/claude-home/registry.ts",
-    "src/main/claude-home/subagents.ts",
-    "src/renderer/session/store.ts",
-    "src/main/agent/limits.ts",
-    "src/shared/agent-turn/model.ts",
-    "src/main/work-track/service.ts"
+    "src/main/vendors/claude/fork-copy.ts",
+    "src/main/vendors/codex/sessions-on-canvas.ts",
+    "src/main/vendors/mcp.ts",
+    "src/main/claude-home/memory.ts",
+    "src/shared/usage/ledger.ts"
   ]
 }

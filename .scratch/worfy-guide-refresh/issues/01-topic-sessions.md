@@ -1,7 +1,8 @@
 # 01 — Topic Sessions: Vendor, рестарт, тихий ход, инструменты сообщений, MCP и Claude memory
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
+Branch: worfy-guide-refresh/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секции `sessions` и `projects-uncovered`; находки `sessions-*`, `page-mcp-servers`, `page-claude-memory`, `page-limits-ledger`, `page-project-panel` в [map.md](../map.md)
 
@@ -109,3 +110,72 @@ Vendor»; рядом с «Outside worfy» нужен источник Codex, т�
 ## Где в коде
 
 - `src/renderer/guide/topics/sessions/`
+
+## Итог
+
+Topic `sessions` (`src/renderer/guide/topics/sessions/`) сверен со всеми семью страницами на базе PR-а `0ca05c7a`.
+`Scene.tsx`: блок процесса теперь «Claude Code | Codex» (`vendor`, группа `agents`), Limits — «a section per Vendor»
+(`machine`), рядом с «Outside worfy» новый блок «Codex threads» (`machine`, только чтение) со связью в Read-only
+Session; шестой шаг проигрывателя — продолжение после рестарта; `viewBox` 976×586, 11 блоков, 13 связей, 6 шагов.
+`Flow.tsx`: колонка «THE VENDOR'S AGENT», процесс «Claude Code | Codex», связь «Codex thread history» в Transcript
+reader; Claude home — с `CLAUDE_CONFIG_DIR`. Новых групп цветов нет, `scene-colours.ts`, `content.ts`, реестр и
+палитра не тронуты (ключи `sequence`, `turn`, `work track` на месте). Ссылок на ещё не написанные Topic-и нет.
+`topic.json`: семь страниц с sha `0ca05c7a`, `files` — десять главных файлов новых частей (рестарт, тихий ход,
+выход, Claude home, Fork, Codex threads, MCP, Claude memory, Limits ledger). Прежние файлы Transcript-а, Sequence и
+Work track ушли из таблицы, их части текста остались.
+
+Решено без владельца: Masking — одна фраза (щит, «Send as is», «As the model saw it»); лист проверки вставки от 300
+символов оставлен Topic-у `masking` (Ticket 15). Product Session — одна фраза в summary, без своего блока на схеме
+(Ticket 16). В схеме нет связи «Codex пишет свои threads» от блока процесса: она прошла бы сквозь Claude home; это
+сказано в тексте Flow и в описании схемы. Факт «у Codex свой `codex app-server` на Session» взят из
+`docs/features/vendors.md:225-226`: эта страница не источник Topic-а (её Topic — Ticket 11).
+
+**Находки.** Покрыты все `stale`, `high`, `med`, `scene` и `page` этого Ticket-а: `sessions-S1`–`S4`, `H1`–`H3`,
+`M1`–`M5`, `SC`, `page-mcp-servers`, `page-claude-memory`, `page-limits-ledger` (блок «Where the Limits went» —
+Ticket 20), `page-project-panel` (вкладки были; добавлены Waiting, меню «+», окно Linked machine). Low
+`sessions-L1`–`L3` не взяты: необязательны.
+
+**Утверждения и их источники.** `s` = `docs/features/sessions.md`, `t` = `transcripts-and-usage.md`, `mcp` =
+`mcp-servers.md`, `cm` = `claude-memory.md`, `ll` = `limits-ledger.md`, `pp` = `project-panel.md`, `wt` =
+`work-track.md`, все на `0ca05c7a`. «UTH» — Under the hood. Строки, не изменённые с прежнего Topic-а (статус-строка,
+Sequence, Context Map, hub Ask-ов), перепроверены по тем же страницам.
+
+| Что на схеме или в тексте | Источник |
+|---|---|
+| Session — разговор с агентом одного Vendor-а, Claude Code или Codex (summary 1; `sessionNote`) | `s:3`, `s:76-77` |
+| «New session on», вход в Settings → Vendors, badge Vendor-а (summary 1; шаг 1) | `s:95-96`, `s:437` |
+| Product Session: вид `product`, только Claude Code, кнопка «Product Session» и команда «New Product Session» | `s:98-101` |
+| Codex threads Project-а в истории, из Codex; изменённый за 10 минут — read-only Node с badge Codex (summary 1; шаг 4; блок `codexThreads`) | `s:292-299` |
+| Процесс на Session у обоих Vendor-ов (`vendorNote`, `processNote`; UTH 1) | `s:656`, `docs/features/vendors.md:225-226` |
+| Тихий ход: 10 минут, `busy · quiet N min`, Interrupt и Restart, сам не перезапускается (summary 2; UTH 4) | `s:146-161`, `src/shared/agent/quiet.ts:19` |
+| Метка `quiet N min` на lifeline агента в Sequence (summary 6) | `t:57-58` |
+| main смотрит раз в минуту, метка до минуты позже (limits) | `s:151-152`, `src/main/agent/session/quiet-signs.ts:24` |
+| Рестарт: `live-sessions.json`, продолжение само, строка `worfy: restarted at 14:05 (update)…`, «Interrupted by restart» и Continue (summary 3; шаг 6; UTH 3) | `s:35-62`, `src/main/agent/live-sessions.ts:41` |
+| Правила: вызов без результата, больше часа, дважды за час, прежний процесс; Run Autopilot-а сам (UTH 3; limits) | `s:41`, `s:47-55`, `s:700-704` |
+| Выход: до 60 s, «Quitting worfy», «Quit now», kill через 7.5 s (summary 3; UTH 3; limits) | `s:30-33`, `src/main/quit-grace.ts:44`, `src/main/agent/session/process.ts:17` |
+| Copy и Fork from here под сообщением; Fork — только Claude Code Session worfy (summary 4) | `s:241-246`, `s:273-283` |
+| Copy на блоке кода, Run на блоке команды в терминале под блоком (summary 4) | `s:248-258` |
+| `/btw` (summary 4) | `s:171-177` |
+| Draft (summary 4) | `s:184-185` |
+| Move to background: 5 s, только Claude Code, команда идёт, turn не ждёт (summary 4) | `s:199-208` |
+| Comments on quotes, «Comment ⇧⌘M», лоток, комментарии к строкам diff, одним сообщением (summary 5) | `s:385-387`, `s:399-403`, `s:425-430` |
+| Masking: вставка маскируется до поля, щит на Send, «Send as is», «As the model saw it» (summary 5) | `s:350-360`, `t:85-89` |
+| Шапка: badge, чип, Model, Effort, Permissions, Week; на Codex только токены (summary 6) | `s:436-445` |
+| Чип «MCP n/m» под полем, popover: статус, источник, tools; Reconnect, Sign in, Turn off, Allow и «Allow all» на Claude Code; рестарт с тем же разговором (summary 7) | `mcp:17-30`, `mcp:44-49`, `mcp:54-72` |
+| UTH 7: список Profile-а как policy tier; строки делает драйвер; Turn off — Restart, не `toggleMcpServer` | `s:679-681`, `mcp:205-216` |
+| Project panel: Waiting, «+» со Scheduled tasks и Pin a Card, вкладки Work, Context, Session, Linked machine (summary 8) | `pp:79-84`, `pp:209-225`, `pp:202-207` |
+| Claude memory: Settings и вкладка Context, 200 строк и 25 000 символов, поиск, Edit с проверкой, Delete в Trash (summary 9; UTH 8; limits) | `cm:15-29`, `cm:40-78`, `src/shared/claude-memory.ts:9-11` |
+| Week, чип `≈3% · 91% cached`, Limits by Epic — оценки Limits ledger (summary 9; UTH 6) | `ll:14-21`, `t:364-377` |
+| UTH 6: вес по ценам API, k = U / W, ничего не хранит, меньше 5 % — только токены, потери кеша, Codex — токены | `ll:3-6`, `ll:32-35`, `ll:53-66`, `ll:71-75`, `ll:110-125` |
+| Limits по Vendor-ам: Claude Code 5 h и 7 d, Codex — окна его плана, пока вход есть (шаг 5; `limitsNote`; `barsNote`) | `t:326-333` |
+| UTH 5: три источника Claude Code, Codex — опрос раз в 30 минут и уведомление, только в памяти | `t:387-415` |
+| Claude home — `~/.claude` и `CLAUDE_CONFIG_DIR` login shell-а, второй аккаунт (шаг 2; `claudeHomeNote`; UTH 2) | `t:193-199` |
+| Единственный транскрипт worfy — копия Fork from here, вне main process (UTH 2) | `t:195-196`, `s:279`, `src/main/vendors/claude/fork-copy.ts:4-8` |
+| Codex: список каждые 30 s, старый ход — коротким `codex app-server` (UTH 2; связь Flow «Codex thread history») | `s:294-296`, `t:78-79`, `src/shared/ipc/claude-home.ts:86` |
+| Flow: отправка в процесс или в очередь во время хода; драйвер Vendor-а делает AgentEvent-ы | `s:764-768`, `s:192` |
+
+Проверки: все десять guide test-файлов, `pnpm typecheck`, `pnpm lint` — exit 0; `node scripts/guide-lag.mjs` не
+называет `sessions`. Мутанты: без перевода `codexNode` в `ru.json` и без `src/main/quit-grace.ts` в `topic.json` —
+оба красные в `test/unit/guide-content.test.tsx`. Снимки — пункт «вручную», не сняты.
+
+Tokens автора: не известны агенту.
