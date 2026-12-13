@@ -1,7 +1,8 @@
 # 09 — Опрос limits второго аккаунта Codex без папки аккаунта не запускает app-server
 
 Type: task
-Status: claimed 2026-12-13T01:20Z
+Status: done 2026-12-13T05:19Z
+PR: #2920
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
 
@@ -36,9 +37,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/codex-limits.test.ts`), снимает mutant
       (`git checkout`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-limits.test.ts` exit 1 with the mutant (own codexHomes removed at src/main/vendors/codex/limits.ts:216), exit 0 without it · mac - · 91a08a14ab589545421f178f087a2ac8df73c26b
+  - evidence: review pass · PR #2920 · - - · de08b70fbd2af71f9388dab6e1bf63a613c0853b
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-limits.test.ts` exit 0 (57 passed; diff adds one test, changes none) · mac - · 91a08a14ab589545421f178f087a2ac8df73c26b
+  - evidence: review pass · PR #2920 · - - · de08b70fbd2af71f9388dab6e1bf63a613c0853b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49058269423/job/150906904870 · ci - · de08b70fbd2af71f9388dab6e1bf63a613c0853b
 
 ## Тесты
 
