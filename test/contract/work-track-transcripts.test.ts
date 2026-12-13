@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, olderCopies, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput, type Stamp } from '../../src/main/work-track/transcripts'
 import type { HistoryPart, HistorySession } from '../../src/main/vendors/history'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
 import { ledgerHome, LEDGER_ROOT, S1_RESPONSES, S4, S5_RESPONSES } from './limits-ledger-fixture'
@@ -180,6 +180,31 @@ describe('the transcripts of every Session of a Project over a period', () => {
     const bounded = await readProjectTranscripts(input, options)
     expect(bounded.gaps).toEqual([{ source: 'transcript', start: midnight(1, 26), end: '2026-01-28T09:00:00.000Z', why: expect.stringContaining('30 days') }])
     expect(bounded.facts.map((fact) => fact.id)).toEqual([`turn:${E}:1`])
+  })
+})
+
+describe('a transcript that lies in two folders of the Claude home', () => {
+  // A Claude Code folder copied into another (worfy-polish ticket 234): Work track and the Limits ledger read the
+  // Session once, from its newest copy; the older one is passed over.
+  const first = join('/claude', 'projects', '-work-acme-shop')
+  const second = join('/claude', 'projects', '-work-acme-shop-copy')
+  const mtimes = new Map<string, number>([
+    [join(first, `${A}.jsonl`), 1],
+    [join(second, `${A}.jsonl`), 2],
+    [join(first, `${B}.jsonl`), 5],
+  ])
+  const files = {
+    stat: async (file: string): Promise<Stamp | null> => {
+      const mtimeMs = mtimes.get(file)
+      return mtimeMs === undefined ? null : { mtimeMs, size: 10, isFile: true }
+    },
+  }
+
+  it('passes over the copy with the older modification time, whichever folder comes first', async () => {
+    const one = { dir: first, names: [`${A}.jsonl`, `${B}.jsonl`, 'notes.txt'] }
+    const two = { dir: second, names: [`${A}.jsonl`] }
+    expect([...(await olderCopies([one, two], files))]).toEqual([join(first, `${A}.jsonl`)])
+    expect([...(await olderCopies([two, one], files))]).toEqual([join(first, `${A}.jsonl`)])
   })
 })
 
