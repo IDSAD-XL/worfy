@@ -1,7 +1,7 @@
 # 11 — Стадии Ticket-а: headSha и marks только открытого PR; blocked Ticket остаётся в работе
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:06Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M10 и M11
 
@@ -41,7 +41,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       отдельно в своём worktree, запускает файл (`node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts`),
       снимает mutant (`git checkout`) и записывает exit code каждого из двух прогонов с mutant-ом и прогона без
       mutant-а как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts` exit 1 with M10 (open = any PR, closed-PR test red), exit 1 with M11 (inWork without blocked, blocked-Ticket test red), exit 0 without a mutant (37 of 37) · mac - · 0a6759d2047df9ffdad999ce7dbfbce13d6a8574
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts` exit 0, 37 of 37; the diff only adds two tests after the last one of their describe · mac - · 0a6759d2047df9ffdad999ce7dbfbce13d6a8574
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +54,18 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/workflow/stages.ts` — `inWork` (`:95`), репозитории Ticket-а в работе (`:230`), PR ветки и `open` (`:233`, `:234`), headSha (`:241`), marks (`:243`).
 - `test/contract/workflow-stages.test.ts` — helper `tracked` (`:472`).
+
+## Итог
+
+- Код не менялся: оба test-а подтвердили, что `src/main/workflow/stages.ts` верен и сейчас. PR добавляет только два
+  test-а в `test/contract/workflow-stages.test.ts`.
+- Критерий 1 сделан с `CLOSED` PR, а не с `MERGED`, как написано в «Что делаем». Причина: у влитого PR
+  `stageOfOne` (`src/shared/workflow/pipeline.ts`) засчитывает все Stage-и до merge, а marks и headSha читаются только
+  этими Stage-ами. Поэтому с `MERGED` PR mutant M10 не меняет ничего, что видно в snapshot-е, и test с ним остаётся
+  зелёным. У закрытого PR `stageOfOne` не берёт PR вовсе, и Stage зависит только от headSha и marks: без mutant-а
+  Ticket на Implementing, с M10 он проходит Implementing по review-mark-у старого head-а и встаёт на CI.
+- Критерий 2: snapshot не отдаёт поля `pr` Ticket-а одного репозитория, поэтому test смотрит на Stage: открытый PR с
+  зелёным CI и review-mark-ом на head-е ставит blocked Ticket на `check/windows`. С M11 PR не читается вовсе
+  (`asked` пуст), и Ticket стоит на Implementing.
+- Mutant-ы: M10 — exit 1 (красный test закрытого PR); M11 — exit 1 (красный test blocked Ticket-а); без mutant-а —
+  exit 0, 37 из 37.
