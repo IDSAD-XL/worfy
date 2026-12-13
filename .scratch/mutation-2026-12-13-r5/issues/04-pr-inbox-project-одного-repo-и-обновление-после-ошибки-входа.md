@@ -57,7 +57,9 @@ rebase.
       (`git checkout -- src/main/ipc/pr-inbox.ts`) и записывает exit code каждого из двух прогонов с mutant-ом (не 0) и
       прогона без mutant-а (0) как evidence. Если исполнитель экспортировал код для test-а, mutant ставится в тот же код
       после этого изменения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 1 with each mutant (M3 pr-inbox.ts:70 > 0 to >= 0, M4 :128 === true to !== true), exit 0 without · mac - · ef4b1242aaaa2d62a81547f78d7158c58d57f793
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 0, 68 of 68; the diff only adds one describe block with two tests · mac - · ef4b1242aaaa2d62a81547f78d7158c58d57f793
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -71,3 +73,22 @@ rebase.
 - `src/main/projects/store.ts` — `projectStore` (`:355`).
 - `src/main/first-run/health-reports.ts` — `subscribe` (`:94`), `reportFailure` (`:122`), `healthReports` (`:335`).
 - `test/contract/pr-inbox.test.ts` — импорт (`:19`), блок Health check (`:1325`).
+
+## Итог
+
+- Новый блок `describe("the app's reader …")` в конце `test/contract/pr-inbox.test.ts` (`:1496`), два test-а;
+  существующие test-ы и код не менялись. Код и сейчас верен: без mutant-ов файл зелёный, 68 из 68, exit 0.
+- Путь к коду — первый из Ticket-а, без изменения кода и без экспорта: `vi.doMock` (с `importOriginal`) для
+  `projectStore`, `projectLayouts` и `toEveryWindow`, модуль `src/main/ipc/pr-inbox.ts` грузится заново
+  (`vi.resetModules`) в каждом test-е блока (`appModule`, `:1523`). `vi.doMock`, а не `vi.mock`: подмена не
+  поднимается в начало файла и не трогает остальные 66 test-ов; после каждого test-а — `vi.doUnmock` и
+  `vi.resetModules`.
+- `:1553` — Project из одного repo (layout `repos: []`, корень — git-папка с origin `demo-org/api`) читает свой корень:
+  `[demo-org/api]`; Project над двумя repo читает папки layout-а (`demo-org/api`, `demo-org/web`), а не свой корень
+  (`demo-org/other`). `repoFolders` не экспортирован, и test зовёт `repos` из options собранного `PrInbox` так, как
+  его зовёт каждое чтение (`reposOf`, `:1549`, приведение типа к закрытому полю `options`). Git-папки локальные,
+  `git remote get-url` в сеть не ходит. Mutant M3 (`> 0` → `>= 0`, `:70`) — exit 1; дополнительный mutant
+  (`> 0` → `> 99`: всегда корень) — exit 1.
+- `:1569` — два Project-а, `snapshot(id).signInFailed` подменён (`vi.spyOn` на экземпляре reader-а): `true` у `p1`,
+  `false` у `p2`; `healthReports().setChecks(…)` → `prInbox.changed` ровно один, для `p1`. Mutant M4
+  (`=== true` → `!== true`, `:128`) — exit 1.
