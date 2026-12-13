@@ -61,9 +61,35 @@ Code: `test/contract/work-track-transcripts.test.ts:203-208` · key lines: 206, 
 - Риски и пробелы test-ов: вызовы `olderCopies` в `readClaude`, `sessionFiles` и Limits ledger
   (`src/main/usage/other-projects.ts`) с двумя копиями test не проходит: он проверяет только саму функцию.
 
-## 4. Как проверено
+## 4. Новая копия — по времени, а не по папке (review r1)
 
-- Без mutant-а `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts` — exit 0, 11 test-ов.
+Code: `test/contract/work-track-transcripts.test.ts:210-219` · key lines: 217, 218
+
+```ts
+  it('picks the newest copy by modification time, not by its folder', async () => {
+    // The same two folders with the times swapped: now the copy in the second folder is the older one.
+    const swapped = {
+      stat: async (file: string): Promise<Stamp | null> => (file === join(first, `${A}.jsonl`) ? { mtimeMs: 2, size: 10, isFile: true } : file === join(second, `${A}.jsonl`) ? { mtimeMs: 1, size: 10, isFile: true } : null),
+    }
+    const one = { dir: first, names: [`${A}.jsonl`] }
+    const two = { dir: second, names: [`${A}.jsonl`] }
+    expect([...(await olderCopies([one, two], swapped))]).toEqual([join(second, `${A}.jsonl`)])
+    expect([...(await olderCopies([two, one], swapped))]).toEqual([join(second, `${A}.jsonl`)])
+  })
+```
+
+- Что делает: те же две папки, но mtime переставлены: старшая копия теперь во второй папке. В ответе — она, в обоих
+  порядках папок.
+- Почему здесь: review r1 (PR #2958) нашёл, что в test-е шага 3 старшая копия всегда в первой папке.
+- Без него: выбор копии по пути (`each[index]! < each[newest]!`, `src/main/work-track/transcripts.ts:696`) вместо mtime
+  проходит все test-ы.
+- Требование: [Готово, когда, п. 1](../issues/04-из-двух-копий-transcript-а-читается-новая.md#готово-когда)
+- Риски и пробелы test-ов: копии с одинаковым mtime test не берёт.
+
+## 5. Как проверено
+
+- Без mutant-а `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts` — exit 0, 12 test-ов.
+- Mutant «выбор по пути» (`each[index]! < each[newest]!`, `:696`) — exit 1.
 - Mutant «`>` → `<`» (`src/main/work-track/transcripts.ts:696`) — exit 1.
 - Mutant «`index !== newest` → `index === newest`» (`:697`) — exit 1.
 - Mutant «`each.length < 2` → `each.length < 3`» (`:693`) — exit 1.

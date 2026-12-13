@@ -35,6 +35,7 @@ mtime. С таким кодом читается старая копия: Work t
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts`),
       снимает mutant (`git checkout -- src/main/work-track/transcripts.ts`) и записывает оба exit code как evidence.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts` exit 1 with the mutant > to < at src/main/work-track/transcripts.ts:696, exit 0 without it · mac - · 4fadcc24ba6d758fb521f6a180ff18363beb0826
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts` exit 1 with the path-compare mutant each[index] < each[newest] at src/main/work-track/transcripts.ts:696, exit 1 with > to <, exit 0 without a mutant (review r1) · mac - · 82f74e2541f84f113727596801205bd410148978
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 12 contract test files importing src/main/work-track/transcripts.ts exit 0 (229 passed, 1 skipped); git diff origin/main touches no existing test · mac - · 4fadcc24ba6d758fb521f6a180ff18363beb0826
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
@@ -61,3 +62,12 @@ mtime. С таким кодом читается старая копия: Work t
 - Mutant «`each.length < 2` → `each.length < 3`» (`:693`) — красный, exit 1: ни одна копия не пропускается.
 - Существующие test-ы не менялись: в импорт добавлены `olderCopies` и тип `Stamp`, новый блок `describe` стоит
   отдельно.
+
+### Rework r1
+
+- Review r1: в первом test-е старая копия всегда лежала в первой папке, и mutant, который выбирает копию по пути
+  (`each[index]! < each[newest]!`, `src/main/work-track/transcripts.ts:696`), оставлял файл зелёным.
+- Новый test `test/contract/work-track-transcripts.test.ts:210` («picks the newest copy by modification time, not by
+  its folder»): mtime переставлены, старшая копия во второй папке; в ответе `join(second, ...)`, в обоих порядках папок.
+- Mutant по пути — exit 1 (красный новый test); mutant «`>` → `<`» — exit 1 (красные оба test-а); без mutant-а — exit 0,
+  12 test-ов.
