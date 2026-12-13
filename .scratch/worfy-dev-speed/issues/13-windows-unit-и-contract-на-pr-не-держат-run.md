@@ -1,7 +1,8 @@
 # 13: Job-ы `windows` (unit и contract test-ы на Windows) не держат code run PR дольше 12 min
 
 Type: task
-Status: claimed 2026-12-13T00:29Z
+Status: done 2026-12-13T02:03Z
+PR: #2908
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Медиана wall time code run-а CI на PR» (17.4 min при цели
 ≤ 15 min) и «Job, который чаще всего critical path» (`windows`, 185 из 365); [spec.md](../spec.md), «Цель и числа»
@@ -41,12 +42,16 @@ test-ов, когда список PR содержит хоть один фай�
 
 - [ ] Таблица п. 1 в «Итог»: job, очередь, установка, test-ы — по code run-ам окна Ticket-а 10 с critical path `windows`.
   - evidence: commit pass · worfy-dev-speed/13: the measure of the windows jobs and the code story · - - · 939782d217385e3b048d2944aa92d6e81e8e9d89
+  - evidence: review pass · PR #2908 · - - · e89ed41dab50c3dd0bff8ab6857793ad0f46273c
 - [ ] `test/contract/ci-workflow.test.ts`: каждый shell test Harness по-прежнему идёт ровно в одном job-е; run просит не
       больше 20 Linux и Windows job-ов — красный до правки там, где правка меняет число частей, exit 0 после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 (325 passed); before the fix exit 1 (7 failed) · mac - · e35ba3da017252e25b14ee6b99fdaa060f41dc4e
+  - evidence: review pass · PR #2908 · - - · e89ed41dab50c3dd0bff8ab6857793ad0f46273c
 - [ ] Самый долгий job семейства `windows` на PR — медиана ≤ 12 min по 20 code run-ам PR после merge (`node
       scripts/dev-speed.mjs` или выборка run-ов); число в «Итог».
+  - evidence: review pass · PR #2908 · - - · e89ed41dab50c3dd0bff8ab6857793ad0f46273c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49048659701/job/150876938740 · ci - · e89ed41dab50c3dd0bff8ab6857793ad0f46273c
 
 ## Итог
 
