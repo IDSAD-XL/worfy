@@ -157,3 +157,66 @@ test-ов); 4 ручных мутанта — все красные; `bash harne
    - Ответ: мутант ломает условие, которое уже есть в коде; находка `code` — случай, который код не обрабатывает вовсе,
      и его находит только пройденный сценарий.
    - Строки: `harness/skills/ship-ticket/implementer-self-check.md:48-52`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket worfy-dev-speed 16 (reasons of first-round REJECTED verdicts, and a fix for the most frequent one). The first round is counted once per PR, from the first gate comment with a verdict, as before; the old `review` assertion (`test/unit/dev-speed.test.ts:207`) is intact. Only `scripts/dev-speed.mjs` and its test read the old table row. The «Итог» claim holds: the file-based denominator covers only PRs with a first-round verdict file, the same way the spec's baseline was counted. Self-check section 4 «Scenarios against your own state» is concrete (what counts as state, at most 5, three scenario classes, when `"test": null` is allowed), does not repeat earlier sections, and is English and worfy-neutral.
+>
+> Low findings (do not block):
+> 1. `scripts/dev-speed.mjs:411-424, 441-449` — on a one-line `REJECTED: 1) … [high] …; 2) … mutant survives` the keywords are matched over the whole line, not the first finding; it can only lower the `code` count, so the chosen fix stands.
+> 2. `scripts/dev-speed.mjs:362` — `\bwindows\b` also matches time windows; require OS signs (`win32`, `Windows path`, `windows-` job).
+> 3. `scripts/dev-speed.mjs:411-421` — a list after the verdict line is taken even when it is not findings (e.g. a «Ran:» list).
+>
+> Commands: pnpm install --frozen-lockfile exit 0; vitest test/unit/dev-speed.test.ts 56 passed exit 0; 7 contract files reading the touched Harness files 615 passed exit 0; agents-text.test.sh 669 passed exit 0; plugin-neutral.test.sh exit 0; check-feature-docs.mjs exit 0; two reviewer mutants (last verdict instead of first; ignore the «Act on:» line text) both red.
+>
+> Review depth: medium — ticket worfy-dev-speed 16
+> Review tokens: 107108
+
+Code: `test/unit/dev-speed.test.ts:207-207` · key lines: 207
+
+```ts
+    expect(report.review).toEqual({ ticketPrs: 7, withVerdict: 3, firstRejected: 2, share: 2 / 3 })
+```
+
+Code: `scripts/dev-speed.mjs:411-424` · key lines: 411
+
+```mjs
+    const inline = ACT_ON.exec(lines[act])[1].trim()
+    finding = inline !== '' ? inline : (lines.slice(act + 1).find((line) => LIST_ITEM.test(line)) ?? null)
+  } else {
+    for (const line of lines) {
+      if (NOT_BLOCKING.test(line)) break
+      if (LIST_ITEM.test(line)) {
+        finding = line
+        break
+      }
+    }
+  }
+  return (finding ?? head).replace(LIST_ITEM, '').split(/\bFix:/)[0].trim()
+}
+
+```
+
+Code: `scripts/dev-speed.mjs:362-362` · key lines: 362
+
+```mjs
+]
+```
+
+Code: `scripts/dev-speed.mjs:411-421` · key lines: 411
+
+```mjs
+    const inline = ACT_ON.exec(lines[act])[1].trim()
+    finding = inline !== '' ? inline : (lines.slice(act + 1).find((line) => LIST_ITEM.test(line)) ?? null)
+  } else {
+    for (const line of lines) {
+      if (NOT_BLOCKING.test(line)) break
+      if (LIST_ITEM.test(line)) {
+        finding = line
+        break
+      }
+    }
+  }
+```

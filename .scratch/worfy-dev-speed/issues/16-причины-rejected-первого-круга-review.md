@@ -1,7 +1,8 @@
 # 16: Причины REJECTED первого круга review — разбор окна и правка самой частой
 
 Type: task
-Status: claimed 2026-12-13T00:29Z
+Status: done 2026-12-13T01:51Z
+PR: #2907
 Branch: worfy-dev-speed/16
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Первый круг review REJECTED» (54.6 % по verdict-комментариям
@@ -38,9 +39,13 @@ ticket PR при цели ≤ 25 %; база 41 % — по verdict-файлам)
 - [ ] `test/unit/dev-speed.test.ts` на fixture: виды находок п. 1 считаются и совпадают с ручным счётом fixture —
       `pnpm test -- test/unit/dev-speed.test.ts` exit 0; `node scripts/check-personal.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/dev-speed.test.ts` exit 0 (56 tests); `node scripts/check-personal.mjs` exit 0 · mac - · 2abc62180e1b801e6648b727722a67b55a3bee2a
+  - evidence: review pass · PR #2907 · - - · 1d7a89cea685a4bc1a702000a60bad600ab9d35b
 - [ ] Таблица п. 1 по окну Ticket-а 10 в «Итог» (запускает Orchestrator, только на чтение) и выбранная правка п. 2.
+  - evidence: review pass · PR #2907 · - - · 1d7a89cea685a4bc1a702000a60bad600ab9d35b
 - [ ] Через 7 дней после merge: доля REJECTED первого круга — число (цель ≤ 25 %).
+  - evidence: review pass · PR #2907 · - - · 1d7a89cea685a4bc1a702000a60bad600ab9d35b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49048542210/job/150875303938 · ci - · 1d7a89cea685a4bc1a702000a60bad600ab9d35b
 
 ## Итог
 
