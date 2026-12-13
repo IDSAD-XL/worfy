@@ -265,6 +265,53 @@ out="$(cd "$E" && CLAUDE_GATE_CONFIG="$T/e.json" CLAUDE_SESSION_ID=s9 node "$PF"
 [ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = "BLOCKED: another live session in the tree: s1-aaaaa (heartbeat just now)" ] \
     && ok "e2e lock: a live foreign session -> BLOCKED: another live session in the tree, exit 1" || bad "e2e lock: exit $rc, out: ${out:0:900}"
 
+# 4h2. Three Full-mode guards no case above reaches, each in a repository of its own with origin in a local bare one.
+mkdir -p "$T/profiles/j" "$T/profiles/jn"
+: >"$T/profiles/j/rules.md"; : >"$T/profiles/jn/rules.md"
+printf '{"schema":2,"name":"j","mode":"full","worktree":{"base":"origin/main"},"numbering":{"adr":null,"migrations":null}}\n' >"$T/profiles/j/profile.json"
+printf '{"schema":2,"name":"jn","mode":"full","worktree":{"base":"origin/main"},"numbering":{"adr":{"dir":"docs/adr","check":null},"migrations":{"journal":"drizzle/meta/_journal.json","generate":"pnpm db:generate"}}}\n' \
+    >"$T/profiles/jn/profile.json"
+printf '{"repos":[{"key":"stale","match":"%s","profile":"j","pm":"npm"},{"key":"num","match":"%s","profile":"jn","pm":"npm"}]}\n' "$T/stale" "$T/num" >"$T/j.json"
+# A stale main: a second clone pushes a commit after the first clone, the first fetches it, and the session works on
+# main itself -> BLOCKED: working on a stale main (behind by 1), exit 1. The same tree on another branch: only a warning, GO.
+git init -q --bare -b main "$T/stale-origin.git"
+git clone -q "$T/stale-origin.git" "$T/stale-seed" 2>/dev/null
+git -C "$T/stale-seed" commit -q --allow-empty -m first && git -C "$T/stale-seed" push -q origin main 2>/dev/null
+git clone -q "$T/stale-origin.git" "$T/stale" 2>/dev/null
+git -C "$T/stale-seed" commit -q --allow-empty -m "pushed after the clone" && git -C "$T/stale-seed" push -q origin main 2>/dev/null
+git -C "$T/stale" fetch -q origin
+out="$(cd "$T/stale" && CLAUDE_GATE_CONFIG="$T/j.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = "BLOCKED: working on a stale main (behind by 1)" ] \
+    && ok "on main one commit behind origin/main -> BLOCKED: working on a stale main (behind by 1), exit 1" \
+    || bad "stale main: exit $rc, out: ${out:0:600}"
+git -C "$T/stale" checkout -q -b work
+out="$(cd "$T/stale" && CLAUDE_GATE_CONFIG="$T/j.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = GO ] && [[ "$out" == *"! main is behind origin/main by 1 — "* ]] \
+    && ok "a stale main while working on another branch -> a warning, GO" || bad "stale main, other branch: exit $rc, out: ${out:0:600}"
+# Numbers: origin/main holds two ADR files 0005 and a journal ending at idx 2; the branch origin/feat/m took idx 3, the
+# next number the local journal (idx 2) would give. The duplicate ADR on the base -> BLOCKED: duplicate ADR 0005 on
+# origin/main, exit 1; the migration number -> a warning naming the branch, though no file on origin/main has it.
+N="$T/num"
+git init -q --bare -b main "$T/num-origin.git"
+git init -q -b main "$N"
+mkdir -p "$N/docs/adr" "$N/drizzle/meta"
+touch "$N/docs/adr/0005-a.md" "$N/docs/adr/0005-b.md"
+printf '{"entries":[{"idx":0},{"idx":1},{"idx":2}]}\n' >"$N/drizzle/meta/_journal.json"
+git -C "$N" add -A && git -C "$N" commit -q -m init && git -C "$N" remote add origin "$T/num-origin.git" && git -C "$N" push -q origin main
+git -C "$N" checkout -q -b feat/m
+printf '{"entries":[{"idx":0},{"idx":1},{"idx":2},{"idx":3}]}\n' >"$N/drizzle/meta/_journal.json"
+git -C "$N" commit -q -am "migration 3" && git -C "$N" push -q origin feat/m
+git -C "$N" checkout -q -b work main && git -C "$N" branch -q -D feat/m && git -C "$N" fetch -q origin
+out="$(cd "$N" && CLAUDE_GATE_CONFIG="$T/j.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+printf '%s\n' "$out" >"$T/num.out"
+[ "$rc" -eq 1 ] && [[ "$(tail -n 1 "$T/num.out")" == "BLOCKED: duplicate ADR 0005 on origin/main"* ]] \
+    && ok "full mode: two ADR files 0005 on origin/main -> BLOCKED: duplicate ADR 0005 on origin/main, exit 1" \
+    || bad "full-mode ADR dup: exit $rc, out: $(cat "$T/num.out")"
+grep -qxF 'migrations: last 0002 on origin/main, 0003 in origin/feat/m, locally 0002 → next locally 0003' "$T/num.out" \
+    && grep -qxF '! migration number 0003 taken in origin/feat/m — a rebase will not free it: wait for origin/feat/m to merge or agree on the number' "$T/num.out" \
+    && ok "migrations: the next local number is exactly the one a branch took -> a warning naming the branch" \
+    || bad "migration taken in a branch: $(grep migration "$T/num.out")"
+
 # 4i. A repository without a remote named origin. Its absence is allowed only with workflow.finish local-green: then
 # there is no fetch, the base is the local main branch, gh is not started, and the verdict is GO. Any other finish
 # is one BLOCKED reason that names both facts. An origin that exists keeps the fetch and its failure blocks, with
