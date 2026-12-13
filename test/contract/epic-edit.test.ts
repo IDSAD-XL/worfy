@@ -392,6 +392,37 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     await ok('epic.edit', { projectId: PROJECT_ID, epic: 'demo-sync', path, version: file.version, heading: '## A', text: '## A\n\nNew,\ntwo lines.\n\n' })
     expect(readFileSync(path).equals(Buffer.concat([bom, Buffer.from('# Notes\r\n\r\n## A\r\n\r\nNew,\r\ntwo lines.\r\n\r\n## B\r\n\r\nKept.  \r\n')]))).toBe(true)
   })
+
+  it('a repository of the Project inside the Workflow folder stays read-only: its README is shown read-only and its edit is refused, the files untouched', async () => {
+    // The read boundary takes in the repositories here, and their README passes as a document: only the check of the
+    // repositories keeps worfy from writing into them (ADR-0005). The Project root and a repository of `repos` each
+    // hold a README the other does not cover.
+    const { diskVersion } = await import('../../src/main/ipc/epic')
+    const app = join(workflow, 'app')
+    const lib = join(workflow, 'lib')
+    layout = { ...layout, root: app, repos: [{ name: 'lib', path: lib }] as unknown as ProjectLayout['repos'] }
+    write(join(app, 'README.md'), '# App\n\nThe app.\n')
+    write(join(lib, 'README.md'), '# Lib\n\nThe library.\n')
+    const notes = join(workflow, 'product', 'sync', 'notes.md')
+    write(notes, '# Notes\n\nKept.\n')
+    model = modelOf('silent', app, 'demo-sync: sync between the app and the library')
+    // A document of the Workflow folder outside the repositories can be edited: the refusals below are the repositories'.
+    expect((await material('demo-sync', notes)).readOnly).toBeNull()
+    const before = snapshot(workflow)
+    for (const readme of [join(app, 'README.md'), join(lib, 'README.md')]) {
+      const file = await material('demo-sync', readme)
+      expect(file.readOnly, readme).toMatch(/repository of the Project/u)
+      expect(file.version, readme).toBeNull()
+      // The version of the file as it is on disk: the refusal is not the one of a file changed after the read.
+      const version = diskVersion(readFileSync(readme), lstatSync(readme).mtimeMs)
+      const refused = await edit('demo-sync', readme, version, file.text.split('\n')[0]!, '# Mine\n')
+      expect(refused, readme).toMatchObject({ ok: false, error: expect.stringMatching(/repository of the Project/u) as string })
+    }
+    expect(readFileSync(join(app, 'README.md'), 'utf8')).toBe('# App\n\nThe app.\n')
+    expect(readFileSync(join(lib, 'README.md'), 'utf8')).toBe('# Lib\n\nThe library.\n')
+    expect(snapshot(workflow)).toStrictEqual(before)
+    expect(existsSync(editsFile())).toBe(false)
+  })
 })
 
 describe('the kept versions in the data folder', () => {
