@@ -237,6 +237,21 @@ describe('sdkQueryFactory', () => {
       await sdkQueryFactory()({ ...request(), cwd: join(home, 'repo') })
       expect(sdkOptions()).not.toHaveProperty('hooks')
     })
+
+    // A scheduled Session starts without a person (src/main/vendors/claude/session.ts, open): the push guard stands
+    // behind the memory guard and next to the record of tool calls, and still answers for the push.
+    it('hands the push guard of a scheduled run to the hook of a Session that starts without a person', async () => {
+      const run = await hooksOf({
+        ...request(),
+        cwd: join(home, 'repo'),
+        unattended: true,
+        attended: () => false,
+        toolUse: () => undefined,
+        pushGuard: () => ({ allow: false, reason: 'push waits' }),
+      })
+      expect(run).toBeDefined()
+      expect(await run?.(call('Bash', { command: 'git push origin main' }), new AbortController().signal)).toMatchObject({ decision: 'deny', reason: 'push waits' })
+    })
   })
 
   it('adds no hook and no variable to a Session without them', async () => {
