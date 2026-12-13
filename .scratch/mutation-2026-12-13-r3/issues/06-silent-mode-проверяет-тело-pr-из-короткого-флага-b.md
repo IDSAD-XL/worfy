@@ -1,7 +1,7 @@
 # 06 — В проекте Silent mode guard проверяет тело PR, переданное коротким флагом `-b`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:04Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M13
 
