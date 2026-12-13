@@ -50,12 +50,24 @@ function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: str
 // ---- checks of a value ----
 
 /**
- * The whole forms of a reference to a value: `$VAR`, `${VAR}`, `$env:VAR`, `$(command)`, `%VAR%`, `%s`, `%(name)s`,
- * `%{name}`, `<password>`, `{{ secrets.X }}`, `${{ secrets.X }}` and a template string. A bare value ends before a
- * space, `)` or `}`, so `${VAR}`, `$(cat file)`, `%{name}`, `<your secret>` and `${{secrets.X}}` may come here cut.
+ * One reference to a value: `$VAR`, `$1`, `${…}` (`${VAR:-x}`, `${var.db_password}`, `${process.env.X}`), `$env:VAR`,
+ * `$(command)`, `{{ … }}`, `${{ … }}`, Ruby's `#{…}`, a format field (`{}`, `{0}`, `{password}`, `{settings.X}`),
+ * `%VAR%`, a printf conversion (`%s`, `%v`, `%-5d`, `%(name)s`), `%{name}`, `<password>`, a template string, and a
+ * placeholder in brackets (`[REDACTED]`, `(none)`).
  */
-const REFERENCE =
-  /^(?:\$\{?[A-Za-z_]\w*\}?|\$env:[A-Za-z_]\w*|\$\([^()]*\)?|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?s|%\{[\w.]*\}?|<[A-Za-z][\w .-]*>?|\$?\{\{[^{}]*(?:\}\})?|`[^`]*`)$/
+const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]*\d*(?:\.\d+)?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
+/**
+ * The same, cut where a value ends: a bare value ends before a space, `)` or `}`, a quoted one before a quote inside it,
+ * so `${VAR:-x}`, `$(cat file)`, `${{secrets.X}}`, `<your secret>` and `${System.getenv("X")}` may come here cut.
+ */
+const CUT_REFERENCE_PART = String.raw`\$\{[^{}]*|\$\([^()]*|\$?\{\{[^{}]*|#\{[^{}]*|%\{[\w.]*|<[A-Za-z][\w .-]*`
+/**
+ * A value made wholly of references: one or more, joined by spaces or `: / @ . , + -` (`$DB_USER:$DB_PASS`, `%s:%s`,
+ * `${A}${B}`, `{0}{1}`), the last of them possibly cut or followed by a path (`$HOME/.secrets/app`).
+ */
+const REFERENCE = new RegExp(
+  String.raw`^(?:(?:${REFERENCE_PART})[\s:/@.,+-]*)*(?:(?:${REFERENCE_PART})(?:/[\w.-]*)*|${CUT_REFERENCE_PART})$`,
+)
 
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
 function isLiteral(value: string): boolean {
@@ -70,10 +82,11 @@ const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 /**
  * Whether a value reads as code: brackets in a value without quotes (`os.environ["X"]`, `issueToken(a, b)`) or in a
  * quoted value with spaces, and a value without quotes that starts as an object, a type cast or a template
- * (`{value:`, `<string>x`). Brackets inside a quoted value without spaces (`"Ab(1)x9Z"`) are part of a password.
+ * (`{value:`, `<string>x`). A quoted value that is wholly an index or a call (`"a[0]"`, `"f(x)"`) is code too. Other
+ * brackets inside a quoted value without spaces (`"Ab(1)x9Z"`) are part of a password.
  */
 function looksLikeCode(value: string, quoted: boolean): boolean {
-  if (quoted) return /\s/.test(value) && /[()[\]]/.test(value)
+  if (quoted) return (/\s/.test(value) && /[()[\]]/.test(value)) || /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]|\([^()]*\))$/.test(value)
   return /[()[\]]/.test(value) || /^[{<`]/.test(value)
 }
 
