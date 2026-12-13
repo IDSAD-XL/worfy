@@ -585,6 +585,20 @@ describe('the move', () => {
     expect(seen.find((entry) => entry.step === 'epic-status')?.hooks).toBe(1)
     expect(seen.find((entry) => entry.step === 'commit')?.marker).toBe(false)
   })
+
+  it('the state into a Harness home that already has some of its files: the move is done, a file already there stays as it is, the rest is copied', async () => {
+    const targetState = join(sandbox.harnessHome, 'gate', 'state')
+    const sourceState = join(sandbox.claudeHome, 'gate', 'state')
+    mkdirSync(targetState, { recursive: true })
+    writeFileSync(join(targetState, 'a.json'), 'old')
+    writeFileSync(join(sourceState, 'a.json'), '{"from":"claude home","file":"a"}\n')
+    writeFileSync(join(sourceState, 'b.json'), '{"from":"claude home","file":"b"}\n')
+    const view = plan()
+    const result = await applyMigration(selection(view, (id) => (id === 'state:gate-state' ? 'remove' : undefined)), applyOptions())
+    expect(result).toMatchObject({ outcome: 'done' })
+    expect(read(join(targetState, 'a.json'))).toBe('old')
+    expect(read(join(targetState, 'b.json'))).toBe('{"from":"claude home","file":"b"}\n')
+  })
 })
 
 describe('restore and refusals', () => {
