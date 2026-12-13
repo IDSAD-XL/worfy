@@ -152,3 +152,17 @@ Code: `harness/bin/land:892-896` · key lines: 892, 894, 896
 3. Когда `land` не добавляет отменённые run-ы в строку?
    - Ответ: когда красный job — из стадии: стадия отменённых run-ов прошла, так что красное — код красного run-а.
    - Строки: `harness/bin/land:766`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: round 4 — the workflow file parses again
+>
+> Narrow round 4 (orchestrator) over f1349d101: GitHub rejected `.github/workflows/ci.yml` of ed4d75f72 before any job started (runs with zero jobs, "a workflow file issue", no pull_request run, so ci-ok never appeared). The cause is the unquoted `run:` value of the step "The jobs of this run" in job ci-ok, which held `: ` inside `echo '…cannot be read: a cancelled…'` — invalid YAML (js-yaml: bad indentation of a mapping entry at 845:181). The fix rewrites the text without `: ` (`.github/workflows/ci.yml:845`); the job-level concurrency groups stay (job-level `concurrency` may use `github`, `needs`, `strategy` and `matrix`). `test/contract/ci-workflow.test.ts` gains a check that an unquoted value holds no `: `, red on line 845 before the fix. After the push GitHub queued a pull_request run on f1349d101.
+>
+> Checked by the implementer: ci-workflow.test.ts exit 0 (364 passed), plugin-neutral.test.sh, typecheck, lint, story-check, evidence-check --changed exit 0. Not explained: why the round 1 head 63fe30832 (without this line) also ended with zero jobs.
+
+Code: `.github/workflows/ci.yml:845-845` · key lines: 845
+
+```yml
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" >"$RUNNER_TEMP/ci-jobs.json" || echo 'The jobs of this run cannot be read, so a cancelled macOS job stays red'
+```
