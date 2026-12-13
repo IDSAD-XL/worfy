@@ -1,7 +1,7 @@
 # 07 — Login не проходит в имя компьютера и маскируется в тексте ошибки
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:29Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
