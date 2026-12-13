@@ -162,6 +162,25 @@ out="$("$SC" -C "$R" --cached 2>&1)"; rc=$?
 git -C "$R" commit -q -m "add y" && out="$("$SC" -C "$R" --diff HEAD~1 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && [[ "$out" == *'diff HEAD~1 z.ts:1: ADR number'* ]] && ok "silent-check --diff <rev> reads the commits since rev" || bad "silent-check --diff: exit $rc, out: ${out:0:300}"
 git -C "$R" reset -q --soft HEAD~1 && git -C "$R" rm -rq --cached z.ts .scratch y.ts && rm -rf "$R/.scratch" "$R/z.ts" "$R/y.ts"
+# A rename with the content unchanged adds no line: only the file names of the diff carry its new name.
+echo 'Plain notes about the release' >"$R/notes.md"; git -C "$R" add notes.md && git -C "$R" commit -q -m "add notes"
+git -C "$R" mv notes.md HANDOFF.md
+out="$("$SC" -C "$R" --cached 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *'index file names HANDOFF.md: HANDOFF'* ]] \
+    && ok "silent-check finds a trace in the new name of a renamed file" || bad "silent-check rename to HANDOFF.md: exit $rc, out: ${out:0:300}"
+mkdir -p "$R/checkout-flow"; git -C "$R" mv HANDOFF.md checkout-flow/03.md
+out="$("$SC" -C "$R" --cached 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *'index file names checkout-flow/03.md: epic/NN "checkout-flow/03"'* ]] \
+    && ok "silent-check finds <epic>/<NN> in the new name of a renamed file" || bad "silent-check rename to checkout-flow/03.md: exit $rc, out: ${out:0:300}"
+git -C "$R" reset -q --hard HEAD~1; rm -rf "$R/checkout-flow"
+# An untracked file of about 2 KB is read whole: a trace in its middle is found.
+{ for i in $(seq 1 30); do echo "plain line $i of the release notes for the next build"; done
+  echo "Ticket 05"
+  for i in $(seq 31 40); do echo "plain line $i of the release notes for the next build"; done; } >"$R/notes.txt"
+out="$("$SC" -C "$R" --untracked 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *'untracked notes.txt:31: ticket number'* ]] && [ "$(wc -c <"$R/notes.txt")" -gt 2000 ] \
+    && ok "silent-check --untracked reads an untracked file of about 2 KB" || bad "silent-check --untracked 2 KB: exit $rc, out: ${out:0:300}"
+rm -f "$R/notes.txt"
 out="$("$SC" -C "$FR" "Ticket 05, ADR-0042, .scratch/, HANDOFF, Co-Authored-By: Claude" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [[ "$out" == *"Full mode, attribution on"* ]] && ok "silent-check in a Full project with attribution on checks nothing" \
     || bad "silent-check full: exit $rc, out: ${out:0:200}"
