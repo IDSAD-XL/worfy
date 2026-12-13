@@ -1,7 +1,8 @@
 # 04 — `claudeHome.agentTurn` закрыт для Linked machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:18Z
+Branch: mutation-2026-12-13-r10/04
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S13-M2
 
