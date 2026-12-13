@@ -80,3 +80,59 @@ ADR. Строка показывает номер, заголовок и ста�
 3. Почему строка `commit c17e0a8e` в шапке перевода не сдвинулась?
    Ответ: перевод отставал от английской страницы и до правки; одно предложение его не догоняет, а новый SHA спрятал бы отставание.
    Строки: `docs/features/ru/projects.md:3-3`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2900 (audit-code-2026-12-13/04), head 349de2cde9f4d6ab07b46781bee65c99e191357b, documents only; checked by the Orchestrator (narrow).
+>
+> - docs/features/projects.md:700-704 now says the ADR section follows the Project switcher: one Project — its ADRs; «All Projects» — the open Project's first, then every other Project of the window's Machine that has ADRs, under its name, read each time the section comes into the panel; a click opens that Project, then the ADR. This matches src/renderer/shell/sidebar/AdrSection.tsx:15-23 and docs/features/app-shell.md:105-106.
+> - docs/features/ru/projects.md:597-601 says the same.
+> - Implementer's commands: check-feature-docs exit 0, check-personal exit 0, 9 docs-reading test files 505 passed exit 0, typecheck and lint exit 0.
+>
+> Low (no block): projects.md:707 «changes the list without a reload» holds only for the open Project (other Projects are read without a watcher).
+>
+> Review depth: medium — ticket audit-code-2026-12-13 04 (narrow, documents only)
+> Review tokens: not measured
+
+Code: `docs/features/projects.md:700-704` · key lines: 700
+
+```md
+**The ADR section.** It is in the sidebar's rail after the Epics, with the count of ADRs in its header. It follows the sidebar's
+Project switcher. Under one Project it shows that Project's ADRs. Under "All Projects" it shows the open Project's ADRs
+first, then those of every other Project of the window's Machine that has ADRs, each under its name; the other Projects'
+lists are read each time the section comes into the panel. A click on an ADR of another Project opens that Project, then
+the ADR. A row shows the number, the
+```
+
+Code: `src/renderer/shell/sidebar/AdrSection.tsx:15-23` · key lines: 15
+
+```tsx
+/**
+ * The ADRs (docs/adr/NNNN-*.md) of the Projects the Project switcher shows (worfy-polish ticket 99,
+ * sidebar-scope.ts), after the Epics (design F): the open Project's, kept current by its watcher in main
+ * (`docs.open`, docs/useDocs.ts), or — under «All» with more than one Project — the open Project's first
+ * and then those of every other Project of the window's Machine that has ADRs, each under its name. The
+ * other Projects' ADRs are read once (`docs.adrs`, no watcher) each time the section comes into the panel.
+ * A click on an ADR of another Project opens that Project first, then the ADR, as "Go to" of the command
+ * palette does (find/canvas-requests.ts, openAdr).
+ */
+```
+
+Code: `docs/features/app-shell.md:105-106` · key lines: 105
+
+```md
+- **All Projects** mixes the Projects in Sessions, Pull requests, Acceptance, Pipeline, Epics and ADR. Each of Sessions, Epics and
+  ADR shows the open Project's list first, then the list of every other Project that has one, each under its name. A
+```
+
+Code: `docs/features/ru/projects.md:597-601` · key lines: 597
+
+```md
+**Секция ADR.** Она в rail-е sidebar после Epic-ов, с числом ADR в заголовке. Она следует за Project switcher
+sidebar. Под одним Project-ом она показывает ADR этого Project-а. Под «All Projects» она показывает сначала ADR открытого
+Project-а, потом ADR каждого другого Project-а Machine окна, у которого они есть, каждый под его именем; списки других
+Project-ов читаются каждый раз, когда секция появляется в панели. Клик по ADR другого Project-а открывает этот Project, потом
+ADR. Строка показывает номер, заголовок и статус, сортировка по номеру. Заголовок — первый
+```

@@ -1,7 +1,8 @@
 # 04 — Страница projects.md описывает секцию ADR так, как она работает: по Project switcher
 
 Type: task
-Status: claimed 2026-12-13T00:16Z
+Status: done 2026-12-13T00:32Z
+PR: #2900
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Находки», «Документация», находка documentation-1
 
@@ -35,10 +36,13 @@ Project. PR только про документы, поэтому русска�
 - [ ] `grep -n 'whatever the sidebar' docs/features/projects.md` — пусто; новое предложение совпадает по смыслу с
       `docs/features/app-shell.md:105-106` и с doc-комментарием `AdrSection.tsx:15-23`.
   - evidence: test-run pass · `grep -n "whatever the sidebar" docs/features/projects.md` exit 1 (no match; exit 0 on origin/main, line 701) · mac - · abe3b4a191fac58db7a81f531f50ef31cef5753d
+  - evidence: review pass · PR #2900 · - - · 349de2cde9f4d6ab07b46781bee65c99e191357b
 - [ ] `grep -n 'что бы ни говорил Project switcher' docs/features/ru/projects.md` — пусто; русская страница говорит то же,
       что английская.
   - evidence: test-run pass · `grep -n "ни говорил Project switcher" docs/features/ru/projects.md` exit 1 (no match; exit 0 on origin/main, line 598; the phrase of the item spans a line break, so its own grep finds nothing on main either) · mac - · abe3b4a191fac58db7a81f531f50ef31cef5753d
+  - evidence: review pass · PR #2900 · - - · 349de2cde9f4d6ab07b46781bee65c99e191357b
 - [ ] `node scripts/check-personal.mjs`, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49045279583/job/150862312983 · ci - · 349de2cde9f4d6ab07b46781bee65c99e191357b
 
 ## Тесты
 
