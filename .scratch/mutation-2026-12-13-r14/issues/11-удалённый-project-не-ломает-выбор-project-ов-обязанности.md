@@ -1,7 +1,7 @@
 # 11 — Project, удалённый с Machine, не ломает выбор Project-ов обязанности Assistant
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:56Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M3
 
