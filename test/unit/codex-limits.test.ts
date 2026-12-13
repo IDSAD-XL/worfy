@@ -12,6 +12,7 @@ import { clockFrom, setAppClock } from '../../src/main/clock'
 import { appCodexStarter, codexAccount, codexHomeOf, useCodex, withCodex, type CodexAsk } from '../../src/main/vendors/codex/account'
 import { codexDriver } from '../../src/main/vendors/codex/index'
 import {
+  codexAccountPoll,
   codexLimitReached,
   codexLimitReachedEvent,
   codexLimits,
@@ -321,6 +322,22 @@ describe('the poll and the read of the limits part, on a stand-in app-server', (
     const part = codexLimitsPart({ start, codexHomes: async () => [join(home, 'no-such-codex-home')] })
     await expect(part.poll(new AbortController().signal)).resolves.toBeNull()
     expect(start).not.toHaveBeenCalled()
+  })
+
+  it('the poll of a Codex account whose folder does not exist yet: null, and no app-server starts (mutation-2026-12-13 ticket 09)', async () => {
+    // Codex's own folder exists (CODEX_HOME of a test run, WORFY_CLAUDE_HOME so no account store or shell is read),
+    // so only the account's own folder can keep the poll from starting the app-server of the stand-in above.
+    vi.stubEnv('WORFY_CLAUDE_HOME', home)
+    vi.stubEnv('CODEX_HOME', home)
+    started.options.length = 0
+    started.made.length = 0
+    try {
+      await expect(codexAccountPoll(join(home, 'no-such-account-folder'), new AbortController().signal)).resolves.toBeNull()
+      expect(started.made).toEqual([])
+      expect(started.options).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('an aborted poll starts nothing', async () => {
