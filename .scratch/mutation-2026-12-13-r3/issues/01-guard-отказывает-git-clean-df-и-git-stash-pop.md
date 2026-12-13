@@ -1,7 +1,8 @@
 # 01 — Guard отказывает `git clean -df` и `git stash pop`
 
 Type: task
-Status: claimed 2026-12-13T04:00Z
+Status: done 2026-12-13T07:25Z
+PR: #2946
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H3 и H4
 
@@ -44,10 +45,14 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       (`git checkout -- harness/hooks/guard.mjs`) и записывает exit code каждого из двух прогонов с mutant-ом (не 0) и
       прогона без mutant-а (0) как evidence.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 without a mutant (205 passed); exit 1 with mutant H3 (/^-[a-zA-Z]*f/ -> /^-f/, guard.mjs:270, the git clean -df test fails); exit 1 with mutant H4 (first === "pop" removed, guard.mjs:275, the git stash pop test fails) · mac - · 61367bc1e6a9773c18828c39c1b0655c523051da
+  - evidence: review pass · PR #2946 · - - · 4488bdbd48f2de2b0aa4e6fbd60e20a786834ccc
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, passed 205 failed 0; the diff only adds two expect lines and a comment · mac - · 61367bc1e6a9773c18828c39c1b0655c523051da
+  - evidence: review pass · PR #2946 · - - · 4488bdbd48f2de2b0aa4e6fbd60e20a786834ccc
 - [ ] CI job Windows harness-scripts зелёный на head PR.
+  - evidence: review pass · PR #2946 · - - · 4488bdbd48f2de2b0aa4e6fbd60e20a786834ccc
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49065161559/job/150933577999 · ci - · 4488bdbd48f2de2b0aa4e6fbd60e20a786834ccc
 
 ## Тесты
 
