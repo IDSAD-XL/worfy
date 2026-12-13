@@ -35,7 +35,9 @@ Machine, B после соединения шлёт кадр `hello` с чужи
       (`src/main/link/service.ts:1076`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/link-connections.test.ts`), снимает
       mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-connections.test.ts` exit 1 with mutant hello.id !== machineId -> false (service.ts:1076), exit 0 without it · mac - · f4858d735f035e6dc44e976094b1db6c5951a4e8
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-connections.test.ts` exit 0, 28 passed; diff adds one test only · mac - · f4858d735f035e6dc44e976094b1db6c5951a4e8
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -47,3 +49,18 @@ Machine, B после соединения шлёт кадр `hello` с чужи
 - `src/main/link/service.ts` — `onHello` (`:1075`), сверка id (`:1076`), закрытие `wrong machine` (`:1078`), запись имени (`:1081`).
 - `test/contract/link-connections.test.ts` — test отозванной Machine (`:126`).
 - `test/unit/link-notify.test.ts` — образец кадра `hello` вручную (`:577`).
+
+## Итог
+
+- Новый test «a Linked machine whose hello names another id is cut off as unlinked, with a warning, and its record keeps
+  the old name and port» (`test/contract/link-connections.test.ts:149`): A и B связаны, A держит соединение; B шлёт
+  вручную кадр `hello` с чужим id, именем `Someone else` и портом 1. Ожидается: соединение у A закрыто, событие
+  `disconnected` у A — «closed by this Machine, code 4004» (`CLOSE_UNLINKED`), в log строка «introduced itself as
+  <чужой id>; the connection is closed», запись B в хранилище A (имя, порт, адрес) не изменилась.
+- Причина `wrong machine` из ticket-а — это только reason close-кадра WebSocket; принимающая сторона читает лишь код
+  (`src/main/link/connection.ts:104`), поэтому test проверяет код 4004 и строку предупреждения, которую пишет только
+  эта ветка `onHello`.
+- Код верен и сейчас: правки в `src/main/link/service.ts` нет. Существующие test-ы не тронуты.
+- Mutant-ы в своём worktree (каждый снят `git checkout`): `hello.id !== machineId` → `false` (`:1076`) — exit 1,
+  новый test красный; `CLOSE_UNLINKED` → `CLOSE_REVOKED` (`:1078`) — exit 1; `return` после закрытия убран (`:1079`)
+  — exit 1, запись B меняется. Без mutant-а — exit 0, 28 test-ов.
