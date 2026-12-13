@@ -1,7 +1,7 @@
 # 04 — Шаг без revision не устаревает от старых чужих правок
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
 
@@ -37,7 +37,9 @@ before the step does not make it out of date»), но через канал, к�
       (`src/renderer/canvas/history.ts:370`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/history.test.ts`), снимает mutant
       (`git checkout -- src/renderer/canvas/history.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/history.test.ts` exit 1 with mutant M4 (early return removed at history.ts:370), exit 0 without it · mac - · 84730db2ec07c326e0e25c8752e19c06bae440c6
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/history.test.ts` exit 0 (59 of 59; diff only adds one test) · mac - · 84730db2ec07c326e0e25c8752e19c06bae440c6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -48,3 +50,17 @@ before the step does not make it out of date»), но через канал, к�
 
 - `src/renderer/canvas/history.ts` — `SendAnswer` (`:54`), `revisionOf` (`:60`), `Mark` (`:337`), `see` (`:353`), `catchUp` (`:369`), ранний выход (`:370`), `applyRecorded` (`:782`).
 - `test/unit/history.test.ts` — блок (`:811`), канал `mine` (`:819`), test-образец (`:1019`).
+
+## Итог
+
+- Новый test в `test/unit/history.test.ts:1027`, сразу после test-а-образца, в блоке `history: changes made on
+  another screen`. Канал `blind` объявлен внутри test-а: применяет операцию в store с id этого экрана, как `mine`,
+  и отвечает `undefined`. Существующие test-ы и код не менялись. Код и сейчас верен: без mutant-ов файл зелёный,
+  59 из 59, exit 0.
+- Mutant M4 (убран `if (this.revision === undefined) return`, `src/renderer/canvas/history.ts:370`) — exit 1,
+  падает только новый test.
+- Ещё два mutant-а, оба красные (exit 1): `revisionOf(answer) ?? 0` в `applyRecorded` (`:807`) — падает новый test;
+  `this.revision !== undefined` вместо `=== undefined` (`:370`) — падают новый test и test «another screen's change
+  that reaches this one before main's answer to the step still makes it out of date».
+- `pnpm typecheck`, `pnpm lint` — exit 0. `ci-ok` на head PR не ждали: его ждёт Orchestrator.
+- Code story: [stories/04](../stories/04-шаг-без-revision-не-устаревает-от-старых-чужих-правок.md).
