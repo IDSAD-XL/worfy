@@ -1,7 +1,8 @@
 # 05 — Дерево Subagent-ов: строки sidechain и родитель без meta
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
+Branch: mutation-2026-12-13-r6/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
@@ -47,9 +48,12 @@ Test-ы остаются зелёными. В `test/unit/subagents.test.ts` вл
       (`src/shared/transcript/subagents.ts:317`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/subagents.test.ts`), снимает mutant
       (`git checkout -- src/shared/transcript/subagents.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagents.test.ts` exit 1 with mutant M5 (sidechain filter removed), exit 0 without it · mac - · 5575b1b860980e757a628053bad53a2cb37e08bc
 - [ ] Test 2 там же: с mutant-ом M6 «убрать строку `if (record.callThread) return index.byAgentId(record.callThread)`»
       (`:735`) он красный, без mutant-а — зелёный; оба exit code записаны как evidence тем же порядком.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagents.test.ts` exit 1 with mutant M6 (callThread parent line removed), exit 0 without it · mac - · 5575b1b860980e757a628053bad53a2cb37e08bc
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagents.test.ts` exit 0, 48 passed; diff only adds two tests · mac - · 5575b1b860980e757a628053bad53a2cb37e08bc
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -61,3 +65,18 @@ Test-ы остаются зелёными. В `test/unit/subagents.test.ts` вл
 - `src/shared/transcript/subagents.ts` — `subagentSignalsOfLines` (`:308`), фильтр sidechain (`:317`), `gather` (`:524`), `callThread` (`:530`), `buildSubagentTree` (`:681`), `parentOf` (`:730`), родитель по `callThread` (`:735`).
 - `src/shared/transcript/parse.ts` — флаг `sidechain` из `isSidechain` (`:87`).
 - `test/unit/subagents.test.ts` — блок (`:327`), test по meta (`:373`), helper `launched` (`:403`).
+
+## Итог
+
+- Код верен: оба новых test-а зелёные на текущем `subagents.ts`, правки кода нет.
+- Два test-а в `test/unit/subagents.test.ts` (`:383`, `:397`), сразу за test-ом по `meta.parentAgentId`:
+  строка assistant с `isSidechain: true` и вызовом Agent не даёт сигнала `call`, та же строка без флага даёт один;
+  ребёнок `c1` без `parentAgentId` в meta встаёт под `p1` (`depth: 2`), потому что вызов Agent лежит в файле `p1`.
+- Helper `launched` (`:403`) объявлен в другом блоке `describe` и в блоке `summaryLine and the meta file` не виден:
+  его две строки повторены в test-е 2, сам helper не тронут.
+- Mutant M5 (убран `.filter((entry) => !entry.sidechain)`, `subagents.ts:317`): красный test 1, exit 1; без него —
+  48 из 48, exit 0.
+- Mutant M6 (убрана строка `if (record.callThread) return index.byAgentId(record.callThread)`, `subagents.ts:735`):
+  красный test 2, exit 1; без него — exit 0.
+- Третий mutant: флаг `sidechain: false` вместо `record.isSidechain === true` (`parse.ts:86`) — красный test 1, exit 1.
+- Существующие test-ы не тронуты.

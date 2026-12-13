@@ -378,6 +378,33 @@ describe('summaryLine and the meta file', () => {
     expect(tree.map((info) => [info.agentId, info.children.map((each) => [each.agentId, each.parentAgentId, each.depth])])).toEqual([['p1', [['c1', 'p1', 2]]]])
   })
 
+  // mutation-2026-12-13-r6 ticket 05 (mutant M5): an Agent call an older Claude Code wrote for a
+  // Subagent into the Session's file (`isSidechain`) is not a top-level Subagent of the Session.
+  it('skips an Agent call on a sidechain line of the Session transcript', () => {
+    const agentCall = (sidechain: boolean) =>
+      JSON.stringify({
+        type: 'assistant',
+        ...(sidechain ? { isSidechain: true } : {}),
+        timestamp: '2026-09-10T00:00:00.000Z',
+        message: { model: 'm', content: [{ type: 'tool_use', id: 'toolu_side', name: 'Agent', input: { subagent_type: 'scout' } }], stop_reason: 'tool_use' },
+      })
+    expect(subagentSignalsOfLines([agentCall(true)]).filter((signal) => signal.kind === 'call')).toEqual([])
+    expect(subagentSignalsOfLines([agentCall(false)]).filter((signal) => signal.kind === 'call')).toMatchObject([{ kind: 'call', toolUseId: 'toolu_side' }])
+  })
+
+  // mutation-2026-12-13-r6 ticket 05 (mutant M6): without meta.parentAgentId the parent is the
+  // agent whose own file holds the Agent call.
+  it('puts a nested Subagent without meta.parentAgentId under the agent whose file made the call', () => {
+    const signals = live([[1000, call('toolu_p', { subagent_type: 'implementer' })]])
+    const parent = subagentFile('p1', { toolUseId: 'toolu_p', agentType: 'implementer' }, [
+      JSON.stringify({ type: 'assistant', timestamp: '2026-09-10T00:00:00.000Z', message: { model: 'm', content: [{ type: 'tool_use', id: 'toolu_c', name: 'Agent', input: { subagent_type: 'scout', run_in_background: true } }], stop_reason: 'tool_use' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-09-10T00:00:01.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_c', content: 'Async agent launched successfully.' }] }, toolUseResult: { status: 'async_launched', agentId: 'c1' } }),
+    ])
+    const child = subagentFile('c1', { toolUseId: 'toolu_c', agentType: 'scout' }, [])
+    const tree = buildSubagentTree({ signals, files: [parent, child] })
+    expect(tree.map((info) => [info.agentId, info.children.map((each) => [each.agentId, each.parentAgentId, each.depth])])).toEqual([['p1', [['c1', 'p1', 2]]]])
+  })
+
   it('shows a Subagent the user stopped as an error, though no task-notification came', () => {
     const signals = live([[1000, call('toolu_s', { subagent_type: 'scout', run_in_background: true })]])
     const file = subagentFile('a-stopped', { toolUseId: 'toolu_s', agentType: 'scout', stoppedByUser: true }, [])
