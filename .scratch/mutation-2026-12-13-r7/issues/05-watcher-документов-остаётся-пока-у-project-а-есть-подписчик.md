@@ -1,7 +1,7 @@
 # 05 — Watcher документов остаётся, пока у Project-а есть подписчик
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:00Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
