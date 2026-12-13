@@ -46,8 +46,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts`), снимает mutant
       (`git checkout -- src/main/first-run/actions.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts -t "second Claude Code account"` with mutant offers.slice(0, 1) at actions.ts:360 exit 1, without it exit 0 · mac - · 2eb94316b782ff08c703549c84c4fa02d56046ca
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/contract/statusline-bridge.test.ts` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts test/contract/statusline-bridge.test.ts` exit 0 (102 passed) · mac - · 2eb94316b782ff08c703549c84c4fa02d56046ca
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 2eb94316b782ff08c703549c84c4fa02d56046ca
 
 ## Тесты
 
@@ -60,3 +63,15 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/harness/status-line.ts` — `limitsBridgeState` (`:285`).
 - `src/main/first-run/checks.ts` — строка `limits` (`:527`, первый `settings.json` на `:530`).
 - `test/unit/first-run-windows.test.ts` — блок `:562`, helper `actions` (`:636`).
+
+## Итог
+
+- Test лёг в `test/unit/first-run-windows.test.ts`, блок «Limits from terminal (Windows)», сразу после образца
+  «"Cancel" leaves settings.json byte for byte…» (`:672`). Helper `actions` не тронут: test строит `FirstRunActions` сам,
+  с `limits.accounts: [{ settingsFile: B, account: 'second' }]`. Существующие test-ы не изменены.
+- После «Confirm» первый `settings.json` получает команду bridge без аккаунта, B — ровно `offer.command` из
+  `limitsBridgeState(… account: 'second')` (с `--worfy-account second`), и состояние B — `bridged`.
+- Mutant S24-M1 (`offers` → `offers.slice(0, 1)`, `src/main/first-run/actions.ts:360`): exit 1, B остаётся
+  с `bash ~/.claude/statusline.sh`. Второй mutant (`account: target.account` → `account: null`, `actions.ts:335`):
+  exit 1, B получает bridge без `--worfy-account`. Без mutant-ов — exit 0.
+- Код и сейчас верен: test зелёный на базе, `src/` не менялся.
