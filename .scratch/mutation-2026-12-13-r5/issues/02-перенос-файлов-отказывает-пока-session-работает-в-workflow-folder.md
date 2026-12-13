@@ -1,7 +1,7 @@
 # 02 — Перенос файлов отказывает, пока Session работает в Workflow folder
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:49Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M1
 

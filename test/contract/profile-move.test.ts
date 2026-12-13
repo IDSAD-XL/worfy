@@ -250,6 +250,25 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved', mode: 'silent' })
   })
 
+  it('a Session at work in the current Workflow folder, outside the root, refuses the move back to Full', async () => {
+    const module = handlers()
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', mode: 'silent' })
+    const before = profileText()
+    const movesBefore = moves.length
+    sessions = [{ cwd: join(workflow, 'x'), state: 'busy' }]
+    const refused = (await move(module, 'full')) as { status: string; reason: string }
+    expect(refused.status).toBe('refused')
+    expect(refused.reason).toContain('a Session of the Project is at work')
+    expect(moves.length).toBe(movesBefore)
+    expect(profileText()).toBe(before)
+    expect(has(workflow)).toEqual([true, true, true, true])
+    expect(has(repo)).toEqual([false, false, false, false])
+
+    sessions = []
+    expect(await move(module, 'full')).toMatchObject({ status: 'moved', mode: 'full' })
+    expect(has(repo)).toEqual([true, true, true, true])
+  })
+
   it('uncommitted changes and an open PR of a ticket are refused with the reason; nothing changes', async () => {
     const module = handlers()
     const before = profileText()
