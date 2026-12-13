@@ -1,7 +1,7 @@
 # 01 — Предложение Schedule хранит prompt без секретов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:09Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H1
 
