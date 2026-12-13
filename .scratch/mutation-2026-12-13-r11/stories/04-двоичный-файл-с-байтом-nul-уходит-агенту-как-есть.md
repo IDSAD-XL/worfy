@@ -39,7 +39,7 @@ function textOf(bytes: Buffer): string | null {
 
 ## 3. Новый test
 
-Code: `test/contract/masking-send.test.ts:351-365` · key lines: 357, 362, 363
+Code: `test/contract/masking-send.test.ts:351-371` · key lines: 358, 361, 368
 
 ```ts
   it('a binary file with a NUL byte goes as it is, though its ASCII part holds a key: no copy is written', async () => {
@@ -47,41 +47,50 @@ Code: `test/contract/masking-send.test.ts:351-365` · key lines: 357, 362, 363
     const dir = join(scratch, 'outside')
     mkdirSync(dir, { recursive: true })
     // A PDF or a zip with a key in plain ASCII inside it: read as text and masked, it would reach the agent broken.
-    const path = join(dir, 'data.bin')
-    const bytes = Buffer.concat([Buffer.from([0x00]), Buffer.from(`token=${KEY}\n`)])
-    writeFileSync(path, bytes)
-    const file = { kind: 'file' as const, name: 'data.bin', path, size: statSync(path).size, copied: true }
-    await h.turn(() => h.session.send('one file', [file]))
+    // One file has its NUL byte first, the other only between ASCII parts: any NUL byte makes a file binary.
+    const first = join(dir, 'first.bin')
+    const firstBytes = Buffer.concat([Buffer.from([0x00]), Buffer.from(`token=${KEY}\n`)])
+    writeFileSync(first, firstBytes)
+    const middle = join(dir, 'middle.bin')
+    const middleBytes = Buffer.concat([Buffer.from(`token=${KEY}\n`), Buffer.from([0x00]), Buffer.from('trailer\n')])
+    writeFileSync(middle, middleBytes)
+    const files = [first, middle].map((path) => ({ kind: 'file' as const, name: basename(path), path, size: statSync(path).size, copied: true }))
+    await h.turn(() => h.session.send('two files', files))
     const sent = h.sent()[0]!
-    expect(sent).toContain(path)
+    expect(sent).toContain(first)
+    expect(sent).toContain(middle)
     expect(sent).not.toContain(h.copiesDir)
-    expect(readFileSync(path).equals(bytes)).toBe(true)
+    expect(readFileSync(first).equals(firstBytes)).toBe(true)
+    expect(readFileSync(middle).equals(middleBytes)).toBe(true)
   })
 ```
 
-- Что делает: прикладывает файл из байта `0x00` и ASCII-строки с ключом, отправляет сообщение через настоящий driver
-  каждого Vendor-а на его fake и проверяет, что агент получил путь самого файла, а не копию под `copiesDir`.
+- Что делает: прикладывает два файла с ASCII-ключом — с байтом `0x00` первым и с `0x00` только между ASCII-частями,
+  отправляет сообщение через настоящий driver каждого Vendor-а на его fake и проверяет, что агент получил пути самих
+  файлов, а не копии под `copiesDir`, и что байты файлов не изменились.
 - Почему здесь: Ticket просит test в блоке «what Session.send keeps as it is on %s», рядом с test-ом UTF-16, с хелпером
-  `harness` и ключом `KEY`.
-- Без него: mutant S15-M1 и любое ослабление проверки NUL проходят незамеченными.
+  `harness` и ключом `KEY`. Второй файл добавлен после review: один файл не держит все ослабления проверки NUL.
+- Без него: mutant S15-M1 и ослабления проверки NUL до первого байта или до всех байтов, кроме первого, проходят
+  незамеченными.
 - Требование: [Готово, когда, п. 1](../issues/04-двоичный-файл-с-байтом-nul-уходит-агенту-как-есть.md#готово-когда)
-- Риски и пробелы test-ов: NUL стоит первым байтом; файл, где NUL только в середине, отдельно не проверен — его держит
-  test UTF-16 без BOM.
+- Риски и пробелы test-ов: старый test UTF-16 без BOM файл с NUL в середине не держит: detector в UTF-16LE ключа не
+  находит, и оригинал уходит при любом mutant-е. Держит его только `middle.bin` нового test-а.
 
 ## 4. Как проверено
 
 - Без mutant-а: `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts` — exit 0, 38 passed.
 - Mutant S15-M1 (`if (bytes.includes(0)) return null` → `if (false) return null`): та же команда — exit 1, красный
   только новый test, на claude и codex.
-- Mutant `bytes.indexOf(0) > 0` (NUL в первом байте не считается): та же команда — exit 1, красный только новый test.
-- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
+- Mutant `bytes.indexOf(0) > 0` (NUL в первом байте не считается): exit 1 — его ловит `first.bin`.
+- Mutant `bytes[0] === 0` (NUL считается только в первом байте): exit 1 — его ловит `middle.bin`.
+- `pnpm typecheck` — exit 0; `pnpm exec eslint test/contract/masking-send.test.ts` — exit 0.
 
 ## Проверить себя
 
-1. Почему старый test с `data.bin` в UTF-16LE не ловил mutant, а новый ловит?
-   Ответ: в UTF-16LE ключ перемежается байтами NUL, detector его не находит, текст не меняется и уходит оригинал; в
-   новом файле ключ — сплошной ASCII, detector его находит, и с mutant-ом агенту ушла бы копия.
-   Строки: `test/contract/masking-send.test.ts:357`, `src/main/agent/session/masking.ts:201`
+1. Почему в test-е два файла, а не один?
+   Ответ: NUL только первым пропускает mutant `bytes[0] === 0`, NUL только в середине — mutant `indexOf(0) > 0`; каждый
+   файл ловит ослабление, которое пропускает другой.
+   Строки: `test/contract/masking-send.test.ts:358-361`, `src/main/agent/session/masking.ts:201`
 2. Что получил бы агент, если проверку NUL убрать?
    Ответ: маскированную копию двоичного файла, прочитанного как текст и записанного в UTF-8, то есть испорченный файл.
    Строки: `src/main/agent/session/masking.ts:201-206`
