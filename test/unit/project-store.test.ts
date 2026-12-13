@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import { ProjectStore, projectId, type GitRunner, type ProjectsChange } from '../../src/main/projects/store'
 import { removeTestTree } from '../remove'
 
@@ -45,6 +46,24 @@ describe('projectId', () => {
   // spelling of the root (`C:\…`, `c:/…`) would point the Project at a new, empty data folder.
   it('of the root `C:/Users/Someone/worfy` is worfy-635604d1 on any system', () => {
     expect(projectId('C:/Users/Someone/worfy')).toBe('worfy-635604d1')
+  })
+})
+
+describe('ProjectStore.add of a Project that has its own settings', () => {
+  // mutation-2026-12-13-r4 ticket 03: a second "Add project" of the same folder, or an add after a
+  // remove (the data folder stays), keeps the Project's own settings.json instead of the defaults.
+  it('keeps the saved action template when the same folder is added again', async () => {
+    const id = await addId('a')
+    const own = { ...readProjectSettings(store.dataDir(id)).actionTemplates, shipTicket: 'Ship the ticket my own way' }
+    writeProjectSettings(store.dataDir(id), { actionTemplates: own })
+
+    const again = await store.add(join(scratch, 'a'))
+    expect(again.status).toBe('added')
+    expect(readProjectSettings(store.dataDir(id)).actionTemplates.shipTicket).toBe('Ship the ticket my own way')
+
+    store.remove(id)
+    await store.add(join(scratch, 'a'))
+    expect(readProjectSettings(store.dataDir(id)).actionTemplates.shipTicket).toBe('Ship the ticket my own way')
   })
 })
 

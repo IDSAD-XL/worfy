@@ -1,7 +1,8 @@
 # 03 — Повторное добавление Project не затирает его settings.json
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:09Z
+Branch: mutation-2026-12-13-r4/03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H3
 
