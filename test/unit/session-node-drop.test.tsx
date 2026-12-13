@@ -372,6 +372,35 @@ describe('a file dropped on the Node of a Session that is not running', () => {
     expect(called('sessions.start')).toEqual([])
     expect(called('agent.attach')).toEqual([])
   })
+
+  it('a Session that does not start: the Node keeps saying why, and nothing is attached', async () => {
+    views = []
+    startAnswer = () => Promise.resolve({ ok: false, error: 'cannot start' })
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'finished')
+    await drop(node, [text()])
+    await vi.waitFor(() => expect(called('sessions.start')).toHaveLength(1))
+    // Let the drop finish: whatever it does after the failed start happens before the check.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(screen.getByTestId('session-node-error').textContent).toBe('cannot start')
+    expect(called('agent.attach')).toEqual([])
+    expect(chips()).toHaveLength(0)
+  })
+})
+
+describe('Close of a Session whose turn runs', () => {
+  it('is inactive and says why, and a click does not close the Session', async () => {
+    views = [{ ...view('live-1'), state: 'busy' }]
+    await mount({ origin: 'worfy' }, 'busy')
+    const close = screen.getByRole('button', { name: 'Close' })
+    expect(close).toHaveProperty('disabled', true)
+    expect(close.getAttribute('title')).toBe('Interrupt the turn before closing the Session')
+    await act(async () => {
+      fireEvent.click(close)
+    })
+    expect(called('sessions.close')).toEqual([])
+  })
 })
 
 describe('a file dropped on a Node that takes none', () => {
