@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-13T07:29Z
+PR: #3009
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H6; раздел «Выжившие — MED», находки M2 и M7
 
