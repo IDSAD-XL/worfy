@@ -48,15 +48,21 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - [ ] Новый test в `test/contract/story-by-button.test.ts`: с mutant-ом «`account ?? viewer` → `viewer ?? account`»
       (`src/main/stories/by-button.ts:368`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` exit 1 with mutant S23-M3 (viewer ?? account), exit 0 without it · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 - [ ] Новый test там же: с mutant-ом «`reports === 'ru' ? 'ru' : 'en'` → `'en'`» (`src/main/stories/by-button.ts:114`)
       красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` exit 1 with mutant S23-M1 (always en), exit 0 without it · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 - [ ] Новый test там же: с mutant-ом «`one.slug.toLowerCase() === wanted` → `one.slug === wanted`»
       (`src/main/stories/by-button.ts:179`) красный, без mutant-а — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` exit 1 with mutant S23-M2 (case-sensitive slug), exit 0 without it · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 - [ ] Для каждого из трёх mutant-ов исполнитель ставит его в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts`), снимает mutant
       (`git checkout -- src/main/stories/by-button.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` exit 1 under each of S23-M3, S23-M1, S23-M2, exit 0 after `git checkout -- src/main/stories/by-button.ts` · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` exit 0 (24 passed) · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0; `pnpm typecheck` exit 0 · mac - · 79622048b92201536d8231aa6c7ed38f1d2f5a99
 
 ## Тесты
 
@@ -67,3 +73,21 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/main/stories/by-button.ts` — `profileLanguage` (`:106`, ответ на `:114`), `repoNamed` (`:176`, сравнение на `:179`), `placeOf` (`:293`), `makeWith` (`:310`), `me` и `verdictsBy` (`:367`–`:368`).
 - `src/main/ipc/stories.ts` — вызов `profileLanguage` (`:239`).
 - `test/contract/story-by-button.test.ts` — `VERDICT` (`:48`), `deps` (`:81`, `account` на `:115`), `PR` (`:124`), `make` (`:125`), test запроса (`:142`).
+
+## Итог
+
+- Только test-ы: код верен, все три новых test-а без mutant-ов зелёные; `src/main/stories/by-button.ts` не тронут.
+  Существующие test-ы не менялись; в import-е файла добавлен `profileLanguage`.
+- S23-M3 — test `test/contract/story-by-button.test.ts:288`: viewer gh `dev-me`, аккаунт Project-а `worfy-bot`,
+  у обоих комментарий с verdict-ом. В запросе — verdict `worfy-bot`, verdict-а `dev-me` нет. С mutant-ом
+  `viewer ?? account` (`by-button.ts:368`) — exit 1, без него — exit 0.
+- S23-M1 — test `:310`: `profileLanguage` для объекта с `reports: "ru"` и для строки `ru\n` отвечает `ru`, для
+  `reports: "en"` — `en`. С mutant-ом «всегда `en`» (`by-button.ts:114`) — exit 1, без него — exit 0.
+- S23-M2 — test `:316`. Сценарий из Ticket-а (запрос `Shop/Demo-Cart`, remote в нижнем регистре) mutant не ловит:
+  `wanted` уже приведён к нижнему регистру, и `one.slug === wanted` совпадает и с mutant-ом (проверено: exit 0).
+  Mutant виден, только когда в нижнем регистре нет самого slug-а репозитория. Поэтому test проверяет оба направления:
+  сценарий из Ticket-а и remote с регистром GitHub (`Shop/Demo-Cart`), запрошенный как `shop/demo-cart` — story с
+  ключом `Shop/Demo-Cart#212`. С mutant-ом (`by-button.ts:179`) — exit 1 («is not a repository of this Project»),
+  без него — exit 0.
+- `node scripts/vitest-electron.mjs test/contract/story-by-button.test.ts` — exit 0 (24 passed); `pnpm typecheck`,
+  `pnpm lint` — exit 0. Других test-ов, которые import-ят `src/main/stories/by-button.ts`, нет.
