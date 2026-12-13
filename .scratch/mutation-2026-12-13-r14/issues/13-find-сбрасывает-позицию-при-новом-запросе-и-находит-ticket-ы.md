@@ -1,7 +1,7 @@
 # 13 — ⌘F на Canvas сбрасывает позицию при новом запросе и находит заголовки Ticket-ов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:57Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S27-M1 и S27-M2
 
