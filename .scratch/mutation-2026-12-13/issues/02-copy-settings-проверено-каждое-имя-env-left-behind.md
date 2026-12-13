@@ -42,7 +42,9 @@ test-а, и mutant выживет. Если test покажет, что код �
       ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts`), снимает mutant (`git checkout`)
       и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts` with the mutant (AWS_SESSION_TOKEN dropped from ENV_LEFT_BEHIND) exit 1, the new test red; without it exit 0 · mac - · 42f480966cb6d1c04bd61e41c3312dce53c06deb
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vendor-account-folders.test.ts test/contract/vendors-accounts-ipc.test.ts test/contract/first-run-checks.test.ts` exit 0 (149 tests), no existing test changed · mac - · 42f480966cb6d1c04bd61e41c3312dce53c06deb
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -54,3 +56,13 @@ test-а, и mutant выживет. Если test покажет, что код �
 
 - `src/main/vendors/account-folders.ts` — `ENV_LEFT_BEHIND` (`:126`), удаление (`:156`), `copyAccountSettings` (`:170`).
 - `test/contract/vendor-account-folders.test.ts` — test `env` (`:196`).
+
+## Итог
+
+- Новый test «none of the sign-in and folder variables of env reaches the copy, each named on its own»
+  (`test/contract/vendor-account-folders.test.ts:225`) кладёт в `env` первого аккаунта все 11 имён литералами с
+  фиктивными значениями и `DISABLE_TELEMETRY`; в копии остаётся только `{ env: { DISABLE_TELEMETRY: '1' } }`, и в
+  тексте копии нет слова `fake`.
+- Код верен и сейчас: правки в `src/main/vendors/account-folders.ts` нет. Существующий test `env` (`:196`) не тронут.
+- Mutant-ы в своём worktree: `'AWS_SESSION_TOKEN'` убран из `ENV_LEFT_BEHIND` — exit 1, новый test красный;
+  `'ANTHROPIC_CUSTOM_HEADERS'` убран — exit 1, тот же test красный. Без mutant-а — exit 0.
