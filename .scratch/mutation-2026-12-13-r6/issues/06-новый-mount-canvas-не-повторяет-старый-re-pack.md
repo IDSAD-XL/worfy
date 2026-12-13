@@ -1,7 +1,8 @@
 # 06 — Новый mount Canvas не повторяет старый Re-pack
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
+Branch: mutation-2026-12-13-r6/06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
 

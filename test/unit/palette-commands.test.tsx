@@ -9,7 +9,7 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { CommandPalette, PaletteBody } from '../../src/renderer/palette/CommandPalette'
 import { buildCommands, forQuery, type CommandContext } from '../../src/renderer/palette/commands'
 import { useArrangeByEpicRequests } from '../../src/renderer/canvas/arrange-by-epic-command'
-import { useRepackRequests } from '../../src/renderer/canvas/sources/epics'
+import { requestRepack, useRepackRequests } from '../../src/renderer/canvas/sources/epics'
 import { rankItems } from '../../src/renderer/find/search-index'
 import { epicNodeId, ticketNodeId } from '../../src/shared/layout/derived'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
@@ -337,6 +337,17 @@ describe('palette commands', () => {
     await commands[index]!.run()
     await waitFor(() => expect(mine).toHaveBeenCalledTimes(2))
     expect(other).not.toHaveBeenCalled()
+  })
+
+  it('a Canvas mounted after a Re-pack request does not run that old request again, only the next one (mutation-2026-12-13-r6/06)', async () => {
+    // A new mount (going to the Canvas, switching the Project) must not move the Epic frames without a command.
+    requestRepack('p1')
+    const fresh = vi.fn(() => Promise.resolve())
+    renderHook(() => useRepackRequests('p1', fresh))
+    expect(fresh).not.toHaveBeenCalled()
+    act(() => requestRepack('p1'))
+    await waitFor(() => expect(fresh).toHaveBeenCalledTimes(1))
+    expect(fresh).toHaveBeenCalledTimes(1)
   })
 
   describe('Process gate queue (worfy-windows ticket 17)', () => {
