@@ -1,7 +1,7 @@
 # 09 — Опрос limits второго аккаунта Codex без папки аккаунта не запускает app-server
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T01:20Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M7
 
