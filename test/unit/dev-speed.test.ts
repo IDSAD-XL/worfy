@@ -49,6 +49,21 @@
 //   the Projects of /other and /repo-other, two run-continued in the window that do not count.
 // tickets/demo-a/issues/: 01 blocked, Waits: owner, on a look in Stable; 02 blocked, Waits: owner; 03 blocked,
 //   Waits: team; 04 open.
+// verdicts/ (the Orchestrator's verdict files, `<PR>-r<round>.md`; worfy-dev-speed ticket 16): 11-r1 REJECTED,
+//   12-r1 VERIFIED after a lead-in, 16-r1 VERIFIED, 17-r1 without a verdict line; 14 has only r2, 13 is no Ticket PR,
+//   99 was not merged in the window, 11-r1.md.posted.* is a marker, not a verdict file.
+//   → Ticket PRs 7, with a round-1 file 4, with a verdict 3, REJECTED 1 = 1/3.
+// The reasons week (gh.json, merged PRs of 2026-11-08 … 11-14; ticket 16): the first Gate verdict of each Ticket PR,
+//   its lens and the kind of its first finding (the first item of Act on, else the first list item before a group,
+//   else the verdict line's own text; the text from "Fix:" on is the remedy and is not read):
+//     21 correctness, "the mutant … survives" → mutation;      22 tests, Act on "no test" (Consider not read) → tests;
+//     23 documentation, the line names docs/features/c.md → docs; 24 correctness, a Windows path → windows;
+//     25 no lens, "gate 3" → gate;                              26 module boundaries, "imports … across" → boundaries;
+//     27 correctness, a logic error, its Fix names a test → code; 28 no lens, a bare REJECTED → unstated;
+//     32 no lens, the finding's file is test/unit/g.test.ts → tests; 34 correctness, inline Act on, "translation" → docs;
+//     29 first verdict VERIFIED, 31 a stranger's REJECTED before the Gate's VERIFIED, 33 docs/y no Ticket branch.
+//   → Ticket PRs 12, with a verdict 12, first REJECTED 10; kinds tests 2, docs 2, mutation 1, windows 1, gate 1,
+//     boundaries 1, code 1, unstated 1; lenses correctness 4, unnamed 3, tests 1, documentation 1, boundaries 1.
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -78,8 +93,9 @@ interface DevSpeed {
   percentile: (values: number[], p: number) => number | null
   inProject: (cwd: unknown, root: string) => boolean
   projectIdOf: (root: string) => string
+  rejectionReason: (body: string) => { kind: string; lenses: string[] } | null
 }
-const { devSpeed, waitKind, isGateFast, percentile, inProject, projectIdOf } = (await import(pathToFileURL(SCRIPT).href)) as DevSpeed
+const { devSpeed, waitKind, isGateFast, percentile, inProject, projectIdOf, rejectionReason } = (await import(pathToFileURL(SCRIPT).href)) as DevSpeed
 
 const WINDOW = ['--since', '2026-11-01', '--until', '2026-11-07']
 const SOURCES = [
@@ -257,6 +273,91 @@ describe('dev-speed table', () => {
     const missing = await inProcess([...WINDOW, '--transcripts', join(FIXTURE, 'no-such-folder')])
     expect(missing.status).toBe(2)
     expect(missing.stderr).toContain('--transcripts')
+  })
+})
+
+describe('the first review round: both sources and the reasons of REJECTED', () => {
+  const VERDICTS = ['--verdicts', join(FIXTURE, 'verdicts')]
+  const REASONS_WEEK = ['--since', '2026-11-08', '--until', '2026-11-14']
+
+  it('counts round 1 by the verdict files next to the comments, for the Ticket PRs merged in the window', async () => {
+    const result = await inProcess([...WINDOW, ...SOURCES, ...VERDICTS, '--json'])
+    expect(result.status).toBe(0)
+    const report = JSON.parse(result.stdout)
+    expect(report.review).toEqual({ ticketPrs: 7, withVerdict: 3, firstRejected: 2, share: 2 / 3 })
+    expect(report.reviewFiles).toEqual({ ticketPrs: 7, withFile: 4, withVerdict: 3, firstRejected: 1, share: 1 / 3 })
+  })
+
+  it('prints both sources in one table row, and says so when the verdict files are not given', async () => {
+    const both = await inProcess([...WINDOW, ...SOURCES, ...VERDICTS])
+    expect(both.stdout).toContain('| First review round REJECTED (Ticket PRs: verdict comments; verdict files) | 41 % (verdict files) | 66.7 % comments; 33.3 % files | ≤ 25 % |')
+    const comments = await inProcess([...WINDOW, ...SOURCES])
+    expect(comments.stdout).toContain('| First review round REJECTED (Ticket PRs: verdict comments; verdict files) | 41 % (verdict files) | 66.7 % comments; files not given | ≤ 25 % |')
+    expect((await inProcess([...WINDOW, ...SOURCES, '--verdicts', join(FIXTURE, 'no-such-folder')])).status).toBe(2)
+  })
+
+  it('--review-reasons counts the kind and the lens of the first finding of each first-round REJECTED, with one gh call', async () => {
+    const asked: string[][] = []
+    const result = await inProcess([...REASONS_WEEK, '--repo', 'demo-owner/demo-repo', '--gh-replay', GH, '--review-reasons', '--json'], replay(asked))
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    const report = JSON.parse(result.stdout)
+    expect(report.review).toEqual({ ticketPrs: 12, withVerdict: 12, firstRejected: 10, share: 10 / 12 })
+    expect(report.reviewFiles).toBeNull()
+    expect(report.reasons).toEqual({
+      rejected: 10,
+      byKind: { tests: 2, docs: 2, mutation: 1, windows: 1, gate: 1, boundaries: 1, code: 1, unstated: 1 },
+      byLens: { correctness: 4, unnamed: 3, tests: 1, documentation: 1, boundaries: 1 },
+    })
+    // --gh-replay replaces gh, so the faked gh is never asked; a run without it asks for the merged PRs only.
+    expect(asked).toEqual([])
+    const live: string[][] = []
+    await inProcess([...REASONS_WEEK, '--repo', 'demo-owner/demo-repo', '--review-reasons', '--json'], replay(live))
+    expect(live.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list'])
+  })
+
+  it('--review-reasons prints numbers, lenses and kinds only: no path, finding text or repository name', async () => {
+    const result = await inProcess([...REASONS_WEEK, '--repo', 'demo-owner/demo-repo', '--review-reasons'])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('| Kind of the first finding | PRs |')
+    expect(result.stdout).toContain('| tests | 2 |')
+    expect(result.stdout).toContain('| code | 1 |')
+    expect(result.stdout).toContain('| Lens | PRs |')
+    expect(result.stdout).toContain('| correctness | 4 |')
+    expect(result.stdout).toContain('verdict comments 83.3 % (10 of 12)')
+    for (const secret of ['demo-owner', 'demo-repo', 'demo-r/', 'src/', 'test/unit', 'mutant', 'Windows path', 'button', FIXTURE]) expect(result.stdout).not.toContain(secret)
+  })
+
+  it('--review-reasons on the fixture week: the two first-round REJECTED are a missing test and a Windows path', async () => {
+    const result = await inProcess([...WINDOW, '--repo', 'demo-owner/demo-repo', '--gh-replay', GH, ...VERDICTS, '--review-reasons', '--json'])
+    const report = JSON.parse(result.stdout)
+    expect(report.reasons).toEqual({ rejected: 2, byKind: { tests: 1, windows: 1 }, byLens: { unnamed: 2 } })
+    expect(report.reviewFiles).toEqual({ ticketPrs: 7, withFile: 4, withVerdict: 3, firstRejected: 1, share: 1 / 3 })
+  })
+
+  it.each([
+    ['VERIFIED', null],
+    ['A lead-in\nREJECTED: gate 3 — the environment is unavailable', { kind: 'gate', lenses: ['unnamed'] }],
+    ['REJECTED\nlens: tests and interface\nAct on:\n- [med] src/a.ts:1 — the mutation `<` → `<=` is not caught', { kind: 'mutation', lenses: ['tests'] }],
+    ['REJECTED\nlens correctness\n- [high] src/a.ts:1 — on win32 the path keeps its backslash', { kind: 'windows', lenses: ['correctness'] }],
+    ['REJECTED\nlens: documentation\n- [med] harness/skills/x/SKILL.md:4 — the step names a flag the script lacks', { kind: 'docs', lenses: ['documentation'] }],
+    ['REJECTED\n- [med] src/a.ts:1 — the new parser is not covered by any test', { kind: 'tests', lenses: ['unnamed'] }],
+    ['REJECTED\nConsider:\n- [low] src/a.ts:1 — no test', { kind: 'unstated', lenses: ['unnamed'] }],
+    ['REJECTED\nlens: simplification\n- [med] src/a.ts:1 — two copies of one loop', { kind: 'code', lenses: ['simplification'] }],
+    ['REJECTED\nlens: module boundaries\n- [med] src/a.ts:1 — renderer imports from main', { kind: 'boundaries', lenses: ['boundaries'] }],
+    // The result section of a Ticket, quoted in a comment as the Russian Ticket names it, is a document.
+    ['REJECTED\n- [med] src/a.ts:1 — the sentence in «Итог» about the limit is false', { kind: 'docs', lenses: ['unnamed'] }],
+    ['NARROW: REJECTED: src/a.ts:1 the guard is off by one', { kind: 'code', lenses: ['unnamed'] }],
+    // Two lenses in one round: the PR counts for each; "two lenses." and a lens of no known name name none.
+    ['REJECTED: a summary\n\nReview round 1, two lenses (correctness, tests).\n\n1. src/a.ts:3 [med] — a reopened item stays closed', { kind: 'code', lenses: ['correctness', 'tests'] }],
+    ['REJECTED: a summary\n\nDepth medium, two lenses. Head 0123abc.\n\n- src/a.ts:3 [med] — x', { kind: 'code', lenses: ['unnamed'] }],
+    ['REJECTED\nlens (claims, EN/RU parity)\n- [med] src/a.ts:3 — x', { kind: 'code', lenses: ['documentation'] }],
+    ['REJECTED\nlens: tasks and story\n- [med, both lenses] src/a.ts:3 — the test of x', { kind: 'code', lenses: ['unnamed'] }],
+    // A ticket file with a non-Latin name is a document; a test file named by the verdict line alone is a test.
+    ['REJECTED\n- `.scratch/demo/issues/07-проверка.md:12` [med] — the result section overstates the proof', { kind: 'docs', lenses: ['unnamed'] }],
+    ['REJECTED: test/contract/a.test.ts:4 asserts the stub', { kind: 'tests', lenses: ['unnamed'] }],
+  ])('rejectionReason(%j)', (body, reason) => {
+    expect(rejectionReason(body)).toEqual(reason)
   })
 })
 

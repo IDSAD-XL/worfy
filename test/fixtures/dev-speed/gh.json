@@ -1082,5 +1082,402 @@
     }
    ]
   }
+ ],
+ "pr list --repo demo-owner/demo-repo --state merged --search merged:2026-11-08..2026-11-14 --limit 1000 --json number,headRefName,createdAt,mergedAt,files,comments": [
+  {
+   "number": 21,
+   "headRefName": "demo-r/21",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\n\nReview of #21 (demo-r/21), lens: correctness.\n\nAct on:\n- [med] src/a.ts:10 — the mutant `x > 0` → `x >= 0` survives. Fix: add a test with zero\n\nLow:\n- src/a.ts:12 — a name",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 22,
+   "headRefName": "demo-r/22",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\n\nReview of #22, lens: tests and interface.\n\nAct on:\n- [high] src/b.ts:5 — the new branch has no test\nConsider:\n- [low] docs/x.md:1 — the wording",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 23,
+   "headRefName": "demo-r/23",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED: docs/features/c.md:12 says the button is blue, the code paints it red\n\nlens documentation (claims against code)",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 24,
+   "headRefName": "demo-r/24",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "**REJECTED**\n\nlens: correctness\n\n- [med] scripts/d.mjs:3 — the path is joined with `/`, so a Windows path with backslashes misses",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 25,
+   "headRefName": "demo-r/25",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED: gate 3 — environment unavailable",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 26,
+   "headRefName": "demo-r/26",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\nlens: module boundaries\n- [med] src/renderer/e.tsx:4 — imports from src/main across the module boundary",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 27,
+   "headRefName": "demo-r/27",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\nlens: correctness\nAct on:\n- [med] src/f.ts:9 — the retry counts from 1, so the third failure is never reported. Fix: add a test with three failures",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 28,
+   "headRefName": "demo-r/28",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 29,
+   "headRefName": "demo-r/29",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\n- [med] src/g.ts:1 — a later round does not count",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 31,
+   "headRefName": "demo-r/31",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "stranger"
+     },
+     "authorAssociation": "NONE",
+     "body": "REJECTED\n- [high] src/h.ts:1 — a stranger is not the Gate",
+     "createdAt": "2026-11-09T09:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 32,
+   "headRefName": "demo-r/32",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\n\nAct on:\n- [med] test/unit/g.test.ts:20 — the assertion checks the stub, not the result",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 33,
+   "headRefName": "docs/y",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\n- [med] docs/y.md:1 — not a Ticket PR",
+     "createdAt": "2026-11-09T10:00:00Z"
+    }
+   ]
+  },
+  {
+   "number": 34,
+   "headRefName": "demo-r/34",
+   "createdAt": "2026-11-09T08:00:00Z",
+   "mergedAt": "2026-11-10T12:00:00Z",
+   "files": [
+    {
+     "path": "src/a.ts",
+     "additions": 1,
+     "deletions": 0
+    }
+   ],
+   "comments": [
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "REJECTED\nlens: correctness\nAct on: [med] the translation of the page lags behind the English one",
+     "createdAt": "2026-11-09T10:00:00Z"
+    },
+    {
+     "author": {
+      "login": "demo-gate"
+     },
+     "authorAssociation": "OWNER",
+     "body": "VERIFIED",
+     "createdAt": "2026-11-09T11:00:00Z"
+    }
+   ]
+  }
  ]
 }

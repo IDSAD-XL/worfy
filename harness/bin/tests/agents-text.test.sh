@@ -801,10 +801,11 @@ A new agent instead (the old one's report was more than 1 h old): its brief star
 skip steps 1–4 of the ticket skill (claim, base, numbers, failing test)
 never `git checkout -b`, the branch exists
 EOF
-# The self-check: three sections, at most 8 mutants, a copy outside the working tree, the report field.
+# The self-check: four sections, at most 8 mutants, a copy outside the working tree, the report field;
+# the fourth, scenarios against the change's own state (worfy-dev-speed 16).
 sc_heads="$(printf '%s\n' "$SC_TEXT" | grep '^## ' | tr '\n' '|')"
-[ "$sc_heads" = '## 1. Mutation of your own rules|## 2. Documents against the code|## 3. Windows paths|' ] \
-    && ok "implementer-self-check.md: the three sections, in order" || bad "implementer-self-check.md: sections [$sc_heads]"
+[ "$sc_heads" = '## 1. Mutation of your own rules|## 2. Documents against the code|## 3. Windows paths|## 4. Scenarios against your own state|' ] \
+    && ok "implementer-self-check.md: the four sections, in order" || bad "implementer-self-check.md: sections [$sc_heads]"
 while IFS= read -r s; do
     in_text "$SC_TEXT" "$s" && ok "implementer-self-check.md: '$s'" || bad "implementer-self-check.md: no '$s'"
 done <<'EOF'
@@ -824,6 +825,14 @@ restore it from the saved copy, never with `git checkout`; `git status --porcela
 A mutant you could not kill stays with `"red": false`, and `not_verified` names it with the reason.
 A `file:line` points at the line that says it, not at its neighbour; a number is the one the code uses.
 (`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
+look for the four findings reviews most often send back
+Read your diff for the state it keeps from one call or event to the next: a flag, a cache or a map, a subscription or a watcher, a timer, a queue entry
+write one scenario where it goes stale, and follow the code through it line by line
+shown again after it was hidden (a hidden view is not unmounted)
+a second event comes before the first is handled, two runs start in the same minute, the start-up step it relies on has not run yet
+a call that never answers (no time limit)
+A scenario the code gets wrong is fixed before the PR, with a test that is red without the fix.
+`{"where": "path:line", "scenario": "<one line>", "test": "<test file>"}`
 EOF
 # The rework round runs the self-check again: the verifier rejects a report without self_check.
 in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'Before that push run the self-check again (`implementer-self-check.md`) on what the round changed: the report of every round carries its own `self_check`.' \
@@ -843,14 +852,14 @@ After a rebase push your own branch with a lease: `git push --force-with-lease=<
 FEOF
 # The report: self_check in the JSON example and in implementer-report.md, early_review in implementer-report.md.
 got="$(jq -c '.self_check | keys' "$T/report.json" 2>&1)"
-[ "$got" = '["docs","minutes","mutations","windows"]' ] && ok "implementer: the JSON example carries self_check with its four keys" \
+[ "$got" = '["docs","minutes","mutations","scenarios","windows"]' ] && ok "implementer: the JSON example carries self_check with its five keys" \
     || bad "implementer: self_check keys in the JSON example: [$got]"
 RP_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-report.md")"
 while IFS= read -r s; do
     in_text "$RP_TEXT" "$s" && ok "implementer-report.md: '$s'" || bad "implementer-report.md: no '$s'"
 done <<'EOF'
 `self_check` — the self-check before the PR (`implementer-self-check.md`)
-`{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "minutes": N}`
+`{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...", "test": "file"}], "minutes": N}`
 An empty section is `[]`, and `not_verified` says why
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
 EOF

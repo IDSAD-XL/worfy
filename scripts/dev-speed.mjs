@@ -11,8 +11,15 @@
 //   - the Claude Code transcripts, found as scripts/agent-cost.mjs finds them, with its role rule (roleOf): the
 //     implementers' shell calls and how long each took, the Subagents' tool calls, the Orchestrator's update notices;
 //   - the guard's refusal log (WORFY_GUARD_LOG, `<data>/guard-log/*.jsonl`, the format is the header of
-//     harness/hooks/guard.mjs), the Autopilot Journals (`<data>/autopilot`), the Ticket files (`.scratch`).
+//     harness/hooks/guard.mjs), the Autopilot Journals (`<data>/autopilot`), the Ticket files (`.scratch`);
+//   - when given (--verdicts), the Orchestrator's verdict files, `<PR>-r<round>.md`, one per review round: the source
+//     of the retrospective's base for the first review round, read next to the verdict comments (ticket 16).
 // The documents rule of a pull request is scripts/ci-scope.mjs --documents, the rule bin/land uses.
+//
+// --review-reasons (worfy-dev-speed ticket 16) reads the merged pull requests only, one gh call: for each Ticket PR
+// whose first Gate verdict is REJECTED, the lenses the comment names and the kind of its first finding (rejectionReason
+// below), counted into the tables "kind → PRs" and "lens → PRs". The kinds are a keyword rule over one line of text, a sorting aid for
+// choosing what to fix first, not a judgement of each finding.
 //
 // The output holds numbers, job names and the guard's rule ids: no user name, path, host or repository name. The
 // script writes nothing.
@@ -25,6 +32,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { verdictComments } from '../src/shared/flight-recorder/pr-facts.mjs'
+import { findVerdict } from '../src/shared/workflow/verdict.mjs'
 import { parseJournal } from '../src/shared/flight-recorder/journal-walk.mjs'
 import { ciWait, dataFolder, defaultTranscriptFolders, listTranscripts, readMeta, roleOf } from './agent-cost.mjs'
 import { journalsFolder } from './critical-path.mjs'
@@ -48,6 +56,11 @@ guard refusals, red main, Tickets waiting for the owner, Stable updates. Reads o
   --project <folder>      the repository whose guard log lines (by their cwd: the folder or one of its worktrees)
                           and Autopilot Runs (by their Project id) count; the guard log and the Journals hold
                           every Project's. Default: the main checkout of this repository.
+  --verdicts <folder>     the Orchestrator's verdict files, <PR>-r<round>.md: the first review round is also
+                          counted by the round-1 files of the Ticket PRs merged in the window. Default: not read.
+  --review-reasons        only the first review round: for each first-round REJECTED of a Ticket PR, the lens
+                          and the kind of its first finding (tests, mutation, docs, windows, boundaries, code,
+                          gate, unstated), counted. Reads the merged pull requests only: one gh call.
   --gh-replay <file>      answers of gh recorded in a JSON file, {"<arguments joined by a space>": <answer>},
                           instead of gh (a test fixture).
   --json                  JSON instead of the table.
@@ -97,8 +110,9 @@ function parseTime(text, end) {
 
 /** Options from the arguments; throws with the reason when they are wrong. `now` is the default --until. */
 export function parseArgs(args, now = Date.now()) {
-  const options = { json: false, help: false }
+  const options = { json: false, help: false, reviewReasons: false }
   const valued = {
+    '--verdicts': 'verdicts',
     '--since': 'since',
     '--until': 'until',
     '--repo': 'repo',
@@ -113,6 +127,7 @@ export function parseArgs(args, now = Date.now()) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--json') options.json = true
+    else if (arg === '--review-reasons') options.reviewReasons = true
     else if (arg === '--help' || arg === '-h') options.help = true
     else if (arg in valued) {
       const value = args[++i]
@@ -242,8 +257,14 @@ async function readGithub(options, deps) {
     const jobs = (await api(`actions/runs/${run.id}/attempts/1/jobs?per_page=100`)).flatMap((page) => page?.jobs ?? [])
     return { run, first: attemptOne(run, jobs) }
   })
-  const day = (ms) => new Date(ms).toISOString().slice(0, 10)
   calls.count++
+  const merged = await readMerged(options, deps)
+  return { runs, merged, calls: calls.count }
+}
+
+/** The pull requests merged in the window, with their files and comments: one gh call. */
+async function readMerged(options, deps) {
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10)
   const prs = await ghJson(deps, [
     'pr',
     'list',
@@ -257,11 +278,10 @@ async function readGithub(options, deps) {
     '--json',
     PR_FIELDS,
   ])
-  const merged = (Array.isArray(prs) ? prs : []).filter((pr) => {
+  return (Array.isArray(prs) ? prs : []).filter((pr) => {
     const at = time(pr.mergedAt)
     return at !== null && at >= options.sinceMs && at < options.untilMs
   })
-  return { runs, merged, calls: calls.count }
 }
 
 /** The CI numbers, the documents PRs, the first review round and red main. */
@@ -286,18 +306,6 @@ export function githubNumbers({ runs, merged }, options, documents) {
     if (own.length > 0) ciPerPr.push({ minutes: own.reduce((sum, { first }) => sum + first.wall, 0), runs: own.length })
   }
 
-  let ticketPrs = 0
-  let withVerdict = 0
-  let firstRejected = 0
-  for (const { pr } of prs) {
-    if (!TICKET_BRANCH.test(String(pr.headRefName ?? ''))) continue
-    ticketPrs++
-    const first = verdictComments(pr, options.account).find((comment) => comment.verdict !== null)
-    if (first === undefined) continue
-    withVerdict++
-    if (first.verdict === 'REJECTED') firstRejected++
-  }
-
   const red = redMain(runs, code, options)
   return {
     ci: {
@@ -312,9 +320,192 @@ export function githubNumbers({ runs, merged }, options, documents) {
       },
     },
     docs: { merged: prs.length, documents: prs.length - code.length, share: ratio(prs.length - code.length, prs.length), perCodePr: ratio(prs.length - code.length, code.length) },
-    review: { ticketPrs, withVerdict, firstRejected, share: ratio(firstRejected, withVerdict) },
+    review: reviewRound(merged, options.account).review,
     redMain: red,
   }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The first review round (worfy-dev-speed ticket 16).
+
+const isTicketPr = (pr) => TICKET_BRANCH.test(String(pr?.headRefName ?? ''))
+
+/** The body of the PR's first Gate comment that carries a verdict (verdictComments decides which do), or null. */
+function firstVerdictBody(pr, account) {
+  for (const comment of Array.isArray(pr.comments) ? pr.comments : []) {
+    const found = verdictComments({ comments: [comment] }, account)[0]
+    if (found !== undefined && found.verdict !== null) return comment.body
+  }
+  return null
+}
+
+/** A list item: `-`, `*`, `+` or `1.` / `1)` and a space. */
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
+/** The opening of the Act on group, maybe in bold, maybe with the first finding on the same line. */
+const ACT_ON = /^\s*(?:\*\*|__)?Act on(?:\*\*|__)?\s*:(?:\*\*|__)?\s*(.*)$/i
+/** A group or report line after the blocking findings (harness/skills/epic-wave/step-3-findings-and-rework.md) or a lower level. */
+const NOT_BLOCKING = /^\s*(?:\*\*|__|#+\s*)?(?:Consider|Noted|Dismissed|Low|Review depth|Review tokens)\b/i
+/** The first file a text names: a path with an extension, maybe with a :line. */
+const FILE_REF = /(?:^|[\s`(«"'[])((?:[\p{L}\p{N}_.@*-]+\/)*[\p{L}\p{N}_@*-][\p{L}\p{N}_.@*-]*\.[A-Za-z]{1,8})(?=[:\s`)»"',;]|$)/u
+/**
+ * The name of a Ticket's result section, which the English review comments quote as the Russian Tickets write it.
+ * shortcut: accepts the old Russian token of the Ticket files, until the Tickets are written in English (Epic worfy-neutral)
+ */
+const RESULT_SECTION = /Итог/
+/** The kind rules by wording, in the order findingKind tries them. */
+const KIND_RULES = [
+  ['mutation', /\bmutants?\b|\bmutation\b/i],
+  ['windows', /\bwindows\b|\bwin32\b|\bbackslash|\bdrive letter|\bpowershell\b|\bcmd\.exe\b|\bpath separator/i],
+  ['tests', /\b(?:no|missing|without(?: an?)?|lacks?(?: an?)?)\s+(?:unit |contract |e2e )?tests?\b|\bnot (?:covered|tested)\b|\buntested\b|\btests? (?:fails?|failed|is red|are red|stays? red)\b|\bcoverage\b/i],
+  ['docs', new RegExp(`\\bfeature page|\\btranslation\\b|\\bresult section\\b|${RESULT_SECTION.source}|\\bREADME\\b|\\bAmendment\\b|\\bdocs? drift\\b`, 'i')],
+  ['boundaries', /\bmodule boundar|\bboundary\b|\bimports? (?:from|across)\b|\bcircular import|\bmust not import\b|\blayering\b/i],
+]
+/**
+ * Where a verdict comment names its lenses: "lens: correctness", "lens documentation (claims against code)", "two
+ * lenses (correctness, tests)". The names are the text in the parentheses right after the word, else up to the end
+ * of the sentence or line.
+ */
+const LENS = /\blens(?:es)?\b[ \t]*[:—-]?[ \t]*(?:\(([^)\n]{1,120})\)|(\p{L}[^.\n(]{0,79}))/giu
+/**
+ * The lens ids, each with the words that name it in a comment (the lenses of harness/agents/reviewer.md and of the
+ * profiles). Review comments are in the team's language, English here, so the names are English.
+ */
+const LENS_RULES = [
+  ['correctness', /correct/i],
+  ['tests', /\btests?\b/i],
+  ['documentation', /\bdoc|\bclaims?\b|fidelity|\bparity\b/i],
+  ['boundaries', /boundar/i],
+  ['spec', /\bspec\b/i],
+  ['simplification', /simplif/i],
+  ['report', /\breport\b/i],
+  ['security', /secur|privacy/i],
+]
+
+/**
+ * The known lenses a verdict comment names, ids in the order of LENS_RULES, or `unnamed` when it names none. Text
+ * after the word that names no known lens ("both lenses raised it") is not a lens. A review of two lenses usually
+ * does not say which raised its first finding, so a PR counts once for each lens it names.
+ */
+function lensesOf(text) {
+  const ids = new Set()
+  for (const match of text.matchAll(LENS)) {
+    const names = match[1] ?? match[2] ?? ''
+    for (const [id, rule] of LENS_RULES) if (rule.test(names)) ids.add(id)
+  }
+  return ids.size === 0 ? ['unnamed'] : LENS_RULES.map(([id]) => id).filter((id) => ids.has(id))
+}
+
+/**
+ * The first finding of a REJECTED verdict text: the first item of the Act on group (or the text on the Act on line),
+ * else the first list item before a non-blocking group, else the verdict line's own text, without its list mark and
+ * without the remedy after "Fix:". '' when the verdict names nothing; null when the text's verdict is not REJECTED.
+ */
+function firstFinding(body) {
+  const found = findVerdict(body)
+  if (found === null || found.verdict !== 'REJECTED') return null
+  const head = found.line.replace(/^(?:NARROW:[ \t]*)?REJECTED[*_`]*\s*[:—–-]?\s*/, '').trim()
+  const lines = found.text.split('\n').slice(1)
+  let finding = null
+  const act = lines.findIndex((line) => ACT_ON.test(line))
+  if (act !== -1) {
+    const inline = ACT_ON.exec(lines[act])[1].trim()
+    finding = inline !== '' ? inline : (lines.slice(act + 1).find((line) => LIST_ITEM.test(line)) ?? null)
+  } else {
+    for (const line of lines) {
+      if (NOT_BLOCKING.test(line)) break
+      if (LIST_ITEM.test(line)) {
+        finding = line
+        break
+      }
+    }
+  }
+  return (finding ?? head).replace(LIST_ITEM, '').split(/\bFix:/)[0].trim()
+}
+
+/**
+ * The reason of a first-round REJECTED, or null when the text's verdict is not REJECTED: the lenses its comment
+ * names (lensesOf) and the kind of its first finding (firstFinding). The kind: `gate` for `REJECTED: gate 3 …` (a
+ * broken environment, not a finding), `unstated` for no text; then a mutant, a Windows path, then the file the
+ * finding names (a Markdown file or one under docs/ → docs, a test file → tests), then the wording (a missing or red
+ * test, a document, a module boundary); `code` for the rest. Only the ids leave this function.
+ */
+export function rejectionReason(body) {
+  const finding = firstFinding(body)
+  if (finding === null) return null
+  const found = findVerdict(body)
+  const lenses = lensesOf(found.text)
+  if (/^(?:NARROW:[ \t]*)?REJECTED[*_`]*\s*[:—–-]?\s*gate\s+3\b/i.test(found.line)) return { kind: 'gate', lenses }
+  return { kind: finding === '' ? 'unstated' : findingKind(finding), lenses }
+}
+
+/** The kind of one finding's text (rejectionReason). */
+function findingKind(text) {
+  for (const [kind, rule] of KIND_RULES.slice(0, 2)) if (rule.test(text)) return kind
+  const file = FILE_REF.exec(text.replace(/^\[[a-z]+\]\s*/i, ''))?.[1]
+  if (file !== undefined) {
+    if (/\.mdx?$/i.test(file) || /^docs\//.test(file)) return 'docs'
+    if (/(?:^|\/)tests?\/|\.(?:test|spec)\.[cm]?[jt]sx?$|\.test\.sh$/.test(file)) return 'tests'
+  }
+  for (const [kind, rule] of KIND_RULES.slice(2)) if (rule.test(text)) return kind
+  return 'code'
+}
+
+/** Counts in the order of the count, then of the name. */
+const sortedCounts = (counts) => Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
+
+/** The first review round of the Ticket PRs by their verdict comments, and the reasons of its REJECTED. */
+function reviewRound(merged, account) {
+  let ticketPrs = 0
+  let withVerdict = 0
+  const byKind = {}
+  const byLens = {}
+  let rejected = 0
+  for (const pr of merged) {
+    if (!isTicketPr(pr)) continue
+    ticketPrs++
+    const body = firstVerdictBody(pr, account)
+    if (body === null) continue
+    withVerdict++
+    const reason = rejectionReason(body)
+    if (reason === null) continue
+    rejected++
+    byKind[reason.kind] = (byKind[reason.kind] ?? 0) + 1
+    for (const lens of reason.lenses) byLens[lens] = (byLens[lens] ?? 0) + 1
+  }
+  return {
+    review: { ticketPrs, withVerdict, firstRejected: rejected, share: ratio(rejected, withVerdict) },
+    reasons: { rejected, byKind: sortedCounts(byKind), byLens: sortedCounts(byLens) },
+  }
+}
+
+/**
+ * The first review round of the Ticket PRs by the verdict files: `<PR>-r1.md` in `folder` (the base of the
+ * retrospective). A PR without a round-1 file is not counted; a file without a verdict line counts as a file only.
+ */
+function verdictFiles(merged, folder) {
+  const names = new Set(readdirSync(folder))
+  let ticketPrs = 0
+  let withFile = 0
+  let withVerdict = 0
+  let firstRejected = 0
+  for (const pr of merged) {
+    if (!isTicketPr(pr) || !Number.isInteger(pr.number)) continue
+    ticketPrs++
+    const name = `${pr.number}-r1.md`
+    if (!names.has(name)) continue
+    withFile++
+    let found
+    try {
+      found = findVerdict(readFileSync(join(folder, name), 'utf8'))
+    } catch {
+      // A file that cannot be read has no verdict to count.
+      continue
+    }
+    if (found === null) continue
+    withVerdict++
+    if (found.verdict === 'REJECTED') firstRejected++
+  }
+  return { ticketPrs, withFile, withVerdict, firstRejected, share: ratio(firstRejected, withVerdict) }
 }
 
 /**
@@ -651,7 +842,7 @@ function rows(r) {
     ['Gate fast runs per implementer', '2.4', num(i.gateFastPerAgent), '≤ 1.3'],
     ['Documents PRs among merged PRs', '47 %', pct(docs.share), '≤ 20 %'],
     ['Documents PRs per merged code PR', '0.88', num(docs.perCodePr, 2), '—'],
-    ['First review round REJECTED (verdict comments of Ticket PRs)', '41 % (verdict files)', pct(review.share), '≤ 25 %'],
+    ['First review round REJECTED (Ticket PRs: verdict comments; verdict files)', '41 % (verdict files)', bothSources(review, r.reviewFiles), '≤ 25 %'],
     ['Guard refusals per 1000 Subagent tool calls', '26', num(guard.per1000), '≤ 5'],
     ...Object.entries(guard.byRule)
       .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
@@ -666,6 +857,29 @@ function rows(r) {
     ['Stable updates at a Wave boundary', '0 of ≥ 21', String(stable.boundaryUpdates), '—'],
     ['Waves continued after an update without the owner', '0', `${stable.continued} (Autopilot Runs: ${stable.autopilotContinued})`, 'all'],
   ]
+}
+
+/** The first review round by both sources, so that the base (verdict files) and now compare by one definition. */
+const bothSources = (review, files) => `${pct(review.share)} comments; ${files === null ? 'files not given' : `${pct(files.share)} files`}`
+
+/** The --review-reasons report: the first round by both sources, then "kind → PRs" and "lens → PRs". */
+function reasonsTable(r) {
+  const { review, reviewFiles: files, reasons } = r
+  const lines = [
+    `Window: ${r.window.since} … ${r.window.until} (${num(r.window.days)} days).`,
+    `First review round REJECTED, Ticket PRs: verdict comments ${pct(review.share)} (${review.firstRejected} of ${review.withVerdict}); verdict files ${
+      files === null ? 'not given' : `${pct(files.share)} (${files.firstRejected} of ${files.withVerdict}, ${files.withFile} of ${files.ticketPrs} PRs have a round-1 file)`
+    }.`,
+    '',
+    '| Kind of the first finding | PRs |',
+    '| --- | --- |',
+    ...Object.entries(reasons.byKind).map(([kind, count]) => `| ${kind} | ${count} |`),
+    '',
+    '| Lens | PRs |',
+    '| --- | --- |',
+    ...Object.entries(reasons.byLens).map(([lens, count]) => `| ${lens} | ${count} |`),
+  ]
+  return `${lines.join('\n')}\n`
 }
 
 function toTable(r) {
@@ -723,6 +937,7 @@ export async function devSpeed(args, deps = systemDeps()) {
     '--guard-log': given('--guard-log', options.guardLog),
     '--journals': given('--journals', options.journals),
     '--tickets': given('--tickets', options.tickets),
+    '--verdicts': given('--verdicts', options.verdicts),
   }
   for (const [flag, folder] of Object.entries(folders)) {
     if (folder !== undefined && !isFolder(folder)) {
@@ -738,6 +953,25 @@ export async function devSpeed(args, deps = systemDeps()) {
       deps.err(`dev-speed: cannot read --gh-replay: ${error.message}`)
       return REFUSED
     }
+  }
+  const window = { since: new Date(options.sinceMs).toISOString(), until: new Date(options.untilMs).toISOString(), days: (options.untilMs - options.sinceMs) / DAY_MS }
+  if (options.reviewReasons) {
+    let merged
+    try {
+      merged = await readMerged(options, gh)
+    } catch (error) {
+      deps.err(`dev-speed: ${error.message}`)
+      return FAILED
+    }
+    const round = reviewRound(merged, options.account)
+    const report = {
+      window,
+      review: round.review,
+      reviewFiles: folders['--verdicts'] === undefined ? null : verdictFiles(merged, folders['--verdicts']),
+      reasons: round.reasons,
+    }
+    deps.out(options.json ? `${JSON.stringify(report, null, 2)}\n` : reasonsTable(report))
+    return 0
   }
   let github
   try {
@@ -756,12 +990,13 @@ export async function devSpeed(args, deps = systemDeps()) {
   const per1000 = (count) => (transcripts.subagentCalls > 0 ? (count * 1000) / transcripts.subagentCalls : null)
   const refusals = Object.values(guard.byRule).reduce((sum, n) => sum + n, 0)
   const report = {
-    window: { since: new Date(options.sinceMs).toISOString(), until: new Date(options.untilMs).toISOString(), days: (options.untilMs - options.sinceMs) / DAY_MS },
+    window,
     sources: { runs: github.runs.length, ghCalls: github.calls, prs: github.merged.length, transcripts: transcripts.transcripts, guardLines: guard.lines, journalEvents: journal.events, tickets: tickets.files },
     ci: numbers.ci,
     implementer: transcripts.implementer,
     docs: numbers.docs,
     review: numbers.review,
+    reviewFiles: folders['--verdicts'] === undefined ? null : verdictFiles(github.merged, folders['--verdicts']),
     guard: {
       subagentCalls: transcripts.subagentCalls,
       refusals,
