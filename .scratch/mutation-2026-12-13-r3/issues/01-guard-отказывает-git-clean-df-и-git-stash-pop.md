@@ -1,7 +1,7 @@
 # 01 — Guard отказывает `git clean -df` и `git stash pop`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:00Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находки H3 и H4
 
@@ -43,7 +43,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       отдельно в своём worktree, запускает файл (`bash harness/hooks/tests/guard-silent.test.sh`), снимает mutant
       (`git checkout -- harness/hooks/guard.mjs`) и записывает exit code каждого из двух прогонов с mutant-ом (не 0) и
       прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 without a mutant (205 passed); exit 1 with mutant H3 (/^-[a-zA-Z]*f/ -> /^-f/, guard.mjs:270, the git clean -df test fails); exit 1 with mutant H4 (first === "pop" removed, guard.mjs:275, the git stash pop test fails) · mac - · 61367bc1e6a9773c18828c39c1b0655c523051da
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, passed 205 failed 0; the diff only adds two expect lines and a comment · mac - · 61367bc1e6a9773c18828c39c1b0655c523051da
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -55,3 +57,12 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 
 - `harness/hooks/guard.mjs` — раздел 1 (`:244`), `git clean` (`:270`), `git stash pop`/`drop` (`:275`).
 - `harness/hooks/tests/guard-silent.test.sh` — helper `expect` (`:60`), проверки раздела 1 (`:323`, `:325`).
+
+## Итог
+
+- Два новых test-а в `harness/hooks/tests/guard-silent.test.sh:328-329`, сразу после проверок `git reset --hard`,
+  в проекте Full mode `$FR`: `git clean -df` → deny с причиной «force flag», `git stash pop` → deny с причиной
+  «someone else's entry».
+- Код верен и сейчас: правки в `harness/hooks/guard.mjs` нет. Существующие test-ы не тронуты; файл — 205 passed, 0 failed.
+- Mutant H3 (`/^-[a-zA-Z]*f/` → `/^-f/`, `guard.mjs:270`) — exit 1, красный только test `git clean -df`. Mutant H4
+  (убрано `first === "pop"`, `guard.mjs:275`) — exit 1, красный только test `git stash pop`. Без mutant-а — exit 0.
