@@ -137,6 +137,17 @@ describe('schedule_propose', () => {
     ])
   })
 
+  it('keeps the prompt of the card with its secrets hidden: a token the Assistant put in never reaches the proposal', async () => {
+    const { call, proposals } = await world()
+    // Built from parts, so this file never holds a whole token.
+    const token = `ghp_${'a1B2'.repeat(9)}`
+    json(await call('schedule_propose', { title: 'Daily audit', why: 'You asked for it.', schedule: { ...NEW, prompt: `Audit the modules with ${token} as the key.` } }))
+    const kept = proposals.list()[0]?.schedule
+    if (kept?.kind !== 'new') throw new Error('no card of a new Schedule was kept')
+    expect(kept.fields.prompt).not.toContain(token)
+    expect(kept.fields.prompt).toBe('Audit the modules with [redacted] as the key.')
+  })
+
   it('refuses a rule more often than once an hour, with the text of the rule, and keeps nothing', async () => {
     const { call, proposals } = await world()
     const text = refusal(await call('schedule_propose', { title: 'Often', why: 'You asked.', schedule: { ...NEW, rule: { ...RULE, byMinute: [0, 30] } } }))
