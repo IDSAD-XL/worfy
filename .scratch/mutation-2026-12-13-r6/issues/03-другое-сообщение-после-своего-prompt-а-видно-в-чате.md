@@ -1,7 +1,7 @@
 # 03 — Другое сообщение после своего prompt-а видно в чате
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M2
 
