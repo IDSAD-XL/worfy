@@ -96,3 +96,17 @@ Code: `test/unit/agent-turn-model.test.ts:344-364` · key lines: 348, 352, 357, 
    Ответ: у вызова, который ещё идёт, конец берётся из `now`; без `now` открытое ожидание в открытом вызове не считается
    вовсе, и проверка `toolUseId` в этом случае ничего бы не решала.
    Строки: `test/unit/agent-turn-time.test.ts:119`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Ticket mutation-2026-12-13 08 (agent-turn: another call's wait and quiet marks of a live turn). Test-only: no file under src/ changed, no existing test changed (only new `it` blocks, imports and mocks). The new test asserts behaviour, mocks nothing under test, adds no sleep or timing bound, builds paths with `join`. The «Итог» line numbers match the tests; every evidence SHA is an ancestor of the branch.
+>
+> Mutants (`node scripts/vitest-electron.mjs <the PR's test file>`, each undone with git checkout): M5 without the `toolUseId` check → exit 1; M6 without `!live` → exit 1; clean → exit 0 (38/38).
+> pnpm install --frozen-lockfile exit 0.
+>
+> Review depth: low — ticket mutation-2026-12-13 08 (one reviewer for six test-only PRs)
+> Review tokens: 100449 for the six PRs together
+>
+> Rebased onto main after the epic docs PR merged: `git range-diff` shows both commits identical (`=`); reviewed head f20986e71, now 6a0845f9a.
