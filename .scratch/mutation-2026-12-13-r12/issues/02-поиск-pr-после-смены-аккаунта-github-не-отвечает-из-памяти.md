@@ -41,7 +41,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/main/github/pr-search.ts:294`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём worktree,
       запускает test (`node scripts/vitest-electron.mjs test/contract/pr-search.test.ts`), снимает mutant
       (`git checkout -- src/main/github/pr-search.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-search.test.ts` exit 1 with mutant accountKey dropped from memoryKey (pr-search.ts:294), exit 0 without it · mac - · c4ac0b300ad1dfd5e06e7e030a7473c30bbc8938
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-search.test.ts` exit 0 (35 passed), existing tests unchanged · mac - · c4ac0b300ad1dfd5e06e7e030a7473c30bbc8938
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -52,3 +54,14 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/github/pr-search.ts` — `PR_SEARCH_MEMORY_MS` (`:46`), `run` (`:270`), аккаунт (`:292`), `memoryKey` (`:294`), ответ из памяти (`:296`–`:297`).
 - `test/contract/pr-search.test.ts` — `setUp` (`:108`), `run` (`:138`), test памяти (`:217`), test двух аккаунтов (`:441`, `tokens.json` на `:443`).
+
+## Итог
+
+- Код не менялся: test подтвердил, что `PrSearch.run` и сейчас верен — после смены аккаунта тот же поиск в пределах
+  60 s уходит в GitHub под новым аккаунтом.
+- Новый test `test/contract/pr-search.test.ts:230` (блок «prSearch.run: the rows»): свой `PrSearch`, чей `account()`
+  отвечает `dev-me`, а после первого поиска — `dev-other` (token второго login-а — в `tokens.json`). Второй поиск
+  `'retry'` через 30 s: `fromMemory: false`, вызовов search два, `gh auth token` спрошен для `dev-me` и `dev-other`,
+  ни одной записи в GitHub.
+- Mutant S16-M2 «`accountKey` убран из `memoryKey`» (`src/main/github/pr-search.ts:294`) — test красный, exit 1.
+  Mutant «`accountKey` всегда `''`» (`:293`) — красный, exit 1. Без mutant-ов — exit 0, 35 test-ов файла.
