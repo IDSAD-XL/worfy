@@ -1,7 +1,8 @@
 # 02 — Отказ guard-а стоит; выключенная Integration Session не даётся
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T08:18Z
+Branch: mutation-2026-12-13-r10/02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка S12-H1; раздел «Выжившие — MED», находка S12-M2
 
@@ -53,9 +54,12 @@ Code. Две его части никакой test не держит.
       удалена» (`src/main/vendors/claude/options.ts:665`) красный, без mutant-а — зелёный. Исполнитель ставит mutant
       в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/agent-options.test.ts`), снимает
       mutant (`git checkout -- src/main/vendors/claude/options.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts` exit 1 with mutant S12-H1 (options.ts:665 removed), exit 0 without it · mac - · e3724ef2769ecb04409c1243d963651e0002c150
 - [ ] Test S12-M2 там же: с mutant-ом «`if (!off.includes(integration.name)) servers[…]` → `servers[…]` без условия»
       (`options.ts:1019`) красный, без mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts` exit 1 with mutant S12-M2 (options.ts:1019 condition removed), exit 0 without it · mac - · e3724ef2769ecb04409c1243d963651e0002c150
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-options.test.ts` exit 0, 95 passed; git diff touches no existing test · mac - · e3724ef2769ecb04409c1243d963651e0002c150
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -67,3 +71,15 @@ Code. Две его части никакой test не держит.
 - `src/main/vendors/claude/options.ts` — `eachGuard` (`:659`, отказ на `:665`), порядок guard-ов (`:963`–`:968`), `off` (`:979`), Integration-ы (`:1018`–`:1019`).
 - `src/main/agent/memory-guard.ts` — `memoryToolDecision` (`:69`): отказ в записи в папку memory без человека.
 - `test/unit/agent-options.test.ts` — `input` (`:43`), `canvasServer` (`:118`), блок Product Session (`:602`).
+
+## Итог
+
+- Новый блок «the guards and Integrations of a Session» в `test/unit/agent-options.test.ts:913`, два test-а.
+- S12-H1 (`:914`): Session с memory guard-ом без человека (папка `/m`) и push guard-ом, который всё разрешает и считает
+  свои вызовы. PreToolUse hook на `Write /m/x.md` отвечает `deny`, push guard не вызван ни разу.
+- S12-M2 (`:927`): Integration `slack` с `mcpOff: ['slack']` не попадает в `mcpServers`; без `mcpOff` попадает.
+- Код верен и сейчас: оба test-а без mutant-а зелёные (exit 0, 95 test-ов файла), код не менялся.
+- Mutant «строка `if (!decision.allow) return decision` удалена» (`src/main/vendors/claude/options.ts:665`) — exit 1,
+  красный только test S12-H1.
+- Mutant «`if (!off.includes(integration.name))` убрано» (`options.ts:1019`) — exit 1, красный только test S12-M2.
+- Существующие test-ы не менялись; `pnpm typecheck` и `pnpm lint` — exit 0.

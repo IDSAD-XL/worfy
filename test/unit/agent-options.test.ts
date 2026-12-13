@@ -907,3 +907,26 @@ describe('the private skills folder of a Session', () => {
     expect(draft).not.toHaveProperty('additionalDirectories')
   })
 })
+
+// mutation-2026-12-13-r10 ticket 02: with several guards the first refusal stands (S12-H1), and an
+// Integration turned off for this Session never reaches it (S12-M2).
+describe('the guards and Integrations of a Session', () => {
+  it('a refusal of the memory guard stands: the push guard after it is not asked and cannot allow the write', async () => {
+    let pushAsked = 0
+    const options = sessionOptions(input({
+      memoryGuard: { folders: ['/m'], home: null, attended: () => false },
+      pushGuard: async () => (pushAsked++, { allow: true }),
+    }))
+    const hook = options.hooks?.PreToolUse?.[0]?.hooks[0]
+    expect(hook).toBeDefined()
+    const answer = (await hook?.({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '', cwd: '/w', tool_name: 'Write', tool_input: { file_path: '/m/x.md', content: '' }, tool_use_id: 't' } as never, 't', { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }
+    expect(answer.hookSpecificOutput?.permissionDecision).toBe('deny')
+    expect(pushAsked).toBe(0)
+  })
+
+  it('leaves out an Integration turned off for this Session, and passes it when it is on', () => {
+    const server = { type: 'sdk', name: 'slack' } as unknown as CanvasAttachment['server']
+    expect(sessionOptions(input({ integrations: [{ name: 'slack', server }], mcpOff: ['slack'] })).mcpServers?.slack).toBeUndefined()
+    expect(sessionOptions(input({ integrations: [{ name: 'slack', server }] })).mcpServers?.slack).toEqual(server)
+  })
+})
