@@ -46,9 +46,12 @@ Session, Epic-ам и Ticket-ам. Документы для поиска соб
       (`:305`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test-ы
       (`node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/find/CanvasFind.tsx`) и записывает exit code с mutant-ом и без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx` exit 1 with S27-M1 (setCurrent(-1) removed from onChange), exit 1 with S27-M2 (tickets: []), exit 0 without a mutant · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 - [ ] Test-ы проходят через поле поиска и счётчик, которые видит человек; ни один существующий test не изменён (test
       `:45` даёт тот же ответ); остальные test-ы файла и `test/unit/palette-new-browser.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx test/unit/palette-new-browser.test.tsx` exit 0 (6 tests) · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 
 ## Тесты
 
