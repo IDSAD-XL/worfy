@@ -221,6 +221,16 @@ describe('the palette list', () => {
     expect(list.find((each) => each.id === 'ticket:e/07')!.run).toHaveBeenCalledTimes(1)
   })
 
+  it('does not run a command again on a second Enter while its first run is still going', () => {
+    // A promise that never settles: the command stays running for the whole test.
+    const run = vi.fn(() => new Promise<string | undefined>(() => undefined))
+    render(<PaletteBody commands={[command('new:session', 'Action', 'New session', { run })]} empty="Nothing matches" onClose={() => undefined} />)
+    const input = screen.getByRole('combobox')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it('shows no group name at the right of a row, but the reason of an inactive row', () => {
     render(<PaletteBody commands={commands()} empty="Nothing matches" onClose={() => undefined} />)
     const notes = new Map(screen.getAllByTestId('palette-option').map((option) => [option.dataset['command'], within(option).queryByTestId('palette-option-note')?.textContent ?? null]))
