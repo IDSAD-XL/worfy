@@ -1,0 +1,48 @@
+# 09 — Закрытый человеком fail не открывает first-run screen снова
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M4
+
+Кто: агент. Глубина review — `low`.
+
+## Что происходит
+
+На коммите `7e9837745` на старте приложения handler `firstRunStartup` (`src/main/ipc/first-run.ts:392`) решает,
+открывать ли first-run screen. Когда человек закрывает screen, файл-mark (`first-run.json`) запоминает строки, которые
+тогда были в fail (`failing`). На старте screen открывается только из-за нового fail: `:404` —
+`local.checks.some((check) => opensAtStart(check) && !mark.failing.includes(check.id))`.
+
+Выживший mutant: убрано `&& !mark.failing.includes(check.id)`. Test-ы остаются зелёными: test-ы блока
+`the first-run screen at start` (`test/contract/first-run-checks.test.ts:1270`) пишут mark с `failing: []`. С таким
+кодом screen открывается на каждом старте из-за fail, который человек уже видел и закрыл.
+
+## Что делаем
+
+Добавить test в `test/contract/first-run-checks.test.ts`, в блок `the first-run screen at start` (`:1270`), по образцу
+`:1364`: mark `{ closedAt, failing: ['harness'] }`, строка `harness` в fail (`handlers(() => 'fail')`, helper на `:1294`), у неё
+`opensFirstRun` не `false` → `startup()` отвечает `show: false`; та же строка при mark с `failing: []` → `show: true`.
+
+Test-ы first-run зависают, когда идут вместе (spec.md, «Заметки прогона»): запускать только этот блок через `-t`.
+
+Если test покажет, что код и сейчас неверен, код исправляется в том же PR, и это записывается в «Итог».
+
+## Готово, когда
+
+- [ ] Новый test в `test/contract/first-run-checks.test.ts`: с mutant-ом «убрать `!mark.failing.includes(check.id)`»
+      (`src/main/ipc/first-run.ts:404`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
+      worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/first-run-checks.test.ts -t "the
+      first-run screen at start"`), снимает mutant (`git checkout -- src/main/ipc/first-run.ts`) и записывает оба exit
+      code как evidence.
+- [ ] Ни один существующий test не изменён; остальные test-ы блока зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/contract/first-run-checks.test.ts` — критерии 1 и 2 (extend: блок `the first-run screen at start`, `:1270`)
+
+## Где в коде
+
+- `src/main/ipc/first-run.ts` — `firstRunStartup` (`:392`), новый fail (`:404`).
+- `test/contract/first-run-checks.test.ts` — блок `the first-run screen at start` (`:1270`), образец со строками `rows` (`:1364`).
