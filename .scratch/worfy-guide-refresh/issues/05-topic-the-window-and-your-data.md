@@ -1,7 +1,8 @@
 # 05 — Topic The window and your data: sidebar, footer, Settings, Diagnostics, утренняя сводка
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
+Branch: worfy-guide-refresh/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `window`; находки `window-*` в [map.md](../map.md)
 

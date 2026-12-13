@@ -1,10 +1,10 @@
 {
   "title": "The window and your data",
   "summary": [
-    "Around the Canvas is worfy's window: the Command palette (⌘K), the menu, Settings, and notifications when a Session or a Ticket needs you. It is light or dark as the system is. worfy keeps its own state in a data folder on this Machine, and reads Tickets, ADRs and transcripts where they lie."
+    "A worfy window is the sidebar on the left, the toolbar over the main area, and the footer across the bottom. Seven View buttons in those three places pick what the main area shows. The sidebar's rail opens Settings and holds the Health check button. Notifications tell you when a Session, a Ticket or a pull request needs you. The window is light or dark as the system is. worfy keeps its own state in a data folder on this Machine, and reads Tickets, ADRs and transcripts where they lie."
   ],
   "scene": {
-    "description": "The window and your data. On the left, what worfy reads where it lies: the workflow files, Tickets, HANDOFF and ADRs, from which a Ticket on the Canvas is read; and Claude home, from whose transcripts a Session's conversation is read. In the middle, the window: the Command palette and the menu, which both open Settings; a toast; and the Canvas with a Ticket and a Session. On the right, outside the window: the data folder, where Settings and each Canvas's Layout, Cards and trash are saved and where a renderer or helper process that ended leaves a line in logs/; and the system notification, which a Session or a Ticket that needs you raises. The Canvas's automatic archive shows a toast with Undo.",
+    "description": "The window and your data. In the middle, the window: the sidebar, whose rail opens Settings, and the Health check button of the rail, which opens Settings at Health; the toolbar, whose Search or run field opens the Command palette with its Settings… row; Settings with its four groups App, Agents, Workflow and Workspace; a toast; the main area showing the Canvas with a Ticket and a Session; and the footer with its View buttons and the version chip. On the left, what worfy reads where it lies: the workflow files, Tickets, HANDOFF and ADRs, from which a Ticket on the Canvas is read; and Claude home, from whose transcripts a Session's conversation is read. On the right, outside the window: Diagnostics, which write logs/ and diagnostics/ into the data folder; the data folder, where Settings and each Canvas's Layout, Cards and trash are saved; the system notification, which a Session that finished, needs your answer or had a request parked by Autopilot raises, as does a Ticket that waits for you; and pull requests on GitHub, whose review requests and new replies raise one too. The Canvas's automatic archive shows a toast with Undo.",
     "labels": {
       "read": "READ WHERE THEY LIE",
       "window": "THE WINDOW",
@@ -13,12 +13,14 @@
       "workflowFilesNote": "Tickets, HANDOFF, ADRs",
       "claudeHome": "Claude home",
       "claudeHomeNote": "~/.claude, the transcripts",
-      "palette": "Command palette",
-      "paletteNote": "⌘K: find and run",
-      "menu": "Menu",
-      "menuNote": "Settings…, Help ▸ worfy Guide",
+      "sidebar": "Sidebar",
+      "sidebarNote": "rail, Project switcher, ⌘B",
+      "toolbar": "Toolbar",
+      "toolbarNote": "View buttons, Search or run…",
+      "healthCheck": "Health check",
+      "healthCheckNote": "a rail button: red, yellow or no dot",
       "settings": "Settings",
-      "settingsNote": "worfy's own, on this Machine",
+      "settingsNote": "App, Agents, Workflow, Workspace",
       "toast": "Toast",
       "toastNote": "a short message in the window",
       "canvas": "Canvas",
@@ -26,31 +28,38 @@
       "ticketNote": "read from its file",
       "session": "Session",
       "sessionNote": "one Claude Code conversation",
+      "footer": "Footer",
+      "footerNote": "View buttons; version chip, memory",
       "diagnostics": "Diagnostics",
-      "diagnosticsNote": "a failed start, ended processes",
+      "diagnosticsNote": "a failed start, logs, slow moments",
       "dataFolder": "Data folder",
       "dataFolderNote": "worfy's own state",
       "notification": "System notification",
       "notificationNote": "when worfy is not in front",
-      "opensToo": "Settings… (⌘,)",
+      "pullRequests": "Pull requests",
+      "pullRequestsNote": "on GitHub, read by the PR inbox",
+      "railSettings": "Settings (⌘,)",
+      "opensHealth": "Settings → Health",
+      "paletteSettings": "⌘K: Settings…",
       "savesSettings": "app-settings.json",
       "savesLayout": "Layout, Cards, trash",
       "archived": "Archived N · Undo",
-      "logs": "logs/: ended processes",
+      "logs": "logs/, diagnostics/",
       "readsFiles": "read, not copied",
       "readsTranscripts": "transcripts read",
       "waits": "waits for you",
-      "needsYou": "finished or needs you",
-      "step1": "⌘K opens the Command palette: it finds commands and things of the Project and runs them. The palette and the menu open Settings, worfy's own settings on this Machine.",
-      "step2": "worfy keeps its own state in one data folder on this Machine: the Project list, Settings, and each Project's Layout, Cards and trash. None of it goes into the Project's repository.",
-      "step3": "Tickets, HANDOFF, ADRs and transcripts are not in that folder: worfy reads them where they lie.",
-      "step4": "While no worfy window has focus, a system notification says that a Session finished its turn or needs your answer, or that a Ticket waits for you. Inside the window, toasts give short messages.",
-      "step5": "If worfy cannot start, a window and stderr name the step that failed and what to try. A renderer or helper process that ended leaves a line in logs/ of the data folder."
+      "needsYou": "finished, asks, parked",
+      "reviewOrReply": "review request, new reply",
+      "step1": "The sidebar on the left holds the rail of sections and the Project switcher; ⌘B hides it, and its right edge drags it from 220 to 640 pixels wide. Seven View buttons — Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules — stand in the toolbar, on the rail or in the footer. A right click on one, or a drag, moves it to another place. The footer's version chip opens a popover with the version, the Harness and worfy's memory.",
+      "step2": "Settings is one modal window, its sections in four groups: App, Agents, Workflow and Workspace. The rail, the palette and ⌘, open it. In General, “Open worfy on” picks the view a window starts on: the Orchestrator or the Canvas. The Health check button of the rail opens Health; its dot shows the worst row, red or yellow.",
+      "step3": "While no worfy window has focus, a system notification says that a Session finished its turn, needs your answer or had a request parked by Autopilot; that a Ticket waits for you; or that a pull request asks your review or has a new reply. A click opens the Session, the Ticket or the pull request. The first focus of a day shows one toast that sums up the pull requests; Settings → Pull requests turns it off.",
+      "step4": "worfy keeps its own state in one data folder on this Machine: the Project list, Settings, and each Project's Layout, Cards and trash. None of it goes into the Project's repository. Tickets, HANDOFF, ADRs and transcripts are read where they lie.",
+      "step5": "If worfy cannot start, a window and stderr name the step that failed. An ended process leaves a line in logs/. The main process busy over 200 ms, or a window frame of 100 ms or more, leaves a line in diagnostics/, and Settings → Diagnostics counts them by day."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of Settings, notifications and the memory figure. In the renderer: the Settings window, the renderer copy of the settings, NotificationTarget and the memory figure. In the main process: the settings store, the SessionRegistry, the Notifier and the MemorySampler. On the side of the disk and the system: the data folder and the system notification. The Settings window sends a change on appSettings.set to the store, which writes it to the data folder through a temporary file and a rename, and sends appSettings.changed to the renderer copy of every window, which gives the window the newest state. The SessionRegistry passes a Session's result, permission request or question to the Notifier, which shows a system notification; its click comes back to the Notifier, which sends notify.open to NotificationTarget. The memory figure opens the MemorySampler with memory.open and gets each sample on memory.changed.",
+      "description": "The data flow of Settings, notifications and the memory figure. In the renderer: the Settings window, the renderer copy of the settings, NotificationTarget and the memory figure. In the main process: the settings store, the SessionRegistry, the Notifier, the MemorySampler, the workflow hub and the PR inbox. On the side of the disk and the system: the data folder and the system notification. The Settings window sends a change on appSettings.set to the store, which writes it to the data folder through a temporary file and a rename, and sends appSettings.changed to the renderer copy of every window, which gives the window the newest state. The SessionRegistry passes a Session's result, permission request, parked request or question to the Notifier; the workflow hub passes a Ticket's new wait, and the PR inbox a new review request or reply. The Notifier shows a system notification; its click comes back to the Notifier, which sends notify.open to NotificationTarget. The memory figure opens the MemorySampler with memory.open and gets each sample on memory.changed.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
@@ -71,6 +80,10 @@
         "notifierNote": "decides; NoteDisplay shows",
         "sampler": "MemorySampler",
         "samplerNote": "every 5 s, while shown",
+        "hub": "Workflow hub",
+        "hubNote": "watches the Ticket files",
+        "inbox": "PR inbox",
+        "inboxNote": "reads GitHub for the Project",
         "dataFolder": "Data folder",
         "dataFolderNote": "app-settings.json and more",
         "os": "System notification",
@@ -79,7 +92,9 @@
         "write": "temp file, then rename",
         "changed": "appSettings.changed",
         "state": "newest state",
-        "events": "result, permission, question",
+        "events": "result, permission, parked, question",
+        "wait": "a Ticket's new wait",
+        "inboxEvent": "review request, reply",
         "show": "show",
         "click": "click",
         "open": "notify.open",
@@ -89,22 +104,33 @@
     },
     "text": [
       "The data folder is worfy for a packaged build and worfy-dev for a development build, so both run at once; WORFY_DATA_DIR overrides it. A second start over a folder in use quits.",
-      "Most JSON state files that do not parse or match their schema are set aside as <name>.unreadable-<time>, not overwritten, and that part of worfy starts empty."
+      "Most JSON state files that do not parse or match their schema are set aside as <name>.unreadable-<time>, not overwritten, and that part of worfy starts empty.",
+      "A pull request with the cross-machine gate's label that waited over an hour notifies once per last commit; its click only raises the window. A Ticket's click opens it in Acceptance when its queue holds it, else on the Pipeline board.",
+      "Newer parts of the folder: usage-index/, the transcript index of the Limits ledger and Work track; guard-log/, the guard hook's refusals of each Session worfy started; session-states/, each Session's state changes, with no text; diagnostics/, the logs of slow moments and the CPU profiles. A Project's subfolder adds pr-inbox.json, what you have seen of each PR; live-sessions.json, the Sessions with a turn running or a queue, so a quit or a crash still names them; and pause.json, whose presence pauses the Project.",
+      "diagnostics/main-thread.log gets one line per block of the main process over 200 ms, with the label of the task that held it; renderer-frames.log one per window frame of 100 ms or more. Nothing is ever sent anywhere. Settings → Diagnostics shows the last 14 days and the newest lines, and records CPU profiles of main and the window.",
+      "Some failures change a Health check row at once, without a network check: a Codex Session started without the Project's GH_TOKEN, a Browser page that lands on a sign-in page, a Linked machine that answers with another certificate."
     ],
     "files": {
       "src/main/storage/paths.ts": "Where the data folder is",
       "src/main/storage/json-file.ts": "Read with a schema, set-aside, atomic write",
       "src/main/settings/store.ts": "The Machine's settings, app-settings.json",
+      "src/renderer/shell/AppShell.tsx": "The window: sidebar, main area, footer",
+      "src/renderer/shell/views.tsx": "The views and their View buttons",
+      "src/renderer/shell/footer/VersionChip.tsx": "The version chip and its popover",
       "src/renderer/palette/commands.ts": "The palette's commands, from the window's state",
       "src/shared/shortcuts.ts": "The one registry of shortcuts",
       "src/main/notify.ts": "The rules of system notifications",
+      "src/main/github/inbox-digest.ts": "The morning digest of the pull requests",
       "src/renderer/toast/toasts.ts": "The store of toasts",
-      "src/main/startup-failure.ts": "The steps of the start; the failed-start window"
+      "src/main/startup-failure.ts": "The steps of the start; the failed-start window",
+      "src/main/perf/watchdog.ts": "Blocks of the main thread and their log",
+      "src/renderer/settings/DiagnosticsSection.tsx": "Settings → Diagnostics"
     },
     "limits": [
       "No notification of a Session or a Ticket while a worfy window has focus; at most one per Session in 10 seconds.",
       "At most 3 toasts are on screen; info and success toasts hide after 4 seconds.",
-      "Entries older than 3 days leave each Project's trash when the app starts."
+      "Entries older than 3 days leave each Project's trash when the app starts.",
+      "Each log of diagnostics/ moves aside at 1 MiB and keeps 4 MiB at most."
     ]
   }
 }
