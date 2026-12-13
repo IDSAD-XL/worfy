@@ -39,7 +39,9 @@ Result: `const results = overview.tickets.filter((ticket) => ticket.result !== n
       Исполнитель ставит mutant в своём worktree, запускает test
       (`node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/epic-overview/EpicOverview.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0 clean; exit 1 with mutant S22-M8 (Received "3") · mac - · f334a8ff9dc4543a88a1563365b667e9032b6e0d
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-overview-view.test.tsx` exit 0, 27 of 27 · mac - · f334a8ff9dc4543a88a1563365b667e9032b6e0d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -50,3 +52,13 @@ Result: `const results = overview.tickets.filter((ticket) => ticket.result !== n
 
 - `src/renderer/epic-overview/EpicOverview.tsx` — `WorkSummary` (`:279`, счёт на `:281`, «Results» на `:290`–`:291`).
 - `test/unit/epic-overview-view.test.tsx` — файл Ticket-а с Result (`:86`), `readOf` (`:100`), `view` (`:169`), блок «the tabs» (`:218`), test Overview (`:240`).
+
+## Итог
+
+- Код верен: правки в `src/renderer/epic-overview/EpicOverview.tsx` нет, PR добавляет только test.
+- Новый test `test/unit/epic-overview-view.test.tsx:255-267` (блок «the tabs») берёт в сводке «Work» значение сразу
+  после `dt` «Results»: с фикстурой по умолчанию (три Ticket-а, раздел Result только у первого) там `1`, у Epic-а
+  без Ticket-ов — «none yet». Существующие test-ы не менялись.
+- Mutant-ы: S22-M8 «`tickets.filter((t) => t.result !== null).length` → `tickets.length`» (`:281`) — test красный,
+  exit 1 (получено `3`); «`results === 0 ? 'none yet' : results` → `results`» (`:291`) — красный, exit 1
+  (получено `0`). Без mutant-ов — exit 0, 27 test-ов.
