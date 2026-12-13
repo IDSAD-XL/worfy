@@ -57,9 +57,12 @@ test-ами (`harness/bin/tests/story-check.test.sh`):
       отдельно в своём worktree, запускает файл (`bash harness/bin/tests/story-check.test.sh`), снимает mutant
       (`git checkout -- harness/bin/story-check`) и записывает exit code каждого из четырёх прогонов с mutant-ом (не 0)
       и прогона без mutant-а (0) как evidence.
+  - evidence: test-run pass · `bash harness/bin/tests/story-check.test.sh` exit 1 with each mutant alone (H7 no hostname, M11 no result.code > code, M12 inHead only, M13 loop to want.length), exit 0 without · mac - · 8354d8ec7e87e5a8bbc5626c2735ab292dbd7177
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/story-check.test.sh` exit 0, passed 64 failed 0; only new cases added · mac - · 8354d8ec7e87e5a8bbc5626c2735ab292dbd7177
 - [ ] CI job Windows harness-scripts зелёный на head PR.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 8354d8ec7e87e5a8bbc5626c2735ab292dbd7177
 
 ## Тесты
 
@@ -70,3 +73,24 @@ test-ами (`harness/bin/tests/story-check.test.sh`):
 - `harness/bin/story-check` — `compare` (`:495`), длина блока (`:506`), `defaultAnchor` (`:604`), вершина main (`:616`), `privacyOptions` (`:709`), exit code (`:724`).
 - `harness/bin/tests/story-check.test.sh` — stand-in имени хоста (`:46`), helper `run` (`:52`), раздел 3 (`:113`), personal data (`:147`), разделы 8 (`:342`) и 9 (`:368`).
 - `harness/bin/tests/fixtures/fake-hostname.cjs` — подмена `os.hostname()` в test-е.
+
+## Итог
+
+- Четыре новых случая в `harness/bin/tests/story-check.test.sh`, код `harness/bin/story-check` не менялся: без
+  mutant-ов файл зелёный (exit 0, passed 64, failed 0), значит код верен и сейчас.
+- `:157`–`:163`, раздел 3: строка story со stand-in именем хоста (`$FAKE_HOSTNAME`) → exit 2, строка
+  `personal data (host)`, имени целиком нет ни в stdout, ни в stderr. Mutant H7 (из `privacyOptions` убрано
+  `hostname`, `story-check:709`) — exit 1, красный только этот случай.
+- `:165`–`:171`, раздел 3: `story-check <красная> <зелёная>` в одном вызове → exit 2, у красной её фрагмент, у зелёной
+  `ok`. Mutant M11 (условие на `:724` без `result.code > code`) — exit 1, красный только этот случай.
+- `:173`–`:184`, раздел 3: фрагмент `src/cart.ts:3-4` с блоком из трёх строк, первые две совпадают с кодом → exit 2,
+  «the block has 3 lines, the range 2». Mutant M13 (цикл `compare` только до `want.length`, `:506`) — exit 1, красный
+  только этот случай.
+- `:378`–`:383`, раздел 8: HEAD detached на вершине main, story вне work tree (`--repo "$R"`) → exit 1, «tip of the
+  main branch (main)». Mutant M12 (`(inHead || !inside)` → `inHead`, `:616`) — exit 1, красный только этот случай:
+  с ним story проверяется против main и выходит с exit 2.
+- Каждый mutant ставился отдельно в своём worktree и снимался `git checkout -- harness/bin/story-check`; после
+  снятия последнего файл снова зелёный (exit 0). Существующие test-ы не менялись, к шапке файла добавлено описание
+  новых случаев.
+- `pnpm lint` и `pnpm typecheck` — exit 0. CI job Windows harness-scripts и `ci-ok` на head PR — не проверены
+  исполнителем, их ждёт orchestrator.
