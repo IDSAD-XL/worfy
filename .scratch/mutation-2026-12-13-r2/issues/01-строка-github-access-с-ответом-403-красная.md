@@ -42,8 +42,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
       `denied`» (`src/main/first-run/checks.ts:705`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts`),
       снимает mutant (`git checkout`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 1 with the mutant (refused dropped from denied, src/main/first-run/checks.ts:705), exit 0 without it · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 0, 26 tests; git diff shows only an added test · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 0d75c8f7e9a75b79fdbf1dd2df6f76d3725f3bac
 
 ## Тесты
 
@@ -55,3 +58,16 @@ Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», на�
 - `src/main/github/auth-diagnosis.ts` — `repoAccess` (`:143`), `refused` (`:156`).
 - `test/contract/health-github-access.test.ts` — test 404 (`:173`).
 - `test/contract/gh-world.ts` — `StubRepos` (`:18-19`).
+
+## Итог
+
+- Добавлен test `403 without a rate limit…` в `test/contract/health-github-access.test.ts:179`, сразу после test-а 404:
+  stand-in gh отвечает 403 на `acme/app` для `alice` (без заголовков rate limit и без `X-GitHub-SSO`), строка должна
+  быть `fail`, `critical`, detail — ровно `no access to acme/app (HTTP 403) as alice`.
+- Код верен и сейчас: без mutant-а test зелёный (exit 0, 26 test-ов файла). Код не менялся.
+- Названный mutant (убрать `each.access.kind === 'refused'` из `denied`, `src/main/first-run/checks.ts:705`) — test
+  красный, exit 1: строка становилась `ok`.
+- Ещё два mutant-а, оба красные (exit 1): текст отказа без `(HTTP <status>)` (`checks.ts:707`) и любой 403 как rate
+  limit (`&&` → `||` в `repoAccess`, `src/main/github/auth-diagnosis.ts:155`).
+- Существующие test-ы не тронуты. Gate не запускался (по брифу: на этом Mac он зависает); `pnpm lint` и
+  `pnpm typecheck` — exit 0.
