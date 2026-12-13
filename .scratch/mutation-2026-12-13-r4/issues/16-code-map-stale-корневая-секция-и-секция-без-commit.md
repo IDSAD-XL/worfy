@@ -1,7 +1,8 @@
 # 16 — code-map stale: корневая секция и секция без commit
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T05:21Z
+Branch: mutation-2026-12-13-r4/16
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M15 и M16
 
