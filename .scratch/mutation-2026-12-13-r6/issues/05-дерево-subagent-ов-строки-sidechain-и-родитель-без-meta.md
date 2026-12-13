@@ -1,7 +1,8 @@
 # 05 — Дерево Subagent-ов: строки sidechain и родитель без meta
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:33Z
+Branch: mutation-2026-12-13-r6/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки M5 и M6
 
