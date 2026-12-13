@@ -94,6 +94,23 @@ describe('the story of a PR: one screen per step, the segments, the halves and t
     expect((screen.getByRole('button', { name: 'Next screen' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('stays on the last screen when → or the right half asks for one past it', () => {
+    render(<StoryView story={prStory('pr-ru', 'ru')} codeOf={storyOwnCode} />)
+    fireEvent.click(segments()[4]!)
+    expect(screen.getByTestId('story-position').textContent).toContain('5 of 5')
+    const heading = within(shownScreen()).getByRole('heading', { level: 2 }).textContent
+
+    press('ArrowRight')
+    expect(screen.getByTestId('story-position').textContent).toContain('5 of 5')
+    expect(segments()[4]!.dataset.state).toBe('current')
+    expect(within(shownScreen()).getByRole('heading', { level: 2 }).textContent).toBe(heading)
+
+    clickStage(800)
+    expect(screen.getByTestId('story-position').textContent).toContain('5 of 5')
+    expect(segments()[4]!.dataset.state).toBe('current')
+    expect(within(shownScreen()).getByRole('heading', { level: 2 }).textContent).toBe(heading)
+  })
+
   it('a click on the code or on a field tab does not turn the screen', () => {
     render(<StoryView story={prStory('pr-en', 'en')} codeOf={storyOwnCode} />)
     press('ArrowRight')
