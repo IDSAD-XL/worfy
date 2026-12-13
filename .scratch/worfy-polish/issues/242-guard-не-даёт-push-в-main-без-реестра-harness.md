@@ -1,7 +1,8 @@
 # 242 — Guard не даёт `git push` в `main` там, где у Harness нет реестра: в пилоте 0 из 6 run-ов `worfy` сделали работу
 
 Type: bug
-Status: claimed 2026-12-13T00:16Z
+Status: done 2026-12-13T01:18Z
+PR: #2905
 Branch: worfy-polish/242
 Blocked by: None — can start immediately
 Source: Ticket 239 (разложение цены на решённый run пилота, `evals-history/pilot-2026-12/cost-breakdown.md`),
@@ -50,10 +51,13 @@ Source: Ticket 239 (разложение цены на решённый run пи
 - [ ] Без реестра Harness `git push origin main` не получает отказа guard-а; со сломанным реестром и в
   зарегистрированном проекте отказ прежний; test-ы красные до правки, зелёные после.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (passed 286; before the fix failed 9) · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
+  - evidence: review pass · PR #2905 · - - · 39c4a72e9bd2013bac00ffa006fede6743f8891a
 - [ ] Gate и `stop.mjs` читают нечитаемый реестр как раньше (их test-ы не менялись или ужесточены).
   - evidence: test-run pass · `bash harness/hooks/tests/gate-notverified.test.sh && bash harness/hooks/tests/gate-unregistered.test.sh && bash harness/hooks/tests/stop-gate-cycle.test.sh` exit 0, the files unchanged · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
+  - evidence: review pass · PR #2905 · - - · 39c4a72e9bd2013bac00ffa006fede6743f8891a
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/49046295721/job/150868414857 · ci - · 39c4a72e9bd2013bac00ffa006fede6743f8891a
 
 ## Итог
 
