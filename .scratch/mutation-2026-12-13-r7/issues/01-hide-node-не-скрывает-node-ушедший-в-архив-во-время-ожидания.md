@@ -1,7 +1,8 @@
 # 01 — hide_node не скрывает Node, который ушёл в архив во время ожидания Browser-ов
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T06:51Z
+Branch: mutation-2026-12-13-r7/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H2
 
