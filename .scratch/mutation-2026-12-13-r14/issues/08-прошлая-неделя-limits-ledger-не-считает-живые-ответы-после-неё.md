@@ -44,6 +44,7 @@ Run-а, как его шлёт сервис, даёт helper `asked` (`:425`); `
       снимает mutant (`git checkout -- src/main/usage/ledger-view.ts`) и записывает оба exit code как evidence.
 - [ ] Ни один существующий test не изменён; остальные test-ы файла, `test/contract/transcript-index-worker.test.ts` и
       `test/contract/usage-service.test.ts` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/transcript-index-worker.test.ts test/contract/usage-service.test.ts` exit 0, 61 passed 1 skipped; the diff only adds one test · mac - · a8b9f4e7c114c11fb0aad2ce768d08069262e7f2
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -56,3 +57,21 @@ Run-а, как его шлёт сервис, даёт helper `asked` (`:425`); `
 - `src/main/usage/ledger-view.ts` — `responsesOf` (`:200`, границы `:209`, отбор живых `:211`–`:212`).
 - `src/shared/work-track/lanes.ts` — `periodBounds` (`:112`, неделя `:115`).
 - `test/contract/ledger-live-run.test.ts` — `NOW` (`:52`), `WEEK` (`:53`), блок `:423`, `asked` (`:425`), `port.ledgerView` с периодом (`:447`).
+
+## Итог
+
+- Новый test `a period counts the live responses within it, and a week that ended before them counts none of them` в
+  `test/contract/ledger-live-run.test.ts:455-470`, блок «the questions of a Run through the port»: живой ответ Codex Session
+  `S1` с `ts = NOW` через `port.ledgerView` с периодом добавляет 1 к `ledger.total.responses` недели `WEEK` и 0 к неделе
+  до неё (старт `WEEK` минус 7 дней). Без mutant-ов — exit 0, 15 passed; существующие test-ы не тронуты.
+- **Mutant S24-M2 эквивалентен, критерий 1 в его виде невыполним.** С ним (`record.ts >= bounds.start && record.ts <
+  bounds.end` → `record.ts >= bounds.start`, `src/main/usage/ledger-view.ts:211`) test-ы файла зелёные — exit 0, 15
+  passed. Причина: `buildLedger` сам отрезает ответы по периоду (`inPeriod`, `src/shared/usage/ledger.ts:479`, пропуск
+  `:491`), а потери cache `ledgerView` отрезает по тем же границам (`src/main/usage/ledger-view.ts:296`). Лишний живой
+  ответ после конца недели не доходит ни до total, ни до потерь cache: прошлая неделя и сейчас не завышена. Код верен,
+  правки кода нет.
+- Другие mutant-ы на этом test-е: обе верхние границы сняты сразу (`ledger-view.ts:211` и `ledger.ts:479`) — exit 1,
+  «expected 1 to be +0», красный только новый test; только граница `ledger.ts:479` — exit 0 (её держит отбор
+  `ledger-view.ts:211` для живых ответов); первый живой ответ недели отброшен (`live.filter(inBounds).slice(1)`) — exit 1,
+  «expected 6 to be 7».
+- Code story: [stories/08-прошлая-неделя-limits-ledger-не-считает-живые-ответы-после-неё.md](../stories/08-прошлая-неделя-limits-ledger-не-считает-живые-ответы-после-неё.md).
