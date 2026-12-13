@@ -29,7 +29,7 @@ import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
 
-const { StoryMaker, notReadyLine, settleChapters } = await import('../../src/main/stories/by-button')
+const { StoryMaker, notReadyLine, profileLanguage, settleChapters } = await import('../../src/main/stories/by-button')
 const { StoryBuilder } = await import('../../src/main/stories/one-shot')
 const { readSavedStory, storiesPath } = await import('../../src/main/stories/store')
 const { storyFragmentCode } = await import('../../src/main/stories/code')
@@ -283,6 +283,45 @@ describe('the story of a PR made by the button', () => {
     expect(made).toEqual({ key: 'other/repo#1', reused: false, outcome: { status: 'failed', reason: 'other/repo is not a repository of this Project.' } })
     expect(ghReads).toEqual([])
     expect(requests).toEqual([])
+  })
+
+  it("the gh user and the Project's account differ: the verdicts are the account's, not the gh user's", async () => {
+    const botVerdict = 'VERIFIED\n\nThe Harness reviewer: the total is in whole cents.'
+    const humanVerdict = 'REJECTED\n\nThe gh user: a word of the human, not of the Harness.'
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const maker = new StoryMaker({
+      ...world,
+      account: () => Promise.resolve('worfy-bot'),
+      pr: async (repo, number) => ({
+        ...(await world.pr(repo, number)),
+        comments: [
+          { author: 'dev-me', body: humanVerdict },
+          { author: 'worfy-bot', body: botVerdict },
+        ],
+      }),
+    })
+    const made = await make(maker, PR)
+    expect(made.outcome.status).toBe('story')
+    const { prompt } = requests[0]!
+    expect(prompt).toContain(`=== Review verdict 1 ===\n${botVerdict}`)
+    expect(prompt).not.toContain(humanVerdict)
+  })
+
+  it('the language of the story is the Profile\'s `language.reports`: the object form and the bare string; `en` otherwise', () => {
+    expect(profileLanguage('{"reports":"ru","team":"en"}')).toBe('ru')
+    expect(profileLanguage('ru\n')).toBe('ru')
+    expect(profileLanguage('{"reports":"en"}')).toBe('en')
+  })
+
+  it('the repository a PR is asked in is found whatever the case of its name or of its remote', async () => {
+    // Asked with GitHub's case, the remote in lower case.
+    const made = await make(new StoryMaker(deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })), { kind: 'pr', repo: 'Shop/Demo-Cart', number: 212 })
+    expect(made).toMatchObject({ key: 'shop/demo-cart#212', outcome: { status: 'story' } })
+    // The remote with GitHub's case, asked in lower case.
+    const upper = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const again = await make(new StoryMaker({ ...upper, repos: () => Promise.resolve([{ ...REPO, slug: 'Shop/Demo-Cart', folder: join(base, 'project') }]) }), PR, 's2')
+    expect(again).toMatchObject({ key: 'Shop/Demo-Cart#212', outcome: { status: 'story' } })
+    expect(prRepos).toEqual(['shop/demo-cart', 'Shop/Demo-Cart'])
   })
 })
 

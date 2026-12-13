@@ -1,7 +1,7 @@
 # 03 — Code story по кнопке: verdict-ы аккаунта Project-а, язык отчётов и регистр имени репозитория
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:18Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S23-M3, S23-M1 и S23-M2
 
