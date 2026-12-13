@@ -218,6 +218,40 @@ describe('sdkQueryFactory', () => {
       await sdkQueryFactory()({ ...request(), cwd: join(home, 'repo'), attended: () => true })
       expect(sdkOptions()).not.toHaveProperty('hooks')
     })
+
+    // worfy-schedules ticket 06: a scheduled run's push waits for the owner — the guard the run hands over reaches the
+    // PreToolUse hook of the real Claude Code, not only the fake agent's (mutation-2026-12-13-r11 ticket 01).
+    it('hands the push guard of a scheduled run to the hook of the real Claude Code', async () => {
+      const seen: string[] = []
+      const pushGuard = (tool: string) => {
+        seen.push(tool)
+        return { allow: false as const, reason: 'push waits' }
+      }
+      const run = await hooksOf({ ...request(), cwd: join(home, 'repo'), pushGuard })
+      expect(run).toBeDefined()
+      expect(await run?.(call('Bash', { command: 'git push origin main' }), new AbortController().signal)).toMatchObject({ decision: 'deny', reason: 'push waits' })
+      expect(seen).toEqual(['Bash'])
+    })
+
+    it('adds no hook when the run hands over no push guard', async () => {
+      await sdkQueryFactory()({ ...request(), cwd: join(home, 'repo') })
+      expect(sdkOptions()).not.toHaveProperty('hooks')
+    })
+
+    // A scheduled Session starts without a person (src/main/vendors/claude/session.ts, open): the push guard stands
+    // behind the memory guard and next to the record of tool calls, and still answers for the push.
+    it('hands the push guard of a scheduled run to the hook of a Session that starts without a person', async () => {
+      const run = await hooksOf({
+        ...request(),
+        cwd: join(home, 'repo'),
+        unattended: true,
+        attended: () => false,
+        toolUse: () => undefined,
+        pushGuard: () => ({ allow: false, reason: 'push waits' }),
+      })
+      expect(run).toBeDefined()
+      expect(await run?.(call('Bash', { command: 'git push origin main' }), new AbortController().signal)).toMatchObject({ decision: 'deny', reason: 'push waits' })
+    })
   })
 
   it('adds no hook and no variable to a Session without them', async () => {
