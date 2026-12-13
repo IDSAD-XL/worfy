@@ -4,7 +4,7 @@
 // until worfy-accounts ticket 08 and opens here through the hook an e2e test also uses. The Terminal of a sign-in is a
 // stand-in (vi.mock): what main hands its pty is checked in test/contract/vendors-accounts-ipc.test.ts. With one
 // account per Vendor the view is as before: test/unit/settings-vendors.test.tsx. Made-up accounts of example.com only.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../src/shared/ipc/vendors'
@@ -154,6 +154,25 @@ describe('a Vendor with two accounts', () => {
     const work = await accountRow(WORK.id)
     await waitFor(() => expect(within(work).getByTestId('vendor-account-state').textContent).toBe('Signed in as another account: other@example.com · Example Labs'))
     expect(work.dataset.state).toBe('other-account')
+  })
+
+  it('the same e-mail in another organisation is another account; case and spaces around the e-mail are not', async () => {
+    const main = preload([PERSONAL, WORK, CODEX_FIRST], {
+      'claude-first': SIGNED_IN_PERSONAL,
+      [WORK.id]: { signedIn: true, signIn: { email: 'dana.rivers@example.com', organization: 'Example Labs' }, plan: 'Claude Pro' },
+    })
+    await renderSection()
+    const work = await accountRow(WORK.id)
+    await waitFor(() => expect(within(work).getByTestId('vendor-account-state').textContent).toBe('Signed in as another account: dana.rivers@example.com · Example Labs'))
+    expect(work.dataset.state).toBe('other-account')
+    cleanup()
+
+    // Control: the confirmed organisation with the e-mail in another case and with spaces is the same sign-in.
+    main.signIn[WORK.id] = { signedIn: true, signIn: { email: ' Dana.Rivers@example.com ', organization: 'Example Org' }, plan: 'Claude Pro' }
+    await renderSection()
+    const same = await accountRow(WORK.id)
+    await waitFor(() => expect(within(same).getByTestId('vendor-account-state').textContent).toBe('Signed in · Claude Pro'))
+    expect(same.dataset.state).toBe('signed-in')
   })
 
   it('has no Add account button', async () => {
