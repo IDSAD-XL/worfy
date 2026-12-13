@@ -40,8 +40,11 @@ fake bridge файла (`beforeEach`, `:140`) уже стоит. Проверк�
       (`src/renderer/palette/CommandPalette.tsx:462`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/palette-groups.test.tsx`), снимает
       mutant (`git checkout -- src/renderer/palette/CommandPalette.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-groups.test.tsx` exit 1 with mutant S22-M7 (if (running) return removed), exit 0 without it · mac - · ac850ce7415b22ef9d864e447e1b5fd050a002dd
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-groups.test.tsx` exit 0, 11 of 11 passed, no existing test changed · mac - · ac850ce7415b22ef9d864e447e1b5fd050a002dd
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0 and `pnpm typecheck` exit 0; ci-ok not awaited · mac - · ac850ce7415b22ef9d864e447e1b5fd050a002dd
 
 ## Тесты
 
@@ -51,3 +54,14 @@ fake bridge файла (`beforeEach`, `:140`) уже стоит. Проверк�
 
 - `src/renderer/palette/CommandPalette.tsx` — `PaletteBody` (`:426`), `pick` (`:460`, проверка на `:462`, `setRunning(true)` на `:469`).
 - `test/unit/palette-groups.test.tsx` — `commands` (`:124`), fake bridge (`:140`), блок «the palette list» (`:159`), test Enter (`:212`).
+
+## Итог
+
+- Только test: код верен, новый test без mutant-а зелёный; `src/renderer/palette/CommandPalette.tsx` не тронут.
+- Новый test «does not run a command again on a second Enter while its first run is still going»
+  (`test/unit/palette-groups.test.tsx:224`): команда с promise, который не завершается, два Enter в поле `combobox`,
+  `run` вызван один раз. С mutant-ом S22-M7 — exit 1 (`run` вызван 2 раза), без него — exit 0.
+- Ещё два mutant-а красные на новом test-е: удалён `setRunning(true)` (`CommandPalette.tsx:469`); `running` убран из
+  зависимостей `useCallback` (`:476`). Каждый снят.
+- Существующие test-ы не менялись. `ci-ok` на head PR исполнитель не ждал.
+- Code story: [stories/03-…](../stories/03-второй-enter-в-command-palette-не-запускает-идущую-команду-ещё-раз.md).
