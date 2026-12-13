@@ -1,7 +1,7 @@
 # 09 — Run, продолженный после restart, не висит в Asks остановленным
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:28Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S23-M4
 
