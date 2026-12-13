@@ -32,8 +32,10 @@ placeholder вида `‹SECRET_1›`, в нём нет `$`.
 - [ ] Unit test в `test/unit/masking-input.test.ts`, раздел «Send as is»: значение `pa$$w$&rd` скрыто через Mask on a
       selection (`maskPiece`), его placeholder открыт через `reveal`; `forDriver()` и `preview()` содержат `pa$$w$&rd`
       байт в байт. До исправления test красный (exit 1, записано в PR), после — зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts` exit 0 (exit 1 before the fix) · mac - · 93ed05f865ee7eec3c70b84d2b62bbb5b51f81ae
 - [ ] Остальные test-ы `test/unit/masking-input.test.ts` и `test/contract/masking-send.test.ts` (там «Send as is»
       через Session, `:393`) зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-history.test.ts test/contract/masking-send.test.ts test/contract/masking-link.test.ts test/contract/actions.test.ts test/contract/update-wave-boundary.test.ts` exit 0 · mac - · 93ed05f865ee7eec3c70b84d2b62bbb5b51f81ae
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -45,3 +47,14 @@ placeholder вида `‹SECRET_1›`, в нём нет `$`.
 
 - `src/main/agent/session/masking.ts` — `revealIn` (`:116`, замена на `:120`), `forDriver()` (`:466`), `preview()` (`:513`), `revealed()` (`:565`).
 - `test/unit/masking-input.test.ts` — test-ы «Mask on a selection» (`:78`) и «Send as is» (`:106`).
+
+## Итог
+
+- `revealIn` подставляет значение функцией-заменителем: `opened.replaceAll(placeholder, () => value)`. Агент и preview
+  получают значение байт в байт; таблица placeholder-ов, `maskedIn` и `MODEL_LINE` не тронуты.
+- Новый test раздела «Send as is» берёт `pa$$w$&rd`: до исправления exit 1 (агенту уходило `login pa$w‹SECRET_1›rd now`),
+  после — exit 0. Mutant «экранировать только `$$`» тоже красный.
+- Остальные `replace`/`replaceAll` в `src/main/agent/session/masking.ts` и `src/shared/masking` проверены: строка замены
+  там — литерал или placeholder `‹TYPE_N›`, в форме которого `$` нет. Их не трогали.
+- Feature page `docs/features/masking.md` говорит, что «Send as is» отдаёт модели значение; правка приводит код к
+  этому, страница не меняется.
