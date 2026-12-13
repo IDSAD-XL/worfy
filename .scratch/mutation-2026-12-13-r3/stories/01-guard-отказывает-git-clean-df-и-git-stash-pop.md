@@ -76,3 +76,11 @@ expect "full: git stash pop is refused (the stack is shared)" deny "$FR" 'git st
 2. Чем опасен `git stash pop` в этом проекте, если он просто возвращает отложенные правки?
    Ответ: стек stash общий для всех worktree-ов, и `pop` берёт верхнюю запись, которая может быть чужой Session.
    Строки: `harness/hooks/guard.mjs:275-279`
+
+## 5. Что нашёл review и что осталось
+
+> VERIFIED: mutation-2026-12-13-r3/01 — the new test kills the ticket's mutant
+>
+> Review depth: medium (batch review, lens correctness). H3 and H4 each red; 205 passed clean. Noted for ticket 06: the mutant `/^-[a-zA-Z]+f/` survives — `git clean -f` and `git clean -fd` have no test anywhere.
+>
+> Checked: the ticket's mutant applied to the source makes the new test red (exit 1); without it the file is green twice in a row (exit 0); the diff under test/ only adds; no sleeps or timing bounds; paths via join; «Итог» line numbers and counts match.
