@@ -10,90 +10,126 @@ Evidence-строк и отметок `done` вливших PR) с проход�
 flush не делали, старое «ждёт CI» оставалось, и run писал «waiting 300 s for CI» до `LAND_WATCH_S` (6600 s), а в
 конце давал `LAND=unverified`. Так завис land PR #2928 после merge.
 
+Первая правка (r0) сбрасывала `flushed` в начале каждого прохода. Review r1 показало, что так red run становится
+green: held-запись с red, которую flush нашёл на первом проходе, пропадала, если второй проход ничего не flush-ил.
+
 - Требование: [Что происходит](../issues/245-land-watch-не-ждёт-documents-pr-который-влил-другой-run.md#что-происходит)
 
-## 2. Каждый проход начинает с пустого flush-а
+## 2. `flushDocs` называет ожидание самого documents PR
 
-Code: `harness/bin/land:2157-2161` · key lines: 2161
+Code: `harness/bin/land:1912-1918` · key lines: 1917
 
 ```js
-    for (;;) {
-        // a pass: the code PRs in order, then the documents (queued, or the documents PR) once no code PR still waits for CI
-        // only this pass's flush counts: a documents PR another run merged meanwhile leaves no flush due and none open, and
-        // the wait an earlier pass's flush saw must not keep the run polling (or its verdict unverified) until LAND_WATCH_S
-        flushed = { lines: [], results: [] }
+                save(qf, q)
+                const line = `${d.pr ? "#" + d.pr : `documents ${d.branch}`} waits: ${e.message}`
+                log(line)
+                lines.push(line)
+                results.push(d.result)
+                prWait = { line, result: d.result }
+                return
 ```
 
-- Что делает: в начале прохода `flushed` пустой, поэтому `flushCi` (ждать ли ещё poll) и verdict после цикла
-  считаются только по flush-у этого прохода. Нет flush-а — нет и его ожидания.
-- Почему здесь: тикет называет `main` и главный цикл `--watch` в `harness/bin/land`; бриф предложил либо сброс в
-  начале прохода, либо `flushCi` только по этому проходу. Выбран сброс: второй путь оставил бы старое «ждёт CI» в
-  verdict-е, и run кончался бы с `LAND=unverified` (mutant M2 ниже).
-- Без него: run, чей documents PR влил другой land, опрашивает CI до `LAND_WATCH_S` и кончается `LAND=unverified`,
-  exit 3.
+- Что делает: кроме строк и результатов flush возвращает `prWait` — строку и результат ожидания самого documents PR
+  (не held-записи). По нему главный цикл потом выбрасывает ровно это ожидание и его строку.
+- Почему здесь: это единственное место, где flush записывает ожидание documents PR целиком; held-записи пишутся выше,
+  отдельно. Тикет называет `flushDocs` в «Где в коде».
+- Без него: главный цикл не отличит ожидание documents PR от held-записи того же вида и выбросит лишнее или ничего.
 - Требование: [Что делаем, пункт 1](../issues/245-land-watch-не-ждёт-documents-pr-который-влил-другой-run.md#что-делаем)
-- Риски и пробелы test-ов: последний проход всегда доходит до шага документов (нет code PR, ждущего CI, или проход
-  последний), поэтому итог — по свежему состоянию очереди. Но если flush влил documents PR на раннем проходе, а run
-  ждал дальше из-за documents PR в самом state-файле (`--docs now` раньше), строки «#N merged» этого flush-а в итог
-  не попадут; verdict от этого не меняется. Такой случай test-ом не покрыт.
+- Риски и пробелы test-ов: строка сравнивается как текст; две одинаковые строки в одном flush-е не встречаются —
+  у ожидания PR после него сразу `return`.
 
-## 3. Test: documents PR влил другой run во время poll-а
+## 3. Проход без flush-а выбрасывает только ожидание CI documents PR
 
-Code: `harness/bin/tests/land-docs-hold.test.sh:267-280` · key lines: 268, 271, 274, 275, 276
+Code: `harness/bin/land:2179-2199` · key lines: 2180, 2195, 2197
+
+```js
+                if (watch && (flushDue(qf) || docsPrOpen(qf))) {
+                    flushedNow = true
+                    try {
+                        flushed = await flushDocs(qf)
+                    } catch (e) {
+                        if (!(e instanceof Wait)) throw e
+                        flushed = { lines: [`docs queue waits: ${e.message}`], results: [{ status: "waits", kind: e.kind }] }
+                    }
+                }
+            }
+        }
+        // a pass without a flush keeps the last flush's result but the documents PR's wait for CI: with no flush due and no
+        // documents PR open in the queue, another run merged or closed that PR meanwhile, and its old wait must not keep
+        // the run polling (or its verdict unverified) until LAND_WATCH_S. Held entries, a red and the merges of that flush
+        // stay in the result. (A pass that skips the documents drops the wait too; while the PR is open, the next pass that
+        // reaches the documents flushes again, and the last pass always reaches them.)
+        if (!flushedNow && flushed.prWait && flushed.prWait.result.kind === "ci") {
+            const w = flushed.prWait
+            flushed = { lines: flushed.lines.filter((l) => l !== w.line), results: flushed.results.filter((r) => r !== w.result) }
+        }
+        const flushCi = flushed.results.some((r) => r.status === "waits" && r.kind === "ci")
+```
+
+- Что делает: проход с flush-ем, как и до тикета, заменяет `flushed` целиком. Проход без flush-а сохраняет результат
+  последнего flush-а, но выбрасывает ожидание CI documents PR и его строку. Тогда `flushCi` ложно, и run кончается,
+  как только ничего не ждёт; held-записи, red и merge-и раннего прохода остаются в verdict-е и выводе.
+- Почему здесь: тикет называет главный цикл `--watch`, `flushed` и `flushCi`. Review r1 потребовало выбрасывать только
+  ожидания `waits`/`ci` и сохранять остальные виды.
+- Без него: либо зависание до `LAND_WATCH_S` (как до тикета), либо при сбросе каждого прохода (r0) red run кончается
+  `LAND=green`.
+- Требование: [Что делаем, пункт 1](../issues/245-land-watch-не-ждёт-documents-pr-который-влил-другой-run.md#что-делаем)
+- Риски и пробелы test-ов: ожидание вида `ci` у held-записи или у `docs queue waits: …` сохраняется, как до тикета; если
+  такое бывает, run ждёт до `LAND_WATCH_S`. Test-а на это нет.
+
+## 4. Test-ы: чужой merge заканчивает run, red первого прохода доживает до verdict-а
+
+Code: `harness/bin/tests/land-docs-hold.test.sh:299-307` · key lines: 302, 303, 304
 
 ```bash
-new_world watch-gone 1
-GATE_STATE="$GHD"; export CLAUDE_GATE_STATE="$(tn "$GHD")"; Q="$GHD/docs-queue-land-test.json"
-S="$W/a.json"; state 1
-"$LAND" "$S" >/dev/null 2>&1
-set_age "$(ago 90)"
-git -C "$W/origin.git" rev-parse refs/heads/main >"$GHD/moved-900"
-mkdir -p "$GHD/on-sleep"
-node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.prs=[];q.docs=[];fs.writeFileSync(t,JSON.stringify(q))' "$Q" "$GHD/on-sleep/docs-queue-land-test.json"
-printf '{"state":"MERGED","mergeCommit":{"oid":"%s"}}\n' "$(git -C "$W/origin.git" rev-parse refs/heads/main)" >"$GHD/on-sleep/pr-900.json"
+rm -f "$GHD/merge-fail-900"
+running "$(head_of 900)"
+touch "$GHD/runs-done-on-sleep"
 LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$S" --watch >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(merged_of 900)" = 0 ] && [ "$(grep -cx 1 "$GHD/sleep.log")" = 1 ] && [ "$(grep -c 'waiting 1 s for CI' "$W/a.log")" = 1 ] \
-    && grep -q '#900 waits: the head moved' "$W/a.log" && tail -n 1 "$W/out" | grep -qx 'LAND=green' && ! grep -q 'waits' "$W/out" && [ "$(q "$Q" 's.prs.length')" = 0 ] \
-    && ok "watch: the documents PR of its flush merged by another run during the poll -> the next pass ends the run, one poll, LAND=green" \
-    || bad "watch gone: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
+[ "$rc" = 2 ] && tail -n 1 "$W/out" | grep -qx 'LAND=red' && grep -q '^docs of #1 (e 01) held: evidence-check found 1 findings' "$W/out" \
+    && grep -qx '#901 merged [0-9a-f]\{40\}' "$W/out" && grep -qx 'docs queue: flushed #3; pending 1 (1 held)' "$W/out" && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" \
+    && [ "$(merged_of 901)" = 1 ] && [ "$(grep -cx 1 "$GHD/sleep.log")" = 1 ] && [ "$(q "$Q" 's.prs.map((p) => p.number).join(",")')" = 1 ] \
+    && ok "watch: the second pass flushes nothing -> the held red and the merge of the first pass's flush stay, LAND=red, exit 2" \
+    || bad "watch kept: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 ```
 
-- Что делает: gate state мира — `$GHD`, поэтому stub `sleep` на первом poll-е переносит файлы из `on-sleep/` прямо на
-  место очереди и PR 900: очередь пуста, #900 `MERGED` — так выглядит работа другого run-а. head #900 «сдвигается»
-  после первого просмотра (`moved-900`), поэтому flush ждёт CI сразу, без повторов `mergeable`, и первый `sleep` — это
-  poll. Проверки: exit 0, `LAND=green`, ровно один poll, #900 этим run-ом не вливается, в выводе нет `waits`.
+- Что делает: «watch kept» — сценарий review. b.json держит documents PR #900 от `--docs now`, он ждёт CI до poll-а.
+  Flush первого прохода держит #1 (red, находка privacy check) и вливает #901 для #3; второй проход вливает #900 и
+  ничего не flush-ит. Ждём exit 2, `LAND=red`, строку held и строки #901. Рядом ещё два случая. «watch gone»: другой
+  run вливает documents PR во время poll-а (gate state — `$GHD`, файлы `on-sleep/` подменяют очередь и PR 900), run
+  кончается после одного poll-а, `LAND=green`. «watch red»: red documents check, очередь опустошил другой run —
+  red остаётся.
 - Почему здесь: тикет называет `harness/bin/tests/land-docs-hold.test.sh`, файл со случаями `--watch` очереди.
-- Без него: зависание run-а после чужого merge не ловится. До правки случай красный: exit 3, `LAND=unverified`,
-  десятки poll-ов до `LAND_WATCH_S=8`.
+- Без него: ни зависание, ни потеря red не ловятся. «watch gone» красный до тикета (exit 3); «watch kept» и «watch red»
+  красные на голове r0 (exit 0 вместо 2).
 - Требование: [Готово, когда](../issues/245-land-watch-не-ждёт-documents-pr-который-влил-другой-run.md#готово-когда)
-- Риски и пробелы test-ов: «другой run» здесь — подмена файлов, а не второй процесс `land`; гонка двух настоящих run-ов
-  за замком главной ветки не воспроизводится. На Windows случай локально не запускался, только в CI.
+- Риски и пробелы test-ов: «другой run» — подмена файлов, а не второй процесс `land`. В «watch kept» `merged_of 900`
+  не проверяется: отказ `pr merge` из run-а с `--docs now` тоже пишется в log stub-а. На Windows случаи локально не
+  запускались, только в CI.
 
-## 4. Что сознательно не меняли
+## 5. Что сознательно не меняли
 
 - Цикл `land --docs-flush --watch` (`flushOne`): он присваивает `res = await flushDocs(qf)` на каждом проходе, и `ci`
   считается только по этому проходу — та же ошибка там невозможна.
+- Ожидание вида red у documents PR, который влил другой run: оно остаётся, verdict red, а не green.
 - Существующие test-ы, `LAND_POLL_S` и `LAND_WATCH_S` по умолчанию.
 
-## 5. Как проверено
+## 6. Как проверено
 
-- `bash harness/bin/tests/land-docs-hold.test.sh`: до правки exit 1, `passed 35, failed 1` (watch gone: exit 3,
-  `LAND=unverified`); после — exit 0, `passed 36, failed 0`.
-- Mutant-ы (правка в своём дереве, потом возврат): M1 — без сброса (как до правки) — красный; M2 — `flushCi` только
-  по flush-у этого прохода, `flushed` не сбрасывается — красный (один poll, но exit 3, `LAND=unverified`); M3 — сброс
-  только строк, `results` прежние — красный.
+- `bash harness/bin/tests/land-docs-hold.test.sh` — exit 0, `passed 38, failed 0`.
+- Mutant-ы (правка в своём дереве, потом возврат): сброс в начале каждого прохода (голова r0) — красные «watch kept» и
+  «watch red»; без выбрасывания `prWait` — красный «watch gone»; выбрасывать `prWait` любого вида — красный «watch red»;
+  выбрасывать и на проходе с flush-ем — красные «watch held» и «watch gone».
 - `land.test.sh`, `land-check`, `land-docs-queue`, `land-epic-story`, `land-stage`, `land-story` — exit 0.
-- `node scripts/vitest-electron.mjs` на `test/unit/gate-state.test.ts`, `test/unit/dev-speed.test.ts`,
-  `test/contract/ci-workflow.test.ts`, `test/contract/harness-evals-run.test.ts` — exit 0.
+- `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` — exit 0.
 - `pnpm lint` — exit 0, `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
-1. Почему не хватает считать `flushCi` только по flush-у этого прохода?
-   Ответ: verdict после цикла тоже читает `flushed.results`; старое «ждёт CI» сделало бы его `unverified`, хотя
-   ничего не ждёт.
-   Строки: `harness/bin/land:2161-2161`
-2. Почему сброс в начале прохода не теряет ожидание documents PR, который ещё открыт?
-   Ответ: пока PR в очереди открыт, `docsPrOpen` истинно, и каждый проход, дошедший до шага документов, делает
-   flush заново и получает свежее «ждёт CI».
-   Строки: `harness/bin/land:2161-2161`
+1. Почему проход без flush-а не сбрасывает `flushed` целиком?
+   Ответ: в нём могут быть held-записи с red и merge-и раннего прохода; сброс сделал бы verdict green и стёр их строки.
+   Строки: `harness/bin/land:2195-2197`
+2. Почему ожидание вида red у documents PR не выбрасывается?
+   Ответ: review требует, чтобы red, который видел этот run, дошёл до verdict-а; выбрасывается только ожидание CI,
+   из-за которого run ждал бы впустую.
+   Строки: `harness/bin/land:2195-2195`

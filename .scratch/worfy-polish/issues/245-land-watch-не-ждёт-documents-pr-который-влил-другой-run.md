@@ -27,22 +27,26 @@ Source: Orchestrator 2026-12-13, land #2928 завис после merge.
 
 ## Что делаем
 
-1. В начале каждого прохода главного цикла `flushed` снова пустой: ждать и считать verdict можно только по flush-у
-   этого прохода. Последний проход всегда доходит до шага документов (нет code PR, ждущего CI, или это последний
-   проход), поэтому итоговые строки и verdict — по свежему состоянию очереди.
-2. Test в `harness/bin/tests/land-docs-hold.test.sh`: flush открывает #900, он ждёт CI; во время poll-а другой run
-   вливает #900 и опустошает очередь; следующий проход заканчивает run.
+1. Проход без flush-а сохраняет результат последнего flush-а, кроме ожидания CI самого documents PR: этот PR уже не
+   открыт в очереди, его влил или закрыл другой run. Held-записи, red и merge-и того flush-а остаются в verdict и в
+   выводе (review r1).
+2. Test-ы в `harness/bin/tests/land-docs-hold.test.sh`: flush открывает #900, он ждёт CI; во время poll-а другой run
+   вливает #900 и опустошает очередь; следующий проход заканчивает run. Плюс два случая r1: red и merge первого прохода
+   доживают до verdict-а, когда второй проход ничего не flush-ит.
 
 ## Готово, когда
 
 - [ ] Новый test красный до правки и зелёный после: run `land --watch` заканчивается, как только ничего не ждёт, даже
   когда documents PR влил другой run (один poll, `LAND=green`, exit 0, а не poll за poll-ом до `LAND_WATCH_S`).
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-hold.test.sh` exit 0 (passed 36; before the fix failed 1, watch gone: exit 3, LAND=unverified after polls until LAND_WATCH_S) · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
+  - evidence: test-run pass · `bash harness/bin/tests/land-docs-hold.test.sh` exit 0 (passed 38; rework r1: watch kept and watch red failed on the r0 head, exit 0 instead of 2) · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
 - [ ] Ни один существующий test не изменён; все shell test-ы `land` и vitest-файлы, которые читают `bin/land`,
   зелёные.
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-check`, `land-docs-queue`, `land-epic-story`, `land-stage`, `land-story` exit 0; `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts test/unit/dev-speed.test.ts test/contract/ci-workflow.test.ts test/contract/harness-evals-run.test.ts` exit 0; only an added case in land-docs-hold.test.sh · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
+  - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-check`, `land-docs-queue`, `land-epic-story`, `land-stage`, `land-story` exit 0; `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0; only added cases in land-docs-hold.test.sh · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 5c5ec6c05595d0417a3784509e96fdef6b3ae44e
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 3a67ac22fb98275f8b05593de658eae906261ca0
 - [ ] Windows job `harness-scripts` в CI зелёный (правка скрипта Harness — платформенный PR).
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -54,29 +58,45 @@ Source: Orchestrator 2026-12-13, land #2928 завис после merge.
   повторов `mergeable`, и первый `sleep` — это poll. `LAND_POLL_S=1`, `LAND_WATCH_S=8`: без правки run кончается по
   пределу. Проверки: exit 0, `LAND=green`, ровно один poll (`sleep.log`, строка `waiting 1 s for CI` в логе), #900 не
   вливается этим run-ом, в выводе нет `waits`.
+- Случай «watch kept» (r1): b.json держит documents PR #900 от прошлого run-а с `--docs now`, он ждёт CI (run в работе
+  до poll-а, `runs-done-on-sleep`); в очереди #1 (90 мин, находка privacy check в extra file) и #3. Проход 1: flush
+  держит #1 (red) и вливает #901 для #3; проход 2: #900 вливается, flush-а нет. Проверки: exit 2, `LAND=red`, строки
+  held, `#901 merged`, `docs queue: flushed #3; pending 1 (1 held)`.
+- Случай «watch red» (r1): так же #900, flush #1 падает на documents check (red, ничего не pushed), во время poll-а
+  другой run опустошает очередь. Проверки: exit 2, `LAND=red`, строка `documents land-docs/… waits: … exited 1`.
 - Остальные: `land.test.sh`, `land-check.test.sh`, `land-docs-queue.test.sh`, `land-epic-story.test.sh`,
   `land-stage.test.sh`, `land-story.test.sh`; vitest `test/unit/gate-state.test.ts`, `test/unit/dev-speed.test.ts`,
   `test/contract/ci-workflow.test.ts`, `test/contract/harness-evals-run.test.ts`.
 
 ## Где в коде
 
-- `harness/bin/land` — `main`, главный цикл `--watch`, `flushed`, `flushCi`
+- `harness/bin/land` — `main`, главный цикл `--watch`, `flushed`, `flushCi`; `flushDocs` (`prWait`, r1)
 - `harness/bin/tests/land-docs-hold.test.sh`
 
 ## Итог
 
-- Правка — одна строка в `harness/bin/land`: в начале каждого прохода главного цикла `flushed = { lines: [], results:
-  [] }`. Ожидание следующего poll-а (`flushCi`) и verdict после цикла теперь считаются только по flush-у этого прохода.
-  Второй путь из брифа — `flushCi` только по этому проходу, а `flushed` прежний — не выбран: verdict после цикла тоже
-  читает `flushed.results`, и run кончался бы с `LAND=unverified`, exit 3, хотя ничего не ждёт (mutant M2 красный).
-- Test — случай «watch gone» в `harness/bin/tests/land-docs-hold.test.sh`: gate state мира — `$GHD`, и stub `sleep` на
-  первом poll-е подменяет очередь (пустая) и PR 900 (`MERGED`). До правки: exit 3, `LAND=unverified`, poll за poll-ом до
-  `LAND_WATCH_S=8` (`passed 35, failed 1`); после: один poll, `LAND=green`, exit 0 (`passed 36, failed 0`).
-- Mutant-ы: без сброса — красный; `flushCi` только по этому проходу — красный; сброс только строк, `results` прежние —
-  красный.
+- Правка в `harness/bin/land` (после review r1). `flushDocs` возвращает ещё `prWait`: строку и результат ожидания
+  самого documents PR, когда он ждёт. В главном цикле проход, который не делал flush (`flushedNow` ложно), сохраняет
+  `flushed` прошлого flush-а, но выбрасывает из него `prWait` вида `ci`. Проход с flush-ем, как и раньше, заменяет
+  `flushed` целиком. Так ожидание CI documents PR, который влил другой run, больше не держит run poll за poll-ом до
+  `LAND_WATCH_S` и не делает verdict `unverified`. Held-записи, red и merge-и раннего прохода остаются в verdict и в
+  выводе.
+- Test «watch gone» в `harness/bin/tests/land-docs-hold.test.sh`: gate state мира — `$GHD`, и stub `sleep` на первом
+  poll-е подменяет очередь (пустая) и PR 900 (`MERGED`). До правки: exit 3, `LAND=unverified`, poll за poll-ом до
+  `LAND_WATCH_S=8`; после: один poll, `LAND=green`, exit 0.
+- Rework r1. Review нашло: сброс `flushed` в начале каждого прохода (решение r0) превращал red run в green. Пример:
+  state-файл держит documents PR от `--docs now`, который ждёт CI, а flush держит запись очереди с red. На втором
+  проходе flush-а нет, и `held`-строка с red пропадала: `LAND=green`, exit 0 вместо `LAND=red`, exit 2. Заодно
+  пропадали строки `#N merged` и `docs queue: flushed …` раннего flush-а. Теперь эти результаты сохраняются, и verdict
+  red, как до тикета. Новые случаи «watch kept» (held red + merge #901 первого прохода) и «watch red» (red documents
+  check, очередь опустошил другой run) красные на голове r0 (exit 0 вместо 2) и зелёные после: `passed 38, failed 0`.
+- Mutant-ы r1: сброс в начале каждого прохода (голова r0) — красные «watch kept» и «watch red»; без выбрасывания
+  `prWait` — красный «watch gone» (exit 3); выбрасывать `prWait` любого вида, а не только `ci` — красный «watch red»;
+  выбрасывать и на проходе с flush-ем — красные «watch held» и «watch gone».
+- Чего правка не трогает. Ожидание вида `ci` у held-записи или у `docs queue waits: …` (ошибка самого flush-а)
+  сохраняется, как и до тикета. Если такое бывает, run по-прежнему ждёт до `LAND_WATCH_S`; test-а на это нет.
+  Ожидание вида red у documents PR, который влил другой run, тоже сохраняется: verdict red, а не green.
 - Цикл `land --docs-flush --watch` (`flushOne`) не тронут: он присваивает `res` на каждом проходе, и та же ошибка там
   невозможна.
-- Цена решения: если flush влил documents PR на раннем проходе, а run ждал дальше из-за documents PR в самом
-  state-файле (от `--docs now`), строки этого flush-а в итог не попадут; verdict не меняется. Test-ом не покрыто.
 - Gate fast не запускался (бриф: на этом Mac он зависает); проверено test-файлами `land` и vitest-файлами, которые
   читают `bin/land`, плюс `pnpm lint` и `pnpm typecheck`.
