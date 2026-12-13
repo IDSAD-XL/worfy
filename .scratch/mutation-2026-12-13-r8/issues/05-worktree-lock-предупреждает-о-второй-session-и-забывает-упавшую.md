@@ -1,7 +1,7 @@
 # 05 — worktree-lock предупреждает о второй Session и забывает упавшую
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T07:29Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H6; раздел «Выжившие — MED», находки M2 и M7
 
