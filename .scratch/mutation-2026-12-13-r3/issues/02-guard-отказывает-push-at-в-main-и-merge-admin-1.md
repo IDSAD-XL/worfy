@@ -1,7 +1,7 @@
 # 02 — Guard отказывает `git push origin @` на ветке main и `gh pr merge 1 --admin=1`
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T04:10Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — HIGH», находка H5; раздел «Выжившие — MED», находка M12
 
