@@ -49,8 +49,11 @@ Source: Ticket 239 (разложение цены на решённый run пи
 
 - [ ] Без реестра Harness `git push origin main` не получает отказа guard-а; со сломанным реестром и в
   зарегистрированном проекте отказ прежний; test-ы красные до правки, зелёные после.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (passed 286; before the fix failed 9) · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
 - [ ] Gate и `stop.mjs` читают нечитаемый реестр как раньше (их test-ы не менялись или ужесточены).
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-notverified.test.sh && bash harness/hooks/tests/gate-unregistered.test.sh && bash harness/hooks/tests/stop-gate-cycle.test.sh` exit 0, the files unchanged · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 3471499fe822d1e1d8784c7e1918a59ea74166ff
 
 ## Итог
 
