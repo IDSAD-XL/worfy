@@ -2,6 +2,7 @@
 
 Type: task
 Status: open
+PR: #3106
 Branch: worfy-polish/246
 Blocked by: —
 Source: сообщение владельца 2026-12-14 со снимком экрана.
