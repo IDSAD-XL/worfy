@@ -3,7 +3,9 @@
 // the card speaks again only of what comes after; the items stay in the list and on the icon. Before the first Close a
 // backlog is one line, never its oldest item. The card component and the section's store are real; main is a fake that
 // keeps what the card told of as main does (test/unit/assistant-window.test.ts checks main's own file and its rules).
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantView, WindowItem } from '../../src/shared/assistant/window'
@@ -278,5 +280,88 @@ describe('the speech card closes as a whole', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Like' }))
     await settle()
     expect(card()).toBeNull()
+  })
+})
+
+// The owner's report (worfy-polish 246): an item with a long summary made the card taller than the window, and its
+// actions and «N more» fell below the window edge, out of reach. jsdom has no layout, so the test holds the contract the
+// layout rests on: the card's inner box carries a max height from the window's height and the card's top, the body is
+// the one scroll container, and the header, the actions and «more» stand outside it.
+describe('the speech card never runs past the window edge (worfy-polish 246)', () => {
+  const long = (): WindowItem => ({
+    ...item('long'),
+    title: 'A question that waits for an answer',
+    why: Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of a long summary of the question.`).join('\n'),
+    open: { kind: 'url', url: 'https://example.com/question' },
+  })
+  const height = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+  const setHeight = (value: number): void => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value })
+  }
+  const inner = (): HTMLElement => card()?.querySelector<HTMLElement>('.w-asst-say__inner') ?? document.createElement('div')
+
+  afterEach(() => {
+    if (height !== undefined) Object.defineProperty(window, 'innerHeight', height)
+    document.querySelectorAll('[data-section-tab]').forEach((each) => each.remove())
+  })
+
+  it('a long item in a low window: the card is at most the window minus its top and a margin, on resize too; only the body scrolls, the actions and «more» stay in the card', async () => {
+    setHeight(400)
+    main.closedOnce = true
+    main.items = [long(), item('b')]
+    await launch()
+    expect(card()?.dataset['itemId']).toBe('long')
+    // The sidebar is hidden: the card stands under the toolbar, its top at 60.
+    expect(card()?.style.top).toBe('60px')
+    expect(inner().style.maxHeight).toBe(`${400 - 60 - 12}px`)
+    await act(async () => {
+      setHeight(300)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(inner().style.maxHeight).toBe(`${300 - 60 - 12}px`)
+
+    const say = card() ?? document.body
+    const body = within(say).getByRole('group', { name: 'Item details' })
+    expect(body.tabIndex).toBe(0)
+    expect(within(body).getByText('A question that waits for an answer')).not.toBeNull()
+    for (const name of ['Close', 'Open', 'Like', 'Dislike', /Snooze/u, /1 more in Assistant/u]) {
+      const button = within(say).getByRole('button', { name })
+      expect(body.contains(button), String(name)).toBe(false)
+    }
+  })
+
+  it('the card goes on to the next item: its body is a fresh scroll container, so the next item starts at its top', async () => {
+    setHeight(400)
+    main.closedOnce = true
+    main.items = [long(), { ...long(), id: 'next', title: 'The next question' }]
+    await launch()
+    const before = screen.getByRole('group', { name: 'Item details' })
+    fireEvent.click(screen.getByRole('button', { name: 'Like' }))
+    expect(card()?.dataset['itemId']).toBe('next')
+    const after = screen.getByRole('group', { name: 'Item details' })
+    expect(within(after).getByText('The next question')).not.toBeNull()
+    expect(after).not.toBe(before)
+  })
+
+  it('the card follows the rail button: the max height counts from the top it stands at', async () => {
+    setHeight(500)
+    const rail = document.createElement('button')
+    rail.dataset['sectionTab'] = 'AssistantSection'
+    rail.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 106, width: 40, height: 40 })
+    document.body.append(rail)
+    main.closedOnce = true
+    main.items = [long()]
+    await launch()
+    expect(card()?.style.top).toBe('100px')
+    expect(inner().style.maxHeight).toBe(`${500 - 100 - 12}px`)
+  })
+
+  it('assistant.css lays the card out as a column whose body alone shrinks and scrolls', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/assistant/assistant.css'), 'utf8')
+    expect(css).toMatch(/\.w-asst-say__inner \{[^}]*display: flex;[^}]*flex-direction: column;/u)
+    expect(css).toMatch(/\.w-asst-say__body \{[^}]*min-height: 0;[^}]*overflow-y: auto;/u)
+    expect(css).toMatch(/\.w-asst-say__head \{[^}]*flex: none;/u)
+    expect(css).toMatch(/\.w-asst-say > \.w-asst-say__inner > \.w-asst-actions \{[^}]*flex: none;/u)
+    expect(css).toMatch(/\.w-asst-say__more \{[^}]*flex: none;/u)
   })
 })

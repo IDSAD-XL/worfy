@@ -45,7 +45,9 @@ Source: сообщение владельца 2026-12-14 со снимком э�
   400, затем resize до 300; кнопка Assistant на rail с `getBoundingClientRect` задаёт `top`. Проверки: `max-height`
   карточки (inline style) = `innerHeight − top − отступ` и обновляется после `resize`; тело — элемент с `tabIndex` 0,
   в нём заголовок item-а, а Open / Snooze / «N more» вне его; правила `assistant.css` делают внутреннюю часть колонкой
-  flex, тело — `overflow-y: auto` с `min-height: 0`.
+  flex, тело — `overflow-y: auto` с `min-height: 0`. Ещё один случай: после Like карточка переходит к следующему
+  item-у, и тело — новый элемент (`key` по item-у), чтобы следующий item начинался сверху, а не с места прокрутки
+  прошлого.
 - Остальные: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-panel.test.tsx`, `test/unit/shell.test.tsx`
   и прочие файлы, которые импортируют `AssistantSpeech` или `AppShell`.
 
@@ -54,4 +56,4 @@ Source: сообщение владельца 2026-12-14 со снимком э�
 - `src/renderer/assistant/AssistantSpeech.tsx` — `useAnchor`, разметка `.w-asst-say`
 - `src/renderer/assistant/assistant.css` — правила `.w-asst-say*`
 - `test/unit/assistant-speech-card.test.tsx`
-- `docs/features/assistant.md` — раздел о speech card, если он описывает размер
+- `docs/features/assistant.md` — раздел о speech card: строка о длинном item-е

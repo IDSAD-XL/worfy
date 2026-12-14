@@ -16,15 +16,25 @@ import { PrepareDialog } from './PrepareDialog'
 import { assistantBadge, shownItemIds, speechCard, speechQueue } from './speech'
 import { ASSISTANT_SECTION, closeCard, followAssistant, reportShown, revealAssistant, useAssistant } from './useAssistant'
 
-/** Where the card stands: right of the rail button, its top at the button's, or the left edge under the toolbar. */
-function useAnchor(): { left: number; top: number } {
-  const [anchor, setAnchor] = useState({ left: 12, top: 60 })
+/** The gap between the card's bottom and the window's bottom edge, the card's 1px border included. */
+const BOTTOM_GAP = 12
+/** The least height the card keeps in a very low window: its header and actions stay whole. */
+const MIN_HEIGHT = 160
+
+/**
+ * Where the card stands: right of the rail button, its top at the button's, or the left edge under the toolbar. And
+ * how tall it may grow: down to the window's bottom edge less a gap, so a long item never pushes its actions and
+ * «more» out of the window (worfy-polish 246); the body scrolls instead.
+ */
+function useAnchor(): { left: number; top: number; maxHeight: number } {
+  const [anchor, setAnchor] = useState({ left: 12, top: 60, maxHeight: Math.max(MIN_HEIGHT, window.innerHeight - 60 - BOTTOM_GAP) })
   useLayoutEffect(() => {
     const place = () => {
       const button = document.querySelector(`[data-section-tab="${ASSISTANT_SECTION}"]`)
-      if (button === null) return setAnchor({ left: 12, top: 60 })
-      const box = button.getBoundingClientRect()
-      setAnchor({ left: box.right + 10, top: Math.max(8, box.top - 6) })
+      const box = button?.getBoundingClientRect()
+      const left = box === undefined ? 12 : box.right + 10
+      const top = box === undefined ? 60 : Math.max(8, box.top - 6)
+      setAnchor({ left, top, maxHeight: Math.max(MIN_HEIGHT, window.innerHeight - top - BOTTOM_GAP) })
     }
     place()
     window.addEventListener('resize', place)
@@ -96,7 +106,7 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
           {...(card.kind === 'item' ? { 'data-item-id': card.item.id } : { 'data-backlog': card.count })}
           style={{ left: anchor.left, top: anchor.top }}
         >
-          <div className="w-asst-say__inner">
+          <div className="w-asst-say__inner" style={{ maxHeight: anchor.maxHeight }}>
             <div className="w-asst-say__head">
               <span className="w-asst-avatar w-asst-avatar--small">
                 <Spark size={11} />
@@ -115,7 +125,10 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
             </div>
             {card.kind === 'item' ? (
               <>
-                <div className="w-asst-say__body">
+                {/* The one part that scrolls when the item is longer than the window; Tab reaches it, the arrows scroll it.
+                    Keyed by the item, so the next item starts at its top, not where the last one was scrolled to. */}
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling region is reached with Tab. */}
+                <div key={card.item.id} className="w-asst-say__body" role="group" aria-label="Item details" tabIndex={0}>
                   <ItemHead item={card.item} />
                   <ItemMeta item={card.item} />
                   <ItemSource item={card.item} />
