@@ -524,7 +524,9 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   card how many items wait. No card while the section is in front. Settings → Assistant → General → Notifications →
   "In the window": "Urgent and batched" (by default), "Urgent only" or "None: the list only". The number on the icon
   and the list stay with any choice. Open, Prepare, Snooze, like and dislike act on the item shown and count as seeing
-  it: the card goes on to the next item that is new since its last Close, or closes.
+  it: the card goes on to the next item that is new since its last Close, or closes. The card never runs past the
+  window's bottom edge: with an item longer than the window, its header, the item's buttons and "N more in Assistant"
+  stay in view, and only the item's text scrolls (Tab reaches it, the arrows scroll it).
 - **Close** (×) closes the card as a whole. Every item it would tell of then counts as told by the card, as the card
   showed it; the items stay in the list in their state, and the icon still counts them — Close is not Dismiss. The
   card shows again only for what comes after: a new item, a new event on an item (one that came while the card was on
