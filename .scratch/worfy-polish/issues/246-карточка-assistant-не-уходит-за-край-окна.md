@@ -2,6 +2,7 @@
 
 Type: task
 Status: open
+Branch: worfy-polish/246
 Blocked by: —
 Source: сообщение владельца 2026-12-14 со снимком экрана.
 
@@ -32,9 +33,12 @@ Source: сообщение владельца 2026-12-14 со снимком э�
 - [ ] Новый test в `test/unit/assistant-speech-card.test.tsx` красный до правки и зелёный после: карточка с длинным
   item-ом в низком окне держит кнопки item-а и «more» в карточке вне прокручиваемого тела, тело — scroll container
   с `tabIndex` 0, а `max-height` карточки равен высоте окна минус её `top` и отступ и пересчитывается при resize.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-speech-card.test.tsx` exit 0 (14 passed; before the fix 3 new cases failed, exit 1: empty max-height, no flex column in assistant.css) · mac - · f1a94c1e5d2e780a42f30b38816ebb721b0e8532
 - [ ] Все существующие unit test-ы, которые рендерят `AssistantSpeech` или item-ы Assistant, зелёные; ни один не
   изменён.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 19 files that render AssistantSpeech, AppShell or the Assistant items (assistant-speech-card, assistant-speech, assistant-panel, assistant-offer, shell, focus-mode, settings-dialog and others) exit 0, 654 passed; only added cases · mac - · f1a94c1e5d2e780a42f30b38816ebb721b0e8532
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · f1a94c1e5d2e780a42f30b38816ebb721b0e8532
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: на Mac владельца длинный item Assistant показывает карточку, которая помещается в окно, и её кнопки
   видны.
@@ -57,3 +61,30 @@ Source: сообщение владельца 2026-12-14 со снимком э�
 - `src/renderer/assistant/assistant.css` — правила `.w-asst-say*`
 - `test/unit/assistant-speech-card.test.tsx`
 - `docs/features/assistant.md` — раздел о speech card: строка о длинном item-е
+
+## Итог
+
+- `useAnchor` в `AssistantSpeech.tsx` считает вместе с `top` ещё `maxHeight` = `window.innerHeight − top − 12`
+  (12 px — отступ до нижнего края окна, рамка карточки в 1 px входит в него), не меньше 160 px. Пересчёт — там же, где
+  `top`: при mount, на `resize` окна и по `ResizeObserver` на `body`. Значение стоит inline на `.w-asst-say__inner`.
+- `assistant.css`: `.w-asst-say__inner` — колонка flex; шапка, `.w-asst-actions` карточки и «more» — `flex: none`;
+  тело `.w-asst-say__body` — `min-height: 0; overflow-y: auto`. Так при длинном item-е сжимается и прокручивается
+  только тело, а шапка (Assistant, Urgent, Close), кнопки item-а и «N more in Assistant» остаются в окне. Остальной вид
+  не менялся: те же отступы, ширина, цвета.
+- Тело — `role="group"`, `aria-label="Item details"`, `tabIndex={0}`: Tab доходит до него, стрелки его прокручивают
+  (как список `ShortcutsOverlay`, с тем же `eslint-disable` правила `jsx-a11y/no-noninteractive-tabindex`). Тело
+  получает `key` по item-у: когда карточка переходит к следующему item-у, он начинается сверху, а не с места, куда
+  прокрутили прошлый.
+- Test-ы в `test/unit/assistant-speech-card.test.tsx` (4 новых случая): до правки три из них красные (exit 1: пустой
+  `max-height`, нет колонки flex в `assistant.css`), после — 14 из 14 зелёные. Mutant-ы: `maxHeight` без вычета `top` —
+  красные два случая; без слушателя `resize` — красный случай с resize (`328px` вместо `228px`); тело без
+  `overflow-y: auto` — красный случай с `assistant.css`; тело без `key` — красный случай перехода к следующему item-у.
+- Список секции Assistant (`AssistantPanel.tsx`, `ItemCard`) такой проблемы не имеет: item там тоже растёт по высоте
+  текста, но весь список лежит в `.w-asst-body` с `overflow-y: auto`, поэтому кнопки длинного item-а достижимы
+  прокруткой. Это другое CSS-правило, здесь не тронуто.
+- `docs/features/assistant.md`: одна строка о длинном item-е в разделе о speech card; перевод `docs/features/ru/` не
+  правился (ADR-0088).
+- Gate fast не запускался (бриф: на этом Mac он зависает). Проверено 19 unit test-файлами, которые рендерят
+  `AssistantSpeech`, `AppShell` или item-ы Assistant (exit 0, 654 passed), `pnpm typecheck` и `pnpm lint` (exit 0).
+  Как карточка выглядит в настоящем окне, не проверено: jsdom без layout, приложение не запускалось — это пункт
+  «вручную».
