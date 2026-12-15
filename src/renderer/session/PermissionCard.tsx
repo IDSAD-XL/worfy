@@ -134,10 +134,16 @@ function ProposalReason({ reason }: { reason: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [clamped, setClamped] = useState(false)
+  // Measured again whenever its size changes: a card drawn in a hidden view has no height until it shows.
   useLayoutEffect(() => {
     const element = ref.current
     if (element === null || open) return
-    setClamped(element.scrollHeight > element.clientHeight + 1)
+    const measure = () => setClamped(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
   }, [reason, open])
   return (
     <>

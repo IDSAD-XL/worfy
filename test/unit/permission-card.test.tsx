@@ -362,6 +362,35 @@ describe('the card of a proposed Profile change', () => {
     }
   })
 
+  it('drawn while hidden (no height yet), offers «Show all» once it shows and the reason overflows', async () => {
+    const observed: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe() {
+          observed.push(this.callback)
+        }
+        disconnect() {}
+      },
+    )
+    const sizes = { scrollHeight: 0 }
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => sizes.scrollHeight)
+    try {
+      await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
+      const card = screen.getByTestId('permission-card')
+      expect(within(card).queryByRole('button', { name: 'Show all' })).toBeNull()
+      sizes.scrollHeight = 120
+      act(() => {
+        for (const callback of observed) callback()
+      })
+      expect(within(card).getByRole('button', { name: 'Show all' })).toBeTruthy()
+    } finally {
+      height.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each([
     ['without current', { field: 'workflow.ci_check', proposed: 'ci-ok', reason: REASON }],
     ['with a key more', { ...PROPOSED, note: 'hidden?' }],
