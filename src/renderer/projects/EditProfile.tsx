@@ -13,6 +13,9 @@
 // (MoveWorkflow.tsx, `profileEdit.move`, ticket 81), after which the form reads the Profile again; the name
 // holds the Profile's folder and stays.
 //
+// The Merge section holds the merge-condition fields the Harness's guard closes to agents (worfy-profile-proposal
+// ticket 01): its refusal sends the owner to this form, so each of them is here.
+//
 // Beside the MCP servers list stands the status of each name in the newest Session of the Project on this
 // Machine (session/McpChip.tsx, McpProfileStatus; worfy-mcp-live ticket 04); without one, no status.
 //
@@ -91,6 +94,11 @@ export const CHECK_DELAY_MS = 350
 const FIXED_NOTE = 'Changed by moving the workflow files'
 /** Under the agent roles: Eco mode, the other writer of the same fields (src/main/ipc/eco-mode.ts). */
 const AGENTS_NOTE = 'Eco mode writes these fields too: turning it on sets sonnet and medium for every role, turning it off clears them all.'
+/**
+ * Under the merge-condition fields (worfy-profile-proposal ticket 01): the Harness's guard refuses an agent's write of
+ * them and sends the owner here. `worktree.base`, closed to agents as well, stands with the worktree fields.
+ */
+const MERGE_NOTE = 'Agents cannot change these fields.'
 
 const FIELD_SET = new Set<string>(PROFILE_EDIT_FIELDS)
 /**
@@ -410,6 +418,17 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
               {thisMachine ? <McpProfileStatus path={project.path} names={values['mcp.allowed']} /> : null}
             </div>
             {listField('skills.allowed', 'Skills allowed', 'Empty and never set: all of them')}
+          </>,
+        )}
+        {section(
+          'Merge',
+          <>
+            {field('workflow.merge', 'Merged by')}
+            {choice('workflow.ci', 'CI', ['pr', 'batch'], 'default')}
+            {field('workflow.ci_check', 'CI check')}
+            {field('workflow.ci_batch_run', 'Batch CI command')}
+            {field('tickets.root', 'Tickets root')}
+            <span style={{ ...fieldStyles.hint, gridColumn: '1 / -1' }}>{MERGE_NOTE}</span>
           </>,
         )}
         {section(

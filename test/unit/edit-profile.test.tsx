@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PROFILE_CHANGED, PROFILE_EDIT_FIELDS, type ProfileEditRead } from '../../src/shared/ipc/profile-edit'
+import { PROFILE_CHANGED, PROFILE_EDIT_FIELDS, PROFILE_PROPOSABLE_FIELDS, type ProfileEditRead } from '../../src/shared/ipc/profile-edit'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
@@ -675,6 +675,81 @@ describe('Edit profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit profile…' }))
     expect((await screen.findByTestId('edit-profile-failed')).textContent).toContain('update the Harness')
     expect(screen.queryByLabelText('Title')).toBeNull()
+  })
+
+  describe('the fields of the merge condition (worfy-profile-proposal ticket 01)', () => {
+    /** What `bin/profile-set --check` says of a `workflow.ci_check` without a visible character (the draft schema's pattern). */
+    const CI_CHECK_REFUSED = String.raw`must match the pattern "^[^\\r\\n]*\\S[^\\r\\n]*$"`
+    const MERGE_VALUES = {
+      'workflow.merge': 'orchestrator',
+      'workflow.ci': 'batch',
+      'workflow.ci_check': 'ci-ok',
+      'workflow.ci_batch_run': 'gh workflow run ci.yml --ref $ref',
+      'tickets.root': '.scratch/',
+    }
+    const READ_MERGE: ProfileEditRead = { ...READ, values: { ...VALUES, ...MERGE_VALUES } }
+
+    it('the Merge section shows its five fields with the values read, CI is a choice of pr, batch and the default, and agents are told off', async () => {
+      main.answers['profileEdit.read'] = { ok: true, value: READ_MERGE }
+      const form = await openForm()
+      const section = within(form).getByRole('region', { name: 'Merge' })
+      for (const [label, value] of [
+        ['Merged by', 'orchestrator'],
+        ['CI check', 'ci-ok'],
+        ['Batch CI command', 'gh workflow run ci.yml --ref $ref'],
+        ['Tickets root', '.scratch/'],
+      ] as const) {
+        expect((within(section).getByLabelText(label) as HTMLInputElement).value, label).toBe(value)
+      }
+      expect(within(section).getByLabelText('CI').getAttribute('data-value')).toBe('batch')
+      expect(pick(section, 'CI', null)).toEqual(['', 'pr', 'batch'])
+      const shown = [...section.querySelectorAll<HTMLElement>('[data-field]')].map((field) => field.dataset.field)
+      expect(shown).toEqual(['workflow.merge', 'workflow.ci', 'workflow.ci_check', 'workflow.ci_batch_run', 'tickets.root'])
+      expect(section.textContent).toContain('Agents cannot change these fields.')
+      // The base of a worktree stays among the worktree fields.
+      expect(within(within(form).getByRole('region', { name: 'Worktrees' })).getByLabelText('Base')).toBeTruthy()
+      expect(save(form).disabled).toBe(true)
+    })
+
+    it('CI picked and the default are checked and saved as the other fields are; the default is null', async () => {
+      main.answers['profileEdit.read'] = { ok: true, value: READ_MERGE }
+      const form = await openForm()
+      pick(form, 'CI', 'pr')
+      await checked(form)
+      expect(lastCheck()).toEqual({ ...VALUES, ...MERGE_VALUES, 'workflow.ci': 'pr' })
+      pick(form, 'CI', '')
+      fireEvent.change(input(form, 'CI check'), { target: { value: 'checks-ok' } })
+      await checked(form)
+      const wanted = { ...VALUES, ...MERGE_VALUES, 'workflow.ci': null, 'workflow.ci_check': 'checks-ok' }
+      expect(lastCheck()).toEqual(wanted)
+      await act(async () => {
+        fireEvent.click(save(form))
+      })
+      expect(calls('profileEdit.write')).toEqual([{ root: '/repos/shop', values: wanted, expected: FP }])
+    })
+
+    it('a CI check of spaces only is refused under its field, and Save is off', async () => {
+      main.answers['profileEdit.read'] = { ok: true, value: READ_MERGE }
+      main.answers['profileEdit.check'] = (given) => {
+        const answered = harnessCheck(given) as { ok: true; value: { path: string; message: string }[] }
+        const value = (given as { values: Record<string, unknown> }).values['workflow.ci_check']
+        return typeof value === 'string' && value.trim() === '' ? { ok: true, value: [...answered.value, { path: 'workflow.ci_check', message: CI_CHECK_REFUSED }] } : answered
+      }
+      const form = await openForm()
+      fireEvent.change(input(form, 'CI check'), { target: { value: '   ' } })
+      await checked(form)
+      expect(lastCheck()['workflow.ci_check']).toBe('   ')
+      const field = form.querySelector('[data-field="workflow.ci_check"]') as HTMLElement
+      expect(within(field).getByRole('alert').textContent).toBe(CI_CHECK_REFUSED)
+      expect(input(form, 'CI check').getAttribute('aria-invalid')).toBe('true')
+      expect(save(form).disabled).toBe(true)
+    })
+
+    it('the six fields an agent may propose are fields of the form; the Pipeline, mode and the Workflow folder are not among them', () => {
+      expect([...PROFILE_PROPOSABLE_FIELDS].sort()).toEqual(['tickets.root', 'workflow.ci', 'workflow.ci_batch_run', 'workflow.ci_check', 'workflow.merge', 'worktree.base'])
+      for (const field of PROFILE_PROPOSABLE_FIELDS) expect(PROFILE_EDIT_FIELDS as readonly string[], field).toContain(field)
+      for (const field of ['workflow.pipeline', 'mode', 'workflow.folder']) expect(PROFILE_PROPOSABLE_FIELDS as readonly string[], field).not.toContain(field)
+    })
   })
 
   describe('the status beside the MCP servers list', () => {
