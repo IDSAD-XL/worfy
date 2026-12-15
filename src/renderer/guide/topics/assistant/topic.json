@@ -1,0 +1,15 @@
+{
+  "sources": [{ "page": "docs/features/assistant.md", "sha": "1ac5c3c2" }],
+  "files": [
+    "src/main/assistant/session/switch.ts",
+    "src/main/assistant/core/attention-core.ts",
+    "src/shared/assistant/duties.ts",
+    "src/main/assistant/actions/closed-list.ts",
+    "src/main/assistant/wake/planner.ts",
+    "src/main/assistant/budget/wake-gate.ts",
+    "src/main/vendors/claude/assistant-session.ts",
+    "src/main/mcp/app-server.ts",
+    "src/main/assistant/window/view.ts",
+    "src/renderer/assistant/AssistantSpeech.tsx"
+  ]
+}
