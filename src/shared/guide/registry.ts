@@ -42,9 +42,9 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'product-session', title: 'Product Session', keys: ['mind map', 'critic', 'accepted advice'] },
   { id: 'code-stories', title: 'Code stories', keys: ['story view', 'pr story', 'story-check'] },
   { id: 'pull-requests', title: 'Pull requests', keys: ['review mode', 'submit review', 'draft replies', 'pr-reply', 'review threads', 'comments on lines', 'merge-base'] },
-  { id: 'evidence-and-acceptance', title: 'Evidence and Acceptance', keys: ['privacy check', 'evidence-check', 'stable copy', 'evidence matrix', 'scrub'] },
+  { id: 'evidence-and-acceptance', title: 'Evidence and Acceptance', keys: ['privacy check', 'evidence-check', 'evidence matrix', 'scrub'] },
   { id: 'run-history', title: 'Run history', keys: ['where the limits went', 'problems only', 'guard refused', 'run journal'] },
-  { id: 'updates', title: 'Updates', keys: ['stable copy', 'roll back', "what's new", 'update automatically', 'wave boundary'] },
+  { id: 'updates', title: 'Updates', keys: ['roll back', "what's new", 'update automatically', 'wave boundary'] },
   { id: 'getting-started', title: 'Getting started', keys: ['onboarding', 'welcome', 'demo project'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
