@@ -54,13 +54,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решения без вла�
       server, который драйвер собрал для этой Session (fake agent MCP tool-ов не зовёт) → в её event-ах `permission_request`
       с `toolName` `profile_propose`, `input` `{field, current, proposed, reason}`, двумя ответами без `allow_always`;
       ответ `allow` через `answerPermission` → в sandbox Profile записано поле, ответ tool-а `Written: …`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` exit 1 before the change (7 of 9 red), exit 0 after · mac - · 3612cc175f5c32ec27b53ea5f8f71321c362f526
 - [ ] Contract test: `deny` ничего не пишет; закрытие Session-а во время ожидания → `cancelled`, ничего не записано.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` exit 1 before the change, exit 0 after (Decline, Session closed, agent cancel) · mac - · 3612cc175f5c32ec27b53ea5f8f71321c362f526
 - [ ] Contract test: в той же Session до этого ответили «Always allow» на запрос с subject
       `mcp__worfy-canvas__profile_propose` — карточка предложения всё равно открывается и ждёт ответа.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` exit 1 before the change, exit 0 after · mac - · 3612cc175f5c32ec27b53ea5f8f71321c362f526
 - [ ] Contract test: Session `unattended` → ответ `unattended`, `permission_request` нет; Product Session → отказ
       Ticket-а 02, `permission_request` нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` exit 0; the asker mutant without the unattended check is red · mac - · 3612cc175f5c32ec27b53ea5f8f71321c362f526
 - [ ] Contract test: в режиме default `canUseTool` Session-а на `mcp__worfy-canvas__profile_propose` отвечает allow без
       `permission_request`; на предложение — одна карточка, карточка предложения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` exit 1 before the change, exit 0 after · mac - · 3612cc175f5c32ec27b53ea5f8f71321c362f526
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца, в sandbox Project-е со списком `mcp.allowed`, где есть `worfy-canvas`: Session Claude
       Code по просьбе вызывает `profile_propose` для `workflow.ci_check`; в Session view появляется карточка запроса
@@ -81,3 +86,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решения без вла�
 - `src/main/vendors/claude/session.ts` — asker Session-е (`:721`), вызов без карточки (`:267-271`)
 - `src/main/vendors/claude/query.ts` — `canvasOrNull` (`:73-79`)
 - `test/contract/profile-propose-session.test.ts` (новый)
+
+## Итог
+
+- Сначала падающий: `test/contract/profile-propose-session.test.ts` (9 test-ов). Session — настоящая: `SessionRegistry`
+  поверх драйвера Claude (`claudeSessions`) и `sdkQueryFactory` с настоящим `canvasForSession` sandbox Project-а; от fake agent
+  только `query()`. Tool зовётся через SDK server из `mcpServers` этой Session-ы (MCP Client по `InMemoryTransport`). До
+  правки — exit 1, 7 из 9 красные; после — exit 0. Два зелёных до правки — unattended и Product Session: tool и без
+  asker-а отказывал.
+- Asker — `profileChangeAsker` в `src/main/agent/profile-change.ts`, общий для Vendor-ов. Subject
+  `worfy:profile-change`, ответы `allow` (Accept) и `deny` (Decline), title `Agent proposes <field> = <value>`,
+  description — причина. Драйвер ставит его каждой Session-е, кроме Product Session (`src/main/vendors/claude/session.ts:736`);
+  `canvasOrNull` передаёт его в `CanvasRequest` (`src/main/vendors/claude/query.ts:82`).
+- Вызов без карточки: `liveCanUseTool` пропускает `mcp__worfy-canvas__profile_propose` сразу, и в unattended Session
+  тоже (`session.ts:281`): агент Autopilot читает отказ tool-а с советом записать предложение в отчёт, а не общий отказ
+  permission.
+- Находка ревью #3112: обёртка `tool()` в `claudeMcpServer` теряла `extra.signal` (`src/main/vendors/claude/mcp.ts:305`).
+  Теперь отмена вызова агентом закрывает карточку, как на пути Codex по HTTP. Test «the agent cancels the call» без
+  правки красный.
+- Feature pages: `docs/features/cards.md` (строка `profile_propose`: как спрашивает, отмена, Codex пока отказывает),
+  `docs/features/sessions.md` (вызов `profile_propose` своей карточки не даёт). Вне «Где в коде» по брифу:
+  `src/main/vendors/claude/mcp.ts` и эти две страницы.
+- Mutant-ы (в дереве, с возвратом): без передачи signal — красный «the agent cancels the call»; без пропуска вызова в
+  `liveCanUseTool` — красный test режима default; asker без проверки `unattended` — красный test unattended Session.
+- Не проверено: `ci-ok` (ждёт Orchestrator), ручной пункт 7. Token-ы: не знаю.
