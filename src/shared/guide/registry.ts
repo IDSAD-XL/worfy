@@ -39,6 +39,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'schedules', title: 'Schedules', keys: ['needs accept', 'rrule', 'catch-up', 'recurring prompt'] },
   { id: 'assistant', title: 'Assistant', keys: ['duties', 'action modes', 'attention items', 'morning summary', 'speech card'] },
   { id: 'masking', title: 'Masking', keys: ['placeholders', 'secrets', 'masked values', 'send as is', 'detect only'] },
+  { id: 'product-session', title: 'Product Session', keys: ['mind map', 'critic', 'accepted advice'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
 
