@@ -48,13 +48,13 @@ Source: [spec.md](../spec.md), раздел «Аудит», секция `window
 
 - [ ] Topic не говорит ничего, чему противоречат `flight-recorder.md` и `limits-ledger.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
-  - evidence: commit pass · worfy-guide-refresh/20: result of the Topic Run history, claims and their sources · - - · 093a9b3c0543f0cb4c9ae461a39abc2fcbe35d62
+  - evidence: commit pass · worfy-guide-refresh/20: result of the Topic Run history, claims and their sources · - - · 25aa39b68
 - [ ] `topic.json` называет обе страницы с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `run-history`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line names run-history · mac - · 51ed8226f
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line names run-history · mac - · a742b0644c8332698586d317021a8ef779ac91e5
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 51ed8226f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · a742b0644c8332698586d317021a8ef779ac91e5
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 51ed8226f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · a742b0644c8332698586d317021a8ef779ac91e5
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Run history: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Run history.
 
@@ -80,7 +80,8 @@ Topic `run-history` (`src/renderer/guide/topics/run-history/`): `Scene.tsx` (п�
 `en.json`, `ru.json`, `topic.json` и одна строка `registry.ts` перед `skeleton`. `topic.json` сверен с
 `docs/features/flight-recorder.md` на `819c02e65` и `docs/features/limits-ledger.md` на `7607fb479` — последние
 commit-ы страниц на origin/main; `node scripts/guide-lag.mjs` (exit 0) `run-history` не называет. Ветка начата от
-ветки Ticket-а 25 (PR #3103): блок Run history на Map of worfy теперь открывает этот Topic.
+ветки Ticket-а 25 (PR #3103) и после его merge перенесена на origin/main: блок Run history на Map of worfy теперь
+открывает этот Topic.
 
 Решено без владельца:
 
