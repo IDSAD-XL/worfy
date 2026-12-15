@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-profile-proposal · Ticket: 03 · PR: - · Language: ru
 
 ## 2. Asker поверх gate Session-а
 
-Code: `src/main/agent/profile-change.ts:39-57` · key lines: 41, 43, 51, 54, 55
+Code: `src/main/agent/profile-change.ts:37-55` · key lines: 39, 41, 49, 52, 53
 
 ```ts
 export function profileChangeAsker(opts: Pick<SessionStart, 'permissions' | 'unattended'>): ProfileChangeAsker {
@@ -118,6 +118,10 @@ function callExtra(extra: unknown): McpCallExtra {
 - `node scripts/vitest-electron.mjs test/contract/profile-propose-session.test.ts` — exit 1 до правки (7 из 9), exit 0
   после.
 - Mutant-ы: без передачи сигнала, без пропуска вызова в `liveCanUseTool`, asker без проверки `unattended` — все красные.
+- Раунд 2 (ревью #3127): unattended Session проходит через canUseTool (скрипт fake agent с `bypassImmune`), а другой
+  tool canvas (`create_card`) в режиме default по-прежнему спрашивает. Mutant-ы `toolName === PROFILE_PROPOSE_CALL &&
+  !opts.unattended`, `toolName.startsWith('mcp__worfy-canvas__')` и asker со своим сигналом вместо сигнала handler-а —
+  все красные. После отмены вызова поздний Accept ничего не пишет.
 - 56 test-файлов модулей, которые правка трогает, — exit 0; `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 
 ## Проверить себя
@@ -125,7 +129,7 @@ function callExtra(extra: unknown): McpCallExtra {
 1. Почему «Always allow» на вызов `mcp__worfy-canvas__profile_propose` не принимает предложение само?
    - Ответ: gate отвечает сам только по subject с ответом `allow_always`; у предложения свой subject и нет такого
      ответа.
-   - Строки: `src/main/agent/profile-change.ts:43`, `src/main/agent/profile-change.ts:51`
+   - Строки: `src/main/agent/profile-change.ts:41`, `src/main/agent/profile-change.ts:49`
 2. Почему в unattended Session вызов `profile_propose` пропускается canUseTool, хотя принять его некому?
    - Ответ: asker сразу отвечает `unattended`, и агент читает отказ tool-а с советом записать предложение в отчёт.
-   - Строки: `src/main/vendors/claude/session.ts:281`, `src/main/agent/profile-change.ts:41`
+   - Строки: `src/main/vendors/claude/session.ts:281`, `src/main/agent/profile-change.ts:39`

@@ -7,7 +7,7 @@
 // permission mode and no Always allow of the tool call answers it — only a person does. Its subject is a name no
 // tool has, and it offers no `allow_always`, so the gate neither answers it from its list nor learns from it:
 // every proposal is asked anew.
-import type { ProfileChangeAsker, ProfileChangeProposal } from '../mcp/canvas-server'
+import { shownValue, type ProfileChangeAsker, type ProfileChangeProposal } from '../mcp/canvas-server'
 import type { PermissionOption } from '../../shared/agent/events'
 import type { SessionStart } from '../vendors/session'
 
@@ -25,10 +25,8 @@ export const PROFILE_CHANGE_OPTIONS: readonly PermissionOption[] = [
   { id: PROFILE_CHANGE_OPTION_IDS.decline, label: 'Decline', kind: 'deny' },
 ]
 
-const shown = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value))
-
 /** The line of the card and of Needs you: what the agent proposes. */
-export const profileChangeTitle = (proposal: Pick<ProfileChangeProposal, 'field' | 'proposed'>): string => `Agent proposes ${proposal.field} = ${shown(proposal.proposed)}`
+export const profileChangeTitle = (proposal: Pick<ProfileChangeProposal, 'field' | 'proposed'>): string => `Agent proposes ${proposal.field} = ${shownValue(proposal.proposed)}`
 
 /**
  * Puts a proposal on the Session's gate and waits for the owner: Accept — `accept`, Decline — `decline`, a request

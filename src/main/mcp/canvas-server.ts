@@ -168,7 +168,8 @@ export const PROFILE_CHANGE_CONFLICT = 'The Profile changed since the card was s
 export const PROFILE_CHANGE_BUSY = 'Another change of the Profile is being written; nothing written.'
 
 const isProposable = (field: string): field is ProfileProposableField => (PROFILE_PROPOSABLE_FIELDS as readonly string[]).includes(field)
-const shownValue = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value))
+/** A Profile value as the tool's answer and the proposal's card show it: a string as it is, anything else as JSON. */
+export const shownValue = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value))
 
 /** The app's `bin/profile-set`, loaded on the first proposal, as the IPC handlers run it. */
 const appProfileSet: ProfileSetRunner = async (args, stdin) => (await import('../ipc/pipeline')).profileSetRunner(claudeHome(), harnessScriptEnv)(args, stdin)

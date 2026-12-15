@@ -67,15 +67,22 @@ const PROFILE = {
   github: { account: 'demo-bot' },
 }
 
-/** One init line, then a call of profile_propose that asks canUseTool, then the end of the turn. */
-const PROPOSE_SCRIPT = [
+/** Another canvas tool, and what an agent calls it with. */
+const CREATE_CARD_CALL = `mcp__${CANVAS_SERVER_NAME}__create_card`
+const CREATE_CARD = { title: 'Merge checks' }
+
+/**
+ * One init line, then one tool call that asks canUseTool, then the end of the turn. `bypassImmune`: the call asks in
+ * Bypass permissions too — the mode an unattended Session is forced into —, as Claude Code does for a few of its checks.
+ */
+const toolScript = (toolName: string, input: Record<string, unknown>, bypassImmune = false): Record<string, unknown>[] => [
   { fake: 'wait_message' },
   {
     type: 'system',
     subtype: 'init',
     cwd: '{{cwd}}',
     session_id: '{{session}}',
-    tools: [PROPOSE_CALL],
+    tools: [toolName],
     mcp_servers: [],
     model: 'claude-haiku-4-5-20251001',
     permissionMode: 'default',
@@ -84,7 +91,7 @@ const PROPOSE_SCRIPT = [
     claude_code_version: '2.1.289',
     uuid: '00000000-0000-4000-8000-000000000001',
   },
-  { fake: 'permission', toolName: PROPOSE_CALL, toolUseId: 'toolu_fake_propose_1', input: PROPOSAL },
+  { fake: 'permission', toolName, toolUseId: 'toolu_fake_tool_1', input, ...(bypassImmune ? { bypassImmune: true } : {}) },
   {
     type: 'result',
     subtype: 'success',
@@ -268,7 +275,10 @@ beforeEach(() => {
   git(harnessHome, 'commit', '-q', '-m', 'init')
   // A Session that waits for a message the test never sends: the agent idles while the tool is called.
   writeFileSync(join(scripts, 'idle.jsonl'), `${JSON.stringify({ fake: 'wait_message' })}\n`)
-  writeFileSync(join(scripts, 'propose.jsonl'), `${PROPOSE_SCRIPT.map((line) => JSON.stringify(line)).join('\n')}\n`)
+  const script = (name: string, lines: Record<string, unknown>[]): void => writeFileSync(join(scripts, `${name}.jsonl`), `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`)
+  script('propose', toolScript(PROPOSE_CALL, PROPOSAL))
+  script('propose-asks-in-bypass', toolScript(PROPOSE_CALL, PROPOSAL, true))
+  script('create-card', toolScript(CREATE_CARD_CALL, CREATE_CARD))
   mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: join(scratch, 'home'), PATH: '/usr/bin:/bin' }, from: 'login-shell' })
   registries = []
   clients = []
@@ -336,6 +346,8 @@ describe('a proposal is a permission request of the Session', () => {
     await expect(answer).rejects.toThrow()
     await vi.waitFor(() => expect(started.events).toContainEqual(expect.objectContaining({ type: 'permission_resolved', requestId: request.requestId, decision: 'cancelled' })))
     expect(started.session.openRequests()).toEqual([])
+    // An Accept that comes after the cancel finds no request, and writes nothing.
+    expect(started.session.answerPermission(request.requestId, 'allow')).toBe(false)
     expect(profileText()).toBe(before)
   })
 
@@ -409,5 +421,30 @@ describe('the tool call itself has no card of its own', () => {
     started.session.answerPermission(card.requestId, 'allow')
     expect(textOf(await answer)).toBe('Written: workflow.ci_check = ci-ok')
     expect(requests(started.events)).toHaveLength(1)
+  })
+
+  it('in an unattended Session canUseTool lets the call through too: the agent reads the tool’s own refusal, not a refusal of permission', async () => {
+    const started = await startSession({ launch: { unattended: true }, script: 'propose-asks-in-bypass' })
+    const before = profileText()
+    started.session.send('propose the merge check')
+    await vi.waitFor(() => expect(started.calls.filter((call): call is PermissionCall => call.kind === 'permission')).toHaveLength(1))
+    const permission = started.calls.find((call): call is PermissionCall => call.kind === 'permission')!
+    expect(permission.toolName).toBe(PROPOSE_CALL)
+    expect(permission.result).toEqual({ behavior: 'allow', updatedInput: PROPOSAL })
+
+    const result = await started.propose()
+    expect(textOf(result)).toBe(NO_PROFILE_CHANGE_MESSAGE)
+    expect(requests(started.events)).toEqual([])
+    expect(profileText()).toBe(before)
+  })
+
+  it('only profile_propose passes: another canvas tool in the default mode still asks', async () => {
+    const started = await startSession({ script: 'create-card' })
+    started.session.send('make a card')
+    const request = await opened(started)
+    expect(request).toMatchObject({ subject: CREATE_CARD_CALL, toolName: CREATE_CARD_CALL })
+    started.session.answerPermission(request.requestId, 'deny')
+    await vi.waitFor(() => expect(started.calls.filter((call): call is PermissionCall => call.kind === 'permission')).toHaveLength(1))
+    expect(started.calls.find((call): call is PermissionCall => call.kind === 'permission')?.result).toMatchObject({ behavior: 'deny' })
   })
 })
