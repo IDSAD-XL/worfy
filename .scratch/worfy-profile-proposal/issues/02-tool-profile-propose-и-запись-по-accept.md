@@ -56,14 +56,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
 
 - [ ] Contract test: fake asker отвечает `accept` — в sandbox Profile записан `workflow.ci_check` = `ci-ok`, ответ tool-а
       `Written: workflow.ci_check = ci-ok`; fake asker получил `current` из `--read`, а не из аргументов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: `decline`, `cancelled` и `unattended` ничего не пишут, у каждого свой ответ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: Profile изменён между показом и `accept` — ничего не записано, ответ называет конфликт.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: значение, которое schema не пропускает (`workflow.ci` = `nightly`), и значение, равное текущему,
       asker не зовут.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: поле `workflow.pipeline`, `mode`, `tickets.path` — отказ со списком полей; Product Session и
       контекст без asker-а — отказ со словами «put … into your report».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: Project берётся из контекста; аргумента Project-а у tool-а нет, лишний аргумент отвергается разбором.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] `docs/features/cards.md` называет `profile_propose`.
+  - evidence: commit pass · worfy-profile-proposal/02: canvas tool profile_propose writes a merge-condition field on the owner's Accept · - - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца, в sandbox Project-е: вызов handler-а через contract test с настоящим `profile-set`
       пишет поле; `profile --field workflow.ci_check` в этом Project-е печатает предложенное значение. Карточки ещё нет:
