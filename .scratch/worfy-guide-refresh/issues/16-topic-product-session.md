@@ -47,11 +47,11 @@ Source: [spec.md](../spec.md), раздел «Аудит», секция `sessio
 - [ ] Topic не говорит ничего, чему противоречит `product-session.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет `product-session.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `product-session`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, product-session not named · mac - · 65690c1e557323a346f1e6f053cd311ee1b28b94
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, product-session not named · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 65690c1e557323a346f1e6f053cd311ee1b28b94
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · 65690c1e557323a346f1e6f053cd311ee1b28b94
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Product Session: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Product Session.
 
@@ -80,7 +80,7 @@ Topic `product-session` (`src/renderer/guide/topics/product-session/`): `Scene.t
 (`src/renderer/palette/commands.ts:218`). Оставшихся трёх слов нет ни в одной команде палитры (проверено `grep` по
 `src/renderer`). По «product session» и «product» строка Guide уступает New Product Session: одинаковый уровень
 совпадения, а строка Guide `yields`. `topic.json` сверен с `docs/features/product-session.md` на
-`33fc639e` — последний commit страницы; на базе PR-а (`origin/worfy-guide-refresh/25`) и на origin/main страница та же.
+`33fc639e` — последний commit страницы; на базе PR-а (origin/main `80b3f567`, после merge #3103 Ticket-а 25) страница та же.
 Блок Product Session на Map of worfy (Ticket 25) теперь открывает этот Topic. На схеме Critic ведёт в Topic `harness`,
 черновик Epic-а — в `workflow`, Orchestrator — в `sessions`; остальные блоки только подсвечиваются.
 
