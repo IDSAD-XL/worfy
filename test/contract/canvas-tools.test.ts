@@ -212,11 +212,11 @@ async function refused(rpc: Rpc, name: string, args: Record<string, unknown>, me
 }
 
 describe('canvas tools: the tool list', () => {
-  it('lists exactly the eight canvas tools and autopilot_start, none of which removes a Node, with short descriptions', async () => {
+  it('lists exactly the eight canvas tools, autopilot_start and profile_propose, none of which removes a Node, with short descriptions', async () => {
     const rpc = await connect()
     const { result } = await rpc.request('tools/list', {})
     const tools = (result as { tools: { name: string; description: string }[] }).tools
-    expect(tools.map((tool) => tool.name).sort()).toEqual(['autopilot_start', 'create_card', 'create_note', 'hide_node', 'link_card', 'list_nodes', 'move_node', 'resize_node', 'update_node'])
+    expect(tools.map((tool) => tool.name).sort()).toEqual(['autopilot_start', 'create_card', 'create_note', 'hide_node', 'link_card', 'list_nodes', 'move_node', 'profile_propose', 'resize_node', 'update_node'])
     // Every Session carries the list in its context (ticket 06): it stays small.
     expect(JSON.stringify(tools).length).toBeLessThan(6000)
   })

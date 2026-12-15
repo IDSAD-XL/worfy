@@ -299,6 +299,7 @@ change the Canvas, and it is wider than Cards: it also makes notes, and moves, r
 | `hide_node` | Hides a Node or, with `hidden=false`, shows it again |
 | `link_card` | Links a Card to an Epic (`<epic>`) or a Ticket (`<epic>/<NN>`), or removes the link with `remove=true` |
 | `autopilot_start` | Starts Autopilot on an Epic, or on named Tickets with `tickets`, once the user confirms it in the Start Autopilot window; it changes nothing on the Canvas ([Starting Autopilot from a chat](autopilot-chat.md)) |
+| `profile_propose` | Proposes a new value (`value`, null removes the field) of one Profile field of the Session's Project, with a `reason` of up to 500 characters; only `workflow.ci_check`, `workflow.merge`, `workflow.ci`, `workflow.ci_batch_run`, `worktree.base` and `tickets.root`. The tool takes no Project. It reads the current value and checks the new one first: a value the Profile already has or the schema refuses gets an answer at once. Otherwise it waits up to 10 minutes for the owner's answer, and Accept writes the field through `profile-set` unless the Profile changed meanwhile. The answer says what happened: written, declined, no answer, or not written and why. A Product Session, an unattended Session and, for now, every Session are refused with the advice to name the change in the report: the card that asks the owner comes with the Session drivers |
 
 **Limits.**
 

@@ -117,6 +117,8 @@ const WORFY_CANVAS_TOOLS: Record<CanvasToolName, boolean> = {
   hide_node: true,
   link_card: true,
   autopilot_start: true,
+  // It writes the Profile once the owner accepts (worfy-profile-proposal ticket 02).
+  profile_propose: true,
 }
 /** Which tools of worfy's Browser MCP server change something (src/main/mcp/browser-server.ts). */
 const WORFY_BROWSER_TOOLS: Record<BrowserToolName, boolean> = {

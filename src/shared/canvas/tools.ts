@@ -1,6 +1,8 @@
 // The tools of the canvas MCP server `worfy-canvas` (ADR-0003): the only way an agent changes a
 // Project's Layout, and the Orchestrator's way to start Autopilot from a chat after a person
-// confirms it (autopilot_start, worfy-flight-recorder ticket 23, ADR-0091). This is a public
+// confirms it (autopilot_start, worfy-flight-recorder ticket 23, ADR-0091), and an agent's way to propose a
+// change of a merge-condition field of its Project's Profile for the owner to accept (profile_propose,
+// worfy-profile-proposal ticket 02). This is a public
 // contract between the agent and the app; change it together with the agent instructions
 // (src/main/mcp/agent-instructions.md).
 //
@@ -10,6 +12,7 @@
 // them in its context next to the user's own MCP servers (ticket 06).
 import { z } from 'zod'
 import { MAX_QUEUE_EPICS } from '../autopilot/epic-queue'
+import { PROFILE_PROPOSABLE_FIELDS } from '../ipc/profile-edit'
 import { nodeIdSchema } from '../layout/types'
 
 export const CANVAS_SERVER_NAME = 'worfy-canvas'
@@ -55,6 +58,8 @@ export const linkTargetSchema = z.object({ epic: z.string().min(1), num: z.numbe
 const EPIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
 /** The most Tickets autopilot_start may name. */
 export const AUTOPILOT_TICKETS_MAX = 100
+/** The longest reason profile_propose takes: the card shows it whole, as plain text. */
+export const PROFILE_PROPOSE_REASON_MAX = 500
 
 /** A Ticket's number as the user says it ("05") or as a number (5); never 0. */
 const ticketNumber = z.union([
@@ -115,6 +120,13 @@ export const canvasToolShapes = {
     epics: z.array(epicName).min(1).max(MAX_QUEUE_EPICS).optional(),
     tickets: z.array(ticketNumber).min(1).max(AUTOPILOT_TICKETS_MAX).optional(),
   },
+  // worfy-profile-proposal ticket 02: the field is checked against PROFILE_PROPOSABLE_FIELDS by the handler, so a
+  // refusal names the list. No Project: the Session's own is the only one it changes.
+  profile_propose: {
+    field: z.string(),
+    value: z.string().nullable(),
+    reason: z.string().trim().min(1).max(PROFILE_PROPOSE_REASON_MAX),
+  },
 } satisfies Record<string, z.ZodRawShape>
 
 export type CanvasToolName = keyof typeof canvasToolShapes
@@ -123,9 +135,16 @@ export const CANVAS_TOOL_NAMES = Object.keys(canvasToolShapes) as CanvasToolName
 /** The parsed arguments of each tool. */
 export type CanvasToolArgs = { [Name in CanvasToolName]: z.output<z.ZodObject<(typeof canvasToolShapes)[Name]>> }
 
-/** Parses a tool's arguments: wrong types are refused, undeclared keys dropped. */
+/**
+ * The tools whose undeclared keys are refused rather than dropped: profile_propose, so an agent that names a
+ * Project of its own is told the tool takes none instead of having its proposal go to the Session's Project.
+ */
+const STRICT_TOOLS: ReadonlySet<CanvasToolName> = new Set(['profile_propose'])
+
+/** Parses a tool's arguments: wrong types are refused, undeclared keys dropped (refused for STRICT_TOOLS). */
 export function parseToolArgs<Name extends CanvasToolName>(name: Name, args: unknown): z.ZodSafeParseResult<CanvasToolArgs[Name]> {
-  return z.object(canvasToolShapes[name]).safeParse(args) as z.ZodSafeParseResult<CanvasToolArgs[Name]>
+  const schema = z.object(canvasToolShapes[name])
+  return (STRICT_TOOLS.has(name) ? schema.strict() : schema).safeParse(args) as z.ZodSafeParseResult<CanvasToolArgs[Name]>
 }
 
 /** Nodes never overlap (ADR-0038): main moves a Node off its neighbours, and the answer says where it is. */
@@ -146,6 +165,11 @@ export const canvasToolDescriptions: Record<CanvasToolName, string> = {
     'Give epic, or epics for a queue of Epics run one after another in that order (up to ' + String(MAX_QUEUE_EPICS) + '), never both. ' +
     'For named Tickets of one Epic ("run 05 and 06 on autopilot") give tickets: ["05", "06"]; without tickets the whole Epic runs. ' +
     'The user confirms in a dialog first, so the call may wait up to 10 minutes; for a queue the dialog names only its first Epic, so tell the user the whole queue in the chat before the call; a refusal says why. Refused in an unattended (Autopilot) Session and while a run goes on.',
+  profile_propose:
+    "Propose a new value of a Profile field of this Session's Project for the owner to accept: only " + PROFILE_PROPOSABLE_FIELDS.join(', ') + '. ' +
+    'value null removes the field; reason: up to ' + String(PROFILE_PROPOSE_REASON_MAX) + ' characters. ' +
+    'Written only when the owner clicks Accept in a card: the call may wait up to 10 minutes, and the answer says what happened. ' +
+    'Refused in an unattended (Autopilot) or Product Session: then name the change and the reason in your report.',
 }
 
 /** A Node as list_nodes reports it. */

@@ -15,6 +15,12 @@
 // (src/main/autopilot/chat-confirm.ts). A Session that runs unattended is refused without a dialog.
 // It names one Epic or a queue of them (`epics`, worfy-autopilot-queue ticket 15), never both.
 //
+// `profile_propose` (worfy-profile-proposal ticket 02) changes no Layout either: it asks the owner, through the
+// Session's own asker (ProfileChangeAsker), to accept a new value of one field of PROFILE_PROPOSABLE_FIELDS in the
+// Profile of the Session's Project, and on Accept writes it through `bin/profile-set` as Edit profile does: the
+// value is read and checked before the card, and written with `--expect` of the fingerprint read. A Product
+// Session, and a Session without an asker or nobody to answer it, is refused: the agent names the change in its report.
+//
 // canvasForSession() binds a server to the Project a Session works in and watches the Session's
 // messages for file writes into a Card's folder: the last Session that wrote there is kept in the
 // Card Node's data (`lastEditor`), so it survives a restart (ticket 26 reads it).
@@ -24,6 +30,7 @@ import * as nativePath from 'node:path'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { AgentEvent } from '../../shared/agent/events'
+import { PROFILE_PROPOSABLE_FIELDS, type ProfileProposableField } from '../../shared/ipc/profile-edit'
 import type { SessionKind } from '../../shared/ipc/sessions'
 import { sdkMessageToEvents } from '../../shared/vendors/claude/events'
 import {
@@ -50,8 +57,9 @@ import { cardEditedBy, cardOfPath } from '../../shared/cards/last-editor'
 import { EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_KIND, SOURCE_NODE_KINDS, SUBAGENT_KIND, SUBAGENT_TREE_KIND, isSourceNodeId, isSubagentNodeId, shownOnCanvas } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import type { WorkflowModel } from '../../shared/workflow/types'
-import { appAutopilotStarter, type AutopilotStarter } from '../autopilot/chat-confirm'
+import { appAutopilotStarter, CONFIRM_WAIT_MS, type AutopilotStarter } from '../autopilot/chat-confirm'
 import { harnessScriptEnv } from '../harness/script-env'
+import type { ProfileSetRunner } from '../ipc/pipeline'
 import { layoutStore } from '../layout/store'
 import { realpathOrSelf } from '../projects/real-path'
 import { projectStore, runGit, type StoredProject } from '../projects/store'
@@ -125,6 +133,59 @@ export interface CanvasContext {
   autopilotStart?: AutopilotStarter
   /** The calling Session is a Product Session (worfy-product-session ticket 02): autopilot_start refuses with PRODUCT_AUTOPILOT_MESSAGE. */
   product?: boolean
+  /** The root of the Project: profile_propose reads and writes the Profile `bin/profile-set -C <root>` finds. */
+  projectRoot?: string
+  /** Asks the owner to accept a proposed change of the Profile (profile_propose); without it the tool refuses. */
+  profileChange?: ProfileChangeAsker
+  /** `bin/profile-set`; the app's when absent. */
+  profileSet?: ProfileSetRunner
+}
+
+/** A change of one field of the Profile an agent proposes: `current` is what `--read` gave, never the agent's word. */
+export interface ProfileChangeProposal {
+  field: ProfileProposableField
+  current: unknown
+  proposed: string | null
+  reason: string
+}
+
+/**
+ * Shows the owner a proposal in the Session and waits for the answer: `accept` or `decline` from the owner,
+ * `cancelled` when `signal` aborts (PROFILE_PROPOSE_WAIT_MS) or the Session closes, `unattended` when nobody can
+ * answer (an Autopilot or Schedule Session). Built over the Session's PermissionGate by its Vendor driver
+ * (worfy-profile-proposal tickets 03 and 04).
+ */
+export type ProfileChangeAsker = (proposal: ProfileChangeProposal, signal: AbortSignal) => Promise<'accept' | 'decline' | 'cancelled' | 'unattended'>
+
+/** How long profile_propose waits for the owner: as long as autopilot_start's dialog. */
+export const PROFILE_PROPOSE_WAIT_MS = CONFIRM_WAIT_MS
+
+/** What profile_propose answers where nobody can accept a proposal: a Product Session, no asker, an unattended Session. */
+export const NO_PROFILE_CHANGE_MESSAGE = 'This Session cannot propose a Profile change: put the field, the value and the reason into your report.'
+export const PROFILE_CHANGE_DECLINED = 'Declined by the owner; nothing written.'
+export const PROFILE_CHANGE_NO_ANSWER = 'No answer (10 minutes, or the Session closed); nothing written: name the change in your report.'
+export const PROFILE_CHANGE_CONFLICT = 'The Profile changed since the card was shown; nothing written.'
+export const PROFILE_CHANGE_BUSY = 'Another change of the Profile is being written; nothing written.'
+
+const isProposable = (field: string): field is ProfileProposableField => (PROFILE_PROPOSABLE_FIELDS as readonly string[]).includes(field)
+const shownValue = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value))
+
+/** The app's `bin/profile-set`, loaded on the first proposal, as the IPC handlers run it. */
+const appProfileSet: ProfileSetRunner = async (args, stdin) => (await import('../ipc/pipeline')).profileSetRunner(claudeHome(), harnessScriptEnv)(args, stdin)
+
+/** The asker's answer, or `cancelled` once PROFILE_PROPOSE_WAIT_MS has passed, whether the asker heeds its signal or not. */
+async function askOwner(ask: ProfileChangeAsker, proposal: ProfileChangeProposal): Promise<Awaited<ReturnType<ProfileChangeAsker>>> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PROFILE_PROPOSE_WAIT_MS)
+  const timedOut = new Promise<'cancelled'>((resolve) => controller.signal.addEventListener('abort', () => resolve('cancelled'), { once: true }))
+  try {
+    const asked = ask(proposal, controller.signal)
+    // A rejection after the wait ended has no one to read it.
+    asked.catch(() => undefined)
+    return await Promise.race([asked, timedOut])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** What autopilot_start answers where nothing can start Autopilot. */
@@ -309,6 +370,32 @@ function handlers(context: CanvasContext): Handlers {
       }
       return context.autopilotStart({ projectId, ...target, session: context.sessionId() })
     },
+
+    profile_propose: async (args) => {
+      const { field, value, reason } = args
+      if (!isProposable(field)) throw new ToolError(`${field} cannot be proposed: profile_propose takes only ${PROFILE_PROPOSABLE_FIELDS.join(', ')}.`)
+      const ask = context.product === true ? undefined : context.profileChange
+      const root = context.projectRoot
+      if (ask === undefined || root === undefined) throw new ToolError(NO_PROFILE_CHANGE_MESSAGE)
+      const run = context.profileSet ?? appProfileSet
+      // Loaded here, not with this module: the IPC handlers' module graph stays out of every Session's canvas.
+      const chain = await import('../ipc/profile-edit')
+      const now = await chain.readProfileField(run, root, field)
+      if (now.value === value) return `Already set: ${field} = ${shownValue(value)}; nothing to propose.`
+      // A value the schema refuses never reaches the card: the owner sees only a change Accept can write.
+      const problem = await chain.checkProfileField(run, root, field, value)
+      if (problem !== null) throw new ToolError(`Not proposed: ${problem}; nothing written.`)
+      const answer = await askOwner(ask, { field, current: now.value, proposed: value, reason })
+      if (answer === 'decline') return PROFILE_CHANGE_DECLINED
+      if (answer === 'cancelled') return PROFILE_CHANGE_NO_ANSWER
+      if (answer !== 'accept') throw new ToolError(NO_PROFILE_CHANGE_MESSAGE)
+      // One try, with the fingerprint of the read the card showed: a value the owner did not see is never written over.
+      const written = await chain.writeProfileField(run, root, field, value, now.fingerprint)
+      if (written.status === 'conflict') throw new ToolError(PROFILE_CHANGE_CONFLICT)
+      if (written.status === 'busy') throw new ToolError(PROFILE_CHANGE_BUSY)
+      if (written.status === 'invalid') throw new ToolError(`The Profile refused the value: ${written.reason}; nothing written.`)
+      return `Written: ${field} = ${shownValue(value)}`
+    },
   }
 }
 
@@ -477,6 +564,8 @@ export interface CanvasDeps {
   repositoryRoot?: (folder: string) => Promise<string | null>
   /** The tool autopilot_start of every Session; without it the tool refuses. */
   autopilotStart?: AutopilotStarter
+  /** `bin/profile-set` of profile_propose; the app's when absent. */
+  profileSet?: ProfileSetRunner
 }
 
 /** The app's autopilot_start: one for every Session, so a Project has one dialog at a time. */
@@ -504,12 +593,14 @@ export const appDeps = (): CanvasDeps => ({
 
 /**
  * What a Session's canvas is found by: its cwd, the Vendor session it resumes, and its SessionKind — a
- * Product Session gets no autopilot_start (worfy-product-session ticket 02).
+ * Product Session gets no autopilot_start (worfy-product-session ticket 02) and no profile_propose asker —, and
+ * the asker its driver builds over the Session's PermissionGate (worfy-profile-proposal tickets 03 and 04).
  */
 export interface CanvasRequest {
   cwd: string
   resume: string | undefined
   kind?: SessionKind | undefined
+  profileChange?: ProfileChangeAsker | undefined
 }
 
 export type CanvasResolver = (request: CanvasRequest) => Promise<CanvasSession | null>
@@ -549,6 +640,10 @@ async function sessionCanvas(request: CanvasRequest, deps: CanvasDeps): Promise<
     // A Product Session never starts Autopilot: it gets no starter, and the tool refuses (PRODUCT_AUTOPILOT_MESSAGE).
     ...(deps.autopilotStart === undefined || request.kind === 'product' ? {} : { autopilotStart: deps.autopilotStart }),
     ...(request.kind === 'product' ? { product: true } : {}),
+    // The Project's root, where profile_propose writes; a Product Session gets no asker, and the tool refuses.
+    projectRoot: project.path,
+    ...(request.profileChange === undefined || request.kind === 'product' ? {} : { profileChange: request.profileChange }),
+    ...(deps.profileSet === undefined ? {} : { profileSet: deps.profileSet }),
   })
   return {
     projectId: project.id,
