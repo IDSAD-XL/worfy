@@ -9,6 +9,7 @@ import type { ToolUseGuard } from '../../vendors/claude/options'
 import type { AgentProcess } from '../../vendors/session'
 import type { UserContent } from '../attachments'
 import type { CommandInfoLike } from '../commands'
+import type { ProfileChangeAsker } from '../../mcp/canvas-server'
 import type { ProductWriteAsker } from '../product-guard'
 import type { Session } from '../session'
 
@@ -219,6 +220,13 @@ export interface QueryRequest {
    * gate, and answers `unattended` while no one is at the Session. Absent: no one to ask, refused.
    */
   askProductWrite?: ProductWriteAsker | undefined
+  /**
+   * Asks the owner to accept a Profile change the agent proposes with the canvas tool profile_propose
+   * (worfy-profile-proposal ticket 03, src/main/agent/profile-change.ts): the Claude driver builds it over the
+   * Session's gate for every Session but a Product Session, and the query hands it to the canvas. Absent: the tool
+   * refuses.
+   */
+  profileChange?: ProfileChangeAsker | undefined
   /**
    * The guard of a scheduled run's Session (worfy-schedules ticket 06, src/main/vendors/claude/push-guard.ts): its
    * PreToolUse hook puts `git push` and `gh pr create` to the owner. Absent: any other Session.

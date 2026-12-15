@@ -47,6 +47,7 @@ import { createParker, PARK_EXPIRED_HINT, PARK_STOPPED_HINT, type Parker } from 
 import { HINTS } from '../../agent/auto-approve/policy'
 import { CommandCatalog } from '../../agent/commands'
 import type { ProductWriteAsker } from '../../agent/product-guard'
+import { profileChangeAsker } from '../../agent/profile-change'
 import { userContent } from '../../agent/attachments'
 import { readUserEffort, readUserModel, type UserEffortReader, type UserModelReader } from '../../claude-home/user-model'
 import { InputQueue } from '../../agent/session/input-queue'
@@ -67,9 +68,11 @@ import type { SideReply } from '../../../shared/agent/side-question'
 import type { AgentEvent, PermissionOption } from '../../../shared/agent/events'
 import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questions'
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
+import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
 import { contextUsageOf, initMcpServers, isCompactBoundary, sdkMessageToEvents } from '../../../shared/vendors/claude/events'
 import type { ApprovalWhere, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
 import { claudeSignedIn } from './account'
+import { mcpToolName } from './connector-check'
 import { harnessLoadProblems, harnessNotice } from './harness-hooks'
 import { claudeMcpStatus, type ClaudeMcpLive } from './mcp'
 import type { McpAddresses } from './mcp-addresses'
@@ -260,14 +263,24 @@ export function unattendedCanUseTool(
 }
 
 /**
+ * The name Claude Code calls profile_propose by. The call itself writes nothing — the proposal's own card asks the
+ * owner (worfy-profile-proposal ticket 03) —, so canUseTool lets it through without a card of its own.
+ */
+export const PROFILE_PROPOSE_CALL = mcpToolName(CANVAS_SERVER_NAME, 'profile_propose')
+
+/**
  * canUseTool of one process: the unattended answer while `opts.unattended` holds, the person's once it no longer
  * does — read at each call, since a stopped run gives the Session back to a person as it runs (Session.becomeAttended,
- * worfy-autopilot-queue ticket 08).
+ * worfy-autopilot-queue ticket 08). A call of profile_propose passes in both: one card per proposal, and an unattended
+ * Session's agent reads the tool's own refusal, which tells it to put the change into its report.
  */
 function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined): CanUseToolHandler {
   const unattended = unattendedCanUseTool(opts.refused, opts.approval, folders, createParker(opts.permissions))
   const attended = claudeCanUseTool(opts.permissions)
-  return (toolName, input, options) => (opts.unattended ? unattended : attended)(toolName, input, options)
+  return (toolName, input, options) => {
+    if (toolName === PROFILE_PROPOSE_CALL) return Promise.resolve({ behavior: 'allow', updatedInput: input })
+    return (opts.unattended ? unattended : attended)(toolName, input, options)
+  }
 }
 
 /**
@@ -719,6 +732,8 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       orchestrator: opts.orchestrator,
       ...(opts.kind === undefined ? {} : { kind: opts.kind }),
       ...(opts.kind === 'product' ? { askProductWrite: claudeProductWriteAsker(opts) } : {}),
+      // profile_propose asks on this Session's gate (worfy-profile-proposal ticket 03); a Product Session proposes nothing.
+      ...(opts.kind === 'product' ? {} : { profileChange: profileChangeAsker(opts) }),
       ...(opts.environment === undefined ? {} : { environment: opts.environment }),
       ...(opts.epic === undefined ? {} : { epic: opts.epic }),
       ...(opts.guardLog === undefined ? {} : { guardLog: opts.guardLog }),

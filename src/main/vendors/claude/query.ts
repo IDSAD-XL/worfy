@@ -69,10 +69,18 @@ import { inventoryServerNames, silentInput, type InventoryQueryStarter } from '.
 import { harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
 import { projectLocalMcp } from './project-mcp'
 
-/** The canvas of a Session (ticket 24); a failure leaves the Session without canvas tools rather than without a Session. */
+/**
+ * The canvas of a Session (ticket 24), with its kind and the asker of profile_propose over its gate (worfy-profile-proposal
+ * ticket 03); a failure leaves the Session without canvas tools rather than without a Session.
+ */
 async function canvasOrNull(canvas: CanvasResolver, request: QueryRequest): Promise<CanvasSession | null> {
   try {
-    return await canvas({ cwd: request.cwd, resume: request.resume, ...(request.kind === undefined ? {} : { kind: request.kind }) })
+    return await canvas({
+      cwd: request.cwd,
+      resume: request.resume,
+      ...(request.kind === undefined ? {} : { kind: request.kind }),
+      ...(request.profileChange === undefined ? {} : { profileChange: request.profileChange }),
+    })
   } catch (error) {
     console.warn(`[agent] no canvas tools for ${request.cwd}`, error)
     return null

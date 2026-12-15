@@ -1,7 +1,8 @@
 # 03: Session Claude Code задаёт вопрос `profile_propose` на своём PermissionGate
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T22:04Z
+Branch: worfy-profile-proposal/03
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решения без владельца», D1, D2; «Решено при нарезке» (два ответа, сам
 вызов без карточки, мимо approval policy); «Безопасность»; «Риски» («Две карточки на одно предложение»); истории 1, 2, 6
