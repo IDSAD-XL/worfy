@@ -54,8 +54,11 @@ Human review (`acceptance.md:3-13`).
 - [ ] Topic не говорит ничего, чему противоречат `evidence.md` и `acceptance.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет обе страницы с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `evidence-and-acceptance`.
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no evidence-and-acceptance line · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Evidence and Acceptance: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Evidence and Acceptance.
 
