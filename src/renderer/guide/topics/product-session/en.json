@@ -1,0 +1,102 @@
+{
+  "title": "Product Session",
+  "summary": [
+    "A Product Session is a Session that advises you, the Product owner, instead of writing code. It maps a product question, asks you one question at a time, looks facts up, makes a throwaway prototype, drafts Epics and argues: each objection rests on a fact. Which Epics exist and in what order they run is your call: it never queues an Epic.",
+    "Product Session in the sidebar's Sessions section or New Product Session in the Command palette opens one. It records the conversation on a Mind map, calls the critic when you ask for objections, and its header shows how much of its advice you accepted."
+  ],
+  "scene": {
+    "description": "A Product Session in worfy. You and the Product Session talk: you ask, and it asks you back one question at a time. It adds nodes to the Mind map, which you only move and fold. It gives the critic the plan, and the critic writes a review. It writes an Epic draft for you to accept, the Orchestrator moves an accepted draft, and the Product Session asks the Orchestrator to save its files. The share of accepted advice counts the Mind map's advice nodes and the review's Owner decision lines.",
+    "labels": {
+      "mindMap": "Mind map",
+      "mindMapNote": "ideas, questions, decisions, objections",
+      "share": "Advice accepted",
+      "shareNote": "in the header, such as 3 of 5 · 60%",
+      "owner": "You",
+      "ownerNote": "the Product owner; you decide",
+      "productSession": "Product Session",
+      "productSessionNote": "on opus; writes no code",
+      "critic": "Critic",
+      "criticNote": "the Subagent worfy:critic",
+      "review": "Review",
+      "reviewNote": "a verdict, up to 3 objections",
+      "draft": "Epic draft",
+      "draftNote": "in drafts/ of the topic",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "moves an accepted draft",
+      "question": "your question",
+      "asksBack": "asks, one at a time",
+      "addsNodes": "adds nodes",
+      "movesFolds": "moves, folds",
+      "plan": "the plan's path",
+      "writes": "writes",
+      "adviceNodes": "advice nodes",
+      "ownerDecision": "Owner decision",
+      "writesDraft": "writes",
+      "toAccept": "for you to accept",
+      "moves": "moves it",
+      "asksToSave": "asks to save",
+      "step1": "Product Session in the sidebar's Sessions section, or New Product Session in the Command palette, opens it. It runs on Claude Code only, always on opus, and starts at the highest effort; Eco mode does not reach it.",
+      "step2": "Each idea, question, decision and objection becomes a node of the topic's Mind map, which redraws as its files change. You only move nodes and fold branches: what a node says is the advisor's.",
+      "step3": "When you ask, the critic gets the plan without its author's verdict. Its review holds a verdict, at most three objections, each resting on a fact, and one alternative.",
+      "step4": "The advisor writes an Epic draft; you accept it, and the Orchestrator moves it. A Product Session changes no code, takes no Tickets and starts no Autopilot. When you say \"save\", or close or archive its Node, worfy asks the Orchestrator to save its changed files.",
+      "step5": "The header shows how much advice you accepted in this Project, such as Advice accepted 3 of 5 · 60%: Mind map nodes marked as advice, the ideas of worfy:product-ideas among them, and the critic's objections. It counts your decisions, not how good the advice is."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The data flow of a Product Session. Claude Code asks the PreToolUse guard about each tool call and gets allow, ask or refuse back. It calls the mind_map tools of the server worfy-mind-map, which passes each node change to MindMapWriter. The writer writes mind-map.json into the topic folder; the docs watch sees the file events and sends product.changed, and the Mind map redraws. A drag or a fold on the Mind map goes back to the same writer on product.layout. product_save reaches SaveSignal, which asks the Orchestrator to save the files.",
+      "labels": {
+        "claude": "Claude Code",
+        "claudeNote": "kind product, on opus",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "saves with a docs PR",
+        "guard": "PreToolUse guard",
+        "guardNote": "productToolDecision; fails closed",
+        "server": "worfy-mind-map",
+        "serverNote": "MCP server, Product Session only",
+        "saveSignal": "SaveSignal",
+        "saveSignalNote": "compares the files with main",
+        "writer": "MindMapWriter",
+        "writerNote": "the one writer of mind-map.json",
+        "mindMap": "Mind map",
+        "mindMapNote": "React Flow; ELK lays out Tree",
+        "files": "Topic folder",
+        "filesNote": "map.md, issues/, mind-map.json",
+        "watch": "Docs watch",
+        "watchNote": "reads a topic 50 ms after its last event",
+        "toolCall": "each tool call",
+        "verdict": "allow, ask, refuse",
+        "tools": "mind_map tools",
+        "change": "a node change",
+        "writes": "writes",
+        "events": "file events",
+        "changed": "product.changed",
+        "layout": "product.layout",
+        "save": "product_save",
+        "asksToSave": "asks to save"
+      }
+    },
+    "text": [
+      "A Product Session is a Session Node whose data carries kind product, not a new Node: every start reads the kind from the Node. The kind brings its limits to Claude Code: a PreToolUse guard, WORFY_SESSION_KIND=product, by which the Harness rules hook prints the product rules instead of the Orchestrator's, the Mind map server, and a canvas server without autopilot_start.",
+      "The guard fails closed, in every permission mode. It refuses git add, commit, push, merge, rebase and reset, bin/ticket, gh pr create and merge, pnpm and npm. A file write outside the Product Session folder, docs/product/ in Full mode, <Workflow folder>/product/ in Silent mode, asks you first; one into .git, worfy's data folder or ~/.claude is always refused.",
+      "Only a Product Session gets worfy-mind-map, and main is the only writer of mind-map.json: it checks the whole file first and writes one change at a time. React Flow draws the map. The critic is the Subagent worfy:critic; its review goes to critic/ of the folder. The share is counted on each ask and stored nowhere. To save, main only reads git and compares the files under docs/product with the main branch; worfy commits nothing."
+    ],
+    "files": {
+      "src/main/agent/node-sessions.ts": "New session of a kind; the save signal on Close and archive",
+      "src/main/agent/product-guard.ts": "productToolDecision: the file and shell rules",
+      "src/main/vendors/claude/options.ts": "The PreToolUse hook, WORFY_SESSION_KIND, the Mind map server",
+      "src/main/mcp/mind-map-server.ts": "The tools of worfy-mind-map and MindMapWriter",
+      "src/main/product/save-signal.ts": "SaveSignal: the comparison with main, the message",
+      "src/renderer/session/ProductSessionPanel.tsx": "The screen, the agents strip, the share in the header",
+      "src/renderer/product/MindMap.tsx": "The Mind map, its card, drag and fold",
+      "src/shared/product/share.ts": "The count of accepted advice",
+      "harness/agents/critic.md": "The critic and its review file"
+    },
+    "limits": [
+      "A Product Session runs on Claude Code only, on opus; a change of the model is refused.",
+      "A critic's review holds at most three objections; worfy:product-ideas gives three to five ideas.",
+      "The guard is not a sandbox: a shell command that writes in a way it does not know goes through, and only the rules forbid it.",
+      "In Silent mode product_save sends nothing: the folder is outside git."
+    ]
+  }
+}

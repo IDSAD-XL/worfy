@@ -1,0 +1,102 @@
+{
+  "title": "Product Session",
+  "summary": [
+    "Product Session — это Session, которая советует вам, Product owner-у, вместо того чтобы писать код. Она раскладывает продуктовый вопрос, задаёт вам вопросы по одному, ищет факты, делает прототип на выброс, пишет черновики Epic-ов и спорит: каждое возражение опирается на факт. Какие Epic-и есть и в каком порядке они идут, решаете вы: Epic в очередь она не ставит никогда.",
+    "Её открывает Product Session в разделе Sessions sidebar-а или New Product Session в Command palette. Она записывает разговор на Mind map, зовёт critic-а, когда вы просите возражений, а её шапка показывает, какую долю её советов вы приняли."
+  ],
+  "scene": {
+    "description": "Product Session в worfy. Вы и Product Session разговариваете: вы спрашиваете, а она спрашивает вас в ответ, по одному вопросу. Она добавляет узлы на Mind map, а вы их только двигаете и сворачиваете. Она отдаёт critic-у план, и critic пишет review. Она пишет черновик Epic-а, который принимаете вы, Orchestrator переносит принятый черновик, а Product Session просит Orchestrator сохранить её файлы. Доля принятых советов считает узлы-советы Mind map и строки Owner decision в review.",
+    "labels": {
+      "mindMap": "Mind map",
+      "mindMapNote": "идеи, вопросы, решения, возражения",
+      "share": "Advice accepted",
+      "shareNote": "в шапке, например 3 of 5 · 60%",
+      "owner": "Вы",
+      "ownerNote": "Product owner; решаете вы",
+      "productSession": "Product Session",
+      "productSessionNote": "на opus; кода не пишет",
+      "critic": "Critic",
+      "criticNote": "Subagent worfy:critic",
+      "review": "Review",
+      "reviewNote": "вердикт, до 3 возражений",
+      "draft": "Черновик Epic-а",
+      "draftNote": "в drafts/ темы",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "переносит принятый черновик",
+      "question": "ваш вопрос",
+      "asksBack": "спрашивает по одному",
+      "addsNodes": "добавляет узлы",
+      "movesFolds": "двигаете, сворачиваете",
+      "plan": "путь к плану",
+      "writes": "пишет",
+      "adviceNodes": "узлы-советы",
+      "ownerDecision": "Owner decision",
+      "writesDraft": "пишет",
+      "toAccept": "вам на принятие",
+      "moves": "переносит",
+      "asksToSave": "просит сохранить",
+      "step1": "Её открывает Product Session в разделе Sessions sidebar-а или New Product Session в Command palette. Она идёт только на Claude Code, всегда на opus, и начинает с высшего effort; Eco mode её не касается.",
+      "step2": "Каждая идея, вопрос, решение и возражение становится узлом Mind map темы, и карта перерисовывается, когда меняются её файлы. Вы только двигаете узлы и сворачиваете ветки: что говорит узел, решает советник.",
+      "step3": "Когда вы просите, critic получает план без вердикта его автора. Его review — вердикт, не больше трёх возражений, каждое на факте, и одна альтернатива.",
+      "step4": "Советник пишет черновик Epic-а; вы его принимаете, и Orchestrator его переносит. Product Session не меняет код, не берёт Ticket-ы и не запускает Autopilot. Когда вы говорите «save», закрываете или архивируете её Node, worfy просит Orchestrator сохранить её изменённые файлы.",
+      "step5": "Шапка показывает, какую долю советов вы приняли в этом Project-е, например Advice accepted 3 of 5 · 60%: узлы Mind map с пометкой совета, среди них идеи worfy:product-ideas, и возражения critic-а. Она считает ваши решения, а не качество советов."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных Product Session. Claude Code спрашивает PreToolUse guard о каждом вызове tool-а и получает в ответ «пропустить», «спросить» или «отказать». Он вызывает mind_map tools сервера worfy-mind-map, а тот отдаёт каждое изменение узла MindMapWriter-у. Writer пишет mind-map.json в папку темы; docs watch видит события файлов и шлёт product.changed, и Mind map перерисовывается. Перетаскивание или сворачивание на Mind map идёт к тому же writer-у по product.layout. product_save доходит до SaveSignal, и тот просит Orchestrator сохранить файлы.",
+      "labels": {
+        "claude": "Claude Code",
+        "claudeNote": "kind product, на opus",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "сохраняет docs PR-ом",
+        "guard": "PreToolUse guard",
+        "guardNote": "productToolDecision; в сомнении отказ",
+        "server": "worfy-mind-map",
+        "serverNote": "MCP-сервер, только Product Session",
+        "saveSignal": "SaveSignal",
+        "saveSignalNote": "сравнивает файлы с main",
+        "writer": "MindMapWriter",
+        "writerNote": "единственный writer mind-map.json",
+        "mindMap": "Mind map",
+        "mindMapNote": "React Flow; Tree раскладывает ELK",
+        "files": "Папка темы",
+        "filesNote": "map.md, issues/, mind-map.json",
+        "watch": "Docs watch",
+        "watchNote": "читает тему через 50 мс после события",
+        "toolCall": "каждый вызов tool-а",
+        "verdict": "пропустить, спросить, отказать",
+        "tools": "mind_map tools",
+        "change": "изменение узла",
+        "writes": "пишет",
+        "events": "события файлов",
+        "changed": "product.changed",
+        "layout": "product.layout",
+        "save": "product_save",
+        "asksToSave": "просит сохранить"
+      }
+    },
+    "text": [
+      "Product Session — это Node Session-а, в данных которого стоит kind product, а не новый Node: каждый старт читает вид из Node-а. Вид несёт свои пределы в Claude Code: PreToolUse guard, переменную WORFY_SESSION_KIND=product, по которой rules hook Harness-а печатает правила product вместо правил Orchestrator-а, сервер Mind map и canvas-сервер без autopilot_start.",
+      "Непрочитанный вход, ненайденная папка и собственная ошибка guard-а — это отказ, в любом permission mode. Он отказывает в git add, commit, push, merge, rebase и reset, bin/ticket, gh pr create и merge, pnpm и npm. Запись файла вне папки Product Session, docs/product/ в Full mode, <Workflow folder>/product/ в Silent mode, сначала спрашивает вас; запись в .git, папку данных worfy или ~/.claude отклоняется всегда.",
+      "worfy-mind-map получает только Product Session, а единственный writer mind-map.json — main: он сначала проверяет весь файл и пишет по одному изменению. Карту рисует React Flow. Critic — это Subagent worfy:critic; его review ложится в critic/ папки. Доля считается при каждом запросе и нигде не хранится. Для сохранения main только читает git и сравнивает файлы под docs/product с main-веткой; worfy ничего не коммитит."
+    ],
+    "files": {
+      "src/main/agent/node-sessions.ts": "New session вида; сигнал сохранения при Close и архиве",
+      "src/main/agent/product-guard.ts": "productToolDecision: правила для файлов и shell",
+      "src/main/vendors/claude/options.ts": "PreToolUse hook, WORFY_SESSION_KIND, сервер Mind map",
+      "src/main/mcp/mind-map-server.ts": "Tools worfy-mind-map и MindMapWriter",
+      "src/main/product/save-signal.ts": "SaveSignal: сравнение с main, сообщение",
+      "src/renderer/session/ProductSessionPanel.tsx": "Экран, полоса агентов, доля в шапке",
+      "src/renderer/product/MindMap.tsx": "Mind map, её карточка, перетаскивание и сворачивание",
+      "src/shared/product/share.ts": "Подсчёт принятых советов",
+      "harness/agents/critic.md": "Critic и его файл review"
+    },
+    "limits": [
+      "Product Session идёт только на Claude Code, на opus; смена модели отклоняется.",
+      "В review critic-а не больше трёх возражений; worfy:product-ideas даёт от трёх до пяти идей.",
+      "Guard — не sandbox: shell-команда, которая пишет незнакомым ему способом, проходит, и запрещают её только правила.",
+      "В Silent mode product_save ничего не шлёт: папка вне git."
+    ]
+  }
+}
