@@ -1,0 +1,13 @@
+{
+  "sources": [{ "page": "docs/features/vendors.md", "sha": "0ca05c7a" }],
+  "files": [
+    "src/shared/vendors/capabilities.ts",
+    "src/main/vendors/driver.ts",
+    "src/main/vendors/registry.ts",
+    "src/main/vendors/codex/app-server.ts",
+    "src/main/vendors/codex/items.ts",
+    "src/main/agent/node-sessions.ts",
+    "src/renderer/session/NewSessionVendor.tsx",
+    "src/renderer/settings/VendorsSection.tsx"
+  ]
+}

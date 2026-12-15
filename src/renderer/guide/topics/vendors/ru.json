@@ -1,0 +1,98 @@
+{
+  "title": "Vendors",
+  "summary": [
+    "Vendor — производитель агента, на котором работает Session: Claude Code от Anthropic, без которого worfy не работает, или Codex от OpenAI, по желанию. New session даёт выбрать Vendor-а, у каждого Project-а есть Vendor по умолчанию, а Settings → Vendors проводит вход в каждого."
+  ],
+  "scene": {
+    "description": "Vendors в worfy. Vendor по умолчанию у Project-а стоит первым в списке New session on, и на нём работает Orchestrator. Выбор в списке запускает Session на Claude Code или на Codex, и каждая Session работает на агенте своего Vendor-а. Settings → Vendors проводит вход в Claude Code и в Codex. Каждый Vendor сообщает свои окна в Limits.",
+    "labels": {
+      "project": "Project",
+      "projectNote": "Default vendor в его настройках",
+      "newSession": "New session on",
+      "newSessionNote": "список New session",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "со следующего старта",
+      "claudeSession": "Session на Claude",
+      "claudeSessionNote": "бейдж Claude",
+      "codexSession": "Session на Codex",
+      "codexSessionNote": "бейдж Codex",
+      "settings": "Settings → Vendors",
+      "settingsNote": "строка на каждого Vendor-а",
+      "limits": "Limits",
+      "limitsNote": "раздел на каждого Vendor-а",
+      "claude": "Claude Code",
+      "claudeNote": "от Anthropic; обязателен",
+      "codex": "Codex",
+      "codexNote": "от OpenAI; по желанию",
+      "defaultFirst": "по умолчанию первым",
+      "defaultVendor": "Vendor по умолчанию",
+      "pick": "ваш выбор",
+      "runsOn": "работает на",
+      "claudeSignIn": "claude в Terminal-е",
+      "codexSignIn": "вход через ChatGPT",
+      "claudeWindows": "окна на 5 часов и 7 дней",
+      "codexWindows": "окна его плана",
+      "step1": "Claude Code обязателен, Codex — по желанию. Settings → Vendors входит только по подписке: для Claude Code — claude в Node-е Terminal-а, для Codex — аккаунт ChatGPT. Vendor с двумя аккаунтами и больше показывает их списком, у каждого — Sign in again.",
+      "step2": "New session открывает список New session on: сначала Vendor по умолчанию у Project-а, потом остальные. Vendor, в которого никто не вошёл, остаётся в списке неактивным, и его tooltip говорит почему. Vendor по умолчанию — Default vendor в Project settings, а пока он не выбран — Claude Code.",
+      "step3": "Session работает на агенте своего Vendor-а, и бейдж называет Vendor-а на её живом Node-е, в её шапке и в rail. В одном Project-е Session-ы обоих Vendor-ов стоят рядом; Session, которую запускает Ship ticket, всегда работает на Claude Code.",
+      "step4": "Orchestrator работает на Vendor-е по умолчанию, который он читает при следующем старте. Autopilot ведёт Orchestrator на Codex так же, как на Claude Code; запуск на Codex отклоняется, пока hooks Harness-а не одобрены в /hooks Codex-а.",
+      "step5": "В панели Limits раздел на каждого Vendor-а: окна Claude Code на 5 часов и 7 дней и, пока вы вошли в Codex, окна, о которых сообщает его план."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных новой Session. В renderer: список New session on и Session view. В main process: старт Session, драйвер Claude Code, драйвер Codex и Session. Процессы: Claude Code и codex app-server. Список отправляет в main New session с Vendor-ом; main проверяет вход через часть account драйвера Vendor-а и запускает Session на его драйвере. Драйвер Claude Code вызывает query() из Agent SDK; драйвер Codex говорит с codex app-server по JSON-RPC. Каждый драйвер превращает сообщения своего агента в AgentEvents, и Session отправляет их в каждое окно. Session view спрашивает agent.capabilities и рисует по ним свои pickers, карточку разрешения и slash menu.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "processes": "ПРОЦЕССЫ",
+        "picker": "New session on",
+        "pickerNote": "Vendor для Session",
+        "view": "Session view",
+        "viewNote": "pickers, карточка, slash menu",
+        "start": "Старт Session",
+        "startNote": "node-sessions.ts",
+        "claudeDriver": "Драйвер Claude Code",
+        "claudeDriverNote": "единственный импортирует SDK",
+        "codexDriver": "Драйвер Codex",
+        "codexDriverNote": "сверяет схему каждого сообщения",
+        "session": "Session",
+        "sessionNote": "собственная очередь worfy",
+        "claude": "Claude Code",
+        "claudeNote": "запущен через query()",
+        "codex": "codex app-server",
+        "codexNote": "закреплённый; один на Session",
+        "newSession": "New session, Vendor",
+        "startsOn": "проверка входа, старт",
+        "query": "query()",
+        "sdkMessages": "сообщения SDK",
+        "rpc": "JSON-RPC",
+        "items": "items",
+        "events": "AgentEvents",
+        "toWindows": "в каждое окно",
+        "capabilities": "agent.capabilities"
+      }
+    },
+    "text": [
+      "worfy запускает каждого агента за одной границей (seam). У каждого Vendor-а в main есть драйвер с одинаковыми частями, среди них capabilities, session, account, Limits и history. Остальной worfy говорит только типами worfy, среди них AgentEvent. Agent SDK импортирует только драйвер Claude Code, а интерфейс читает capabilities Session и никогда не смотрит на имя её Vendor-а.",
+      "worfy ничего не эмулирует за Vendor-а. Hooks Harness-а Codex запускает сам, когда вы одобрили их в /hooks. Разовые запросы, например черновик profile, Terminal AI и Code story, работают только на Claude Code.",
+      "Session на Codex переписывается, ставит сообщения в очередь, прерывается и продолжается так же, как Session на Claude Code. Её карточка разрешения предлагает четыре ответа Codex, а «/» показывает /compact, /review и включённые skills Codex. Её Subagent-ы — threads Codex, и их Node-ы не открывают транскрипт. К Ticket-у она привязывается по тем же правилам, по командам своего thread-а.",
+      "Session на Codex получает worfy-canvas, worfy-browser и Integrations Project-а по HTTP на 127.0.0.1, чип MCP n/m без Turn off for this Session и GH_TOKEN аккаунта github.account из Profile. Threads Codex, начатые в терминале, видны в истории Session-ов, и In transcripts ищет по ним. В Health check есть некритичная строка Codex sign-in, кроме сборки без Codex и Machine, где Codex ни разу не запускали."
+    ],
+    "files": {
+      "src/shared/vendors/capabilities.ts": "Capabilities, и у Claude Code",
+      "src/main/vendors/driver.ts": "Интерфейс драйвера и его части",
+      "src/main/vendors/registry.ts": "Драйвер каждого Vendor-а",
+      "src/main/vendors/codex/app-server.ts": "codex app-server одной Session и его handshake",
+      "src/main/vendors/codex/items.ts": "Items Codex в события worfy",
+      "src/main/agent/node-sessions.ts": "Vendor Session, проверка входа",
+      "src/renderer/session/NewSessionVendor.tsx": "Список New session on",
+      "src/renderer/settings/VendorsSection.tsx": "Settings → Vendors и Vendor accounts"
+    },
+    "limits": [
+      "worfy запускает Codex, который поставляет сам, @openai/codex 0.166.0, и никогда не тот, что установили вы.",
+      "Вход в Codex, оставленный открытым, отменяется через 10 минут и при выходе из worfy.",
+      "Пока работает Subagent Codex, worfy каждые 5 секунд снова спрашивает дерево Subagent-ов, и каждый раз в недолгом процессе Codex."
+    ]
+  }
+}
