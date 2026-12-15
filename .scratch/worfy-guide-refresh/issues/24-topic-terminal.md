@@ -70,8 +70,9 @@ Topic `terminal` обновлён в своей папке, других фай�
 Snippet terminal связью не соединён: у него свой shell (`terminal.md:177-178`), и линия к блоку Shell сказала бы, что
 shell общий. Шестой шаг проигрывателя — Run на блоке команды. Шаг 2 говорит, чем закрытие Node-а завершает shell на
 macOS и на Windows. Flow (Under the hood) получил блок «Snippet terminal» в renderer и `SnippetTerminals` в main над
-`TerminalRegistry`, со связями `snippet.run`, `snippet.output` и «opens, with the text». Headless-экран сдвинут на 40
-единиц вправо, а связь «posts» выходит из правой части верхней кромки registry, чтобы не задеть новый блок. В Under the
+`TerminalRegistry`, со связями `snippet.run`, `snippet.output` и «opens, with the text». `SnippetTerminals` стоит в колонке
+main (x 320), над registry; связь «posts» к headless-экрану выходит из правой стороны registry, потому что верхнюю
+кромку занял новый блок. В Under the
 hood новый абзац о пути, где окно передаёт текст, строка в limits о пределе пять, два файла в таблице. `topic.json`
 сверен с `docs/features/terminal.md` на `4bb4c4fd`: последний commit страницы, он же в базе PR-а (страница с тех пор
 не менялась). `node scripts/guide-lag.mjs` больше не называет `terminal`.

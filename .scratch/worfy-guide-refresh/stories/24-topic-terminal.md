@@ -84,12 +84,12 @@ Code: `src/renderer/guide/topics/terminal/spec.ts:81-84` · key lines: 82, 83, 8
     // A Snippet terminal: the window sends the block's text, main sends the output back.
     { from: 'snippetView', to: 'snippets', label: 'snippetRun', fromShift: -12, toShift: -12 },
     { from: 'snippets', to: 'snippetView', label: 'snippetOutput', fromShift: 12, toShift: 12 },
-    { from: 'snippets', to: 'registry', label: 'opensRun', fromSide: 'bottom', toSide: 'top', fromShift: -16, toShift: -40 },
+    { from: 'snippets', to: 'registry', label: 'opensRun', fromSide: 'bottom', toSide: 'top', fromShift: -40, toShift: -40 },
 ```
 
 - Что делает: на схеме данных Snippet terminal в renderer шлёт текст по `terminal.snippet.run` в `SnippetTerminals`.
-  Тот открывает shell в том же `TerminalRegistry` и возвращает вывод по `terminal.snippet.output`. Headless-экран сдвинут
-  вправо, а связь «posts» выходит из правой части верхней кромки registry (`spec.ts:92`), чтобы обойти новый блок.
+  Тот открывает shell в том же `TerminalRegistry` и возвращает вывод по `terminal.snippet.output`. `SnippetTerminals` стоит
+  в колонке main, над registry; связь «posts» к headless-экрану выходит из правой стороны registry (`spec.ts:93`).
 - Почему здесь: тикет просит менять Flow, если меняется поток. Источник: `terminal.md:177-187`, каналы
   `src/shared/ipc/terminal.ts:192`, `:221`.
 - Без него: в Under the hood не видно, что Snippet terminals живут в том же registry, а подписчик у них — main.
@@ -121,6 +121,6 @@ Code: `src/renderer/guide/topics/terminal/spec.ts:81-84` · key lines: 82, 83, 8
 2. Что именно окно передаёт в main при Run на блоке команды и чего не передаёт?
    Ответ: Session, блок и текст; папку main находит сам, shell окно тоже не называет.
    Строки: `src/renderer/guide/topics/terminal/en.json:94-94`
-3. Почему связь «posts» на Flow выходит не из середины верхней кромки registry?
-   Ответ: над registry теперь стоит SnippetTerminals; из середины кривая прошла бы через этот блок.
-   Строки: `src/renderer/guide/topics/terminal/spec.ts:92-92`
+3. Почему связь «posts» на Flow выходит из правой стороны registry, а не из верхней кромки?
+   Ответ: над registry теперь стоит SnippetTerminals; из верхней кромки кривая прошла бы через этот блок.
+   Строки: `src/renderer/guide/topics/terminal/spec.ts:90-93`

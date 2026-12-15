@@ -67,8 +67,8 @@ export const TERMINAL_FLOW: SceneSpec = {
     { id: 'snippetView', x: 16, y: 40, group: 'tools' },
     { id: 'node', x: 16, y: 160, group: 'tools' },
     // The main process: the Snippet terminals over the registry, which they share with the Nodes.
-    { id: 'snippets', x: 296, y: 40, group: 'tools' },
-    { id: 'screen', x: 600, y: 40, group: 'machine' },
+    { id: 'snippets', x: 320, y: 40, group: 'tools' },
+    { id: 'screen', x: 560, y: 40, group: 'machine' },
     { id: 'registry', x: 320, y: 160, group: 'tools' },
     { id: 'replay', x: 320, y: 300, group: 'machine' },
     { id: 'shellLink', x: 560, y: 300, group: 'tools' },
@@ -81,15 +81,16 @@ export const TERMINAL_FLOW: SceneSpec = {
     // A Snippet terminal: the window sends the block's text, main sends the output back.
     { from: 'snippetView', to: 'snippets', label: 'snippetRun', fromShift: -12, toShift: -12 },
     { from: 'snippets', to: 'snippetView', label: 'snippetOutput', fromShift: 12, toShift: 12 },
-    { from: 'snippets', to: 'registry', label: 'opensRun', fromSide: 'bottom', toSide: 'top', fromShift: -16, toShift: -40 },
+    { from: 'snippets', to: 'registry', label: 'opensRun', fromSide: 'bottom', toSide: 'top', fromShift: -40, toShift: -40 },
     // The Node and the registry, the registry and the shell: there and back, apart.
     { from: 'node', to: 'registry', label: 'open', fromShift: -12, toShift: -12 },
     { from: 'registry', to: 'node', label: 'output', fromShift: 12, toShift: 12 },
     { from: 'registry', to: 'shell', label: 'keys', fromShift: -12, toShift: -12 },
     { from: 'shell', to: 'registry', label: 'chunks', fromShift: 12, toShift: 12 },
-    // Each chunk also goes down to the kept output and up to the headless screen, past the Snippet terminals.
+    // Each chunk also goes down to the kept output and, from the registry's right side, up to the headless
+    // screen: its top edge is taken by the Snippet terminals above it.
     { from: 'registry', to: 'replay', label: 'appends', fromSide: 'bottom', toSide: 'top' },
-    { from: 'registry', to: 'screen', label: 'posts', fromSide: 'top', toSide: 'left', fromShift: 64 },
+    { from: 'registry', to: 'screen', label: 'posts', fromSide: 'right', toSide: 'left', fromShift: -24 },
     { from: 'screen', to: 'shell', label: 'answers', fromSide: 'right', toSide: 'top' },
     // Terminal AI: the shell asks over its socket and gets text back.
     { from: 'shell', to: 'shellLink', label: 'ask', fromSide: 'bottom', toSide: 'right', fromShift: -30, toShift: -12 },
