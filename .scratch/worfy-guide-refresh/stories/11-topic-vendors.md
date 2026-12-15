@@ -15,19 +15,20 @@ Code: `src/shared/guide/registry.ts:36-38` · key lines: 37
 
 ```ts
   { id: 'the-window-and-your-data', title: 'The window and your data', keys: ['data folder', 'notifications', 'diagnostics', 'theme'] },
-  { id: 'vendors', title: 'Vendors', keys: ['claude code', 'codex', 'chatgpt sign-in', 'vendor accounts', 'default vendor'] },
+  { id: 'vendors', title: 'Vendors', keys: ['codex', 'chatgpt sign-in', 'vendor accounts', 'default vendor'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ```
 
 - Что делает: добавляет Topic `vendors` в список Guide и строку «Guide: Vendors» в Command palette. Ключи ищут Topic по
-  словам `codex`, `claude code` и другим.
+  словам `codex`, `chatgpt sign-in` и другим. Ключа `claude code` нет: точный ключ (`src/renderer/find/search-index.ts:65`)
+  поставил бы Topic выше команды «First-run checks», у которой в описании `Claude Code`.
 - Почему здесь: Ticket называет `registry.ts` в «Где в коде», а spec Epic-а (решение 4) велит ставить строку в конец, прямо
   перед `skeleton`. Так параллельные PR новых Topic-ов сталкиваются в одном месте.
 - Без него: папка Topic-а без строки реестра — красный test `each registry entry has a folder … and each folder an entry`.
   Блок `vendor` на Map of worfy вёл бы на Full page, а не на Topic.
 - Требование: [Что делаем, п. 2](../issues/11-topic-vendors.md#что-делаем)
 - Риски и пробелы test-ов: ключ, равный слову команды палитры, отнял бы у команды первое место. Это проверено вручную
-  по `src/renderer/palette/commands.ts`, test-а на это нет.
+  по `src/renderer/palette/commands.ts` (ключи, названия и описания команд), test-а на это нет.
 
 ## 3. Схема: положение и стрелки идут от страницы
 

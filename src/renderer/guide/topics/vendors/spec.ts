@@ -75,7 +75,7 @@ export const VENDORS_FLOW: SceneSpec = {
     { id: 'start', x: 408, y: 40, group: 'machine' },
     { id: 'claudeDriver', x: 408, y: 170, group: 'machine' },
     { id: 'codexDriver', x: 408, y: 290, group: 'machine' },
-    { id: 'session', x: 408, y: 410, group: 'machine' },
+    { id: 'session', x: 408, y: 410, group: 'agents' },
     // The agents' processes.
     { id: 'claude', x: 800, y: 170, group: 'agents' },
     { id: 'codex', x: 800, y: 290, group: 'agents' },

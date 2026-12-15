@@ -76,7 +76,7 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 ## Итог
 
 Новый Topic `vendors` по образцу `topics/terminal/`: `topic.json`, `en.json`, `ru.json`, `Scene.tsx`, `Flow.tsx`,
-`spec.ts`. Строка реестра стоит в конце `GUIDE_TOPICS`, прямо перед `skeleton`. Её ключи палитры: `claude code`, `codex`,
+`spec.ts`. Строка реестра стоит в конце `GUIDE_TOPICS`, прямо перед `skeleton`. Её ключи палитры: `codex`,
 `chatgpt sign-in`, `vendor accounts`, `default vendor`. Ни один не равен слову или ключу команды палитры
 (`src/renderer/palette/commands.ts`). `topic.json` называет `vendors.md` с sha базы PR-а `0ca05c7a`. После него страница
 не менялась, и `node scripts/guide-lag.mjs` строки `vendors` не печатает (exit 0).
