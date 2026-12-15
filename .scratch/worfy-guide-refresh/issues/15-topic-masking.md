@@ -114,7 +114,7 @@ real values»): так схема говорит то же самое без б�
 | Summary: placeholder вроде ‹API_KEY_1›; модель видит placeholder, значение остаётся на Machine, чат показывает его | `m.md:3-5` |
 | Summary, Flow «Secrets until you change it»: каждый Project идёт по Secrets, пока Masking не изменён | `m.md:38-39`, `p.md:484-486`, `src/main/projects/settings.ts:138-143` |
 | Шаг 1, блок «Other senders», «masked all the same»: в Session-е Project-а текст из поля, от Orchestrator, Autopilot, Card, Linked machine; Claude Code и Codex | `m.md:44-46`, `:48` |
-| Шаг 2: что скрывает каждый уровень — Off ничего; Secrets ключи, пароли, карты, IBAN, свои слова; Secrets + contacts ещё email, телефоны, IP-адреса и внутренние хосты; All personal ещё адреса, номера документов, даты рождения; переключатели; Detect only | `m.md:15-30`, `:41-42`, `:81-82`, `p.md:480-482` |
+| Шаг 2: что скрывает каждый уровень — Off ничего; Secrets ключи, пароли, карты, IBAN, свои слова; Secrets + contacts ещё email, телефоны, IPv4-адреса и внутренние хосты; All personal ещё адреса, номера документов, даты рождения; переключатели; Detect only | `m.md:15-30`, `:41-42`, `:81-82`, `p.md:480-482` |
 | Заметка поля «a paste comes in as ‹API_KEY_1›»; шаг 3: вставка маскируется до поля, напечатанный текст — при отправке | `m.md:58`, `s.md:367-368`, `src/main/agent/session.ts:503-508` |
 | Шаг 3: щит на Send считает скрытые значения, меню — только для этого сообщения; Send as is, Always mask, Mask | `m.md:59-64`, `s.md:353-365` |
 | Шаг 4: настоящие значения с пунктирным подчёркиванием, placeholder в tooltip; «As the model saw it»; после перезапуска | `m.md:72-74`, `t.md:85-91` |
