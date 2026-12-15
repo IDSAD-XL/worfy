@@ -52,9 +52,9 @@ Flow.tsx, spec.ts) и строка `GUIDE_TOPICS` прямо перед `skeleto
 не равен слову команды палитры: у «First-run checks» ключи `first run`, `setup`, `checks`, у «Getting started» —
 `getting started`, `demo`, `tour` (`src/renderer/palette/commands.ts:443`, `:469`); точный ключ (`search-index.ts:65`)
 есть только у команды, поэтому «getting started» и «demo» по-прежнему первыми находят команду. Сверено с
-`docs/features/onboarding.md` на `196d903b` — последнем commit-е страницы; на origin/main (`98f13b2b`) страница та же.
-Ветка начата от `origin/worfy-guide-refresh/25` (PR #3103), в её истории этот commit есть. `node scripts/guide-lag.mjs` —
-exit 0, `getting-started` в выводе нет.
+`docs/features/onboarding.md` на `196d903b` — последнем commit-е страницы; на origin/main (`80b3f567`) страница та же.
+Ветка начата от `origin/worfy-guide-refresh/25` (PR #3103); после merge #3103 пересажена на origin/main, в её истории
+`196d903b` есть. `node scripts/guide-lag.mjs` — exit 0, `getting-started` в выводе нет.
 
 Схема (Scene, 776×416): под заголовком ABOVE THE CANVAS столбец Welcome to worfy → First run → Getting started; справа
 Canvas Demo project (вкладка рамки), на нём рамка Epic todo с Ticket 01, Orchestrator демо и Reviewer. Семь шагов: First run
@@ -130,10 +130,13 @@ started», уведомление Assistant-а существующему пол
   - evidence: commit pass · worfy-guide-refresh/22: Topic Getting started — First run, the six steps, the Demo project · - - · df6bccee9ab34641e48421e4e694166bb1c7d693
 - [ ] `topic.json` называет `onboarding.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `getting-started`.
   - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0 · mac - · 0f24e6c02
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 0f24e6c02
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 0f24e6c02
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Getting started: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Getting started.
 
