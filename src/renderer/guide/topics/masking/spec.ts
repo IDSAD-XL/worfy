@@ -3,7 +3,8 @@
 // MASKING_FLOW, the path of a text through main in Under the hood (Flow.tsx). A thing drawn in both has the same
 // group in both: Masking and the Session's text are `agents`, as on the Map of worfy; the table of placeholders and
 // the store that keeps it are the neutral `machine`, since the values never leave this Machine; the Project's
-// settings are `project`; the other senders (a Card first) and what the agent reads itself are `tools`.
+// settings and what the agent reads itself (the Project's files first) are `project`; the other senders are `harness`,
+// after the Orchestrator, the first of them (scene-colours.ts: "The Harness and the Orchestrator").
 import type { SceneSpec } from '../../scene/model'
 
 export const MASKING_SCENE: SceneSpec = {
@@ -15,13 +16,13 @@ export const MASKING_SCENE: SceneSpec = {
     { id: 'settings', x: 24, y: 186, group: 'project', topic: 'projects' },
     { id: 'chat', x: 24, y: 316, group: 'agents', topic: 'sessions' },
     // This Machine: the other senders, Masking and the table it keeps.
-    { id: 'senders', x: 380, y: 56, group: 'tools' },
+    { id: 'senders', x: 380, y: 56, group: 'harness' },
     { id: 'masking', x: 380, y: 186, group: 'agents' },
     { id: 'table', x: 380, y: 316, group: 'machine' },
     // Beyond: a Linked machine, the model, and what the agent reads by itself.
     { id: 'linked', x: 736, y: 56, group: 'machine', topic: 'link' },
     { id: 'model', x: 736, y: 186, group: 'agents' },
-    { id: 'agentReads', x: 736, y: 316, group: 'tools' },
+    { id: 'agentReads', x: 736, y: 316, group: 'project' },
   ],
   edges: [
     // Into Masking from the left: the field from above, the settings level; from above: the senders.
@@ -60,7 +61,7 @@ export const MASKING_FLOW: SceneSpec = {
     { id: 'field', x: 16, y: 190, group: 'agents' },
     { id: 'transcript', x: 16, y: 360, group: 'agents' },
     // The main process.
-    { id: 'senders', x: 320, y: 40, group: 'tools' },
+    { id: 'senders', x: 320, y: 40, group: 'harness' },
     { id: 'engine', x: 570, y: 40, group: 'agents' },
     { id: 'masker', x: 320, y: 190, group: 'agents' },
     { id: 'store', x: 320, y: 360, group: 'machine' },
