@@ -1,0 +1,107 @@
+{
+  "title": "Pull requests",
+  "summary": [
+    "Pull requests — PR inbox Project-а: ваши открытые pull request-ы и review, о которых просят вас, по группам — чей сейчас ход, с их review threads. В GitHub он пишет только по вашему клику: ответ — по Send, review — по Submit review. Changes показывает, что Ticket изменил в своих репозиториях, по данным git."
+  ],
+  "scene": {
+    "description": "Pull requests и Changes в worfy. GitHub, репозитории Project-а, читается в вид Pull requests; main раскладывает PR-ы по группам — чей сейчас ход. Из вида Start review открывает Review mode, и Submit review уносит review наверх, в GitHub. Draft replies запускает Session со skill-ом pr-reply, она пишет черновик ответа; Send уносит ответ наверх, в GitHub. Внизу Changes на Ticket-е открывает вид Changes: он читает репозиторий через git и ничего в него не пишет.",
+    "labels": {
+      "github": "GitHub",
+      "githubNote": "репозитории Project-а",
+      "inbox": "Pull requests",
+      "inboxNote": "PR inbox Project-а",
+      "groups": "Группы: чей ход",
+      "groupsNote": "main считает их при каждом чтении",
+      "review": "Review mode",
+      "reviewNote": "черновик на этой машине",
+      "session": "Session",
+      "sessionNote": "skill pr-reply; ничего не публикует",
+      "reply": "Черновик ответа",
+      "replyNote": "под своим thread; вы его правите",
+      "ticket": "Ticket",
+      "ticketNote": "Changes на его карточке",
+      "changes": "Changes",
+      "changesNote": "файлы, строки, commit-ы",
+      "repo": "Репозиторий",
+      "repoNote": "читается git-ом, без записи",
+      "reads": "читает",
+      "startReview": "Start review",
+      "draftReplies": "Draft replies",
+      "writes": "пишет черновик",
+      "submit": "Submit review",
+      "send": "Send, по клику",
+      "changesButton": "Changes",
+      "readsGit": "читает git",
+      "step1": "View button Pull requests или его строка в Command palette открывает inbox активного Project-а. Main читает репозитории Project-а на GitHub, когда вид открывается, — не чаще раза в 30 секунд, — и снова ищет каждые 5 минут.",
+      "step2": "В списке слева пять групп, всегда в этом порядке, и показаны те, где есть PR: Needs my review, Needs my answer, Needs a fix, Ready, Waiting on others. Справа — выбранный PR: что делать дальше, его CI и approvals, его review threads.",
+      "step3": "Draft replies на выбранном PR запускает Session на Claude Code по шаблону Project-а, по умолчанию со skill-ом pr-reply: она пишет черновик для каждого thread, который ждёт ответа, и ничего не публикует. Черновик стоит под своим thread; вы его правите, и Send публикует его один раз.",
+      "step4": "На PR, где просят вашего review, Start review открывает Review mode: diff PR-а с threads GitHub на их строках. Вы или Agent review пишете комментарии в черновик на этой машине; до Submit review в GitHub не уходит ничего, а он публикует review одним запросом.",
+      "step5": "У Ticket-а с веткой или работой на нём на карточке есть Changes. Кнопка открывает вид Changes на всю главную область: файлы, строки и commit-ы Ticket-а от его merge-base, прочитанные из git. View button у него нет: назад возвращает ← Canvas или Esc. Send там отдаёт комментарии к строкам Session, привязанной к Ticket-у, или Orchestrator-у."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных Pull requests и Changes. В renderer: вид Pull requests, Review mode и вид Changes. В main process: читатель inbox, pr-reply-send, pr-review-submit и git runner. Вне worfy: GitHub; Session skill-а pr-reply в своём процессе Claude Code; репозиторий на диске. Читатель ищет на GitHub, читает подробности PR-ов, которые сдвинулись, и шлёт виду снимок. Session пишет файл черновиков; по Send вид обращается к pr-reply-send через prInbox.send, и тот публикует ответ в GitHub одним POST. Review mode обращается к pr-review-submit через prReview.submit, и тот публикует review одним POST. Вид Changes обращается к git runner через свои каналы чтения, а runner читает репозиторий и ничего не пишет.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "githubRegion": "GITHUB",
+        "claude": "CLAUDE CODE",
+        "disk": "НА ДИСКЕ",
+        "view": "Вид Pull requests",
+        "viewNote": "рисует снимок main",
+        "reviewMode": "Review mode",
+        "reviewModeNote": "черновик комментариев",
+        "changesView": "Вид Changes",
+        "changesViewNote": "дерево и diff",
+        "reader": "Читатель inbox",
+        "readerNote": "группы, счётчики, approvals",
+        "send": "pr-reply-send",
+        "sendNote": "lint, потом один POST",
+        "submit": "pr-review-submit",
+        "submitNote": "lint, потом один POST",
+        "gitRunner": "git runner",
+        "gitRunnerNote": "только команды чтения",
+        "github": "GitHub",
+        "githubNote": "gh, аккаунтом Project-а",
+        "session": "Session",
+        "sessionNote": "pr-reply пишет черновики",
+        "repo": "Репозиторий",
+        "repoNote": "worktree или ветка Ticket-а",
+        "search": "поиск, подробности",
+        "snapshot": "снимок",
+        "sendChannel": "prInbox.send",
+        "draftFile": "файл черновиков",
+        "post": "один POST",
+        "submitChannel": "prReview.submit",
+        "channels": "каналы чтения",
+        "readsOnly": "читает, не пишет"
+      }
+    },
+    "text": [
+      "Main читает GitHub аккаунтом GitHub Project-а (собственным аккаунтом gh, если Profile его не называет) и только репозитории Project-а: поиск каждые 5 минут, потом подробности PR-ов, которые сдвинулись. Он считает группы и счётчики и шлёт виду снимок; вид только рисует его. Что вы уже видели, хранится как id, commit и время, никогда не как текст.",
+      "В GitHub пишут два действия, каждое по вашему клику (ADR-0105, ADR-0112): Send публикует ответ, Submit review в диалоге, который открывает Finish review, публикует один review. Сначала main заново читает файл черновика и проверяет текст review-draft-lint; при находке не публикуется ничего. worfy никогда не resolve-ит thread, не запрашивает review и не оставляет pending review.",
+      "Строка поиска находит любой PR, который видит аккаунт GitHub Project-а: в этом Project-е, в его организациях или во всём GitHub; у найденного им PR-а коллеги, которого нет в inbox, тоже есть Start review. Раздел sidebar Pull requests перечисляет группы, где есть PR, с их счётчиками — для каждого Project-а Machine или только для активного, пока Project switcher в sidebar стоит на одном Project-е; а в Project settings есть переключатель Read pull requests from GitHub, по умолчанию включённый.",
+      "Окно на Linked machine показывает inbox так, как его прочитала Machine Project-а, без черновиков, Send и Start review; View changes открывает Review mode только для чтения.",
+      "Changes считает от merge-base ветки Ticket-а с базой, которую называет его Profile (worktree.base, иначе ветка по умолчанию у origin). Его области: All changes, Uncommitted, один Commit и Compare against с другой веткой. git запускается только через один runner, который знает фиксированный список команд чтения: ни index, ни ref, ни object, ни lock-файл не пишутся, и fetch не делается. Diff pull request-а читается так же, когда в checkout-е есть оба его commit-а, иначе — с GitHub через gh api, запросом GET."
+    ],
+    "files": {
+      "src/renderer/pr-inbox/PrInboxView.tsx": "Вид: список, выбранный PR, threads",
+      "src/main/github/inbox.ts": "Читатель: поиск каждые 5 минут, подробности",
+      "src/main/github/inbox-groups.ts": "Пять групп и их порядок",
+      "src/main/github/pr-reply-send.ts": "Send: файл черновика, проверка, один POST",
+      "src/renderer/pr-review/ReviewMode.tsx": "Review mode на месте панели PR-а",
+      "src/main/github/pr-review-submit.ts": "Submit review: проверка и один POST",
+      "src/renderer/changes/ChangesView.tsx": "Вид Changes: чтения, ← Canvas, Esc",
+      "src/main/changes/git.ts": "Runner команд чтения git",
+      "src/main/changes/base.ts": "База и merge-base"
+    },
+    "limits": [
+      "Inbox ищется каждые 5 минут. Открытие вида читает его заново сразу, но не раньше чем через 30 секунд после прошлого чтения и не раньше, чем кончится ожидание rate limit или после неудачного чтения.",
+      "Send all публикует не больше 80 ответов в минуту — предел GitHub; первая же ошибка GitHub останавливает остальные.",
+      "Review mode берёт отметки Viewed с github.com один раз, не больше чем для первых 3 000 файлов; GitHub перечисляет не больше 3 000 файлов pull request-а.",
+      "Changes сворачивает файл, где изменено больше 2 000 строк, patch больше 1 MB, lock-файл и сгенерированный файл; Show читает его целиком, до 64 MB.",
+      "Не больше 20 сохранённых поисков, кроме двух встроенных."
+    ]
+  }
+}

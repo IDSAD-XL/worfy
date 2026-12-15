@@ -41,6 +41,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'masking', title: 'Masking', keys: ['placeholders', 'secrets', 'masked values', 'send as is', 'detect only'] },
   { id: 'product-session', title: 'Product Session', keys: ['mind map', 'critic', 'accepted advice'] },
   { id: 'code-stories', title: 'Code stories', keys: ['story view', 'pr story', 'story-check'] },
+  { id: 'pull-requests', title: 'Pull requests', keys: ['review mode', 'submit review', 'draft replies', 'pr-reply', 'review threads', 'comments on lines', 'merge-base'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
 
