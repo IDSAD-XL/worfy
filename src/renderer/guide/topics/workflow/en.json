@@ -1,12 +1,12 @@
 {
   "title": "Workflow",
   "summary": [
-    "The work of a Project lives in Ticket files, grouped into Epics. worfy reads them and draws each Epic as a frame on the Canvas, with a card per Ticket and arrows from blockers. It never writes a status: the agents do. The Pipeline shows the Stage each Ticket stands on, and a Binding ties each agent to its Ticket or Epic.",
+    "The work of a Project lives in Ticket files, grouped into Epics. worfy reads them and draws each Epic as a frame on the Canvas, with a card per Ticket and arrows from blockers. It never writes a status: the agents do. While an agent works on a Ticket, its card shows what the agent does now and how long the step has taken, Running pnpm test · 12 s. The Pipeline shows the Stage each Ticket stands on, and a Binding ties each agent to its Ticket or Epic.",
     "The path of a Ticket is its Stages in time, with every return to an earlier Stage and its reason: a Gate verdict, a failed mark, or a new commit whose reason is unknown. A card counts the returns as ↺N on its stepper, the Pipeline board as Rework ×N. A click on ↺N opens the path: the Stages in a row with their times and attempts, an arc with its count for each pair «from → to», and the attempts in time order. Returns in the header of an Epic frame counts the returns of all its Tickets, the most frequent pair first.",
     "The Epic overview shows one Epic over the whole window: its spec with a table of contents, its Tickets by wave with their results and full text in place, its materials opened in place, a prototype running live, and its work. A double click on the Epic frame opens it, and so do the Epic's row in the sidebar, its name in In work and in the Orchestrator's answers, and Open epic overview in the Command palette, closed Epics too; Esc goes back. Edit on a ## section of the spec, a Ticket or a markdown material turns it into its markdown, and Done shows it again. In Full mode the edit waits in worfy as not in main yet until Save hands it to the Orchestrator for a docs PR; in Silent mode Done writes the file in the Workflow folder, unless it changed since it was read. Undo puts back the version before the last edit. A Ticket's header lines are never edited."
   ],
   "scene": {
-    "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper.",
+    "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. Under the card of Ticket 02 are the Session's status line, Running pnpm test · 12 s, and the Changes button. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper.",
     "labels": {
       "notNodes": "NOT NODES",
       "canvas": "Canvas",
@@ -17,6 +17,10 @@
       "ticketDoneNote": "done: Done stack opened",
       "ticketReady": "Ticket 02",
       "ticketReadyNote": "open, its blocker done",
+      "agentLine": "Running pnpm test · 12 s",
+      "agentLineNote": "what the bound agent does now, and how long the step has taken",
+      "changes": "Changes",
+      "changesNote": "opens the Ticket's changes over the whole window",
       "orchestrator": "Orchestrator",
       "orchestratorNote": "the Project's main Session",
       "session": "Session",
@@ -37,11 +41,13 @@
       "stepper": "stepper on the card",
       "status": "status",
       "facts": "PR, checks, marks",
-      "step1": "worfy reads the Ticket files and draws each Epic as a frame with a card per Ticket. Done Tickets fold into the Done column; the others stand in levels by dependency.",
-      "step2": "Open Tickets whose blockers are all done, and whose files no other Ticket holds, form the ready Wave.",
+      "stepLine": "its step on the card",
+      "step1": "worfy reads the Ticket files and draws each Epic as a frame with a card per Ticket. Done Tickets fold into the Done column; the others stand in levels by dependency, and a Ticket whose blocking cannot be read stands in Needs attention.",
+      "step2": "An open Ticket is in the ready Wave when its Blocked by line reads, every blocker is done in the checkout, no other Ticket holds its files, and its worktree branch, if it has one, was read.",
       "step3": "Ship ticket starts a Session for one Ticket; Run wave sends the Wave to the Orchestrator. The agent marks its Ticket claimed itself, with ticket claim.",
       "step4": "The Pipeline puts each Ticket on a Stage by its status, its PR, CI checks and marks. The card shows the Stage as a stepper, the Pipeline board as columns.",
-      "step5": "A Binding ties each agent to one Ticket or Epic: by its launch, its ticket claim, its branch, or your drop of its Node. A dashed line shows it."
+      "step5": "A Binding ties each agent to one Ticket or Epic by the strongest of seven signals: your drop of its Node, a launch by worfy, its last ticket claim, /epic-wave, its branch or worktree, /ship-ticket, and for a Subagent the Ticket in its task. A dashed line shows it.",
+      "step6": "While its bound agent works, the card shows what the agent does now and how long the step has taken. Below come the chips, Evidence n/m among them, and the actions: Changes opens the Ticket's changes over the whole window, and Resolve conflicts, Fix checks or Address comments shows when its PR needs it."
     }
   },
   "underTheHood": {
@@ -87,6 +93,11 @@
     "text": [
       "worfy never writes the workflow (ADR-0002): epic-status is the only reader of the Ticket format. In Full mode a worktree branch's status goes over the checkout's, so a claim shows at once, but a branch never undoes blocked or done.",
       "Frames, cards, Stages and automatic Bindings are computed and stored nowhere. Of all this, worfy keeps only a frame's offset and collapse, and manual and launch Bindings, in its data folder.",
+      "The ready Wave of an Epic takes an open Ticket when its Blocked by line is there, not empty and reads, with no blocker outside the Epic (a cycle whose other members are all done counts as none); when every blocker is done in the checkout, as one done only in an unmerged worktree branch is not done yet; when no file of its trail section overlaps a held file: Tickets in work, Tickets done only in a branch and Tickets already taken into this Wave, in number order, hold theirs, and an entry ending in / holds its folder; and when its worktree branch, if it has one, was read. A Ticket without a trail section holds nothing. A Ticket whose blocking cannot be read, a Blocked by that is not a list, empty or missing, a blocker outside the Epic or a cycle, stands in the Needs attention column, and its card names the reason.",
+      "The agent's line on a card comes from the Binding: a Session that worfy runs has one while its turn runs or waits for your answer, and so does its running Subagent; a Claude Code started in a terminal sends no events and gives none. With two agents at work the card shows the line whose step began later, then +1. Changes shows on a Ticket with a worktree branch, a Branch: line or work on it, is always active, on the read-only screen of a Linked machine too, and reads git without writing. Resolve conflicts, Fix checks and Address comments come from the Project's PR inbox: the first reason gets the button, the others are under ▾. They hand your own PR to the Claude Code Session bound to the Ticket when its transcript was written in the last 24 hours, else to a new Session, and are refused while Autopilot runs in the Project or the Orchestrator runs a Wave of the Ticket's Epic.",
+      "Evidence n/m says that n of the m checkbox items of the Ticket's done section are verified by their Evidence lines, which ticket evidence of the Harness writes: the chip is green when all are verified, red when one failed. Focus mode shows the matrix Evidence · n of m verified above the Ticket's text. A manual item is one step for the owner, Do: … → Expect: …, and the owner passes or fails it in the Acceptance view.",
+      "Beyond the default Stages a Pipeline may hold a Check <name>, passed by a check/<name> mark of success or skipped on the head commit; Release, which waits until every Release: line of the Ticket is met, its tag in the remote of the library's repository or its version published; and Deploy, which waits until the merge commit is in a deployed commit. In a Project over several repositories each card has a chip with its Repo: line, or no repo. On Human review the board names the wait: Waits: 2 answers for review threads, Waits: team · 1/2 approvals for approvals the PR still lacks.",
+      "The signals of a Binding, strongest first: (1) your drop of the agent's Node on a Ticket or a frame; (2) worfy's launch, Ship ticket or Run wave; (3) the last ticket claim the agent ran; (4) /epic-wave, when it is the later of the agent's calls of /epic-wave and /ship-ticket; (5) a Session's git branch, else its worktree folder; (6) /ship-ticket, when it is the later of the two; (7) for a Subagent, the first Ticket file path in its task. From the third on, a signal naming a Ticket or Epic the Project lacks is skipped and the next decides.",
       "The path of a Ticket is computed too, by the same Stage spans as the Flight Recorder, from its PRs and CI runs on GitHub, the marks file and reflog of its branch, and the git history of its Status: line. It is kept in memory and never written to disk, and no model is called.",
       "The Epic overview reads the Epic from the same source as the workflow: one commit of main in Full mode, the Workflow folder in Silent mode, and only inside the Tickets root and the Workflow folder. Opening it calls no model and asks GitHub nothing. Its unsaved edits and the versions Undo puts back are worfy's own, in its data folder: in Full mode the repository is never written, and in Silent mode the person's edit is the one file worfy writes in the Workflow folder (ADR-0123)."
     ],
@@ -97,6 +108,9 @@
       "src/shared/workflow/pipeline.ts": "The Stage catalogue, stageOf, stuck",
       "src/main/workflow/stages.ts": "StageReader and StageHub: the facts",
       "src/shared/binding/resolve.ts": "The Binding rules, strongest first",
+      "src/renderer/canvas/ticket-agent-line.ts": "The bound agent's line on a Ticket's card",
+      "src/renderer/canvas/actions/Changes.tsx": "Changes on a Ticket's card",
+      "src/renderer/canvas/actions/pr-follow-choices.ts": "Which of Resolve conflicts, Fix checks and Address comments a Ticket's PRs offer",
       "src/renderer/epic-overview/EpicOverview.tsx": "The Epic overview: its header and tabs",
       "src/main/ipc/epic.ts": "What the overview reads: the model, the texts, the materials, the watch",
       "src/main/ipc/epic-edit.ts": "Edit, Undo and Save of the overview"
@@ -104,7 +118,7 @@
     "limits": [
       "A file event starts one epic-status after 300 ms of quiet, at the latest 1 s after the first event.",
       "Stages are recomputed on each change of a Ticket's fields and every 60 s. gh runs every 60 s, doubling up to 32 minutes while it fails.",
-      "Stuck, by default: after 2 h on Implementing, CI, Agent review or Gate & merge; after 24 h on Human review or Awaiting merge, or while Waits: is owner or team.",
+      "Stuck, by default: after 2 h on Implementing, CI, Agent review or Gate & merge; after 24 h on Human review, Release or Awaiting merge, or while Waits: is owner or team.",
       "The path of each Ticket in work is read again every 5 minutes, at most 30 gh calls in 5 minutes and 360 in an hour for all Projects together: the GitHub quota is shared with the PR inbox and CI. A Ticket in Done and the Returns of an Epic are read only when opened.",
       "The Tickets tab of the Epic overview draws 20 Tickets at a time and reads a Ticket's full text only when it is opened. Undo goes back up to ten edits of a file."
     ]

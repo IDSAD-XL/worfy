@@ -1,12 +1,12 @@
 {
   "title": "Workflow",
   "summary": [
-    "Работа Project-а живёт в файлах Ticket-ов, собранных в Epic-и. worfy читает их и рисует каждый Epic рамкой на Canvas: в ней карточка на каждый Ticket и стрелки от блокеров. Статус worfy не пишет никогда, его ставят агенты. Pipeline показывает, на каком Stage стоит каждый Ticket, а Binding связывает каждого агента с его Ticket-ом или Epic-ом.",
+    "Работа Project-а живёт в файлах Ticket-ов, собранных в Epic-и. worfy читает их и рисует каждый Epic рамкой на Canvas: в ней карточка на каждый Ticket и стрелки от блокеров. Статус worfy не пишет никогда, его ставят агенты. Пока агент работает над Ticket-ом, карточка показывает, что агент делает сейчас и сколько длится шаг: Running pnpm test · 12 s. Pipeline показывает, на каком Stage стоит каждый Ticket, а Binding связывает каждого агента с его Ticket-ом или Epic-ом.",
     "Путь Ticket-а — его Stage-и по времени, с каждым возвратом на более ранний Stage и его причиной: вердикт Gate, отметка failure или новый commit, причина которого неизвестна. Карточка считает возвраты как ↺N на своём stepper-е, Pipeline board — как Rework ×N. Щелчок по ↺N открывает путь: Stage-и в ряд с их временем и попытками, дуга со счётом на каждую пару «откуда → куда» и попытки по времени. Returns в шапке рамки Epic-а считает возвраты всех его Ticket-ов, самая частая пара первой.",
     "Epic overview показывает один Epic на всё окно: его spec с оглавлением, его Ticket-ы по волнам с результатами и полным текстом на месте, его материалы с открытием на месте, живой прототип и его работу. Его открывает двойной щелчок по рамке Epic-а, а также строка Epic-а в sidebar, его имя в In work и в ответах Orchestrator-а и Open epic overview в Command palette, у закрытых Epic-ов тоже; Esc возвращает назад. Edit у раздела ## spec-а, Ticket-а или markdown-материала превращает его в markdown, а Done снова показывает раздел. В Full mode правка ждёт в worfy с пометкой not in main yet, пока Save не отдаст её Orchestrator-у на docs PR; в Silent mode Done пишет файл в Workflow folder, если он не изменился с чтения. Undo возвращает версию до последней правки. Строки шапки Ticket-а не правятся никогда."
   ],
   "scene": {
-    "description": "Workflow в worfy. worfy читает файлы Ticket-ов и рисует Epic рамкой на Canvas с карточкой на каждый Ticket. Ticket 01 сделан и блокирует Ticket 02, который открыт и готов сейчас, поэтому входит в плашку Ready wave на рамке. Run wave на рамке отправляет Wave Orchestrator-у, и он привязан к Epic-у. Ship ticket на Ticket 02 запускает Session, она привязана к Ticket-у и берёт его в файлах Ticket-ов командой ticket claim. Pipeline берёт статус из файлов Ticket-ов, а PR, проверки и отметки — из GitHub, и показывает Stage Ticket-а на его карточке как stepper.",
+    "description": "Workflow в worfy. worfy читает файлы Ticket-ов и рисует Epic рамкой на Canvas с карточкой на каждый Ticket. Ticket 01 сделан и блокирует Ticket 02, который открыт и готов сейчас, поэтому входит в плашку Ready wave на рамке. Run wave на рамке отправляет Wave Orchestrator-у, и он привязан к Epic-у. Ship ticket на Ticket 02 запускает Session, она привязана к Ticket-у и берёт его в файлах Ticket-ов командой ticket claim. Под карточкой Ticket 02 — строка статуса Session, Running pnpm test · 12 s, и кнопка Changes. Pipeline берёт статус из файлов Ticket-ов, а PR, проверки и отметки — из GitHub, и показывает Stage Ticket-а на его карточке как stepper.",
     "labels": {
       "notNodes": "Не Node-ы",
       "canvas": "Canvas",
@@ -17,6 +17,10 @@
       "ticketDoneNote": "сделан: стопка Done раскрыта",
       "ticketReady": "Ticket 02",
       "ticketReadyNote": "открыт, блокер сделан",
+      "agentLine": "Running pnpm test · 12 s",
+      "agentLineNote": "что привязанный агент делает сейчас и сколько длится шаг",
+      "changes": "Changes",
+      "changesNote": "открывает изменения Ticket-а на всё окно",
       "orchestrator": "Orchestrator",
       "orchestratorNote": "главная Session Project-а",
       "session": "Session",
@@ -37,11 +41,13 @@
       "stepper": "stepper на карточке",
       "status": "статус",
       "facts": "PR, проверки, отметки",
-      "step1": "worfy читает файлы Ticket-ов и рисует каждый Epic рамкой с карточкой на каждый Ticket. Сделанные Ticket-ы сложены в колонку Done, остальные стоят по уровням зависимостей.",
-      "step2": "Открытые Ticket-ы, у которых все блокеры сделаны, а файлы не держит другой Ticket, образуют готовую Wave.",
+      "stepLine": "его шаг на карточке",
+      "step1": "worfy читает файлы Ticket-ов и рисует каждый Epic рамкой с карточкой на каждый Ticket. Сделанные Ticket-ы сложены в колонку Done, остальные стоят по уровням зависимостей, а Ticket, чью блокировку нельзя прочитать, стоит в Needs attention.",
+      "step2": "Открытый Ticket входит в готовую Wave, когда его строка Blocked by читается, каждый блокер сделан в checkout-е, его файлы не держит другой Ticket, а его ветка worktree, если она есть, прочитана.",
       "step3": "Ship ticket запускает Session на один Ticket, Run wave отправляет Wave Orchestrator-у. Агент сам отмечает свой Ticket взятым командой ticket claim.",
       "step4": "Pipeline ставит каждый Ticket на Stage по его статусу, PR, проверкам CI и отметкам. Карточка показывает Stage как stepper, доска Pipeline — колонками.",
-      "step5": "Binding связывает каждого агента с одним Ticket-ом или Epic-ом: по запуску, по его ticket claim, по его ветке или по тому, что вы бросили его Node на цель. Его показывает пунктирная линия."
+      "step5": "Binding связывает каждого агента с одним Ticket-ом или Epic-ом по сильнейшему из семи сигналов: вы бросили его Node на цель, его запустил worfy, его последний ticket claim, /epic-wave, его ветка или worktree, /ship-ticket, а у Subagent-а — Ticket в его задаче. Его показывает пунктирная линия.",
+      "step6": "Пока привязанный агент работает, карточка показывает, что агент делает сейчас и сколько длится шаг. Ниже — чипы, среди них Evidence n/m, и действия: Changes открывает изменения Ticket-а на всё окно, а Resolve conflicts, Fix checks или Address comments появляется, когда этого требует его PR."
     }
   },
   "underTheHood": {
@@ -87,6 +93,11 @@
     "text": [
       "worfy никогда не пишет workflow (ADR-0002): единственный читатель формата Ticket-а — epic-status. В Full mode статус ветки worktree идёт поверх статуса checkout-а, поэтому взятый Ticket виден сразу, но ветка никогда не отменяет blocked или done.",
       "Рамки, карточки, Stage-и и автоматические Binding-и вычисляются и нигде не хранятся. Из всего этого worfy хранит в своей папке данных только сдвиг и свёрнутость рамки, а также ручные Binding-и и Binding-и запуска.",
+      "Готовая Wave Epic-а берёт открытый Ticket, когда его строка Blocked by есть, не пуста и читается, а блокеров вне Epic-а нет (цикл, все остальные участники которого сделаны, циклом не считается); когда каждый блокер сделан в checkout-е, ведь сделанный только в невлитой ветке worktree ещё не сделан; когда ни один файл его раздела следа не пересекается с удержанным файлом: свои файлы держат Ticket-ы в работе, Ticket-ы, сделанные только в ветке, и Ticket-ы, уже взятые в эту Wave по порядку номеров, а запись, оканчивающаяся на /, держит всю папку; и когда его ветка worktree, если она есть, прочитана. Ticket без раздела следа ничего не держит. Ticket, чью блокировку нельзя прочитать — Blocked by не список, пуст или его нет, блокер вне Epic-а или цикл, — стоит в колонке Needs attention, и его карточка называет причину.",
+      "Строка агента на карточке берётся из Binding-а: у Session, которую запускает worfy, она есть, пока идёт её ход или он ждёт вашего ответа, и так же у её работающего Subagent-а; Claude Code, запущенный в терминале, не шлёт событий и строки не даёт. Когда работают два агента, карточка показывает строку того, чей шаг начался позже, и +1. Changes есть у Ticket-а с веткой worktree, строкой Branch: или работой над ним, активна всегда, и на экране Linked machine только для чтения тоже, и читает git, ничего не записывая. Resolve conflicts, Fix checks и Address comments берутся из PR inbox Project-а: первая причина получает кнопку, остальные — под ▾. Они отдают ваш PR Claude Code Session, привязанной к Ticket-у, если её транскрипт писался в последние 24 часа, иначе новой Session, и отклоняются, пока в Project-е идёт Autopilot или Orchestrator ведёт Wave Epic-а этого Ticket-а.",
+      "Evidence n/m значит, что n из m пунктов с галочкой в разделе готовности Ticket-а подтверждены их строками Evidence, которые пишет ticket evidence из Harness: чип зелёный, когда подтверждены все, красный, когда какой-то провален. Focus mode показывает над текстом Ticket-а матрицу Evidence · n of m verified. Ручной пункт — один шаг владельца, «Сделай: … → Должно быть: …», и владелец принимает или проваливает его в виде Acceptance.",
+      "Кроме Stage-ей по умолчанию, в Pipeline могут быть Check <name> — его проходит отметка check/<name> со значением success или skipped на головном commit-е; Release — он ждёт, пока выполнена каждая строка Release: Ticket-а: tag есть в remote репозитория библиотеки или версия опубликована; и Deploy — он ждёт, пока commit merge окажется в задеплоенном commit-е. В Project-е над несколькими репозиториями у каждой карточки есть чип со строкой Repo: или no repo. На Human review доска называет, чего ждёт Ticket: Waits: 2 answers — ответов в review threads, Waits: team · 1/2 approvals — approvals, которых PR-у ещё не хватает.",
+      "Сигналы Binding-а, сильнейший первым: (1) вы бросили Node агента на Ticket или рамку; (2) запуск из worfy, Ship ticket или Run wave; (3) последний ticket claim, который выполнил агент; (4) /epic-wave, если из вызовов агентом /epic-wave и /ship-ticket он последний; (5) ветка git Session, иначе её папка worktree; (6) /ship-ticket, если последний из двух — он; (7) у Subagent-а — первый путь файла Ticket-а в его задаче. Начиная с третьего, сигнал, который называет Ticket или Epic, которого в Project-е нет, пропускается, и решает следующий.",
       "Путь Ticket-а тоже вычисляется — теми же Stage spans, что у Flight Recorder, из его PR и CI run-ов в GitHub, файла отметок и reflog его ветки и истории его строки Status: в git. Он держится в памяти и никогда не пишется на диск, а модель не вызывается.",
       "Epic overview читает Epic из того же источника, что и workflow: один commit main в Full mode, Workflow folder в Silent mode, и только внутри корня Ticket-ов и Workflow folder. Его открытие не вызывает модель и ничего не спрашивает у GitHub. Его несохранённые правки и версии, которые возвращает Undo, — собственное состояние worfy в его папке данных: в Full mode репозиторий не пишется никогда, а в Silent mode правка человека — единственный файл, который worfy пишет в Workflow folder (ADR-0123)."
     ],
@@ -97,6 +108,9 @@
       "src/shared/workflow/pipeline.ts": "Каталог Stage-ей, stageOf, stuck",
       "src/main/workflow/stages.ts": "StageReader и StageHub: факты",
       "src/shared/binding/resolve.ts": "Правила Binding-а, сильнейшее первым",
+      "src/renderer/canvas/ticket-agent-line.ts": "Строка привязанного агента на карточке Ticket-а",
+      "src/renderer/canvas/actions/Changes.tsx": "Changes на карточке Ticket-а",
+      "src/renderer/canvas/actions/pr-follow-choices.ts": "Какие из Resolve conflicts, Fix checks и Address comments предлагают PR Ticket-а",
       "src/renderer/epic-overview/EpicOverview.tsx": "Epic overview: шапка и вкладки",
       "src/main/ipc/epic.ts": "Что читает обзор: модель, тексты, материалы, watch",
       "src/main/ipc/epic-edit.ts": "Edit, Undo и Save обзора"
@@ -104,7 +118,7 @@
     "limits": [
       "Событие файла запускает один epic-status после 300 мс тишины, самое позднее через 1 с после первого события.",
       "Stage-и пересчитываются при каждом изменении полей Ticket-а и раз в 60 с. gh запускается раз в 60 с, а пока он падает, интервал удваивается до 32 минут.",
-      "Stuck по умолчанию: через 2 часа на Implementing, CI, Agent review или Gate & merge; через 24 часа на Human review или Awaiting merge, или пока Waits: — owner или team.",
+      "Stuck по умолчанию: через 2 часа на Implementing, CI, Agent review или Gate & merge; через 24 часа на Human review, Release или Awaiting merge, или пока Waits: — owner или team.",
       "Путь каждого Ticket-а в работе читается заново раз в 5 минут, не больше 30 вызовов gh за 5 минут и 360 за час на все Project-ы вместе: квота GitHub общая с PR inbox и CI. Ticket в Done и Returns Epic-а читаются только при открытии.",
       "Вкладка Tickets в Epic overview рисует по 20 Ticket-ов и читает полный текст Ticket-а, только когда его раскрывают. Undo возвращается назад до десяти правок файла."
     ]
