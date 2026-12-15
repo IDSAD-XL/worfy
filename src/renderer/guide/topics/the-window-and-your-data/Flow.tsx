@@ -1,11 +1,13 @@
 // The data-flow diagram of Under the hood of the Topic The window and your data (worfy-guide ticket
-// 19), from the "How it works" paragraphs of docs/features/app-shell.md (Settings),
-// docs/features/notifications.md and docs/features/storage-and-diagnostics.md (the memory figure).
-// Three columns: the renderer, the main process, and the disk and the system. A setting goes out on
-// appSettings.set, is written to the data folder and comes back to every window on
-// appSettings.changed. A Session's event becomes a system notification, whose click comes back as
-// notify.open. The memory figure opens the sampler and gets memory.changed. Labelled from the
-// Topic's `underTheHood.flow.labels`.
+// 19, with the new sources of notifications from worfy-guide-refresh ticket 05), from the "How it works"
+// paragraphs of docs/features/app-shell.md (Settings), docs/features/notifications.md and
+// docs/features/storage-and-diagnostics.md (the memory figure). Three columns: the renderer, the main
+// process, and the disk and the system; the workflow hub and the PR inbox, two more sources of the
+// Notifier, stand between the main process and the system, above and below the Notifier's line to the
+// system notification. A setting goes out on appSettings.set, is written to the data folder and comes
+// back to every window on appSettings.changed. A Session's event, a Ticket's new wait or a PR inbox event
+// becomes a system notification, whose click comes back as notify.open. The memory figure opens the
+// sampler and gets memory.changed. Labelled from the Topic's `underTheHood.flow.labels`.
 import type { SceneProps } from '../../content'
 import { LivingScene } from '../../scene/LivingScene'
 import type { SceneSpec } from '../../scene/model'
@@ -29,6 +31,8 @@ const WINDOW_FLOW_SPEC: SceneSpec = {
     { id: 'sessions', x: 408, y: 160, group: 'agents' },
     { id: 'notifier', x: 408, y: 280, group: 'machine' },
     { id: 'sampler', x: 408, y: 400, group: 'machine' },
+    { id: 'hub', x: 604, y: 160, group: 'workflow' },
+    { id: 'inbox', x: 604, y: 400, group: 'project' },
     // The disk and the system.
     { id: 'dataFolder', x: 800, y: 40, group: 'machine' },
     { id: 'os', x: 800, y: 280, group: 'machine' },
@@ -39,8 +43,12 @@ const WINDOW_FLOW_SPEC: SceneSpec = {
     { from: 'store', to: 'dataFolder', label: 'write' },
     { from: 'store', to: 'copy', label: 'changed', fromShift: 12 },
     { from: 'copy', to: 'settingsWindow', label: 'state' },
-    // A notification and its click.
+    // A notification, from its three sources, and its click.
     { from: 'sessions', to: 'notifier', label: 'events' },
+    // Into the Notifier's right side, above its pair with the system notification, so this label stands
+    // below the SessionRegistry's (y ≈ 249) and above "show" (y ≈ 299), not beside the first.
+    { from: 'hub', to: 'notifier', label: 'wait', fromSide: 'bottom', toSide: 'right', toShift: -22 },
+    { from: 'inbox', to: 'notifier', label: 'inboxEvent', toShift: 24 },
     { from: 'notifier', to: 'os', label: 'show', fromShift: -10, toShift: -10 },
     { from: 'os', to: 'notifier', label: 'click', fromShift: 10, toShift: 10 },
     { from: 'notifier', to: 'target', label: 'open' },

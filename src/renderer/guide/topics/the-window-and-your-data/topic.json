@@ -1,17 +1,23 @@
 {
   "sources": [
-    { "page": "docs/features/app-shell.md", "sha": "8c6fc399" },
-    { "page": "docs/features/notifications.md", "sha": "9d967195" },
-    { "page": "docs/features/storage-and-diagnostics.md", "sha": "fc627df0" }
+    { "page": "docs/features/app-shell.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/notifications.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/storage-and-diagnostics.md", "sha": "0ca05c7a" }
   ],
   "files": [
     "src/main/storage/paths.ts",
     "src/main/storage/json-file.ts",
     "src/main/settings/store.ts",
+    "src/renderer/shell/AppShell.tsx",
+    "src/renderer/shell/views.tsx",
+    "src/renderer/shell/footer/VersionChip.tsx",
     "src/renderer/palette/commands.ts",
     "src/shared/shortcuts.ts",
     "src/main/notify.ts",
+    "src/main/github/inbox-digest.ts",
     "src/renderer/toast/toasts.ts",
-    "src/main/startup-failure.ts"
+    "src/main/startup-failure.ts",
+    "src/main/perf/watchdog.ts",
+    "src/renderer/settings/DiagnosticsSection.tsx"
   ]
 }
