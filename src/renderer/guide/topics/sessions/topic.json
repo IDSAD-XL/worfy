@@ -1,12 +1,13 @@
 {
   "sources": [
-    { "page": "docs/features/sessions.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/transcripts-and-usage.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/work-track.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/mcp-servers.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/claude-memory.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/limits-ledger.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/project-panel.md", "sha": "0ca05c7a" }
+    { "page": "docs/features/sessions.md", "sha": "541566f1" },
+    { "page": "docs/features/transcripts-and-usage.md", "sha": "541566f1" },
+    { "page": "docs/features/work-track.md", "sha": "541566f1" },
+    { "page": "docs/features/mcp-servers.md", "sha": "541566f1" },
+    { "page": "docs/features/claude-memory.md", "sha": "541566f1" },
+    { "page": "docs/features/limits-ledger.md", "sha": "541566f1" },
+    { "page": "docs/features/project-panel.md", "sha": "541566f1" },
+    { "page": "docs/features/vendors.md", "sha": "541566f1" }
   ],
   "files": [
     "src/main/agent/session.ts",

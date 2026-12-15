@@ -3,8 +3,10 @@
 // docs/features/transcripts-and-usage.md. Three columns: the renderer, the main process, and the agent of the
 // Session's Vendor (Claude Code or Codex) with Claude home. A message goes out on agent.send into the
 // Session's process; its events come back on agent.event. The transcript comes back through
-// claudeHome.transcript, read from Claude home for Claude Code and asked of Codex for a Codex thread; the
-// Subagents through claudeHome.subagents, and the Limits through limits.changed. Labelled from the Topic's
+// claudeHome.transcript, read from Claude home; the Subagents through claudeHome.subagents, and the Limits
+// through limits.changed. A Codex thread's history is not drawn: a short-lived codex app-server of its own
+// reads it, not the Session's process (review round 1), and a block for it in the agent's column would cross
+// the Edges of Claude home; the description says it in words. Labelled from the Topic's
 // `underTheHood.flow.labels`.
 import type { SceneProps } from '../../content'
 import { LivingScene } from '../../scene/LivingScene'
@@ -44,8 +46,6 @@ const SESSIONS_FLOW_SPEC: SceneSpec = {
     { from: 'tracker', to: 'bars', label: 'changed' },
     { from: 'store', to: 'view', label: 'live' },
     { from: 'process', to: 'home', label: 'writes' },
-    // A Codex thread's history, under the live messages and over the lines of Claude home.
-    { from: 'process', to: 'reader', label: 'codexHistory', fromShift: 24, toShift: -14 },
     { from: 'home', to: 'reader', label: 'lines', fromShift: -10 },
     { from: 'reader', to: 'view', label: 'transcript', toShift: 10 },
     { from: 'home', to: 'subagents', label: 'appended', fromShift: 10 },
