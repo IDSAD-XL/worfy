@@ -1,16 +1,16 @@
 {
   "title": "Code stories",
   "summary": [
-    "A Code story is a short account of a finished change for the person who is responsible for the code. Each step shows a key fragment of the diff, what it does, why it is there, what breaks without it, the requirement it answers and what the tests leave out. The implementer writes the PR story for its PR; a Subagent of the Orchestrator writes the Epic story before the Epic's last PR with code merges; where there is no story, the Code story button builds one.",
+    "A Code story is a short account of a finished change for the person who is responsible for the code. It is made of steps: a key fragment of the diff, what the code does, why it is there, what breaks without it, the requirement it answers and what the tests leave out. By default the implementer writes the PR story for its PR; a Subagent of the Orchestrator writes the Epic story before the Epic's last PR with code merges; where there is no story file, the Code story button builds one on a Claude Code Project.",
     "Code story on a Ticket card, on the Epic frame or on a pull request in Pull requests opens the Story view, one step per screen: a click on the right half or → goes on, and Esc goes back. Select lines of the code to ask a question about them. A story with questions ends with Check yourself, which is optional, and the bar on top marks the screens you have read."
   ],
   "scene": {
-    "description": "Where Code stories come from and where they are read. On the Canvas, a Ticket lies in its Epic frame; below it stand the implementer that ships the Ticket and a Subagent of the Orchestrator. Outside the Canvas, the implementer writes and checks the PR story, and the Subagent writes and checks the Epic story. land checks the PR story before it merges the PR and copies the Epic story into the documents PR. Code story on a Ticket with no story file builds a story by the button. The Story view opens all three.",
+    "description": "Where Code stories come from and where they are read. On the Canvas, a Ticket lies in its Epic frame; below it stand the implementer that ships the Ticket and a Subagent of the Orchestrator. Outside the Canvas, the implementer writes and checks the PR story, and the Subagent writes and checks the Epic story. land checks the PR story before it merges the PR and copies the Epic story into the documents PR. Code story on a Ticket with a PR and no story file builds a story by the button. The Story view opens all three.",
     "labels": {
       "notNodes": "NOT NODES",
       "canvas": "Canvas",
       "epic": "Epic",
-      "epicNote": "Code story on the frame",
+      "epicNote": "with Code story",
       "ticket": "Ticket 04",
       "ticketNote": "Code story right of Open PR",
       "implementer": "Implementer",
@@ -33,20 +33,21 @@
       "opens": "opens",
       "checked": "checked before merge",
       "copies": "copies into the docs PR",
-      "step1": "The implementer of a Ticket writes the PR story as its last step before the PR and checks it with story-check; in Full mode it is committed in that PR. Each step quotes a fragment of the diff and says what it does, why it is there, what breaks without it, its requirement and what the tests leave out.",
+      "step1": "The implementer of a Ticket writes the PR story as its last step before the PR and checks it with story-check; in Full mode it is committed in that PR. Each code step quotes a fragment of the diff and says what it does, why it is there, what breaks without it, its requirement and what the tests leave out.",
       "step2": "With code_stories.pr on, as it is by default, land does not merge a Ticket's PR until its head holds exactly one story of that Ticket and story-check is green on it. Until then the PR waits.",
       "step3": "Before land merges the Epic's last PR with code, a Subagent of the Orchestrator writes the Epic story from the PR stories, the spec and the verdicts, and checks it. land copies it to the Epic's story.md in the documents PR of that merge.",
-      "step4": "Code story on a Ticket card or the Epic frame with no story file builds one by the button: an invisible request of the Project's Vendor reads the PR, or the Epic so far. A progress bar shows what it reads, and Stop ends it. The story is kept in stories.json in worfy's data folder.",
-      "step5": "The Story view opens every kind over the main area, one step per screen, and reads the code of each step from git. Esc goes back to where the story was opened."
+      "step4": "On a Claude Code Project, Code story on the Epic frame, or on a Ticket card with a PR, builds a story by the button where there is no story file: an invisible request of the Project's Vendor reads the PR, or the Epic so far. A progress bar shows what it reads, and Stop ends it. The story is kept in stories.json in worfy's data folder.",
+      "step5": "The Story view opens every kind over the main area, one step per screen, and reads the code of each code step from git. Esc goes back to where the story was opened."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of the Story view. In the renderer: the Story view. In the main process: the watcher and reader, the parser, the code from git, the story builder, the answers and marks, and stories.json. Outside worfy: the story files, story-check, git and a one-off request of the Vendor. story-check checks the story files. The watcher lets an Epic's story.md and stories/*.md through, and the reader lists them with the Epic. The view opens a file with stories.read, which parses it, and asks stories.code for the code of each step, read from git. Without a file, stories.make reads the material, runs the one-off request and keeps the story in stories.json. A question about lines, a read mark and an answer of Check yourself go through stories.ask, stories.markRead and stories.selfCheck into stories.json.",
+      "description": "The data flow of the Story view. In the renderer: the Story view. In the main process: the watcher and reader, the parser, the code from git, the builder that also answers questions, and the story store with stories.json. Outside worfy: the story files, story-check and git; and a Claude Code process of its own for each one-off request. story-check checks the story files. The watcher lets an Epic's story.md and stories/*.md through, and the reader lists them with the Epic. The view opens a file with stories.read, which parses it, and asks stories.code for the code of each code step, read from git. Without a file, stories.make reads the material, runs the one-off request and keeps the story in stories.json; a question about lines goes the same way through stories.ask. A read mark and an answer of Check yourself go through stories.markRead and stories.selfCheck into stories.json.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
         "outside": "OUTSIDE WORFY",
+        "claude": "CLAUDE CODE",
         "view": "Story view",
         "viewNote": "screens, questions, marks",
         "watcher": "Watcher, reader",
@@ -55,12 +56,10 @@
         "readNote": "the format, both languages",
         "code": "Code from git",
         "codeNote": "nearest the story's lines",
-        "make": "Story builder",
-        "makeNote": "the material of a PR or Epic",
-        "ask": "Answers, marks",
-        "askNote": "questions, Check yourself",
-        "store": "stories.json",
-        "storeNote": "worfy's data of the Project",
+        "make": "Build and ask",
+        "makeNote": "stories.make and stories.ask",
+        "store": "Story store",
+        "storeNote": "stories.json in worfy's data",
         "files": "Story files",
         "filesNote": "Tickets folder or Workflow folder",
         "storyCheck": "story-check",
@@ -68,7 +67,7 @@
         "git": "git",
         "gitNote": "the story's commit or PR head",
         "vendor": "One-off request",
-        "vendorNote": "Claude Code only, no Session",
+        "vendorNote": "no Session, no transcript",
         "checks": "checks",
         "events": "file events",
         "theFile": "the file",
@@ -76,16 +75,16 @@
         "listed": "listed with the Epic",
         "storiesRead": "stories.read",
         "storiesCode": "stories.code",
-        "storiesMake": "stories.make",
-        "storiesAsk": "stories.ask, marks",
+        "storiesMake": "stories.make, ask",
+        "storiesMarks": "markRead, selfCheck",
         "oneShot": "oneShot",
         "keeps": "keeps"
       }
     },
     "text": [
       "A story is a Markdown file: a header with Kind, Epic, Ticket, PR and Language, then numbered steps. A code step quotes one fragment, Code: path:from-to · key lines, and five fields; a reason nobody recorded reads not recorded, never a guess. story-check of the Harness checks the form, compares each fragment line by line with the code and looks for personal data: exit 0 green, 2 red, 1 could not check.",
-      "The Profile field code_stories.pr is on by default; Code stories for PRs in Project settings… writes it at once. With it on, land merges a Ticket's PR only with exactly one green story of that Ticket at its head, unless the PR only changes files in the folders of code_stories.exempt_paths. After the merge, land appends the step What review found and what remains from the verdict, and for the Epic's last PR with code it copies the Epic story.",
-      "A story by the button is a one-off request of the Project's Vendor, not a Session: it runs in worfy's own folder, keeps no transcript and only reads the PR's checkout. Only Stop or quitting worfy ends it. worfy writes no story file: what it builds, the answers and the read marks stay in stories.json. On a Linked machine every call goes to that Machine, and read-only access can open and read a story but not build, ask or mark.",
+      "The Profile field code_stories.pr is on by default; Code stories for PRs in Project settings… writes it at once. With it on, land merges a Ticket's PR only with exactly one green story of that Ticket at its head, unless the PR only changes files in the folders of code_stories.exempt_paths. In Full mode, after the merge, land appends the step What review found and what remains from the verdict, and for the Epic's last PR with code it copies the Epic story.",
+      "A story by the button is a one-off request of the Project's Vendor, not a Session: it runs in worfy's own folder, keeps no transcript and reads the PR's checkout with Read, Glob and Grep only. Only Stop or quitting worfy ends it. worfy writes no story file: what it builds, the answers and the read marks are kept in stories.json. On a Linked machine every call of the Story view goes to that Machine, and read-only access can open and read a story but not build, ask or mark.",
       "Not there: a story of changes without a PR, a button that asks the author, read marks as a condition, syntax highlighting, and a story by the button or a question on a Codex Project."
     ],
     "files": {
