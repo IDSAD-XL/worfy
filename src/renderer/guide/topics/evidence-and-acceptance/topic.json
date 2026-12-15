@@ -1,7 +1,7 @@
 {
   "sources": [
-    { "page": "docs/features/evidence.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/acceptance.md", "sha": "0ca05c7a" }
+    { "page": "docs/features/evidence.md", "sha": "80b3f567" },
+    { "page": "docs/features/acceptance.md", "sha": "80b3f567" }
   ],
   "files": [
     "harness/bin/ticket",

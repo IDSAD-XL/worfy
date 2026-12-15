@@ -54,11 +54,8 @@ Human review (`acceptance.md:3-13`).
 - [ ] Topic не говорит ничего, чему противоречат `evidence.md` и `acceptance.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет обе страницы с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `evidence-and-acceptance`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no evidence-and-acceptance line · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 3bcaff1415d6ec21542d4abe399f429ce16766bb
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Evidence and Acceptance: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Evidence and Acceptance.
 
@@ -83,7 +80,7 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 `skeleton`. Ключи палитры — `privacy check`, `evidence-check`, `stable copy`, `evidence matrix`, `scrub`: ни один не равен
 слову команды. У View-команды Acceptance свои ключи (`acceptance`, `owner checks`, `manual checks`, `pass`, `fail`,
 `src/renderer/shell/views.tsx:270`), их Topic не берёт; строка Guide в палитре и так уступает команде (`yields: true`).
-`topic.json` называет обе страницы с sha базы `0ca05c7a`; `node scripts/guide-lag.mjs` — exit 0, строки
+`topic.json` называет обе страницы с sha базы `80b3f567`; `node scripts/guide-lag.mjs` — exit 0, строки
 `evidence-and-acceptance` нет.
 
 **Scene.** Ticket file в середине; справа Implementer (`agents`) и Orchestrator (`harness`) пишут в него строки, снимок
@@ -139,6 +136,6 @@ Flow: ни одна горящая подпись не касается друг
 | `acceptance.changed`, `actions.ownerCheck`, `ActionLauncher.ownerCheck` | `acceptance.md:120`, `:131`, `:149-150` |
 
 Каждый пункт «Что происходит» есть в Topic-е. Находок high и med за этим Ticket-ом в map.md нет, кроме самих страниц
-(`page-evidence`, `page-acceptance`). Строки страниц, которые называет Ticket, проверены на базе `0ca05c7a`: все верны.
+(`page-evidence`, `page-acceptance`). Строки страниц, которые называет Ticket, проверены на базе `80b3f567`: все верны.
 
 Снимки (пункт «вручную») не сделаны: по решению 2 spec-а их снимает владелец. Tokens автора не известны.
