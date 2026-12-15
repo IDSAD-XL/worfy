@@ -321,6 +321,9 @@ The choice is saved per Node. A damaged saved field falls back to its default.
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
 
+The call of the canvas tool `profile_propose` asks nothing on its own. The proposal it makes is a request with Accept and
+Decline instead, in every permission mode ([Cards](cards.md)).
+
 **Questions.** Claude Code's AskUserQuestion becomes a question card, in every permission mode. It shows one question at a
 time with Back and Next. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"

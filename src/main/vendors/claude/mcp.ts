@@ -45,7 +45,7 @@ import { z } from 'zod'
 import { mcpServerRowsOf } from '../../../shared/vendors/claude/events'
 import { INTEGRATION_JOINED, integrationRow, joinedIntegrationRows, type IntegrationRowFacts } from '../../integrations/rows'
 import { PartNotWired } from '../driver'
-import { McpActionRefused, mcpInputSchema, type McpPart, type McpServer, type McpTool } from '../mcp'
+import { McpActionRefused, mcpInputSchema, type McpCallExtra, type McpPart, type McpServer, type McpTool } from '../mcp'
 import type { SessionHandle } from '../session'
 
 /** How a read of the status goes (claudeMcpStatus). */
@@ -282,6 +282,12 @@ export interface ClaudeMcpServer {
   readonly instance: { connect(transport: never): Promise<void> }
 }
 
+/** The agent's cancel of a call out of the `extra` the Agent SDK's tool() hands a handler, which it types as unknown. */
+function callExtra(extra: unknown): McpCallExtra {
+  const signal = typeof extra === 'object' && extra !== null ? (extra as { signal?: unknown }).signal : undefined
+  return signal instanceof AbortSignal ? { signal } : {}
+}
+
 /**
  * The SDK server of `server`. The SDK is loaded on first use, as a Session loads it. A server of zod-shaped tools is
  * the Agent SDK's createSdkMcpServer; one whose tools come from elsewhere (listTools) or carry a service's JSON Schema
@@ -294,8 +300,9 @@ export async function claudeMcpServer(server: McpServer): Promise<ClaudeMcpServe
   return createSdkMcpServer({
     name: server.name,
     version: server.version,
-    // worfy's own tools answer text and images only, which MCP's CallToolResult takes as they are.
-    tools: zodTools.map((each) => tool(each.name, each.description, each.shape, (args) => each.call(args) as Promise<CallToolResult>)),
+    // worfy's own tools answer text and images only, which MCP's CallToolResult takes as they are. Each gets the
+    // agent's cancel of the call, as a low-level server's tool does (profile_propose closes its card on it).
+    tools: zodTools.map((each) => tool(each.name, each.description, each.shape, (args, extra) => each.call(args, callExtra(extra)) as Promise<CallToolResult>)),
   })
 }
 
