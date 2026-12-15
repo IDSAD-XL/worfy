@@ -5,11 +5,16 @@
 // (WORFY_CODEX=fake, which test/setup-contract.ts sets) under scriptNode() (test/script-node.ts), through
 // the spawn stand-in of the session part, as in test/contract/codex-session.test.ts; what worfy sent is
 // read from the fake's log (WORFY_CODEX_LOG). The tools are called over HTTP, as Codex calls them.
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+//
+// profile_propose (worfy-profile-proposal ticket 04): the Codex driver hands the canvas the asker over the Session's own
+// PermissionGate (src/main/agent/profile-change.ts), so a proposal made over the endpoint is a permission request of
+// the Session, Accept writing the field through the real bin/profile-set of a sandbox Harness home; the thread's config
+// lets Codex wait for it past its own limit of a tool call, and lets the call of profile_propose alone through unasked.
+import { execFileSync, spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { BrowserProfile } from '../../src/shared/browser/profiles'
@@ -21,12 +26,15 @@ import { CardAsk } from '../../src/main/cards/ask'
 import { sendFromCard } from '../../src/main/ipc/card-api'
 import { LayoutStore } from '../../src/main/layout/store'
 import { browserBindingForSession } from '../../src/main/mcp/browser-server'
-import { canvasBindingForSession } from '../../src/main/mcp/canvas-server'
+import { canvasBindingForSession, NO_PROFILE_CHANGE_MESSAGE, PROFILE_PROPOSE_WAIT_MS } from '../../src/main/mcp/canvas-server'
 import { startMcpHttpEndpoint, type McpHttpEndpoint } from '../../src/main/mcp/http-server'
+import type { ProfileSetRunner } from '../../src/main/ipc/pipeline'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexMcpSessions, type CodexMcpResolver } from '../../src/main/vendors/codex/mcp'
 import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
 import type { SessionHandle, SessionPart, SessionStart } from '../../src/main/vendors/session'
+import type { SessionLaunch } from '../../src/main/agent/session-settings'
+import { NODE } from '../harness-node'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -194,14 +202,18 @@ interface Mcp {
   endpoint: McpHttpEndpoint
 }
 
-/** The servers of a Session whose cwd is `root`, a Project's root; the data folder lies in it too. */
-async function mcpFor(root: string, listed: readonly string[] = ['worfy-canvas'], profiles: readonly BrowserProfile[] = []): Promise<Mcp> {
+/**
+ * The servers of a Session whose cwd is `root`, a Project's root; the data folder lies in it too. `profileSet`: the
+ * bin/profile-set profile_propose runs (the app's when absent).
+ */
+async function mcpFor(root: string, listed: readonly string[] = ['worfy-canvas'], profiles: readonly BrowserProfile[] = [], profileSet?: ProfileSetRunner): Promise<Mcp> {
   const store = new LayoutStore(() => join(root, 'data'), { write: () => undefined })
   const projects = () => [{ id: PROJECT, name: 'demo', path: root }]
   const endpoint = await startMcpHttpEndpoint()
   endpoints.push(endpoint)
+  const workflow = () => Promise.resolve({ epics: [], tickets: [], error: null })
   const resolver = codexMcpSessions({
-    canvas: (request) => canvasBindingForSession(request, { projects, dataDir: () => join(root, 'data'), layout: store, workflow: () => Promise.resolve({ epics: [], tickets: [], error: null }) }),
+    canvas: (request) => canvasBindingForSession(request, { projects, dataDir: () => join(root, 'data'), layout: store, workflow, ...(profileSet === undefined ? {} : { profileSet }) }),
     browser: (request) => browserBindingForSession(request, { projects, layout: store, profiles: () => profiles, live: pagelessLive }),
     allowlist: () => Promise.resolve(listed),
     endpoint: () => Promise.resolve(endpoint),
@@ -212,7 +224,21 @@ async function mcpFor(root: string, listed: readonly string[] = ['worfy-canvas']
 interface Server {
   url: string
   bearer_token_env_var: string
+  tool_timeout_sec?: number
+  tools?: Record<string, { approval_mode?: string }>
 }
+
+/**
+ * Codex's own limit of one MCP tool call when the server's config names none: "the default 60s per-tool timeout"
+ * (`mcp_servers.<id>.tool_timeout_sec`, Codex's configuration reference; DEFAULT_TOOL_TIMEOUT of codex-rs 0.166.0).
+ */
+const CODEX_DEFAULT_TOOL_TIMEOUT_SEC = 60
+
+/**
+ * What worfy-canvas has beyond its URL and token: a limit of a tool call no shorter than profile_propose's wait, and
+ * the call of profile_propose — that tool only — never asked of the person (`approve`: Codex's mode that never asks).
+ */
+const CANVAS_KEYS = { tool_timeout_sec: expect.any(Number), tools: { profile_propose: { approval_mode: 'approve' } } }
 
 /** The servers thread/start (or thread/resume) named, by name. */
 const serversOf = (request: Logged | undefined): Record<string, Server> =>
@@ -251,7 +277,8 @@ describe('a Codex Session: worfy\'s MCP servers', () => {
     expect(Object.keys(start?.params?.config as object).sort()).toEqual(['compact_prompt', 'mcp_servers.worfy-browser', 'mcp_servers.worfy-canvas'])
     const servers = serversOf(start)
     for (const [name, server] of Object.entries(servers)) {
-      expect(server).toEqual({ url: expect.stringMatching(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/mcp/${name}$`)), bearer_token_env_var: 'WORFY_MCP_TOKEN' })
+      // worfy-canvas also gets the keys of profile_propose (worfy-profile-proposal ticket 04): CANVAS_KEYS.
+      expect(server).toEqual({ url: expect.stringMatching(new RegExp(`^http://127\\.0\\.0\\.1:\\d+/mcp/${name}$`)), bearer_token_env_var: 'WORFY_MCP_TOKEN', ...(name === 'worfy-canvas' ? CANVAS_KEYS : {}) })
     }
     // The instructions a Claude Session gets in its system prompt: where the Cards go, how the Browser is driven.
     expect(start?.params?.developerInstructions).toContain(mcp.cardsDir)
@@ -434,5 +461,227 @@ describe('a Codex Session: worfy\'s MCP servers', () => {
     } finally {
       registry.closeAll()
     }
+  })
+})
+
+// --- profile_propose (worfy-profile-proposal ticket 04) ---------------------------------------------------------
+
+const BIN = join(REPO, 'harness', 'bin')
+const PROPOSAL = { field: 'workflow.ci_check', value: 'ci-ok', reason: 'land merges nothing without it; the current value names no check' }
+const SANDBOX_PROFILE = {
+  schema: 2,
+  name: 'demo',
+  title: 'Demo',
+  mode: 'full',
+  commands: { test: 'make test', verify: 'make check' },
+  tickets: { path: '.scratch/<epic>/issues/NN-*.md', branch: '<epic>/<NN>' },
+  workflow: { finish: 'pr-green-ci', folder: null, ci_check: 'ci-old' },
+  review: { lenses: ['correctness'] },
+  github: { account: 'demo-bot' },
+}
+
+/** The registries of the Sessions below; closed before the hooks above end the processes and remove the folders. */
+const registries: SessionRegistry[] = []
+afterEach(() => {
+  for (const registry of registries.splice(0)) registry.closeAll()
+})
+
+type PermissionRequest = Extract<AgentEvent, { type: 'permission_request' }>
+type ToolAnswer = { result?: { content?: { text?: string }[]; isError?: boolean } } | null
+
+function git(cwd: string, ...args: string[]): string {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env, encoding: 'utf8' })
+}
+
+/** The Profile of the Project at `repo` in a sandbox Harness home, and the real bin/profile-set and bin/profile over it. */
+interface Sandbox {
+  profileSet: ProfileSetRunner
+  /** What bin/profile prints of `field`. */
+  field: (field: string) => string
+  /** The text of profile.json. */
+  text: () => string
+}
+
+function sandboxProfile(repo: string): Sandbox {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-codex-propose-')))
+  roots.push(scratch)
+  const harnessHome = join(scratch, 'hh')
+  const projectDir = join(harnessHome, 'projects', 'demo')
+  mkdirSync(join(scratch, 'home'), { recursive: true })
+  mkdirSync(join(harnessHome, 'gate'), { recursive: true })
+  mkdirSync(projectDir, { recursive: true })
+  git(repo, 'init', '-q')
+  writeFileSync(join(harnessHome, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: 'demo', match: repo, profile: 'demo' }] }))
+  const profileJson = join(projectDir, 'profile.json')
+  writeFileSync(profileJson, `${JSON.stringify(SANDBOX_PROFILE, null, 2)}\n`)
+  writeFileSync(join(projectDir, 'rules.md'), '# demo rules\n')
+  git(harnessHome, 'init', '-q')
+  git(harnessHome, 'add', '-A')
+  git(harnessHome, 'commit', '-q', '-m', 'init')
+  // The temporary homes only: nothing of the machine's registry or profiles.
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(scratch, 'home'), USERPROFILE: join(scratch, 'home'), HARNESS_HOME: harnessHome }
+  delete env.CLAUDE_GATE_CONFIG
+  delete env.CLAUDE_PROFILES_DIR
+  delete env.EVAL_HARNESS_HOME
+  delete env.ELECTRON_RUN_AS_NODE
+  const profileSet: ProfileSetRunner = (args, stdin) =>
+    new Promise((done, fail) => {
+      const child = spawn(NODE, [join(BIN, 'profile-set'), ...args], { env, windowsHide: true })
+      let stdout = ''
+      let stderr = ''
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
+      child.on('error', fail)
+      child.on('close', (code) => done({ code, stdout, stderr }))
+      child.stdin.end(stdin ?? '')
+    })
+  return {
+    profileSet,
+    field: (field) => spawnSync(NODE, [join(BIN, 'profile'), '-C', repo, '--field', field], { env, encoding: 'utf8', windowsHide: true }).stdout.trim(),
+    text: () => readFileSync(profileJson, 'utf8'),
+  }
+}
+
+interface Proposing {
+  withMcp: Fake
+  sandbox: Sandbox
+  session: ReturnType<SessionRegistry['start']>
+  /** Every event of the Session, as its window gets them. */
+  events: AgentEvent[]
+  /** The thread's worfy-canvas, as thread/start gave it to Codex. */
+  canvas: Server
+  /** profile_propose over the endpoint, as Codex calls it, with the token of the Session's process. */
+  propose: (signal?: AbortSignal) => Promise<ToolAnswer>
+}
+
+/**
+ * A Session of the sandbox Project through the app's SessionRegistry over the Codex driver on the fake app-server,
+ * the canvas the app's canvasBindingForSession, once its thread has started.
+ */
+async function proposing(launch?: SessionLaunch): Promise<Proposing> {
+  const withMcp = fake('turn')
+  const sandbox = sandboxProfile(withMcp.root)
+  withMcp.mcp = (await mcpFor(withMcp.root, ['worfy-canvas'], [], sandbox.profileSet)).resolver
+  const registry = new SessionRegistry(withMcp.part)
+  const events: AgentEvent[] = []
+  registries.push(registry)
+  const session = registry.start(withMcp.root, undefined, (_id, event) => events.push(event), DEFAULT_SETTINGS, launch)
+  await eventually(() => withMcp.requests('thread/start').length === 1 && session.state === 'idle', 'the thread starts')
+  const canvas = serversOf(withMcp.requests('thread/start')[0])['worfy-canvas']!
+  const token = withMcp.launches[0]?.env.WORFY_MCP_TOKEN
+  const propose = async (signal?: AbortSignal): Promise<ToolAnswer> => {
+    const response = await fetch(canvas.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'profile_propose', arguments: PROPOSAL } }),
+      ...(signal === undefined ? {} : { signal }),
+    })
+    const body = await response.text()
+    return body === '' ? null : (JSON.parse(body) as ToolAnswer)
+  }
+  return { withMcp, sandbox, session, events, canvas, propose }
+}
+
+const requestsOf = (events: readonly AgentEvent[]): PermissionRequest[] => events.filter((event): event is PermissionRequest => event.type === 'permission_request')
+const answerText = (answer: ToolAnswer): string => (answer?.result?.content ?? []).map((part) => part.text ?? '').join('')
+
+/** The one open request of the Session once it is there. */
+async function opened(at: Proposing): Promise<PermissionRequest> {
+  await vi.waitFor(() => expect(requestsOf(at.events)).toHaveLength(1), { timeout: ANSWER_MS })
+  return requestsOf(at.events)[0]!
+}
+
+describe('profile_propose in a Codex Session asks on the Session\'s own gate', () => {
+  it('a proposal is a permission request with Accept and Decline; Accept writes the field into the Profile', async () => {
+    const at = await proposing()
+    const answer = at.propose()
+    const request = await opened(at)
+
+    expect(request).toMatchObject({ toolName: 'profile_propose', title: 'Agent proposes workflow.ci_check = ci-ok', description: PROPOSAL.reason })
+    expect(request.input).toEqual({ field: 'workflow.ci_check', current: 'ci-old', proposed: 'ci-ok', reason: PROPOSAL.reason })
+    // The buttons of the card: Accept and Decline, never an Always allow.
+    expect(request.options.map((option) => option.label)).toEqual(['Accept', 'Decline'])
+    expect(request.options.map((option) => option.kind)).toEqual(['allow', 'deny'])
+    expect(at.session.answerPermission(request.requestId, 'allow')).toBe(true)
+
+    const result = await answer
+    expect(result?.result?.isError).not.toBe(true)
+    expect(answerText(result)).toBe('Written: workflow.ci_check = ci-ok')
+    expect(at.sandbox.field('workflow.ci_check')).toBe('ci-ok')
+  })
+
+  it('Codex lets the call of profile_propose through unasked — that tool only: no other tool and no default of the server is named', async () => {
+    const at = await proposing()
+    expect(at.canvas.tools).toEqual({ profile_propose: { approval_mode: 'approve' } })
+    expect(Object.keys(at.canvas)).not.toContain('default_tools_approval_mode')
+    // The Browser's server keeps Codex's own approvals.
+    const browser = serversOf(at.withMcp.requests('thread/start')[0])['worfy-browser']
+    expect(browser === undefined ? undefined : Object.keys(browser).sort()).toEqual(['bearer_token_env_var', 'url'])
+  })
+
+  it('the agent cancels the call: the card closes, and a late Accept finds no request and writes nothing', async () => {
+    const at = await proposing()
+    const before = at.sandbox.text()
+    const call = new AbortController()
+    const answer = at.propose(call.signal)
+    answer.catch(() => undefined)
+    const request = await opened(at)
+    call.abort()
+
+    await expect(answer).rejects.toThrow()
+    await vi.waitFor(() => expect(at.events).toContainEqual(expect.objectContaining({ type: 'permission_resolved', requestId: request.requestId, decision: 'cancelled' })), { timeout: ANSWER_MS })
+    expect(at.session.openRequests()).toEqual([])
+    expect(at.session.answerPermission(request.requestId, 'allow')).toBe(false)
+    expect(at.sandbox.text()).toBe(before)
+  })
+
+  it('a wait past Codex\'s default limit of a tool call does not end the call: the thread raises the limit for worfy-canvas, and the card still answers after it', async () => {
+    const at = await proposing()
+    // Codex waits for the tool at least as long as the tool waits for the owner, which is more than its default.
+    expect(at.canvas.tool_timeout_sec).toBeGreaterThanOrEqual(PROFILE_PROPOSE_WAIT_MS / 1000)
+    expect(PROFILE_PROPOSE_WAIT_MS / 1000).toBeGreaterThan(CODEX_DEFAULT_TOOL_TIMEOUT_SEC)
+
+    // The app's clock, which the tool's own wait runs on, moves past the default limit while the card is open.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    try {
+      const answer = at.propose()
+      let settled = false
+      void answer.finally(() => (settled = true)).catch(() => undefined)
+      const request = await opened(at)
+      await vi.advanceTimersByTimeAsync((CODEX_DEFAULT_TOOL_TIMEOUT_SEC + 1) * 1000)
+      expect(settled).toBe(false)
+      expect(at.session.openRequests().map((open) => open.requestId)).toEqual([request.requestId])
+
+      at.session.answerPermission(request.requestId, 'allow')
+      expect(answerText(await answer)).toBe('Written: workflow.ci_check = ci-ok')
+      expect(at.sandbox.field('workflow.ci_check')).toBe('ci-ok')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('where nobody accepts a proposal, a Codex Session shows no card', () => {
+  it('an unattended Session: the tool refuses with what to do instead, and no permission_request goes out', async () => {
+    const at = await proposing({ unattended: true })
+    const before = at.sandbox.text()
+    const result = await at.propose()
+
+    expect(result?.result?.isError).toBe(true)
+    expect(answerText(result)).toBe(NO_PROFILE_CHANGE_MESSAGE)
+    expect(requestsOf(at.events)).toEqual([])
+    expect(at.sandbox.text()).toBe(before)
+  })
+
+  it('a Product Session: the refusal of the tool, and no permission_request', async () => {
+    const at = await proposing({ unattended: false, kind: 'product' })
+    const before = at.sandbox.text()
+    const result = await at.propose()
+
+    expect(result?.result?.isError).toBe(true)
+    expect(answerText(result)).toBe(NO_PROFILE_CHANGE_MESSAGE)
+    expect(requestsOf(at.events)).toEqual([])
+    expect(at.sandbox.text()).toBe(before)
   })
 })

@@ -71,6 +71,7 @@ import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { approvalMode, reportedOutcome } from '../../agent/auto-approve/mode'
 import { createParker, type ParkEnd } from '../../agent/auto-approve/park'
 import type { Decision } from '../../agent/auto-approve/policy'
+import { profileChangeAsker } from '../../agent/profile-change'
 import { EPIC_VARIABLE, guardVariables, type ApprovalDecided, type PermissionAsk, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
 import type { CodexAppServer } from './app-server'
 import { approvalAsk, codexPinConfig, codexPinned, decisionOf, isApprovalRequest, parkedCard, policyRequestOf, UNATTENDED_DECLINED_MESSAGE, withGrantRoot, type CodexApprovalRequest, type CodexDecision } from './approvals'
@@ -954,8 +955,10 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
   const session = new CodexSession(opts, preset.id, options.limits, options.openUrl, options.mcpLoginTimeoutMs, options.usage)
   const { CodexAppServer, OUTPUT_AFTER_EXIT_MS } = await import('./app-server')
   const spawnProcess = options.spawnProcess ?? spawn
-  // The servers' token goes to the process through its environment only (mcp.ts, MCP_TOKEN_ENV).
-  const mcp = (await options.mcp?.({ cwd: opts.cwd, resume, unattended: opts.unattended })) ?? null
+  // The servers' token goes to the process through its environment only (mcp.ts, MCP_TOKEN_ENV). profile_propose asks
+  // on this Session's gate (worfy-profile-proposal ticket 04), as for Claude Code; a Product Session proposes nothing.
+  const mcp =
+    (await options.mcp?.({ cwd: opts.cwd, resume, unattended: opts.unattended, ...(opts.kind === 'product' ? {} : { profileChange: profileChangeAsker(opts) }) })) ?? null
   let token: string | null = null
   try {
     token = (await options.ghToken?.(opts.cwd)) ?? null
