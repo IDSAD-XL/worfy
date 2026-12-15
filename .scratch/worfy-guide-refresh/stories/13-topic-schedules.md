@@ -32,33 +32,34 @@ Code: `src/shared/guide/registry.ts:36-38` · key lines: 37
 
 ## 3. Схема простого уровня: Session run-а внутри Canvas
 
-Code: `src/renderer/guide/topics/schedules/spec.ts:12-28` · key lines: 13, 19, 20, 23, 26
+Code: `src/renderer/guide/topics/schedules/spec.ts:12-29` · key lines: 14, 20, 21, 24, 28
 
 ```ts
-  // The Session of a run is a Node on the Project's Canvas (schedules.md:4-5): it lies inside the Canvas frame.
-  frames: [{ block: 'canvas', kind: 'canvas', x: 510, y: 40, width: 240, height: 200 }],
+  // The Session of a run is a Node on the Project's Canvas (schedules.md:4-5): it lies inside the Canvas frame. The
+  // frame is as narrow as the run allows, so the labels of the Edges that leave it stand off its lines.
+  frames: [{ block: 'canvas', kind: 'canvas', x: 535, y: 40, width: 190, height: 200 }],
   blocks: [
     // Where a Schedule is made: the Schedules view with its editor, and the Assistant's chat.
     { id: 'view', x: 16, y: 60, group: 'machine' },
     { id: 'assistant', x: 16, y: 250, group: 'agents' },
     // The Schedule, and the Needs you of the Project panel under it.
-    { id: 'schedule', x: 260, y: 155, group: 'agents' },
-    { id: 'needsYou', x: 260, y: 330, group: 'project', topic: 'sessions', page: 'docs/features/project-panel.md' },
+    { id: 'schedule', x: 230, y: 155, group: 'agents' },
+    { id: 'needsYou', x: 230, y: 330, group: 'project', topic: 'sessions', page: 'docs/features/project-panel.md' },
     // On the Canvas: the Session of a run.
-    { id: 'canvas', x: 522, y: 24, group: 'project', topic: 'canvas', page: 'docs/features/canvas.md', shape: 'tab', width: 92 },
-    { id: 'run', x: 550, y: 115, group: 'agents' },
-    // Outside the Canvas: the run's worktree, the Limits checked before it, its History.
-    { id: 'worktree', x: 800, y: 115, group: 'project' },
-    { id: 'limits', x: 550, y: 340, group: 'machine', topic: 'sessions', page: 'docs/features/transcripts-and-usage.md' },
-    { id: 'history', x: 800, y: 300, group: 'machine' },
+    { id: 'canvas', x: 547, y: 24, group: 'project', topic: 'canvas', page: 'docs/features/canvas.md', shape: 'tab', width: 92 },
+    { id: 'run', x: 555, y: 115, group: 'agents' },
+    // Outside the Canvas: the run's History beside it; the Limits checked before it and its worktree below.
+    { id: 'history', x: 800, y: 115, group: 'machine' },
+    { id: 'limits', x: 555, y: 340, group: 'machine', topic: 'sessions', page: 'docs/features/transcripts-and-usage.md' },
+    { id: 'worktree', x: 800, y: 340, group: 'project' },
   ],
 ```
 
 - Что делает: ставит блоки схемы. Session run-а стоит внутри рамки Canvas, потому что run — это Session Node на Canvas
   Project-а. Worktree, Limits и History стоят снаружи. Schedule и run окрашены группой `agents`, как блок Schedule на Map.
 - Почему здесь: Ticket называет состав Scene (Schedule, Accept, run, worktree, Needs you), а spec Epic-а — правило
-  «положение означает принадлежность» и группы цветов `scene-colours.ts`. Координаты подобраны так, чтобы горящие подписи
-  связей не пересекались (бриф).
+  «положение означает принадлежность» и группы цветов `scene-colours.ts`. Координаты подобраны так, чтобы горящая подпись
+  связи не касалась ни другой подписи, ни любого блока (включая свои два), ни линии рамки (бриф, ревью раунда 1).
 - Без него: у Topic-а не было бы схемы, а Session run-а вне рамки читалась бы как вещь вне Canvas.
 - Требование: [Что делаем, п. 5](../issues/13-topic-schedules.md#что-делаем)
 - Риски и пробелы test-ов: как схема выглядит, test-ы не проверяют: это пункт «вручную» со снимками. Перекрытие подписей
@@ -66,7 +67,7 @@ Code: `src/renderer/guide/topics/schedules/spec.ts:12-28` · key lines: 13, 19, 
 
 ## 4. Шаги проигрывателя идут по пути Schedule
 
-Code: `src/renderer/guide/topics/schedules/spec.ts:42-48` · key lines: 44, 47
+Code: `src/renderer/guide/topics/schedules/spec.ts:43-49` · key lines: 45, 48
 
 ```ts
   steps: [
@@ -102,7 +103,7 @@ mutant-а красные: чужой заголовок в реестре, не�
 1. Почему блок Needs you зажигается и на шаге Accept, и на шаге паузы?
    - Ответ: Needs you панели Project-а показывает и Schedule без Accept (Review), и Schedule на паузе после трёх неудач
      (Resume).
-   - Строки: `src/renderer/guide/topics/schedules/spec.ts:44`, `src/renderer/guide/topics/schedules/spec.ts:47`
+   - Строки: `src/renderer/guide/topics/schedules/spec.ts:45`, `src/renderer/guide/topics/schedules/spec.ts:48`
 2. Почему блок run стоит внутри рамки Canvas, а worktree — снаружи?
    - Ответ: run — это Session Node на Canvas Project-а, а worktree — папка в репозитории, не Node.
-   - Строки: `src/renderer/guide/topics/schedules/spec.ts:13`, `src/renderer/guide/topics/schedules/spec.ts:23`, `src/renderer/guide/topics/schedules/spec.ts:25`
+   - Строки: `src/renderer/guide/topics/schedules/spec.ts:14`, `src/renderer/guide/topics/schedules/spec.ts:24`, `src/renderer/guide/topics/schedules/spec.ts:28`

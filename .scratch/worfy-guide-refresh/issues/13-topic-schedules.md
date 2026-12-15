@@ -48,11 +48,11 @@ worktree. Schedule существует только после Accept поль�
 - [ ] Topic не говорит ничего, чему противоречит `schedules.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет `schedules.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `schedules`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no schedules line · mac - · c4cd158cc496d9aacff8179378881c85f043da86
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no schedules line · mac - · 37285a23d6e86243914409dadd2320f299e1592c
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide-window.test.tsx` exit 0 · mac - · c4cd158cc496d9aacff8179378881c85f043da86
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx test/unit/guide-window.test.tsx` exit 0 · mac - · 37285a23d6e86243914409dadd2320f299e1592c
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/palette-commands.test.tsx` exit 0 · mac - · c4cd158cc496d9aacff8179378881c85f043da86
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/palette-commands.test.tsx` exit 0 · mac - · 37285a23d6e86243914409dadd2320f299e1592c
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Schedules: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Schedules.
 
@@ -98,10 +98,12 @@ Topic `schedules` (`src/renderer/guide/topics/schedules/`): `Scene.tsx` (про�
   команда палитры не уступает первое место строке Guide: Schedules по своему названию и ключам; `schedules`,
   `scheduled sessions`, `scheduled runs`, `cron`, `timer` первым находят вид Schedules; четыре ключа Topic-а первым
   находят Guide: Schedules.
-- Подписи связей не перекрываются. Для каждого шага и для hover над каждым блоком обеих схем, на EN и RU, рамка каждой
-  горящей подписи посчитана из `edgeShape` (`src/renderer/guide/scene/model.ts`) шириной 6,2 × символы + 14 и высотой
-  19 (`LivingScene.tsx:55-56`, `:311-316`): ни одна пара горящих подписей не пересекается, ни одна подпись не заходит
-  на чужой блок и за `viewBox`, блоки не пересекаются друг с другом. Помощник проверки не в commit-е.
+- Подписи связей не перекрываются (исправлено в раунде 2). Для каждого шага и для hover над каждым блоком обеих схем, на
+  EN и RU, рамка каждой горящей подписи посчитана из `edgeShape` (`src/renderer/guide/scene/model.ts`) шириной
+  6,2 × символы + 14 и высотой 19 (`LivingScene.tsx:55-56`, `:311-316`). Проверка с допуском 0 px (касание считается):
+  горящие подписи не касаются друг друга, ни одного блока, включая два блока своей связи, линий рамки Canvas и края
+  `viewBox`; блоки не пересекаются друг с другом. В раунде 1 эта проверка пропускала блоки самой связи, и две подписи
+  Flow лежали на углах блоков `worktree` и `session`. Помощник проверки не в commit-е.
 
 Пункты «Что происходит», которых в Topic-е нет: состояние Active названо не по имени, а через Accept; Finished, Delete,
 правило RRULE по частям, переход на летнее время, Remove worktree и вид на Linked machine с Read only — подробности
@@ -137,8 +139,8 @@ machine (Under the hood), Windows (limits).
 | Flow: Checks «Project, model, consent, Limits», связь «fingerprint», «go or Skipped» | `s.md:144-146`, `:183`, `src/main/schedules/run.ts:5-9` |
 | Flow: Scheduler «one timer, at most an hour», связи «next date», «starts» | `s.md:312-314`, `src/main/schedules/scheduler.ts:5-7` |
 | Flow: History file «runs/<id>.json, last 50», связи «outcome», «schedules.history» | `s.md:168-169`, `src/renderer/schedules/ScheduleHistory.tsx:35` |
-| Flow: Scheduled run «2 hours at most»; Worktree «no upstream, no git hooks», «git worktree add»; Session «Claude Code or Codex, unattended», «the prompt, first» | `s.md:62`, `:194-196`, `:227`, `src/main/schedules/run.ts:10-17` |
-| UTH 1: отпечаток SHA-256 prompt-а, id Project-а, Vendor-а и id модели, время и откуда; пересчёт перед каждым run-ом; правка руками — Needs Accept; имя, правило, Limits — Save | `s.md:143-146`, `:101`, `:75` |
+| Flow: Scheduled run «2 hours at most»; Worktree «no upstream, no git hooks», «worktree add»; Session «Claude Code or Codex, unattended», «prompt first» | `s.md:62`, `:194-196`, `:227`, `src/main/schedules/run.ts:10-17` |
+| UTH 1: отпечаток SHA-256 prompt-а, id Project-а, Vendor-а и id модели, время и откуда; пересчёт перед каждым run-ом; правка одного из четырёх руками — Needs Accept; в редакторе или карточке чата такое изменение заканчивается новым Accept; имя, правило, Limits — Save | `s.md:143-146`, `:101`, `:73-75`, `assistant.md:149-153` |
 | UTH 2: даты считает worfy одним модулем в поясе правила, редактор, карточка и планировщик берут счёт main; один таймер, без планировщика ОС; catch-up только для последней даты не старше 6 часов, остальные — строка Missed; рестарт меньше часа назад — может продолжиться, иначе Interrupted | `s.md:149-151`, `:312`, `:237-240`, `:244-249` |
 | UTH 3: push на Claude Code ждёт Allow или Deny не дольше 60 минут, на Codex отклоняется сразу; Linked machine видит Schedules и History, с Full access только Pause; состояние в папке данных, не в репозитории | `s.md:203-205`, `:289-292`, `:139` |
 | Limits 1: собственный порог или Settings → Schedules (5 часов, 80 %), на пороге — Skipped без позднего старта; идущий run не останавливается | `s.md:107-111` |
@@ -154,3 +156,26 @@ machine (Under the hood), Windows (limits).
 `guide-content.test.tsx` «each title of the registry is the title of en.json»; путь `src/main/schedules/limit.ts` в
 Under the hood — красный «Under the hood describes exactly the files topic.json names»; в `ru.json` нет `step5` — красный
 «every string has its English and its Russian version». Gate по брифу не запускался. Tokens автора агенту не известны.
+
+### Раунд 2
+
+Ревью раунда 1 — REJECTED: две med-находки и две low.
+
+- med: подписи Flow «git worktree add» и «the prompt, first» лежали на углах блоков `worktree` и `session` на несколько
+  px при hover. Подписи сокращены до «worktree add» и «prompt first» (RU «worktree add», «prompt первым»). Теперь рамки
+  стоят между x 700 и 800, блоки не касаются.
+- Проверка подписей исправлена: она сверяет каждую горящую подпись с каждым блоком, включая блоки самой связи, с допуском
+  0 px, и с линиями рамки Canvas. До исправления новая проверка была красной на head раунда 1 (24 случая: две находки
+  Flow и подписи на линиях рамки), после — `problems: 0`, EN и RU.
+- low: подписи Scene «at its date», «3 failed: pause» и «works in» стояли на линиях рамки Canvas (x 510 и 750). Рамка
+  сужена до x 535–725, Schedule и Needs you сдвинуты влево (x 230), run — на x 555. History встал справа от run (связь
+  «a line» поперёк промежутка 715–800), worktree — справа внизу (x 800, y 340), связь «works in» идёт из низа run под
+  рамкой. RU «3 неудачи: пауза» стала «3 сбоя: пауза», чтобы подпись не доставала до рамки.
+- low: `underTheHood.text[0]` читался так, будто правка в редакторе всегда кончается Needs Accept. Теперь там сказано:
+  правка одного из четырёх полей в файле руками оставляет Needs Accept, а в редакторе или карточке чата такое изменение
+  заканчивается новым Accept (`s.md:73-75`, `:101`, `assistant.md:149-153`). EN и RU.
+
+Проверки раунда 2 на 37285a23: guide test-ы по именам, `test/unit/map-of-worfy-svg.test.tsx`,
+`test/unit/palette-commands.test.tsx`, `test/unit/feature-pages-line-ends.test.ts`,
+`test/contract/feature-pages-in-build.test.ts` (14 файлов, 290 test-ов) — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0;
+`node scripts/guide-lag.mjs` — exit 0, строки `schedules` нет.
