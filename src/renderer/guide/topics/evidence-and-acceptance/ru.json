@@ -1,0 +1,105 @@
+{
+  "title": "Evidence и Acceptance",
+  "summary": [
+    "Evidence — строка под пунктом done-раздела Ticket-а: что доказало пункт, где его проверили и на каком commit-е. Карточка Ticket-а считает доказанные пункты. Acceptance — список проверок, которые ждут вас во всех Project-ах Machine: вы отмечаете каждую Pass или Fail, и Orchestrator записывает ваше решение строкой Evidence."
+  ],
+  "scene": {
+    "description": "Evidence и Acceptance в worfy. Implementer пишет в файл Ticket-а строки test-run, gate и commit; Orchestrator пишет строки review, ci-check и owner-check. Снимок или клип становится строкой screenshot или video, а privacy check читает его метаданные. Карточка Ticket-а на Canvas показывает Evidence n/m. Ручные пункты, которые ждут, попадают в вид Acceptance; там вы выбираете Pass или Fail, и worfy отправляет Orchestrator-у Record owner check. Stable copy говорит, есть ли изменение в вашей копии.",
+    "labels": {
+      "canvas": "Canvas",
+      "canvasNote": "здесь лежит карточка Ticket-а",
+      "card": "Карточка Ticket-а",
+      "cardNote": "Evidence n/m; матрица в Focus mode",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "проверки, которые ждут вас",
+      "owner": "Вы",
+      "ownerNote": "проверяете в копии, на платформе",
+      "ticket": "Файл Ticket-а",
+      "ticketNote": "пункты done-раздела и их строки",
+      "stable": "Stable copy",
+      "stableNote": "есть ли изменение в вашей копии?",
+      "implementer": "Implementer",
+      "implementerNote": "доказывает свои пункты до PR",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "пишет при закрытии и по вашему слову",
+      "pictures": "Снимок, клип",
+      "picturesNote": "из fixture-сборки worfy",
+      "privacy": "Privacy check",
+      "privacyNote": "личные данные, которые опубликует ветка",
+      "testRun": "test-run, gate, commit",
+      "closeLines": "review, ci-check, owner-check",
+      "pictureLine": "screenshot, video",
+      "chip": "Evidence n/m",
+      "waits": "ручные пункты, что ждут",
+      "decision": "Pass или Fail",
+      "record": "Record owner check",
+      "inCopy": "в вашей Stable copy?",
+      "metadata": "метаданные",
+      "step1": "Каждая строка Evidence под пунктом говорит, что его доказало, на какой платформе и в какой копии, на каком commit-е. Implementer пишет строки test-run, gate и commit до своего PR; Orchestrator пишет review и ci-check при закрытии. Пункт бывает Verified, Not verified или Failed — когда его последняя строка говорит fail.",
+      "step2": "Карточка Ticket-а показывает Evidence n/m: зелёный, когда доказан каждый пункт, красный, когда один упал. В Focus mode матрица Evidence показывает каждый пункт с его состоянием и строками; SHA открывает свой commit, PR #N — свой pull request.",
+      "step3": "Ручной пункт без отметки и без доказательства ждёт в Acceptance — виде над всеми Project-ами Machine. Вы выбираете Pass или Fail; worfy отправляет Record owner check Orchestrator-у, и его skill owner-check пишет строку. Pass отмечает пункт, Fail заводит Ticket на доработку.",
+      "step4": "В Project-е собственного репозитория worfy пункт Ready to check говорит, есть ли его изменение в вашей Stable copy. Если ещё нет, пункт ждёт в Update first, с кнопкой Update worfy, когда изменение есть в Available update.",
+      "step5": "Пункту о том, как что-то выглядит, нужен снимок в обеих темах; пункту о движении — клип с contact sheet, оба из fixture-сборки worfy. Пиксели проверяют глазами и пишут дату в scrub:; privacy check читает метаданные, а не пиксели."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных Evidence и Acceptance. В renderer: чип и матрица Evidence и вид Acceptance. В main process: чтение workflow, сервис Acceptance, строка Stable copy и ActionLauncher. Вне worfy: файлы Ticket-ов. В Claude Code: Orchestrator и ticket evidence из Harness, который он запускает. Чтение разбирает done-раздел каждого файла Ticket-а и отправляет пункты с их состояниями чипу и матрице; сервис Acceptance считает очередь по той же модели workflow, добавляет строку Stable copy и отправляет очередь событием acceptance.changed. Решение идёт обратно через actions.ownerCheck; launcher отправляет Record owner check Orchestrator-у, его skill owner-check запускает ticket evidence, и тот пишет строку в файл Ticket-а.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "outside": "ВНЕ WORFY",
+        "claude": "CLAUDE CODE",
+        "matrix": "Чип и матрица",
+        "matrixNote": "считает evidenceSummary",
+        "view": "Вид Acceptance",
+        "viewNote": "рисует очередь из main",
+        "reader": "Чтение workflow",
+        "readerNote": "evidenceItems каждого Ticket-а",
+        "queue": "Сервис Acceptance",
+        "queueNote": "группы и отметки Sent",
+        "stableLine": "StableLine",
+        "stableLineNote": "спрашивает gh и git, хранит ответы",
+        "launcher": "ActionLauncher",
+        "launcherNote": "ownerCheck заполняет шаблон",
+        "ticketFile": "Файлы Ticket-ов",
+        "ticketFileNote": "done-разделы, строки Evidence",
+        "cli": "ticket evidence",
+        "cliNote": "единственный, кто пишет строку",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "Session Project-а",
+        "doneSections": "done-разделы",
+        "items": "пункты, состояния",
+        "model": "модель workflow",
+        "line": "строка Stable copy",
+        "changed": "acceptance.changed",
+        "ownerCheck": "actions.ownerCheck",
+        "record": "Record owner check",
+        "skill": "skill owner-check",
+        "writes": "пишет строку"
+      }
+    },
+    "text": [
+      "Файл Ticket-а — источник правды, и worfy его только читает (ADR-0002): worfy не пишет строк и не отмечает пунктов. ticket evidence из Harness — единственный, кто пишет строку. Он отказывает строке, которую не принимает грамматика, и файлу снимка или клипу без даты scrub:. Строка привязана к commit-у и называет платформу, никогда не имя хоста. worfy не сверяет строку с её источником: строка — честная запись с видимым состоянием.",
+      "Очередь Acceptance считается в main по модели workflow каждого Project-а. В Ready to check — ждущий пункт, чьё изменение влито или чей Ticket ждёт вас; в Update first — пункт, чьего изменения ещё нет в вашей Stable copy; в Waits for you — Ticket, заблокированный с Waits: owner, без ждущих пунктов; в Failed — ручной пункт, чья последняя строка говорит fail. Решение читается Sent, пока не придёт его строка owner-check, и Not recorded yet после 24 часов без неё. Вид открывается с его View button, из раздела Acceptance в sidebar, из Needs you панели Project-а, из Command palette и из уведомления «is waiting for you» о Ticket-е, который есть в очереди. Окно на Linked machine показывает очередь той Machine; с Read only Pass и Fail неактивны.",
+      "Privacy check, evidence-check, читает то, что ветка добавляет в Tickets root: пути домашних папок, имена хостов, адреса Tailscale, UUID, адреса e-mail, токены и слова вашего личного списка. У снимка он читает метаданные, а новой картинке нужна её строка со scrub:. ticket evidence, land и pnpm lint останавливаются на находке; исправление — замена вида ~, <home>, <host> или <uuid>. Он не ловит текст на пикселях, кадры между секундами contact sheet клипа и имя в форме, которой он не знает."
+    ],
+    "files": {
+      "harness/bin/ticket": "ticket evidence: матрица и единственный, кто пишет строку",
+      "src/shared/workflow/evidence.ts": "Грамматика и правила состояний, копия worfy",
+      "src/main/workflow/reader.ts": "Читает пункты вместе с Ticket-ом",
+      "src/renderer/canvas/nodes/EvidenceMatrix.tsx": "Матрица Evidence в Focus mode",
+      "src/shared/acceptance/queue.ts": "Какой пункт ждёт вас, и группы",
+      "src/main/acceptance/service.ts": "Очередь по всем Project-ам, отметки Sent",
+      "src/main/acceptance/stable-line.ts": "Строка Stable copy",
+      "src/renderer/acceptance/AcceptanceView.tsx": "Вид, его две панели и строка решения",
+      "harness/bin/evidence-check": "Privacy check"
+    },
+    "limits": [
+      "Клип — .webm или .mp4 не длиннее 60 с и не больше 8 МБ, без звука, с contact sheet <name>.sheet.png рядом.",
+      "Одна строка review ничего не доказывает; ручной пункт доказывает только прошедшая строка owner-check, screenshot или video.",
+      "Fail требует комментария. Пока в Project-е пункта идёт Autopilot, Pass и Fail неактивны.",
+      "Пункт Ticket-а, закрытого больше 14 дней назад, уходит в Older. Строку Stable copy, которую не удалось проверить, спрашивают снова примерно через 5 минут."
+    ]
+  }
+}

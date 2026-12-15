@@ -1,0 +1,17 @@
+{
+  "sources": [
+    { "page": "docs/features/evidence.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/acceptance.md", "sha": "0ca05c7a" }
+  ],
+  "files": [
+    "harness/bin/ticket",
+    "src/shared/workflow/evidence.ts",
+    "src/main/workflow/reader.ts",
+    "src/renderer/canvas/nodes/EvidenceMatrix.tsx",
+    "src/shared/acceptance/queue.ts",
+    "src/main/acceptance/service.ts",
+    "src/main/acceptance/stable-line.ts",
+    "src/renderer/acceptance/AcceptanceView.tsx",
+    "harness/bin/evidence-check"
+  ]
+}
