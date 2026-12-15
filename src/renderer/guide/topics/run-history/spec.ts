@@ -90,8 +90,8 @@ export const RUN_HISTORY_FLOW: SceneSpec = {
     { from: 'service', to: 'journal', label: 'tails' },
     { from: 'service', to: 'gateLogs', label: 'readsOnce' },
     { from: 'service', to: 'github', label: 'asksGh' },
-    // The facts go down to the worker, the timeline comes back up: out of the service's bottom, into the worker's
-    // top, apart.
+    // The facts go down from the service's bottom into the worker's top; the timeline comes back up into the
+    // service's right side, so neither line nor label runs over LedgerService or the other.
     { from: 'service', to: 'worker', label: 'facts', fromSide: 'bottom', toSide: 'top', fromShift: 40, toShift: -40 },
     { from: 'worker', to: 'service', label: 'timeline', fromSide: 'top', toSide: 'right', fromShift: 40, toShift: 14 },
     { from: 'worker', to: 'transcripts', label: 'tailsNew' },
