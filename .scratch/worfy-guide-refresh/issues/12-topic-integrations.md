@@ -76,7 +76,7 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 commit страницы; на базе PR страница та же, что на origin/main. `node scripts/guide-lag.mjs` — exit 0, строки
 `integrations` нет.
 
-**Scene** — цепочка шага 3 Ticket-а: Add integration → Integration → Sign-in на этой Machine и Service; Project включает
+**Scene** — цепочка шага 3 Ticket-а: Add integration добавляет Integration; worfy на этой Machine входит в Service и хранит вход Integration-а (источник стрелок — блок worfy, `integrations.md:4`); Project включает
 Integration; Session получает tools без token-а; отказ во входе даёт строку Health check. Четыре шага проигрывателя:
 добавить из каталога, включить в Project-е, что видит Session, Health check. Блоки Project и Session ведут на Topic-и
 `projects` и `sessions`; ссылок на новые Topic-и нет.
@@ -86,7 +86,7 @@ Integration; Session получает tools без token-а; отказ во в�
 сообщает статус строкам Health check.
 
 **Группы цветов.** Своей группы для внешнего сервиса нет, новую Topic не добавляет (spec, решение 5). Service и
-Integration — `tools`, как блок `integration` на Map of worfy; Session-ы и старт Session-а — `agents`; Sign-in, секреты,
+Integration — `tools`, как блок `integration` на Map of worfy; Session-ы и старт Session-а — `agents`; worfy, секреты,
 session-set и Health check — нейтральная `machine`; Project — `project`.
 
 **Подписи стрелок.** Для каждого шага и каждого блока под курсором, EN и RU, рамка подписи посчитана по `edgeShape`
@@ -108,7 +108,8 @@ On in «All Projects» назван только подписью блока ses
 |---|---|
 | Integration — один аккаунт одного сервиса (список сервисов), с меткой; worfy входит и держит вход на этой Machine; Project включает, Session-ы получают tools без token-а | `integrations.md:3-6` |
 | Add integration в Project settings → Integrations открывает каталог; строки из Claude plugins | `integrations.md:19-31`, `:77-79` |
-| Label и вход token-ом или на странице сервиса | `integrations.md:81-83` |
+| Label и вход token-ом или на странице сервиса; своему серверу или публичному серверу из Claude plugins вход может быть не нужен | `integrations.md:81-83`, `:29`, `:107` |
+| worfy входит в сервис и хранит вход | `integrations.md:4` |
 | Enabled включает Integration в этом Project-е | `integrations.md:136` |
 | Один вход служит каждому Project-у Machine, который её включил; «Already on this Machine» | `integrations.md:228`, `:79-80` |
 | Settings → Integrations перечисляет Integration-ы Machine | `integrations.md:171` |

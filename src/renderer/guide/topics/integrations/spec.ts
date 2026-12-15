@@ -3,9 +3,9 @@
 // INTEGRATIONS_SCENE, an Integration as a person sees it (Scene.tsx), and INTEGRATIONS_FLOW, the path of
 // a tool call from a Session to the service, the diagram of Under the hood (Flow.tsx). A thing drawn in
 // both has the same group in both: the Integration, worfy's server that stands for it, and the service
-// are `tools`, as scene-colours.ts puts the things a Session works with; Sessions are `agents`; what main
-// only keeps or computes (the sign-in in worfy's data folder, the set a Session gets, the Health check
-// rows) is the neutral `machine`. No group of its own for an outside service: the Guide has none, and a
+// are `tools`, as scene-colours.ts puts the things a Session works with; Sessions are `agents`; worfy on
+// this Machine and what its main only keeps or computes (the secret store, the set a Session gets, the
+// Health check rows) are the neutral `machine`. No group of its own for an outside service: the Guide has none, and a
 // new one is not this Topic's to add (the epic's spec, decision 5).
 import type { SceneSpec } from '../../scene/model'
 
@@ -13,9 +13,10 @@ export const INTEGRATIONS_SCENE: SceneSpec = {
   width: 900,
   height: 420,
   blocks: [
-    // Added from the catalogue, its sign-in kept above it on this Machine.
+    // Added from the catalogue; worfy, above it on this Machine, signs in to the service and keeps the
+    // sign-in (integrations.md:4).
     { id: 'catalogue', x: 16, y: 40, group: 'tools' },
-    { id: 'signIn', x: 300, y: 40, group: 'machine' },
+    { id: 'worfy', x: 300, y: 40, group: 'machine' },
     { id: 'integration', x: 300, y: 170, group: 'tools' },
     { id: 'service', x: 700, y: 170, group: 'tools' },
     // The Project turns it on; its Session gets the tools; Health check gets a row when a sign-in is refused.
@@ -25,14 +26,14 @@ export const INTEGRATIONS_SCENE: SceneSpec = {
   ],
   edges: [
     { from: 'catalogue', to: 'integration', label: 'adds' },
-    { from: 'integration', to: 'signIn', label: 'keeps' },
-    { from: 'integration', to: 'service', label: 'signsIn', fromShift: -10, toShift: -10 },
+    { from: 'worfy', to: 'integration', label: 'keeps' },
+    { from: 'worfy', to: 'service', label: 'signsIn' },
     { from: 'project', to: 'integration', label: 'turnsOn' },
     { from: 'integration', to: 'session', label: 'tools' },
     { from: 'integration', to: 'health', label: 'refused', fromShift: 16 },
   ],
   steps: [
-    { caption: 'step1', blocks: ['catalogue', 'integration', 'signIn', 'service'] },
+    { caption: 'step1', blocks: ['catalogue', 'integration', 'worfy', 'service'] },
     { caption: 'step2', blocks: ['project', 'integration'] },
     { caption: 'step3', blocks: ['project', 'integration', 'session'], edges: ['integration->session'] },
     { caption: 'step4', blocks: ['integration', 'service', 'session', 'health'], edges: ['integration->health'] },

@@ -30,26 +30,26 @@ Code: `src/shared/guide/registry.ts:37-38` · key lines: 37
 
 ## 3. Scene: цепочка от каталога до Session-а
 
-Code: `src/renderer/guide/topics/integrations/spec.ts:26-39` · key lines: 28, 31, 32, 37
+Code: `src/renderer/guide/topics/integrations/spec.ts:27-40` · key lines: 29, 30, 32, 38
 
 ```ts
   edges: [
     { from: 'catalogue', to: 'integration', label: 'adds' },
-    { from: 'integration', to: 'signIn', label: 'keeps' },
-    { from: 'integration', to: 'service', label: 'signsIn', fromShift: -10, toShift: -10 },
+    { from: 'worfy', to: 'integration', label: 'keeps' },
+    { from: 'worfy', to: 'service', label: 'signsIn' },
     { from: 'project', to: 'integration', label: 'turnsOn' },
     { from: 'integration', to: 'session', label: 'tools' },
     { from: 'integration', to: 'health', label: 'refused', fromShift: 16 },
   ],
   steps: [
-    { caption: 'step1', blocks: ['catalogue', 'integration', 'signIn', 'service'] },
+    { caption: 'step1', blocks: ['catalogue', 'integration', 'worfy', 'service'] },
     { caption: 'step2', blocks: ['project', 'integration'] },
     { caption: 'step3', blocks: ['project', 'integration', 'session'], edges: ['integration->session'] },
     { caption: 'step4', blocks: ['integration', 'service', 'session', 'health'], edges: ['integration->health'] },
   ],
 ```
 
-- Что делает: рисует цепочку шага 3 Ticket-а. Integration хранит вход на этой Machine и входит в сервис, Project её
+- Что делает: рисует цепочку шага 3 Ticket-а. worfy на этой Machine входит в сервис и хранит вход Integration-а (так говорит `integrations.md:4`, поэтому источник этих стрелок — блок worfy), Project её
   включает, Session получает tools без token-а, отказ во входе даёт строку Health check. Четыре шага проигрывателя идут
   в порядке Ticket-а.
 - Почему здесь: Ticket называет папку Topic-а и цепочку Scene (пункты 3 и 5). Каждая стрелка — связь, которую
@@ -63,7 +63,7 @@ Code: `src/renderer/guide/topics/integrations/spec.ts:26-39` · key lines: 28, 3
 
 ## 4. Flow: путь вызова tool-а
 
-Code: `src/renderer/guide/topics/integrations/spec.ts:63-71` · key lines: 67, 69, 70
+Code: `src/renderer/guide/topics/integrations/spec.ts:64-72` · key lines: 68, 70, 71
 
 ```ts
   edges: [
@@ -105,7 +105,7 @@ Code: `src/renderer/guide/topics/integrations/spec.ts:63-71` · key lines: 67, 6
 
 1. Почему шаг 3 называет свою стрелку явно, хотя Project и Integration тоже в шаге?
    - Ответ: без списка шаг зажёг бы все стрелки между своими блоками, в том числе «turns on» шага 2.
-   - Строки: `src/renderer/guide/topics/integrations/spec.ts:37`
+   - Строки: `src/renderer/guide/topics/integrations/spec.ts:38`
 2. Откуда proxy берёт token, раз Session его никогда не видит?
    - Ответ: из хранилища секретов worfy, при каждом новом соединении; до процесса агента token не доходит.
-   - Строки: `src/renderer/guide/topics/integrations/spec.ts:69`
+   - Строки: `src/renderer/guide/topics/integrations/spec.ts:70`
