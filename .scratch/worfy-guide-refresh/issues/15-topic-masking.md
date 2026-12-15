@@ -1,7 +1,7 @@
 # 15 — Новый Topic Masking: плейсхолдеры вместо секретов и личных данных
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:11Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `sessions` («uncovered: masking»); находка `page-masking` в [map.md](../map.md)
 
