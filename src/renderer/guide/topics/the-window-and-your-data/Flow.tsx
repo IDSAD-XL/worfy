@@ -45,7 +45,9 @@ const WINDOW_FLOW_SPEC: SceneSpec = {
     { from: 'copy', to: 'settingsWindow', label: 'state' },
     // A notification, from its three sources, and its click.
     { from: 'sessions', to: 'notifier', label: 'events' },
-    { from: 'hub', to: 'notifier', label: 'wait', toShift: 24 },
+    // Into the Notifier's right side, above its pair with the system notification, so this label stands
+    // below the SessionRegistry's (y ≈ 249) and above "show" (y ≈ 299), not beside the first.
+    { from: 'hub', to: 'notifier', label: 'wait', fromSide: 'bottom', toSide: 'right', toShift: -22 },
     { from: 'inbox', to: 'notifier', label: 'inboxEvent', toShift: 24 },
     { from: 'notifier', to: 'os', label: 'show', fromShift: -10, toShift: -10 },
     { from: 'os', to: 'notifier', label: 'click', fromShift: 10, toShift: 10 },

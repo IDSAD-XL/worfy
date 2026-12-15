@@ -18,7 +18,7 @@
       "toolbar": "Toolbar",
       "toolbarNote": "View buttons, Search or run…",
       "healthCheck": "Health check",
-      "healthCheckNote": "кнопка rail: красная, жёлтая точка или нет",
+      "healthCheckNote": "rail: точка красная, жёлтая, серая или нет",
       "settings": "Settings",
       "settingsNote": "App, Agents, Workflow, Workspace",
       "toast": "Toast",
@@ -50,8 +50,8 @@
       "waits": "ждёт вас",
       "needsYou": "закончила, спрашивает, отложено",
       "reviewOrReply": "запрос review, новый ответ",
-      "step1": "В sidebar слева — rail разделов и Project switcher; ⌘B прячет его, а правый край тянет ширину от 220 до 640 пикселей. Семь View buttons — Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules — стоят в toolbar, на rail-е или в footer. Правый клик по кнопке или перетаскивание переносит её в другое место. Version chip в footer открывает popover с версией, Harness и памятью worfy.",
-      "step2": "Settings — одно модальное окно, его разделы в четырёх группах: App, Agents, Workflow и Workspace. Его открывают rail, Command palette и ⌘,. В General «Open worfy on» выбирает вид, с которого стартует окно: Orchestrator или Canvas. Кнопка Health check на rail-е открывает Health; её точка показывает худшую строку, красная или жёлтая.",
+      "step1": "В sidebar слева — rail разделов и Project switcher; ⌘B прячет его, а правый край тянет ширину от 220 до 640 пикселей. Семь View buttons — Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules — стоят в toolbar, на rail-е или в footer. Правый клик по кнопке или перетаскивание переносит её в другое место. У version chip в footer красная точка, когда Harness ждёт вас, и янтарная, когда ждёт обновление; он открывает popover с версией, Harness и памятью worfy.",
+      "step2": "Settings — одно модальное окно, его разделы в четырёх группах: App, Agents, Workflow и Workspace. Его открывают rail, Command palette и ⌘,. В General «Open worfy on» выбирает вид, с которого стартует окно: Orchestrator или Canvas. Кнопка Health check на rail-е открывает Health; её точка показывает худшую строку, красная или жёлтая, и серое кольцо, пока отчёта ещё нет.",
       "step3": "Пока ни одно окно worfy не в фокусе, системное уведомление говорит, что Session закончила ход, ждёт вашего ответа или Autopilot отложил её запрос; что Ticket ждёт вас; или что pull request просит вашего review или получил новый ответ. Клик открывает Session, Ticket или pull request. Первый фокус окна за день показывает один toast со сводкой pull request-ов; Settings → Pull requests его выключает.",
       "step4": "Своё состояние worfy хранит в одной папке данных на этой Machine: список Project-ов, Settings, а для каждого Project-а — Layout, Card-ы и корзину. Ничего из этого не попадает в репозиторий Project-а. Ticket-ы, HANDOFF, ADR и транскрипты читаются там, где они лежат.",
       "step5": "Если worfy не может запуститься, окно и stderr называют шаг, который упал. Завершившийся процесс оставляет строку в logs/. Main process, занятый дольше 200 ms, или кадр окна от 100 ms оставляют строку в diagnostics/, а Settings → Diagnostics считает их по дням."
@@ -106,7 +106,7 @@
       "Папка данных — worfy у собранного приложения и worfy-dev у сборки для разработки, поэтому обе работают одновременно; WORFY_DATA_DIR её переопределяет. Второй запуск над занятой папкой завершается.",
       "Большинство JSON-файлов состояния, которые не разбираются или не подходят под свою схему, не перезаписываются, а откладываются как <name>.unreadable-<time>, и эта часть worfy стартует пустой.",
       "Pull request с меткой cross-machine gate, который ждёт дольше часа, уведомляет один раз на последний commit; клик по такому уведомлению только поднимает окно. Клик по уведомлению Ticket-а открывает его в Acceptance, если он в её очереди, иначе на Pipeline board.",
-      "Новые части папки: usage-index/ — индекс транскриптов для Limits ledger и Work track; guard-log/ — отказы guard hook-а для каждой Session, которую запустил worfy; session-states/ — смены состояния каждой Session, без текста; diagnostics/ — логи медленных мест и CPU-профили. Подпапка Project-а добавляет pr-inbox.json — что вы уже видели в каждом PR; live-sessions.json — Session-ы с идущим ходом или очередью, чтобы после выхода или сбоя было видно, какие прервались; и pause.json — пока он есть, Project на паузе.",
+      "Другие части папки: usage-index/ — индекс транскриптов для Limits ledger и Work track; guard-log/ — отказы guard hook-а для каждой Session, которую запустил worfy; session-states/ — смены состояния каждой Session, без текста; diagnostics/ — логи медленных мест и CPU-профили. Подпапка Project-а добавляет pr-inbox.json — что вы уже видели в каждом PR; live-sessions.json — Session-ы с идущим ходом или очередью, чтобы после выхода или сбоя было видно, какие прервались; и pause.json — пока он есть, Project на паузе.",
       "diagnostics/main-thread.log получает строку на каждый блок main process дольше 200 ms, с меткой задачи, которая его держала; renderer-frames.log — строку на каждый кадр окна от 100 ms. Ничего никуда не отправляется. Settings → Diagnostics показывает последние 14 дней и самые новые строки и записывает CPU-профили main и окна.",
       "Некоторые сбои сразу меняют строку Health check, без проверки по сети: Codex Session запущена без GH_TOKEN Project-а, страница Browser попала на страницу входа, Linked machine отвечает другим сертификатом."
     ],

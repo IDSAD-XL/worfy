@@ -91,7 +91,7 @@ Scene.
 ## Итог
 
 Topic `the-window-and-your-data` переписан: `en.json`, `ru.json`, `Scene.tsx` (простой уровень, `viewBox` 976×656, 16
-блоков, 12 связей, 5 шагов), `Flow.tsx` (Under the hood, 976×476, 12 блоков, 13 связей), `topic.json`. Три страницы
+блоков, 12 связей, 5 шагов), `Flow.tsx` (Under the hood, 976×476, 12 блоков, 12 связей), `topic.json`. Три страницы
 сверены на базе PR-а `0ca05c7a`; `node scripts/guide-lag.mjs` — exit 0, строки `the-window-and-your-data` в нём нет.
 `registry.ts` не тронут: ключи поиска (`data folder`, `notifications`, `diagnostics`, `theme`) по-прежнему верны.
 
@@ -157,5 +157,18 @@ process и системой, выше и ниже линии Notifier → уве
 | Окно светлое или тёмное, как система (summary) | `as:896-897` |
 | Flow: workflow hub следит за файлами Ticket-ов; PR inbox; Notifier решает, NoteDisplay показывает | `n:140-145`, `n:163` |
 | Flow: счётчик памяти раз в 5 s, пока popover открыт; в popover-е версии | `sd:342-347` |
+
+**Раунд 2** (ревью раунда 1 — REJECTED, одна находка med и три low).
+
+- med: на Flow подписи связей SessionRegistry → Notifier и Workflow hub → Notifier лежали друг на друге (обе на y ≈ 247,5).
+  Связь hub теперь выходит снизу hub-а и входит в правый бок Notifier-а, над его парой с уведомлением ОС
+  (`fromSide: 'bottom'`, `toSide: 'right'`, `toShift: -22`). Её подпись — на y ≈ 274, между подписью SessionRegistry
+  (y ≈ 247,5) и «show» (y = 299). Проверено расчётом по `edgeShape` и 6,2 px на символ (`LivingScene.tsx:55`) для
+  всех 12 подписей Flow, EN и RU: ни одна пара рамок подписей не пересекается. Скрипт лежит в
+  `test-results/gr05/labels.mts`, вне репозитория.
+- low: заметка Health check и шаг 2 называют серое кольцо, пока отчёта ещё нет (`as:91-96`).
+- low: шаг 1 называет точку version chip — красная, когда Harness ждёт вас, янтарная, когда ждёт обновление (`as:334-341`).
+- low: «Newer parts of the folder» → «Other parts of the folder» (RU «Другие части папки»).
+- Исправлено попутно: во Flow 12 связей, а не 13.
 
 Tokens автора: не известны агенту.

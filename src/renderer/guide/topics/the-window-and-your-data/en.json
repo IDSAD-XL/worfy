@@ -18,7 +18,7 @@
       "toolbar": "Toolbar",
       "toolbarNote": "View buttons, Search or run…",
       "healthCheck": "Health check",
-      "healthCheckNote": "a rail button: red, yellow or no dot",
+      "healthCheckNote": "rail: dot red, yellow, grey or none",
       "settings": "Settings",
       "settingsNote": "App, Agents, Workflow, Workspace",
       "toast": "Toast",
@@ -50,8 +50,8 @@
       "waits": "waits for you",
       "needsYou": "finished, asks, parked",
       "reviewOrReply": "review request, new reply",
-      "step1": "The sidebar on the left holds the rail of sections and the Project switcher; ⌘B hides it, and its right edge drags it from 220 to 640 pixels wide. Seven View buttons — Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules — stand in the toolbar, on the rail or in the footer. A right click on one, or a drag, moves it to another place. The footer's version chip opens a popover with the version, the Harness and worfy's memory.",
-      "step2": "Settings is one modal window, its sections in four groups: App, Agents, Workflow and Workspace. The rail, the palette and ⌘, open it. In General, “Open worfy on” picks the view a window starts on: the Orchestrator or the Canvas. The Health check button of the rail opens Health; its dot shows the worst row, red or yellow.",
+      "step1": "The sidebar on the left holds the rail of sections and the Project switcher; ⌘B hides it, and its right edge drags it from 220 to 640 pixels wide. Seven View buttons — Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules — stand in the toolbar, on the rail or in the footer. A right click on one, or a drag, moves it to another place. The footer's version chip has a red dot when the Harness needs you and an amber one when an update waits; it opens a popover with the version, the Harness and worfy's memory.",
+      "step2": "Settings is one modal window, its sections in four groups: App, Agents, Workflow and Workspace. The rail, the palette and ⌘, open it. In General, “Open worfy on” picks the view a window starts on: the Orchestrator or the Canvas. The Health check button of the rail opens Health; its dot shows the worst row, red or yellow, and is a grey ring while there is no report yet.",
       "step3": "While no worfy window has focus, a system notification says that a Session finished its turn, needs your answer or had a request parked by Autopilot; that a Ticket waits for you; or that a pull request asks your review or has a new reply. A click opens the Session, the Ticket or the pull request. The first focus of a day shows one toast that sums up the pull requests; Settings → Pull requests turns it off.",
       "step4": "worfy keeps its own state in one data folder on this Machine: the Project list, Settings, and each Project's Layout, Cards and trash. None of it goes into the Project's repository. Tickets, HANDOFF, ADRs and transcripts are read where they lie.",
       "step5": "If worfy cannot start, a window and stderr name the step that failed. An ended process leaves a line in logs/. The main process busy over 200 ms, or a window frame of 100 ms or more, leaves a line in diagnostics/, and Settings → Diagnostics counts them by day."
@@ -106,7 +106,7 @@
       "The data folder is worfy for a packaged build and worfy-dev for a development build, so both run at once; WORFY_DATA_DIR overrides it. A second start over a folder in use quits.",
       "Most JSON state files that do not parse or match their schema are set aside as <name>.unreadable-<time>, not overwritten, and that part of worfy starts empty.",
       "A pull request with the cross-machine gate's label that waited over an hour notifies once per last commit; its click only raises the window. A Ticket's click opens it in Acceptance when its queue holds it, else on the Pipeline board.",
-      "Newer parts of the folder: usage-index/, the transcript index of the Limits ledger and Work track; guard-log/, the guard hook's refusals of each Session worfy started; session-states/, each Session's state changes, with no text; diagnostics/, the logs of slow moments and the CPU profiles. A Project's subfolder adds pr-inbox.json, what you have seen of each PR; live-sessions.json, the Sessions with a turn running or a queue, so a quit or a crash still names them; and pause.json, whose presence pauses the Project.",
+      "Other parts of the folder: usage-index/, the transcript index of the Limits ledger and Work track; guard-log/, the guard hook's refusals of each Session worfy started; session-states/, each Session's state changes, with no text; diagnostics/, the logs of slow moments and the CPU profiles. A Project's subfolder adds pr-inbox.json, what you have seen of each PR; live-sessions.json, the Sessions with a turn running or a queue, so a quit or a crash still names them; and pause.json, whose presence pauses the Project.",
       "diagnostics/main-thread.log gets one line per block of the main process over 200 ms, with the label of the task that held it; renderer-frames.log one per window frame of 100 ms or more. Nothing is ever sent anywhere. Settings → Diagnostics shows the last 14 days and the newest lines, and records CPU profiles of main and the window.",
       "Some failures change a Health check row at once, without a network check: a Codex Session started without the Project's GH_TOKEN, a Browser page that lands on a sign-in page, a Linked machine that answers with another certificate."
     ],
