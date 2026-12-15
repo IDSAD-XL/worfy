@@ -32,10 +32,10 @@
       "built": "opens when built",
       "opens": "opens",
       "checked": "checked before merge",
-      "copies": "copies into the docs PR",
+      "copies": "Full mode: into the docs PR",
       "step1": "The implementer of a Ticket writes the PR story as its last step before the PR and checks it with story-check; in Full mode it is committed in that PR. Each code step quotes a fragment of the diff and says what it does, why it is there, what breaks without it, its requirement and what the tests leave out.",
       "step2": "With code_stories.pr on, as it is by default, land does not merge a Ticket's PR until its head holds exactly one story of that Ticket and story-check is green on it. Until then the PR waits.",
-      "step3": "Before land merges the Epic's last PR with code, a Subagent of the Orchestrator writes the Epic story from the PR stories, the spec and the verdicts, and checks it. land copies it to the Epic's story.md in the documents PR of that merge.",
+      "step3": "Before land merges the Epic's last PR with code, a Subagent of the Orchestrator writes the Epic story from the PR stories, the spec and the verdicts, and checks it. In Full mode land copies it to the Epic's story.md in the documents PR of that merge; in Silent mode, into the Workflow folder.",
       "step4": "On a Claude Code Project, Code story on the Epic frame, or on a Ticket card with a PR, builds a story by the button where there is no story file: an invisible request of the Project's Vendor reads the PR, or the Epic so far. A progress bar shows what it reads, and Stop ends it. The story is kept in stories.json in worfy's data folder.",
       "step5": "The Story view opens every kind over the main area, one step per screen, and reads the code of each code step from git. Esc goes back to where the story was opened."
     }

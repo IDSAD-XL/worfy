@@ -32,11 +32,11 @@
       "built": "открывает готовую",
       "opens": "открывает",
       "checked": "проверка до merge",
-      "copies": "копирует в docs PR",
+      "copies": "Full mode: в docs PR",
       "step1": "Implementer Ticket-а пишет PR story последним шагом перед PR и проверяет её story-check; в Full mode она входит commit-ом в тот же PR. Каждый шаг с кодом цитирует кусок diff-а и говорит, что он делает, зачем он здесь, что сломается без него, его требование и чего не покрывают test-ы.",
-      "step2": "Пока code_stories.pr включён, а так по умолчанию, land не делает merge PR Ticket-а, пока в его head нет ровно одной story этого Ticket-а с зелёным story-check. До тех пор PR ждёт.",
-      "step3": "Перед тем как land сделает merge последнего PR Epic-а с кодом, Subagent Orchestrator-а пишет Epic story по PR story, spec-у и вердиктам и проверяет её. land копирует её в story.md Epic-а в docs PR этого merge.",
-      "step4": "На Project-е с Claude Code кнопка Code story на рамке Epic-а или на карточке Ticket-а с PR строит story по кнопке, если файла story нет: невидимый запрос к Vendor-у Project-а читает PR или Epic на сегодня. Полоса прогресса показывает, что он читает, а Stop его останавливает. Story хранится в stories.json в папке данных worfy.",
+      "step2": "Когда code_stories.pr включён (так по умолчанию), land не делает merge PR Ticket-а, пока в его head нет ровно одной story этого Ticket-а с зелёным story-check. До тех пор PR ждёт.",
+      "step3": "Перед тем как land сделает merge последнего PR Epic-а с кодом, Subagent Orchestrator-а пишет Epic story по PR story, spec-у и вердиктам и проверяет её. В Full mode land копирует её в story.md Epic-а в docs PR этого merge, в Silent mode — в Workflow folder.",
+      "step4": "На Project-е с Claude Code кнопка Code story на рамке Epic-а или на карточке Ticket-а с PR строит story по кнопке, если файла story нет: невидимый запрос к Vendor-у Project-а читает PR или Epic на текущий момент. Полоса прогресса показывает, что он читает, а Stop его останавливает. Story хранится в stories.json в папке данных worfy.",
       "step5": "Story view открывает story любого вида на всю главную область, один шаг на экран, и читает код каждого шага с кодом из git. Esc возвращает туда, откуда story открыли."
     }
   },
