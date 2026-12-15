@@ -1,8 +1,8 @@
 {
   "title": "Autopilot",
   "summary": [
-    "Autopilot ведёт Wave-ы одного Epic-а одну за другой или очереди Epic-ов по порядку, без человека у Orchestrator-а. Нажмите Autopilot на рамке Epic-а: окно Start Autopilot покажет Epic forecast и даст выбрать Run mode — Fastest, Budget-aware или Start window. Его Start Autopilot начинает Run: Run отправит готовую Wave, дождётся её конца и отправит следующую. Run all accepted открывает то же окно над очередью принятых Epic-ов, а Add to queue в меню ⋯ рамки Epic-а ставит ещё один Epic в конец очереди, пока Run идёт. Тот же Run начинает и команда /worfy:epic-wave, набранная в чате Session, — без окна, — и просьба к агенту словами, после того как вы подтвердите её в этом окне.",
-    "Пока Orchestrator занят, Run ждёт его; Start now в строке Autopilot не ждёт. Run останавливается, когда готовой Wave нет, когда вы нажали Stop autopilot или когда что-то пошло не так. Пока он идёт, Orchestrator-у некому ответить: его вопросы отклоняются, а судьбу его запросов разрешений решает режим Auto-approval Project-а. Каждый шаг записывается в журнал. Выход из worfy приостанавливает Run, и обычно при следующем запуске worfy он продолжается сам; новый Run сам не начинается никогда."
+    "Autopilot ведёт Wave-ы одного Epic-а или очереди Epic-ов одну за другой, без человека у Orchestrator-а. Autopilot на рамке Epic-а открывает окно Start Autopilot: Epic forecast и Run mode — Fastest, Budget-aware или Start window. Start Autopilot отправляет готовую Wave, ждёт её конца и отправляет следующую. Run all accepted открывает то же окно над принятыми Epic-ами, а Add to queue в меню ⋯ добавляет Epic во время Run-а. Тот же Run начинает команда /worfy:epic-wave в чате и просьба к агенту, когда вы подтвердите её в окне.",
+    "Run останавливается, когда готовой Wave нет, по Stop autopilot или когда что-то пошло не так. Пока он идёт, Orchestrator-у некому ответить: его вопросы отклоняются, а запросы разрешений решает Auto-approval. Каждый шаг записывается в журнал. Выход из worfy приостанавливает Run, и обычно при следующем запуске он продолжается сам; новый Run сам не начинается никогда."
   ],
   "scene": {
     "description": "Один Run Autopilot. На Canvas рамка Epic-а держит его Ticket-ы и плашку Ready wave; ниже стоят Orchestrator с кнопкой Modes и implementer-ы, которых он запускает. Вне Canvas Autopilot берёт готовую Wave и отправляет Orchestrator-у Run wave. Orchestrator запускает implementer-ов в фоне, они работают над Ticket-ами и сами ставят им статус. Когда ход закончился, Autopilot решает, кончилась ли Wave, и берёт следующую. Autopilot ждёт сброса Limits и записывает Run в журнал, который перечитывает после перезапуска worfy. То, что Run оставляет вам, попадает в Needs you панели Project-а.",
@@ -37,7 +37,7 @@
       "workOn": "работают, ставят статус",
       "waitsForReset": "ждёт сброса",
       "records": "пишет Run",
-      "readBack": "перечитывается при старте",
+      "readBack": "читается при старте",
       "leavesToYou": "оставляет вам",
       "step1": "Кнопка Autopilot на рамке Epic-а открывает окно Start Autopilot: оставшиеся Ticket-ы и Wave-ы, Epic forecast против бюджета и Run mode — Fastest, Budget-aware или Start window. Его Start Autopilot начинает Run, и Run берёт готовую Wave: Ticket-ы Epic-а, которые можно брать параллельно прямо сейчас.",
       "step2": "Он отправляет Orchestrator-у текст Run wave из настроек Project-а, и в тексте названы эти Ticket-ы. Orchestrator работает без человека: его вопросы отклоняются. Запрос разрешения решает Auto-approval в кнопке Modes под его полем ввода: Off отклоняет, Shadow отклоняет и записывает, что сделала бы approval policy, On отвечает по policy.",
@@ -79,14 +79,14 @@
         "event": "состояние + событие",
         "effects": "состояние, эффекты",
         "sendWave": "send-wave",
-        "text": "текст Run wave",
+        "text": "Run wave",
         "events": "prompt, result, state, tasks",
         "ticketsChanged": "Ticket-ы изменились",
-        "lines": "строка JSON на шаг",
-        "checkpoint": "checkpoint после перезапуска",
+        "lines": "строки JSON",
+        "checkpoint": "перечитывается",
         "keepAwake": "экран не гаснет",
         "request": "запрос разрешения",
-        "decision": "allow, deny, park, hard deny",
+        "decision": "решение",
         "step1": "Кнопка открывает окно Start Autopilot, которое читает свои факты через autopilot.prepare; его старт вызывает autopilot.start. Проверки идут по порядку: в Project-е нет Run-а, отказ на собственном репозитории worfy и шаблон, workflow и Epic, затем ключ origin и вопрос к Linked machine.",
         "step2": "Run открывает журнал и, пока Orchestrator занят, ждёт его. Затем setUnattended заново запускает Orchestrator без человека, продолжая его SDK session, а Run держит экран включённым и открывает workflow watch.",
         "step3": "Каждое событие идёт в цикл, а его эффекты — в журнал или в Session. send-wave доходит до launcher-а, который читает workflow один раз: текст называет Ticket-ы Wave.",
@@ -98,7 +98,7 @@
     "text": [
       "Цикл — чистая функция: на входе состояние Run-а и одно событие, на выходе следующее состояние и список эффектов. Его фазы: starting, sending, turn, tasks, settling и stopped. Каждый шаг Run-а проходит через одну очередь, поэтому события обрабатываются по порядку. Каждая Wave после первой обычно уходит в новую SDK session Orchestrator-а, чтобы его контекст не рос.",
       "Run mode задаётся при старте и действует только перед Wave, никогда внутри неё. Fastest отправляет следующую Wave сразу. Budget-aware держится дневного бюджета Limits с резервом на вашу ручную работу. Start window начинает новые Wave-ы только между двумя часами местного времени, по умолчанию 23:00–07:00, и, когда бюджет включён, проверяет и его. Epic forecast в tooltip кнопки и в окне говорит, какую долю недели обычно берут оставшиеся Wave-ы; сам он ничего не останавливает.",
-      "Строка статуса над кнопкой говорит, где сейчас Run: Wave 2 · running, waiting for the Orchestrator · 4 min, waiting for limits · resumes 14:20, today's share used · resumes 00:00, outside start window · resumes 23:00, Wave 4 · continuing 05 (1 of 2), stopped: no ready wave, cut off by restart · 14:05. В Run-е по очереди она начинается с места Epic-а, Epic 2/3: checkout · Wave 1 · running, а у каждого другого Epic-а очереди есть плашка: In queue 3/3, Waits for owner или Runs elsewhere.",
+      "Строка статуса над кнопкой говорит, где сейчас Run, например Wave 2 · running, waiting for limits · resumes 14:20, outside start window · resumes 23:00 или cut off by restart · 14:05. В Run-е по очереди она начинается с места Epic-а, Epic 2/3: checkout · Wave 1 · running. У Epic-а очереди, который ещё не начат или пропущен, под кнопкой плашка: In queue 3/3, Waits for owner или Runs elsewhere; у Epic-а, который done, и у Epic-а, на котором идёт Run, её нет.",
       "Кнопка Modes под полем ввода Orchestrator-а держит три настройки Project-а: Eco mode (Sonnet с effort medium для каждой роли агента, записывается в Profile), Auto-approval и Auto-continue. Auto-continue повторяет ход после временной ошибки API (500, 502, 503, 504, 529, потеря соединения) через 1, 5, 15, 30 и 60 минут — и в Run-е, и после ручного хода Orchestrator-а. После ручного хода, которому отказали Limits, он ждёт сброса и продолжает; в Run-е он позволяет ожиданию известного сброса длиться дольше 24 часов. Ваше сообщение и команду Wave он никогда не отправляет повторно.",
       "Auto-approval хранится по Project-у в собственном app-settings.json worfy, а не в Profile, и Run читает его при каждом запросе. Off даёт отказ Session без человека. Shadow спрашивает approval policy и пишет в журнал, что она сделала бы (would-allow, would-deny, would-park), а агент всё равно получает отказ. On отвечает по policy: allow, когда каждая цель лежит внутри корней Run-а (worktree-ы Wave, .scratch Project-а, временная папка Run-а, scratchpad Session) и правило пропускает каждое действие; deny с подсказкой, по которой агент может переписать запрос; park — карточка разрешения на Session Orchestrator-а для владельца; hard deny, который не снимает ни режим, ни ответ. Push не разрешается никогда. Решения перечисляет Run history, а в конце в чат приходит одна строка, например Auto-approval: allowed 3, denied 1, parked 0.",
       "Журнал — checkpoint Run-а: всё, что нужно перезапуску, восстанавливается по одним его строкам — очередь и её Epic, Run mode, Wave и её Ticket-ы в работе, открытое ожидание, повторы и продолжения. Выход, Restart now обновления и выключение системы приостанавливают каждый Run строкой run-suspended; журнал без неё и без run-stopped, как после падения, тоже считается прерванным. При следующем запуске самый новый прерванный Run каждого Project-а продолжается с run-continued: открытое ожидание идёт до своего срока, иначе следующая Wave уходит сразу, с номером после прерванной, а её Ticket-ы, ещё бывшие в работе, идут в ней как возобновлённые. Ticket, чей implementer оставил git push, gh pr merge, вызов MCP-сервера или Subagent-а без результата, придерживается для вас с пометкой unknown side effects (читаются только транскрипты Claude Code).",
