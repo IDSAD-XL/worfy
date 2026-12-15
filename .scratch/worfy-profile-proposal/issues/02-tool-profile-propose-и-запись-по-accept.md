@@ -90,3 +90,37 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
 - `src/main/ipc/profile-edit.ts` — цепочка `--read` → `--check` → `--set --expect` для одного поля
 - `test/contract/profile-propose.test.ts` (новый)
 - `docs/features/cards.md` — таблица canvas tool-ов
+
+## Итог
+
+- Сначала падающий: `test/contract/profile-propose.test.ts` (15 test-ов, настоящий `bin/profile-set` в sandbox Harness
+  home). До правки — exit 1, все 15 красные. После правки — exit 0.
+- Tool `profile_propose {field, value, reason}`. `reason` — от 1 до 500 знаков после trim. Аргумента Project-а нет.
+  Лишний ключ разбор отвергает (`STRICT_TOOLS` в `parseToolArgs`), у остальных tool-ов лишние ключи отбрасываются, как
+  раньше.
+- Handler идёт по шагам п. 3. Карточка получает `current` из `--read`. Запись — одна попытка с `--expect`
+  fingerprint-а этого `--read`. Ожидание — `PROFILE_PROPOSE_WAIT_MS` (= `CONFIRM_WAIT_MS`). По истечении handler
+  отвечает «No answer…», даже если asker не слушает сигнал.
+- Цепочка `readProfileField` / `checkProfileField` / `writeProfileField` — в `src/main/ipc/profile-edit.ts`. Модуль
+  грузится handler-ом при первом вызове, а не вместе с canvas-server: при загрузке он создаёт handler-ы IPC.
+- Отказ schema называет поле: `Not proposed: workflow.ci must be one of "pr", "batch", null; nothing written.`
+- Вне «Где в коде»:
+  - `src/shared/agent/continue-plan.ts` — одна строка `profile_propose: true`: `WORFY_CANVAS_TOOLS` — `Record` по
+    всем tool-ам, без неё typecheck красный.
+  - `test/contract/canvas-tools.test.ts` — узкая правка существующего test-а: в точный список имён tool-ов добавлен
+    `profile_propose`.
+  - Описание tool-а укорочено, чтобы список tool-ов остался в пределе 6000 знаков этого test-а.
+- Mutant-ы (правка в дереве, возврат из commit-а), все красные:
+  - `current` из аргументов — 1 test;
+  - без `--check` до карточки — 2;
+  - без `.strict()` — 1;
+  - свежий `--read` при Accept вместо fingerprint-а карточки — 2.
+- Не проверено:
+  - пункт 9 (вручную, на Mac владельца);
+  - `ci-ok` на head PR не ждали;
+  - gate по брифу не запускался;
+  - `test/contract/profile-move.test.ts`: test watcher-а файлов «follow the files to the Workflow folder and back»
+    упал по timeout-у ожидания нового Ticket-а. Код move не тронут, test повторно не гонялся.
+  - Инструкции агента `src/main/mcp/agent-instructions.md` (список tool-ов в разделе Canvas) не называют
+    `profile_propose`: файл вне «Где в коде».
+- Токены: не известны.
