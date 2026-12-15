@@ -1,0 +1,103 @@
+{
+  "title": "Schedules",
+  "summary": [
+    "A Schedule is a rule of which Session to start and when: a Project, a Vendor and a model, the exact prompt, and a repetition or a single date. Each start is a scheduled run: a Session without a person, in a git worktree of its own. A Schedule exists only after your Accept, and runs only on its own Machine, while worfy is open and the Machine is awake."
+  ],
+  "scene": {
+    "description": "Schedules in worfy. The Schedules view and the Assistant's chat both make a Schedule, and both end in your Accept. A Schedule that waits for an Accept, or one paused after three failed runs, waits in Needs you of the Project panel. At its date the Schedule starts a scheduled run: a Session Node on the Project's Canvas that works in a worktree of its own. The Limits may hold a run before it starts. Each run leaves a line in the History; three failed runs in a row pause the Schedule.",
+    "labels": {
+      "view": "Schedules view",
+      "viewNote": "New schedule, Edit, Run now",
+      "assistant": "Assistant's chat",
+      "assistantNote": "only proposes, as a card",
+      "schedule": "Schedule",
+      "scheduleNote": "prompt, Project, Vendor, model, rule",
+      "needsYou": "Needs you",
+      "needsYouNote": "Review and Resume in the Project panel",
+      "canvas": "Canvas",
+      "canvasNote": "of the Schedule's Project",
+      "run": "Scheduled run",
+      "runNote": "a Session without a person",
+      "worktree": "Worktree",
+      "worktreeNote": "a new branch schedule/…",
+      "limits": "Limits",
+      "limitsNote": "checked right before a run",
+      "history": "History",
+      "historyNote": "the last 50 runs of a card",
+      "accept": "Accept",
+      "acceptOnCard": "Accept on its card",
+      "waits": "waits for you",
+      "atItsDate": "at its date",
+      "threeFailed": "3 failed: pause",
+      "worksIn": "works in",
+      "mayHold": "may hold it",
+      "aLine": "a line",
+      "step1": "New schedule in the Schedules view opens the editor: name, Project, Vendor, the exact model id, the prompt, When and Limits. The Assistant may propose a Schedule as a card in its chat; it never makes one itself.",
+      "step2": "Accept consents to every run of this prompt, Project, Vendor and model. A change of any of the four takes the consent away: the Schedule is Needs Accept, starts nothing, and waits in Needs you as Review and on the badge of the Schedules button.",
+      "step3": "At its date worfy checks the Project, the model, the consent and the Limits, makes a worktree on a new branch and starts a Session without a person on the Project's Canvas. The prompt is its first message.",
+      "step4": "Each run leaves a line in the card's History: how it ended, Open Session, its branch, and its PR once there is one. A run that ends Needs you hands its Session to you as it is, in its worktree.",
+      "step5": "Three runs in a row that end in an error or time out after 2 hours pause the Schedule. Needs you of the Project panel then shows Resume, which opens the Schedules view."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The data flow of a Schedule. In the renderer: the editor and the Schedules view. In the main process: the store, the rule's dates, the checks before a run, the scheduler, the run and its History file. In the Project: the run's worktree and its Session. Accept goes from the editor to the store with schedules.create for a new Schedule, or schedules.accept. The store gives the rule to the recurrence module, whose next date the scheduler waits for, and the scheduler starts the run. The checks count the fingerprint again from the store, and the run starts or is skipped. The run adds a git worktree on a new branch and starts its Session with the prompt as the first message; its outcome goes to the History file, which the view reads with schedules.history.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "project": "PROJECT",
+        "editor": "Editor",
+        "editorNote": "Accept or Save",
+        "view": "Schedules view",
+        "viewNote": "cards and their History",
+        "store": "Store",
+        "storeNote": "schedules.json, the fingerprint",
+        "recurrence": "Recurrence",
+        "recurrenceNote": "dates in the rule's time zone",
+        "checks": "Checks",
+        "checksNote": "Project, model, consent, Limits",
+        "scheduler": "Scheduler",
+        "schedulerNote": "one timer, at most an hour",
+        "history": "History file",
+        "historyNote": "runs/<id>.json, last 50",
+        "run": "Scheduled run",
+        "runNote": "2 hours at most",
+        "worktree": "Worktree",
+        "worktreeNote": "no upstream, no git hooks",
+        "session": "Session",
+        "sessionNote": "Claude Code or Codex, unattended",
+        "accept": "create or accept",
+        "rule": "the rule",
+        "nextDate": "next date",
+        "starts": "starts",
+        "fingerprint": "fingerprint",
+        "passOrSkip": "go or Skipped",
+        "outcome": "outcome",
+        "historyChannel": "schedules.history",
+        "worktreeAdd": "worktree add",
+        "firstMessage": "prompt first"
+      }
+    },
+    "text": [
+      "Accept writes a fingerprint: the SHA-256 of the prompt, the Project id, the Vendor and the model id, with the time of the Accept and where it came from. Before every run main counts it again from the file, so a hand edit of any of the four leaves the Schedule in Needs Accept. In the editor or a card of the chat such a change ends with a new Accept; a change of the name, the rule or the Limits is a Save and keeps the consent.",
+      "Dates are worfy's, never a model's: one module counts them from the rule in its own time zone, and the editor, the chat's card and the scheduler all use what main counted. One timer in main, no scheduler of the OS: after a sleep or a closed worfy only the latest missed date gets a catch-up run, and only when it is at most 6 hours old; the others get one line Missed. A run that a restart of worfy cut off less than an hour before may go on by itself; otherwise it ends Interrupted.",
+      "On Claude Code a run's git push or gh pr create waits for your Allow or Deny, at most 60 minutes; on Codex it is refused at once. A Linked machine sees the Schedules and their History; with Full access it may only Pause. The Schedules and their History are worfy's own state in its data folder, never in a Project's repository."
+    ],
+    "files": {
+      "src/main/schedules/scheduler.ts": "The timer, catch-up, Missed, 2 hours, three failures",
+      "src/main/schedules/run.ts": "A run: the checks, the worktree, the Session, the outcome",
+      "src/main/schedules/store.ts": "The store, the fingerprint, the state, the 20 Active",
+      "src/shared/schedules/recurrence.ts": "The rule: presets, the RRULE subset, dates, words",
+      "src/main/schedules/limits.ts": "The Limits threshold before a run",
+      "src/main/vendors/claude/push-guard.ts": "A push of a run waits for the owner",
+      "src/renderer/schedules/SchedulesView.tsx": "The view and its cards",
+      "src/renderer/schedules/ScheduleEditor.tsx": "The editor"
+    },
+    "limits": [
+      "Before a run, the Limits are compared with the Schedule's own threshold, else that of Settings → Schedules: the 5-hour window at 80 %. At or above it the run is Skipped, with no later start; a run under way is never stopped for it.",
+      "A run goes at most 2 hours, and runs of one Schedule never overlap. A Schedule never runs more often than once an hour.",
+      "At most 20 Active Schedules on a Machine; a prompt up to 20 000 characters; History keeps the last 50 runs.",
+      "worfy cannot wake a sleeping Machine. On Windows, closing the last window quits worfy, unless a switch in Settings → General keeps it running in the background while a Schedule is active."
+    ]
+  }
+}

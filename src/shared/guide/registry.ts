@@ -36,6 +36,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'the-window-and-your-data', title: 'The window and your data', keys: ['data folder', 'notifications', 'diagnostics', 'theme'] },
   { id: 'vendors', title: 'Vendors', keys: ['codex', 'chatgpt sign-in', 'vendor accounts', 'default vendor'] },
   { id: 'integrations', title: 'Integrations', keys: ['mcp server', 'connector', 'jira', 'linear', 'notion', 'sentry', 'figma', 'add to claude.ai'] },
+  { id: 'schedules', title: 'Schedules', keys: ['needs accept', 'rrule', 'catch-up', 'recurring prompt'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
 
