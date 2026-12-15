@@ -60,6 +60,8 @@ const EPIC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u
 export const AUTOPILOT_TICKETS_MAX = 100
 /** The longest reason profile_propose takes: the card shows it whole, as plain text. */
 export const PROFILE_PROPOSE_REASON_MAX = 500
+/** The longest value profile_propose takes: `workflow.ci_batch_run` is a shell command, and the card shows it whole. */
+export const PROFILE_PROPOSE_VALUE_MAX = 1000
 
 /** A Ticket's number as the user says it ("05") or as a number (5); never 0. */
 const ticketNumber = z.union([
@@ -124,7 +126,7 @@ export const canvasToolShapes = {
   // refusal names the list. No Project: the Session's own is the only one it changes.
   profile_propose: {
     field: z.string(),
-    value: z.string().nullable(),
+    value: z.string().max(PROFILE_PROPOSE_VALUE_MAX).nullable(),
     reason: z.string().trim().min(1).max(PROFILE_PROPOSE_REASON_MAX),
   },
 } satisfies Record<string, z.ZodRawShape>
@@ -138,6 +140,8 @@ export type CanvasToolArgs = { [Name in CanvasToolName]: z.output<z.ZodObject<(t
 /**
  * The tools whose undeclared keys are refused rather than dropped: profile_propose, so an agent that names a
  * Project of its own is told the tool takes none instead of having its proposal go to the Session's Project.
+ * Only the calls that reach this parse with their keys refuse them (Codex over HTTP, any direct caller): the Claude
+ * Agent SDK parses a tool's arguments with `z.object(shape)` first and drops the undeclared keys itself.
  */
 const STRICT_TOOLS: ReadonlySet<CanvasToolName> = new Set(['profile_propose'])
 

@@ -71,7 +71,7 @@ import { leadsToRemoteSync, type LinkFsSync, type PathRules } from '../remote-li
 import { removeTree } from '../storage/remove'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { CanvasAttachment } from '../vendors/claude/options'
-import type { McpServer } from '../vendors/mcp'
+import type { McpCallExtra, McpServer } from '../vendors/mcp'
 
 export interface CardsFolderOptions {
   /** The path rules of the platform; path.win32 in tests on any system. */
@@ -173,18 +173,27 @@ const shownValue = (value: unknown): string => (typeof value === 'string' ? valu
 /** The app's `bin/profile-set`, loaded on the first proposal, as the IPC handlers run it. */
 const appProfileSet: ProfileSetRunner = async (args, stdin) => (await import('../ipc/pipeline')).profileSetRunner(claudeHome(), harnessScriptEnv)(args, stdin)
 
-/** The asker's answer, or `cancelled` once PROFILE_PROPOSE_WAIT_MS has passed, whether the asker heeds its signal or not. */
-async function askOwner(ask: ProfileChangeAsker, proposal: ProfileChangeProposal): Promise<Awaited<ReturnType<ProfileChangeAsker>>> {
+/**
+ * The asker's answer, or `cancelled` once the wait ends, whether the asker heeds its signal or not: after
+ * PROFILE_PROPOSE_WAIT_MS, or when the agent's call is cancelled (`call`, the MCP call's signal). An answer that
+ * comes as the wait ends is no answer either: no agent waits for its write any more.
+ */
+async function askOwner(ask: ProfileChangeAsker, proposal: ProfileChangeProposal, call?: AbortSignal): Promise<Awaited<ReturnType<ProfileChangeAsker>>> {
+  if (call?.aborted === true) return 'cancelled'
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROFILE_PROPOSE_WAIT_MS)
-  const timedOut = new Promise<'cancelled'>((resolve) => controller.signal.addEventListener('abort', () => resolve('cancelled'), { once: true }))
+  const stop = (): void => controller.abort()
+  const timer = setTimeout(stop, PROFILE_PROPOSE_WAIT_MS)
+  call?.addEventListener('abort', stop, { once: true })
+  const stopped = new Promise<'cancelled'>((resolve) => controller.signal.addEventListener('abort', () => resolve('cancelled'), { once: true }))
   try {
     const asked = ask(proposal, controller.signal)
     // A rejection after the wait ended has no one to read it.
     asked.catch(() => undefined)
-    return await Promise.race([asked, timedOut])
+    const answer = await Promise.race([asked, stopped])
+    return controller.signal.aborted ? 'cancelled' : answer
   } finally {
     clearTimeout(timer)
+    call?.removeEventListener('abort', stop)
   }
 }
 
@@ -229,7 +238,8 @@ const listed = (node: LayoutNode): ListedNode => ({
 const linksOf = (node: LayoutNode): LinkTarget[] => z.array(linkTargetSchema).catch([]).parse(node.data.links)
 const formatLink = (link: LinkTarget): string => (link.num === null ? link.epic : `${link.epic}/${String(link.num).padStart(2, '0')}`)
 
-type Handlers = { [Name in CanvasToolName]: (args: CanvasToolArgs[Name]) => unknown }
+/** `signal`: the agent's cancel of the call, when its server passes one (profile_propose closes its card on it). */
+type Handlers = { [Name in CanvasToolName]: (args: CanvasToolArgs[Name], signal?: AbortSignal) => unknown }
 
 function handlers(context: CanvasContext): Handlers {
   const { projectId, layout } = context
@@ -371,7 +381,7 @@ function handlers(context: CanvasContext): Handlers {
       return context.autopilotStart({ projectId, ...target, session: context.sessionId() })
     },
 
-    profile_propose: async (args) => {
+    profile_propose: async (args, signal) => {
       const { field, value, reason } = args
       if (!isProposable(field)) throw new ToolError(`${field} cannot be proposed: profile_propose takes only ${PROFILE_PROPOSABLE_FIELDS.join(', ')}.`)
       const ask = context.product === true ? undefined : context.profileChange
@@ -385,7 +395,7 @@ function handlers(context: CanvasContext): Handlers {
       // A value the schema refuses never reaches the card: the owner sees only a change Accept can write.
       const problem = await chain.checkProfileField(run, root, field, value)
       if (problem !== null) throw new ToolError(`Not proposed: ${problem}; nothing written.`)
-      const answer = await askOwner(ask, { field, current: now.value, proposed: value, reason })
+      const answer = await askOwner(ask, { field, current: now.value, proposed: value, reason }, signal)
       if (answer === 'decline') return PROFILE_CHANGE_DECLINED
       if (answer === 'cancelled') return PROFILE_CHANGE_NO_ANSWER
       if (answer !== 'accept') throw new ToolError(NO_PROFILE_CHANGE_MESSAGE)
@@ -399,21 +409,21 @@ function handlers(context: CanvasContext): Handlers {
   }
 }
 
-export type CanvasToolCaller = (name: CanvasToolName, args: unknown) => Promise<ToolResult>
+export type CanvasToolCaller = (name: CanvasToolName, args: unknown, signal?: AbortSignal) => Promise<ToolResult>
 
 /**
  * The tools of one context as one function: parse the arguments, apply, answer. Never throws.
  * The MCP server checks the arguments against the same shapes first; parsing here again keeps
- * undeclared keys and wrong types out for any other caller.
+ * undeclared keys and wrong types out for any other caller. `signal`: the agent's cancel of the call.
  */
 export function canvasToolCaller(context: CanvasContext): CanvasToolCaller {
   const table = handlers(context)
-  return async (name, args) => {
+  return async (name, args, signal) => {
     const parsed = parseToolArgs(name, args)
     if (!parsed.success) return text(`Invalid arguments for ${name}:\n${z.prettifyError(parsed.error)}`, true)
     try {
-      const handler = table[name] as (input: unknown) => unknown
-      return text(await handler(parsed.data))
+      const handler = table[name] as (input: unknown, signal?: AbortSignal) => unknown
+      return text(await handler(parsed.data, signal))
     } catch (error) {
       return text(error instanceof Error ? error.message : String(error), true)
     }
@@ -426,7 +436,7 @@ export function canvasServer(context: CanvasContext): McpServer {
   return {
     name: CANVAS_SERVER_NAME,
     version: '1.0.0',
-    tools: CANVAS_TOOL_NAMES.map((name) => ({ name, description: canvasToolDescriptions[name], shape: canvasToolShapes[name] as z.ZodRawShape, call: (args: unknown) => call(name, args) })),
+    tools: CANVAS_TOOL_NAMES.map((name) => ({ name, description: canvasToolDescriptions[name], shape: canvasToolShapes[name] as z.ZodRawShape, call: (args: unknown, extra?: McpCallExtra) => call(name, args, extra?.signal) })),
   }
 }
 

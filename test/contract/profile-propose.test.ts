@@ -274,6 +274,11 @@ describe('profile_propose over the real bin/profile-set', () => {
     expect(fromBare.isError).toBe(true)
     expect(textOf(fromBare as ToolResult)).toBe(server.NO_PROFILE_CHANGE_MESSAGE)
 
+    // The handler's own check: a Product Session's context that has an asker all the same.
+    const productContext = await call(context({ product: true, profileChange: owner.ask }), { field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' })
+    expect(productContext.isError).toBe(true)
+    expect(textOf(productContext)).toBe(server.NO_PROFILE_CHANGE_MESSAGE)
+
     // A context with the asker but no Project root has nowhere to write either.
     const rootless = await call(context({ profileChange: owner.ask, projectRoot: undefined }), { field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' })
     expect(textOf(rootless)).toBe(server.NO_PROFILE_CHANGE_MESSAGE)
@@ -303,6 +308,15 @@ describe('profile_propose over the real bin/profile-set', () => {
       expect(textOf(answer)).toMatch(/^Invalid arguments for profile_propose/u)
     }
     expect(owner.asked).toEqual([])
+  })
+
+  it('the value is at most 1000 characters', async () => {
+    const owner = asker('accept')
+    const answer = await call(context({ profileChange: owner.ask }), { field: 'workflow.ci_batch_run', value: 'x'.repeat(1001), reason: 'the batch CI command' })
+    expect(answer.isError).toBe(true)
+    expect(textOf(answer)).toMatch(/^Invalid arguments for profile_propose/u)
+    expect(owner.asked).toEqual([])
+    expect(runs).toEqual([])
   })
 })
 
@@ -334,4 +348,104 @@ describe('profile_propose waits for the owner at most PROFILE_PROPOSE_WAIT_MS', 
     expect(textOf(await pending)).toMatch(/^No answer \(10 minutes/u)
     expect(sets()).toEqual([])
   })
+
+  it('an asker that ignores the signal and never answers: after 10 minutes the call answers "no answer" and writes nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let shown!: () => void
+    const onScreen = new Promise<void>((resolve) => (shown = resolve))
+    const owner = asker(() => {
+      shown()
+      return new Promise<Answer>(() => undefined)
+    })
+    const pending = settledLater(call(context({ profileChange: owner.ask, profileSet: stubProfileSet() }), { field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' }))
+    await onScreen
+    vi.advanceTimersByTime(server.PROFILE_PROPOSE_WAIT_MS)
+    await drained()
+    expect(pending.result).toBeDefined()
+    expect(textOf(pending.result!)).toBe(server.PROFILE_CHANGE_NO_ANSWER)
+    expect(sets()).toEqual([])
+  })
+
+  it('an Accept that comes as the wait ends writes nothing: no agent waits for it any more', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let shown!: () => void
+    const onScreen = new Promise<void>((resolve) => (shown = resolve))
+    const owner = asker(
+      (signal) =>
+        new Promise<Answer>((resolve) => {
+          shown()
+          signal.addEventListener('abort', () => resolve('accept'))
+        }),
+    )
+    const pending = settledLater(call(context({ profileChange: owner.ask, profileSet: stubProfileSet() }), { field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' }))
+    await onScreen
+    vi.advanceTimersByTime(server.PROFILE_PROPOSE_WAIT_MS)
+    await drained()
+    expect(textOf(pending.result!)).toBe(server.PROFILE_CHANGE_NO_ANSWER)
+    expect(sets()).toEqual([])
+  })
+
+  it('the agent’s cancel of the call ends the wait: the card’s signal aborts, and nothing is written', async () => {
+    let shown!: () => void
+    const onScreen = new Promise<void>((resolve) => (shown = resolve))
+    const owner = asker(() => {
+      shown()
+      return new Promise<Answer>(() => undefined)
+    })
+    const tool = server.canvasServer(context({ profileChange: owner.ask, profileSet: stubProfileSet() })).tools.find((each) => each.name === 'profile_propose')!
+    const cancel = new AbortController()
+    const pending = tool.call({ field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' }, { signal: cancel.signal })
+    await onScreen
+    expect(owner.asked[0]!.signal.aborted).toBe(false)
+    cancel.abort()
+    expect(owner.asked[0]!.signal.aborted).toBe(true)
+    expect(textOf((await pending) as ToolResult)).toBe(server.PROFILE_CHANGE_NO_ANSWER)
+
+    // An Accept and the agent's cancel in the same moment: the cancel wins, nothing is written.
+    let accept!: () => void
+    let raced!: () => void
+    const racing = new Promise<void>((resolve) => (raced = resolve))
+    const both = asker(
+      () =>
+        new Promise<Answer>((resolve) => {
+          accept = () => resolve('accept')
+          raced()
+        }),
+    )
+    const bothTool = server.canvasServer(context({ profileChange: both.ask, profileSet: stubProfileSet() })).tools.find((each) => each.name === 'profile_propose')!
+    const stop = new AbortController()
+    const answered = bothTool.call({ field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' }, { signal: stop.signal })
+    await racing
+    accept()
+    stop.abort()
+    expect(textOf((await answered) as ToolResult)).toBe(server.PROFILE_CHANGE_NO_ANSWER)
+
+    // A call cancelled before the card would show asks nobody.
+    const late = asker('accept')
+    const gone = new AbortController()
+    gone.abort()
+    const lateTool = server.canvasServer(context({ profileChange: late.ask, profileSet: stubProfileSet() })).tools.find((each) => each.name === 'profile_propose')!
+    expect(textOf((await lateTool.call({ field: 'workflow.ci_check', value: 'ci-ok', reason: 'the merge needs it' }, { signal: gone.signal })) as ToolResult)).toBe(server.PROFILE_CHANGE_NO_ANSWER)
+    expect(late.asked).toEqual([])
+    expect(sets()).toEqual([])
+  })
 })
+
+/** A stand-in of bin/profile-set: the field is absent, every check passes and every write succeeds. */
+function stubProfileSet(): Runner {
+  return (args) => {
+    runs.push([...args])
+    if (args.includes('--read')) return Promise.resolve({ code: 0, stdout: JSON.stringify({ name: 'demo', path: profileJson, fields: { 'workflow.ci_check': null }, fingerprint: `sha256:${'1'.repeat(64)}` }), stderr: '' })
+    return Promise.resolve({ code: 0, stdout: JSON.stringify({ ok: true, fingerprint: `sha256:${'2'.repeat(64)}` }), stderr: '' })
+  }
+}
+
+/** A promise whose result is read once it settles, without awaiting a promise that may never settle. */
+function settledLater(promise: Promise<ToolResult>): { result: ToolResult | undefined } {
+  const holder: { result: ToolResult | undefined } = { result: undefined }
+  void promise.then((result) => (holder.result = result))
+  return holder
+}
+
+/** Every microtask queued so far has run: setImmediate is not among the faked timers. */
+const drained = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
