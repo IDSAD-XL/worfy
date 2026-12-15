@@ -1,10 +1,10 @@
 {
   "title": "Cards",
   "summary": [
-    "A Card is a small HTML app that an agent builds and that runs inside a Node on the Canvas. The agent creates it with a tool and writes its files, and the Node reloads when they change. The page is isolated from worfy, but it can keep its own data, read the workflow and ask you to send a message to a Session."
+    "A Card is a small HTML app that an agent builds and that runs inside a Node on the Canvas. The agent creates it with a tool and writes its files, and the Node reloads when they change. The page is isolated from worfy, but it can keep its own data, read the workflow and ask you to send a message to a Session. Pin keeps one Card as the tab Pinned Card of the Project panel: the same Card, live."
   ],
   "scene": {
-    "description": "A Card on the Canvas. The Canvas holds a Session, a Card and the Orchestrator. The Session calls the Canvas MCP tool create_card, which makes the Card's folder and its Node; the Session writes the Card's files, and the files run in the Card, which reloads when they change. Outside the Canvas: the Card's files, the Canvas MCP tools, the workflow, which the Card reads as a read-only snapshot, and the Card's saved data. Through worfy.ask the Card sends a message to the Session that last edited it, or to the Orchestrator.",
+    "description": "A Card on the Canvas. The Canvas holds a Session, a Card and the Orchestrator. The Session calls the Canvas MCP tool create_card, which makes the Card's folder and its Node; the Session writes the Card's files, and the files run in the Card, which reloads when they change. Outside the Canvas: the Card's files, the Canvas MCP tools, the workflow, which the Card reads as a read-only snapshot, the Card's saved data, and the tab Pinned Card of the Project panel, where Pin keeps the same Card, live. Through worfy.ask the Card sends a message to the Session that last edited it, or to the Orchestrator.",
     "labels": {
       "canvas": "Canvas",
       "canvasNote": "one per Project",
@@ -22,6 +22,9 @@
       "workflowNote": "Epics and Tickets",
       "data": "Saved data",
       "dataNote": "survives a restart",
+      "panelArea": "PROJECT PANEL",
+      "pinned": "Pinned Card",
+      "pinnedNote": "a tab of the panel",
       "writesFiles": "writes the files",
       "createCard": "create_card",
       "makesFolder": "makes the folder",
@@ -31,19 +34,22 @@
       "saves": "worfy.data",
       "ask": "worfy.ask: the last editor",
       "orAsk": "or the Orchestrator",
+      "pin": "Pin: the same Card, live",
       "step1": "An agent calls create_card: worfy makes the Card's folder and its Node. The agent then writes index.html with its usual file tools; nothing is built.",
-      "step2": "When a file of the Card changes, the Node reloads the page within a second. Below zoom 0.4 a Card that is not pinned shows only its title, and the page does not run.",
+      "step2": "When a file of the Card changes, the Node reloads the page within a second. Below zoom 0.4 a Card whose Node is not pinned shows only its title, and the page does not run.",
       "step3": "The page cannot reach the worfy window or another Card, and it goes online only over https. Through window.worfy it keeps its own data and reads the workflow, which it cannot change.",
-      "step4": "worfy.ask shows you the exact text, and only Send delivers it: to the Session that last edited the Card if it is live in worfy, otherwise to the Orchestrator."
+      "step4": "worfy.ask shows you the exact text, and only Send delivers it: to the Session that last edited the Card if it is live in worfy, otherwise to the Orchestrator.",
+      "step5": "Pin in a Card's details, or \"+\" → Pin a Card in the Project panel, keeps one Card of the Project as the panel's tab Pinned Card: live, with the same Card API and rights. Its Nodes stay as they are; a Linked machine's window pins nothing."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of a Card, in four columns: the Card's page, the window, the main process, and Claude Code above the Project data folder. canvas-server.ts serves Claude Code's create_card, which makes the Card's folder in cards/<id>/, and sees its writes; Claude Code writes the Card's files there itself. CardStore watches the folder and raises the revision after a change, and main sends cards.changed to CardNode, which makes a new iframe for the page; the worfy-card:// protocol reads the Card's files and serves them with window.worfy. The page posts each request to card-bridge.ts, which answers it; saved data goes over IPC to card-api.ts, which saves it in card-data/<id>.json.",
+      "description": "The data flow of a Card, in four columns: the Card's page, the window, the main process, and the agents, Codex and Claude Code, above the Project data folder. canvas-server.ts serves Claude Code's create_card in the app's process; Codex calls the same tools over HTTP through http-server.ts, with a token of its own. create_card makes the Card's folder in cards/<id>/, and the agent writes the Card's files there itself. CardStore watches the folder and raises the revision after a change, and main sends cards.changed to CardNode, which makes a new iframe for the page; the worfy-card:// protocol reads the Card's files and serves them with window.worfy. The page posts each request to card-bridge.ts, which answers it; saved data goes over IPC to card-api.ts, which saves it in card-data/<id>.json.",
       "labels": {
         "pageArea": "CARD PAGE",
         "renderer": "WINDOW (RENDERER)",
         "main": "MAIN PROCESS",
+        "codexArea": "CODEX",
         "claude": "CLAUDE CODE",
         "folder": "PROJECT DATA FOLDER",
         "page": "Card page",
@@ -52,6 +58,8 @@
         "cardNodeNote": "a new iframe per revision",
         "bridge": "card-bridge.ts",
         "bridgeNote": "checks sender and schema",
+        "http": "http-server.ts",
+        "httpNote": "127.0.0.1, token per process",
         "server": "canvas-server.ts",
         "serverNote": "Canvas MCP, the last editor",
         "store": "CardStore",
@@ -60,12 +68,16 @@
         "protocolNote": "only the Card's files, CSP",
         "api": "card-api.ts",
         "apiNote": "data, the dialog of worfy.ask",
+        "codex": "Codex",
+        "codexNote": "a Codex Session's agent",
         "session": "Claude Code",
         "sessionNote": "the Session's agent",
         "files": "cards/<id>/",
         "filesNote": "the Card's files",
         "data": "card-data/<id>.json",
         "dataNote": "the saved data",
+        "overHttp": "HTTP, token",
+        "sameTools": "the same tools",
         "toolCalls": "tool calls",
         "makesFolder": "makes the folder",
         "writes": "writes",
@@ -78,27 +90,33 @@
         "answer": "answer to its origin",
         "ipc": "IPC",
         "saves": "saves",
-        "step1": "An agent calls create_card, and canvas-server.ts makes the Card's folder. The agent then writes the files itself.",
-        "step2": "CardStore waits for 100 ms of quiet and raises the revision. CardNode makes a new iframe, and the protocol serves the files, with window.worfy at the start of each HTML file's head.",
-        "step3": "A call of window.worfy is a postMessage. The bridge takes it only from that Card's frame and origin, checks it with a schema, and sends saved data and messages to main."
+        "step1": "Claude Code calls create_card inside the app's process, and canvas-server.ts makes the Card's folder. The agent then writes the files itself.",
+        "step2": "Codex calls the same tools over HTTP on 127.0.0.1 only. Each Codex process has its own token, read from WORFY_MCP_TOKEN; a request without it, or from a web page, is refused.",
+        "step3": "CardStore waits for 100 ms of quiet and raises the revision. CardNode makes a new iframe, and the protocol serves the files, with window.worfy at the start of each HTML file's head.",
+        "step4": "A call of window.worfy is a postMessage. The bridge takes it only from that Card's frame and origin, checks it with a schema, and sends saved data and messages to main."
       }
     },
     "text": [
-      "Each Card has its own origin, worfy-card://<card id>.<project label>, so its page reaches neither the worfy window nor another Card. Every file comes with a Content-Security-Policy, and main refuses new windows and web permissions.",
-      "A Session becomes a Card's last editor, the first choice for worfy.ask, by a file-writing tool call, such as Write or Edit, into the Card's folder, not by what the agent says; a change made through Bash does not count."
+      "Each Card has its own origin, worfy-card://<card id>.<project label>, so its page reaches neither the worfy window nor another Card. Every file comes with a Content-Security-Policy, and main refuses new windows and web permissions. The window's own page stays on the app's address: a navigation it starts to any other address is cancelled.",
+      "A Session becomes a Card's last editor, the first choice for worfy.ask, by writing a file into the Card's folder: a Write, Edit, MultiEdit or NotebookEdit call of Claude Code, or a file change of Codex. A write through a shell command, by either agent, does not count, and neither does what the agent says about itself.",
+      "worfy adds 127.0.0.1 and localhost to the NO_PROXY of a Codex process, so a proxy the user set does not catch its calls.",
+      "A Card is a Result of its Project: its tile in the Project panel and in the Library shows a picture of it. worfy takes the picture from a temporary page of the Card at the size of its Node, and again when the Card's files or data, or worfy's theme, change. That page has no network, data.set writes nothing there, and ask answers \"canceled\". The pictures are kept in the Project's data folder."
     ],
     "files": {
       "src/main/cards/store.ts": "CardStore: the Card folders, their titles, the watch and the revisions",
-      "src/main/cards/protocol.ts": "The worfy-card:// handler: which files, the CSP, the window.worfy script",
+      "src/main/cards/protocol.ts": "The worfy-card:// handler: which files, the CSP, the window.worfy script; the same for the page of a picture",
       "src/card-runtime/worfy-card.ts": "The source of window.worfy",
       "src/renderer/canvas/nodes/CardNode.tsx": "The Node, its states and the iframe",
       "src/renderer/canvas/card-bridge.ts": "The window's side of the Card's messages",
       "src/main/ipc/card-api.ts": "Saved data, the dialog and the check for an unattended Session",
-      "src/main/mcp/canvas-server.ts": "The Canvas MCP tools and the last editor"
+      "src/main/mcp/canvas-server.ts": "The Canvas MCP tools and the last editor",
+      "src/main/mcp/http-server.ts": "The HTTP endpoint on 127.0.0.1 that serves the tools to Codex, one token per process",
+      "src/main/results/card-pictures.ts": "Taking a Card's picture for its tile",
+      "src/renderer/project-panel/PinnedCardTab.tsx": "The tab Pinned Card of the Project panel"
     },
     "limits": [
       "worfy.data keeps up to 1 MB of JSON. worfy.ask sends up to 10,000 characters, one question per Card, which waits at most 10 minutes.",
-      "A page runs from zoom 0.4, or at any zoom when pinned or in a tile of focus mode. Find reads up to 100,000 characters of a running Card and waits 2 seconds.",
+      "A page runs from zoom 0.4, or at any zoom when its Node is pinned or in a tile of focus mode. Find reads up to 100,000 characters of a running Card and waits 2 seconds.",
       "A deleted Card's folder and data wait in the Project's trash for 3 days."
     ]
   }

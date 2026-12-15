@@ -1,5 +1,5 @@
 {
-  "sources": [{ "page": "docs/features/cards.md", "sha": "ee30655f" }],
+  "sources": [{ "page": "docs/features/cards.md", "sha": "0ca05c7a" }],
   "files": [
     "src/main/cards/store.ts",
     "src/main/cards/protocol.ts",
@@ -7,6 +7,9 @@
     "src/renderer/canvas/nodes/CardNode.tsx",
     "src/renderer/canvas/card-bridge.ts",
     "src/main/ipc/card-api.ts",
-    "src/main/mcp/canvas-server.ts"
+    "src/main/mcp/canvas-server.ts",
+    "src/main/mcp/http-server.ts",
+    "src/main/results/card-pictures.ts",
+    "src/renderer/project-panel/PinnedCardTab.tsx"
   ]
 }
