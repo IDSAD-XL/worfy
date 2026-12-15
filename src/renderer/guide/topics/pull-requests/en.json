@@ -33,10 +33,10 @@
       "changesButton": "Changes",
       "readsGit": "reads git",
       "step1": "The Pull requests View button, or its row in the Command palette, opens the inbox of the active Project. Main reads the Project's repositories on GitHub when the view opens, at most once per 30 seconds, and searches again every 5 minutes.",
-      "step2": "Five groups, always in this order: Needs my review, Needs my answer, Needs a fix, Ready, Waiting on others; the list shows those that hold a PR. A row shows the CI dot, and the open threads and a dot for new comments when there are any.",
-      "step3": "Draft replies on the selected PR starts a Session with skill pr-reply: it writes a draft for each thread that waits for an answer, and posts nothing. The draft shows under its thread; you edit it, and Send posts it, once.",
+      "step2": "The list on the left has five groups, always in this order, and shows those that hold a PR: Needs my review, Needs my answer, Needs a fix, Ready, Waiting on others. On the right, the selected PR: what to do next, its CI and approvals, its review threads.",
+      "step3": "Draft replies on the selected PR starts a Session on Claude Code with the Project's template, skill pr-reply by default: it writes a draft for each thread that waits for an answer, and posts nothing. The draft shows under its thread; you edit it, and Send posts it, once.",
       "step4": "On a PR that asks for your review, Start review opens Review mode: the PR's diff with GitHub's threads on their lines. You, or an Agent review, write comments into a draft on this machine; nothing goes to GitHub before Submit review, which posts the review in one request.",
-      "step5": "A Ticket with a branch or work on it has Changes on its card. It opens the Changes view over the main area: the Ticket's files, lines and commits since its merge-base, read from git. ← Canvas or Esc goes back. Send there gives comments on lines to a Session bound to the Ticket, or to the Orchestrator."
+      "step5": "A Ticket with a branch or work on it has Changes on its card. It opens the Changes view over the main area: the Ticket's files, lines and commits since its merge-base, read from git. It has no View button: ← Canvas or Esc goes back. Send there gives comments on lines to a Session bound to the Ticket, or to the Orchestrator."
     }
   },
   "underTheHood": {
@@ -79,9 +79,10 @@
       }
     },
     "text": [
-      "Main reads GitHub with the Project's GitHub account, only the Project's repositories: a search every 5 minutes, then the details of the PRs that moved. It computes the groups and the counts and sends the view a snapshot; the view only draws it. What you have seen is kept as ids, a commit and a time, never a text.",
+      "Main reads GitHub with the Project's GitHub account (gh's own one when the Profile names none), only the Project's repositories: a search every 5 minutes, then the details of the PRs that moved. It computes the groups and the counts and sends the view a snapshot; the view only draws it. What you have seen is kept as ids, a commit and a time, never a text.",
       "Two actions write to GitHub, each on your click (ADR-0105, ADR-0112): Send posts a reply, and Submit review posts one review. Main first reads the draft file again and checks the text with review-draft-lint; a finding posts nothing. worfy never resolves a thread, requests a review or leaves a pending review.",
-      "Changes counts from the merge-base of the Ticket's branch with the base its Profile names (worktree.base, else the default branch of origin). git runs only through one runner that knows a fixed list of reading commands: no index, ref, object or lock file is written, and nothing is fetched. A pull request's diff is read the same way when a checkout has both its commits, else from GitHub with gh api, a GET."
+      "The search bar finds any PR the Project's GitHub account can see: in this Project, in its organizations or in all of GitHub; a colleague's PR it finds outside the inbox has Start review too. The sidebar section Pull requests lists the groups that hold a PR, with their counts, for each Project of the Machine, or for the active one alone while the sidebar's Project switcher is on one Project; and Project settings has the switch Read pull requests from GitHub, on by default. A window on a Linked machine shows the inbox as the Project's Machine read it; drafts, Send and Start review stay on that Machine, and View changes opens Review mode read only.",
+      "Changes counts from the merge-base of the Ticket's branch with the base its Profile names (worktree.base, else the default branch of origin). Its scopes: All changes, Uncommitted, one Commit, and Compare against another branch. git runs only through one runner that knows a fixed list of reading commands: no index, ref, object or lock file is written, and nothing is fetched. A pull request's diff is read the same way when a checkout has both its commits, else from GitHub with gh api, a GET."
     ],
     "files": {
       "src/renderer/pr-inbox/PrInboxView.tsx": "The view: the list, the selected PR, the threads",
