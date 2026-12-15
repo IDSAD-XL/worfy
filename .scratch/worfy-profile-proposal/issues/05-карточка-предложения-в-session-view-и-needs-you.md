@@ -1,7 +1,8 @@
 # 05: Карточка предложения: поле, текущее и новое значение, причина, Accept и Decline
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T22:55Z
+Branch: worfy-profile-proposal/05
 Blocked by: 02, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 2; «Решения без владельца», D1, D4; «Решено при нарезке»
 («Что стало после Accept…»); «Безопасность»; «Риски» («Агент торопит владельца»); истории 1–3

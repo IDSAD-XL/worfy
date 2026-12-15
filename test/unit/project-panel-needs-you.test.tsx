@@ -326,6 +326,42 @@ describe('Answer and Allow: the Session\'s own card, by its own channels', () =>
     emit('asks.changed', listOf([]))
     expect(section()).toBeNull()
   })
+
+  // worfy-profile-proposal ticket 05: the Ask of a proposed Profile change is the Session's permission request;
+  // its line is the request's title (requestOf of src/main/asks/sources.ts), its body the proposal's own card.
+  it('a proposed Profile change: its line, the same card with the field, Now and Proposed, and Accept goes by agent.permission', async () => {
+    const title = 'Agent proposes workflow.ci_check = ci-ok'
+    answers['agent.requests'] = () => ({
+      requests: [
+        {
+          type: 'permission_request',
+          requestId: 'req-p',
+          toolName: 'profile_propose',
+          toolUseId: null,
+          input: { field: 'workflow.ci_check', current: null, proposed: 'ci-ok', reason: 'land waits for ci-ok' },
+          title,
+          description: 'land waits for ci-ok',
+          blockedPath: null,
+          subject: 'worfy:profile-change',
+          options: [
+            { id: 'allow', label: 'Accept', kind: 'allow' },
+            { id: 'deny', label: 'Decline', kind: 'deny' },
+          ],
+          suggestions: [],
+        },
+      ],
+    })
+    await mount([{ ...permission('s-2', 'req-p'), text: title }])
+    expect(within(lineOf('session:s-2:request:req-p')).getByRole('button', { name: `Allow: Release notes. ${title}` })).toBeTruthy()
+    const card = within(section()!).getByTestId('permission-card')
+    expect(within(card).getByText('Profile change proposed')).toBeTruthy()
+    expect(within(card).getByRole('definition', { name: 'Field' }).textContent).toBe('workflow.ci_check')
+    expect(within(card).getByRole('definition', { name: 'Now' }).textContent).toBe('null')
+    expect(within(card).getByRole('definition', { name: 'Proposed' }).textContent).toBe('"ci-ok"')
+    expect(within(card).getAllByRole('button').map((each) => each.textContent)).toEqual(['Accept', 'Decline'])
+    await click(within(card).getByRole('button', { name: 'Accept' }))
+    expect(sent('agent.permission')).toEqual([{ sessionId: 's-2', requestId: 'req-p', decision: 'allow' }])
+  })
 })
 
 describe('Answer to a Ticket of Waits for you', () => {
