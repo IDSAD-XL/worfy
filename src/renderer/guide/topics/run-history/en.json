@@ -88,7 +88,7 @@
     },
     "text": [
       "Run history is a view, not a store: the timeline is computed from the sources each time a run is opened, and worfy writes no index of spans. The journal's run id ties the sources together; PRs and commits are found by a Ticket's branch and by sha. A Stage is computed at each event of a source, by the same rules as the Pipeline board.",
-      "A live run: while a window holds it open, main looks every 5 seconds whether the journal or a transcript grew, and computes again only then; GitHub is asked at most once a minute. The screen gets what changed, runs.patched.",
+      "A live run: while a window holds it open, main looks every 5 seconds whether the journal or a transcript grew, and computes again only then, and once a minute for GitHub. The screen gets what changed, runs.patched.",
       "The Auto-approval block lists the run's auto-approval lines of the journal; the Guard block its guard-deny lines, which the run copies from the guard's log of its Session; a Session worfy did not start has no such log. Where the Limits went comes from the Limits ledger: the tokens of this Machine's transcripts at the API's prices, turned into a share of the week by the current 7-day window. The ledger stores nothing either."
     ],
     "files": {
