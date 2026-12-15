@@ -3,7 +3,8 @@
 // diagram itself is GATE_SCENE in spec.ts.
 //
 // Blocks that have a Topic of their own lead to it, or to its Full page while it is not written; the
-// Gate, the worktree and GitHub lead nowhere, they are this Topic.
+// PR inbox, whose Topic is not written yet, leads to its page. The Gate, the worktree, `land` and
+// GitHub lead nowhere, they are this Topic.
 import type { SceneProps } from '../../content'
 import { LivingScene } from '../../scene/LivingScene'
 import { GATE_SCENE } from './spec'
