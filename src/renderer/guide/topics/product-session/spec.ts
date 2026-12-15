@@ -4,13 +4,16 @@
 // PRODUCT_SESSION_SCENE (Scene.tsx): the advisor as the owner sees it. The owner and the Product Session
 // talk; the advisor puts nodes on the Mind map, which the owner only moves and folds; the critic gets the
 // plan and writes a review; the advisor writes an Epic draft for the owner, and the Orchestrator moves an
-// accepted one and is asked to save the files; the share of accepted advice is counted from the Mind
-// map's advice and the reviews' Owner decision lines, and stored nowhere, so it is a chip.
+// accepted one; worfy's save signal, sent by the advisor's product_save (or a Close or an Archive of the
+// Node, which its note names), asks the Orchestrator to save the files; the share of accepted advice is
+// counted from the Mind map's advice and the reviews' Owner decision lines, and stored nowhere, so it is
+// a chip.
 //
 // PRODUCT_SESSION_FLOW (Flow.tsx): the "How it works" paragraphs of the page. Claude Code asks the
 // PreToolUse guard about each tool call and calls the tools of worfy-mind-map; MindMapWriter, the one
 // writer of mind-map.json, writes the topic folder; the docs watch sees the change and the Mind map
-// redraws. product_save reaches SaveSignal, which asks the Orchestrator to save the files. The owner's
+// redraws. product_save reaches SaveSignal (so do a Close and an Archive of the Node, from node-sessions.ts,
+// which the texts name), and SaveSignal asks the Orchestrator to save the files. The owner's
 // drag and fold also go through MindMapWriter (on product.layout); the texts say so, the diagram draws no
 // Edge for it, as that Edge would cross the one from the folder to the watch.
 //
@@ -25,7 +28,7 @@ const page = (name: string): string => `docs/features/${name}.md`
 /**
  * Four columns 154, 126 and 70 apart, so that each lit Edge's label fits between its blocks: the owner
  * and the draft on the left, the advisor with the Mind map above it and the Orchestrator below it, the
- * critic with the share above it, and the review on the right.
+ * critic with the share above it and the save signal below it, and the review on the right.
  */
 export const PRODUCT_SESSION_SCENE: SceneSpec = {
   width: 1016,
@@ -35,10 +38,13 @@ export const PRODUCT_SESSION_SCENE: SceneSpec = {
     { id: 'share', x: 636, y: 56, group: 'agents', shape: 'chip', width: 150 },
     { id: 'owner', x: 16, y: 230, group: 'machine' },
     { id: 'productSession', x: 330, y: 230, group: 'agents' },
-    { id: 'critic', x: 616, y: 230, group: 'agents', topic: 'harness', page: page('harness') },
+    // The Topic Harness covers skills-agents-and-hooks.md, the page that names the critic.
+    { id: 'critic', x: 616, y: 230, group: 'agents', topic: 'harness', page: page('skills-agents-and-hooks') },
     { id: 'review', x: 846, y: 230, group: 'project' },
     { id: 'draft', x: 16, y: 410, group: 'workflow', topic: 'workflow', page: page('workflow') },
     { id: 'orchestrator', x: 330, y: 410, group: 'harness', topic: 'sessions', page: page('sessions') },
+    // worfy's own code in main sends the save message, not the advisor.
+    { id: 'saveSignal', x: 616, y: 410, group: 'machine' },
   ],
   edges: [
     // There and back between the owner and the advisor: two level lines, apart.
@@ -51,18 +57,23 @@ export const PRODUCT_SESSION_SCENE: SceneSpec = {
     { from: 'critic', to: 'review', label: 'writes' },
     { from: 'mindMap', to: 'share', label: 'adviceNodes' },
     { from: 'review', to: 'share', label: 'ownerDecision' },
-    // Down out of the advisor's bottom: into the draft's top, right of the line up to the owner, and to the
-    // Orchestrator straight below.
+    // Down out of the advisor's bottom: into the draft's top, right of the line up to the owner, and into
+    // the save signal's top, past the Orchestrator's right.
     { from: 'productSession', to: 'draft', label: 'writesDraft', fromSide: 'bottom', toSide: 'top', fromShift: -60, toShift: 50 },
     { from: 'draft', to: 'owner', label: 'toAccept', fromShift: -20, toShift: -20 },
     { from: 'orchestrator', to: 'draft', label: 'moves' },
-    { from: 'productSession', to: 'orchestrator', label: 'asksToSave', fromSide: 'bottom', toSide: 'top', fromShift: 30, toShift: 30 },
+    { from: 'productSession', to: 'saveSignal', label: 'productSave', fromSide: 'bottom', toSide: 'top', fromShift: 50, toShift: -20 },
+    { from: 'saveSignal', to: 'orchestrator', label: 'asksToSave' },
   ],
   steps: [
     { caption: 'step1', blocks: ['owner', 'productSession'] },
     { caption: 'step2', blocks: ['owner', 'productSession', 'mindMap'], edges: ['productSession->mindMap', 'owner->mindMap'] },
     { caption: 'step3', blocks: ['productSession', 'critic', 'review'] },
-    { caption: 'step4', blocks: ['productSession', 'draft', 'owner', 'orchestrator'], edges: ['productSession->draft', 'draft->owner', 'orchestrator->draft', 'productSession->orchestrator'] },
+    {
+      caption: 'step4',
+      blocks: ['productSession', 'draft', 'owner', 'orchestrator', 'saveSignal'],
+      edges: ['productSession->draft', 'draft->owner', 'orchestrator->draft', 'productSession->saveSignal', 'saveSignal->orchestrator'],
+    },
     { caption: 'step5', blocks: ['mindMap', 'review', 'share'] },
   ],
 }
