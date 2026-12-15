@@ -307,6 +307,14 @@ describe('the card of a proposed Profile change', () => {
     expect(row(card, 'Proposed').textContent).toBe('null')
   })
 
+  it('spells out a bidi override and other hidden characters in Proposed, so it shows what Accept writes', async () => {
+    // U+202E turns what follows right to left: "main" would read as "niam"; U+0085 and U+2028 break or hide.
+    await renderTranscript([proposal({ field: 'worktree.base', current: 'origin/main', proposed: 'origin/‮niam\u0085x y', reason: REASON })])
+    const card = screen.getByTestId('permission-card')
+    expect(row(card, 'Proposed').textContent).toBe('"origin/\\u202Eniam\\u0085x\\u2028y"')
+    expect(row(card, 'Now').textContent).toBe('"origin/main"')
+  })
+
   it.each([
     ['allow', 'Accepted'],
     ['deny', 'Declined'],
@@ -353,38 +361,57 @@ describe('the card of a proposed Profile change', () => {
     try {
       await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
       const card = screen.getByTestId('permission-card')
+      const text = () => row(card, 'Reason').firstElementChild as HTMLElement
+      expect(text().style.overflow).toBe('hidden')
       const more = within(card).getByRole('button', { name: 'Show all' })
       expect(more.getAttribute('aria-expanded')).toBe('false')
       fireEvent.click(more)
       expect(within(card).getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
+      expect(text().textContent).toBe(`${REASON}\n`.repeat(12))
+      expect(text().style.overflow).toBe('')
+      expect(text().getAttribute('style') ?? '').toBe('')
     } finally {
       height.mockRestore()
     }
   })
 
   it('drawn while hidden (no height yet), offers «Show all» once it shows and the reason overflows', async () => {
-    const observed: (() => void)[] = []
+    // Every observer of the page, with the element it watches and whether it was let go; the transcript has its own.
+    const observers: { target: Element | null; callback: () => void; disconnected: boolean }[] = []
     vi.stubGlobal(
       'ResizeObserver',
       class {
-        constructor(private readonly callback: () => void) {}
-        observe() {
-          observed.push(this.callback)
+        private readonly entry: (typeof observers)[number]
+        constructor(callback: () => void) {
+          this.entry = { target: null, callback, disconnected: false }
+          observers.push(this.entry)
         }
-        disconnect() {}
+        // As the browser's: the first call comes on observe(), with the size the element has then.
+        observe(target: Element) {
+          this.entry.target = target
+          this.entry.callback()
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.disconnected = true
+        }
       },
     )
     const sizes = { scrollHeight: 0 }
     const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => sizes.scrollHeight)
     try {
-      await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
+      const { unmount } = await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
       const card = screen.getByTestId('permission-card')
+      const reason = row(card, 'Reason').firstElementChild
+      const ofReason = observers.filter((each) => each.target === reason)
+      expect(ofReason).toHaveLength(1)
       expect(within(card).queryByRole('button', { name: 'Show all' })).toBeNull()
       sizes.scrollHeight = 120
-      act(() => {
-        for (const callback of observed) callback()
-      })
+      act(() => ofReason[0]!.callback())
       expect(within(card).getByRole('button', { name: 'Show all' })).toBeTruthy()
+      expect(ofReason[0]!.disconnected).toBe(false)
+      unmount()
+      expect(ofReason[0]!.disconnected).toBe(true)
     } finally {
       height.mockRestore()
       vi.unstubAllGlobals()
@@ -395,6 +422,8 @@ describe('the card of a proposed Profile change', () => {
     ['without current', { field: 'workflow.ci_check', proposed: 'ci-ok', reason: REASON }],
     ['with a key more', { ...PROPOSED, note: 'hidden?' }],
     ['with a proposed number', { ...PROPOSED, proposed: 7 }],
+    ['with a field number', { ...PROPOSED, field: 7 }],
+    ['with a reason object', { ...PROPOSED, reason: {} }],
   ])('draws an input %s as any request: its JSON, and «Allowed» once allowed', async (_shape, input) => {
     await renderLive()
     emit('s1', proposal(input))

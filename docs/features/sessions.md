@@ -326,8 +326,9 @@ Decline instead, in every permission mode ([Cards](cards.md)).
 
 **A proposed Profile change.** That request has a card of its own, "Profile change proposed", in the transcript and in
 Needs you. It shows four rows: Field, Now, Proposed and Reason. Now is the value worfy read from the Profile, not the
-agent's word. Now and Proposed are shown as JSON, so `""` and `null` differ. The reason is the agent's text, shown as
-plain text with no formatting or links. A long reason folds to four lines with "Show all". The buttons are Accept and
+agent's word. Now and Proposed are shown as JSON, so `""` and `null` differ. Control, format (bidi) and line-separator
+characters in Field, Now and Proposed are spelled out as `\uXXXX`, so the card shows every character Accept writes. The
+reason is the agent's text, shown as plain text with no formatting or links. A long reason folds to four lines with "Show all". The buttons are Accept and
 Decline; once answered the card says Accepted or Declined. On a read-only screen they are inactive, as on any request.
 The card shows no result of its own: what the write gave is the answer in the tool call's row. A request of that tool
 whose input has another shape is drawn as any request, its input as JSON.

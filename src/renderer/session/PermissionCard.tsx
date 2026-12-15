@@ -23,10 +23,11 @@ import { useSessionLog } from './store'
 // An agent's proposed change of a Profile field (profile_propose, worfy-profile-proposal ticket 05) is the same
 // request with its own face: «Profile change proposed», the rows Field, Now, Proposed and Reason, Accept and
 // Decline, then «Accepted» or «Declined». Now is what main read from the Profile, not the agent's word; Now and
-// Proposed show as JSON, so "" and null differ. The reason is the agent's: plain text, folded with «Show all».
+// Proposed show as JSON, so "" and null differ, with control, format (bidi) and line-separator characters spelled
+// out as \uXXXX, so the owner sees what Accept writes. The reason is the agent's: plain text, folded with «Show all».
 // Only the exact shape main's asker puts (src/main/agent/profile-change.ts) gets this face; any other input of
 // that tool is drawn as any request, as JSON, so a forged shape hides nothing. What the write gave shows in the
-// tool call's own row under the card, not here.
+// tool call's own row, which stands above the card (fold.ts groups the call when it starts), not here.
 
 export type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }>
 /** The id of the option picked, or `cancelled`. */
@@ -119,8 +120,14 @@ function proposalOf(request: PermissionRequestEvent): ProfileProposal | null {
   return { field, current, proposed, reason }
 }
 
-/** A Profile value as the card shows it: JSON, so "" and null differ. */
-const jsonValue = (value: unknown): string => JSON.stringify(value) ?? String(value)
+/** Control, format (bidi among them) and line-separator characters: drawn as nothing, or reordering what follows. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+
+/** A text with each hidden character spelled out as \uXXXX, so the card shows every character it holds. */
+const visible = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
+
+/** A Profile value as the card shows it: JSON, so "" and null differ, with every hidden character spelled out. */
+const jsonValue = (value: unknown): string => visible(JSON.stringify(value) ?? String(value))
 
 // The styles of a proposal's rows and of its folded reason, inline: session.css has no rule for them.
 const PROPOSAL_ROWS: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: '2px var(--space-2)', margin: 0, fontSize: 'var(--text-12)' }
@@ -163,7 +170,7 @@ function ProposalReason({ reason }: { reason: string }) {
 function ProposalRows({ proposal }: { proposal: ProfileProposal }) {
   const id = useId()
   const rows: { term: string; value: ReactNode; mono: boolean }[] = [
-    { term: 'Field', value: proposal.field, mono: true },
+    { term: 'Field', value: visible(proposal.field), mono: true },
     { term: 'Now', value: jsonValue(proposal.current), mono: true },
     { term: 'Proposed', value: jsonValue(proposal.proposed), mono: true },
     { term: 'Reason', value: <ProposalReason reason={proposal.reason} />, mono: false },
