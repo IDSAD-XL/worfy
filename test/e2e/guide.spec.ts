@@ -364,7 +364,8 @@ test('the Map of worfy is the first Topic, and each of its blocks opens its Topi
     await expect(guide.getByTestId('guide-topic')).toHaveAttribute('data-topic', 'map-of-worfy')
     const scene = guide.getByTestId('guide-scene')
     const blocks = scene.locator('[data-block]')
-    await expect(blocks).toHaveCount(17)
+    // 17 blocks of worfy-guide and the 12 of the Topics of worfy-guide-refresh 11–22.
+    await expect(blocks).toHaveCount(29)
 
     let topics = 0
     for (const id of await blocks.evaluateAll((all) => all.map((block) => block.getAttribute('data-block') ?? ''))) {
