@@ -4,7 +4,7 @@
     "Evidence is a line under an item of a Ticket's done section: what proved the item, where it was checked, and at which commit. The Ticket card counts the verified items. Acceptance lists the checks that wait for you in every Project of the Machine: you pass or fail each one, and the Orchestrator records your word as an Evidence line."
   ],
   "scene": {
-    "description": "Evidence and Acceptance in worfy. The implementer writes test-run, gate and commit lines into the Ticket file; the Orchestrator writes review, ci-check and owner-check lines. A screenshot or a clip stands as a screenshot or video line, and the privacy check reads its metadata. The Ticket card on the Canvas shows Evidence n/m. The manual items that wait go to the Acceptance view; you choose Pass or Fail there, and worfy sends Record owner check to the Orchestrator. The Stable copy says whether the change is in your copy.",
+    "description": "Evidence and Acceptance in worfy. The implementer writes test-run, gate and commit lines into the Ticket file; the Orchestrator writes review, ci-check and owner-check lines. A screenshot or a clip is the file a screenshot or video line leads to, and the privacy check reads its metadata. The Ticket card on the Canvas shows Evidence n/m. The manual items that wait go to the Acceptance view; you choose Pass or Fail there, and worfy sends Record owner check to the Orchestrator. The Stable copy says whether the change is in your copy.",
     "labels": {
       "canvas": "Canvas",
       "canvasNote": "the Ticket card lies here",
@@ -28,14 +28,14 @@
       "privacyNote": "personal data a branch would publish",
       "testRun": "test-run, gate, commit",
       "closeLines": "review, ci-check, owner-check",
-      "pictureLine": "screenshot, video",
+      "lineRef": "ref of a screenshot or video line",
       "chip": "Evidence n/m",
       "waits": "manual items that wait",
       "decision": "Pass or Fail",
       "record": "Record owner check",
       "inCopy": "in your Stable copy?",
       "metadata": "metadata",
-      "step1": "Each Evidence line under an item says what proved it, on which platform and copy, at which commit. The implementer writes test-run, gate and commit lines before its PR; the Orchestrator writes review and ci-check at the close. An item is Verified, Not verified, or Failed when its last line says fail.",
+      "step1": "Each Evidence line under an item says what proved it, at which commit, and, when it names them, on which platform and copy. The implementer writes test-run, gate and commit lines before its PR; the Orchestrator writes review and ci-check at the close. An item is Verified or Not verified, and Failed when its last line says fail.",
       "step2": "The Ticket card shows Evidence n/m: green when every item is verified, red when one failed. In Focus mode the Evidence matrix shows each item with its state and lines; a SHA opens its commit, PR #N its pull request.",
       "step3": "A manual item, not ticked and not verified, waits in Acceptance, a view over every Project of the Machine. You choose Pass or Fail; worfy sends Record owner check to the Orchestrator, whose skill owner-check writes the line. Pass ticks the item, Fail files a rework Ticket.",
       "step4": "In a Project of worfy's own repository, an item of Ready to check says whether its change is in your Stable copy. When it is not yet, the item waits in Update first, with Update worfy when an Available update has the change.",
@@ -80,7 +80,7 @@
       }
     },
     "text": [
-      "The Ticket file is the source of truth, and worfy only reads it (ADR-0002): worfy writes no line and ticks no item. The Harness's ticket evidence is the only writer of a line. It refuses a line its grammar refuses, and a screenshot file or a clip without its scrub: date. A line is bound to a commit and names a platform, never a host name. worfy does not check a line against its source: a line is an honest record with a visible state.",
+      "The Ticket file is the source of truth, and worfy only reads it (ADR-0002): worfy writes no line and ticks no item. The Harness's ticket evidence is the only writer of a line. It refuses a line its grammar refuses, and a screenshot file or a clip without its scrub: date. A line is bound to a commit; when it names where it was checked, it names a platform, never a host name. worfy does not check a line against its source: a line is an honest record with a visible state.",
       "The Acceptance queue is computed in main over the workflow model of each Project. It is not the Stage Human review, which waits for a review on GitHub before the merge. Ready to check holds a waiting item whose change is merged, or whose Ticket waits for you; Update first, one whose change is not in your Stable copy yet; Waits for you, a Ticket blocked with Waits: owner and with no item waiting; Failed, a manual item whose last line says fail. A decision reads Sent until its owner-check line comes, and Not recorded yet after 24 hours without it. The view opens from its View button, the Acceptance section of the sidebar, Needs you of the Project panel, the Command palette, and an \"is waiting for you\" notification of a Ticket the queue holds. A window on a Linked machine shows that Machine's queue; with Read only, Pass and Fail are inactive.",
       "The privacy check, evidence-check, reads what a branch adds to the Tickets root: home folder paths, host names, Tailscale addresses, UUIDs, e-mail addresses, tokens and the words of your personal list. Of a screenshot it reads the metadata, and a new picture needs its line with scrub:. ticket evidence, land and pnpm lint stop on a finding; the fix is a stand-in such as ~, <home>, <host> or <uuid>. It cannot catch text on the pixels, the frames between the seconds of a clip's contact sheet, or a name in a form it does not know."
     ],

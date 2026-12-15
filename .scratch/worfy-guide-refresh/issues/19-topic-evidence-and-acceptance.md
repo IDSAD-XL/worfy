@@ -87,7 +87,7 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 `evidence-and-acceptance` нет.
 
 **Scene.** Ticket file в середине; справа Implementer (`agents`) и Orchestrator (`harness`) пишут в него строки, снимок
-или клип (`project`) стоит как строка, privacy check (`harness`) читает его метаданные. Слева на Canvas карточка
+или клип (`project`) — файл, на который ведёт ref строки screenshot или video (`evidence.md:35`), privacy check (`harness`) читает его метаданные. Слева на Canvas карточка
 Ticket-а с `Evidence n/m`; под Canvas вид Acceptance, «You» с Pass или Fail и Stable copy. Пять шагов: строка и
 состояние; чип и матрица; Acceptance; Stable copy; снимки и клипы. Ссылки: Canvas → `canvas`, карточка → `workflow`,
 Implementer и Orchestrator → `sessions` (все три есть на origin/main). Новой группы цветов не понадобилось; «You» и

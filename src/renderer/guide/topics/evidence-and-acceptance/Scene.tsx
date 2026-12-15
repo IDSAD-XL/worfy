@@ -1,6 +1,6 @@
 // The Topic Evidence and Acceptance (worfy-guide-refresh ticket 19), from docs/features/evidence.md and
 // docs/features/acceptance.md: an item of a Ticket as a person sees it. The implementer and the
-// Orchestrator write Evidence lines into the Ticket file, and a screenshot or a clip stands as one; the
+// Orchestrator write Evidence lines into the Ticket file, and a screenshot or video line leads to its file; the
 // Ticket card on the Canvas counts them. A manual item waits in the Acceptance view, you pass or fail
 // it, and the Orchestrator records your word; the Stable copy says whether the change is in your copy.
 // The five steps of the player walk the line and its state, the chip and the matrix, Acceptance, the

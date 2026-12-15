@@ -36,10 +36,10 @@ Code: `src/renderer/guide/topics/evidence-and-acceptance/spec.ts:42-55` · key l
 
 ```ts
   edges: [
-    // Into the Ticket file's right side, three apart.
+    // Into the Ticket file's right side, apart; out of its bottom, the ref of a picture's line to its file.
     { from: 'implementer', to: 'ticket', label: 'testRun', toShift: -18 },
     { from: 'orchestrator', to: 'ticket', label: 'closeLines', fromShift: -12, toShift: 0 },
-    { from: 'pictures', to: 'ticket', label: 'pictureLine', fromSide: 'top', toSide: 'bottom', fromShift: -40, toShift: 50 },
+    { from: 'ticket', to: 'pictures', label: 'lineRef', fromSide: 'bottom', toSide: 'top', fromShift: 50, toShift: -40 },
     // Out of its left side to the card, and down to the Acceptance view.
     { from: 'ticket', to: 'card', label: 'chip' },
     { from: 'ticket', to: 'acceptance', label: 'waits', fromSide: 'bottom', toSide: 'top', fromShift: -40, toShift: 40 },
@@ -53,7 +53,7 @@ Code: `src/renderer/guide/topics/evidence-and-acceptance/spec.ts:42-55` · key l
 
 - Что делает: рисует путь пункта. Implementer и Orchestrator пишут строки в файл Ticket-а; файл даёт карточке
   `Evidence n/m` и виду Acceptance ручные пункты; ваше Pass или Fail уходит Orchestrator-у как Record owner check;
-  Stable copy говорит виду, есть ли изменение в вашей копии; privacy check читает метаданные снимка или клипа.
+  Stable copy говорит виду, есть ли изменение в вашей копии; ref строки screenshot или video ведёт к файлу снимка или клипа, а privacy check читает его метаданные.
 - Почему здесь: Ticket задаёт Scene (п. 5) и простой уровень (п. 3). Стрелки начинаются у источника, который называет
   страница: строки пишут агенты (`evidence.md:83-90`), очередь читается из файлов (`acceptance.md:198`), решение
   отправляет вид (`acceptance.md:83-85`). Сдвиги концов и рамка Canvas шириной 364 подобраны так, чтобы горящие подписи

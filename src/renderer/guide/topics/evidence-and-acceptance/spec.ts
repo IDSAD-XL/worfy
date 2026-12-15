@@ -3,8 +3,8 @@
 // can read them.
 //
 // EVIDENCE_SCENE (Scene.tsx): an item of a Ticket as a person sees it. The Ticket file holds the items
-// and their Evidence lines; the implementer and the Orchestrator write them, and a screenshot or a clip
-// stands as one. On the Canvas, the Ticket card counts them. A manual item waits in the Acceptance
+// and their Evidence lines; the implementer and the Orchestrator write them, and the ref of a screenshot or
+// video line leads to its file. On the Canvas, the Ticket card counts them. A manual item waits in the Acceptance
 // view, where you pass or fail it, and the Orchestrator records your word; the Stable copy says
 // whether the change is in your copy. The Ticket, its card, the Acceptance view are `workflow`, as
 // scene-colours.ts says of Tickets; the implementer is `agents`, the Orchestrator and the privacy check
@@ -40,10 +40,10 @@ export const EVIDENCE_SCENE: SceneSpec = {
     { id: 'privacy', x: 776, y: 450, group: 'harness' },
   ],
   edges: [
-    // Into the Ticket file's right side, three apart.
+    // Into the Ticket file's right side, apart; out of its bottom, the ref of a picture's line to its file.
     { from: 'implementer', to: 'ticket', label: 'testRun', toShift: -18 },
     { from: 'orchestrator', to: 'ticket', label: 'closeLines', fromShift: -12, toShift: 0 },
-    { from: 'pictures', to: 'ticket', label: 'pictureLine', fromSide: 'top', toSide: 'bottom', fromShift: -40, toShift: 50 },
+    { from: 'ticket', to: 'pictures', label: 'lineRef', fromSide: 'bottom', toSide: 'top', fromShift: 50, toShift: -40 },
     // Out of its left side to the card, and down to the Acceptance view.
     { from: 'ticket', to: 'card', label: 'chip' },
     { from: 'ticket', to: 'acceptance', label: 'waits', fromSide: 'bottom', toSide: 'top', fromShift: -40, toShift: 40 },
