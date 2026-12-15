@@ -72,7 +72,7 @@ Code: `src/renderer/guide/topics/canvas/spec.ts:46-63` · key lines: 46, 53, 61
 Code: `src/renderer/guide/topics/canvas/en.json:114-115` · key lines: 114
 
 ```json
-      "Archive on a Session Node archives that Node alone, at once, as one step of ⌘Z; it is inactive while the Session runs. A Product Session's Node is never archived by itself: it leaves the Canvas only by its own Archive.",
+      "Archive on a Session Node archives that Node alone, at once, as one step of ⌘Z; it is inactive while the Session runs. A Product Session's Node is never archived by itself: it stays on the Canvas until the user presses its Archive.",
       "A Ticket card with the agent's status line is 20 taller, so the frame lays out its cards again only when a line appears or goes."
 ```
 
@@ -129,5 +129,5 @@ Code: `src/renderer/guide/topics/canvas/topic.json:1-6` · key lines: 3, 4, 5
    Ответ: двойной клик по Ticket-у открывает focus mode; Epic overview открывает двойной клик по самой рамке.
    Строки: `src/renderer/guide/topics/canvas/spec.ts:52-53`
 2. Почему Node Product Session остаётся на Canvas после 24 h, а обычная законченная Session Node — нет?
-   Ответ: правило архива пропускает Node Product Session; он уходит только по своей кнопке Archive.
+   Ответ: правило архива пропускает Node Product Session; в архив он уходит, только когда пользователь нажмёт его Archive.
    Строки: `src/renderer/guide/topics/canvas/en.json:114`

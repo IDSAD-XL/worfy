@@ -41,7 +41,7 @@
       "doubleClick": "double-click",
       "step1": "The Canvas is one plane per Project. Every object on it is a Node, and Nodes never overlap.",
       "step2": "Each Epic is a frame of its Tickets, in columns by Blocked by; the ones ready now form the Ready wave. While an agent works on a Ticket, its card shows the agent's status line. A finished Epic with its frame folded becomes a chip on the Done shelf.",
-      "step3": "A double click on the frame, but not on its buttons or Tickets, opens the Epic overview over the main area: its spec, Tickets, materials and work. Esc or Back returns to the Canvas.",
+      "step3": "A double click on the frame, but not on its buttons or Tickets, opens the Epic overview over the main area: its spec, Tickets, materials and work. A frame opened from the Done shelf opens it the same way. Esc or Back returns to the Canvas.",
       "step4": "Select Nodes and press ⌘↩: focus mode lays them out as tiles over the Canvas, and each keeps working there."
     }
   },
@@ -111,7 +111,7 @@
       "Nodes keep a gap of 16; a dragged Node snaps within 6 screen pixels, else to a grid of 8.",
       "⌘Z keeps 40 steps of this screen's own gestures; what an agent or another screen did is not in it.",
       "Deleted Nodes wait in the Trash for 3 days. Finished Session Nodes are archived after 24 h by default, or an hour after their last record once their Ticket is done; nothing is deleted.",
-      "Archive on a Session Node archives that Node alone, at once, as one step of ⌘Z; it is inactive while the Session runs. A Product Session's Node is never archived by itself: it leaves the Canvas only by its own Archive.",
+      "Archive on a Session Node archives that Node alone, at once, as one step of ⌘Z; it is inactive while the Session runs. A Product Session's Node is never archived by itself: it stays on the Canvas until the user presses its Archive.",
       "A Ticket card with the agent's status line is 20 taller, so the frame lays out its cards again only when a line appears or goes."
     ]
   }
