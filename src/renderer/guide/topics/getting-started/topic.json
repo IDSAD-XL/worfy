@@ -1,0 +1,13 @@
+{
+  "sources": [{ "page": "docs/features/onboarding.md", "sha": "196d903b" }],
+  "files": [
+    "src/main/first-run/checks.ts",
+    "src/main/first-run/actions.ts",
+    "src/main/getting-started/progress.ts",
+    "src/main/getting-started/state.ts",
+    "src/main/getting-started/demo.ts",
+    "src/main/getting-started/remove.ts",
+    "src/renderer/getting-started/GettingStartedPanel.tsx",
+    "src/renderer/getting-started/highlight.ts"
+  ]
+}

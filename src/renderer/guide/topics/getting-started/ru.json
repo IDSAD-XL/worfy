@@ -1,0 +1,104 @@
+{
+  "title": "Getting started",
+  "summary": [
+    "Getting started ведёт от свежей установки до одного влитого Ticket-а. First run проверяет, что нужно worfy и Harness на этой Machine, и предлагает, чем это исправить, спросив сначала. Затем панель Getting started проводит шесть шагов на Demo project — маленьком Project-е, где настоящие агенты выполняют один Ticket и тратят ваш usage Claude Code."
+  ],
+  "scene": {
+    "description": "От свежей установки до влитого Ticket-а. Над Canvas сверху вниз: страница Welcome to worfy, проверки First run этой Machine и панель Getting started. Next ведёт со страницы приветствия к проверкам, а отчёт без упавших строк, нужных демо, отмечает шаг 1 панели. На Canvas Demo project лежат Epic todo с Ticket-ом 01, Orchestrator демо и его reviewer. Панель кладёт готовый текст в поле Orchestrator-а; Orchestrator выполняет Ticket и запускает reviewer-а, который его проверяет.",
+    "labels": {
+      "aboveCanvas": "НАД CANVAS",
+      "welcome": "Welcome to worfy",
+      "welcomeNote": "первая страница для нового пользователя",
+      "firstRun": "First run",
+      "firstRunNote": "проверки этой Machine",
+      "panel": "Getting started",
+      "panelNote": "шесть шагов; свёрнутая — пилюля",
+      "demo": "Demo project",
+      "demoNote": "todo CLI в локальном git, без GitHub",
+      "epic": "Epic todo",
+      "epicNote": "один Ticket",
+      "ticket": "Ticket 01",
+      "ticketNote": "добавляет done <n>",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "демо; Sonnet или Opus",
+      "reviewer": "Reviewer",
+      "reviewerNote": "читает изменение, гоняет проверки",
+      "next": "Next",
+      "marksStep1": "отмечает шаг 1",
+      "readyText": "готовый текст",
+      "starts": "запускает",
+      "shipsIt": "выполняет",
+      "reviewsIt": "проверяет",
+      "step1": "First run открывается сам, пока его ни разу не закрыли, а потом — когда заново падает проверка Machine. Новый пользователь начинает со страницы «Welcome to worfy»: Project + Harness, Orchestrator и Canvas в коротких текстах. «Next» ведёт к проверкам — через «Meet Assistant», пока это предложение в силе.",
+      "step2": "Проверки показывают, что нужно worfy и Harness; сначала критичные строки не в OK. Строка, которую чинит безопасная кнопка, показывает Fix; действие, которое что-то меняет, сначала спрашивает в диалоге. Как только в отчёте нет упавших строк, нужных демо, шаг 1 отмечен. «First-run checks» в палитре и Settings → Health снова показывают строки.",
+      "step3": "Getting started — панель в правом верхнем углу окна, над Canvas и под любым диалогом; она ничего не блокирует. Свёрнутая, это пилюля «Getting started · n/6». Новому пользователю она показывается сама; существующий получает одно уведомление, «New: Getting started — a guided demo of worfy.», с Open и Not now.",
+      "step4": "Шаг отмечается сам, когда его факт верен, в любом порядке — и когда работу сделали другим путём. Кнопка есть только у текущего шага. Пока панель развёрнута и у этого шага есть кнопка, кольцо отмечает то, что нажать дальше, — но не пока демо создаётся и не после отправки из поля Orchestrator-а, пока шаг не отмечен. Пока Ticket демо стоит на Stage с подсказкой, она — строка под текущим шагом.",
+      "step5": "«Create demo project» ничего не спрашивает и не тратит token-ов: todo CLI в локальном git-репозитории, без GitHub, с одним Epic-ом todo и одним Ticket-ом 01. Агенты в нём работают по-настоящему и тратят ваш usage Claude Code; «Demo agents» под шагом 2 выбирает Sonnet, чуть дешевле, или Opus.",
+      "step6": "Кнопки шагов 3 и 4 открывают Orchestrator демо и кладут готовый текст в его поле; отправляете его вы. Orchestrator сам выполняет Ticket 01 и запускает reviewer-а, который читает изменение и гоняет проверки. Скорее всего, review найдёт проблему; тогда Orchestrator исправит её в той же ветке.",
+      "step7": "После зелёного Gate full ветка вливается в main репозитория демо: ни PR, ни CI. Done предлагает «Connect your own project» и «Remove the demo project». «Skip» прячет панель и ничего не удаляет; «Getting started» в палитре показывает её снова. «worfy Guide» внизу панели открывает этот Guide."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Прошедший отчёт проверок First run отмечает шаг 1 в файле состояния; остальные шаги GettingStartedProgress в main отмечает по списку Project-ов, концу хода Orchestrator-а демо, процесса Claude Code, и по Stages и Status Ticket-а демо, которые читаются из файла отметок, его пишет Orchestrator через bin/ticket mark, и из файла Ticket-а. Файл состояния шлёт каждое изменение в панель Getting started в окне, а она шагов не отмечает.",
+      "labels": {
+        "main": "MAIN PROCESS",
+        "claude": "CLAUDE CODE",
+        "harnessHome": "ПАПКА HARNESS",
+        "demoFolder": "ПАПКА ДЕМО",
+        "window": "ОКНО",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "демо; пишет отметки",
+        "marks": "Файл отметок",
+        "marksNote": "runs/worfy-demo/marks",
+        "ticketFile": "Файл Ticket-а",
+        "ticketFileNote": "01-done-command.md",
+        "projects": "Список Project-ов",
+        "projectsNote": "демо в нём: шаг 2",
+        "stages": "Stages и Status",
+        "stagesNote": "Ticket-а демо: шаги 4–6",
+        "checks": "First run",
+        "checksNote": "проверки; любой отчёт",
+        "progress": "Progress",
+        "progressNote": "отмечает шаги 2–6",
+        "state": "Файл состояния",
+        "stateNote": "getting-started.json",
+        "panel": "Getting started",
+        "panelNote": "рисует снимок от main",
+        "reportMarks": "прошёл: шаг 1",
+        "theList": "список",
+        "turnEnds": "ход закончен",
+        "stagesIn": "Stages, Status",
+        "ticketMark": "bin/ticket mark",
+        "markRows": "отметки",
+        "statusLine": "Status",
+        "marksStep": "отмечает шаг",
+        "changed": "изменение",
+        "showHide": "показ, скрытие"
+      }
+    },
+    "text": [
+      "Проверки только читают, а действия всегда спрашивают. worfy не ставит git, gh, node или jq: он даёт команду, чтобы скопировать, а то, что запускает сам, например установщик Harness, сначала называет в системном диалоге. Инструменты запускаются в окружении, которое получают агенты, на Mac — окружении login shell, поэтому пройденная проверка значит, что Session найдёт инструмент. Закрытие First run записывает first-run.json с проверками, упавшими в этот момент.",
+      "Шаги берутся из фактов, а не из нажатий, поэтому засчитывается и шаг, сделанный другим путём, и review, прошедшее, пока окно показывало другое. main не пишет статус Ticket-а, а окно не отмечает шагов; состояние — собственный файл worfy getting-started.json.",
+      "Demo project — в Full mode без origin: Ticket завершается локально, а bin/ticket пишет отметки агентов в файл домашней папки Harness вместо commit status-ов на GitHub. Его Profile готов в шаблоне, поэтому ничего не тратит token-ы, пока вы не отправите первое сообщение.",
+      "Само демо ничто не удаляет. Удаление сначала проверяет, что папка — то демо, которое создал worfy, и что Harness знает её как worfy-demo, и только потом спрашивает. Оно закрывает Session-ы и Terminal-ы в этой папке, удаляет Profile, Project и папку и снимает шаги 2–6; transcript-ы демо в Claude Code остаются."
+    ],
+    "files": {
+      "src/main/first-run/checks.ts": "Все проверки и runChecks",
+      "src/main/first-run/actions.ts": "Действия: сначала диалог, по одному",
+      "src/main/getting-started/progress.ts": "Отмечает шаги по фактам",
+      "src/main/getting-started/state.ts": "getting-started.json: одно чтение, правка и запись",
+      "src/main/getting-started/demo.ts": "Создаёт демо; переключатель Sonnet или Opus",
+      "src/main/getting-started/remove.ts": "Удаляет демо, сначала доказав, что это оно",
+      "src/renderer/getting-started/GettingStartedPanel.tsx": "Панель и её пилюля",
+      "src/renderer/getting-started/highlight.ts": "Выбирает цель кольца"
+    },
+    "limits": [
+      "Инструменту дают 15 с на ответ проверке, входу в Claude Code — 60 с.",
+      "Папка демо — worfy-demo в домашней папке или worfy-demo-2 и так далее до -100, когда имя занято.",
+      "Панель шириной около 320 px и высотой не больше 70 % окна.",
+      "На Windows шаг 1 смотрит ещё на Windows version, Architecture, PowerShell и Git Bash.",
+      "Для Linked machine Demo project не существует: вызовы, которые его называют, отклоняются."
+    ]
+  }
+}
