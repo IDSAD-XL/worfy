@@ -9,22 +9,23 @@ import type { SceneSpec } from '../../scene/model'
 export const SCHEDULES_SCENE: SceneSpec = {
   width: 976,
   height: 420,
-  // The Session of a run is a Node on the Project's Canvas (schedules.md:4-5): it lies inside the Canvas frame.
-  frames: [{ block: 'canvas', kind: 'canvas', x: 510, y: 40, width: 240, height: 200 }],
+  // The Session of a run is a Node on the Project's Canvas (schedules.md:4-5): it lies inside the Canvas frame. The
+  // frame is as narrow as the run allows, so the labels of the Edges that leave it stand off its lines.
+  frames: [{ block: 'canvas', kind: 'canvas', x: 535, y: 40, width: 190, height: 200 }],
   blocks: [
     // Where a Schedule is made: the Schedules view with its editor, and the Assistant's chat.
     { id: 'view', x: 16, y: 60, group: 'machine' },
     { id: 'assistant', x: 16, y: 250, group: 'agents' },
     // The Schedule, and the Needs you of the Project panel under it.
-    { id: 'schedule', x: 260, y: 155, group: 'agents' },
-    { id: 'needsYou', x: 260, y: 330, group: 'project', topic: 'sessions', page: 'docs/features/project-panel.md' },
+    { id: 'schedule', x: 230, y: 155, group: 'agents' },
+    { id: 'needsYou', x: 230, y: 330, group: 'project', topic: 'sessions', page: 'docs/features/project-panel.md' },
     // On the Canvas: the Session of a run.
-    { id: 'canvas', x: 522, y: 24, group: 'project', topic: 'canvas', page: 'docs/features/canvas.md', shape: 'tab', width: 92 },
-    { id: 'run', x: 550, y: 115, group: 'agents' },
-    // Outside the Canvas: the run's worktree, the Limits checked before it, its History.
-    { id: 'worktree', x: 800, y: 115, group: 'project' },
-    { id: 'limits', x: 550, y: 340, group: 'machine', topic: 'sessions', page: 'docs/features/transcripts-and-usage.md' },
-    { id: 'history', x: 800, y: 300, group: 'machine' },
+    { id: 'canvas', x: 547, y: 24, group: 'project', topic: 'canvas', page: 'docs/features/canvas.md', shape: 'tab', width: 92 },
+    { id: 'run', x: 555, y: 115, group: 'agents' },
+    // Outside the Canvas: the run's History beside it; the Limits checked before it and its worktree below.
+    { id: 'history', x: 800, y: 115, group: 'machine' },
+    { id: 'limits', x: 555, y: 340, group: 'machine', topic: 'sessions', page: 'docs/features/transcripts-and-usage.md' },
+    { id: 'worktree', x: 800, y: 340, group: 'project' },
   ],
   edges: [
     // Both ways into the Schedule end in an Accept; they enter its left side apart.
@@ -34,10 +35,10 @@ export const SCHEDULES_SCENE: SceneSpec = {
     // There and back between the Schedule and a run: two lines, apart.
     { from: 'schedule', to: 'run', label: 'atItsDate', fromShift: -12, toShift: -12 },
     { from: 'run', to: 'schedule', label: 'threeFailed', fromShift: 12, toShift: 12 },
-    { from: 'run', to: 'worktree', label: 'worksIn' },
+    { from: 'run', to: 'history', label: 'aLine' },
     { from: 'limits', to: 'run', label: 'mayHold' },
-    // Out of the run's bottom, right of the Limits' line, under the worktree into the History's left side.
-    { from: 'run', to: 'history', label: 'aLine', fromSide: 'bottom', toSide: 'left', fromShift: 50 },
+    // Out of the run's bottom, right of the Limits' line, under the frame into the worktree's left side.
+    { from: 'run', to: 'worktree', label: 'worksIn', fromSide: 'bottom', toSide: 'left', fromShift: 50 },
   ],
   steps: [
     { caption: 'step1', blocks: ['view', 'assistant', 'schedule'] },
