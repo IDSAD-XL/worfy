@@ -119,14 +119,15 @@ Ticket — `workflow`, как блок `pullRequests` на Map of worfy; GitHub 
 
 - где открывается — `step1` (View button, палитра); раздел sidebar — Under the hood, абзац 3; уведомления и morning
   digest не взяты: это входы со страницы `notifications.md`, а Topic держит главные два;
-- две панели, пять групп, выбранный PR — `step2`; строка списка (CI, threads, approvals) — `step2` коротко, без
-  подробностей chip-а approvals; поиск — абзац 3 и предел 20 сохранённых поисков;
-- Review mode: экран, черновик, комментарии, Agent review, Submit — `step4`; Finish review и проверка
-  `review-draft-lint` — абзац 2; Viewed с github.com — предел 3 000 файлов;
+- две панели, пять групп, выбранный PR (что делать дальше, CI, approvals, threads) — `step2`; строка списка
+  (`pr-inbox.md:45`) не взята: `step2` описывает группы и правую панель, а подробности строки и chip-а approvals —
+  мелочь для Topic-а; поиск — абзац 3 и предел 20 сохранённых поисков;
+- Review mode: экран, черновик, комментарии, Agent review, Submit — `step4`; Finish review, открывающий диалог Submit
+  review, и проверка `review-draft-lint` — абзац 2; Viewed с github.com — предел 3 000 файлов;
 - Draft replies и Send — `step3`, абзац 2, предел 80 в минуту; раздел sidebar и переключатель в Project settings —
-  абзац 3; Linked machine — абзац 3;
-- Changes: что читается и от какой базы, области, ничего не пишется — абзац 4; вид на всё окно, без View button,
-  ← Canvas и Esc — `step5`; комментарии к строкам — `step5`; PR — абзац 4.
+  абзац 3; Linked machine — абзац 4;
+- Changes: что читается и от какой базы, области, ничего не пишется — абзац 5; вид на всё окно, без View button,
+  ← Canvas и Esc — `step5`; комментарии к строкам — `step5`; PR — абзац 5.
 
 | Утверждение Topic-а | Источник |
 |---|---|
@@ -152,6 +153,8 @@ Ticket — `workflow`, как блок `pullRequests` на Map of worfy; GitHub 
 | Main считает группы и счётчики и шлёт снимок; вид только рисует | `pr-inbox.md:431-432` |
 | Что видел пользователь — id, commit, время, не текст | `pr-inbox.md:433-434` |
 | Две записи по клику (ADR-0105, ADR-0112); main перечитывает файл черновика и проверяет `review-draft-lint`; находка — ничего не публикуется | `pr-inbox.md:326-331`, `:462-465`, `:248-249` |
+| Submit review — в диалоге, который открывает Finish review | `pr-inbox.md:236-240` |
+| Группы раскладывает main (описание схемы) | `pr-inbox.md:42`, `:431-432` |
 | Никогда не resolve thread, не запрашивает review, не оставляет pending review | `pr-inbox.md:349-350`, `:475` |
 | Поиск: любой PR, который видит аккаунт; области This Project, Organizations, All of GitHub; Start review у PR-а коллеги вне inbox | `pr-inbox.md:149`, `:155-157`, `:172-176` |
 | Раздел sidebar: группы с PR и счётчики по Project-ам Machine или только активного | `pr-inbox.md:392-394` |
