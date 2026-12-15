@@ -1,0 +1,87 @@
+{
+  "title": "Integrations",
+  "summary": [
+    "Integration — один аккаунт одного сервиса: Jira и Confluence, Linear, Notion, Sentry, GitHub, Figma или свой MCP server — под меткой вроде «Jira — client A». worfy входит в сервис и держит вход на этой Machine. Project включает Integration, и Session-ы Project-а получают tools сервиса через worfy, ни разу не видя token."
+  ],
+  "scene": {
+    "description": "Integration в worfy. Add integration добавляет её из каталога; worfy входит в сервис и держит вход на этой Machine. Project включает Integration, и Session этого Project-а получает её tools как сервер worfy, без token-а. Когда сервис отказывает во входе, в Health check появляется строка.",
+    "labels": {
+      "catalogue": "Add integration",
+      "catalogueNote": "каталог сервисов",
+      "signIn": "Вход",
+      "signInNote": "на этой Machine, в папке данных worfy",
+      "integration": "Integration",
+      "integrationNote": "один аккаунт сервиса, с меткой",
+      "service": "Сервис",
+      "serviceNote": "Jira, Linear, GitHub, свой сервер…",
+      "project": "Project",
+      "projectNote": "Project settings → Integrations",
+      "session": "Session",
+      "sessionNote": "Claude Code или Codex",
+      "health": "Health check",
+      "healthNote": "строка, когда Integration сбоит",
+      "adds": "добавляет",
+      "keeps": "хранит",
+      "signsIn": "входит",
+      "turnsOn": "включает",
+      "tools": "tools, без token-а",
+      "refused": "вход отклонён",
+      "step1": "Add integration в Project settings → Integrations показывает каталог: Jira и Confluence, Linear, Notion, Sentry, GitHub, Figma, свой сервер и строки из Claude plugins. Дайте Integration Label и войдите token-ом или на странице самого сервиса.",
+      "step2": "Enabled включает Integration в этом Project-е. Один вход служит каждому Project-у этой Machine, который её включил: другой Project берёт её в группе «Already on this Machine». Settings → Integrations перечисляет Integration-ы этой Machine.",
+      "step3": "Session Project-а получает tools при старте, как сервер с именем по метке, и никогда не видит token. Описание каждого tool-а начинается с метки, поэтому два аккаунта одного сервиса не путаются.",
+      "step4": "Когда сервис отказывает во входе, tool отвечает «Sign-in needed», а не молчит, и в Health check появляется строка: Sign in для входа на странице сервиса, новый token в Project settings для остальных."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Путь вызова tool-а от Session-а до сервиса. Когда Session стартует, query её Vendor-а спрашивает session-set, какие Integration-ы получает Session, и просит у proxy по серверу на каждую. Session Claude Code обращается к proxy внутри процесса worfy, Session Codex — к endpoint-у worfy на 127.0.0.1 со своим token-ом Session-а. Proxy берёт token из хранилища секретов и вызывает с ним сервис; каждую смену статуса он сообщает строкам Health check.",
+      "labels": {
+        "sessions": "SESSION-Ы",
+        "main": "MAIN PROCESS WORFY",
+        "services": "СЕРВИСЫ",
+        "claude": "Claude Code",
+        "claudeNote": "Session; сервер в процессе worfy",
+        "codex": "Codex",
+        "codexNote": "Session; endpoint worfy на 127.0.0.1",
+        "start": "Старт Session-а",
+        "startNote": "query Vendor-а",
+        "sessionSet": "session-set",
+        "sessionSetNote": "On in, Accounts, Autopilot",
+        "proxy": "Proxy",
+        "proxyNote": "одно соединение на Integration",
+        "secrets": "Секреты",
+        "secretsNote": "файл, который читаете только вы",
+        "health": "Health check",
+        "healthNote": "строки сбоящих Integration-ов",
+        "service": "Сервис",
+        "serviceNote": "streamable HTTP или stdio",
+        "which": "какие Integration-ы",
+        "servers": "по серверу",
+        "inProcess": "в процессе",
+        "endpoint": "token Session-а",
+        "calls": "вызов с token-ом",
+        "token": "token",
+        "status": "статус"
+      }
+    },
+    "text": [
+      "worfy стоит между Session-ом и сервисом: Integration — MCP server worfy. Main держит одно соединение с сервисом на Integration, общее для Session-ов, которые ею пользуются; пока worfy закрыт, tools не работают. Token-ы лежат в файле, который можете читать только вы, в папке данных worfy, и worfy ничего не пишет в Profile, репозиторий, .mcp.json или config.toml Codex-а. Tools filter урезает то, что получает агент; показанная цена — оценка token-ов, которые tools стоят в каждом запросе.",
+      "Session получает Integration, когда та включена в Project-е и Accounts разрешает аккаунт Project-а для Vendor-а этого Session-а. Autopilot получает только Integration-ы с отметкой «Available to Autopilot», набор не меняется до конца Wave, и Autopilot никогда не открывает окно входа. На Linked machine Add integration, token, Sign out и Remove остаются на машине Project-а: token никогда не идёт через link.",
+      "Строка из Claude plugins спрашивает свой сервер, как в него входить: на его странице, token-ом или без входа. «From Claude Code» перечисляет собственные серверы Claude Code и предупреждает, когда один из них даёт tools того же сервиса, что и Integration. Add to claude.ai, для Slack, не добавляет Integration: он помогает добавить connector claude.ai в Claude-аккаунт Project-а, а Project на Codex его не предлагает."
+    ],
+    "files": {
+      "src/shared/integrations/catalogue.ts": "Каталог: сервисы и способы входа",
+      "src/main/integrations/store.ts": "Список Machine и хранилище секретов",
+      "src/main/integrations/auth/oauth.ts": "Вход на странице сервиса, Sign out",
+      "src/main/integrations/session-set.ts": "Какие Integration-ы получает Session",
+      "src/main/integrations/proxy.ts": "Proxy: имена серверов, фильтр, цена",
+      "src/main/integrations/health.ts": "Строки Health check",
+      "src/renderer/integrations/IntegrationsSection.tsx": "Раздел Project settings"
+    },
+    "limits": [
+      "Имя сервера — slug метки, не длиннее 24 символов; tool, чьё полное имя вышло бы за 128 символов, выпадает.",
+      "Вход на странице сервиса, не законченный за 10 минут, не удаётся.",
+      "Форма строки из Claude plugins ждёт ответа сервера 15 секунд."
+    ]
+  }
+}

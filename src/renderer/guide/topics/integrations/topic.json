@@ -1,0 +1,12 @@
+{
+  "sources": [{ "page": "docs/features/integrations.md", "sha": "509c0b58" }],
+  "files": [
+    "src/shared/integrations/catalogue.ts",
+    "src/main/integrations/store.ts",
+    "src/main/integrations/auth/oauth.ts",
+    "src/main/integrations/session-set.ts",
+    "src/main/integrations/proxy.ts",
+    "src/main/integrations/health.ts",
+    "src/renderer/integrations/IntegrationsSection.tsx"
+  ]
+}

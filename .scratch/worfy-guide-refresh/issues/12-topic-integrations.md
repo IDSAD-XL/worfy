@@ -1,7 +1,8 @@
 # 12 — Новый Topic Integrations: аккаунт сервиса, token на Machine, tools в Session
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T14:10Z
+Branch: worfy-guide-refresh/12
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `projects-uncovered` («uncovered: integrations.md»); находка `page-integrations` в [map.md](../map.md)
 
