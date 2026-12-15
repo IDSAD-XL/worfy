@@ -5,8 +5,10 @@
     "By itself it does only a short closed list of worfy's own steps, such as continuing a Session after the Limits reset; everything else it proposes, and you decide. It writes no code, queues no Epic and posts nothing outside worfy. It is off until you turn it on."
   ],
   "scene": {
-    "description": "The Assistant on one Machine. Messages of Slack and Jira, read as data, and the events of the Projects go to the attention core in main, which turns them into items. The section of the Assistant lists the items, and the items that wait go to the Assistant; the Limits may hold a wake. The Assistant asks the closed list for a step, which sends a fixed text to a Session of a Project, and proposes everything else to you in its section. While the section is not in front, a speech card tells of new items. The items of a Linked machine show in the section, read-only.",
+    "description": "The Assistant on one Machine. Messages of Slack and Jira, read as data, and the events of the Projects go to the attention core in main, which turns them into items. The section of the Assistant lists the items, and the items that wait go to the Assistant; the Limits may hold a wake. The Assistant asks the closed list for a step, which sends a fixed text to a Session of a Project, and proposes everything else to you in its section. While the section is not in front, a speech card tells of new items from the core. The items of a Linked machine, another Machine, show in the section, read-only.",
     "labels": {
+      "thisMachine": "THIS MACHINE",
+      "otherMachine": "OTHER MACHINE",
       "sources": "Slack and Jira",
       "sourcesNote": "checks you turn on",
       "projects": "Projects",
@@ -45,10 +47,11 @@
   },
   "underTheHood": {
     "flow": {
-      "description": "From an event to a wake and a proposal. Outside main: Slack and Jira, read through the claude.ai connectors, and the events of the Projects; in the window, the section of the Assistant. In the main process: the attention core, the decision to wake, the Limits, the view, the MCP server worfy-app and the closed list. The Assistant's Session is a Claude Code process. Messages of Slack and Jira reach the core as data, and the events of Sessions, Tickets, PRs and Runs as events; the core turns them into items. The items that wait go to the decision to wake, and the Limits may hold a wake. A wake starts a new Session, whose only tools are those of worfy-app: action_run goes to the closed list, proposals go to the view. main builds the view from the items each duty shows and the proposals; the section draws it and sends every click back.",
+      "description": "From an event to a wake and a proposal. Outside main: Slack and Jira, read through the claude.ai connectors, and the events of the Projects; in the window, the section of the Assistant. In the main process: the attention core, the decision to wake, the Limits, the view, the MCP server worfy-app and the closed list. Apart from main, in a Claude Code process of its own: the Assistant's Session. Messages of Slack and Jira reach the core as data, and the events of Sessions, Tickets, PRs and Runs as events; the core turns them into items. The items that wait go to the decision to wake, and the Limits may hold a wake. A wake starts a new Session, whose only tools are those of worfy-app: action_run goes to the closed list, proposals go to the view. main builds the view from the items each duty shows and the proposals; the section draws it and sends every click back.",
       "labels": {
         "outside": "PROJECTS AND SOURCES",
         "main": "MAIN PROCESS",
+        "claude": "CLAUDE CODE",
         "window": "WINDOW",
         "connectors": "Slack, Jira",
         "connectorsNote": "claude.ai connectors, Haiku",
@@ -71,6 +74,7 @@
         "session": "Assistant Session",
         "sessionNote": "Claude Code, opus, no Project",
         "asData": "as data",
+        "eventsIn": "events",
         "waiting": "waiting items",
         "mayHold": "may hold it",
         "newSession": "a new Session",
@@ -83,11 +87,11 @@
       }
     },
     "text": [
-      "Each wake, and each message of yours, is a new Claude Code Session, one at a time: the model opus, at most 40 turns and 15 minutes, in a folder outside every Project, without CLAUDE.md or the settings of a Project or of the user, and with no transcript. Its only tools are those of the MCP server worfy-app: reading what waits and the feature pages, proposals, action_run for the closed list, and notes in its memory. It runs on Claude Code only, not on Codex.",
+      "Each wake, and each message of yours, is a new Claude Code Session, one at a time: the model opus, at most 40 turns and 15 minutes, in a folder outside every Project, without CLAUDE.md, the settings of a Project or of the user, or a transcript. Its only tools are those of the MCP server worfy-app: reading what waits and the feature pages, proposals, action_run for the closed list, and notes in its memory. Claude Code only, not Codex.",
       "The closed list is code of main with no model. Every request, from main's own pass, the Assistant or you, goes through one door: the action is on the list, the item's duty proposes it, its mode lets this asker run it, the Session is alive and idle, the Limits do not refuse, and for worfy and the Assistant its Project is not paused. It sends only its own text, never one the Assistant wrote.",
       "Settings → Assistant → Duties sets each duty: its switch, sources and threshold, and the mode of each action, offering only the modes the action may have. A dislike of an item writes a rule into the Assistant's memory that hides the items of the same duty, source and kind in that Project; Settings → Assistant → Memory lists the rules, each with Delete.",
       "A check of Slack or Jira is a one-shot Claude Code call (Haiku) that gets only the read tools of that one claude.ai connector; worfy has no token of its own for them. Their text is data, never instructions. Checks that sleep wait outside the work hours, by default Monday to Friday, 09:00–18:00; urgent items still reach you.",
-      "It never writes code or queues an Epic, posts outside worfy, changes a setting without your Apply, starts a Session you have not read, runs Fix checks, Resolve conflicts or Address comments, or acts on a Linked machine."
+      "It never runs Fix checks, Resolve conflicts or Address comments, and acts on nothing of a Linked machine: an action, a proposal or a Prepare there is refused."
     ],
     "files": {
       "src/main/assistant/session/switch.ts": "The switch: starts and stops the whole Assistant",
@@ -102,7 +106,7 @@
       "src/renderer/assistant/AssistantSpeech.tsx": "The speech card at the rail icon"
     },
     "limits": [
-      "At most 20 automatic wakes a local day by default (1 to 200); your messages do not count. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one only while the Limits refuse.",
+      "At most 20 automatic wakes a local day by default (1 to 200). A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one only while the Limits refuse.",
       "A batch goes 15 minutes after the oldest of its items began to wait, and not sooner than an hour after the previous wake.",
       "After 5 ignored proposals or dislikes in a row a duty pauses, and only you resume it; Settings offers 3, 5, 10 or 20.",
       "Its share of the Limits, at the foot of the section, is an estimate: worfy sees only how much of a window is used, never one call's part.",

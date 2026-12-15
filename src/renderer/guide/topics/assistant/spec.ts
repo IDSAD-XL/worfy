@@ -10,8 +10,13 @@ import type { SceneSpec } from '../../scene/model'
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const ASSISTANT_SCENE: SceneSpec = {
-  width: 816,
+  width: 860,
   height: 440,
+  // Position means belonging: everything is on this Machine but the Linked machine, under a title of its own.
+  regions: [
+    { label: 'thisMachine', x: 16, y: 24 },
+    { label: 'otherMachine', x: 640, y: 344 },
+  ],
   blocks: [
     // Where items come from: the checks of Slack and Jira and the Projects; the closed list acts in a Project.
     { id: 'sources', x: 16, y: 40, group: 'tools' },
@@ -34,11 +39,12 @@ export const ASSISTANT_SCENE: SceneSpec = {
     { from: 'limits', to: 'assistant', label: 'mayHold' },
     { from: 'assistant', to: 'closedList', label: 'asksStep' },
     { from: 'closedList', to: 'projects', label: 'fixedText' },
-    // Into the section's left side, apart: the items from above, the proposals level.
-    { from: 'core', to: 'section', label: 'items', toShift: -14 },
+    // Out of the core's right side, apart: the speech card level, the section's items down.
+    { from: 'core', to: 'speech', label: 'notInFront', fromShift: -12, toShift: -12 },
+    { from: 'core', to: 'section', label: 'items', fromShift: 12, toShift: -14 },
     { from: 'assistant', to: 'section', label: 'proposes', fromShift: 12, toShift: 12 },
-    { from: 'section', to: 'speech', label: 'notInFront' },
-    { from: 'linked', to: 'section', label: 'readOnly' },
+    // Up into the section's bottom, right of the OTHER MACHINE title.
+    { from: 'linked', to: 'section', label: 'readOnly', fromShift: 50, toShift: 50 },
   ],
   steps: [
     { caption: 'step1', blocks: ['assistant', 'section'], edges: [] },
@@ -46,7 +52,7 @@ export const ASSISTANT_SCENE: SceneSpec = {
     { caption: 'step3', blocks: ['core', 'assistant', 'limits'] },
     { caption: 'step4', blocks: ['assistant', 'closedList', 'projects'] },
     { caption: 'step5', blocks: ['assistant', 'section'] },
-    { caption: 'step6', blocks: ['section', 'speech', 'linked'] },
+    { caption: 'step6', blocks: ['core', 'speech', 'section', 'linked'], edges: ['core->speech', 'linked->section'] },
   ],
 }
 
@@ -56,6 +62,7 @@ export const ASSISTANT_FLOW: SceneSpec = {
   regions: [
     { label: 'outside', x: 16, y: 24 },
     { label: 'main', x: 290, y: 24 },
+    { label: 'claude', x: 838, y: 24 },
     { label: 'window', x: 16, y: 344 },
   ],
   blocks: [
@@ -70,13 +77,13 @@ export const ASSISTANT_FLOW: SceneSpec = {
     { id: 'view', x: 290, y: 360, group: 'machine' },
     { id: 'appServer', x: 564, y: 360, group: 'machine' },
     { id: 'closedList', x: 564, y: 500, group: 'machine' },
-    // The Assistant's Session: a Claude Code process outside every Project.
-    { id: 'session', x: 838, y: 360, group: 'agents' },
+    // The Assistant's Session: a Claude Code process outside every Project, in a column of its own.
+    { id: 'session', x: 838, y: 180, group: 'agents' },
   ],
   edges: [
     // Into the core's left side, apart: the connectors from above, the events level.
     { from: 'connectors', to: 'core', label: 'asData', toShift: -14 },
-    { from: 'events', to: 'core', label: 'events', fromShift: 12, toShift: 12 },
+    { from: 'events', to: 'core', label: 'eventsIn', fromShift: 12, toShift: 12 },
     { from: 'core', to: 'wake', label: 'waiting' },
     { from: 'limits', to: 'wake', label: 'mayHold' },
     { from: 'wake', to: 'session', label: 'newSession' },
