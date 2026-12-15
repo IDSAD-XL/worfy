@@ -65,16 +65,17 @@ Code: `src/renderer/guide/topics/getting-started/spec.ts:33-43` · key lines: 36
 
 ## 4. Поток: факты отмечают шаги, окно — нет
 
-Code: `src/renderer/guide/topics/getting-started/spec.ts:82-96` · key lines: 84, 85, 86, 87, 92, 95
+Code: `src/renderer/guide/topics/getting-started/spec.ts:82-97` · key lines: 84, 86, 87, 88, 90, 93
 
 ```ts
   edges: [
-    // Four facts into the progress: a report from above, the list, a turn and the Stages from the left, apart.
-    { from: 'checks', to: 'progress', label: 'eachReport' },
-    { from: 'projects', to: 'progress', label: 'theList', toShift: -14 },
+    // A report of the checks marks step 1 in the state itself (noteFirstRunReport), not through the progress.
+    { from: 'checks', to: 'state', label: 'reportMarks' },
+    // Three facts into the progress: the list from above, a turn from the left, the Stages from below.
+    { from: 'projects', to: 'progress', label: 'theList' },
     { from: 'orchestrator', to: 'progress', label: 'turnEnds' },
-    { from: 'stages', to: 'progress', label: 'stagesIn', fromSide: 'right', toSide: 'left', toShift: 14 },
-    // The Harness's script writes the marks; the Stages read them and the Ticket's Status, apart.
+    { from: 'stages', to: 'progress', label: 'stagesIn' },
+    // The Orchestrator writes the marks with the Harness's script; the Stages read them and the Ticket's Status, apart.
     { from: 'orchestrator', to: 'marks', label: 'ticketMark', fromShift: 40, toShift: 40 },
     { from: 'marks', to: 'stages', label: 'markRows', toShift: -12 },
     { from: 'ticketFile', to: 'stages', label: 'statusLine', toShift: 12 },
@@ -85,17 +86,17 @@ Code: `src/renderer/guide/topics/getting-started/spec.ts:82-96` · key lines: 84
   ],
 ```
 
-- Что делает: четыре источника фактов идут в Progress (`GettingStartedProgress`): отчёт проверок, список Project-ов, конец
-  хода Orchestrator-а, Stages и Status Ticket-а демо (`onboarding.md:302-303`, `:315-317`). Отметки пишет `bin/ticket mark` в
-  файл Harness home (`:443-447`). Progress отмечает шаг в `getting-started.json`, тот шлёт изменение в панель; панель шагов не
-  отмечает, только просит показать, спрятать, создать или удалить демо (`:324-326`). Orchestrator — процесс Claude Code в
-  своей колонке CLAUDE CODE, а не под MAIN PROCESS.
+- Что делает: прошедший отчёт проверок сам отмечает шаг 1 в файле состояния: `src/main/ipc/first-run.ts:371` вызывает
+  `noteFirstRunReport` (`src/main/getting-started/progress.ts:38-40`), GettingStartedProgress его не слушает. Три остальных
+  факта идут в Progress (`GettingStartedProgress`): список Project-ов, конец хода Orchestrator-а, Stages и Status Ticket-а демо
+  (`onboarding.md:315-317`). Отметки пишет Orchestrator через `bin/ticket mark` в файл Harness home (`:443-447`); reviewer их
+  не пишет. Progress отмечает шаги 2–6 в `getting-started.json`, тот шлёт изменение в панель; панель шагов не отмечает
+  (`:324-326`). Orchestrator — процесс Claude Code в своей колонке CLAUDE CODE, а не под MAIN PROCESS.
 - Почему здесь: Ticket (п. 5) — «Flow — факты → шаги панели»; урок ревью первых Topic-ов — процесс Claude Code в своей области.
 - Без него: Under the hood не показал бы, почему шаг, сделанный другим путём, тоже засчитывается.
 - Требование: [Что делаем, п. 4 и 5](../issues/22-topic-getting-started.md#что-делаем)
-- Риски и пробелы test-ов: стрелка «each report» идёт от проверок к Progress, хотя в коде отчёт передаёт
-  `src/main/ipc/first-run.ts` через `noteFirstRunReport` из `progress.ts`; страница называет `progress.ts` местом, где
-  отмечаются шаги, и Topic держится страницы.
+- Риски и пробелы test-ов: путь отчёта и автор отметок сверены с кодом вручную (ревью раунда 1 нашло обе ошибки); test-а,
+  который сверял бы стрелки схемы с кодом, нет.
 
 ## 5. Что сознательно не меняли
 
@@ -118,6 +119,6 @@ Code: `src/renderer/guide/topics/getting-started/spec.ts:82-96` · key lines: 84
      командой на её же словах.
    - Строки: `src/shared/guide/registry.ts:37`
 2. Почему шаг, сделанный без кнопки панели, всё равно отмечается?
-   - Ответ: шаги отмечает Progress в main по фактам — отчёт проверок, список Project-ов, ход Orchestrator-а, Stages и Status;
-     панель только рисует снимок и просит показать или спрятать.
-   - Строки: `src/renderer/guide/topics/getting-started/spec.ts:84-95`
+   - Ответ: шаги отмечает main по фактам: шаг 1 — прошедший отчёт проверок прямо в состоянии, шаги 2–6 — Progress по
+     списку Project-ов, ходу Orchestrator-а, Stages и Status; панель только рисует снимок.
+   - Строки: `src/renderer/guide/topics/getting-started/spec.ts:84-93`

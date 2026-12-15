@@ -1,7 +1,7 @@
 {
   "title": "Getting started",
   "summary": [
-    "Getting started ведёт от свежей установки до одного влитого Ticket-а. First run проверяет, что нужно worfy и Harness на этой Machine, и предлагает, чем это исправить, — каждый раз спросив сначала. Затем панель Getting started проводит шесть шагов на Demo project — маленьком Project-е, где настоящие агенты выполняют один Ticket и тратят ваш usage Claude Code."
+    "Getting started ведёт от свежей установки до одного влитого Ticket-а. First run проверяет, что нужно worfy и Harness на этой Machine, и предлагает, чем это исправить, спросив сначала. Затем панель Getting started проводит шесть шагов на Demo project — маленьком Project-е, где настоящие агенты выполняют один Ticket и тратят ваш usage Claude Code."
   ],
   "scene": {
     "description": "От свежей установки до влитого Ticket-а. Над Canvas сверху вниз: страница Welcome to worfy, проверки First run этой Machine и панель Getting started. Next ведёт со страницы приветствия к проверкам, а отчёт без упавших строк, нужных демо, отмечает шаг 1 панели. На Canvas Demo project лежат Epic todo с Ticket-ом 01, Orchestrator демо и его reviewer. Панель кладёт готовый текст в поле Orchestrator-а; Orchestrator выполняет Ticket и запускает reviewer-а, который его проверяет.",
@@ -32,7 +32,7 @@
       "step1": "First run открывается сам, пока его ни разу не закрыли, а потом — когда заново падает проверка Machine. Новый пользователь начинает со страницы «Welcome to worfy»: Project + Harness, Orchestrator и Canvas в коротких текстах. «Next» ведёт к проверкам — через «Meet Assistant», пока это предложение в силе.",
       "step2": "Проверки показывают, что нужно worfy и Harness; сначала критичные строки не в OK. Строка, которую чинит безопасная кнопка, показывает Fix; действие, которое что-то меняет, сначала спрашивает в диалоге. Как только в отчёте нет упавших строк, нужных демо, шаг 1 отмечен. «First-run checks» в палитре и Settings → Health снова показывают строки.",
       "step3": "Getting started — панель в правом верхнем углу окна, над Canvas и под любым диалогом; она ничего не блокирует. Свёрнутая, это пилюля «Getting started · n/6». Новому пользователю она показывается сама; существующий получает одно уведомление, «New: Getting started — a guided demo of worfy.», с Open и Not now.",
-      "step4": "Шаг отмечается сам, когда его факт верен, в любом порядке — и когда работу сделали другим путём. Кнопка есть только у текущего шага. Пока панель развёрнута и у этого шага есть кнопка, кольцо отмечает то, что нажать дальше; пока Ticket демо стоит на Stage с подсказкой, она — строка под текущим шагом.",
+      "step4": "Шаг отмечается сам, когда его факт верен, в любом порядке — и когда работу сделали другим путём. Кнопка есть только у текущего шага. Пока панель развёрнута и у этого шага есть кнопка, кольцо отмечает то, что нажать дальше, — но не пока демо создаётся и не после отправки из поля Orchestrator-а, пока шаг не отмечен. Пока Ticket демо стоит на Stage с подсказкой, она — строка под текущим шагом.",
       "step5": "«Create demo project» ничего не спрашивает и не тратит token-ов: todo CLI в локальном git-репозитории, без GitHub, с одним Epic-ом todo и одним Ticket-ом 01. Агенты в нём работают по-настоящему и тратят ваш usage Claude Code; «Demo agents» под шагом 2 выбирает Sonnet, чуть дешевле, или Opus.",
       "step6": "Кнопки шагов 3 и 4 открывают Orchestrator демо и кладут готовый текст в его поле; отправляете его вы. Orchestrator сам выполняет Ticket 01 и запускает reviewer-а, который читает изменение и гоняет проверки. Скорее всего, review найдёт проблему; тогда Orchestrator исправит её в той же ветке.",
       "step7": "После зелёного Gate full ветка вливается в main репозитория демо: ни PR, ни CI. Done предлагает «Connect your own project» и «Remove the demo project». «Skip» прячет панель и ничего не удаляет; «Getting started» в палитре показывает её снова. «worfy Guide» внизу панели открывает этот Guide."
@@ -40,7 +40,7 @@
   },
   "underTheHood": {
     "flow": {
-      "description": "Факты, которые отмечают шаги Getting started. Вне main: Orchestrator демо, процесс Claude Code; файл отметок в домашней папке Harness; файл Ticket-а в папке демо. В main process: проверки First run, список Project-ов, Stages и Status Ticket-а демо, GettingStartedProgress и файл состояния. В окне: панель Getting started. Каждый отчёт проверок, список Project-ов и конец хода Orchestrator-а идут в progress. Orchestrator и его reviewer пишут отметки через bin/ticket mark; Stages читают отметки и Status Ticket-а и тоже идут в progress. Progress отмечает шаг в файле состояния, а тот шлёт каждое изменение в панель. Панель шагов не отмечает: она просит main показать или спрятать Getting started, создать или удалить демо.",
+      "description": "Прошедший отчёт проверок First run отмечает шаг 1 в файле состояния; остальные шаги GettingStartedProgress в main отмечает по списку Project-ов, концу хода Orchestrator-а демо, процесса Claude Code, и по Stages и Status Ticket-а демо, которые читаются из файла отметок, его пишет Orchestrator через bin/ticket mark, и из файла Ticket-а. Файл состояния шлёт каждое изменение в панель Getting started в окне, а она шагов не отмечает.",
       "labels": {
         "main": "MAIN PROCESS",
         "claude": "CLAUDE CODE",
@@ -48,7 +48,7 @@
         "demoFolder": "ПАПКА ДЕМО",
         "window": "ОКНО",
         "orchestrator": "Orchestrator",
-        "orchestratorNote": "демо, и его reviewer",
+        "orchestratorNote": "демо; пишет отметки",
         "marks": "Файл отметок",
         "marksNote": "runs/worfy-demo/marks",
         "ticketFile": "Файл Ticket-а",
@@ -58,14 +58,14 @@
         "stages": "Stages и Status",
         "stagesNote": "Ticket-а демо: шаги 4–6",
         "checks": "First run",
-        "checksNote": "проверки; любой отчёт: шаг 1",
+        "checksNote": "проверки; любой отчёт",
         "progress": "Progress",
-        "progressNote": "отмечает шаги по фактам",
+        "progressNote": "отмечает шаги 2–6",
         "state": "Файл состояния",
         "stateNote": "getting-started.json",
         "panel": "Getting started",
         "panelNote": "рисует снимок от main",
-        "eachReport": "каждый отчёт",
+        "reportMarks": "прошёл: шаг 1",
         "theList": "список",
         "turnEnds": "ход закончен",
         "stagesIn": "Stages, Status",

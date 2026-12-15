@@ -63,29 +63,30 @@ export const GETTING_STARTED_FLOW: SceneSpec = {
     { label: 'claude', x: 16, y: 150 },
     { label: 'harnessHome', x: 16, y: 284 },
     { label: 'demoFolder', x: 16, y: 414 },
-    { label: 'window', x: 838, y: 284 },
+    { label: 'window', x: 838, y: 150 },
   ],
   blocks: [
     // Outside main: the Orchestrator, the marks file and the Ticket file.
     { id: 'orchestrator', x: 16, y: 166, group: 'harness' },
     { id: 'marks', x: 16, y: 300, group: 'harness' },
     { id: 'ticketFile', x: 16, y: 430, group: 'project' },
-    // The main process: the facts, what marks the steps, and the state file.
+    // The main process: the facts, GettingStartedProgress between them, the checks and the state file.
     { id: 'projects', x: 290, y: 40, group: 'machine' },
+    { id: 'progress', x: 290, y: 166, group: 'machine' },
     { id: 'stages', x: 290, y: 366, group: 'workflow' },
     { id: 'checks', x: 564, y: 40, group: 'machine' },
-    { id: 'progress', x: 564, y: 166, group: 'machine' },
-    { id: 'state', x: 564, y: 300, group: 'machine' },
+    { id: 'state', x: 564, y: 166, group: 'machine' },
     // The window.
-    { id: 'panel', x: 838, y: 300, group: 'machine' },
+    { id: 'panel', x: 838, y: 166, group: 'machine' },
   ],
   edges: [
-    // Four facts into the progress: a report from above, the list, a turn and the Stages from the left, apart.
-    { from: 'checks', to: 'progress', label: 'eachReport' },
-    { from: 'projects', to: 'progress', label: 'theList', toShift: -14 },
+    // A report of the checks marks step 1 in the state itself (noteFirstRunReport), not through the progress.
+    { from: 'checks', to: 'state', label: 'reportMarks' },
+    // Three facts into the progress: the list from above, a turn from the left, the Stages from below.
+    { from: 'projects', to: 'progress', label: 'theList' },
     { from: 'orchestrator', to: 'progress', label: 'turnEnds' },
-    { from: 'stages', to: 'progress', label: 'stagesIn', fromSide: 'right', toSide: 'left', toShift: 14 },
-    // The Harness's script writes the marks; the Stages read them and the Ticket's Status, apart.
+    { from: 'stages', to: 'progress', label: 'stagesIn' },
+    // The Orchestrator writes the marks with the Harness's script; the Stages read them and the Ticket's Status, apart.
     { from: 'orchestrator', to: 'marks', label: 'ticketMark', fromShift: 40, toShift: 40 },
     { from: 'marks', to: 'stages', label: 'markRows', toShift: -12 },
     { from: 'ticketFile', to: 'stages', label: 'statusLine', toShift: 12 },

@@ -50,7 +50,7 @@ Machine и действия, которые чинят найденное), Gett
 Новый Topic `getting-started` в `src/renderer/guide/topics/getting-started/` (topic.json, en.json, ru.json, Scene.tsx,
 Flow.tsx, spec.ts) и строка `GUIDE_TOPICS` прямо перед `skeleton`, ключи `onboarding`, `welcome`, `demo project`. Ни один
 не равен слову команды палитры: у «First-run checks» ключи `first run`, `setup`, `checks`, у «Getting started» —
-`getting started`, `demo`, `tour` (`src/renderer/palette/commands.ts:443`, `:469`); точный ключ (`search-index.ts:65`)
+`getting started`, `demo`, `tour` (`src/renderer/palette/commands.ts:443`, `:469`); точный ключ (`src/renderer/find/search-index.ts:65`)
 есть только у команды, поэтому «getting started» и «demo» по-прежнему первыми находят команду. Сверено с
 `docs/features/onboarding.md` на `196d903b` — последнем commit-е страницы; на origin/main (`80b3f567`) страница та же.
 Ветка начата от `origin/worfy-guide-refresh/25` (PR #3103); после merge #3103 пересажена на origin/main, в её истории
@@ -60,8 +60,9 @@ Flow.tsx, spec.ts) и строка `GUIDE_TOPICS` прямо перед `skeleto
 Canvas Demo project (вкладка рамки), на нём рамка Epic todo с Ticket 01, Orchestrator демо и Reviewer. Семь шагов: First run
 и его входы; проверки и Fix; панель, пилюля и новый/старый пользователь; шаги по фактам, кольцо и подсказки; Demo project и
 его стоимость; работа над Ticket-ом; Done, Skip и возврат. Поток (Flow, 1014×504): Orchestrator в своей колонке CLAUDE CODE,
-файл отметок под HARNESS HOME, файл Ticket-а под DEMO FOLDER; в MAIN PROCESS проверки, список Project-ов, Stages и Status →
-Progress → файл состояния; панель под WINDOW. Группы цветов существующие: части окна и код main — `machine`, Orchestrator и
+файл отметок под HARNESS HOME, файл Ticket-а под DEMO FOLDER; в MAIN PROCESS прошедший отчёт проверок
+сразу в файл состояния (шаг 1), список Project-ов, конец хода и Stages со Status → Progress (шаги 2–6) → файл состояния;
+панель под WINDOW. Группы цветов существующие: части окна и код main — `machine`, Orchestrator и
 файл отметок — `harness`, Reviewer — `agents`, Epic, Ticket и Stages — `workflow`, Demo project и файл Ticket-а — `project`.
 Блоки Demo project, Epic, Ticket и Orchestrator ведут в Topic-и `projects`, `workflow` и `harness` (все есть на origin/main).
 
@@ -89,7 +90,7 @@ Progress → файл состояния; панель под WINDOW. Групп
 | Свёрнутая — пилюля «Getting started · n/6» | `onboarding.md:204-205` |
 | Новому — панель сама; существующему — уведомление «New: Getting started — a guided demo of worfy.» с Open и Not now | `onboarding.md:211-214` |
 | Шаг отмечается по факту, в любом порядке, и при работе другим путём; кнопка только у текущего | `onboarding.md:226-227` |
-| Кольцо — пока панель развёрнута и у шага есть кнопка | `onboarding.md:247-253` (кнопок у шагов 5 и 6 нет, `:236-237`) |
+| Кольцо — пока панель развёрнута и у шага есть кнопка; нет, пока демо создаётся, и после отправки из поля, пока шаг не отмечен | `onboarding.md:247-253` (кнопок у шагов 5 и 6 нет, `:236-237`) |
 | Подсказка — строка под текущим шагом, пока Ticket демо на Stage с подсказкой | `onboarding.md:259` |
 | «Create demo project» ничего не спрашивает и не тратит token-ов; todo CLI в локальном git без GitHub, Epic `todo`, Ticket `01`, `done <n>` | `onboarding.md:348-352` |
 | Агенты работают по-настоящему и тратят usage; «Demo agents» под шагом 2: Sonnet чуть дешевле или Opus | `onboarding.md:349`, `:387-388` |
@@ -105,8 +106,9 @@ Progress → файл состояния; панель под WINDOW. Групп
 | Закрытие пишет `first-run.json` с упавшими проверками | `onboarding.md:162-163` |
 | Шаги из фактов, а не нажатий; main не пишет статус Ticket-а; состояние — `getting-started.json` | `onboarding.md:302-306` |
 | Окно шагов не отмечает: просит показать или спрятать, создать или удалить демо | `onboarding.md:324-326` |
-| Факты: отчёт проверок, список Project-ов, конец хода Orchestrator-а, Stages и Status Ticket-а | `onboarding.md:302-303`, `:315-317`; `progress.ts:5-10` |
-| `bin/ticket mark` пишет отметки в файл `runs/worfy-demo/marks` в Harness home; Full mode без origin | `onboarding.md:443-447` |
+| Прошедший отчёт проверок сам отмечает шаг 1 в файле состояния, не через GettingStartedProgress | `onboarding.md:177`; `src/main/ipc/first-run.ts:371`, `src/main/getting-started/progress.ts:38-40` |
+| GettingStartedProgress: список Project-ов, конец хода Orchestrator-а, Stages и Status Ticket-а | `onboarding.md:302-303`, `:315-317`; `progress.ts:5-10` |
+| Отметки пишет Orchestrator через `bin/ticket mark` в файл `runs/worfy-demo/marks` в Harness home; Full mode без origin | `onboarding.md:443-447`; `harness/skills/ship-ticket/step-7-review.md:99-115` |
 | Profile готов в шаблоне, token-ы не тратятся до первого сообщения | `onboarding.md:425-426` |
 | Ничто не удаляет демо само; удаление сначала проверяет папку и Profile `worfy-demo`, потом спрашивает | `onboarding.md:393-398` |
 | Закрывает Session-ы и Terminal-ы в папке, удаляет Profile, Project, папку, снимает шаги 2–6; transcript-ы остаются | `onboarding.md:401-409` |
@@ -122,6 +124,24 @@ started», уведомление Assistant-а существующему пол
 страницу, они на Full page. Ссылок на будущие Topic-и (`assistant`, `vendors`) нет: их ставит Ticket 23. Новых test-ов нет
 (решение 6 spec-а): у схемы нет своего поведения. Снимки (вручную) не сняты: по решению 2 spec-а их снимает владелец после
 волны 3. Число потраченных token-ов агенту не известно.
+
+### Раунд 2
+
+Ревью раунда 1 (REJECTED, глубина medium) — что исправлено, EN и RU вместе:
+
+- med: отчёт проверок не идёт в GettingStartedProgress. `src/main/ipc/first-run.ts:371` вызывает `noteFirstRunReport`,
+  а та сама отмечает шаг 1 в состоянии (`progress.ts:38-40`). На потоке стрелка «passes: step 1» идёт теперь от First run
+  checks прямо к файлу состояния. Progress стоит между фактами в колонке main и отмечает шаги 2–6. Описание потока и
+  комментарий `Flow.tsx` говорят то же.
+- med: reviewer отметок не пишет, их пишет Orchestrator (`harness/skills/ship-ticket/step-7-review.md:99-115`).
+  Исправлены описание потока и `orchestratorNote` («writes the marks»); стрелка `bin/ticket mark` идёт от Orchestrator-а.
+- low: в шаге 4 названы исключения для кольца: его нет, пока демо создаётся, и после отправки из поля, пока шаг не
+  отмечен (`onboarding.md:249-253`). Из RU summary убрано «каждый раз». Описание потока сокращено до двух предложений.
+- low: ссылка на точный ключ теперь с полным путём, `src/renderer/find/search-index.ts:65`. Номер строки оставлен 65:
+  `return TIER_KEY` стоит на строке 65 и на этой ветке, и на origin/main (`80b3f567`), а не на 67.
+
+Подписи проверены заново: каждый шаг и наведение на каждый блок обеих схем, EN и RU, против подписей, блоков, заголовков
+областей, линий рамок и подписи вкладки, допуск 0 px — пересечений нет.
 
 ## Готово, когда
 
