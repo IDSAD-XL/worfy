@@ -151,12 +151,15 @@ started», уведомление Assistant-а существующему пол
 - [ ] `topic.json` называет `onboarding.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `getting-started`.
   - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
   - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0 · mac - · 0f24e6c02
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0 · mac - · 55efd9d86838d4e4a90118565d00dbed46dd4233
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 0f24e6c02
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · 55efd9d86838d4e4a90118565d00dbed46dd4233
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · df6bccee9ab34641e48421e4e694166bb1c7d693
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 0f24e6c02
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx` exit 0 · mac - · 55efd9d86838d4e4a90118565d00dbed46dd4233
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Getting started: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Getting started.
 
