@@ -1,7 +1,7 @@
 # 20 — Новый Topic Run history: один run Autopilot на одной оси времени
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:25Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `window` («uncovered: flight-recorder.md»); находки `page-flight-recorder`, `page-limits-ledger` в [map.md](../map.md)
 

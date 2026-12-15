@@ -1,0 +1,111 @@
+{
+  "title": "Run history",
+  "summary": [
+    "Run history показывает, что произошло за один run Autopilot, на одной оси времени: его Wave-ы, Ticket-ы, Stage-и, агенты, CI run-ы, gate run-ы, повторы, ожидания и блоки, а над ними — куда ушли время и Limits. Экран читает журнал run-а и источники, которые уже хранят детали, и своего ничего не хранит."
+  ],
+  "scene": {
+    "description": "Экран Run history. Autopilot пишет журнал run-а, а его toast об остановке и History открывают экран. Журнал — каркас оси времени; transcript-ы, GitHub и логи gate дают детали. Limits ledger даёт оценку блока Where the Limits went. Экран показывает сводку, ось времени, панель деталей, которую открывает клик, и блоки Auto-approval и Guard.",
+    "labels": {
+      "journal": "Журнал Autopilot",
+      "journalNote": "каркас каждого run-а",
+      "transcripts": "Transcript-ы",
+      "transcriptsNote": "агенты и ходы Orchestrator-а",
+      "github": "GitHub",
+      "githubNote": "PR, CI run-ы, merge",
+      "gateLogs": "Логи gate",
+      "gateLogsNote": "каждый gate run, 31 день",
+      "autopilot": "Autopilot",
+      "autopilotNote": "один run из Wave-ов",
+      "runHistory": "Run history",
+      "runHistoryNote": "в виде Runs; без своей копии",
+      "ledger": "Limits ledger",
+      "ledgerNote": "tokens этой Machine",
+      "summary": "Сводка",
+      "summaryNote": "куда ушло время",
+      "timeline": "Ось времени",
+      "timelineNote": "Waits, Orchestrator, дерево",
+      "detail": "Панель деталей",
+      "detailNote": "Overview, Links, Source",
+      "blocks": "Auto-approval, Guard",
+      "blocksNote": "блоки под панелью",
+      "writes": "пишет",
+      "openHistory": "Open history",
+      "frame": "каркас",
+      "agents": "агенты, ходы",
+      "prs": "PR, CI",
+      "gateRuns": "gate run-ы",
+      "estimate": "≈ доля недели",
+      "computes": "считает",
+      "spans": "span-ы",
+      "journalLines": "строки журнала",
+      "click": "клик",
+      "step1": "Run history встаёт на место Canvas. Экран открывают кнопка вида Runs, Open history на toast-е остановленного run-а, History у строки статуса Autopilot на Epic-е, чей run остановлен, Run history в меню ⋯ справа от кнопки Autopilot и Open Run history в Command palette.",
+      "step2": "Autopilot пишет журнал run-а — каркас оси времени. Детали добавляют transcript-ы и логи gate, а у Project-а, чьи Ticket-ы заканчиваются PR, ещё GitHub; Ticket-ы без PR берут их из файла отметок и git. Шага, о котором не говорит ни один источник, на оси нет.",
+      "step3": "Сводка говорит, куда ушло время: самые долгие Stage-и по собственному времени, работа внутри Stage-ей, ожидания по причинам. Под ней ось времени: дорожка Waits, дорожка Orchestrator-а и дерево Run → Wave → Ticket → Stage → работа.",
+      "step4": "Поле фильтра принимает Ticket, агента, PR или слово причины; Problems only оставляет сбои, повторы, блоки и ожидания. Клик по полосе или строке открывает панель деталей: Overview, Links и Source.",
+      "step5": "Where the Limits went говорит, какую долю 7-дневного окна взял run: оценку по tokens со знаком ≈ рядом с фактической долей из журнала. Вкладки: Tickets, Roles, Rounds, Models и Cache losses.",
+      "step6": "Под панелью деталей run с решениями Auto-approval показывает блок Auto-approval. Run, в котором guard hook Harness-а отказал вызову, показывает Guard · N refused в шапке и блок Guard."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Как main собирает ось времени run-а. В renderer: экран Run history и его блок Where the Limits went. В main process: сервис Flight Recorder и LedgerService. В worker thread: индекс transcript-ов. Источники: журнал Autopilot, логи gate, GitHub и transcript-ы. Экран открывает run через runs.open. Сервис читает журнал (у живого run-а — дальше от последней строки), запись каждого gate run-а один раз и, у Project-а, чьи Ticket-ы заканчиваются PR, GitHub через gh не чаще раза в минуту, и передаёт факты в worker; тот читает transcript-ы (у живого run-а — только новые строки) и строит ось времени и сводку. Что изменилось у живого run-а, возвращается на экран как runs.patched. Where the Limits went спрашивает ledger.read; LedgerService отправляет вопрос тому же worker-у и получает обратно вид ledger-а. Run на Codex читается через историю драйвера Codex, в main process.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "workerThread": "WORKER THREAD",
+        "sources": "ИСТОЧНИКИ",
+        "view": "RunHistoryView",
+        "viewNote": "шапка, сводка, ось, панель",
+        "limitsBlock": "LimitsBlock",
+        "limitsBlockNote": "Where the Limits went",
+        "service": "FlightRecorder",
+        "serviceNote": "run-ы, живой пересчёт, Retry",
+        "ledgerService": "LedgerService",
+        "ledgerServiceNote": "что читает только main",
+        "worker": "Индекс transcript-ов",
+        "workerNote": "ось, сводка, ledger",
+        "journal": "Журнал Autopilot",
+        "journalNote": "в папке данных",
+        "gateLogs": "Логи gate",
+        "gateLogsNote": "в домашней папке Harness",
+        "github": "GitHub",
+        "githubNote": "аккаунт Profile-а",
+        "transcripts": "Transcript-ы",
+        "transcriptsNote": "в Claude home",
+        "open": "runs.open",
+        "patched": "runs.patched",
+        "tails": "читает, потом с конца",
+        "readsOnce": "каждую запись раз",
+        "asksGh": "gh, раз в минуту",
+        "facts": "факты",
+        "timeline": "ось времени",
+        "tailsNew": "новые строки",
+        "ledgerRead": "ledger.read",
+        "question": "вопрос",
+        "ledgerView": "вид"
+      }
+    },
+    "text": [
+      "Run history — вид, а не хранилище: ось времени считается из источников при каждом открытии run-а, и worfy не пишет индекса span-ов. Источники связывает id run-а из журнала; PR и commit-ы находятся по ветке Ticket-а и по sha. Stage считается на каждом событии источника по тем же правилам, что и доска Pipeline.",
+      "Живой run: пока окно держит его открытым, main каждые 5 секунд смотрит, вырос ли журнал или transcript, и пересчитывает только тогда; GitHub спрашивается не чаще раза в минуту. Экран получает то, что изменилось, runs.patched.",
+      "Блок Auto-approval перечисляет строки auto-approval журнала run-а; блок Guard — его строки guard-deny, которые run копирует из лога guard-а своей Session; у Session, которую worfy не запускал, такого лога нет. Where the Limits went берётся из Limits ledger: tokens transcript-ов этой Machine по ценам API, переведённые в долю недели по текущему 7-дневному окну. Ledger тоже ничего не хранит."
+    ],
+    "files": {
+      "src/main/flight-recorder/service.ts": "Сервис: run-ы, ось из всех читателей, живой пересчёт, Retry",
+      "src/main/flight-recorder/run-timelines.ts": "Ось времени, которую строит worker индекса transcript-ов",
+      "src/shared/flight-recorder/spans.ts": "buildTimeline: span-ы, дерево, Stage-и, блоки, повторы",
+      "src/shared/flight-recorder/summary.ts": "Собственное время и сводка",
+      "src/renderer/flight-recorder/RunHistoryView.tsx": "Экран: шапка, уведомления, сводка, ось, панель; Esc",
+      "src/renderer/flight-recorder/Timeline.tsx": "Кнопки, ось и мини-карта, строки и полосы",
+      "src/renderer/flight-recorder/DetailPanel.tsx": "Панель деталей, Retry, блоки Auto-approval и Guard",
+      "src/renderer/flight-recorder/LimitsBlock.tsx": "Where the Limits went",
+      "src/shared/usage/ledger.ts": "buildLedger: куда идёт ответ, срезы, итог"
+    },
+    "limits": [
+      "Run history не хранит копии: transcript-ы живут, пока их хранит Claude Code, по умолчанию 30 дней, записи gate run-ов — 31 день. Журнал worfy никогда не чистит.",
+      "Where the Limits went не даёт оценки, пока неделя использована меньше чем на 5 %; run на Codex показывает свои tokens без доли недели.",
+      "Оценка не видит другие Machine, claude.ai, Live summary и Terminal AI: Not counted — фактическая доля из журнала минус оценка, и она видна, только когда фактическая доля учла каждую Wave."
+    ]
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "title": "Run history",
+  "summary": [
+    "Run history shows what happened during one Autopilot run on one time axis: its Waves, Tickets, Stages, agents, CI runs, gate runs, retries, waits and blocks, and above them where the time and the Limits went. It reads the run's journal and the sources that already hold the details, and stores nothing of its own."
+  ],
+  "scene": {
+    "description": "The Run history screen. Autopilot writes the run's journal, and its stop toast and History open the screen. The journal is the frame of the timeline; the transcripts, GitHub and the gate logs give the details. The Limits ledger gives the estimate of Where the Limits went. The screen shows the summary, the timeline, the detail panel a click opens, and the Auto-approval and Guard blocks.",
+    "labels": {
+      "journal": "Autopilot journal",
+      "journalNote": "the frame of every run",
+      "transcripts": "Transcripts",
+      "transcriptsNote": "agents and Orchestrator turns",
+      "github": "GitHub",
+      "githubNote": "PRs, CI runs, merges",
+      "gateLogs": "Gate logs",
+      "gateLogsNote": "each gate run, 31 days",
+      "autopilot": "Autopilot",
+      "autopilotNote": "one run of Waves",
+      "runHistory": "Run history",
+      "runHistoryNote": "in the Runs view; keeps no copy",
+      "ledger": "Limits ledger",
+      "ledgerNote": "tokens of this Machine",
+      "summary": "Summary",
+      "summaryNote": "where the time went",
+      "timeline": "Timeline",
+      "timelineNote": "Waits, Orchestrator, the tree",
+      "detail": "Detail panel",
+      "detailNote": "Overview, Links, Source",
+      "blocks": "Auto-approval, Guard",
+      "blocksNote": "blocks under the panel",
+      "writes": "writes",
+      "openHistory": "Open history",
+      "frame": "the frame",
+      "agents": "agents, turns",
+      "prs": "PRs, CI",
+      "gateRuns": "gate runs",
+      "estimate": "≈ share of the week",
+      "computes": "computes",
+      "spans": "spans",
+      "journalLines": "journal lines",
+      "click": "a click",
+      "step1": "Run history takes the place of the Canvas. It opens from the Runs View button, Open history on the toast of a stopped run, History by the Autopilot status line of an Epic whose run stopped, Run history in the ⋯ menu right of the Autopilot button, and Open Run history in the Command palette.",
+      "step2": "Autopilot writes the run's journal, the frame of the timeline. The transcripts and the gate logs add the details, and GitHub for a Project whose Tickets end with a PR; Tickets without a PR take theirs from the marks file and git. A step no source mentions has no bar.",
+      "step3": "The summary says where the time went: the longest Stages by self time, the work inside Stages, the waits by cause. Below it the timeline: the Waits lane, the Orchestrator lane and the tree Run → Wave → Ticket → Stage → work.",
+      "step4": "The filter field takes a Ticket, an agent, a PR or a word of a reason; Problems only keeps the failures, retries, blocks and waits. A click on a bar or a row opens the detail panel: Overview, Links and Source.",
+      "step5": "Where the Limits went says what share of the 7-day window the run took, an estimate from tokens marked ≈, beside the journal's actual share. Its tabs: Tickets, Roles, Rounds, Models and Cache losses.",
+      "step6": "Under the detail panel, a run with Auto-approval decisions shows the Auto-approval block. A run in which the Harness's guard hook refused a call shows Guard · N refused in the header and the Guard block."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "How main builds a run's timeline. In the renderer: the Run history screen and its block Where the Limits went. In the main process: the Flight Recorder service and LedgerService. In a worker thread: the transcript index. The sources: the Autopilot journal, the gate logs, GitHub and the transcripts. The screen opens a run with runs.open. The service reads the journal (a live run's on from its last line), each gate run's record once and, for a Project whose Tickets end with a PR, GitHub with gh at most once a minute, and hands the facts to the worker, which reads the transcripts (a live run's new lines only) and makes the timeline and the summary. What changed of a live run comes back to the screen as runs.patched. Where the Limits went asks ledger.read; LedgerService sends a question to the same worker and gets the ledger's view back. A run on Codex is read through the history of the Codex driver, in the main process.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "workerThread": "WORKER THREAD",
+        "sources": "SOURCES",
+        "view": "RunHistoryView",
+        "viewNote": "header, summary, timeline, panel",
+        "limitsBlock": "LimitsBlock",
+        "limitsBlockNote": "Where the Limits went",
+        "service": "FlightRecorder",
+        "serviceNote": "runs, live recompute, Retry",
+        "ledgerService": "LedgerService",
+        "ledgerServiceNote": "what only main reads",
+        "worker": "Transcript index",
+        "workerNote": "timeline, summary, ledger",
+        "journal": "Autopilot journal",
+        "journalNote": "in the data folder",
+        "gateLogs": "Gate logs",
+        "gateLogsNote": "under the Harness home",
+        "github": "GitHub",
+        "githubNote": "the Profile's account",
+        "transcripts": "Transcripts",
+        "transcriptsNote": "in the Claude home",
+        "open": "runs.open",
+        "patched": "runs.patched",
+        "tails": "reads, then tails",
+        "readsOnce": "each record once",
+        "asksGh": "gh, once a minute",
+        "facts": "the facts",
+        "timeline": "timeline",
+        "tailsNew": "new lines",
+        "ledgerRead": "ledger.read",
+        "question": "question",
+        "ledgerView": "the view"
+      }
+    },
+    "text": [
+      "Run history is a view, not a store: the timeline is computed from the sources each time a run is opened, and worfy writes no index of spans. The journal's run id ties the sources together; PRs and commits are found by a Ticket's branch and by sha. A Stage is computed at each event of a source, by the same rules as the Pipeline board.",
+      "A live run: while a window holds it open, main looks every 5 seconds whether the journal or a transcript grew, and computes again only then; GitHub is asked at most once a minute. The screen gets what changed, runs.patched.",
+      "The Auto-approval block lists the run's auto-approval lines of the journal; the Guard block its guard-deny lines, which the run copies from the guard's log of its Session; a Session worfy did not start has no such log. Where the Limits went comes from the Limits ledger: the tokens of this Machine's transcripts at the API's prices, turned into a share of the week by the current 7-day window. The ledger stores nothing either."
+    ],
+    "files": {
+      "src/main/flight-recorder/service.ts": "The service: the runs, a timeline from all readers, the live recompute, Retry",
+      "src/main/flight-recorder/run-timelines.ts": "The timeline made in the transcript index's worker",
+      "src/shared/flight-recorder/spans.ts": "buildTimeline: spans, the tree, Stages, blocks, retries",
+      "src/shared/flight-recorder/summary.ts": "Self time and the summary",
+      "src/renderer/flight-recorder/RunHistoryView.tsx": "The screen: header, notices, summary, timeline, panel; Esc",
+      "src/renderer/flight-recorder/Timeline.tsx": "The controls, the axis and mini-map, the rows and bars",
+      "src/renderer/flight-recorder/DetailPanel.tsx": "The detail panel, Retry, the Auto-approval and Guard blocks",
+      "src/renderer/flight-recorder/LimitsBlock.tsx": "Where the Limits went",
+      "src/shared/usage/ledger.ts": "buildLedger: where a response goes, the slices, the total"
+    },
+    "limits": [
+      "Run history keeps no copy: transcripts last as long as Claude Code keeps them, 30 days by default, and gate run records 31 days. worfy never cleans the journal.",
+      "Where the Limits went has no estimate while the week is used less than 5 %; a run on Codex shows its tokens and no share of the week.",
+      "The estimate cannot see other Machines, claude.ai, the Live summary or Terminal AI: Not counted is the journal's actual share less the estimate, shown only when the actual counted every Wave."
+    ]
+  }
+}
