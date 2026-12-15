@@ -1,7 +1,8 @@
 # 07 — Topic Projects: пауза, перенос между режимами, Project settings, Edit profile, Remove project, Team reviewer
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T13:53Z
+Branch: worfy-guide-refresh/07
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `projects`; находки `projects-*`, `page-human-review` и строка из `page-integrations` в [map.md](../map.md)
 
