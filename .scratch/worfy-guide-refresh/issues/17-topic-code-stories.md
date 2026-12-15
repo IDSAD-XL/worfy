@@ -1,7 +1,7 @@
 # 17 — Новый Topic Code stories: рассказ об изменении и Story view
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:18Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `workflow` («uncovered: code-stories»); находка `page-code-stories` в [map.md](../map.md)
 
