@@ -38,6 +38,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'integrations', title: 'Integrations', keys: ['mcp server', 'connector', 'jira', 'linear', 'notion', 'sentry', 'figma', 'add to claude.ai'] },
   { id: 'schedules', title: 'Schedules', keys: ['needs accept', 'rrule', 'catch-up', 'recurring prompt'] },
   { id: 'assistant', title: 'Assistant', keys: ['duties', 'action modes', 'attention items', 'morning summary', 'speech card'] },
+  { id: 'masking', title: 'Masking', keys: ['placeholders', 'secrets', 'masked values', 'send as is', 'detect only'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
 
