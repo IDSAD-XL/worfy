@@ -1,7 +1,8 @@
 # 11 — Новый Topic Vendors: Claude Code и Codex
 
 Type: task
-Status: claimed 2026-12-13T14:09Z
+Status: done 2026-12-15T19:41Z
+PR: #3113
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `harness` («uncovered: vendors.md»); находка `page-vendors` в [map.md](../map.md)
 

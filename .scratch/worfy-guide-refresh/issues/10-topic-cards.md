@@ -1,7 +1,8 @@
 # 10 — Topic Cards: Pinned Card, картинка Card, инструменты Codex по HTTP
 
 Type: task
-Status: claimed 2026-12-13T14:07Z
+Status: done 2026-12-15T19:41Z
+PR: #3110
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `canvas` (Topic `cards`); находки `cards-*` в [map.md](../map.md)
 

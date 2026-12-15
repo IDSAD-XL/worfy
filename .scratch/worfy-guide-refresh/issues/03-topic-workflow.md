@@ -1,7 +1,8 @@
 # 03 — Topic Workflow: Needs attention, правила Wave, строка агента и действия карточки
 
 Type: task
-Status: claimed 2026-12-13T13:53Z
+Status: done 2026-12-15T19:41Z
+PR: #3105
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `workflow`; находки `workflow-*` в [map.md](../map.md)
 

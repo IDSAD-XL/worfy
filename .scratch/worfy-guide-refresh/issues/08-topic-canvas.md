@@ -1,7 +1,8 @@
 # 08 — Topic Canvas: двойной клик по рамке, строка агента, Returns, Archive одной Node
 
 Type: task
-Status: claimed 2026-12-13T14:04Z
+Status: done 2026-12-15T19:41Z
+PR: #3107
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `canvas` (Topic `canvas`); находки `canvas-*` в [map.md](../map.md)
 

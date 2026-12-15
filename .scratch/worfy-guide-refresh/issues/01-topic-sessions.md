@@ -1,7 +1,8 @@
 # 01 — Topic Sessions: Vendor, рестарт, тихий ход, инструменты сообщений, MCP и Claude memory
 
 Type: task
-Status: claimed 2026-12-13T13:53Z
+Status: done 2026-12-15T19:41Z
+PR: #3104
 Branch: worfy-guide-refresh/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секции `sessions` и `projects-uncovered`; находки `sessions-*`, `page-mcp-servers`, `page-claude-memory`, `page-limits-ledger`, `page-project-panel` в [map.md](../map.md)

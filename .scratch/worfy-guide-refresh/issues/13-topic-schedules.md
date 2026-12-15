@@ -1,7 +1,8 @@
 # 13 — Новый Topic Schedules: правило запуска и scheduled run
 
 Type: task
-Status: claimed 2026-12-15T19:08Z
+Status: done 2026-12-15T19:41Z
+PR: #3115
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `projects-uncovered` («uncovered: schedules.md»); находка `page-schedules` в [map.md](../map.md)
 

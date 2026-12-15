@@ -1,7 +1,8 @@
 # 02: Tool `profile_propose` на `worfy-canvas` и запись поля по Accept в main
 
 Type: task
-Status: claimed 2026-12-15T18:57Z
+Status: done 2026-12-15T19:41Z
+PR: #3112
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без владельца», D2, D3, D4; «Решено при нарезке» (проверка до
 карточки, два ответа, 10 минут); «Безопасность»; истории 1–3, 6

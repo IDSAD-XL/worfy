@@ -1,7 +1,8 @@
 # 06 — Topic Autopilot: рестарт, отсчёт, Run mode, Orchestrator modes и Auto-approval
 
 Type: task
-Status: claimed 2026-12-13T13:53Z
+Status: done 2026-12-15T19:41Z
+PR: #3100
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секции `canvas` (Topic `autopilot`) и `projects-uncovered`; находки `autopilot-*`, `page-run-planning`, `page-orchestrator-modes`, `page-auto-approval` в [map.md](../map.md)
 

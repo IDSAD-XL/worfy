@@ -1,7 +1,8 @@
 # 24 — Topic Terminal: Snippet terminals и закрытие на Windows
 
 Type: task
-Status: claimed 2026-12-13T14:08Z
+Status: done 2026-12-15T19:41Z
+PR: #3111
 Branch: worfy-guide-refresh/24
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `canvas` (Topic `terminal`); находки `terminal-*` в [map.md](../map.md)
