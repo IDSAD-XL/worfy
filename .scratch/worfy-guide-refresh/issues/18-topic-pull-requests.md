@@ -53,12 +53,11 @@ git; при чтении worfy ничего не пишет в репозито�
 - [ ] Topic не говорит ничего, чему противоречат `pr-inbox.md` и `changes.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет обе страницы с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `pull-requests`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line for pull-requests · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line for pull-requests · mac - · e9cc5766fc146582c2b2ef528efb544101f69800
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · a617d1d4622646414208b3c297fbbdefc031bdef
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · e9cc5766fc146582c2b2ef528efb544101f69800
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · e9cc5766fc146582c2b2ef528efb544101f69800
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Pull requests: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Pull requests.
 
@@ -87,7 +86,8 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 (`src/renderer/find/search-index.ts:101`), так что команда остаётся первой. `topic.json` называет
 `docs/features/pr-inbox.md` с sha `f2690540` и `docs/features/changes.md` с sha `d9067e4b` — последние commit-ы
 страниц; на базе PR страницы те же, что на origin/main. `node scripts/guide-lag.mjs` — exit 0, строки
-`pull-requests` нет. Ветка начата от `origin/worfy-guide-refresh/25` (PR #3103, блок Map `pullRequests`).
+`pull-requests` нет. Ветка начата от `origin/worfy-guide-refresh/25` (PR #3103, блок Map `pullRequests`) и после его merge перенесена на
+origin/main.
 
 **Scene.** GitHub наверху читается вниз, в вид Pull requests; под видом — chip «Groups by whose move»: main считает
 группы при каждом чтении и нигде их не хранит (`pr-inbox.md:42`, `:431`), поэтому это chip, а не Node, и стоит он под
