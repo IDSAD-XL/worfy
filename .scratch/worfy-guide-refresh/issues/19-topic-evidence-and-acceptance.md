@@ -1,7 +1,8 @@
 # 19 — Новый Topic Evidence and Acceptance: доказательства пунктов и очередь проверок владельца
 
 Type: task
-Status: claimed 2026-12-15T19:24Z
+Status: done 2026-12-15T22:03Z
+PR: #3126
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `workflow` («uncovered: evidence», «uncovered: acceptance»); находки `page-evidence`, `page-acceptance` в [map.md](../map.md)
 

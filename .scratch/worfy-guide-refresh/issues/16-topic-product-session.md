@@ -1,7 +1,8 @@
 # 16 — Новый Topic Product Session: советник владельца, Mind map, critic
 
 Type: task
-Status: claimed 2026-12-15T19:15Z
+Status: done 2026-12-15T22:03Z
+PR: #3126
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `sessions` («uncovered: product-session»); находка `page-product-session` в [map.md](../map.md)
 

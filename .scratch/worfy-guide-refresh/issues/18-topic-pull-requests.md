@@ -1,7 +1,8 @@
 # 18 — Новый Topic Pull requests: PR inbox, Review mode и вид Changes Ticket-а
 
 Type: task
-Status: claimed 2026-12-15T19:24Z
+Status: done 2026-12-15T22:03Z
+PR: #3126
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `workflow` («uncovered: pr-inbox», «uncovered: changes»); находки `page-pr-inbox`, `page-changes` в [map.md](../map.md)
 
