@@ -2,10 +2,11 @@
   "title": "Canvas",
   "summary": [
     "The Canvas is an endless plane, one per Project, and everything on it is a Node. Drag Nodes anywhere: they never overlap, they snap into line, and ⌘Z takes a move back.",
-    "worfy draws each Epic as a frame of its Tickets, in columns by what blocks what. Once every Ticket is done and the frame is folded, the Epic becomes a chip on the Done shelf. Select Nodes and press ⌘↩: focus mode shows them side by side as tiles that keep working, and the Canvas underneath stays as it was."
+    "worfy draws each Epic as a frame of its Tickets, in columns by what blocks what. While an agent works on a Ticket, its card shows what the agent does now, such as \"Running pnpm test · 12 s\". Double-click the frame anywhere but on its buttons and Tickets: the Epic overview opens over the main area, and Esc or Back returns to the Canvas. Once every Ticket is done and the frame is folded, the Epic becomes a chip on the Done shelf.",
+    "Select Nodes and press ⌘↩: focus mode shows them side by side as tiles that keep working, and the Canvas underneath stays as it was."
   ],
   "scene": {
-    "description": "A Canvas frame holds the Nodes: an Epic frame with Ticket 01, ready now, which blocks Ticket 02, and the chip Ready wave · 1 over Ticket 01's column; under it the chip of another, finished Epic on the Done shelf; a Session, a Card, a Terminal, a Browser, a Note and an image. Outside the frame, focus mode takes the selected Session, Card and Terminal as tiles.",
+    "description": "A Canvas frame holds the Nodes: an Epic frame with Ticket 01, ready now, which blocks Ticket 02, and the chip Ready wave · 1 over Ticket 01's column; under it the chip of another, finished Epic on the Done shelf; a Session, a Card, a Terminal, a Browser, a Note and an image. Outside the frame, in the layer over it, a double click on the Epic frame opens the Epic overview, and focus mode takes the selected Session, Card and Terminal as tiles.",
     "labels": {
       "overCanvas": "A LAYER OVER IT",
       "canvas": "Canvas",
@@ -19,7 +20,7 @@
       "ticket2Note": "Level 2: Blocked by 01",
       "shelf": "Done shelf: ✓ old-epic 4/4",
       "session": "Session",
-      "sessionNote": "one Claude Code conversation",
+      "sessionNote": "one agent's conversation",
       "card": "Card",
       "cardNote": "an HTML app an agent built",
       "terminal": "Terminal",
@@ -32,12 +33,16 @@
       "imageNote": "pasted or dropped",
       "focus": "Focus mode",
       "focusNote": "the selection as tiles",
+      "overview": "Epic overview",
+      "overviewNote": "spec, Tickets, materials, work",
       "blocks": "blocks",
       "readyNow": "ready now",
       "focusKey": "⌘↩",
+      "doubleClick": "double-click",
       "step1": "The Canvas is one plane per Project. Every object on it is a Node, and Nodes never overlap.",
-      "step2": "Each Epic is a frame of its Tickets, in columns by Blocked by; the ones ready now form the Ready wave. A finished Epic with its frame folded becomes a chip on the Done shelf.",
-      "step3": "Select Nodes and press ⌘↩: focus mode lays them out as tiles over the Canvas, and each keeps working there."
+      "step2": "Each Epic is a frame of its Tickets, in columns by Blocked by; the ones ready now form the Ready wave. While an agent works on a Ticket, its card shows the agent's status line. A finished Epic with its frame folded becomes a chip on the Done shelf.",
+      "step3": "A double click on the frame, but not on its buttons or Tickets, opens the Epic overview over the main area: its spec, Tickets, materials and work. A frame opened from the Done shelf opens it the same way. Esc or Back returns to the Canvas.",
+      "step4": "Select Nodes and press ⌘↩: focus mode lays them out as tiles over the Canvas, and each keeps working there."
     }
   },
   "underTheHood": {
@@ -81,7 +86,9 @@
     "text": [
       "main is the only writer of the Layout, the places and sizes of the Nodes; a refused operation puts the Nodes back.",
       "The Layout keeps only what the user changed about an Epic frame: its offset and whether it is folded.",
-      "Undo lives in the window: each screen takes back only its own gestures. Focus mode is a tree of splits held in memory: it sends no Layout operation, so leaving it shows the Canvas exactly as it was."
+      "Undo lives in the window: each screen takes back only its own gestures. Focus mode is a tree of splits held in memory: it sends no Layout operation, so leaving it shows the Canvas exactly as it was.",
+      "The agent's status line on a Ticket comes from the Session or Subagent bound to it, in any mode: an Autopilot run, a Wave run by hand, Ship ticket or a Session bound by hand. With two agents at work the card shows the step that began later and +1.",
+      "Returns in a frame's header opens a popover Returns · <epic>: every move of the Epic's Tickets back to an earlier Stage, counted by the pair from → to, the most frequent first, with its reasons and Tickets. main reads the paths only when the popover opens, with gh for those it does not hold yet; it never polls, calls no model and writes nothing. Red CI is not a return."
     ],
     "files": {
       "src/main/layout/store.ts": "LayoutStore: applies or refuses an operation, keeps Nodes apart, saves layout.json",
@@ -93,13 +100,19 @@
       "src/renderer/canvas/history.ts": "Undo and redo of this screen's gestures",
       "src/renderer/canvas/sources/epics.ts": "Epic frames, Tickets and the Done shelf from the workflow",
       "src/renderer/canvas/epic-layout.ts": "Frame sizes, Levels, the strip of frames, the Done shelf",
+      "src/renderer/canvas/nodes/EpicFrameNode.tsx": "The frame, its header, and the double click that opens the Epic overview",
+      "src/renderer/canvas/ticket-agent-line.ts": "The agents bound to a Ticket, the one whose line the card shows, and +N",
+      "src/renderer/canvas/actions/EpicReturns.tsx": "The action Returns and its popover",
+      "src/main/layout/archive.ts": "The archive rule, its timer, and which Projects a tick reads",
       "src/renderer/focus/FocusMode.tsx": "The focus mode layer, its tiles and Esc"
     },
     "limits": [
       "Zoom goes from 0.2 to 2.5; coordinates go up to ±10,000,000.",
       "Nodes keep a gap of 16; a dragged Node snaps within 6 screen pixels, else to a grid of 8.",
       "⌘Z keeps 40 steps of this screen's own gestures; what an agent or another screen did is not in it.",
-      "Deleted Nodes wait in the Trash for 3 days. Finished Session Nodes are archived after 24 h by default, or an hour after their last record once their Ticket is done; nothing is deleted."
+      "Deleted Nodes wait in the Trash for 3 days. Finished Session Nodes are archived after 24 h by default, or an hour after their last record once their Ticket is done; nothing is deleted.",
+      "Archive on a Session Node archives that Node alone, at once, as one step of ⌘Z; it is inactive while the Session runs. A Product Session's Node is never archived by itself: it stays on the Canvas until the user presses its Archive.",
+      "A Ticket card with the agent's status line is 20 taller, so the frame lays out its cards again only when a line appears or goes."
     ]
   }
 }
