@@ -1,10 +1,10 @@
 {
   "title": "Terminal",
   "summary": [
-    "A Terminal is a Node on the Canvas with your own shell in it; agents do not use it. In a zsh Terminal, Terminal AI, help from a Claude model, proposes text for your input line."
+    "A Terminal is a Node on the Canvas with your own shell in it; agents do not use it. In a zsh Terminal, Terminal AI, help from a Claude model, proposes text for your input line. Run on a command block in a Session's chat starts a Snippet terminal: a shell of its own, under the block."
   ],
   "scene": {
-    "description": "The Terminal in worfy. On the Canvas lies a Terminal Node. Its shell starts in the Project folder; your keys go to the shell, and its output comes back to the Node. Another screen, a window or a Linked machine with write access, opens the same shell. In zsh, the shell sends the typed line to Terminal AI and gets grey text back; Fix in the Node's header asks Terminal AI too. Terminal AI asks Claude Code, which reports the Limits, and the Limits may pause Terminal AI.",
+    "description": "The Terminal in worfy. On the Canvas lies a Terminal Node. Its shell starts in the Project folder; your keys go to the shell, and its output comes back to the Node. Another screen, a window or a Linked machine with write access, opens the same shell. In zsh, the shell sends the typed line to Terminal AI and gets grey text back; Fix in the Node's header asks Terminal AI too. Terminal AI asks Claude Code, which reports the Limits, and the Limits may pause Terminal AI. Outside the Canvas, Run on a command block in a Session's chat opens a Snippet terminal under the block.",
     "labels": {
       "canvas": "Canvas",
       "canvasNote": "New terminal in its menu",
@@ -22,6 +22,10 @@
       "limitsNote": "5-hour and 7-day windows",
       "claude": "Claude Code",
       "claudeNote": "one turn per request, no tools",
+      "chat": "Session chat",
+      "chatNote": "a command block with Run",
+      "snippet": "Snippet terminal",
+      "snippetNote": "a shell of its own, no Terminal AI",
       "keys": "your keys",
       "output": "output",
       "startsIn": "starts in",
@@ -32,22 +36,28 @@
       "asks": "asks",
       "reports": "reports the Limits",
       "pauses": "may pause it",
+      "runBlock": "Run",
       "step1": "New terminal in the Canvas menu creates the Node. Its shell starts in the Project folder: your login shell on macOS, PowerShell or Git Bash on Windows.",
-      "step2": "The shell keeps running when the Node scrolls out of sight or the window reloads, and the next view redraws its last output. Closing the Node ends the shell.",
+      "step2": "The shell keeps running when the Node scrolls out of sight or the window reloads, and the next view redraws its last output. Closing the Node ends the shell: on macOS with SIGHUP to its process group, and SIGKILL a second later if it is still there. On Windows the processes under the shell end too, at once and without a question, so what they had not saved is lost.",
       "step3": "Other windows, and a Linked machine with write access, show the same shell and may type in it. The screen that typed or clicked last sets its size.",
       "step4": "In a zsh Terminal, Terminal AI shows grey text after the cursor, from your history or from Claude. → takes it; Enter stays with you.",
-      "step5": "After a failed command, Fix in the Node's header asks Claude for a corrected command and puts it into the line. Near the Limits, the automatic grey text pauses until the window resets; Fix stops only when the Limits refuse."
+      "step5": "After a failed command, Fix in the Node's header asks Claude for a corrected command and puts it into the line. Near the Limits, the automatic grey text pauses until the window resets; Fix stops only when the Limits refuse.",
+      "step6": "Run on a command block in a Session's chat starts a Snippet terminal under the block. Its own shell runs the block's text in the Session's folder and exits. It has no Terminal AI and stays until Close or the end of worfy; a Session has at most five."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of a Terminal. In the renderer: the Terminal Node. In the main process: the TerminalRegistry, the ReplayBuffer, the headless screen, ShellLink and AssistService. The processes: the shell in node-pty and Claude Code. The Node opens the shell with terminal.open and sends keys on terminal.input; the registry writes them to the shell. Each chunk of output goes to the ReplayBuffer, to the headless screen and to the Node on terminal.output. The headless screen answers a program's questions to the shell. A zsh sends an ask over a Unix socket to ShellLink, which passes it to AssistService; the service asks Claude Code for one turn, and ShellLink sends show or insert back to the shell. Fix starts at the Node with terminalAi.fix.run.",
+      "description": "The data flow of a Terminal. In the renderer: a Snippet terminal and the Terminal Node. In the main process: SnippetTerminals, the TerminalRegistry, the ReplayBuffer, the headless screen, ShellLink and AssistService. The processes: the shell in node-pty and Claude Code. The Node opens the shell with terminal.open and sends keys on terminal.input; the registry writes them to the shell. A Snippet terminal sends the text of its block on terminal.snippet.run; SnippetTerminals opens a shell in the same registry with that text and sends the output back on terminal.snippet.output. Each chunk of output goes to the ReplayBuffer, to the headless screen and to the Node on terminal.output. The headless screen answers a program's questions to the shell. A zsh sends an ask over a Unix socket to ShellLink, which passes it to AssistService; the service asks Claude Code for one turn, and ShellLink sends show or insert back to the shell. Fix starts at the Node with terminalAi.fix.run.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
         "processes": "PROCESSES",
+        "snippetView": "Snippet terminal",
+        "snippetViewNote": "under a command block",
         "node": "Terminal Node",
         "nodeNote": "xterm.js, 5000 lines",
+        "snippets": "SnippetTerminals",
+        "snippetsNote": "main subscribes; five per Session",
         "replay": "ReplayBuffer",
         "replayNote": "last 256 KB, with sizes",
         "registry": "TerminalRegistry",
@@ -62,6 +72,9 @@
         "shellNote": "in node-pty",
         "claude": "Claude Code",
         "claudeNote": "spare process, one turn",
+        "snippetRun": "snippet.run",
+        "snippetOutput": "snippet.output",
+        "opensRun": "opens, with the text",
         "open": "open, input",
         "output": "terminal.output",
         "keys": "writes",
@@ -77,12 +90,15 @@
       }
     },
     "text": [
-      "main owns each shell and a view only draws it, so a shell outlives its view and several screens share one. The renderer names a Project and a Node, never a folder or a program.",
+      "main owns each shell and a view only draws it, so a shell outlives its view and several screens share one. For a Terminal Node the renderer names a Project and a Node, never a folder or a program.",
+      "Run on a command block is the one path where the window gives text to run: the Session, the block and its text, still no folder and no shell. main finds the Session's folder itself and refuses a Session it does not know. The text reaches the shell in WORFY_RUN_COMMAND, so nothing quotes it on its way; there is no shell integration and no Terminal AI in it. main is the one subscriber, so the terminal outlives every view; Close, the removal of its Project and the end of worfy end it.",
       "In zsh, worfy's script marks each prompt and command with OSC 633 sequences and a nonce that programs do not know. Terminal AI is not a Session: its Claude Code process has no tools and no transcript."
     ],
     "files": {
       "src/main/terminal/pty.ts": "TerminalRegistry: start, subscribers, size, close",
       "src/main/ipc/terminal.ts": "The handlers, and what ends a shell",
+      "src/main/terminal/snippets.ts": "Snippet terminals: run, stop, close, the limit of five",
+      "src/renderer/session/SnippetTerminal.tsx": "The Snippet terminal under a command block",
       "src/main/terminal/cursor-answers.ts": "main's answers to a program's questions",
       "src/renderer/canvas/nodes/TerminalNode.tsx": "The Node: xterm.js, status, header",
       "src/main/terminal-ai/assist.ts": "Terminal AI's process, queue and refusals",
@@ -90,6 +106,7 @@
     },
     "limits": [
       "A Terminal keeps the last 256 KB of output for the next view, and a view keeps 5000 lines of scrollback.",
+      "A Session has at most five Snippet terminals, the ended ones included; the sixth is refused until one is closed.",
       "Terminal AI gives up after 5 s for a Suggestion, 8 s for Next command and 30 s for Command request and Fix.",
       "Suggestion and Next command pause above 80 % of the 5-hour window or on a Limits warning; Command request and Fix only when the Limits reject."
     ]
