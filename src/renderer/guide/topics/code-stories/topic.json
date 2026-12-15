@@ -1,0 +1,13 @@
+{
+  "sources": [{ "page": "docs/features/code-stories.md", "sha": "475a8e55" }],
+  "files": [
+    "harness/bin/story-check",
+    "harness/bin/land",
+    "src/main/workflow/watch.ts",
+    "src/shared/stories/parse.ts",
+    "src/main/stories/code.ts",
+    "src/main/stories/by-button.ts",
+    "src/main/stories/store.ts",
+    "src/renderer/stories/StoryView.tsx"
+  ]
+}
