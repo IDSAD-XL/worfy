@@ -1,0 +1,98 @@
+{
+  "title": "Vendors",
+  "summary": [
+    "A Vendor is the maker of the agent a Session runs on: Claude Code by Anthropic, which worfy requires, or Codex by OpenAI, which is optional. New session lets you pick the Vendor, each Project has a default one, and Settings → Vendors signs you in to each."
+  ],
+  "scene": {
+    "description": "Vendors in worfy. The Project's default Vendor comes first in the list New session on, and the Orchestrator runs on it. A pick in the list starts a Session on Claude Code or on Codex, and each Session runs on its Vendor's agent. Settings → Vendors signs you in to Claude Code and to Codex. Each Vendor reports its windows to the Limits.",
+    "labels": {
+      "project": "Project",
+      "projectNote": "Default vendor in its settings",
+      "newSession": "New session on",
+      "newSessionNote": "the list of New session",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "from its next start",
+      "claudeSession": "Session on Claude",
+      "claudeSessionNote": "badge Claude",
+      "codexSession": "Session on Codex",
+      "codexSessionNote": "badge Codex",
+      "settings": "Settings → Vendors",
+      "settingsNote": "one row per Vendor",
+      "limits": "Limits",
+      "limitsNote": "a section per Vendor",
+      "claude": "Claude Code",
+      "claudeNote": "by Anthropic; required",
+      "codex": "Codex",
+      "codexNote": "by OpenAI; optional",
+      "defaultFirst": "default first",
+      "defaultVendor": "default Vendor",
+      "pick": "your pick",
+      "runsOn": "runs on",
+      "claudeSignIn": "claude in a Terminal",
+      "codexSignIn": "ChatGPT sign-in",
+      "claudeWindows": "5-hour and 7-day windows",
+      "codexWindows": "windows of its plan",
+      "step1": "Claude Code is required, Codex optional. Settings → Vendors signs you in by subscription only: claude in a Terminal Node for Claude Code, a ChatGPT account for Codex. A Vendor with two accounts or more lists them, each with Sign in again.",
+      "step2": "New session opens the list New session on: the Project's default Vendor first, then the others. A Vendor nobody is signed in to stays in the list, inactive, and its tooltip says why. The default is Default vendor in Project settings, Claude Code while none is chosen.",
+      "step3": "A Session runs on its Vendor's agent, and the badge names the Vendor on its live Node, in its header and in the rail. One Project holds Sessions of both side by side; a Session that Ship ticket starts always runs on Claude Code.",
+      "step4": "The Orchestrator runs on the default Vendor, read at its next start. Autopilot drives a Codex Orchestrator as it drives a Claude Code one; a run on Codex is refused until the Harness's hooks are approved in Codex's /hooks.",
+      "step5": "The Limits panel has a section per Vendor: Claude Code's 5-hour and 7-day windows and, while you are signed in to Codex, the windows its plan reports."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The data flow of a new Session. In the renderer: the list New session on and the Session view. In the main process: the Session start, the Claude Code driver, the Codex driver and the Session. The processes: Claude Code and codex app-server. The list sends New session with the Vendor to main, which checks the sign-in through the Vendor's account part and starts the Session on its driver. The Claude Code driver calls the Agent SDK's query(); the Codex driver talks to codex app-server in JSON-RPC. Each driver turns its agent's messages into AgentEvents, and the Session sends them to every window. The Session view asks agent.capabilities and draws its pickers, permission card and slash menu from them.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "processes": "PROCESSES",
+        "picker": "New session on",
+        "pickerNote": "a Vendor for the Session",
+        "view": "Session view",
+        "viewNote": "pickers, card, slash menu",
+        "start": "Session start",
+        "startNote": "node-sessions.ts",
+        "claudeDriver": "Claude Code driver",
+        "claudeDriverNote": "the only importer of the SDK",
+        "codexDriver": "Codex driver",
+        "codexDriverNote": "checks each message's schema",
+        "session": "Session",
+        "sessionNote": "worfy's own queue",
+        "claude": "Claude Code",
+        "claudeNote": "started by query()",
+        "codex": "codex app-server",
+        "codexNote": "pinned; one per Session",
+        "newSession": "New session, Vendor",
+        "startsOn": "sign-in, start",
+        "query": "query()",
+        "sdkMessages": "SDK messages",
+        "rpc": "JSON-RPC",
+        "items": "items",
+        "events": "AgentEvents",
+        "toWindows": "to every window",
+        "capabilities": "agent.capabilities"
+      }
+    },
+    "text": [
+      "worfy runs each agent behind one seam. Each Vendor has a driver in main with the same parts, among them capabilities, session, account, Limits and history. The rest of worfy speaks only worfy's types, AgentEvent among them. Only the Claude Code driver imports the Agent SDK, and the interface reads a Session's capabilities, never the name of its Vendor.",
+      "worfy emulates nothing a Vendor lacks. Codex runs the Harness's hooks itself, once you approve them in /hooks. The one-off requests, such as the profile draft, Terminal AI and a Code story, run on Claude Code only.",
+      "A Codex Session chats, queues, interrupts and resumes as a Claude Code one does. Its permission card offers Codex's four answers, and \"/\" lists /compact, /review and the enabled Codex skills. Its Subagents are Codex threads, and their Nodes open no transcript. It binds to a Ticket by the same rules, from the commands of its thread.",
+      "A Codex Session gets worfy-canvas, worfy-browser and the Project's Integrations over HTTP on 127.0.0.1, the chip MCP n/m without Turn off for this Session, and GH_TOKEN of the Profile's github.account. Codex threads started in a terminal show in the Session history, and In transcripts searches them. Health check has a non-critical Codex sign-in row, except in a build without Codex or on a Machine where Codex never ran."
+    ],
+    "files": {
+      "src/shared/vendors/capabilities.ts": "Capabilities, and Claude Code's",
+      "src/main/vendors/driver.ts": "The driver interface and its parts",
+      "src/main/vendors/registry.ts": "The driver of each Vendor",
+      "src/main/vendors/codex/app-server.ts": "A Session's codex app-server and its handshake",
+      "src/main/vendors/codex/items.ts": "Codex items to worfy's events",
+      "src/main/agent/node-sessions.ts": "The Vendor of a Session, the sign-in check",
+      "src/renderer/session/NewSessionVendor.tsx": "The list New session on",
+      "src/renderer/settings/VendorsSection.tsx": "Settings → Vendors and Vendor accounts"
+    },
+    "limits": [
+      "worfy runs the Codex it ships, @openai/codex 0.166.0, never one you installed.",
+      "A Codex sign-in left open is cancelled after 10 minutes, and when worfy quits.",
+      "While a Codex Subagent runs, worfy asks for the tree of Subagents every 5 seconds, each time in a short-lived Codex process."
+    ]
+  }
+}

@@ -20,6 +20,8 @@
 // Allow in Project (worfy-mcp-live ticket 05, allowMcpServer) writes one name onto `mcp.allowed` through the
 // same script, for agent.mcpAction (src/main/ipc/agent.ts): a Session's row of a server its list keeps out.
 // Allow all (ticket 09, allowMcpServers) writes several names with one `--set`, for agent.mcpAllowAll.
+// readProfileField, checkProfileField and writeProfileField are the same chain for one field, for the canvas tool
+// profile_propose (worfy-profile-proposal ticket 02): the owner's Accept in a card writes the field an agent proposed.
 import { resolve } from 'node:path'
 import type { SessionState } from '../../shared/agent/events'
 import { pipelineFingerprintSchema } from '../../shared/ipc/pipeline'
@@ -144,6 +146,52 @@ async function writeAllowed(run: ProfileSetRunner, root: string, names: readonly
   }
 }
 
+/** One field of the Profile as `--field <name> --read` prints it: its value (null when absent) and the fingerprint. */
+export interface ProfileFieldRead {
+  value: unknown
+  fingerprint: string
+}
+
+/** What a write of one field did (writeProfileField): written, or nothing written and why. */
+export type ProfileFieldWrite = { status: 'written'; warning: string | null } | { status: 'conflict' } | { status: 'busy' } | { status: 'invalid'; reason: string }
+
+/**
+ * The field `field` of the Profile of the Project at `root` (profile_propose, worfy-profile-proposal ticket 02): the
+ * first step of the chain Allow in Project takes, `--read` of the field. Rejects with the reason when there is none:
+ * a Harness too old, a failed run.
+ */
+export async function readProfileField(run: ProfileSetRunner, root: string, field: string): Promise<ProfileFieldRead> {
+  const read = await runOrTooOld(run, ['-C', root, '--field', field, '--read'])
+  if (read === null) throw new Error(PROFILE_SET_TOO_OLD)
+  if (read.code !== 0) throw failure(read, '--read')
+  const { fields, fingerprint } = readFields(read)
+  return { value: fields[field] ?? null, fingerprint }
+}
+
+/** Why `value` cannot be written to `field` by the draft schema's rules (`--check -`, nothing written); null when it can. */
+export async function checkProfileField(run: ProfileSetRunner, root: string, field: string, value: unknown): Promise<string | null> {
+  const checked = await runOrTooOld(run, ['-C', root, '--field', field, '--check', '-'], JSON.stringify({ [field]: value }))
+  if (checked === null) return PROFILE_SET_TOO_OLD
+  if (checked.code === 0) return null
+  if (checked.code === 1) return problemsOf(checked)
+  throw failure(checked, '--check')
+}
+
+/**
+ * Writes `value` to `field` with `--set` and `--expect <expected>`, the fingerprint readProfileField gave: a field
+ * changed since then is a conflict, and nothing is written. One try: the caller showed the owner the value it read.
+ */
+export async function writeProfileField(run: ProfileSetRunner, root: string, field: string, value: unknown, expected: string): Promise<ProfileFieldWrite> {
+  const set = await runOrTooOld(run, ['-C', root, '--field', field, '--expect', expected, '--set', '-'], JSON.stringify({ [field]: value }))
+  if (set === null) return { status: 'invalid', reason: PROFILE_SET_TOO_OLD }
+  if (set.code === PROFILE_SET_CONFLICT) return { status: 'conflict' }
+  if (set.code === PROFILE_SET_BUSY) return { status: 'busy' }
+  if (set.code === 1) return { status: 'invalid', reason: problemsOf(set) }
+  if (set.code !== 0) throw failure(set, '--set')
+  const warning = jsonOf(set.stdout)?.warning
+  return { status: 'written', warning: typeof warning === 'string' ? warning : null }
+}
+
 /** The reason "Move" is refused on a Harness whose `bin/profile-set` has no `--move`. */
 export const PROFILE_MOVE_TOO_OLD = "this Harness's bin/profile-set cannot move the workflow files; update the Harness"
 
@@ -201,6 +249,12 @@ function issuesOf(run: ProfileRun): ProfileEditIssue[] {
   if (parsed.success && parsed.data.length > 0) return parsed.data
   return [{ path: '', message: reasonOf(run) }]
 }
+
+/** The problems of an exit 1 in a line, each after the field it is of. */
+const problemsOf = (run: ProfileRun): string =>
+  issuesOf(run)
+    .map((issue) => (issue.path === '' ? issue.message : `${issue.path} ${issue.message}`))
+    .join('; ')
 
 /** The value `--set` and `--check` take: exactly the fields of PROFILE_EDIT_FIELDS, a field the window left out is null. */
 const valueOf = (values: ProfileEditValues): string => JSON.stringify(Object.fromEntries(PROFILE_EDIT_FIELDS.map((field) => [field, Object.hasOwn(values, field) ? values[field] : null])))

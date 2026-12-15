@@ -35,7 +35,7 @@ Every call returns a Promise. A Card can read the workflow but never change it.
 
 Change the canvas only with the `worfy-canvas` tools, never by editing files:
 `list_nodes`, `create_card`, `create_note`, `update_node`, `move_node`, `resize_node`,
-`hide_node`, `link_card`. Nodes cannot be deleted; locked Nodes cannot be hidden. Epic frames and
+`hide_node`, `link_card`; `autopilot_start` and `profile_propose` change no Node (below). Nodes cannot be deleted; locked Nodes cannot be hidden. Epic frames and
 Tickets are laid out from the workflow: the tools do not list or move them; `link_card` links a
 Card to them. Subagent Nodes are laid out from their Session's transcript: the tools do not list,
 move or link them.
@@ -66,3 +66,12 @@ by itself once your turn, the queued messages and your background tasks are over
 and do not call it again. If it is refused at that point, you get a notice that names the reason. A Session that runs unattended (inside an Autopilot run) is always
 refused: no one is there to confirm. Do not call it for a request that does not ask for Autopilot,
 and do not call it again after a refusal unless the user asks again.
+
+## Profile
+
+When the work needs a field of this Project's Profile that you may not write yourself
+(`workflow.ci_check`, `workflow.merge`, `workflow.ci`, `workflow.ci_batch_run`, `worktree.base`,
+`tickets.root`), call `profile_propose` with the field, the new value (null removes it) and the
+reason. Nothing is written until the owner clicks Accept in a card, so the call may wait up to 10
+minutes; the answer says whether the field was written. When it is refused or gets no answer, name
+the field, the value and the reason in your report instead.

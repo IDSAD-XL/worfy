@@ -1,11 +1,11 @@
 {
   "title": "Autopilot",
   "summary": [
-    "Autopilot runs the Waves of one Epic one after another, or of a queue of Epics in order, with no person at the Orchestrator. Press Autopilot on the Epic frame, then Start Autopilot in the window it opens: the run sends the ready Wave, waits until it is over, then sends the next one. Run all accepted opens the same window over the accepted Epics. The same run also starts from /worfy:epic-wave typed in a Session's chat, with no window, or from asking the agent in words once you confirm it in that window.",
-    "While the Orchestrator is busy, the run waits for it; Start now on the Autopilot line does not wait. It stops when no Wave is ready, when you press Stop autopilot, or when something goes wrong. While it runs, no one answers the Orchestrator, so its questions are refused, and each step goes to a journal. No run starts by itself."
+    "Autopilot runs the Waves of one Epic, or of a queue of Epics, one after another with no person at the Orchestrator. Autopilot on the Epic frame opens the Start Autopilot window: the Epic forecast and the Run mode, Fastest, Budget-aware or Start window. Start Autopilot sends the ready Wave, waits until it is over, then sends the next. Run all accepted opens the same window over the accepted Epics, and Add to queue in the ⋯ menu adds one during a run. /worfy:epic-wave typed in a chat starts the same run, and so does asking the agent once you confirm it in the window.",
+    "The run stops when no Wave is ready, on Stop autopilot, or when something goes wrong. No one answers the Orchestrator meanwhile: its questions are refused, and Auto-approval decides its permission requests. Each step goes to a journal. Quitting worfy suspends a run, and it usually goes on by itself at the next start; a new run never starts by itself."
   ],
   "scene": {
-    "description": "One run of Autopilot. On the Canvas, the Epic frame holds its Tickets and the Ready wave chip; the Orchestrator and the implementers it starts stand below. Outside the Canvas, Autopilot takes the ready Wave and sends Run wave to the Orchestrator. The Orchestrator starts implementers in the background, and they work on the Tickets and set their status. When the turn has ended, Autopilot judges the Wave and takes the next one. Autopilot waits for the Limits to reset and records the run in a journal.",
+    "description": "One run of Autopilot. On the Canvas, the Epic frame holds its Tickets and the Ready wave chip; the Orchestrator with its Modes button and the implementers it starts stand below. Outside the Canvas, Autopilot takes the ready Wave and sends Run wave to the Orchestrator. The Orchestrator starts implementers in the background, and they work on the Tickets and set their status. When the turn has ended, Autopilot judges the Wave and takes the next one. Autopilot waits for the Limits to reset and records the run in a journal, which it reads back after a restart of worfy. What the run leaves to you goes to Needs you in the Project panel.",
     "labels": {
       "canvas": "Canvas",
       "epic": "Epic",
@@ -18,13 +18,17 @@
       "implementersNote": "Subagents in the background",
       "orchestrator": "Orchestrator",
       "orchestratorNote": "unattended during a run",
+      "modes": "Modes",
+      "modesNote": "Eco mode, Auto-approval, Auto-continue",
       "notNodes": "NOT NODES",
       "limits": "Limits",
       "limitsNote": "5 hours, 7 days",
       "autopilot": "Autopilot",
-      "autopilotNote": "one Wave after another",
+      "autopilotNote": "one Wave after another, in one Run mode",
       "journal": "Journal",
-      "journalNote": "one file per run",
+      "journalNote": "one file per run, its checkpoint",
+      "needsYou": "Needs you",
+      "needsYouNote": "in the Project panel",
       "readyNow": "ready now",
       "takes": "takes",
       "sendsRunWave": "sends Run wave",
@@ -33,16 +37,20 @@
       "workOn": "work on, set status",
       "waitsForReset": "waits for reset",
       "records": "records the run",
-      "step1": "The Autopilot button on the Epic frame opens the Start Autopilot window, and its Start Autopilot starts a run. The run takes the ready Wave: the Tickets of the Epic that can be taken in parallel now.",
-      "step2": "It sends the Project's Run wave text, which names those Tickets, to the Orchestrator. During the run the Orchestrator is unattended: its permission requests and questions are refused.",
+      "readBack": "read back at start",
+      "leavesToYou": "leaves to you",
+      "step1": "The Autopilot button on the Epic frame opens the Start Autopilot window: the Tickets and Waves left, the Epic forecast against the budget, and the Run mode, Fastest, Budget-aware or Start window. Its Start Autopilot starts a run, which takes the ready Wave: the Tickets of the Epic that can be taken in parallel now.",
+      "step2": "It sends the Project's Run wave text, which names those Tickets, to the Orchestrator, which runs unattended: its questions are refused. Auto-approval in the Modes button under its input field decides a permission request: Off refuses it, Shadow refuses it and records what the approval policy would have done, On answers by the policy.",
       "step3": "The Orchestrator runs the Wave, usually by starting implementers in the background. The agents set the status of the Tickets themselves: worfy writes none.",
-      "step4": "The Wave is over when its turn has ended, nothing runs in the background and no Ticket of the Wave is in work. Then the run sends the next ready Wave, or stops when there is none.",
-      "step5": "When the Limits refuse a turn, the run waits for the reset plus 2 minutes and goes on. Each Wave, wait and stop goes to the run's journal."
+      "step4": "The Wave is over when its turn has ended, nothing runs in the background and no Ticket of the Wave is in work. Then the run sends the next ready Wave. In a queue, an Epic with every Ticket done, or with only Tickets for the owner left, makes way for the next Epic; otherwise the run stops when no Wave is ready.",
+      "step5": "Before each Wave the Run mode decides whether it goes now or waits for the daily budget or the Start window. When the Limits refuse a turn, the run waits for the reset plus 2 minutes. With Auto-continue on, a temporary API error is retried up to 5 times, and a line over the Orchestrator's input field counts down: API error 529 (overloaded) · retry 2 of 5 in 4:12, with Retry now and Cancel.",
+      "step6": "Each Wave, wait and stop goes to the journal, the run's checkpoint. Quitting worfy suspends the run, and at the next start it goes on by itself in the same journal. A run cut off more than an hour ago, or that already went on twice within the hour, waits for you instead: cut off by restart · 14:05, with Resume and Discard.",
+      "step7": "What a run leaves to you stands in Needs you of the Project panel: a run a restart cut off, with Resume and Discard; a run that ended in a failure, with its reason, Start again… and Dismiss; a Ticket left over unknown side effects, with Checked, include. A run you stopped leaves nothing there."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of a run. The Autopilot button calls autopilot.start over IPC, and the run checks the start. The run gives the cycle its state and one event and gets back the next state and effects. The send-wave effect goes to the launcher, which sends the Run wave text to the Orchestrator's Session. The Session's events and the changes the workflow watch sees come back to the run. The run writes the journal, one JSON line per step, keeps the display on, and sends each new state back over IPC as autopilot.changed.",
+      "description": "The data flow of a run. The Autopilot button calls autopilot.start over IPC, and the run checks the start. The run gives the cycle its state and one event and gets back the next state and effects. The send-wave effect goes to the launcher, which sends the Run wave text to the Orchestrator's Session. The Session's events and the changes the workflow watch sees come back to the run. In Shadow and On the Session's permission requests go to the approval policy. The run writes the journal, one JSON line per step, reads it back after a restart, keeps the display on, and sends each new state back over IPC as autopilot.changed.",
       "labels": {
         "button": "Autopilot button",
         "buttonNote": "AutopilotAction.tsx",
@@ -62,6 +70,8 @@
         "powerNote": "powerSaveBlocker",
         "session": "Orchestrator",
         "sessionNote": "its Session, unattended",
+        "policy": "Approval policy",
+        "policyNote": "policy.ts, pure",
         "start": "autopilot.start",
         "changed": "autopilot.changed",
         "checks": "start checks",
@@ -72,37 +82,55 @@
         "text": "Run wave text",
         "events": "prompt, result, state, tasks",
         "ticketsChanged": "Tickets changed",
-        "lines": "one JSON line per step",
+        "lines": "JSON lines",
+        "checkpoint": "read back",
         "keepAwake": "display stays on",
+        "request": "permission request",
+        "decision": "decision",
         "step1": "The button opens the Start Autopilot window, which reads its facts over autopilot.prepare; its start calls autopilot.start. The checks go in order: no run in the Project, the self-project refusal and the template, the workflow and the Epic, then the origin key and the Linked machines.",
         "step2": "The run opens its journal and, while the Orchestrator is busy, waits for it. Then setUnattended starts the Orchestrator again unattended, continuing its SDK session, and the run keeps the display on and opens a workflow watch.",
         "step3": "Each event goes to the cycle, and its effects go to the journal or the Session. send-wave reaches the launcher, which reads the workflow once: the text names the Wave's Tickets.",
-        "step4": "The Session's events and the workflow's changes come back as cycle events. Each new state goes to every window as autopilot.changed."
+        "step4": "The Session's events and the workflow's changes come back as cycle events. Each new state goes to every window as autopilot.changed.",
+        "step5": "In Shadow and On each permission request of the unattended Session goes to the approval policy, a pure function of the request and its context. It answers allow, deny with a hint, park for the owner, or hard deny; Shadow only journals it and the agent still gets the refusal.",
+        "step6": "A quit writes run-suspended to the journal. At the next start the checkpoint reads the run back from its lines alone, and the run goes on in the same journal with run-continued, or stays cut off by the hour rule."
       }
     },
     "text": [
-      "The cycle is a pure function: the state of a run and one event in, the next state and a list of effects out. Its phases are starting, sending, turn, tasks, settling and stopped. Every step of a run goes through one queue, so events are handled in order.",
-      "Every Wave after the first usually goes to a new SDK session of the Orchestrator, so its context does not grow.",
+      "The cycle is a pure function: the state of a run and one event in, the next state and a list of effects out. Its phases are starting, sending, turn, tasks, settling and stopped. Every step of a run goes through one queue, so events are handled in order. Every Wave after the first usually goes to a new SDK session of the Orchestrator, so its context does not grow.",
+      "The Run mode is fixed at the start and acts only before a Wave, never inside one. Fastest sends the next Wave at once. Budget-aware keeps to the daily budget of the Limits, with the reserve for your own work. Start window starts new Waves only between two hours of local time, 23:00–07:00 by default, and checks the budget too when it is on. The Epic forecast, in the button's tooltip and the window, says what share of the week the Waves left usually take; it stops nothing.",
+      "The status line over the button says where the run is, for example Wave 2 · running, waiting for limits · resumes 14:20, outside start window · resumes 23:00 or cut off by restart · 14:05. Over a queue it starts with the Epic's place, Epic 2/3: checkout · Wave 1 · running. An Epic of the queue not started yet, or passed, has a chip under its button: In queue 3/3, Waits for owner or Runs elsewhere; a done Epic and the Epic the run is on have none.",
+      "The Modes button under the Orchestrator's input field holds three settings of the Project: Eco mode (Sonnet with effort medium for every agent role, written into the Profile), Auto-approval and Auto-continue. Auto-continue retries a temporary API error (500, 502, 503, 504, 529, a lost connection) after 1, 5, 15, 30 and 60 minutes, in a run and after a manual turn of the Orchestrator alike. After a manual turn the Limits refused, it waits for the reset and continues; in a run it lets the wait for a known reset go past 24 hours. It never resends your message or the Wave command.",
+      "Auto-approval is kept per Project in worfy's own app-settings.json, not in the Profile, and a run reads it at each request. Off gives the refusal of an unattended Session. Shadow asks the approval policy and journals what it would have done (would-allow, would-deny, would-park), while the agent still gets the refusal. On answers by the policy: allow when every target is inside the run's roots (the Wave's worktrees, the Project's .scratch, the run's temporary folder, the Session's scratchpad) and a rule passes every action; deny with a hint the agent can follow; park, a permission card on the Orchestrator's Session for the owner; hard deny, which no mode and no answer lifts. A push is never allowed. Run history lists the decisions, and at the end the chat gets one line, such as Auto-approval: allowed 3, denied 1, parked 0.",
+      "The journal is the run's checkpoint: what a restart needs is read back from its lines alone, the queue and its Epic, the Run mode, the Wave and its Tickets in work, the open wait, the retries and continuations. A quit, Restart now of an Update and a shutdown suspend every run with run-suspended; a journal with neither that nor run-stopped, as after a crash, is cut off too. At the next start the newest cut-off run of each Project goes on with run-continued: an open wait runs to its end time, otherwise the next Wave goes at once, numbered after the cut-off one, with its Tickets still in work as resumed ones. A Ticket whose implementer left a git push, gh pr merge, MCP server or Subagent call without a result is held for you with the mark unknown side effects (read from Claude Code transcripts only).",
       "/worfy:epic-wave typed with an Epic, a Wave or Tickets and without attachments does not reach the agent: agent.send hands it to ChatStarts.startFromChat, as the Canvas MCP tool autopilot_start does once the Start Autopilot window is confirmed. A run over named Tickets takes only those into its Waves and stops with tickets-done once they are done."
     ],
     "files": {
-      "src/main/autopilot/run.ts": "One run: start checks, the Session's events, the cycle's effects, stops",
-      "src/shared/autopilot/cycle.ts": "The cycle: phases, events, effects, stop reasons and their time limits. Pure",
+      "src/main/autopilot/run.ts": "One run: start checks, the Session's events, the cycle's effects, stops; the continuation of a cut-off run, Resume and Discard",
+      "src/shared/autopilot/cycle.ts": "The cycle: phases, events, effects, stop reasons and their time limits; the hour rule of a restart. Pure",
       "src/main/actions/launch.ts": "autopilotWave: the Run wave text from the Project's template, sent to the Orchestrator",
-      "src/main/agent/session-settings.ts": "An unattended Session always runs in bypassPermissions",
+      "src/main/agent/session-settings.ts": "The launch of a Session; an unattended one runs in bypassPermissions whatever its Node saved",
       "src/main/autopilot/limits-wait.ts": "The wait for the Limits on a wall-clock timer, and the text that continues the Wave",
+      "src/main/autopilot/turn-retry.ts": "The retry after a temporary API error: the count, the timer, the continuation",
+      "src/shared/autopilot/run-mode.ts": "The Run modes, the Start window and the decision at the boundary of a Wave. Pure",
       "src/shared/autopilot/budget.ts": "The daily budget of the Limits and its decision before a Wave. Pure",
       "src/main/autopilot/journal.ts": "The journal files, one per run",
-      "src/renderer/canvas/actions/AutopilotAction.tsx": "The button, the ⋯ menu with Force stop, the status line and the chips",
+      "src/shared/autopilot/checkpoint.ts": "The run's state read back from its journal: queue, Wave, Tickets in work, wait, retries, cut off or not. Pure",
+      "src/main/agent/auto-approve/policy.ts": "The approval policy: allow, deny with a hint, park or hard deny for one request. Pure",
+      "src/renderer/canvas/actions/AutopilotAction.tsx": "The button, the ⋯ menu with Force stop and Add to queue, the status line and the chips, Resume and Discard",
+      "src/renderer/session/composer/Modes.tsx": "The Modes button and menu: Eco mode, Auto-approval, Auto-continue",
+      "src/renderer/session/composer/ContinueCountdown.tsx": "The countdown over the Orchestrator's input field, with Retry now and Cancel",
       "src/main/autopilot/chat-start.ts": "The start from a chat, by the command or the tool",
       "src/renderer/autopilot/StartAutopilotModal.tsx": "The Start Autopilot window: the facts, the Run mode, the queue",
       "src/shared/autopilot/epic-queue.ts": "The rule of a queue of Epics: the next Epic, an Epic passed, or the stop. Pure"
     },
     "limits": [
-      "One run per Project at a time, over a queue of at most 10 Epics. The same Epic of the same repository running on a Linked machine refuses the start; Start anyway is the only way past, for the whole run.",
+      "One run per Project at a time, over a queue of at most 10 Epics; Add to queue during a Wave applies at its end, and nothing reorders a running queue. The same Epic of the same repository running on a Linked machine refuses the start; Start anyway is the only way past, for the whole run.",
       "A development build refuses a run on worfy's own repository, its worktrees included.",
       "A Ticket of the Wave still in work 10 minutes after the turn, or the same Wave ready again: the run continues the Ticket in the next Wave, at most twice, then asks the Orchestrator to set it aside with Waits: owner, and stops with wave-unfinished or no-progress only if that fails too. A red main stops the run with main-red instead. The Orchestrator's own turn quiet for 30 minutes: turn-hung. Background tasks with no event and no change of their output files for an hour: background-stalled.",
       "A refusal by the Limits: the run waits until the reset plus 2 minutes, or tries every 30 minutes when no reset time is known; past 24 hours it stops with limits-timeout, unless Auto-continue is on and the reset time is known.",
+      "Auto-continue retries at most 5 times in a row. An error that is not temporary, or a call that reaches outside, such as a git push, with no result, is not retried, and the run stops with turn-error. Cancel in the countdown stops the run as if Auto-continue were off.",
+      "A parked permission request waits at most 60 minutes, then it is refused with a hint. While worfy runs with a debugging port or the Node inspector open, Auto-approval is Off whatever is saved.",
+      "The quit waits at most 60 seconds for calls without a result; Quit now ends the wait. A run cut off by a restart goes on by itself only within an hour of the cut and at most twice within the hour; until you choose Resume or Discard, no run of the Project starts.",
       "In the Run mode Start window, a Wave that usually takes longer than the whole window stops the run at once with window-too-short.",
       "The Start Autopilot window of autopilot_start waits 10 minutes; an unattended Session gets a refusal with no window."
     ]

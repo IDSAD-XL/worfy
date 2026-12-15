@@ -1,0 +1,87 @@
+{
+  "title": "Integrations",
+  "summary": [
+    "An Integration is one account of one service — Jira and Confluence, Linear, Notion, Sentry, GitHub, Figma or a custom MCP server — under a label such as «Jira — client A». worfy signs in to it and keeps the sign-in on this Machine. A Project turns it on, and the Project's Sessions get the service's tools through worfy, without ever seeing the token."
+  ],
+  "scene": {
+    "description": "An Integration in worfy. Add integration adds it from the catalogue. worfy, on this Machine, signs in to the service and keeps the Integration's sign-in. A Project turns the Integration on, and a Session of that Project gets its tools as a server of worfy's, without the token. When the service refuses the sign-in, Health check gets a row.",
+    "labels": {
+      "catalogue": "Add integration",
+      "catalogueNote": "the catalogue of services",
+      "worfy": "worfy",
+      "worfyNote": "on this Machine",
+      "integration": "Integration",
+      "integrationNote": "one account of a service, with a label",
+      "service": "Service",
+      "serviceNote": "Jira, Linear, GitHub, a custom server…",
+      "project": "Project",
+      "projectNote": "Project settings → Integrations",
+      "session": "Session",
+      "sessionNote": "Claude Code or Codex",
+      "health": "Health check",
+      "healthNote": "a row when an Integration fails",
+      "adds": "adds",
+      "keeps": "keeps its sign-in",
+      "signsIn": "signs in",
+      "turnsOn": "turns on",
+      "tools": "tools, no token",
+      "refused": "sign-in refused",
+      "step1": "Add integration in Project settings → Integrations lists the catalogue: Jira and Confluence, Linear, Notion, Sentry, GitHub, Figma, a custom server and rows from Claude plugins. Give it a Label and sign in with a token or on the service's own page; a custom server or a public server from Claude plugins may need no sign-in.",
+      "step2": "Enabled turns the Integration on in this Project. One sign-in serves every Project of the Machine that turns it on: another Project picks it under «Already on this Machine». Settings → Integrations lists the Integrations of the Machine.",
+      "step3": "A Session of the Project gets the tools when it starts, as a server named after the label, and never sees the token. Each tool's description starts with the label, so two accounts of one service stay apart.",
+      "step4": "When the service refuses the sign-in, the tool answers «Sign-in needed» instead of silence, and Health check gets a row: Sign in for a sign-in on the service's page, a new token in Project settings for the others."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The path of a tool call from a Session to the service. At a Session's start, the Vendor's query asks session-set which Integrations it gets, and the proxy for a server each. A Claude Code Session reaches the proxy inside worfy's process, a Codex Session on worfy's endpoint on 127.0.0.1 with its Session token. The proxy takes the token from the secret store and calls the service with it; it tells each change of status to the Health check rows.",
+      "labels": {
+        "sessions": "SESSIONS",
+        "main": "WORFY MAIN PROCESS",
+        "services": "SERVICES",
+        "claude": "Claude Code",
+        "claudeNote": "a Session; the server in worfy's process",
+        "codex": "Codex",
+        "codexNote": "a Session; worfy's endpoint on 127.0.0.1",
+        "start": "Session start",
+        "startNote": "the Vendor's query",
+        "sessionSet": "session-set",
+        "sessionSetNote": "On in, Accounts, Autopilot",
+        "proxy": "Proxy",
+        "proxyNote": "one connection per Integration",
+        "secrets": "Secret store",
+        "secretsNote": "a file only you can read",
+        "health": "Health check",
+        "healthNote": "rows of failing Integrations",
+        "service": "Service",
+        "serviceNote": "streamable HTTP or stdio",
+        "which": "which Integrations",
+        "servers": "a server each",
+        "inProcess": "in process",
+        "endpoint": "Session token",
+        "calls": "calls with token",
+        "token": "token",
+        "status": "status"
+      }
+    },
+    "text": [
+      "worfy stands between a Session and the service: an Integration is an MCP server of worfy's. Main keeps one connection per Integration, shared by its Sessions; while worfy is closed, the tools do not work. Tokens stay in a file only you can read, in worfy's data folder; nothing goes into the Profile, the repository, .mcp.json or Codex's config.toml. The Tools filter cuts what the agent gets; the price shown is an estimate of the tokens the tools cost in every request.",
+      "A Session gets an Integration when it is on in the Project and Accounts allows the Project's account of the Session's Vendor. Autopilot gets only those marked «Available to Autopilot», fixed for the Wave, and never opens a sign-in window. On a Linked machine, Add integration, a token, Sign out and Remove stay on the Project's machine: a token never crosses the link.",
+      "A row from Claude plugins asks its server how it signs in: on its page, with a token, or no sign-in. «From Claude Code» lists Claude Code's own servers and warns when one gives the same service's tools as an Integration. Add to claude.ai, for Slack, adds no Integration: it helps add a claude.ai connector to the Project's Claude account, and a Project on Codex does not offer it."
+    ],
+    "files": {
+      "src/shared/integrations/catalogue.ts": "The catalogue: services and ways to sign in",
+      "src/main/integrations/store.ts": "The Machine's list and the secret store",
+      "src/main/integrations/auth/oauth.ts": "Sign-in on the service's page, Sign out",
+      "src/main/integrations/session-set.ts": "Which Integrations a Session gets",
+      "src/main/integrations/proxy.ts": "The proxy: server names, the filter, the price",
+      "src/main/integrations/health.ts": "The Health check rows",
+      "src/renderer/integrations/IntegrationsSection.tsx": "The section of Project settings"
+    },
+    "limits": [
+      "A server's name is the label's slug, at most 24 characters; a tool whose full name would pass 128 characters is left out.",
+      "A sign-in on the service's page that is not over in 10 minutes fails.",
+      "The form of a row from Claude plugins waits 15 seconds for the server's answer."
+    ]
+  }
+}

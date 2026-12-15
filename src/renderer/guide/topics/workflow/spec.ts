@@ -4,8 +4,11 @@
 // WORKFLOW_SCENE (Scene.tsx): the work of a Project as a person sees it. On the Canvas, the Epic frame
 // with a done Ticket that blocks an open one, the "Ready wave · N" chip, and the two agents the
 // frame's actions start: the Orchestrator (Run wave) and a Session (Ship ticket), each bound to its
-// target. Under "NOT NODES", the Ticket files worfy reads, the Pipeline and GitHub. The five steps walk
-// reading the files, the ready Wave, starting the work, the Stages and the Bindings.
+// target. Under the open Ticket's card, two parts of the card (worfy-guide-refresh ticket 03): the
+// bound agent's status line, in the colour of the agents, and the Changes button. Under "NOT NODES",
+// GitHub, the Pipeline and the Ticket files worfy reads; the files stand last, next to the Session,
+// so its ticket claim does not cross the card. The six steps walk reading the files, the ready Wave,
+// starting the work, the Stages, the Bindings and the card.
 //
 // WORKFLOW_FLOW (Flow.tsx): the "Data flow" paragraphs of the page's Ticket-and-Epic and Pipeline
 // sections. worfy's own plumbing (the renderer's shared copy, WorkflowHub) is the neutral `machine`;
@@ -21,7 +24,7 @@ export const WORKFLOW_SCENE: SceneSpec = {
   regions: [{ label: 'notNodes', x: 776, y: 32 }],
   frames: [
     { block: 'canvas', kind: 'canvas', x: 16, y: 40, width: 640, height: 452 },
-    { block: 'epic', kind: 'epic', x: 36, y: 104, width: 600, height: 148 },
+    { block: 'epic', kind: 'epic', x: 36, y: 104, width: 600, height: 200 },
   ],
   blocks: [
     // On the Canvas: the Epic frame with its Tickets and the ready Wave, and the agents below it.
@@ -30,25 +33,32 @@ export const WORKFLOW_SCENE: SceneSpec = {
     { id: 'wave', x: 446, y: 91, group: 'workflow', shape: 'chip', width: 150 },
     { id: 'ticketDone', x: 176, y: 168, group: 'workflow' },
     { id: 'ticketReady', x: 436, y: 168, group: 'workflow' },
+    // Right under the open Ticket's card, as parts of it: the bound agent's line (computed from its events, stored
+    // nowhere) and the Changes button, whose view reads git and keeps nothing.
+    { id: 'agentLine', x: 436, y: 232, group: 'agents', shape: 'chip', width: 160 },
+    { id: 'changes', x: 436, y: 264, group: 'workflow', page: page('changes'), shape: 'chip', width: 92 },
     { id: 'orchestrator', x: 60, y: 392, group: 'harness', topic: 'sessions', page: page('sessions') },
-    { id: 'session', x: 436, y: 392, group: 'agents', topic: 'sessions', page: page('sessions') },
-    // Not Nodes: the files the workflow is read from, the Pipeline, and GitHub.
-    { id: 'files', x: 776, y: 44, group: 'project' },
+    // Left of the card's column, so its Edges to the card come in by the card's left side, clear of the two chips.
+    { id: 'session', x: 256, y: 392, group: 'agents', topic: 'sessions', page: page('sessions') },
+    // Not Nodes: GitHub, the Pipeline, and the files the workflow is read from, next to the Session that claims in them.
+    { id: 'github', x: 776, y: 44, group: 'project', topic: 'gate-and-github', page: page('gate-and-github') },
     { id: 'pipeline', x: 776, y: 236, group: 'workflow' },
-    { id: 'github', x: 776, y: 420, group: 'project', topic: 'gate-and-github', page: page('gate-and-github') },
+    { id: 'files', x: 776, y: 420, group: 'project' },
   ],
   edges: [
-    { from: 'files', to: 'ticketReady', label: 'readsFiles', toShift: -12 },
-    { from: 'ticketDone', to: 'ticketReady', label: 'blocks' },
+    { from: 'files', to: 'ticketReady', label: 'readsFiles', fromSide: 'left', toSide: 'right', fromShift: -14, toShift: 12 },
+    { from: 'ticketDone', to: 'ticketReady', label: 'blocks', fromShift: -10, toShift: -10 },
     { from: 'ticketReady', to: 'wave', label: 'readyNow', fromSide: 'top', toSide: 'bottom' },
     // Down out of the tab to the Orchestrator and back up, far enough apart that their lit labels do not meet.
     { from: 'epic', to: 'orchestrator', label: 'runWave', fromSide: 'bottom', toSide: 'top', fromShift: -20, toShift: -50 },
     { from: 'orchestrator', to: 'epic', label: 'binding', fromSide: 'top', toSide: 'bottom', fromShift: 50, toShift: 24 },
-    // Down to the Session and back up, apart.
-    { from: 'ticketReady', to: 'session', label: 'shipTicket', fromSide: 'bottom', toSide: 'top', fromShift: -40, toShift: -40 },
-    { from: 'session', to: 'ticketReady', label: 'binding', fromSide: 'top', toSide: 'bottom', fromShift: 40, toShift: 40 },
-    { from: 'session', to: 'files', label: 'ticketClaim', fromSide: 'right', toSide: 'left', toShift: 14 },
-    { from: 'pipeline', to: 'ticketReady', label: 'stepper', toShift: 12 },
+    // Out of the card's left side down to the Session, and back up into it above, apart, so they neither cross nor
+    // meet with their lit labels.
+    { from: 'ticketReady', to: 'session', label: 'shipTicket', fromSide: 'left', toSide: 'top', fromShift: 20, toShift: 40 },
+    { from: 'session', to: 'ticketReady', label: 'binding', fromSide: 'top', toSide: 'left', fromShift: -64, toShift: 6 },
+    { from: 'session', to: 'agentLine', label: 'stepLine', fromSide: 'right', toSide: 'bottom', fromShift: -14, toShift: 60 },
+    { from: 'session', to: 'files', label: 'ticketClaim', fromSide: 'right', toSide: 'left', fromShift: 14, toShift: 14 },
+    { from: 'pipeline', to: 'ticketReady', label: 'stepper', toShift: -12 },
     { from: 'files', to: 'pipeline', label: 'status' },
     { from: 'github', to: 'pipeline', label: 'facts' },
   ],
@@ -58,6 +68,7 @@ export const WORKFLOW_SCENE: SceneSpec = {
     { caption: 'step3', blocks: ['ticketReady', 'session', 'epic', 'orchestrator', 'files'], edges: ['ticketReady->session', 'epic->orchestrator', 'session->files'] },
     { caption: 'step4', blocks: ['files', 'github', 'pipeline', 'ticketReady'], edges: ['files->pipeline', 'github->pipeline', 'pipeline->ticketReady'] },
     { caption: 'step5', blocks: ['session', 'orchestrator', 'ticketReady', 'epic'], edges: ['session->ticketReady', 'orchestrator->epic'] },
+    { caption: 'step6', blocks: ['session', 'ticketReady', 'agentLine', 'changes'], edges: ['session->agentLine'] },
   ],
 }
 

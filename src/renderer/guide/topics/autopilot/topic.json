@@ -1,8 +1,11 @@
 {
   "sources": [
-    { "page": "docs/features/autopilot.md", "sha": "cb75f5a9" },
-    { "page": "docs/features/autopilot-faults.md", "sha": "cb75f5a9" },
-    { "page": "docs/features/autopilot-chat.md", "sha": "cb75f5a9" }
+    { "page": "docs/features/autopilot.md", "sha": "36c5b5da" },
+    { "page": "docs/features/autopilot-faults.md", "sha": "139c3eab" },
+    { "page": "docs/features/autopilot-chat.md", "sha": "005b7d52" },
+    { "page": "docs/features/run-planning.md", "sha": "6ae7deb2" },
+    { "page": "docs/features/orchestrator-modes.md", "sha": "2d76c3e5" },
+    { "page": "docs/features/auto-approval.md", "sha": "196d903b" }
   ],
   "files": [
     "src/main/autopilot/run.ts",
@@ -10,9 +13,15 @@
     "src/main/actions/launch.ts",
     "src/main/agent/session-settings.ts",
     "src/main/autopilot/limits-wait.ts",
+    "src/main/autopilot/turn-retry.ts",
+    "src/shared/autopilot/run-mode.ts",
     "src/shared/autopilot/budget.ts",
     "src/main/autopilot/journal.ts",
+    "src/shared/autopilot/checkpoint.ts",
+    "src/main/agent/auto-approve/policy.ts",
     "src/renderer/canvas/actions/AutopilotAction.tsx",
+    "src/renderer/session/composer/Modes.tsx",
+    "src/renderer/session/composer/ContinueCountdown.tsx",
     "src/main/autopilot/chat-start.ts",
     "src/renderer/autopilot/StartAutopilotModal.tsx",
     "src/shared/autopilot/epic-queue.ts"

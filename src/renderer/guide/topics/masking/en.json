@@ -1,0 +1,99 @@
+{
+  "title": "Masking",
+  "summary": [
+    "Masking replaces secrets and personal data in the text worfy gives an agent with placeholders such as ‹API_KEY_1›. The model, Claude Code or Codex, sees the placeholder; the real value stays on this Machine, and worfy's chat shows it to you. Every Project goes by the level Secrets until you change its Masking in Project settings."
+  ],
+  "scene": {
+    "description": "Masking in worfy. Your text from the input field, the messages of the other senders and the messages of a Linked machine all go through Masking on this Machine, by the level and categories of the Project settings. Masking keeps each value in the Session's table of placeholders and sends the model, Claude Code or Codex, only the placeholder. The table gives the chat the real values. What the agent reads itself reaches the model without Masking.",
+    "labels": {
+      "field": "Input field",
+      "fieldNote": "a paste comes in as ‹API_KEY_1›",
+      "settings": "Project settings",
+      "settingsNote": "level, categories, own words",
+      "chat": "Chat",
+      "chatNote": "shows the real values",
+      "senders": "Other senders",
+      "sendersNote": "the Orchestrator, Autopilot, a Card",
+      "masking": "Masking",
+      "maskingNote": "on this Machine, before the model",
+      "table": "Placeholder table",
+      "tableNote": "one per Session, never leaves",
+      "linked": "Linked machine",
+      "linkedNote": "sees placeholders, no shield",
+      "model": "The model",
+      "modelNote": "Claude Code or Codex",
+      "agentReads": "Read by the agent",
+      "agentReadsNote": "files, @file, command output",
+      "yourText": "your text",
+      "rules": "level, categories",
+      "theirText": "their messages",
+      "linkedText": "masked all the same",
+      "toModel": "only ‹API_KEY_1›",
+      "keeps": "keeps the value",
+      "realValues": "real values",
+      "unmasked": "not masked",
+      "step1": "In a Session of a Project, the text worfy gives an agent passes Masking: what you type or paste, and the messages of the Orchestrator, Autopilot and a Card. The model, Claude Code or Codex, gets ‹API_KEY_1› where the key stood.",
+      "step2": "Masking in Project settings sets the level. Off hides nothing; Secrets hides keys, passwords, card numbers, IBANs and the Project's own words; Secrets + contacts adds emails, phones, IPv4 addresses and internal hosts; All personal adds addresses, document numbers and birth dates. Each category has a switch, and Detect only shows the finds and sends the text as it is.",
+      "step3": "A paste is masked before it reaches the field; what you type is masked when you send it. The shield on Send counts the masked values, and its menu changes Masking for this message only. A click on a placeholder offers Send as is and Always mask; a selection offers Mask.",
+      "step4": "The chat shows the real values, underlined, with the placeholder in the tooltip; «As the model saw it» above the log shows the placeholders. The values come back after a restart of worfy.",
+      "step5": "A window of a Linked machine shows the placeholders, never the values, and its field has no shield. A message sent from there is masked all the same, by the Project's settings.",
+      "step6": "Masking sees only the text worfy gives the agent. A file the agent opens or that the prompt names with @, a database it queries and the output of its commands reach the model as they are."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The path of a text through Masking. In the renderer: the input field and the Transcript. In the main process: the other senders, the SessionMasker of each Session, the Masking engine, the Masking store and the Project settings. The agent: Claude Code or Codex. The field sends a paste and a message to the SessionMasker and gets placeholders back; the messages of the other senders pass it too, in Session.send. The SessionMasker reads the level, categories and mode of the Project settings, has the engine find the values, keeps them in the Session's table in the Masking store and gives Claude Code or Codex the masked text. The store gives the Transcript the real values, over a local channel.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "agent": "THE AGENT",
+        "field": "Input field",
+        "fieldNote": "shield, review sheet",
+        "transcript": "Transcript",
+        "transcriptNote": "values in place of placeholders",
+        "senders": "Other senders",
+        "sendersNote": "Orchestrator, Autopilot, Card, Link",
+        "engine": "Masking engine",
+        "engineNote": "formats and keywords, no entropy",
+        "masker": "SessionMasker",
+        "maskerNote": "messages, pastes, text files",
+        "store": "Masking store",
+        "storeNote": "masking/store.json, 0600",
+        "settings": "Project settings",
+        "settingsNote": "Secrets until you change it",
+        "driver": "Claude Code, Codex",
+        "driverNote": "never reads the table",
+        "pasteSend": "paste, send",
+        "placeholders": "placeholders",
+        "sendLabel": "Session.send",
+        "detect": "finds values",
+        "level": "level, mode",
+        "table": "the table",
+        "values": "real values",
+        "masked": "masked text"
+      }
+    },
+    "text": [
+      "Every message passes one point, Session.send, for Claude Code and Codex alike. An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. A Session whose folder is in no Project is not masked. Epic, Ticket and branch names, the slash command a message starts with and the Project's path stay as they are, but a key or a card number in the slash command's name is masked all the same.",
+      "Within a Session a value keeps one placeholder, and a placeholder is never masked again, so a repeated text reaches the model byte for byte the same and the prompt cache holds. The first message that carries a placeholder ends with a line for the model: keep each ‹TYPE_N› as it is and never guess the real value.",
+      "A paste of 300 characters or more opens a review sheet: the original with every find marked beside the text for the model. Secrets are found by known formats and names, never by how random a string looks. The table lies in worfy's data folder, 0600 in a 0700 folder, and only local channels read it, which the link never opens."
+    ],
+    "files": {
+      "src/shared/masking/engine.ts": "Finds the values by the categories and masks them",
+      "src/shared/masking/placeholders.ts": "The table: one ‹TYPE_N› for each value of a Session",
+      "src/main/agent/session/masking.ts": "Masks a message and its files; the line for the model",
+      "src/main/masking/store.ts": "Keeps the tables and the own word lists",
+      "src/main/projects/settings.ts": "A Project's Masking, Secrets without the field",
+      "src/renderer/session/composer/Masking.tsx": "The shield, its menu and a placeholder's menu",
+      "src/renderer/session/MaskingSheet.tsx": "The review sheet of a long paste",
+      "src/renderer/session/transcript-view.ts": "The real values in the chat"
+    },
+    "limits": [
+      "Masking does not cover what the agent reads itself: a file it opens with a tool or that the prompt names with @, a database it queries, the output of a command it runs.",
+      "Text on an image is not read, and what you type into a Terminal goes to the shell as it is. While the message's Masking turns a category on, a line under the attachments says «Images are not checked» when an image is attached, and «The agent reads @… itself, without Masking» for a file the text names with @.",
+      "Detectors work by formats and keywords and can miss a value of an unusual form. Identifiers such as UUIDs and git SHAs are off on every level. Masking never looks for a name in free text: a person's name is masked only from the own word list or from a name column of a dump.",
+      "«Send as is» gives the model that value in this message, and the agent's own transcript keeps it.",
+      "A text file over 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real values never go."
+    ]
+  }
+}

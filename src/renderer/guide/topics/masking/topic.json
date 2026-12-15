@@ -1,0 +1,13 @@
+{
+  "sources": [{ "page": "docs/features/masking.md", "sha": "a7cd12f5" }],
+  "files": [
+    "src/shared/masking/engine.ts",
+    "src/shared/masking/placeholders.ts",
+    "src/main/agent/session/masking.ts",
+    "src/main/masking/store.ts",
+    "src/main/projects/settings.ts",
+    "src/renderer/session/composer/Masking.tsx",
+    "src/renderer/session/MaskingSheet.tsx",
+    "src/renderer/session/transcript-view.ts"
+  ]
+}
