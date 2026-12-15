@@ -1,0 +1,104 @@
+{
+  "title": "Getting started",
+  "summary": [
+    "Getting started takes you from a fresh install to one merged Ticket. First run checks what worfy and the Harness need on this Machine and offers what fixes it, asking first. The Getting started panel then walks six steps on the Demo project, a small Project in which real agents ship one Ticket and use your Claude Code usage."
+  ],
+  "scene": {
+    "description": "From a fresh install to a merged Ticket. Above the Canvas, top to bottom: the page Welcome to worfy, the First run checks of this Machine and the Getting started panel. Next goes from the welcome page to the checks, and a report with no failed row the demo needs marks step 1 of the panel. The Canvas of the Demo project holds the Epic todo with Ticket 01, the demo's Orchestrator and its reviewer. The panel puts a ready text into the Orchestrator's field; the Orchestrator ships the Ticket and starts the reviewer, which reviews it.",
+    "labels": {
+      "aboveCanvas": "ABOVE THE CANVAS",
+      "welcome": "Welcome to worfy",
+      "welcomeNote": "First run's first page for a new user",
+      "firstRun": "First run",
+      "firstRunNote": "checks of this Machine",
+      "panel": "Getting started",
+      "panelNote": "six steps; collapsed, a pill",
+      "demo": "Demo project",
+      "demoNote": "a todo CLI in local git, no GitHub",
+      "epic": "Epic todo",
+      "epicNote": "one Ticket",
+      "ticket": "Ticket 01",
+      "ticketNote": "adds done <n>",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "the demo's; Sonnet or Opus",
+      "reviewer": "Reviewer",
+      "reviewerNote": "reads the change, runs checks",
+      "next": "Next",
+      "marksStep1": "marks step 1",
+      "readyText": "a ready text",
+      "starts": "starts",
+      "shipsIt": "ships it",
+      "reviewsIt": "reviews it",
+      "step1": "First run opens by itself until it is closed once, and later for a Machine check that newly fails. A new user starts on “Welcome to worfy”: Project + Harness, Orchestrator and Canvas in short texts. “Next” goes to the checks, through “Meet Assistant” while that offer stands.",
+      "step2": "The checks list what worfy and the Harness need, critical rows not in OK first. A row a safe button repairs shows Fix; an action that changes something asks in a dialog first. Once a report has no failed row the demo needs, step 1 is marked. The palette's “First-run checks” and Settings → Health show the rows again.",
+      "step3": "Getting started is a panel at the top right of the window, above the Canvas and below every dialog; it blocks nothing. Collapsed, it is the pill “Getting started · n/6”. A new user gets it by itself; an existing user gets one notice, “New: Getting started — a guided demo of worfy.”, with Open and Not now.",
+      "step4": "A step marks itself when its fact is true, in any order, also when the work was done another way. Only the current step has a button. While the panel is expanded and that step has a button, a ring marks the next thing to press; while the demo Ticket stands on a Stage with a hint, the hint is a line under the current step.",
+      "step5": "“Create demo project” asks nothing and spends no tokens: a todo CLI in a local git repository, without GitHub, with one Epic, todo, and one Ticket, 01. Its agents really work and use your Claude Code usage; “Demo agents” under step 2 picks Sonnet, a bit cheaper, or Opus.",
+      "step6": "The buttons of steps 3 and 4 open the demo's Orchestrator and put a ready text in its field; you send it. The Orchestrator ships Ticket 01 itself and starts a reviewer, which reads the change and runs the checks. The review probably finds a problem; then the Orchestrator fixes it on the same branch.",
+      "step7": "After a green Gate full the branch is merged into main of the demo's repository: no PR, no CI. Done offers “Connect your own project” and “Remove the demo project”. “Skip” hides the panel and removes nothing; the palette's “Getting started” shows it again. “worfy Guide” at its foot opens this Guide."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The facts that mark the steps of Getting started. Apart from main: the demo's Orchestrator, a Claude Code process; the marks file in the Harness home; the Ticket file in the demo's folder. In the main process: the First run checks, the Project list, the Stages and Status of the demo Ticket, GettingStartedProgress and the state file. In the window: the Getting started panel. Each report of the checks, the Project list and the end of an Orchestrator turn go to the progress. The Orchestrator and its reviewer write the marks with bin/ticket mark; the Stages read the marks and the Ticket's Status and go to the progress too. The progress marks a step in the state file, which sends each change to the panel. The panel marks no step: it asks main to show or hide Getting started, and to create or remove the demo.",
+      "labels": {
+        "main": "MAIN PROCESS",
+        "claude": "CLAUDE CODE",
+        "harnessHome": "HARNESS HOME",
+        "demoFolder": "DEMO FOLDER",
+        "window": "WINDOW",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "the demo's, and its reviewer",
+        "marks": "Marks file",
+        "marksNote": "runs/worfy-demo/marks",
+        "ticketFile": "Ticket file",
+        "ticketFileNote": "01-done-command.md",
+        "projects": "Project list",
+        "projectsNote": "the demo in it: step 2",
+        "stages": "Stages and Status",
+        "stagesNote": "of the demo Ticket: steps 4 to 6",
+        "checks": "First run checks",
+        "checksNote": "any report: step 1",
+        "progress": "Progress",
+        "progressNote": "marks the steps from facts",
+        "state": "State file",
+        "stateNote": "getting-started.json",
+        "panel": "Getting started",
+        "panelNote": "draws main's snapshot",
+        "eachReport": "each report",
+        "theList": "the list",
+        "turnEnds": "a turn ends",
+        "stagesIn": "Stages, Status",
+        "ticketMark": "bin/ticket mark",
+        "markRows": "the marks",
+        "statusLine": "Status",
+        "marksStep": "marks a step",
+        "changed": "changed",
+        "showHide": "show, hide"
+      }
+    },
+    "text": [
+      "Checks only read, and actions always ask. worfy does not install git, gh, node or jq: it gives the command to copy, and what it does run, such as the Harness installer, it names first in a native dialog. The tools run in the environment agents get, the login shell one on a Mac, so a passing check means a Session finds the tool. Closing First run writes first-run.json with the failures of that moment.",
+      "Steps come from facts, not from presses, so a step done another way, or a review that ran while the window was elsewhere, counts. main writes no status of a Ticket, and the window marks no step; the state is worfy's own getting-started.json.",
+      "The Demo project is in Full mode with no origin: a Ticket finishes locally, and bin/ticket writes the agents' marks into a file of the Harness home, in place of commit statuses on GitHub. Its Profile comes ready in a template, so nothing spends tokens until you send the first message.",
+      "Nothing removes the demo by itself. Removing it first checks that the folder is the demo worfy made and that the Harness knows it as worfy-demo, then asks. It closes the Sessions and Terminals in the folder, removes the Profile, the Project and the folder, and takes back steps 2 to 6; Claude Code's transcripts of the demo stay."
+    ],
+    "files": {
+      "src/main/first-run/checks.ts": "Every check and runChecks",
+      "src/main/first-run/actions.ts": "The actions: a dialog first, one at a time",
+      "src/main/getting-started/progress.ts": "Marks the steps from facts",
+      "src/main/getting-started/state.ts": "getting-started.json: one read, change and write",
+      "src/main/getting-started/demo.ts": "Creates the demo; the Sonnet or Opus switch",
+      "src/main/getting-started/remove.ts": "Removes the demo, proven first",
+      "src/renderer/getting-started/GettingStartedPanel.tsx": "The panel and its pill",
+      "src/renderer/getting-started/highlight.ts": "Chooses the ring's target"
+    },
+    "limits": [
+      "A tool gets 15 s to answer a check, and the sign-in of Claude Code 60 s.",
+      "The demo's folder is worfy-demo in the home folder, or worfy-demo-2 and so on up to -100 when the name is taken.",
+      "The panel is about 320 px wide and at most 70 % of the window tall.",
+      "On Windows, step 1 also looks at Windows version, Architecture, PowerShell and Git Bash.",
+      "The Demo project does not exist for a Linked machine: calls that name it are refused."
+    ]
+  }
+}

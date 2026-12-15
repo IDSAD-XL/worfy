@@ -1,7 +1,7 @@
 # 22 — Новый Topic Getting started: First run, Welcome, панель шести шагов, Demo project
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:35Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `window` («uncovered: onboarding.md»); находка `page-onboarding` в [map.md](../map.md)
 
