@@ -1,8 +1,8 @@
 {
   "sources": [
-    { "page": "docs/features/canvas.md", "sha": "e3c54550" },
-    { "page": "docs/features/epic-frames.md", "sha": "e3c54550" },
-    { "page": "docs/features/focus-mode.md", "sha": "e3c54550" }
+    { "page": "docs/features/canvas.md", "sha": "541566f1" },
+    { "page": "docs/features/epic-frames.md", "sha": "541566f1" },
+    { "page": "docs/features/focus-mode.md", "sha": "541566f1" }
   ],
   "files": [
     "src/main/layout/store.ts",
@@ -14,6 +14,10 @@
     "src/renderer/canvas/history.ts",
     "src/renderer/canvas/sources/epics.ts",
     "src/renderer/canvas/epic-layout.ts",
+    "src/renderer/canvas/nodes/EpicFrameNode.tsx",
+    "src/renderer/canvas/ticket-agent-line.ts",
+    "src/renderer/canvas/actions/EpicReturns.tsx",
+    "src/main/layout/archive.ts",
     "src/renderer/focus/FocusMode.tsx"
   ]
 }
