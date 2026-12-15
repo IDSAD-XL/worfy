@@ -504,7 +504,7 @@ interface Sandbox {
 }
 
 function sandboxProfile(repo: string): Sandbox {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-codex-propose-')))
+  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-codex-propose-')))
   roots.push(scratch)
   const harnessHome = join(scratch, 'hh')
   const projectDir = join(harnessHome, 'projects', 'demo')
@@ -512,7 +512,8 @@ function sandboxProfile(repo: string): Sandbox {
   mkdirSync(join(harnessHome, 'gate'), { recursive: true })
   mkdirSync(projectDir, { recursive: true })
   git(repo, 'init', '-q')
-  writeFileSync(join(harnessHome, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: 'demo', match: repo, profile: 'demo' }] }))
+  // The spelling from disk, as bin/profile resolves `-C` (a short 8.3 name of a Windows temp folder is expanded).
+  writeFileSync(join(harnessHome, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: 'demo', match: realpathSync.native(repo), profile: 'demo' }] }))
   const profileJson = join(projectDir, 'profile.json')
   writeFileSync(profileJson, `${JSON.stringify(SANDBOX_PROFILE, null, 2)}\n`)
   writeFileSync(join(projectDir, 'rules.md'), '# demo rules\n')
