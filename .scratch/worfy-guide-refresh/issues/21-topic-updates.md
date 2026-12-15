@@ -48,12 +48,16 @@ Source: [spec.md](../spec.md), раздел «Аудит», секция `window
 - [ ] Topic не говорит ничего, чему противоречит `updates.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
   - evidence: commit pass · worfy-guide-refresh/21: the Topic Updates — the Stable copy's Update, restart and Roll back · - - · b0881fa29d926446793508f9af7ce48f9ac36551
+  - evidence: commit pass · worfy-guide-refresh/21: the Topic Updates — the Stable copy's Update, restart and Roll back (rebased onto main with #3103) · - - · ff159c2f12b48f293962211582b4c636b7066b7b
 - [ ] `topic.json` называет `updates.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `updates`.
   - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line names updates · mac - · b0881fa29d926446793508f9af7ce48f9ac36551
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line names updates · mac - · ff159c2f12b48f293962211582b4c636b7066b7b
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · b0881fa29d926446793508f9af7ce48f9ac36551
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · ff159c2f12b48f293962211582b4c636b7066b7b
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · b0881fa29d926446793508f9af7ce48f9ac36551
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · ff159c2f12b48f293962211582b4c636b7066b7b
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Updates: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Updates.
 
@@ -82,7 +86,8 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 у неё совпадение по ключу, у «Guide: Updates» — только по слову заголовка. `topic.json` сверен с
 `docs/features/updates.md` на `2d76c3e5`. Это последний commit страницы, он есть и в базе PR-а, и на origin/main;
 после него страница не менялась. `node scripts/guide-lag.mjs` (exit 0) не называет `updates`. Ветка начата от ветки
-Ticket-а 25 (PR #3103): блок Map `update` ставит он, и теперь этот блок открывает Topic.
+Ticket-а 25 (PR #3103): блок Map `update` ставит он, и теперь этот блок открывает Topic. До PR #3103 влит в main, и
+ветка перенесена на origin/main (`80b3f567`); test-ы, `guide-lag`, typecheck и lint повторены на новой базе.
 
 **Схемы.** Scene (`UPDATES_SCENE`, 880×500). Под GITHUB стоит `main` с его ci-ok. Под ЭТА MACHINE по одной линии вниз
 идут проверка, сборка и Stable copy. Слева то, что человек видит и нажимает: version chip, Settings → Updates, а
