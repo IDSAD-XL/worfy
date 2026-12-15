@@ -1,7 +1,7 @@
 # 21 — Новый Topic Updates: обновление Stable copy и откат
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:34Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `window` («uncovered: updates.md»); находка `page-updates` в [map.md](../map.md)
 
