@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-profile-proposal · Ticket: 05 · PR: - · Language: ru
 
 ## 2. Карточка узнаёт предложение только по точной форме
 
-Code: `src/renderer/session/PermissionCard.tsx:107-123` · key lines: 114, 116, 118, 123
+Code: `src/renderer/session/PermissionCard.tsx:108-130` · key lines: 115, 117, 119, 124, 130
 
 ```tsx
 const PROPOSAL_KEYS = ['current', 'field', 'proposed', 'reason']
@@ -31,13 +31,22 @@ function proposalOf(request: PermissionRequestEvent): ProfileProposal | null {
   return { field, current, proposed, reason }
 }
 
-/** A Profile value as the card shows it: JSON, so "" and null differ. */
-const jsonValue = (value: unknown): string => JSON.stringify(value) ?? String(value)
+/** Control, format (bidi among them) and line-separator characters: drawn as nothing, or reordering what follows. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+
+/** A text with each hidden character spelled out as \uXXXX, so the card shows every character it holds. */
+const visible = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
+
+/** A Profile value as the card shows it: JSON, so "" and null differ, with every hidden character spelled out. */
+const jsonValue = (value: unknown): string => visible(JSON.stringify(value) ?? String(value))
 ```
 
 - Что делает: признаёт предложением только запрос с `toolName` `profile_propose`, subject `worfy:profile-change` и
   `input` ровно из четырёх ключей нужных типов — ту форму, которую кладёт asker main
-  (`src/main/agent/profile-change.ts`). `jsonValue` показывает Now и Proposed JSON-ом.
+  (`src/main/agent/profile-change.ts`). `jsonValue` показывает Now и Proposed JSON-ом; управляющие, format (bidi) и
+  line-separator символы в Field, Now и Proposed `visible` пишет как `\uXXXX`.
+- Почему `visible`: находка ревью #3128, раунд 1. `JSON.stringify` не экранирует U+202E и другие символы bidi, и
+  `origin/main` с ним читался бы как другая строка, чем пишет Accept.
 - Почему здесь: Ticket называет `PermissionCard.tsx` в «Где в коде»; правило «другая форма — JSON-ом» — п. 2 «Что
   делаем»; JSON-вид значений — п. 1. Проверка subject и «ровно четыре ключа» — решение этого PR: лишний ключ иначе
   спрятался бы за строками карточки.
@@ -49,7 +58,7 @@ const jsonValue = (value: unknown): string => JSON.stringify(value) ?? String(va
 
 ## 3. Строки Field, Now, Proposed, Reason и свёрнутая причина
 
-Code: `src/renderer/session/PermissionCard.tsx:133-160` · key lines: 141, 144, 151, 155
+Code: `src/renderer/session/PermissionCard.tsx:140-167` · key lines: 148, 151, 153, 157
 
 ```tsx
 function ProposalReason({ reason }: { reason: string }) {
@@ -94,7 +103,7 @@ function ProposalReason({ reason }: { reason: string }) {
 
 ## 4. Подпись ответа: Accepted или Declined
 
-Code: `src/renderer/session/PermissionCard.tsx:78-84` · key lines: 82
+Code: `src/renderer/session/PermissionCard.tsx:79-85` · key lines: 83
 
 ```tsx
 function resolutionText(request: PermissionRequestEvent, resolution: Resolution): string {
@@ -126,16 +135,21 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
   exit 1 до правки (8 красных), exit 0 после.
 - Mutant-ы: без «ровно четырёх ключей», без «Accepted» / «Declined», значения без JSON, без проверки subject — все
   красные.
+- Ревью #3128, раунд 1: test «Show all» проверяет, что свёртка снята; mock `ResizeObserver` зовёт callback на
+  `observe()` и считает `disconnect()`; случаи `field: 7` и `reason: {}`; ответ в Needs you закрывает карточку
+  Session-а («Accepted»); U+202E в Proposed. Mutant-ы: причина всегда свёрнута, без `disconnect`, без проверки типа
+  `field`, без проверки типа `reason`, значения без `visible` — все красные.
 - 17 unit test-файлов, которые находит grep по `PermissionCard`, `needs-you`, `NeedsYou`, и `session-view` — exit 0; `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
 
 ## Проверить себя
 
 1. Почему агент не может спрятать данные, добавив в `input` пятый ключ?
    - Ответ: вид предложения дают только ровно четыре ключа; с пятым карточка рисует весь `input` JSON-ом.
-   - Строки: `src/renderer/session/PermissionCard.tsx:116`
-2. Как владелец отличит, что поле сейчас пустая строка, а не отсутствует?
-   - Ответ: Now показан через `JSON.stringify`: `""` против `null`.
-   - Строки: `src/renderer/session/PermissionCard.tsx:123`
+   - Строки: `src/renderer/session/PermissionCard.tsx:117`
+2. Как владелец отличит, что поле сейчас пустая строка, а не отсутствует, и увидит символ bidi в значении?
+   - Ответ: Now и Proposed показаны через `JSON.stringify` (`""` против `null`), а `visible` пишет скрытые символы как
+     `\uXXXX`.
+   - Строки: `src/renderer/session/PermissionCard.tsx:124`, `src/renderer/session/PermissionCard.tsx:130`
 3. Что случилось бы с длинной причиной в карточке, впервые нарисованной в скрытом view, без `ResizeObserver`?
    - Ответ: мерка при высоте 0 решила бы, что ничего не спрятано, и «Show all» не появился бы.
-   - Строки: `src/renderer/session/PermissionCard.tsx:141`, `src/renderer/session/PermissionCard.tsx:144`
+   - Строки: `src/renderer/session/PermissionCard.tsx:148`, `src/renderer/session/PermissionCard.tsx:151`
