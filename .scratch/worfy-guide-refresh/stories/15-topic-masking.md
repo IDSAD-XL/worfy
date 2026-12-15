@@ -33,7 +33,7 @@ Code: `src/shared/guide/registry.ts:37-38` · key lines: 37
 
 ## 3. Scene: где маскирует и что видит модель
 
-Code: `src/renderer/guide/topics/masking/spec.ts:26-39` · key lines: 28, 33, 36, 38
+Code: `src/renderer/guide/topics/masking/spec.ts:27-40` · key lines: 29, 34, 37, 39
 
 ```ts
   edges: [
@@ -70,10 +70,11 @@ Code: `src/renderer/guide/topics/masking/en.json:91-93` · key lines: 92, 93
 ```json
     "limits": [
       "Masking does not cover what the agent reads itself: a file it opens with a tool or that the prompt names with @, a database it queries, the output of a command it runs.",
-      "Text on an image is not read, and what you type into a Terminal goes to the shell as it is. While a category is on, a line under the attachments says «Images are not checked» and «The agent reads @… itself, without Masking».",
+      "Text on an image is not read, and what you type into a Terminal goes to the shell as it is. While the message's Masking turns a category on, a line under the attachments says «Images are not checked» when an image is attached, and «The agent reads @… itself, without Masking» for a file the text names with @.",
 ```
 
-- Что делает: перечисляет, что идёт к модели без Masking, и называет две строки-подсказки границ в поле ввода. Дальше
+- Что делает: перечисляет, что идёт к модели без Masking, и называет две строки-подсказки границ в поле ввода, каждую
+  со своей причиной: приложенное изображение и файл, названный через @ (`Masking.tsx:125-132`). Без причины строки нет. Дальше
   в limits — пропуски детекторов, «Send as is» и файл больше 4 MB. В `ru.json` те же строки.
 - Почему здесь: тикет просит сказать, чего Masking не покрывает, «честно, отдельным пунктом limits». Источник —
   `masking.md:67-70` и `:84-93`.
@@ -84,7 +85,7 @@ Code: `src/renderer/guide/topics/masking/en.json:91-93` · key lines: 92, 93
 
 ## 5. Flow: путь текста через main
 
-Code: `src/renderer/guide/topics/masking/spec.ts:71-80` · key lines: 73, 74, 77, 79
+Code: `src/renderer/guide/topics/masking/spec.ts:72-81` · key lines: 74, 75, 78, 80
 
 ```ts
   edges: [
@@ -121,6 +122,10 @@ Code: `src/renderer/guide/topics/masking/spec.ts:71-80` · key lines: 73, 74, 77
 
 ## 7. Как проверено
 
+- Раунд 2: после ревью раунда 1 исправлены `limits[1]`, `fieldNote` и шаг 3. Исправлены и находки low: исключение для
+  имени slash command, «every» там, где у страницы есть границы, группы `harness` и `project`, `limits[2]`, уровни в
+  шаге 2. Подробно — в разделе «Раунд 2» Итога тикета.
+
 - `node scripts/vitest-electron.mjs` на десяти guide test-файлах, `test/unit/map-of-worfy-svg.test.tsx` и
   `test/unit/palette-commands.test.tsx` — exit 0, 278 test-ов.
 - `node scripts/guide-lag.mjs` — exit 0, строки `masking` нет.
@@ -133,10 +138,10 @@ Code: `src/renderer/guide/topics/masking/spec.ts:71-80` · key lines: 73, 74, 77
 
 1. Почему на Scene есть связь в модель, которая не проходит через Masking?
    Ответ: то, что агент читает сам (файл, @файл, вывод команды), Masking не видит; без этой связи схема обещала бы больше, чем есть.
-   Строки: `src/renderer/guide/topics/masking/spec.ts:37-38`
+   Строки: `src/renderer/guide/topics/masking/spec.ts:38-39`
 2. Откуда чат берёт настоящие значения, если события Session-а несут placeholder-ы?
    Ответ: из таблицы Session-а в хранилище Masking на этой Machine, по `local`-каналу.
-   Строки: `src/renderer/guide/topics/masking/spec.ts:78-79`
+   Строки: `src/renderer/guide/topics/masking/spec.ts:79-80`
 3. Почему строка реестра стоит прямо перед `skeleton`, а не в алфавитном порядке?
    Ответ: так решил spec Epic-а: новые Topic-и добавляются в конец перед `skeleton`, и Orchestrator при merge сохраняет все строки.
    Строки: `src/shared/guide/registry.ts:37-38`
