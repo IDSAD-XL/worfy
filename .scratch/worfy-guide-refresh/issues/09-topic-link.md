@@ -1,7 +1,7 @@
 # 09 — Topic Link: Machines внизу rail, короткий обрыв, Acceptance и Schedules по связи
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T14:06Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Аудит», секция `canvas` (Topic `link`); находки `link-*` в [map.md](../map.md)
 

@@ -4,14 +4,14 @@
     "A Machine is one worfy data folder. Link two Machines with a 6-digit code, and each can open the other's Projects when that Machine allows it. A Project still runs on its own Machine: your window shows it and sends commands. The link works on the local network, and through Tailscale when both sides turn it on."
   ],
   "scene": {
-    "description": "Two linked Machines. Under This Machine: the Machine, the Machines section of its sidebar and your window. Under Other Machine: the Linked machine, the access it gives this one, and its Project. The Machine is linked to the other by a 6-digit code. The Machines section shows the state of the Linked machine. Your window sends commands to the other Machine; while its switch “Linked machines can work with my Projects” is on, the access level it gives this Machine decides what reaches the Project, and the Project is shown in your window.",
+    "description": "Two linked Machines. Under This Machine: the Machine, the Machines section at the foot of its sidebar's rail, and your window. Under Other Machine: the Linked machine, the access it gives this one, and its Project. The Machine is linked to the other by a 6-digit code. The Machines section shows the state of the Linked machine. Your window sends commands to the other Machine; while its switch “Linked machines can work with my Projects” is on, the access level it gives this Machine decides what reaches the Project, and the Project is shown in your window. The same level decides what your window may do in that Machine's Acceptance and Schedules.",
     "labels": {
       "thisMachine": "THIS MACHINE",
       "otherMachine": "OTHER MACHINE",
       "machine": "Machine",
       "machineNote": "one worfy data folder",
       "section": "Machines section",
-      "sectionNote": "in the sidebar",
+      "sectionNote": "at the foot of the rail",
       "window": "Your window",
       "windowNote": "shows one Machine's Projects",
       "linked": "Linked machine",
@@ -26,14 +26,15 @@
       "byLevel": "by the level",
       "shown": "shown here",
       "step1": "Open Link a machine… on both worfy. On one, pick the other and type the 6-digit code it shows. The link works both ways.",
-      "step2": "The Machines section in the sidebar lists the Linked machine as Online, Sleeping, Offline or Certificate changed. worfy reconnects by itself.",
+      "step2": "Machines, at the foot of the sidebar's rail, lists the Linked machine as Online, Sleeping, Offline or Certificate changed. worfy reconnects by itself. While another section is open, a dot on the Machines tab is amber when a Machine's certificate changed, otherwise green when one is online.",
       "step3": "The Machine that owns the Projects decides in Settings → Machines. “Linked machines can work with my Projects” is off by default; while it is on, each Linked machine gets Off, Read only or Full access. A new link starts at Off.",
-      "step4": "A click on its Project in the sidebar opens it in your window. Sessions, Terminals and Autopilot run over there; your window shows them and sends commands."
+      "step4": "A click on its Project in the sidebar opens it in your window. Sessions, Terminals and Autopilot run over there; your window shows them and sends commands.",
+      "step5": "Acceptance in that window shows the other Machine's queue; with Read only, Pass and Fail are inactive. Its Schedules can be looked at, but are made and edited only on their own Machine; Full access adds Pause."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of a call from your window to a Project of Linked machine M. The window reads the channel's access mark: local and link channels stay with this Machine's own handlers, project and desktop ones go as linked.invoke to the linked handlers of this Machine's main. RemoteCalls sends the call as a frame over M's current connection. On M, the link service passes it to the IPC adapter, which runs the same handler a window on M would, if the mark and the access level allow it. The answer and M's events come back as frames; RemoteCalls parses them with this side's schema, and they reach the window as the answer and as linked.event.",
+      "description": "The data flow of a call from your window to a Project of Linked machine M. The window reads the channel's access mark: local and link channels stay with this Machine's own handlers, project and desktop ones go as linked.invoke to the linked handlers of this Machine's main. RemoteCalls sends the call as a frame over M's current connection. On M, the link service passes it to the IPC adapter, which runs the same handler a window on M would, if the mark and the access level allow it. The answer and M's events come back as frames; RemoteCalls parses them with this side's schema, and they reach the window as the answer and as linked.event. M's link service numbers its events and keeps the last 4 MiB of them. After a short drop, RemoteCalls asks over the next connection to go on after the last event it got (link.continue), and the missed events come back in order.",
       "labels": {
         "here": "THIS MACHINE",
         "there": "LINKED MACHINE",
@@ -51,6 +52,8 @@
         "adapterNote": "checks mark and level",
         "handler": "Same handler",
         "handlerNote": "as a window on M calls",
+        "stream": "Kept events",
+        "streamNote": "numbered, the last 4 MiB",
         "stays": "local, link",
         "invoke": "linked.invoke",
         "call": "call",
@@ -59,24 +62,30 @@
         "allowed": "if allowed",
         "answer": "answer, event frames",
         "parsed": "parsed here",
-        "event": "answer, linked.event"
+        "event": "answer, linked.event",
+        "kept": "its events",
+        "goOn": "link.continue",
+        "missed": "missed events"
       }
     },
     "text": [
       "A Linked machine's call runs the same IPC handler as a window's, with the same schemas. A channel name the adapter does not know is closed, and Read only refuses every project channel marked write.",
-      "Pairing is SPAKE2 with the code as the password, bound to both certificate fingerprints, so a machine in the middle makes it fail."
+      "Pairing is SPAKE2 with the code as the password, bound to both certificate fingerprints, so a machine in the middle makes it fail.",
+      "A connection lost for less than 10 seconds does not load the window again: M keeps this Machine's clients and their subscriptions, sends the missed events after link.continue, and the epoch, the counter whose change loads a window again, stays. It changes when the 10 seconds are over, when the missed events are no longer all kept, when worfy over there started again, or when the access level changed. A write the drop left without an answer may have run, so it is not repeated: it answers “<name> is unreachable”, and the epoch changes.",
+      "Results and Library of a window on M show M's pictures. This Machine asks for each with results.file, which names a Result and never a path, and M sends only the file that Result names, at Read only too. In Acceptance, an item whose needs: line names another platform shows the build of the Linked machine of that platform: “PC build: <build> (<name>)” on a Mac while the PC is connected."
     ],
     "files": {
       "src/main/link/service.ts": "When it listens, pairing, connections",
       "src/main/link/pairing.ts": "SPAKE2, the code, failure counts",
-      "src/main/link/remote-calls.ts": "Calls to a Linked machine",
+      "src/main/link/remote-calls.ts": "Calls to a Linked machine, the epoch",
+      "src/main/link/event-stream.ts": "Events kept over a short drop",
       "src/main/link/ipc-adapter.ts": "Calls from one: the mark and level checks",
       "src/shared/ipc/channels.ts": "The access mark of each channel",
       "src/renderer/ipc.ts": "Routes a window's call by its mark"
     },
     "limits": [
       "A code lives 2 minutes, and the first attempt burns it. 10 failed attempts in a row, or within an hour, close linking.",
-      "A message on a connection is at most 16 MiB, and a call waits 30 seconds for its answer.",
+      "A message on a connection is at most 16 MiB, and a call waits 30 seconds for its answer. A file of a Result is at most 8 MB.",
       "Without Link through Tailscale on at both ends, only the local network and loopback get through. There is no relay."
     ]
   }

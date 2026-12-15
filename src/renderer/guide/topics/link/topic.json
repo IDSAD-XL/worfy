@@ -1,9 +1,10 @@
 {
-  "sources": [{ "page": "docs/features/link.md", "sha": "9d967195" }],
+  "sources": [{ "page": "docs/features/link.md", "sha": "475a8e55" }],
   "files": [
     "src/main/link/service.ts",
     "src/main/link/pairing.ts",
     "src/main/link/remote-calls.ts",
+    "src/main/link/event-stream.ts",
     "src/main/link/ipc-adapter.ts",
     "src/shared/ipc/channels.ts",
     "src/renderer/ipc.ts"
