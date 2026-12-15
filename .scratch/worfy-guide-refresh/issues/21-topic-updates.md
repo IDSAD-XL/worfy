@@ -128,7 +128,7 @@ Orchestrator (continue <epic>)» тоже нет, потому что она п�
 - сборка в clone — шаг 2, текст 2 и Flow;
 - пока идёт сборка — шаг 2 («2/3 Installing dependencies»);
 - рестарт — шаг 3 и текст 3;
-- Harness после Update — шаг 4;
+- Harness после Update — шаг 4; Harness out of date — текст 4;
 - откат — шаг 6;
 - если новая копия не стартует — текст 3;
 - What's new — шаг 7 и limits;
@@ -153,6 +153,8 @@ Orchestrator (continue <epic>)» тоже нет, потому что она п�
 | Текст 1: только Stable copy; публичный API без входа и без token gh; условия Available update; только head main | `u.md:11-14`, `:17-24`, `:31`, `:261-263` |
 | Текст 2: сборка как у `pnpm install:stable`, clone в папке данных, низкий приоритет; предок main настроенного remote; checkout не трогается; упавший commit сам не собирается | `u.md:116-119`, `:126-129`, `:147-153`, `:268-270` |
 | Текст 3: что значит «ничего не работает»; Restart now во время работы; повторное сравнение; помощник после выхода; откат руками | `u.md:157-161`, `:163-165`, `:170-171`, `:211-224`, `:272-275` |
+| Текст 4: Harness out of date — акцент и точка у Update Harness, жёлтая точка на chip, toast с Update, строка Health Harness plugin | `u.md:193-195` |
+| Шаг 3: сборка ждёт нажатия, пока Install updates at a Wave boundary выключен | `u.md:83-88` |
 | Limits: 60 запросов, 1–4 на проверку, 15 с; git 30 мин, нет проверки места; одна копия; 250 commit-ов, commit без PR; Linked machine; Windows | `u.md:31-34`, `:151-152`, `:234-235`, `:242-245`, `:256-257`, `:281-282` |
 | Flow: `UpdateChecks` 10 с и раз в час; сервис пишет итог и читает snapshot из `state.json` | `src/main/update/check.ts:1-3`, `src/main/ipc/update.ts:107-117`, `:292-296` |
 | Flow: `update.changed` каждому окну; store, chip, toast-ы, Settings, палитра рисуют snapshot | `src/main/ipc/update.ts:480-483`, `src/renderer/update/store.ts:1-3`, `u.md:315-319` |

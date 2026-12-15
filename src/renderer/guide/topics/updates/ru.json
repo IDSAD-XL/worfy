@@ -35,11 +35,11 @@
       "swap": "замена при рестарте",
       "finishWave": "закончить Wave",
       "installsHarness": "ставит свой Harness",
-      "becomesPrevious": "становится прежней",
+      "becomesPrevious": "становится предыдущей",
       "rollBackEdge": "Roll back",
       "step1": "Через десять секунд после старта, потом раз в час worfy спрашивает GitHub о head main. Более новый commit с зелёным ci-ok, который меняет приложение или Harness, — это Available update, и на version chip появляется жёлтая точка.",
       "step2": "При включённом Update automatically (так по умолчанию) worfy собирает Available update в своём clone, когда main не менялся 20 минут. При выключенном сборка ждёт Update worfy в popover chip-а, в Settings или в Command palette, или Update в toast. В окне шире 1100 px chip показывает шаг, например Updating · 2/3 Installing dependencies.",
-      "step3": "Готовая сборка ждёт вашего нажатия: Restart now, а пока что-то работает, ещё и Restart when idle. worfy завершается; отдельный процесс отодвигает работавшую копию в сторону как предыдущую, ставит сборку на её место и запускает её.",
+      "step3": "Пока Install updates at a Wave boundary выключен, готовая сборка ждёт вашего нажатия: Restart now, а пока что-то работает, ещё и Restart when idle. worfy завершается; отдельный процесс отодвигает работавшую копию в сторону как предыдущую, ставит сборку на её место и запускает её.",
       "step4": "При первом старте новая копия ставит свой Harness, если установленный устарел или его нет, без второго диалога. Claude Code берёт его со следующей Session.",
       "step5": "При включённом Install updates at a Wave boundary (по умолчанию он выключен) готовая сборка просит Orchestrator каждого Project-а с Epic-ом в работе закончить эту Wave и не начинать новую. worfy перезапускается сам, когда ничего не работает, и ждёт этого не больше 3 часов; после рестарта Orchestrator продолжает свой Epic.",
       "step6": "Roll back в Settings → General → Updates после диалога возвращает предыдущую копию; хранится одна предыдущая копия. Пока что-то работает, откат отклоняется. Потом автоматические обновления ждут следующего commit-а в main.",
@@ -93,7 +93,8 @@
     "text": [
       "Update работает только в Stable copy — упакованном приложении в том месте, куда ставит pnpm install:stable; сборка для разработки и копия в другом месте ничего не проверяют и ничего не показывают. Проверка читает публичный GitHub API без входа и никогда не берёт ваш token gh. Head main — Available update, если это не работающий commit, он впереди него, у него зелёный ci-ok от push и он меняет путь вне docs/, .scratch/, test/, .github/ и Markdown-файлов корня. Кандидат только head main: Update на другой commit нет.",
       "Сборка та же, что у pnpm install:stable: pnpm install --frozen-lockfile, потом pnpm package, в clone update/repo папки данных, ниже обычного приоритета. Commit собирается, только если он предок main настроенного remote. Ваш checkout и папки Project-ов не трогаются никогда. Упавшая сборка оставляет работающую копию как есть, и этот commit worfy сам больше не собирает.",
-      "Ничего не работает, когда ни одна Session не в turn-е и не держит фоновую задачу и ни один запуск Autopilot не в работе; Terminal-ы не считаются. Restart now перезапускает и во время работы, с отсрочкой выхода. Прямо перед рестартом worfy снова спрашивает GitHub, впереди ли сборка работающего commit-а. Замену делает install-stable.mjs из clone, его запускает node системы после выхода worfy. Новую копию, которая падает до открытия окна, откатывают руками при закрытом worfy: три переименования рядом со Stable copy или install-stable.mjs --rollback."
+      "Ничего не работает, когда ни одна Session не в turn-е и не держит фоновую задачу и ни один запуск Autopilot не в работе; Terminal-ы не считаются. Restart now перезапускает и во время работы, с отсрочкой выхода. Прямо перед рестартом worfy снова спрашивает GitHub, впереди ли сборка работающего commit-а. Замену делает install-stable.mjs из clone, его запускает node системы после выхода worfy. Новую копию, которая падает до открытия окна, откатывают руками при закрытом worfy: три переименования рядом со Stable copy или install-stable.mjs --rollback.",
+      "Harness старее, чем у этой копии, виден в трёх местах: Update Harness в version popover получает акцент и точку, а version chip — жёлтую точку; toast Harness out of date предлагает Update, а строка Health Harness plugin падает."
     ],
     "files": {
       "src/main/update/check.ts": "Available update ли head; расписание проверок",
