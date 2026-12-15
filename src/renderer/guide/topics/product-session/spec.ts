@@ -8,34 +8,35 @@
 // map's advice and the reviews' Owner decision lines, and stored nowhere, so it is a chip.
 //
 // PRODUCT_SESSION_FLOW (Flow.tsx): the "How it works" paragraphs of the page. Claude Code asks the
-// PreToolUse guard about every tool call and calls the tools of worfy-mind-map; MindMapWriter, the one
+// PreToolUse guard about each tool call and calls the tools of worfy-mind-map; MindMapWriter, the one
 // writer of mind-map.json, writes the topic folder; the docs watch sees the change and the Mind map
-// redraws, and the owner's drag and fold go back to the same writer. product_save reaches SaveSignal,
-// which asks the Orchestrator to save the files.
+// redraws. product_save reaches SaveSignal, which asks the Orchestrator to save the files. The owner's
+// drag and fold also go through MindMapWriter (on product.layout); the texts say so, the diagram draws no
+// Edge for it, as that Edge would cross the one from the folder to the watch.
 //
 // Groups (scene-colours.ts): a Session and a Subagent are `agents`, the Orchestrator is `harness`, an Epic
-// draft is `workflow`, the files of a topic are the Project's, the Mind map on screen is `tools`, and
-// worfy's own code in main is the neutral `machine`. The owner, a person, has no group of their own and
-// takes the neutral `machine` too. A thing drawn in both diagrams has the same group in both.
+// draft is `workflow`, the topic's files and the Mind map that shows them are the Project's, and worfy's
+// own code in main is the neutral `machine`. The owner, a person, has no group of their own and takes the
+// neutral `machine` too. A thing drawn in both diagrams has the same group in both.
 import type { SceneSpec } from '../../scene/model'
 
 const page = (name: string): string => `docs/features/${name}.md`
 
 /**
- * Four columns 154, 110 and 70 apart, so that each lit Edge's label fits between its blocks: the owner
+ * Four columns 154, 126 and 70 apart, so that each lit Edge's label fits between its blocks: the owner
  * and the draft on the left, the advisor with the Mind map above it and the Orchestrator below it, the
  * critic with the share above it, and the review on the right.
  */
 export const PRODUCT_SESSION_SCENE: SceneSpec = {
-  width: 1000,
+  width: 1016,
   height: 490,
   blocks: [
-    { id: 'mindMap', x: 330, y: 40, group: 'tools' },
-    { id: 'share', x: 620, y: 56, group: 'agents', shape: 'chip', width: 150 },
+    { id: 'mindMap', x: 330, y: 40, group: 'project' },
+    { id: 'share', x: 636, y: 56, group: 'agents', shape: 'chip', width: 150 },
     { id: 'owner', x: 16, y: 230, group: 'machine' },
     { id: 'productSession', x: 330, y: 230, group: 'agents' },
-    { id: 'critic', x: 600, y: 230, group: 'agents', topic: 'harness', page: page('harness') },
-    { id: 'review', x: 830, y: 230, group: 'project' },
+    { id: 'critic', x: 616, y: 230, group: 'agents', topic: 'harness', page: page('harness') },
+    { id: 'review', x: 846, y: 230, group: 'project' },
     { id: 'draft', x: 16, y: 410, group: 'workflow', topic: 'workflow', page: page('workflow') },
     { id: 'orchestrator', x: 330, y: 410, group: 'harness', topic: 'sessions', page: page('sessions') },
   ],
@@ -67,13 +68,21 @@ export const PRODUCT_SESSION_SCENE: SceneSpec = {
 }
 
 /**
- * Four columns: Claude Code and the Orchestrator; the guard, the Mind map server and SaveSignal in main;
- * MindMapWriter with the Mind map on screen below it; the topic folder with the docs watch below it. The
- * Mind map's loop (writer, folder, watch, screen, writer) goes round the square of the two right columns.
+ * Each block stands under the caption of where it runs or lies: the Sessions on the left (the Product
+ * Session's Claude Code and the Orchestrator); main in the two middle columns (the guard, the Mind map
+ * server and SaveSignal, then MindMapWriter with the docs watch below it); on the right the topic folder
+ * under "PRODUCT SESSION FOLDER" and the Mind map under "RENDERER". The columns stand 110 or more apart,
+ * so that a lit Edge's label fits between them.
  */
 export const PRODUCT_SESSION_FLOW: SceneSpec = {
-  width: 1026,
-  height: 450,
+  width: 1030,
+  height: 440,
+  regions: [
+    { label: 'sessionsArea', x: 16, y: 24 },
+    { label: 'mainArea', x: 300, y: 24 },
+    { label: 'folderArea', x: 850, y: 184 },
+    { label: 'rendererArea', x: 850, y: 344 },
+  ],
   blocks: [
     { id: 'claude', x: 16, y: 200, group: 'agents' },
     { id: 'orchestrator', x: 16, y: 360, group: 'harness' },
@@ -81,9 +90,9 @@ export const PRODUCT_SESSION_FLOW: SceneSpec = {
     { id: 'server', x: 300, y: 200, group: 'machine' },
     { id: 'saveSignal', x: 300, y: 360, group: 'machine' },
     { id: 'writer', x: 570, y: 200, group: 'machine' },
-    { id: 'mindMap', x: 570, y: 360, group: 'tools' },
+    { id: 'watch', x: 570, y: 360, group: 'machine' },
     { id: 'files', x: 850, y: 200, group: 'project' },
-    { id: 'watch', x: 850, y: 360, group: 'machine' },
+    { id: 'mindMap', x: 850, y: 360, group: 'project' },
   ],
   edges: [
     // Each tool call to the guard and its answer back: the inner and the outer curve, so they do not cross.
@@ -91,10 +100,10 @@ export const PRODUCT_SESSION_FLOW: SceneSpec = {
     { from: 'guard', to: 'claude', label: 'verdict', fromSide: 'left', toSide: 'top', fromShift: -12, toShift: -20 },
     { from: 'claude', to: 'server', label: 'tools' },
     { from: 'server', to: 'writer', label: 'change' },
-    { from: 'writer', to: 'files', label: 'writes' },
-    { from: 'files', to: 'watch', label: 'events' },
-    { from: 'watch', to: 'mindMap', label: 'changed' },
-    { from: 'mindMap', to: 'writer', label: 'layout' },
+    // Into the folder's left side above the middle, and out of it below, down to the watch.
+    { from: 'writer', to: 'files', label: 'writes', toShift: -14 },
+    { from: 'files', to: 'watch', label: 'events', fromSide: 'left', toSide: 'right', fromShift: 14, toShift: -14 },
+    { from: 'watch', to: 'mindMap', label: 'changed', fromShift: 14, toShift: 14 },
     { from: 'server', to: 'saveSignal', label: 'save' },
     { from: 'saveSignal', to: 'orchestrator', label: 'asksToSave' },
   ],
