@@ -84,7 +84,8 @@ export const PROJECTS_SCENE: SceneSpec = {
 /**
  * The data flow, in four columns: the renderer, main in two columns, and the Harness with the files.
  * Each row is one path: Remove project and Add project both end at project-connect, which stands
- * between their rows; then a switch, the pause, the Vendor account, Edit profile, and the documents.
+ * between their rows; then a switch with the Orchestrators that follow it, the pause, the Vendor account, Edit profile, and the
+ * documents.
  * The second main column holds the Project's data folder, what asks it before a start, and LayoutCache;
  * the rows whose Edges cross it leave it empty.
  */
@@ -101,15 +102,16 @@ export const PROJECTS_FLOW: SceneSpec = {
     { id: 'removeDialog', x: 16, y: 40, group: 'machine' },
     { id: 'dialog', x: 16, y: 136, group: 'machine' },
     { id: 'useProjects', x: 16, y: 232, group: 'machine' },
-    { id: 'accountUi', x: 16, y: 328, group: 'machine' },
-    { id: 'pauseButton', x: 16, y: 424, group: 'machine' },
+    { id: 'accountUi', x: 16, y: 424, group: 'machine' },
+    { id: 'pauseButton', x: 16, y: 328, group: 'machine' },
     { id: 'editProfile', x: 16, y: 520, group: 'machine' },
     { id: 'views', x: 16, y: 616, group: 'machine' },
     // The main process.
     { id: 'remover', x: 344, y: 40, group: 'machine' },
     { id: 'connector', x: 344, y: 136, group: 'machine' },
     { id: 'store', x: 344, y: 232, group: 'machine' },
-    { id: 'accounts', x: 344, y: 328, group: 'machine' },
+    { id: 'orchestrators', x: 344, y: 328, group: 'harness' },
+    { id: 'accounts', x: 344, y: 424, group: 'machine' },
     { id: 'profileEdit', x: 344, y: 520, group: 'machine' },
     { id: 'docsHub', x: 344, y: 616, group: 'machine' },
     { id: 'dataFolder', x: 600, y: 232, group: 'machine' },
@@ -131,13 +133,14 @@ export const PROJECTS_FLOW: SceneSpec = {
     // A switch.
     { from: 'useProjects', to: 'store', label: 'select', fromShift: -12, toShift: -12 },
     { from: 'store', to: 'useProjects', label: 'changed', fromShift: 12, toShift: 12 },
+    { from: 'store', to: 'orchestrators', label: 'onChange' },
     // The pause.
     { from: 'pauseButton', to: 'store', label: 'pauseCall', toShift: 24 },
     { from: 'store', to: 'dataFolder', label: 'pauseFile' },
     { from: 'starters', to: 'dataFolder', label: 'asksPause' },
     // The Vendor account of a Project.
     { from: 'accountUi', to: 'accounts', label: 'accountsCalls' },
-    { from: 'accounts', to: 'dataFolder', label: 'vendorAccounts' },
+    { from: 'accounts', to: 'dataFolder', label: 'vendorAccounts', fromSide: 'right', toSide: 'left', toShift: 14 },
     // Edit profile, and the move of the workflow files.
     { from: 'editProfile', to: 'profileEdit', label: 'editCalls' },
     { from: 'profileEdit', to: 'profileSet', label: 'setRuns' },

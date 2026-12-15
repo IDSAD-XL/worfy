@@ -21,7 +21,7 @@
       "settings": "Project settings…",
       "settingsNote": "tabs General, Integrations",
       "editProfile": "Edit profile…",
-      "editProfileNote": "every field of the Profile",
+      "editProfileNote": "the Profile's fields, the move",
       "teamReviewer": "Team reviewer",
       "teamReviewerNote": "a review skill in your team's voice",
       "canvas": "Canvas",
@@ -60,18 +60,18 @@
       "handoffFile": "HANDOFF.md",
       "adrFiles": "docs/adr/",
       "step1": "Add project: when a Vendor has two accounts or more, it first asks which one the Project uses. For a folder the Harness does not know, the steps are Folder, Mode, Harness, Draft and Review: a Claude Code Session drafts the Profile, and you review it. Connect has the Harness write the Profile, and the Project joins the list.",
-      "step2": "The mode decides where the workflow files live. In Full mode the Workflow folder is the repository root. In Silent mode, the one preselected, it lies outside, and the Harness refuses commits, branch names and PR texts with a trace of the workflow. Later, only Edit profile changes the mode, by moving the files.",
+      "step2": "The mode decides where the workflow files live. In Full mode the Workflow folder is the repository root. In Silent mode, the one preselected, it lies outside, and the Harness refuses commits, branch names and PR texts with a trace of the workflow. A connected Project changes its mode only by moving the files in Edit profile; the one other place that sets a mode is the Harness migration form of an old Profile of schema 1.",
       "step3": "A click on a row of the Projects section switches the Canvas, the Session view and the Pipeline board, and keeps the view on screen: the conversation shows the new Project's Orchestrator, the Canvas its Canvas. The sidebar's Project switcher does not filter this list. Every window of the Machine follows.",
       "step4": "HANDOFF.md and the ADRs are read from the Workflow folder: HANDOFF as a Node on the Canvas, the ADRs in a section of the rail. Under All Projects of the Project switcher, that section lists the open Project's ADRs first, then the others'. While the Harness gives no answer, both are read from the Project root. An edit to HANDOFF.md is on the Node within a second.",
       "step5": "Pause in the toolbar pauses the Project the window shows, and the same button resumes it; the row gets a chip with the pause mark. worfy then starts nothing new there by itself: no Session goes on after a restart, Auto-continue sends nothing outside an Autopilot run, and a Schedule skips its run. What you start by hand starts as ever, and a running turn or run goes on.",
       "step6": "Project settings… in a row's menu has two tabs. General holds the message templates, the Default vendor, the Vendor accounts, Team reviewer, Code stories for PRs, Masking and Edit profile…; Integrations turns on, for this Project, the services worfy has signed in to. Edit profile… is a form over the fields of the Profile, with the model and effort of each agent role. Move to Silent mode… or Move to Full mode… there moves the workflow files and changes the mode.",
       "step7": "Team reviewer: after Add project, when the team left 30 substantive review comments in the last 12 months, a toast offers \"Build a reviewer in your team's style?\". Build opens a Claude Code Session that writes the skill from the Project's pull requests. Project settings… shows it with Build, Update and Delete, and once it is over 30 days old a toast offers an update.",
-      "step8": "Remove project… asks first and lists what goes: the Profile and its folder, the gate registry entries, the agents' marks and the qmd collections it names. The repositories and every file in them stay. The Project leaves this Machine's Harness, so its folders can be connected again. Remove from list, beside it, leaves the Profile in the Harness."
+      "step8": "Remove project… asks first and lists what goes: the Profile and its folder, the gate registry entries, the agents' marks and the qmd collections it names. The repositories and every file in them stay. The Project leaves this Machine's Harness, so its folders can be connected again. It refuses, removing nothing, while the default Workflow folder of a Silent mode Profile holds the tickets, and offers Show in Finder to move that folder out first. On the Demo project it runs the demo's own removal. Remove from list, beside it, leaves the Profile in the Harness."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "The data flow of Projects. In the renderer: the dialogs of Remove project and Add project, useProjects, the account field, the Pause button, Edit profile and the views of HANDOFF and the ADRs. In main: ProjectRemover, ProjectConnector, ProjectStore, ProjectAccounts, the profile-edit channels, DocsHub, the Project's data folder, the automatic starts that ask it first, and LayoutCache. On the side of the Harness: project-connect, the scripts profile and ticket, profile-set and the Workflow folder. Remove project calls projects.removeProject on ProjectRemover, which runs project-connect --remove. The Add project dialog calls projects.connect.* on ProjectConnector, which runs project-connect and then adds the folder to ProjectStore. useProjects calls projects.select, and ProjectStore sends projects.changed back. The Pause button calls projects.pause, and ProjectStore writes pause.json in the data folder, which every automatic start asks before it starts. The account field calls projects.accounts.*, and ProjectAccounts writes vendorAccounts into the settings. Edit profile calls profileEdit.*, which runs profile-set --field or --move, and a move carries the files of the Workflow folder. LayoutCache asks the Harness scripts where the files are and gives DocsHub the root; DocsHub watches the Workflow folder, sends docs.changed to the views, and a view reads the text with docs.read.",
+      "description": "The data flow of Projects, in four columns: the renderer, main in two columns, and the Harness with the files. Remove project: the dialog calls projects.removeProject on ProjectRemover, which runs project-connect --remove. Add project: the dialog calls projects.connect.* on ProjectConnector, which runs project-connect and then adds the folder to ProjectStore. A switch: useProjects calls projects.select, ProjectStore sends projects.changed back, and app-orchestrators follows its onChange. The pause: the Pause button calls projects.pause, ProjectStore writes pause.json in the Project's data folder, and every automatic start asks it first. The Vendor account: the account field calls projects.accounts.*, and ProjectAccounts writes vendorAccounts into the same folder. Edit profile: the form calls profileEdit.*, which runs profile-set --field or --move, and a move carries the files of the Workflow folder. The documents: LayoutCache asks the Harness scripts where the files are and gives DocsHub the root; DocsHub watches the Workflow folder and sends docs.changed to the views, which read the text with docs.read.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
@@ -127,7 +127,7 @@
         "pauseFile": "pause.json",
         "asksPause": "asks first",
         "accountsCalls": "projects.accounts.*",
-        "vendorAccounts": "vendorAccounts",
+        "vendorAccounts": "settings",
         "editCalls": "profileEdit.*",
         "setRuns": "--field, --move",
         "moves": "moves the files",
@@ -135,7 +135,10 @@
         "root": "the root",
         "watch": "root, docs/",
         "docsChanged": "docs.changed",
-        "docsRead": "docs.read"
+        "docsRead": "docs.read",
+        "orchestrators": "app-orchestrators",
+        "orchestratorsNote": "opens the new Project's",
+        "onChange": "onChange"
       }
     },
     "text": [

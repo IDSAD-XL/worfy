@@ -34,7 +34,7 @@ Code: `src/renderer/guide/topics/projects/topic.json:2-6` · key lines: 3, 5
 
 ## 3. Пауза на схеме Under the hood
 
-Code: `src/renderer/guide/topics/projects/spec.ts:134-137` · key lines: 135, 136, 137
+Code: `src/renderer/guide/topics/projects/spec.ts:137-140` · key lines: 138, 139, 140
 
 ```ts
     // The pause.
@@ -79,7 +79,7 @@ Code: `src/renderer/guide/topics/projects/spec.ts:62-70` · key lines: 63, 64, 6
 
 ## 5. Как проверено
 
-`node scripts/vitest-electron.mjs` по всем 11 guide test-файлам — exit 0, 207 test-ов. `node scripts/guide-lag.mjs` —
+`node scripts/vitest-electron.mjs` по всем 11 guide test-файлам — exit 0, 207 test-ов (и после раунда 2 review). `node scripts/guide-lag.mjs` —
 exit 0, строки `projects` нет. `pnpm typecheck` и `pnpm lint` — exit 0. Два мутанта: без `step8` в `ru.json` и без
 `pause.ts` в `topic.json` — оба красные в `test/unit/guide-content.test.tsx`.
 
@@ -91,4 +91,4 @@ exit 0, строки `projects` нет. `pnpm typecheck` и `pnpm lint` — exit
    Строки: `src/renderer/guide/topics/projects/spec.ts:69`
 2. Что на Flow говорит, что пауза переживает перезапуск worfy?
    Ответ: ProjectStore пишет её файлом `pause.json` в папку данных, а автозапуски спрашивают этот файл перед стартом.
-   Строки: `src/renderer/guide/topics/projects/spec.ts:136-137`
+   Строки: `src/renderer/guide/topics/projects/spec.ts:139-140`

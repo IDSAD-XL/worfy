@@ -107,7 +107,7 @@ settings…» (Build, Update, Delete).
 
 Topic `projects` (`src/renderer/guide/topics/projects/`): обе схемы вынесены в новый `spec.ts`, как у `terminal/` и
 `autopilot/`. `Scene.tsx` — 976×630, 16 блоков, 19 связей, 8 шагов проигрывателя (было 4). `Flow.tsx` — 1048×690,
-20 блоков, 20 связей. `en.json` и `ru.json` переписаны в одном commit-е. `topic.json` называет `projects.md`,
+21 блок, 21 связь. `en.json` и `ru.json` переписаны в одном commit-е. `topic.json` называет `projects.md`,
 `results.md` и `human-review.md` на `541566f1` — база PR-а после rebase. `node scripts/guide-lag.mjs` — exit 0, строки
 `projects` нет. Общих файлов PR не трогает: ни `registry.ts`, ни `content.ts`, ни `scene-colours.ts`.
 
@@ -138,7 +138,7 @@ reviewer (skill в папке Profile-а) — `harness`; репозиторий 
 | projects-H2 | связь `editProfile → workflowFolder`, `step2`, `step6`; Flow: `profileSet → folder`; Under the hood, абзац 5 |
 | projects-H3 | блок `settings`, `step6` |
 | projects-H4 | блок `editProfile`, `step6`; Under the hood, абзац 6 |
-| projects-H5 | блок `remove`, `step8`; Flow: `removeDialog → remover → connect`; Under the hood, абзац 6 |
+| projects-H5 | блок `remove`, `step8` (что уходит и остаётся, отказ с Show in Finder, своё удаление Demo project); Flow: `removeDialog → remover → connect`; Under the hood, абзац 6 |
 | projects-M1 | `step7`, `limits[2]` |
 | projects-M2 | Under the hood, абзац 2 |
 | projects-M3 | Under the hood, абзац 3 |
@@ -159,7 +159,7 @@ Library) не взяты: они необязательны, а текст Topic
 | Щелчок переключает Canvas, Session view, Pipeline board и оставляет вид на экране; все окна Machine следуют | `p.md:354-356`, `:360` |
 | Шаг аккаунта перед Folder при двух Vendor account и больше | `p.md:97-102` |
 | Шаги Folder, Mode, Harness, Draft, Review; черновик пишет Session Claude Code; Connect пишет Profile | `p.md:94-95`, `:125`, `:133` |
-| Silent mode выбран заранее; режим меняет только перенос в «Edit profile» | `p.md:33-35` |
+| Silent mode выбран заранее; режим подключённого Project-а меняет только перенос в «Edit profile», ещё — форма миграции Profile-а схемы 1 | `p.md:33-37` |
 | Guard Silent mode отказывает commit-ам, именам веток, текстам PR со следом workflow | `p.md:28-30` |
 | Session черновика: Read, Glob, Grep, без shell, только три папки, remotes и ветки как данные; без Session и транскрипта | `p.md:256-264` |
 | Шаг аккаунта GitHub: finish по праву записи, gh старше 2.81, `GH_TOKEN`, GitHub Enterprise только на этом шаге | `p.md:160-183` |
@@ -172,10 +172,24 @@ Library) не взяты: они необязательны, а текст Topic
 | Move to Silent mode… / Move to Full mode…, `profile-set --move`, отказы, commit-ы, откат, маркер | `p.md:39-79`, `src/renderer/projects/MoveWorkflow.tsx:49` |
 | Перенос — до 30 минут | `p.md:79`, `src/main/ipc/profile-edit.ts:155` |
 | Remove project…: что уходит, что остаётся, уход из Harness этой Machine, `project-connect --remove`; Remove from list оставляет Profile | `p.md:522-536` |
+| Отказ при файлах в Workflow folder по умолчанию у Silent mode, Show in Finder; своё удаление Demo project | `p.md:537-542` |
+| app-orchestrators следует `onChange` ProjectStore и открывает Orchestrator нового Project-а | `p.md:633`, `:648-650` |
 | Team reviewer: личный skill review по истории PR; не Stage Human review | `hr.md:3-16` |
 | Предложение после Add project: 30 комментариев за 12 месяцев, 2 минуты, toast, Build; Update через 30 дней; Build, Update, Delete в настройках | `p.md:137-151`, `:450-459`, `src/renderer/projects/review-offer.ts:25`, `:53` |
 | HANDOFF и ADR из Workflow folder; секция ADR под All Projects; правка видна в пределах секунды | `p.md:681-688`, `:703-706`, `:230` |
 | DocsHub: не рекурсивный watch корня плюс рекурсивный папок верхнего уровня; `node_modules`, `.git`, `out` не доходят | `p.md:767-772`, `src/main/docs/watch.ts:315-318` |
 | Results и Library (без изменений) | `r.md:13-35`, `:85`, `:132-148`, `:192-204`, `:230` |
+
+### Раунд 2
+
+Review раунда 1 — REJECTED: две находки med и три low. Исправлено в EN и RU:
+
+- med: подпись `editProfileNote` «every field of the Profile» была неверна. Форма показывает не все поля Profile-а (`p.md:493-503`). Теперь подпись — «the Profile's fields, the move».
+- med: `step8` теперь называет отказ, пока в Workflow folder по умолчанию у Profile-а Silent mode лежат тикеты. При этом отказе диалог предлагает Show in Finder. Ещё шаг называет собственное удаление Demo project (`p.md:537-542`). Остальные отказы (нет Profile-а, старая папка Harness, Profile над другими репозиториями) — в одной фразе страницы. Шаг их не перечисляет: подпись и так длинная.
+- low: `step2` называет форму миграции Harness для старого Profile-а схемы 1 (`p.md:35-37`).
+- low: блок `app-orchestrators` и связь `onChange` от ProjectStore вернулись на Flow. Блок стоит под ProjectStore. Кнопка Pause и поле аккаунта поменялись строками. Связь аккаунта идёт сбоку, её подпись — «settings».
+- low: `underTheHood.flow.description` разбит по путям. Это по-прежнему одна строка для screen reader, но предложения идут по путям: Remove project, Add project, переключение, пауза, Vendor account, Edit profile, документы.
+
+Геометрию снова проверил тот же временный скрипт: блоки, кривые связей и рамка подписи каждой связи (edgeShape, 6,2 × символы + 14) в EN и RU. Итог — 0 замечаний.
 
 Tokens автора: не известны агенту.

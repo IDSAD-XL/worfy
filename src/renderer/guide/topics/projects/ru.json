@@ -21,7 +21,7 @@
       "settings": "Project settings…",
       "settingsNote": "вкладки General, Integrations",
       "editProfile": "Edit profile…",
-      "editProfileNote": "все поля Profile-а",
+      "editProfileNote": "поля Profile-а, перенос",
       "teamReviewer": "Team reviewer",
       "teamReviewerNote": "skill review голосом команды",
       "canvas": "Canvas",
@@ -60,18 +60,18 @@
       "handoffFile": "HANDOFF.md",
       "adrFiles": "docs/adr/",
       "step1": "Add project: если у Vendor-а два аккаунта или больше, сначала спрашивает, какой из них берёт Project. Для папки, которой Harness не знает, шаги такие: Folder, Mode, Harness, Draft и Review — Session Claude Code пишет черновик Profile-а, а вы его проверяете. По Connect Harness записывает Profile, и Project встаёт в список.",
-      "step2": "Режим решает, где лежат файлы workflow. В Full mode Workflow folder — корень репозитория. В Silent mode, выбранном заранее, она лежит вне его, и Harness отказывает commit-ам, именам веток и текстам PR со следом workflow. Потом режим меняет только Edit profile — переносом файлов.",
+      "step2": "Режим решает, где лежат файлы workflow. В Full mode Workflow folder — корень репозитория. В Silent mode, выбранном заранее, она лежит вне его, и Harness отказывает commit-ам, именам веток и текстам PR со следом workflow. Подключённый Project меняет режим только переносом файлов в Edit profile; ещё режим ставит лишь форма миграции Harness для старого Profile-а схемы 1.",
       "step3": "Щелчок по строке секции Projects переключает Canvas, Session view и Pipeline board и оставляет вид на экране: беседа показывает Orchestrator нового Project-а, Canvas — его Canvas. Project switcher боковой панели этот список не фильтрует. Все окна Machine следуют за переключением.",
       "step4": "HANDOFF.md и ADR читаются из Workflow folder: HANDOFF — Node-ом на Canvas, ADR — секцией в rail. Под All Projects в Project switcher секция показывает сначала ADR открытого Project-а, потом остальных. Пока Harness не отвечает, оба читаются из корня Project-а. Правка HANDOFF.md видна на Node-е в пределах секунды.",
       "step5": "Pause в toolbar ставит на паузу Project, который показывает окно; та же кнопка снимает паузу, а строка получает chip со значком паузы. Тогда worfy сам ничего нового там не запускает: ни одна Session не продолжается после перезапуска, Auto-continue ничего не шлёт вне run-а Autopilot, а Schedule пропускает свой run. То, что вы запускаете руками, запускается как всегда, а идущий turn или run продолжается.",
       "step6": "Project settings… в меню строки — две вкладки. В General — шаблоны сообщений, Default vendor, Vendor account-ы, Team reviewer, Code stories for PRs, Masking и Edit profile…; Integrations включает для этого Project-а сервисы, в которые worfy вошёл. Edit profile… — форма над полями Profile-а, с моделью и effort каждой роли агента. Move to Silent mode… или Move to Full mode… в ней переносит файлы workflow и меняет режим.",
       "step7": "Team reviewer: после Add project, если команда за 12 месяцев оставила 30 содержательных комментариев review, toast предлагает «Build a reviewer in your team's style?». Build открывает Session Claude Code, которая пишет skill по pull request-ам Project-а. Project settings… показывает его с Build, Update и Delete, а когда ему больше 30 дней, toast предлагает обновить.",
-      "step8": "Remove project… сначала спрашивает и перечисляет, что уходит: Profile и его папка, записи gate registry, отметки агентов и названные в нём коллекции qmd. Репозитории и все файлы в них остаются. Project уходит из Harness этой Machine, поэтому его папки можно подключить снова. Remove from list рядом оставляет Profile в Harness."
+      "step8": "Remove project… сначала спрашивает и перечисляет, что уходит: Profile и его папка, записи gate registry, отметки агентов и названные в нём коллекции qmd. Репозитории и все файлы в них остаются. Project уходит из Harness этой Machine, поэтому его папки можно подключить снова. Он отказывает, ничего не удаляя, пока в Workflow folder по умолчанию у Profile-а Silent mode лежат тикеты, и предлагает Show in Finder, чтобы сначала унести эту папку. На Demo project он запускает собственное удаление демо. Remove from list рядом оставляет Profile в Harness."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "Поток данных Projects. В renderer: диалоги Remove project и Add project, useProjects, поле аккаунта, кнопка Pause, Edit profile и виды HANDOFF и ADR. В main: ProjectRemover, ProjectConnector, ProjectStore, ProjectAccounts, каналы profile-edit, DocsHub, папка данных Project-а, автозапуски, которые сначала спрашивают её, и LayoutCache. На стороне Harness: project-connect, скрипты profile и ticket, profile-set и Workflow folder. Remove project вызывает projects.removeProject у ProjectRemover, а тот запускает project-connect --remove. Диалог Add project вызывает projects.connect.* у ProjectConnector, а тот запускает project-connect и потом добавляет папку в ProjectStore. useProjects вызывает projects.select, и ProjectStore шлёт обратно projects.changed. Кнопка Pause вызывает projects.pause, и ProjectStore пишет pause.json в папку данных, которую каждый автозапуск спрашивает перед стартом. Поле аккаунта вызывает projects.accounts.*, и ProjectAccounts пишет vendorAccounts в настройки. Edit profile вызывает profileEdit.*, а те запускают profile-set --field или --move, и перенос несёт файлы Workflow folder. LayoutCache спрашивает скрипты Harness, где лежат файлы, и отдаёт корень DocsHub; DocsHub следит за Workflow folder, шлёт видам docs.changed, а вид читает текст через docs.read.",
+      "description": "Поток данных Projects, в четыре колонки: renderer, main в две колонки и Harness с файлами. Remove project: диалог вызывает projects.removeProject у ProjectRemover, а тот запускает project-connect --remove. Add project: диалог вызывает projects.connect.* у ProjectConnector, а тот запускает project-connect и потом добавляет папку в ProjectStore. Переключение: useProjects вызывает projects.select, ProjectStore шлёт обратно projects.changed, а app-orchestrators следует его onChange. Пауза: кнопка Pause вызывает projects.pause, ProjectStore пишет pause.json в папку данных Project-а, и каждый автозапуск сначала спрашивает её. Vendor account: поле аккаунта вызывает projects.accounts.*, и ProjectAccounts пишет vendorAccounts в ту же папку. Edit profile: форма вызывает profileEdit.*, а те запускают profile-set --field или --move, и перенос несёт файлы Workflow folder. Документы: LayoutCache спрашивает скрипты Harness, где лежат файлы, и отдаёт корень DocsHub; DocsHub следит за Workflow folder и шлёт docs.changed видам, а те читают текст через docs.read.",
       "labels": {
         "renderer": "RENDERER",
         "main": "MAIN PROCESS",
@@ -127,7 +127,7 @@
         "pauseFile": "pause.json",
         "asksPause": "спрашивает",
         "accountsCalls": "projects.accounts.*",
-        "vendorAccounts": "vendorAccounts",
+        "vendorAccounts": "настройки",
         "editCalls": "profileEdit.*",
         "setRuns": "--field, --move",
         "moves": "переносит файлы",
@@ -135,7 +135,10 @@
         "root": "корень",
         "watch": "корень, docs/",
         "docsChanged": "docs.changed",
-        "docsRead": "docs.read"
+        "docsRead": "docs.read",
+        "orchestrators": "app-orchestrators",
+        "orchestratorsNote": "открывает Orchestrator нового",
+        "onChange": "onChange"
       }
     },
     "text": [
