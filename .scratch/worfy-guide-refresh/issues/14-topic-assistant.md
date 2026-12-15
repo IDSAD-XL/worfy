@@ -1,7 +1,7 @@
 # 14 — Новый Topic Assistant: агент Machine над всеми Project-ами
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T19:08Z
 Blocked by: 25
 Source: [spec.md](../spec.md), раздел «Аудит», секция `sessions` («uncovered: assistant»); находка `page-assistant` в [map.md](../map.md)
 
