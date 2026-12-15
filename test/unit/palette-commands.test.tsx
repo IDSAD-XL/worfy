@@ -798,8 +798,12 @@ describe('palette commands', () => {
     })
 
     it('the palette opened with an empty field shows no Manual check row, even with a few commands; typing shows them', () => {
-      // Rows with a gate ask main for the Project's settings; no main process answers here.
-      const commands = buildCommands(checked({ layoutNodes: [], adrs: [], createItems: [], projects: [] })).filter((command) => command.gate === undefined)
+      // Rows with a gate ask main for the Project's settings; no main process answers here. The Guide's
+      // Topic rows are found by typing only (commands.ts:42-44), so they never take an empty field's
+      // rows: left out, the count below stays the count of rows that compete for the cap of 50.
+      const commands = buildCommands(checked({ layoutNodes: [], adrs: [], createItems: [], projects: [] })).filter(
+        (command) => command.gate === undefined && !command.id.startsWith('guide:'),
+      )
       expect(commands.length).toBeLessThan(50)
       // jsdom has no scrollIntoView; the palette calls it for the active row.
       Element.prototype.scrollIntoView = () => undefined
