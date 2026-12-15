@@ -1,0 +1,17 @@
+{
+  "sources": [{ "page": "docs/features/updates.md", "sha": "2d76c3e5" }],
+  "files": [
+    "src/main/update/check.ts",
+    "src/main/update/github.ts",
+    "src/main/update/auto.ts",
+    "src/main/update/build.ts",
+    "src/main/update/restart.ts",
+    "src/main/update/wave-boundary.ts",
+    "src/main/update/harness-after-update.ts",
+    "src/main/update/whats-new.ts",
+    "src/main/ipc/update.ts",
+    "scripts/install-stable.mjs",
+    "src/renderer/update/store.ts",
+    "src/renderer/settings/UpdatesBlock.tsx"
+  ]
+}

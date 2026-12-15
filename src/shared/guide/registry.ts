@@ -44,6 +44,7 @@ export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
   { id: 'pull-requests', title: 'Pull requests', keys: ['review mode', 'submit review', 'draft replies', 'pr-reply', 'review threads', 'comments on lines', 'merge-base'] },
   { id: 'evidence-and-acceptance', title: 'Evidence and Acceptance', keys: ['privacy check', 'evidence-check', 'stable copy', 'evidence matrix', 'scrub'] },
   { id: 'run-history', title: 'Run history', keys: ['where the limits went', 'problems only', 'guard refused', 'run journal'] },
+  { id: 'updates', title: 'Updates', keys: ['stable copy', 'roll back', "what's new", 'update automatically', 'wave boundary'] },
   { id: 'skeleton', title: 'How the Guide works', keys: ['guide test', 'skeleton'], devOnly: true },
 ]
 
