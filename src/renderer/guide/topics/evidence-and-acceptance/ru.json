@@ -81,7 +81,7 @@
     },
     "text": [
       "Файл Ticket-а — источник правды, и worfy его только читает (ADR-0002): worfy не пишет строк и не отмечает пунктов. ticket evidence из Harness — единственный, кто пишет строку. Он отказывает строке, которую не принимает грамматика, и файлу снимка или клипу без даты scrub:. Строка привязана к commit-у и называет платформу, никогда не имя хоста. worfy не сверяет строку с её источником: строка — честная запись с видимым состоянием.",
-      "Очередь Acceptance считается в main по модели workflow каждого Project-а. В Ready to check — ждущий пункт, чьё изменение влито или чей Ticket ждёт вас; в Update first — пункт, чьего изменения ещё нет в вашей Stable copy; в Waits for you — Ticket, заблокированный с Waits: owner, без ждущих пунктов; в Failed — ручной пункт, чья последняя строка говорит fail. Решение читается Sent, пока не придёт его строка owner-check, и Not recorded yet после 24 часов без неё. Вид открывается с его View button, из раздела Acceptance в sidebar, из Needs you панели Project-а, из Command palette и из уведомления «is waiting for you» о Ticket-е, который есть в очереди. Окно на Linked machine показывает очередь той Machine; с Read only Pass и Fail неактивны.",
+      "Очередь Acceptance считается в main по модели workflow каждого Project-а. Это не Stage Human review: та ждёт ревью на GitHub до merge. В Ready to check — ждущий пункт, чьё изменение влито или чей Ticket ждёт вас; в Update first — пункт, чьего изменения ещё нет в вашей Stable copy; в Waits for you — Ticket, заблокированный с Waits: owner, без ждущих пунктов; в Failed — ручной пункт, чья последняя строка говорит fail. Решение читается Sent, пока не придёт его строка owner-check, и Not recorded yet после 24 часов без неё. Вид открывается с его View button, из раздела Acceptance в sidebar, из Needs you панели Project-а, из Command palette и из уведомления «is waiting for you» о Ticket-е, который есть в очереди. Окно на Linked machine показывает очередь той Machine; с Read only Pass и Fail неактивны.",
       "Privacy check, evidence-check, читает то, что ветка добавляет в Tickets root: пути домашних папок, имена хостов, адреса Tailscale, UUID, адреса e-mail, токены и слова вашего личного списка. У снимка он читает метаданные, а новой картинке нужна её строка со scrub:. ticket evidence, land и pnpm lint останавливаются на находке; исправление — замена вида ~, <home>, <host> или <uuid>. Он не ловит текст на пикселях, кадры между секундами contact sheet клипа и имя в форме, которой он не знает."
     ],
     "files": {
@@ -99,7 +99,9 @@
       "Клип — .webm или .mp4 не длиннее 60 с и не больше 8 МБ, без звука, с contact sheet <name>.sheet.png рядом.",
       "Одна строка review ничего не доказывает; ручной пункт доказывает только прошедшая строка owner-check, screenshot или video.",
       "Fail требует комментария. Пока в Project-е пункта идёт Autopilot, Pass и Fail неактивны.",
-      "Пункт Ticket-а, закрытого больше 14 дней назад, уходит в Older. Строку Stable copy, которую не удалось проверить, спрашивают снова примерно через 5 минут."
+      "Пункт Ticket-а, закрытого больше 14 дней назад, уходит в Older. Строку Stable copy, которую не удалось проверить, спрашивают снова примерно через 5 минут.",
+      "В матрице снимок, чей файл лежит в <epic>/evidence/, показывает миниатюру, а клип играет на месте; окно на Linked machine не показывает ни того, ни другого.",
+      "Прошедшая строка screenshot или video делает свой файл Result-ом Project-а — в панели Project-а и в Library."
     ]
   }
 }

@@ -81,7 +81,7 @@
     },
     "text": [
       "The Ticket file is the source of truth, and worfy only reads it (ADR-0002): worfy writes no line and ticks no item. The Harness's ticket evidence is the only writer of a line. It refuses a line its grammar refuses, and a screenshot file or a clip without its scrub: date. A line is bound to a commit and names a platform, never a host name. worfy does not check a line against its source: a line is an honest record with a visible state.",
-      "The Acceptance queue is computed in main over the workflow model of each Project. Ready to check holds a waiting item whose change is merged, or whose Ticket waits for you; Update first, one whose change is not in your Stable copy yet; Waits for you, a Ticket blocked with Waits: owner and with no item waiting; Failed, a manual item whose last line says fail. A decision reads Sent until its owner-check line comes, and Not recorded yet after 24 hours without it. The view opens from its View button, the Acceptance section of the sidebar, Needs you of the Project panel, the Command palette, and an \"is waiting for you\" notification of a Ticket the queue holds. A window on a Linked machine shows that Machine's queue; with Read only, Pass and Fail are inactive.",
+      "The Acceptance queue is computed in main over the workflow model of each Project. It is not the Stage Human review, which waits for a review on GitHub before the merge. Ready to check holds a waiting item whose change is merged, or whose Ticket waits for you; Update first, one whose change is not in your Stable copy yet; Waits for you, a Ticket blocked with Waits: owner and with no item waiting; Failed, a manual item whose last line says fail. A decision reads Sent until its owner-check line comes, and Not recorded yet after 24 hours without it. The view opens from its View button, the Acceptance section of the sidebar, Needs you of the Project panel, the Command palette, and an \"is waiting for you\" notification of a Ticket the queue holds. A window on a Linked machine shows that Machine's queue; with Read only, Pass and Fail are inactive.",
       "The privacy check, evidence-check, reads what a branch adds to the Tickets root: home folder paths, host names, Tailscale addresses, UUIDs, e-mail addresses, tokens and the words of your personal list. Of a screenshot it reads the metadata, and a new picture needs its line with scrub:. ticket evidence, land and pnpm lint stop on a finding; the fix is a stand-in such as ~, <home>, <host> or <uuid>. It cannot catch text on the pixels, the frames between the seconds of a clip's contact sheet, or a name in a form it does not know."
     ],
     "files": {
@@ -99,7 +99,9 @@
       "A clip is a .webm or .mp4 of at most 60 s and 8 MB, without sound, with its contact sheet <name>.sheet.png next to it.",
       "A review line alone proves nothing; a manual item is proved only by an owner-check, screenshot or video line that passed.",
       "Fail needs a comment. While Autopilot runs in the item's Project, Pass and Fail are inactive.",
-      "An item of a Ticket closed more than 14 days ago goes to Older. A Stable copy line that could not be checked is asked again about 5 minutes later."
+      "An item of a Ticket closed more than 14 days ago goes to Older. A Stable copy line that could not be checked is asked again about 5 minutes later.",
+      "In the matrix, a screenshot whose file lies in <epic>/evidence/ shows a thumbnail, and a clip plays in place; a window on a Linked machine shows neither.",
+      "A screenshot or video line that passed makes its file a Result of the Project, in the Project panel and the Library."
     ]
   }
 }
