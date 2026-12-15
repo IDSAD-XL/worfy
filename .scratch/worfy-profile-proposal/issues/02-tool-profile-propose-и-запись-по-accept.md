@@ -59,6 +59,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: `decline`, `cancelled` и `unattended` ничего не пишут, у каждого свой ответ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` round 2: exit 1 with the race-without-timer mutant (asker that never answers: red), exit 0 after (19 green) · mac - · 9f6860758e589d16efb3a7c4bd3d078bfffd612f
 - [ ] Contract test: Profile изменён между показом и `accept` — ничего не записано, ответ называет конфликт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] Contract test: значение, которое schema не пропускает (`workflow.ci` = `nightly`), и значение, равное текущему,
@@ -67,6 +68,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
 - [ ] Contract test: поле `workflow.pipeline`, `mode`, `tickets.path` — отказ со списком полей; Product Session и
       контекст без asker-а — отказ со словами «put … into your report».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` round 2: exit 1 with the Product check removed from the handler, exit 0 after (19 green) · mac - · 9f6860758e589d16efb3a7c4bd3d078bfffd612f
 - [ ] Contract test: Project берётся из контекста; аргумента Project-а у tool-а нет, лишний аргумент отвергается разбором.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-propose.test.ts` exit 1 before the change (15 red), exit 0 after (15 green) · mac - · 8dfb25ed13115465c7a73987489cd3b980fc98e9
 - [ ] `docs/features/cards.md` называет `profile_propose`.
@@ -97,7 +99,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
   home). До правки — exit 1, все 15 красные. После правки — exit 0.
 - Tool `profile_propose {field, value, reason}`. `reason` — от 1 до 500 знаков после trim. Аргумента Project-а нет.
   Лишний ключ разбор отвергает (`STRICT_TOOLS` в `parseToolArgs`), у остальных tool-ов лишние ключи отбрасываются, как
-  раньше.
+  раньше. Предел: отказ доходит только до Codex (вызов по HTTP) и прямых вызовов. Agent SDK Claude Code разбирает
+  аргументы через `z.object(shape)` до нашего разбора и лишний ключ отбрасывает молча; Project всё равно берётся из
+  контекста.
 - Handler идёт по шагам п. 3. Карточка получает `current` из `--read`. Запись — одна попытка с `--expect`
   fingerprint-а этого `--read`. Ожидание — `PROFILE_PROPOSE_WAIT_MS` (= `CONFIRM_WAIT_MS`). По истечении handler
   отвечает «No answer…», даже если asker не слушает сигнал.
@@ -121,6 +125,38 @@ Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решения без вла�
   - gate по брифу не запускался;
   - `test/contract/profile-move.test.ts`: test watcher-а файлов «follow the files to the Workflow folder and back»
     упал по timeout-у ожидания нового Ticket-а. Код move не тронут, test повторно не гонялся.
-  - Инструкции агента `src/main/mcp/agent-instructions.md` (список tool-ов в разделе Canvas) не называют
-    `profile_propose`: файл вне «Где в коде».
 - Токены: не известны.
+
+### Раунд 2
+
+Ревью раунда 1 — REJECTED: ни один test не держал предел ожидания в 10 минут. Test-овый asker сам отвечал `cancelled`
+по сигналу, и мутант «гонка без таймера» оставался зелёным.
+
+- Ожидание кончается по таймеру или по отмене вызова агентом, что бы ни делал asker. Ответ, пришедший вместе с концом
+  ожидания, считается «нет ответа», и записи нет (проверка `controller.signal.aborted` после гонки).
+- Новые test-ы в `test/contract/profile-propose.test.ts`:
+  - asker не слушает сигнал и не отвечает никогда — через `PROFILE_PROPOSE_WAIT_MS` ответ «No answer…», `--set` не
+    вызывался;
+  - asker отвечает `accept` по сигналу — тот же ответ, записи нет;
+  - отмена вызова (`extra.signal`) обрывает сигнал карточки. Accept и отмена в один момент ничего не пишут. Вызов,
+    отменённый до карточки, никого не спрашивает;
+  - Product Session через сам handler: `context({ product: true, profileChange })` — отказ;
+  - `value` длиннее 1000 знаков — отказ разбора.
+- Красный до правки: на коде раунда 1 exit 1 (2 из 19 красные: отмена вызова и предел `value`), после правки exit 0
+  (19 зелёных).
+- Mutant-ы раунда 2 (правка в дереве, возврат из копии), все красные:
+  - гонка без таймера (`await asked`, `canvas-server.ts:192`) — 2 test-а, среди них asker, который не отвечает
+    никогда;
+  - без проверки `aborted` — 1;
+  - `canvasServer` не передаёт `extra.signal` — 1;
+  - handler без проверки Product — 1.
+- `canvasServer` передаёт `extra.signal` вызова MCP в handler. Его даёт server по HTTP (Codex). Обёртка `tool()` Agent
+  SDK у Claude Code (`src/main/vendors/claude/mcp.ts:298`) signal пока не передаёт: файл вне «Где в коде».
+- `value` — не длиннее 1000 знаков (`PROFILE_PROPOSE_VALUE_MAX`).
+- `src/main/mcp/agent-instructions.md`: список tool-ов в разделе Canvas называет `autopilot_start` и
+  `profile_propose`; новый раздел Profile говорит агенту, когда звать `profile_propose`.
+- `docs/features/cards.md`: строка `profile_propose` больше не говорит «for now, every Session». Она называет отказ
+  Session-у, чей driver не даёт tool-у спросить владельца. После Ticket-а 03 строка остаётся верной.
+- Все 37 файлов test-ов тронутых модулей — exit 0, `test/contract/profile-move.test.ts` в этот раз тоже зелёный.
+  `pnpm typecheck` и `pnpm lint` — exit 0.
+- Ветка перенесена на свежий `origin/main` (rebase без конфликтов).
