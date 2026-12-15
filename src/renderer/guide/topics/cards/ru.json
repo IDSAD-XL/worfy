@@ -1,10 +1,10 @@
 {
   "title": "Cards",
   "summary": [
-    "Card — маленькое HTML-приложение, которое строит агент и которое работает внутри Node-а на Canvas. Агент создаёт Card инструментом и пишет её файлы, а Node перезагружает страницу, когда они меняются. Страница отделена от worfy, но может хранить свои данные, читать workflow и просить вас отправить сообщение в Session."
+    "Card — маленькое HTML-приложение, которое строит агент и которое работает внутри Node-а на Canvas. Агент создаёт Card инструментом и пишет её файлы, а Node перезагружает страницу, когда они меняются. Страница отделена от worfy, но может хранить свои данные, читать workflow и просить вас отправить сообщение в Session. Pin держит одну Card вкладкой Pinned Card в панели Project-а: ту же Card, живую."
   ],
   "scene": {
-    "description": "Card на Canvas. На Canvas лежат Session, Card и Orchestrator. Session вызывает инструмент Canvas MCP create_card, который создаёт папку Card и её Node; Session пишет файлы Card, а файлы работают в Card, и она перезагружается, когда они меняются. Вне Canvas: файлы Card, инструменты Canvas MCP, workflow, который Card читает как снимок только для чтения, и сохранённые данные Card. Через worfy.ask Card отправляет сообщение Session, которая правила её последней, или Orchestrator-у.",
+    "description": "Card на Canvas. На Canvas лежат Session, Card и Orchestrator. Session вызывает инструмент Canvas MCP create_card, который создаёт папку Card и её Node; Session пишет файлы Card, а файлы работают в Card, и она перезагружается, когда они меняются. Вне Canvas: файлы Card, инструменты Canvas MCP, workflow, который Card читает как снимок только для чтения, сохранённые данные Card и вкладка Pinned Card в панели Project-а, где Pin держит ту же Card, живую. Через worfy.ask Card отправляет сообщение Session, которая правила её последней, или Orchestrator-у.",
     "labels": {
       "canvas": "Canvas",
       "canvasNote": "один на Project",
@@ -22,6 +22,9 @@
       "workflowNote": "Epic-и и Ticket-ы",
       "data": "Данные Card",
       "dataNote": "переживают перезапуск",
+      "panelArea": "ПАНЕЛЬ PROJECT-А",
+      "pinned": "Pinned Card",
+      "pinnedNote": "вкладка панели",
       "writesFiles": "пишет файлы",
       "createCard": "create_card",
       "makesFolder": "создаёт папку",
@@ -31,19 +34,22 @@
       "saves": "worfy.data",
       "ask": "worfy.ask: последнему автору",
       "orAsk": "или Orchestrator-у",
+      "pin": "Pin: та же Card, живая",
       "step1": "Агент вызывает create_card: worfy создаёт папку Card и её Node. Потом агент пишет index.html своими обычными инструментами для файлов; ничего не собирается.",
-      "step2": "Когда файл Card меняется, Node перезагружает страницу в течение секунды. При zoom меньше 0.4 незакреплённая Card показывает только заголовок, и страница не работает.",
+      "step2": "Когда файл Card меняется, Node перезагружает страницу в течение секунды. При zoom меньше 0.4 Card, чей Node не закреплён, показывает только заголовок, и страница не работает.",
       "step3": "Страница не достаёт ни до окна worfy, ни до другой Card, а в сеть ходит только по https. Через window.worfy она хранит свои данные и читает workflow, который не может изменить.",
-      "step4": "worfy.ask показывает вам точный текст, и доставляет его только Send: в Session, которая правила Card последней, если она живая в worfy, иначе в Orchestrator."
+      "step4": "worfy.ask показывает вам точный текст, и доставляет его только Send: в Session, которая правила Card последней, если она живая в worfy, иначе в Orchestrator.",
+      "step5": "Pin в деталях Card или «+» → Pin a Card в панели Project-а держит одну Card Project-а вкладкой панели Pinned Card: живой, с тем же Card API и теми же правами. Её Node-ы остаются как есть; окно Linked machine ничего не закрепляет."
     }
   },
   "underTheHood": {
     "flow": {
-      "description": "Поток данных Card, в четыре колонки: страница Card, окно, main process и Claude Code над папкой данных Project-а. canvas-server.ts обслуживает create_card от Claude Code, который создаёт папку Card в cards/<id>/, и видит его записи; файлы Card Claude Code пишет туда сам. CardStore следит за папкой и после изменения поднимает ревизию, а main отправляет cards.changed в CardNode, который создаёт для страницы новый iframe; протокол worfy-card:// читает файлы Card и отдаёт их вместе с window.worfy. Страница отправляет каждый запрос в card-bridge.ts, который на него отвечает; сохранённые данные идут по IPC в card-api.ts, а он сохраняет их в card-data/<id>.json.",
+      "description": "Поток данных Card, в четыре колонки: страница Card, окно, main process и агенты, Codex и Claude Code, над папкой данных Project-а. canvas-server.ts обслуживает create_card от Claude Code внутри процесса приложения; Codex вызывает те же инструменты по HTTP через http-server.ts, со своим token-ом. create_card создаёт папку Card в cards/<id>/, а файлы Card агент пишет туда сам. CardStore следит за папкой и после изменения поднимает ревизию, а main отправляет cards.changed в CardNode, который создаёт для страницы новый iframe; протокол worfy-card:// читает файлы Card и отдаёт их вместе с window.worfy. Страница отправляет каждый запрос в card-bridge.ts, который на него отвечает; сохранённые данные идут по IPC в card-api.ts, а он сохраняет их в card-data/<id>.json.",
       "labels": {
         "pageArea": "СТРАНИЦА CARD",
         "renderer": "ОКНО (RENDERER)",
         "main": "MAIN PROCESS",
+        "codexArea": "CODEX",
         "claude": "CLAUDE CODE",
         "folder": "ПАПКА ДАННЫХ PROJECT-А",
         "page": "Страница Card",
@@ -52,6 +58,8 @@
         "cardNodeNote": "новый iframe на каждую ревизию",
         "bridge": "card-bridge.ts",
         "bridgeNote": "проверяет отправителя и схему",
+        "http": "http-server.ts",
+        "httpNote": "127.0.0.1, token на процесс",
         "server": "canvas-server.ts",
         "serverNote": "Canvas MCP, последний автор",
         "store": "CardStore",
@@ -60,12 +68,16 @@
         "protocolNote": "только файлы Card, CSP",
         "api": "card-api.ts",
         "apiNote": "данные, диалог worfy.ask",
+        "codex": "Codex",
+        "codexNote": "агент Session Codex",
         "session": "Claude Code",
         "sessionNote": "агент Session",
         "files": "cards/<id>/",
         "filesNote": "файлы Card",
         "data": "card-data/<id>.json",
         "dataNote": "сохранённые данные",
+        "overHttp": "HTTP, token",
+        "sameTools": "те же инструменты",
         "toolCalls": "вызовы",
         "makesFolder": "создаёт папку",
         "writes": "пишет",
@@ -78,27 +90,33 @@
         "answer": "ответ на её origin",
         "ipc": "IPC",
         "saves": "сохраняет",
-        "step1": "Агент вызывает create_card, и canvas-server.ts создаёт папку Card. Потом агент сам пишет файлы.",
-        "step2": "CardStore ждёт 100 мс тишины и поднимает ревизию. CardNode создаёт новый iframe, а протокол отдаёт файлы, вставляя window.worfy в начало head каждого HTML-файла.",
-        "step3": "Вызов window.worfy — это postMessage. Мост принимает его только из frame этой Card и с её origin, проверяет схемой и отправляет сохранённые данные и сообщения в main."
+        "step1": "Claude Code вызывает create_card внутри процесса приложения, и canvas-server.ts создаёт папку Card. Потом агент сам пишет файлы.",
+        "step2": "Codex вызывает те же инструменты по HTTP, только на 127.0.0.1. У каждого процесса Codex свой token, из WORFY_MCP_TOKEN; запрос без него или с web-страницы получает отказ.",
+        "step3": "CardStore ждёт 100 мс тишины и поднимает ревизию. CardNode создаёт новый iframe, а протокол отдаёт файлы, вставляя window.worfy в начало head каждого HTML-файла.",
+        "step4": "Вызов window.worfy — это postMessage. Мост принимает его только из frame этой Card и с её origin, проверяет схемой и отправляет сохранённые данные и сообщения в main."
       }
     },
     "text": [
-      "У каждой Card свой origin, worfy-card://<card id>.<project label>, поэтому её страница не достаёт ни до окна worfy, ни до другой Card. Каждый файл приходит с Content-Security-Policy, а main отказывает в новых окнах и web-разрешениях.",
-      "Session становится последним автором Card, первым кандидатом в получатели worfy.ask, по вызову инструмента записи файла, например Write или Edit, в папку Card, а не по тому, что агент говорит о себе; изменение через Bash не считается."
+      "У каждой Card свой origin, worfy-card://<card id>.<project label>, поэтому её страница не достаёт ни до окна worfy, ни до другой Card. Каждый файл приходит с Content-Security-Policy, а main отказывает в новых окнах и web-разрешениях. Собственная страница окна остаётся на адресе приложения: переход, который она начинает на любой другой адрес, отменяется.",
+      "Session становится последним автором Card, первым кандидатом в получатели worfy.ask, когда пишет файл в папку Card: вызовом Write или Edit у Claude Code, где изменение через Bash не считается, или файлом, который пишет Codex. То, что агент говорит о себе, не считается.",
+      "Session Codex получает инструменты Canvas MCP по HTTP, только на 127.0.0.1. Её token никогда не лежит в файле или в аргументах Codex и заканчивается вместе с процессом. worfy добавляет 127.0.0.1 и localhost в NO_PROXY процесса, поэтому proxy, заданный пользователем, не перехватывает вызовы.",
+      "Card — Result своего Project-а: её плитка в панели Project-а и в Library показывает её картинку. worfy снимает картинку с временной страницы Card размером с её Node и снимает заново, когда меняются файлы или данные Card или тема worfy. У этой страницы нет сети, data.set там ничего не пишет, а ask отвечает «canceled». Картинки хранятся в папке данных Project-а."
     ],
     "files": {
       "src/main/cards/store.ts": "CardStore: папки Card, их заголовки, слежение и ревизии",
-      "src/main/cards/protocol.ts": "Обработчик worfy-card://: какие файлы, CSP, скрипт window.worfy",
+      "src/main/cards/protocol.ts": "Обработчик worfy-card://: какие файлы, CSP, скрипт window.worfy; то же для страницы картинки",
       "src/card-runtime/worfy-card.ts": "Исходник window.worfy",
       "src/renderer/canvas/nodes/CardNode.tsx": "Node, его состояния и iframe",
       "src/renderer/canvas/card-bridge.ts": "Сторона окна в сообщениях Card",
       "src/main/ipc/card-api.ts": "Сохранённые данные, диалог и проверка Session без человека",
-      "src/main/mcp/canvas-server.ts": "Инструменты Canvas MCP и последний автор"
+      "src/main/mcp/canvas-server.ts": "Инструменты Canvas MCP и последний автор",
+      "src/main/mcp/http-server.ts": "HTTP endpoint на 127.0.0.1, который отдаёт инструменты Codex, по token-у на процесс",
+      "src/main/results/card-pictures.ts": "Снимок картинки Card для её плитки",
+      "src/renderer/project-panel/PinnedCardTab.tsx": "Вкладка Pinned Card в панели Project-а"
     },
     "limits": [
       "worfy.data хранит до 1 МБ JSON. worfy.ask отправляет до 10 000 символов, по одному вопросу на Card, и вопрос ждёт не больше 10 минут.",
-      "Страница работает с zoom 0.4, а закреплённая или в плитке focus mode — при любом zoom. Find читает до 100 000 символов работающей Card и ждёт 2 секунды.",
+      "Страница работает с zoom 0.4, а если её Node закреплён или она в плитке focus mode — при любом zoom. Find читает до 100 000 символов работающей Card и ждёт 2 секунды.",
       "Папка и данные удалённой Card ждут в Trash Project-а 3 дня."
     ]
   }
