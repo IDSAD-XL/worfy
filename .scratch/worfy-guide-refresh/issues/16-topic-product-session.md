@@ -47,11 +47,11 @@ Source: [spec.md](../spec.md), раздел «Аудит», секция `sessio
 - [ ] Topic не говорит ничего, чему противоречит `product-session.md`: reviewer сверил утверждение за утверждением, подпись за подписью.
 - [ ] Каждый пункт «Что происходит» есть в Topic-е, или «Итог» говорит, почему нет.
 - [ ] `topic.json` называет `product-session.md` с sha базы PR-а; `node scripts/guide-lag.mjs` не называет `product-session`.
-  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, product-session not named · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
+  - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, product-session not named · mac - · ff0e684524bc839a656369ec50ff4b36bcf14a69
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · ff0e684524bc839a656369ec50ff4b36bcf14a69
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · e2d3149389f7ba0203b47c41ac6680606ef246bc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · ff0e684524bc839a656369ec50ff4b36bcf14a69
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) Снимки Topic-а Product Session: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Product Session.
 
@@ -72,7 +72,7 @@ test-ам. Каждый файл — `node scripts/vitest-electron.mjs <file>`:
 ## Итог
 
 Topic `product-session` (`src/renderer/guide/topics/product-session/`): `Scene.tsx` (простой уровень, `viewBox`
-1016×490, 8 блоков, 12 связей, 5 шагов проигрывателя), `Flow.tsx` (поток данных Under the hood, 1030×440, 4 области,
+1016×490, 9 блоков, 13 связей, 5 шагов проигрывателя), `Flow.tsx` (поток данных Under the hood, 1030×440, 4 области,
 9 блоков, 9 связей), обе схемы в `spec.ts`; `en.json`, `ru.json`, `topic.json` и одна строка `registry.ts` перед
 `skeleton` (ключи поиска `mind map`, `critic`, `accepted advice`). Ключ совпадает с запросом точно и потому стоит выше
 любого совпадения в названии или detail команды (`matchScore`, `src/renderer/find/search-index.ts:65`, `:78`). Поэтому
@@ -81,8 +81,9 @@ Topic `product-session` (`src/renderer/guide/topics/product-session/`): `Scene.t
 `src/renderer`). По «product session» и «product» строка Guide уступает New Product Session: одинаковый уровень
 совпадения, а строка Guide `yields`. `topic.json` сверен с `docs/features/product-session.md` на
 `33fc639e` — последний commit страницы; на базе PR-а (origin/main `80b3f567`, после merge #3103 Ticket-а 25) страница та же.
-Блок Product Session на Map of worfy (Ticket 25) теперь открывает этот Topic. На схеме Critic ведёт в Topic `harness`,
-черновик Epic-а — в `workflow`, Orchestrator — в `sessions`; остальные блоки только подсвечиваются.
+Блок Product Session на Map of worfy (Ticket 25) теперь открывает этот Topic. На схеме Critic ведёт в Topic `harness`
+(пока его нет — на `skills-agents-and-hooks.md`, страницу, которая называет critic-а), черновик Epic-а — в `workflow`,
+Orchestrator — в `sessions`; остальные блоки только подсвечиваются.
 
 Решено без владельца. Цвета — только существующие группы `scene-colours.ts`: Product Session и critic — `agents`
 («Sessions and Subagents»), Orchestrator — `harness`, черновик Epic-а — `workflow`, review, папка темы и Mind map,
@@ -129,14 +130,15 @@ Session → Epic draft на блоке Orchestrator: связь переведе
 | Critic — Subagent `worfy:critic`, получает путь к плану без вердикта автора; зовётся, когда владелец просит («the plan's path», шаг 3) | `p.md:503-505`, `:514` |
 | Review: вердикт, не больше трёх возражений с фактом, одна альтернатива; файл в `critic/` папки (шаг 3, «up to 3 objections», UTH) | `p.md:505-512` |
 | Черновик Epic-а в `drafts/` темы; владелец принимает, Orchestrator переносит (шаг 4, «moves it», «for you to accept») | `p.md:172-173`, `:319` |
-| Не меняет код, не берёт Ticket-ы, не запускает Autopilot (шаг 4) | `p.md:136` |
-| «save», Close или архив Node-а — сигнал сохранения; в Full mode Orchestrator получает просьбу сохранить файлы, отличные от main-ветки, docs PR-ом; пока Autopilot ведёт Orchestrator, ничего не шлётся (шаг 4, описание схемы, «asks to save», «saves with a docs PR») | `p.md:176-177`, `:182-188` |
+| Не меняет код, не берёт Ticket-ы, не запускает Autopilot (шаг 4, «changes no code») | `p.md:136` |
+| `product_save` советника, Close или Archive Node-а дают сигнал сохранения worfy; в Full mode он просит Orchestrator сохранить файлы, отличные от main-ветки, docs PR-ом; пока Autopilot ведёт Orchestrator, ничего не шлётся (шаг 4, описание схемы, блок «Save signal», связи «product_save», «asks to save», «saves with a docs PR») | `p.md:176-177`, `:182-188`, `src/main/mcp/mind-map-server.ts:385` |
 | Доля показывается, только когда у Project-а есть советы (summary, шаг 5) | `p.md:32-33`, `:530-531` |
 | Доля «Advice accepted 3 of 5 · 60%»: узлы с `advice: true`, среди них идеи `worfy:product-ideas`, и возражения critic-а по строке `Owner decision:`; считает решения, а не качество (шаг 5, связи «advice nodes», «Owner decision») | `p.md:525-536`, `:540-545` |
 | Node Session-а с `kind: 'product'`, а не новый Node; каждый старт читает вид (UTH) | `p.md:192-195` |
-| Вид несёт guard PreToolUse, `WORFY_SESSION_KIND=product`, сервер Mind map и canvas-сервер без `autopilot_start`; rules hook печатает `product` вместо `orchestrator` (UTH, «kind product») | `p.md:142`, `:197-200` |
+| Вид несёт guard PreToolUse, `WORFY_SESSION_KIND=product`, сервер Mind map и canvas-сервер, чей `autopilot_start` отказывает с причиной; rules hook печатает `product` вместо `orchestrator` (UTH, «kind product») | `p.md:142`, `:197-200`, `src/main/mcp/canvas-server.ts:301` |
 | Guard fails closed, в любом permission mode; список отказов в shell (UTH, «fails closed») | `p.md:141`, `:145`, `:200-201` |
-| Запись вне папки Product Session спрашивает, если её папки нет в списке «Product Session may also write here»; Session без человека отказывает; `.git`, папка данных worfy, `~/.claude` — отказ всегда; папка — `docs/product/` в Full, `<Workflow folder>/product/` в Silent (UTH, «allow, ask, refuse») | `p.md:146-159` |
+| Запись вне папки Product Session спрашивает, если только она не лежит ниже папки из списка «Product Session may also write here»; Session без человека отказывает; вне папки `.git`, папка данных worfy, `~/.claude` — отказ всегда, а сама папка пишется всегда; папка — `docs/product/` в Full, `<Workflow folder>/product/` в Silent (UTH) | `p.md:146-162` |
+| Guard отвечает hook-у «пропустить» или «отказать»; спрашивает владельца сам guard («allow or deny», описание Flow) | `p.md:148-150`, `src/main/vendors/claude/options.ts:518-522` |
 | Guard — не sandbox; запрещают только правила (limits) | `p.md:165-167` |
 | `worfy-mind-map` — только у Product Session; tools `mind_map_*` и `product_save` («MCP server, Product Session only», «mind_map tools», «product_save») | `p.md:429-439` |
 | main — единственный writer `mind-map.json`, проверяет весь файл, пишет по одному изменению на файл; drag, fold и Prettify идут через тот же writer по `product.layout` («the one writer», UTH) | `p.md:444-448`, `:478`, `src/main/ipc/product.ts:16` |
@@ -150,3 +152,26 @@ Session → Epic draft на блоке Orchestrator: связь переведе
 | Файлы Under the hood | таблицы Implementation `p.md:252-277`, `:470-481`, `:556-563` |
 
 Tokens автора: агенту не видны, не записаны.
+
+## Раунд 2
+
+Review round 1 (PR #3119) — REJECTED. Что исправлено, в EN и RU:
+
+- high: русский текст Under the hood потерял «вне папки Product Session» перед записями, которые отклоняются всегда.
+  Теперь он говорит то же, что EN: вне папки запись в `.git`, папку данных worfy или `~/.claude` отклоняется, а сама
+  папка пишется всегда, в Silent mode тоже (`p.md:157-161`). После этого каждая строка `ru.json` сверена со своей
+  строкой `en.json` на потерянное уточнение. Нашлась ещё одна: заметка docs watch потеряла «последнего» («after its
+  last event»), исправлено.
+- Guard отвечает «allow or deny», а владельца спрашивает сам (`options.ts:518-522`). Подпись связи и описание Flow
+  исправлены.
+- Сообщение о сохранении шлёт worfy, а не советник. На схеме появился блок «Save signal» (`machine`, код worfy): к нему
+  идёт `product_save` советника, а от него — «asks to save» к Orchestrator-у. Close и Archive названы в его заметке.
+  Описание схемы и шаг 4 говорят то же.
+- `autopilot_start` у canvas-сервера есть и отказывает с причиной (`p.md:142`). Запись без вопроса идёт в любое место
+  ниже папки из списка (`p.md:151-153`). Заметка советника — «changes no code» (`p.md:136`). Блок Critic ведёт на
+  `skills-agents-and-hooks.md`, пока Topic-а `harness` нет.
+- Сокращены первый абзац summary, шаг 4 и второй абзац Under the hood.
+
+Подписи заново проверены тем же скриптом, для каждого шага и наведения на каждый блок, в EN и RU: exit 0. Касание
+считается пересечением. Проверено: подпись против подписи, против каждого блока и каждой подписи области; кривая
+против чужого блока; заметки.

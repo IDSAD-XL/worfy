@@ -31,29 +31,33 @@ Code: `src/shared/guide/registry.ts:37-38` · key lines: 37
 
 ## 3. Простая схема: владелец, советник, Mind map, critic, черновик
 
-Code: `src/renderer/guide/topics/product-session/spec.ts:50-59` · key lines: 50, 52, 53, 56, 57, 58, 59
+Code: `src/renderer/guide/topics/product-session/spec.ts:56-66` · key lines: 56, 58, 59, 62, 63, 64, 65, 66
 
 ```ts
     { from: 'productSession', to: 'critic', label: 'plan' },
     { from: 'critic', to: 'review', label: 'writes' },
     { from: 'mindMap', to: 'share', label: 'adviceNodes' },
     { from: 'review', to: 'share', label: 'ownerDecision' },
-    // Down out of the advisor's bottom: into the draft's top, right of the line up to the owner, and to the
-    // Orchestrator straight below.
+    // Down out of the advisor's bottom: into the draft's top, right of the line up to the owner, and into
+    // the save signal's top, past the Orchestrator's right.
     { from: 'productSession', to: 'draft', label: 'writesDraft', fromSide: 'bottom', toSide: 'top', fromShift: -60, toShift: 50 },
     { from: 'draft', to: 'owner', label: 'toAccept', fromShift: -20, toShift: -20 },
     { from: 'orchestrator', to: 'draft', label: 'moves' },
-    { from: 'productSession', to: 'orchestrator', label: 'asksToSave', fromSide: 'bottom', toSide: 'top', fromShift: 30, toShift: 30 },
+    { from: 'productSession', to: 'saveSignal', label: 'productSave', fromSide: 'bottom', toSide: 'top', fromShift: 50, toShift: -20 },
+    { from: 'saveSignal', to: 'orchestrator', label: 'asksToSave' },
 ```
 
-- Что делает: critic получает путь к плану и пишет review; доля принятых советов (chip, потому что нигде не хранится)
-  считается из узлов-советов Mind map и строк `Owner decision` в review; советник пишет черновик Epic-а, черновик идёт
-  владельцу, Orchestrator переносит принятый, и советник просит Orchestrator сохранить файлы. Стороны и сдвиги
-  разводят концы связей, чтобы горящие подписи не легли на чужой блок.
+- Что делает: critic получает путь к плану и пишет review. Доля принятых советов (chip, потому что нигде не хранится)
+  считается из узлов-советов Mind map и строк `Owner decision` в review. Советник пишет черновик Epic-а, черновик идёт
+  владельцу, Orchestrator переносит принятый. `product_save` советника доходит до сигнала сохранения worfy, и уже он
+  просит Orchestrator сохранить файлы. Стороны и сдвиги разводят концы связей, чтобы горящие подписи не легли на чужой
+  блок.
 - Почему здесь: Ticket задаёт состав схемы («owner, Product Session, Mind map, critic, черновик Epic-а → owner»), spec
   Epic-а — группы цветов из `scene-colours.ts` и правило «без декоративных стрелок». У владельца-человека своей группы
   нет; нейтральный `machine` для него — решение этого PR, записанное в «Итог» Ticket-а.
-- Без него: связь Product Session → черновик в первом варианте ставила подпись «writes» на блок Orchestrator.
+- Без него: связь Product Session → черновик в первом варианте ставила подпись «writes» на блок Orchestrator. Связь
+  «asks to save» прямо от советника к Orchestrator-у review round 1 отклонил: сообщение шлёт worfy
+  (`product-session.md:176-177`, `:182`).
 - Требование: [Что делаем, п. 5](../issues/16-topic-product-session.md#что-делаем)
 - Риски и пробелы test-ов: пересечение подписей с блоками и между собой guide test-ы для этого Topic-а не проверяют;
   проверено скриптом вне репозитория (в `test-results/`), в EN и RU, для каждого шага и наведения на каждый блок. Как
@@ -61,7 +65,7 @@ Code: `src/renderer/guide/topics/product-session/spec.ts:50-59` · key lines: 50
 
 ## 4. Flow: каждый блок под подписью своей области
 
-Code: `src/renderer/guide/topics/product-session/spec.ts:80-96` · key lines: 81, 82, 83, 84, 87, 95
+Code: `src/renderer/guide/topics/product-session/spec.ts:91-107` · key lines: 92, 93, 94, 95, 98, 106
 
 ```ts
   regions: [
@@ -116,7 +120,7 @@ Ticket 25. Страницы `docs/features/` не правились: Guide их
 2. Почему доля принятых советов нарисована chip-ом, а не блоком?
    - Ответ: доля нигде не хранится, её считают при каждом запросе, а chip на схемах Guide — то, что вычисляется и не
      хранится.
-   - Строки: `src/renderer/guide/topics/product-session/spec.ts:35`
+   - Строки: `src/renderer/guide/topics/product-session/spec.ts:38`
 3. Откуда Mind map узнаёт, что пора перерисоваться?
    - Ответ: MindMapWriter пишет файл темы, docs watch видит события файлов и шлёт `product.changed` в renderer.
-   - Строки: `src/renderer/guide/topics/product-session/spec.ts:104-106`
+   - Строки: `src/renderer/guide/topics/product-session/spec.ts:115-117`
