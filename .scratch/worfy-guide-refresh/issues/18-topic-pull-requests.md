@@ -56,6 +56,7 @@ git; при чтении worfy ничего не пишет в репозито�
   - evidence: test-run pass · `node scripts/guide-lag.mjs` exit 0, no line for pull-requests · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
 - [ ] EN и RU в одном PR, каждая строка в обоих языках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-content.test.tsx` exit 0 · mac - · a617d1d4622646414208b3c297fbbdefc031bdef
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · d52edd4a2f71c692ea671c902f854d78ac17899a
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
