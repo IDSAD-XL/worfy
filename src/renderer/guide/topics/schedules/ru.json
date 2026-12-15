@@ -1,0 +1,103 @@
+{
+  "title": "Schedules",
+  "summary": [
+    "Schedule — правило, какую Session запустить и когда: Project, Vendor и модель, точный текст prompt-а и повтор или одна дата. Каждый запуск — scheduled run: Session без человека в собственном git worktree. Schedule существует только после вашего Accept и запускается только на своей Machine, пока worfy открыт и Machine не спит."
+  ],
+  "scene": {
+    "description": "Schedules в worfy. Schedule создают вид Schedules и чат Assistant-а, и оба пути заканчиваются вашим Accept. Schedule, который ждёт Accept или стоит на паузе после трёх неудачных run-ов, ждёт в Needs you панели Project-а. В свою дату Schedule запускает scheduled run: Node Session-а на Canvas Project-а, который работает в собственном worktree. Limits могут задержать run до старта. Каждый run оставляет строку в History; три неудачных run-а подряд ставят Schedule на паузу.",
+    "labels": {
+      "view": "Вид Schedules",
+      "viewNote": "New schedule, Edit, Run now",
+      "assistant": "Чат Assistant-а",
+      "assistantNote": "только предлагает, карточкой",
+      "schedule": "Schedule",
+      "scheduleNote": "prompt, Project, Vendor, модель, правило",
+      "needsYou": "Needs you",
+      "needsYouNote": "Review и Resume в панели Project-а",
+      "canvas": "Canvas",
+      "canvasNote": "Project-а этого Schedule",
+      "run": "Scheduled run",
+      "runNote": "Session без человека",
+      "worktree": "Worktree",
+      "worktreeNote": "новая ветка schedule/…",
+      "limits": "Limits",
+      "limitsNote": "проверяются прямо перед run-ом",
+      "history": "History",
+      "historyNote": "последние 50 run-ов карточки",
+      "accept": "Accept",
+      "acceptOnCard": "Accept на карточке",
+      "waits": "ждёт вас",
+      "atItsDate": "в свою дату",
+      "threeFailed": "3 неудачи: пауза",
+      "worksIn": "работает в",
+      "mayHold": "может задержать",
+      "aLine": "строка",
+      "step1": "New schedule в виде Schedules открывает редактор: имя, Project, Vendor, точный id модели, prompt, When и Limits. Assistant может предложить Schedule карточкой в своём чате; сам он Schedule не создаёт.",
+      "step2": "Accept — согласие на каждый run с этим prompt-ом, Project-ом, Vendor-ом и моделью. Изменение любого из четырёх снимает согласие: Schedule становится Needs Accept, ничего не запускает и ждёт в Needs you как Review и на бейдже кнопки Schedules.",
+      "step3": "В свою дату worfy проверяет Project, модель, согласие и Limits, создаёт worktree на новой ветке и запускает Session без человека на Canvas Project-а. Prompt — её первое сообщение.",
+      "step4": "Каждый run оставляет строку в History карточки: чем он закончился, Open Session, его ветку и его PR, когда тот появится. Run, который закончился как Needs you, отдаёт вам свою Session как есть, в её worktree.",
+      "step5": "Три run-а подряд, которые закончились ошибкой или превысили 2 часа, ставят Schedule на паузу. Тогда Needs you панели Project-а показывает Resume, и он открывает вид Schedules."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных Schedule. В renderer: редактор и вид Schedules. В main process: хранилище, даты правила, проверки перед run-ом, планировщик, run и файл его History. В Project-е: worktree run-а и его Session. Accept идёт из редактора в хранилище через schedules.create для нового Schedule или через schedules.accept. Хранилище отдаёт правило модулю recurrence, следующую дату которого ждёт планировщик, и планировщик запускает run. Проверки заново считают отпечаток из хранилища, и run стартует или получает Skipped. Run добавляет git worktree на новой ветке и запускает свою Session с prompt-ом первым сообщением; его итог уходит в файл History, который вид читает через schedules.history.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "project": "PROJECT",
+        "editor": "Редактор",
+        "editorNote": "Accept или Save",
+        "view": "Вид Schedules",
+        "viewNote": "карточки и их History",
+        "store": "Хранилище",
+        "storeNote": "schedules.json, отпечаток",
+        "recurrence": "Recurrence",
+        "recurrenceNote": "даты в часовом поясе правила",
+        "checks": "Проверки",
+        "checksNote": "Project, модель, согласие, Limits",
+        "scheduler": "Планировщик",
+        "schedulerNote": "один таймер, не дольше часа",
+        "history": "Файл History",
+        "historyNote": "runs/<id>.json, последние 50",
+        "run": "Scheduled run",
+        "runNote": "не дольше 2 часов",
+        "worktree": "Worktree",
+        "worktreeNote": "без upstream, без git hooks",
+        "session": "Session",
+        "sessionNote": "Claude Code или Codex, без человека",
+        "accept": "create или accept",
+        "rule": "правило",
+        "nextDate": "следующая дата",
+        "starts": "запускает",
+        "fingerprint": "отпечаток",
+        "passOrSkip": "старт или Skipped",
+        "outcome": "итог",
+        "historyChannel": "schedules.history",
+        "worktreeAdd": "git worktree add",
+        "firstMessage": "prompt первым"
+      }
+    },
+    "text": [
+      "Accept записывает отпечаток: SHA-256 от prompt-а, id Project-а, Vendor-а и id модели, вместе со временем Accept и тем, откуда он пришёл. Перед каждым run-ом main заново считает его из файла, поэтому изменение через редактор, карточку чата или правку файла руками — это Needs Accept. Изменение имени, правила или Limits — это Save, и согласие остаётся.",
+      "Даты считает worfy, а не модель: один модуль считает их по правилу в его собственном часовом поясе, и редактор, карточка чата и планировщик используют то, что посчитал main. Один таймер в main, без планировщика ОС: после сна или закрытого worfy catch-up run получает только последняя пропущенная дата, и только если ей не больше 6 часов; остальные получают одну строку Missed. Run, который рестарт worfy прервал меньше часа назад, продолжается сам; иначе он заканчивается как Interrupted.",
+      "На Claude Code git push или gh pr create run-а ждут вашего Allow или Deny не дольше 60 минут; на Codex они отклоняются сразу. Linked machine видит Schedules и их History; с Full access она может только Pause. Schedules и их History — собственное состояние worfy в его папке данных, никогда не в репозитории Project-а."
+    ],
+    "files": {
+      "src/main/schedules/scheduler.ts": "Таймер, catch-up, Missed, 2 часа, три неудачи",
+      "src/main/schedules/run.ts": "Run: проверки, worktree, Session, итог",
+      "src/main/schedules/store.ts": "Хранилище, отпечаток, состояние, 20 Active",
+      "src/shared/schedules/recurrence.ts": "Правило: пресеты, подмножество RRULE, даты, слова",
+      "src/main/schedules/limits.ts": "Порог Limits перед run-ом",
+      "src/main/vendors/claude/push-guard.ts": "Push run-а ждёт владельца",
+      "src/renderer/schedules/SchedulesView.tsx": "Вид и его карточки",
+      "src/renderer/schedules/ScheduleEditor.tsx": "Редактор"
+    },
+    "limits": [
+      "Перед run-ом Limits сравниваются с собственным порогом Schedule, иначе с порогом из Settings → Schedules: окно на 5 часов на 80 %. На пороге или выше run получает Skipped и позже не стартует; идущий run из-за этого никогда не останавливается.",
+      "Run идёт не дольше 2 часов, и run-ы одного Schedule никогда не пересекаются. Schedule никогда не запускается чаще раза в час.",
+      "Не больше 20 Active Schedules на одной Machine; prompt до 20 000 символов; History хранит последние 50 run-ов.",
+      "worfy не может разбудить спящую Machine. На Windows закрытие последнего окна завершает worfy, если переключатель в Settings → General не оставляет его работать в фоне, пока есть активный Schedule."
+    ]
+  }
+}

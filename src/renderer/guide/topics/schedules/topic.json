@@ -1,0 +1,13 @@
+{
+  "sources": [{ "page": "docs/features/schedules.md", "sha": "36c5b5da" }],
+  "files": [
+    "src/main/schedules/scheduler.ts",
+    "src/main/schedules/run.ts",
+    "src/main/schedules/store.ts",
+    "src/shared/schedules/recurrence.ts",
+    "src/main/schedules/limits.ts",
+    "src/main/vendors/claude/push-guard.ts",
+    "src/renderer/schedules/SchedulesView.tsx",
+    "src/renderer/schedules/ScheduleEditor.tsx"
+  ]
+}
