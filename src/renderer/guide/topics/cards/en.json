@@ -98,8 +98,8 @@
     },
     "text": [
       "Each Card has its own origin, worfy-card://<card id>.<project label>, so its page reaches neither the worfy window nor another Card. Every file comes with a Content-Security-Policy, and main refuses new windows and web permissions. The window's own page stays on the app's address: a navigation it starts to any other address is cancelled.",
-      "A Session becomes a Card's last editor, the first choice for worfy.ask, by writing a file into the Card's folder: a Write or Edit call of Claude Code, where a change through Bash does not count, or a file Codex writes. What the agent says about itself does not count.",
-      "A Codex Session gets the Canvas MCP tools over HTTP, served only on 127.0.0.1. Its token is never in a file or in Codex's arguments, and it ends when the process ends. worfy adds 127.0.0.1 and localhost to the process's NO_PROXY, so a proxy the user set does not catch the calls.",
+      "A Session becomes a Card's last editor, the first choice for worfy.ask, by writing a file into the Card's folder: a Write, Edit, MultiEdit or NotebookEdit call of Claude Code, or a file change of Codex. A write through a shell command, by either agent, does not count, and neither does what the agent says about itself.",
+      "worfy adds 127.0.0.1 and localhost to the NO_PROXY of a Codex process, so a proxy the user set does not catch its calls.",
       "A Card is a Result of its Project: its tile in the Project panel and in the Library shows a picture of it. worfy takes the picture from a temporary page of the Card at the size of its Node, and again when the Card's files or data, or worfy's theme, change. That page has no network, data.set writes nothing there, and ask answers \"canceled\". The pictures are kept in the Project's data folder."
     ],
     "files": {

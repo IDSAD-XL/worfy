@@ -65,14 +65,18 @@ Code: `src/renderer/guide/topics/cards/spec.ts:88-103` · key lines: 89, 95, 102
 
 ## 4. Under the hood: Codex и картинка Card
 
-Code: `src/renderer/guide/topics/cards/en.json:102-103` · key lines: 102, 103
+Code: `src/renderer/guide/topics/cards/en.json:101-103` · key lines: 101, 102, 103
 
 ```json
-      "A Codex Session gets the Canvas MCP tools over HTTP, served only on 127.0.0.1. Its token is never in a file or in Codex's arguments, and it ends when the process ends. worfy adds 127.0.0.1 and localhost to the process's NO_PROXY, so a proxy the user set does not catch the calls.",
+      "A Session becomes a Card's last editor, the first choice for worfy.ask, by writing a file into the Card's folder: a Write, Edit, MultiEdit or NotebookEdit call of Claude Code, or a file change of Codex. A write through a shell command, by either agent, does not count, and neither does what the agent says about itself.",
+      "worfy adds 127.0.0.1 and localhost to the NO_PROXY of a Codex process, so a proxy the user set does not catch its calls.",
       "A Card is a Result of its Project: its tile in the Project panel and in the Library shows a picture of it. worfy takes the picture from a temporary page of the Card at the size of its Node, and again when the Card's files or data, or worfy's theme, change. That page has no network, data.set writes nothing there, and ask answers \"canceled\". The pictures are kept in the Project's data folder."
 ```
 
-- Что делает: два абзаца Under the hood, тот же текст — в `ru.json`. Каждое утверждение сверено со строками
+- Что делает: три абзаца Under the hood, тот же текст — в `ru.json`. Последний автор назван, как на странице: вызовы
+  Write, Edit, MultiEdit, NotebookEdit у Claude Code (`cards.md:221-222`) и событие `fileChange` у Codex
+  (`src/main/vendors/codex/mcp.ts:16`, `:385`). Путь Codex по HTTP с token-ом рассказывают шаг 2 схемы и подпись
+  `http-server.ts`, поэтому в тексте осталась только фраза о NO_PROXY. Каждое утверждение сверено со строками
   `cards.md:63-67` и `cards.md:275-281`; таблица «утверждение — источник» — в «Итог» Ticket-а. Таблица файлов Topic-а
   и `topic.json` получили `http-server.ts`, `card-pictures.ts` и `PinnedCardTab.tsx`; `topic.json` называет страницу
   с sha базы PR-а `0ca05c7a`.
@@ -102,4 +106,4 @@ Code: `src/renderer/guide/topics/cards/en.json:102-103` · key lines: 102, 103
    - Строки: `src/renderer/guide/topics/cards/spec.ts:88-103`
 3. Чего не может страница, с которой снимают картинку Card, по сравнению с Card на Canvas?
    - Ответ: у неё нет сети, `data.set` ничего не пишет, `ask` сразу отвечает «canceled».
-   - Строки: `src/renderer/guide/topics/cards/en.json:102-103`
+   - Строки: `src/renderer/guide/topics/cards/en.json:101-103`

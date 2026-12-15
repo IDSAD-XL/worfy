@@ -70,8 +70,10 @@ Topic `cards` сверен с `docs/features/cards.md` на базе PR-а `0ca0
   `canvas-server.ts`, как было. Остальная схема сдвинута на ряд вниз без изменений. Новый шаг 2 — путь Codex.
   Стрелки Codex → `cards/<id>/` нет: петля справа вышла бы за viewBox; что Codex тоже пишет файлы и становится
   последним автором, говорит текст Under the hood.
-- **Under the hood.** Два новых абзаца: MCP-инструменты Codex по HTTP и картинка Card. В абзац о последнем авторе
-  добавлен Codex; в абзац об изоляции — окно, которое остаётся на адресе приложения (`cards-L2`). Таблица файлов: плюс
+- **Under the hood.** Два новых абзаца: NO_PROXY процесса Codex (путь Codex по HTTP с token-ом рассказывают шаг 2
+  Flow и подпись `http-server.ts`) и картинка Card. Абзац о последнем авторе называет вызовы, как страница, и
+  событие `fileChange` у Codex (`src/main/vendors/codex/mcp.ts:16`, `:385`); запись командой shell не считается ни у
+  одного из агентов. Блок Pinned Card ведёт на `results.md`; в абзац об изоляции — окно, которое остаётся на адресе приложения (`cards-L2`). Таблица файлов: плюс
   `http-server.ts`, `card-pictures.ts`, `PinnedCardTab.tsx`.
 - **Уточнение старого текста.** «A Card that is not pinned» в шаге 2 и в limits стало «a Card whose Node is not
   pinned»: на странице «pinned Card» (`cards.md:25`) — закреплённый Node (`CardNode.tsx:63`, `data.node.pinned`), а
@@ -87,11 +89,11 @@ Topic `cards` сверен с `docs/features/cards.md` на базе PR-а `0ca0
 | Pin в деталях Card или «+» → Pin a Card; тот же Card API и те же права; Node-ы не меняются; окно Linked machine ничего не закрепляет | `cards.md:69-71` |
 | Card, чей Node не закреплён, ниже zoom 0.4 показывает только заголовок | `cards.md:21-25`, `src/renderer/canvas/nodes/CardNode.tsx:63` |
 | Страница окна остаётся на адресе приложения; переход на чужой адрес, который она начинает, отменяется | `cards.md:97-98` |
-| Последний автор: Write или Edit у Claude Code, Bash не считается; файл, который пишет Codex | `cards.md:221-224`, `cards.md:285-286` |
-| Claude Code получает инструменты в процессе приложения; Codex — те же по HTTP, только на 127.0.0.1 | `cards.md:275-276` |
-| У каждого процесса Codex свой token из `WORFY_MCP_TOKEN`; запрос без него или с web-страницы — отказ | `cards.md:276-278` |
-| Token не лежит в файле и в аргументах Codex, кончается с процессом | `cards.md:278-279` |
-| worfy добавляет 127.0.0.1 и localhost в NO_PROXY процесса | `cards.md:279-281` |
+| Последний автор: Write, Edit, MultiEdit или NotebookEdit у Claude Code, Bash не считается; изменение файла у Codex | `cards.md:221-224`, `cards.md:285-286`, `src/main/vendors/codex/mcp.ts:16,385` |
+| Claude Code получает инструменты в процессе приложения; Codex — те же по HTTP, только на 127.0.0.1 (шаг 2 Flow) | `cards.md:275-276` |
+| У каждого процесса Codex свой token из `WORFY_MCP_TOKEN`; запрос без него или с web-страницы — отказ (шаг 2 Flow) | `cards.md:276-278` |
+| worfy добавляет 127.0.0.1 и localhost в NO_PROXY процесса Codex | `cards.md:279-281` |
+| Блок Pinned Card ведёт на страницу Results and Library | `results.md:353` |
 | Card — Result; её плитка в панели Project-а и в Library показывает картинку | `cards.md:63-64` |
 | Картинка снимается с временной страницы размером с Node и заново при смене файлов, данных или темы | `cards.md:64-66` |
 | На этой странице нет сети, `data.set` ничего не пишет, `ask` отвечает «canceled» | `cards.md:66-67` |

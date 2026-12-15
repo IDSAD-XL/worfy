@@ -41,7 +41,7 @@ export const CARDS_SCENE: SceneSpec = {
     { id: 'workflow', x: 640, y: 320, group: 'workflow', topic: 'workflow', page: page('workflow') },
     { id: 'data', x: 340, y: 436, group: 'machine' },
     // The same Card, live, as a tab of the Project panel: Tools, as the Card itself.
-    { id: 'pinned', x: 640, y: 436, group: 'tools' },
+    { id: 'pinned', x: 640, y: 436, group: 'tools', page: page('results') },
   ],
   edges: [
     // Out of the Session's right side, apart: its writes and its tool call.
