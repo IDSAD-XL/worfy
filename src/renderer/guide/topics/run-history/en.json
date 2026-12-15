@@ -41,10 +41,10 @@
       "click": "a click",
       "step1": "Run history takes the place of the Canvas. It opens from the Runs View button, Open history on the toast of a stopped run, History by the Autopilot status line of an Epic whose run stopped, Run history in the ⋯ menu right of the Autopilot button, and Open Run history in the Command palette.",
       "step2": "Autopilot writes the run's journal, the frame of the timeline. The transcripts and the gate logs add the details, and GitHub for a Project whose Tickets end with a PR; Tickets without a PR take theirs from the marks file and git. A step no source mentions has no bar.",
-      "step3": "The summary says where the time went: the longest Stages by self time, the work inside Stages, the waits by cause. Below it the timeline: the Waits lane, the Orchestrator lane and the tree Run → Wave → Ticket → Stage → work.",
+      "step3": "The header names the run, its Waves, how it stopped and its Tickets done; the summary says where the time went, by Stage, by work and by wait. Below them the timeline: the Waits lane, the Orchestrator lane, where an i marks a refused dialog or a person stepping in, and the tree Run → Wave → Ticket → Stage → work.",
       "step4": "The filter field takes a Ticket, an agent, a PR or a word of a reason; Problems only keeps the failures, retries, blocks and waits. A click on a bar or a row opens the detail panel: Overview, Links and Source.",
       "step5": "Where the Limits went says what share of the 7-day window the run took, an estimate from tokens marked ≈, beside the journal's actual share. Its tabs: Tickets, Roles, Rounds, Models and Cache losses.",
-      "step6": "Under the detail panel, a run with Auto-approval decisions shows the Auto-approval block. A run in which the Harness's guard hook refused a call shows Guard · N refused in the header and the Guard block."
+      "step6": "Under the detail panel, a run with Auto-approval decisions shows the Auto-approval block. A run in which the Harness's guard hook refused a call shows Guard · N refused in the header and the Guard block. A request the approval policy answered is a line of the Auto-approval block, not a refused dialog, and has no i mark."
     }
   },
   "underTheHood": {
@@ -105,7 +105,8 @@
     "limits": [
       "Run history keeps no copy: transcripts last as long as Claude Code keeps them, 30 days by default, and gate run records 31 days. worfy never cleans the journal.",
       "Where the Limits went has no estimate while the week is used less than 5 %; a run on Codex shows its tokens and no share of the week.",
-      "The estimate cannot see other Machines, claude.ai, the Live summary or Terminal AI: Not counted is the journal's actual share less the estimate, shown only when the actual counted every Wave."
+      "The estimate cannot see other Machines, claude.ai, the Live summary or Terminal AI: Not counted is the journal's actual share less the estimate, shown only when the actual counted every Wave.",
+      "A Linked machine opens the Run history of a Project of this Machine while Linked machines can work with my Projects is on; read-only access is enough, and Open in Sequence shows no turn there."
     ]
   }
 }

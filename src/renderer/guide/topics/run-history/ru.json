@@ -41,10 +41,10 @@
       "click": "клик",
       "step1": "Run history встаёт на место Canvas. Экран открывают кнопка вида Runs, Open history на toast-е остановленного run-а, History у строки статуса Autopilot на Epic-е, чей run остановлен, Run history в меню ⋯ справа от кнопки Autopilot и Open Run history в Command palette.",
       "step2": "Autopilot пишет журнал run-а — каркас оси времени. Детали добавляют transcript-ы и логи gate, а у Project-а, чьи Ticket-ы заканчиваются PR, ещё GitHub; Ticket-ы без PR берут их из файла отметок и git. Шага, о котором не говорит ни один источник, на оси нет.",
-      "step3": "Сводка говорит, куда ушло время: самые долгие Stage-и по собственному времени, работа внутри Stage-ей, ожидания по причинам. Под ней ось времени: дорожка Waits, дорожка Orchestrator-а и дерево Run → Wave → Ticket → Stage → работа.",
+      "step3": "Шапка называет run, его Wave-ы, как он остановился и сколько Ticket-ов done; сводка говорит, куда ушло время, — по Stage-ам, по работе и по ожиданиям. Под ними ось времени: дорожка Waits, дорожка Orchestrator-а, где i отмечает отказанный диалог или вмешательство человека, и дерево Run → Wave → Ticket → Stage → работа.",
       "step4": "Поле фильтра принимает Ticket, агента, PR или слово причины; Problems only оставляет сбои, повторы, блоки и ожидания. Клик по полосе или строке открывает панель деталей: Overview, Links и Source.",
       "step5": "Where the Limits went говорит, какую долю 7-дневного окна взял run: оценку по tokens со знаком ≈ рядом с фактической долей из журнала. Вкладки: Tickets, Roles, Rounds, Models и Cache losses.",
-      "step6": "Под панелью деталей run с решениями Auto-approval показывает блок Auto-approval. Run, в котором guard hook Harness-а отказал вызову, показывает Guard · N refused в шапке и блок Guard."
+      "step6": "Под панелью деталей run с решениями Auto-approval показывает блок Auto-approval. Run, в котором guard hook Harness-а отказал вызову, показывает Guard · N refused в шапке и блок Guard. Запрос, на который ответила политика одобрения, — строка блока Auto-approval, а не отказанный диалог, и отметки i у него нет."
     }
   },
   "underTheHood": {
@@ -105,7 +105,8 @@
     "limits": [
       "Run history не хранит копии: transcript-ы живут, пока их хранит Claude Code, по умолчанию 30 дней, записи gate run-ов — 31 день. Журнал worfy никогда не чистит.",
       "Where the Limits went не даёт оценки, пока неделя использована меньше чем на 5 %; run на Codex показывает свои tokens без доли недели.",
-      "Оценка не видит другие Machine, claude.ai, Live summary и Terminal AI: Not counted — фактическая доля из журнала минус оценка, и она видна, только когда фактическая доля учла каждую Wave."
+      "Оценка не видит другие Machine, claude.ai, Live summary и Terminal AI: Not counted — фактическая доля из журнала минус оценка, и она видна, только когда фактическая доля учла каждую Wave.",
+      "Linked machine открывает Run history Project-а этой Machine, пока включено Linked machines can work with my Projects; хватает доступа только на чтение, а Open in Sequence там не показывает ход."
     ]
   }
 }
