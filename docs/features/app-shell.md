@@ -694,6 +694,7 @@ they stay above the window.
 | App | Health | The First run checks with their actions and "Check again". Opening the section checks. A pressed button shows its work with a spinner and its own words ("Checking…", "Installing…", "Downloading…"), and its row says "Running…" (every row says "Checking…" while "Check again" runs); the other buttons are off, and their tooltip says another check is running. A long action (npm, qmd models, qmd collections, the Harness) names its step and the time it has taken under its row |
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |
+| App | Diagnostics | How often, by day over the last 14 days, the main process held its thread over 200 ms and a window took 100 ms or more for one frame, with the newest lines of both logs; Open log folder and Record CPU profile: see [Storage and diagnostics](storage-and-diagnostics.md#settings--diagnostics) |
 | Agents | Assistant | The Assistant on this Machine: its switch, work hours, checks of sources and notifications, its duties, usage and limits, and the rules it remembers: see [Assistant](assistant.md) |
 | Agents | Claude memory | What Claude Code remembers for each repository of the active Project: see [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | The switches and models of Terminal AI: see [Terminal](terminal.md) |
