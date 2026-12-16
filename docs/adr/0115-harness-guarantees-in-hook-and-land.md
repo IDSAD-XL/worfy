@@ -166,3 +166,18 @@ Bash; агент мог слить PR мимо условия merge (`gh pr merg
   (раздел 6); остальные условия merge `land` — draft, `review`, `ci-ok`, Check-и, Code story, красный main branch,
   documents only. Строки «Отметка `owner` тем же токеном» и «Слабее в трёх видах Project-а» в разделе «Что описано, а не
   закрыто» и первая строка «Последствий» больше не действуют.
+- **2026-12-16 — пункт 2: агент предлагает поле условия merge, но не пишет его** (Epic `worfy-profile-proposal`,
+  решение D6 его [spec](../../.scratch/worfy-profile-proposal/spec.md); Ticket
+  [06](../../.scratch/worfy-profile-proposal/issues/06-текст-guard-подсказка-land-и-amendment-adr-0115.md)). Session в
+  приложении worfy может предложить одно из шести полей — `workflow.ci_check`, `workflow.merge`, `workflow.ci`,
+  `workflow.ci_batch_run`, `worktree.base`, `tickets.root` — через tool `profile_propose` server-а `worfy-canvas`.
+  Предложение ничего не пишет: оно становится запросом permission этой Session, карточкой с ответами Accept и Decline.
+  Запись — только клик владельца Accept; тогда main-процесс пишет поле через `bin/profile-set`: `--check` по schema,
+  затем `--set --expect <fingerprint>`, так что Profile, изменённый после показа карточки, не перезаписывается. Сам
+  `profile-set` этих полей агенту по-прежнему запрещён (`profile-set-merge-fields`, id тот же); `workflow.pipeline` и
+  целые объекты `workflow`, `tickets`, `worktree` не предлагаются. Основание — ADR-0098
+  ([`0098-approval-policy.md`](0098-approval-policy.md), «Почему режим не в Profile»): настройка, которая разрешает
+  агенту больше, не лежит там, где агент её сам переключит. Здесь агент её не переключает: ответить на карточку может
+  только человек, ни approval policy, ни режим permission, ни Always allow на неё не отвечают. Текст отказа guard-а для
+  шести полей и подсказка при ответе `land` «names no workflow.ci_check» называют `profile_propose` условно — «если
+  он у этой Session есть»: Harness ставится и без приложения, и там у Session нет `worfy-canvas`.
