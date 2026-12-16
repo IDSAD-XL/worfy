@@ -7,13 +7,13 @@ import { LivingScene } from '../../scene/LivingScene'
 import type { SceneSpec } from '../../scene/model'
 
 const SPEC: SceneSpec = {
-  width: 660,
+  width: 690,
   height: 230,
   blocks: [
     { id: 'menu', x: 20, y: 30, group: 'workflow' },
     { id: 'palette', x: 20, y: 142, group: 'agents' },
-    { id: 'guide', x: 250, y: 86, group: 'harness' },
-    { id: 'topics', x: 480, y: 86, group: 'tools' },
+    { id: 'guide', x: 270, y: 86, group: 'harness' },
+    { id: 'topics', x: 510, y: 86, group: 'tools' },
   ],
   edges: [
     { from: 'menu', to: 'guide', label: 'opens' },

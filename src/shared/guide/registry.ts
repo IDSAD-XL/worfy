@@ -21,14 +21,14 @@ export interface GuideTopicEntry {
 
 /** In the order of the Guide's list; the first one shown is the Topic the Guide opens at. */
 export const GUIDE_TOPICS: readonly GuideTopicEntry[] = [
-  { id: 'map-of-worfy', title: 'Map of worfy', keys: ['overview', 'concepts', 'how worfy fits together'] },
+  { id: 'map-of-worfy', title: 'Map of worfy', keys: ['worfy overview', 'concepts', 'how worfy fits together'] },
   { id: 'autopilot', title: 'Autopilot', keys: ['run waves', 'unattended', 'stop autopilot', 'force stop', 'journal'] },
-  { id: 'canvas', title: 'Canvas', keys: ['done shelf', 'focus mode'] },
+  { id: 'canvas', title: 'Canvas', keys: ['done shelf', 'focus mode', 'returns'] },
   { id: 'sessions', title: 'Sessions', keys: ['subagent', 'transcript', 'limits', 'claude home', 'sequence', 'turn', 'work track'] },
-  { id: 'browser', title: 'Browser', keys: ['chromium', 'sign-in', 'origins'] },
+  { id: 'browser', title: 'Browser', keys: ['chromium', 'browser profile', 'origins'] },
   { id: 'terminal', title: 'Terminal', keys: ['terminal ai', 'shell', 'zsh'] },
   { id: 'harness', title: 'Harness', keys: ['plugin', 'skills', 'hooks', 'profile'] },
-  { id: 'workflow', title: 'Workflow', keys: ['pipeline', 'binding', 'epics and tickets', 'epic overview', 'spec'] },
+  { id: 'workflow', title: 'Workflow', keys: ['stepper', 'binding', 'epics and tickets', 'epic overview', 'spec'] },
   { id: 'cards', title: 'Cards', keys: ['card api', 'canvas mcp', 'create_card', 'window.worfy'] },
   { id: 'link', title: 'Link', keys: ['linked machine', 'tailscale', 'pairing code'] },
   { id: 'gate-and-github', title: 'Gate and GitHub', keys: ['gate full', 'ci badges', 'verdict'] },

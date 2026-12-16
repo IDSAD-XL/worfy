@@ -24,11 +24,11 @@ import type { SceneSpec } from '../../scene/model'
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const CARDS_SCENE: SceneSpec = {
-  width: 820,
+  width: 900,
   height: 510,
   frames: [{ block: 'canvas', kind: 'canvas', x: 16, y: 40, width: 520, height: 350 }],
   // The Project panel is not the Canvas: the tab Pinned Card stands under its own caption.
-  regions: [{ label: 'panelArea', x: 640, y: 424 }],
+  regions: [{ label: 'panelArea', x: 720, y: 424 }],
   blocks: [
     // On the Canvas.
     { id: 'canvas', x: 32, y: 24, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },
@@ -36,12 +36,12 @@ export const CARDS_SCENE: SceneSpec = {
     { id: 'card', x: 340, y: 220, group: 'tools' },
     { id: 'orchestrator', x: 40, y: 300, group: 'harness', topic: 'sessions', page: page('sessions') },
     // Outside the Canvas: not Nodes.
-    { id: 'files', x: 640, y: 60, group: 'machine' },
-    { id: 'canvasMcp', x: 640, y: 190, group: 'agents' },
-    { id: 'workflow', x: 640, y: 320, group: 'workflow', topic: 'workflow', page: page('workflow') },
+    { id: 'files', x: 720, y: 60, group: 'machine' },
+    { id: 'canvasMcp', x: 720, y: 190, group: 'agents' },
+    { id: 'workflow', x: 720, y: 320, group: 'workflow', topic: 'workflow', page: page('workflow') },
     { id: 'data', x: 340, y: 436, group: 'machine' },
     // The same Card, live, as a tab of the Project panel: Tools, as the Card itself.
-    { id: 'pinned', x: 640, y: 436, group: 'tools', page: page('results') },
+    { id: 'pinned', x: 720, y: 436, group: 'tools', page: page('results') },
   ],
   edges: [
     // Out of the Session's right side, apart: its writes and its tool call.
@@ -49,9 +49,9 @@ export const CARDS_SCENE: SceneSpec = {
     { from: 'session', to: 'canvasMcp', label: 'createCard', fromShift: 12 },
     { from: 'canvasMcp', to: 'files', label: 'makesFolder' },
     // Into the Card's right side, apart: the files, the tool and the workflow.
-    { from: 'files', to: 'card', label: 'reloads', fromShift: 14, toShift: -18 },
+    { from: 'files', to: 'card', label: 'reloads', fromShift: 14, toShift: -18, labelAt: 0.45 },
     { from: 'canvasMcp', to: 'card', label: 'makesNode' },
-    { from: 'workflow', to: 'card', label: 'snapshot', toShift: 18 },
+    { from: 'workflow', to: 'card', label: 'snapshot', toShift: 18, labelAt: 0.43 },
     { from: 'card', to: 'data', label: 'saves' },
     // Into the Session from below, away from the two Edges that leave its right side.
     { from: 'card', to: 'session', label: 'ask', fromShift: -12, toSide: 'bottom' },

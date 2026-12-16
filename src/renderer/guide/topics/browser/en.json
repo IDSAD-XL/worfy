@@ -72,7 +72,8 @@
     },
     "text": [
       "Each page is a <webview> that a layer under all Nodes draws at its frame, so the Canvas zoom scales it and other Nodes cover it. It has no preload and no Node integration, and runs in the sandbox.",
-      "Main holds the state of every Browser and checks the sleep rules once a second. While a Session drives, a main-frame navigation off the profile's origins is cancelled in CDP's Fetch domain."
+      "Main holds the state of every Browser and checks the sleep rules once a second. While a Session drives, a main-frame navigation off the profile's origins is cancelled in CDP's Fetch domain.",
+      "A Session of Claude Code gets worfy-browser in worfy's process; a Codex Session gets the same server over HTTP on 127.0.0.1, with a token of its own. A page that lands on its profile's sign-in page, or whose main document answers 401, has lost its sign-in. Health check then shows one \"Browser profile\" row in the Project's group, failed and not critical, naming each such profile, and \"Open Browser\" shows the Browser where the sign-in expired last."
     ],
     "files": {
       "src/main/browser/live.ts": "Life, control and owner of each Browser",
@@ -80,7 +81,8 @@
       "src/main/browser/cdp.ts": "The CDP session on one page",
       "src/main/mcp/browser-server.ts": "The MCP server and its tools",
       "src/renderer/canvas/overlays/BrowserLayer.tsx": "The layer of pages",
-      "src/main/browser/profiles.ts": "The Browser profiles of a Project"
+      "src/main/browser/profiles.ts": "The Browser profiles of a Project",
+      "src/main/vendors/codex/mcp.ts": "worfy's MCP servers over HTTP for a Codex Session"
     },
     "limits": [
       "Live at once: 3 Browsers by default, up to 10, for the whole Machine. By default a Live one can sleep after 30 s off screen or 5 min unused.",

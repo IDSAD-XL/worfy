@@ -4,7 +4,7 @@
     "Pull requests is the PR inbox of a Project: your open pull requests and the reviews asked of you, grouped by whose move it is, with their review threads. It writes to GitHub only on your click: a reply on Send, a review on Submit review. Changes shows what a Ticket changed in its repositories, read from git."
   ],
   "scene": {
-    "description": "Pull requests and Changes in worfy. GitHub, the Project's repositories, is read into the Pull requests view; main sorts the PRs into groups by whose move it is. From the view, Start review opens Review mode, and Submit review takes the review up to GitHub. Draft replies starts a Session with skill pr-reply, which writes a draft reply; Send takes the reply up to GitHub. At the bottom, Changes on a Ticket opens the Changes view, which reads the repository with git and writes nothing.",
+    "description": "Pull requests and Changes in worfy. GitHub, the Project's repositories, is read into the Pull requests view; main sorts the PRs into groups by whose move it is. From the view, Start review opens Review mode, and Submit review takes the review up to GitHub. Draft replies starts a Session with skill pr-reply, which writes a draft reply; Send takes the reply up to GitHub. At the bottom, Changes on a Ticket opens the Changes view, which reads the repository with git and writes nothing. Code story on a PR opens the Code story of the PR's Ticket.",
     "labels": {
       "github": "GitHub",
       "githubNote": "the Project's repositories",
@@ -14,6 +14,8 @@
       "groupsNote": "computed by main on each read",
       "review": "Review mode",
       "reviewNote": "a draft on this machine",
+      "codeStory": "Code story",
+      "codeStoryNote": "a PR's button: its Ticket's story",
       "session": "Session",
       "sessionNote": "skill pr-reply; posts nothing",
       "reply": "Draft reply",

@@ -5,7 +5,7 @@
     "By itself it does only a short closed list of worfy's own steps, such as continuing a Session after the Limits reset; everything else it proposes, and you decide. It writes no code, queues no Epic and posts nothing outside worfy. It is off until you turn it on."
   ],
   "scene": {
-    "description": "The Assistant on one Machine. Messages of Slack and Jira, read as data, and the events of the Projects go to the attention core in main, which turns them into items. The section of the Assistant lists the items, and the items that wait go to the Assistant; the Limits may hold a wake. The Assistant asks the closed list for a step, which sends a fixed text to a Session of a Project, and proposes everything else to you in its section. While the section is not in front, a speech card tells of new items from the core. The items of a Linked machine, another Machine, show in the section, read-only.",
+    "description": "The Assistant on one Machine. Messages of Slack and Jira, read as data, and the events of the Projects go to the attention core in main, which turns them into items. The section of the Assistant lists the items, and the items that wait go to the Assistant; the Limits may hold a wake. The Assistant asks the closed list for a step, which sends a fixed text to a Session of a Project, and proposes everything else to you in its section. While the section is not in front, a speech card tells of new items from the core. The items of a Linked machine, another Machine, show in the section, read-only. A Schedule changes only by your click on the card the Assistant proposes.",
     "labels": {
       "thisMachine": "THIS MACHINE",
       "otherMachine": "OTHER MACHINE",
@@ -21,6 +21,8 @@
       "assistantNote": "one per Machine, off at first",
       "limits": "Limits",
       "limitsNote": "5-hour and 7-day windows",
+      "schedule": "Schedule",
+      "scheduleNote": "changed only by your click",
       "speech": "Speech card",
       "speechNote": "at its rail icon, one item",
       "section": "Assistant section",

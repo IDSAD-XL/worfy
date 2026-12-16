@@ -807,7 +807,8 @@ function epicOverviewCommands({ project, model }: CommandContext): PaletteComman
     group: 'View',
     title: 'Open epic overview',
     detail: `Epic ${epic.epic}`,
-    keys: [`epic overview ${epic.epic}`, `overview ${epic.epic}`, `spec ${epic.epic}`],
+    // 'epic overview' as a key too: the Topic Workflow of the Guide has it, and a Topic yields to a command of its words.
+    keys: ['epic overview', `epic overview ${epic.epic}`, `overview ${epic.epic}`, `spec ${epic.epic}`],
     run: () => {
       openEpicOverview(projectId, epic.epic, 'outside')
       return undefined

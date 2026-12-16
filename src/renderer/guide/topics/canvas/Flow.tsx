@@ -37,8 +37,8 @@ const SPEC: SceneSpec = {
     { from: 'mcp', to: 'store', label: 'sameOps' },
     { from: 'store', to: 'file', label: 'save', fromSide: 'right', toSide: 'top' },
     { from: 'workflow', to: 'epics', label: 'model' },
-    { from: 'epics', to: 'elk', label: 'request', fromShift: -40, toShift: -40 },
-    { from: 'elk', to: 'epics', label: 'places', fromShift: 40, toShift: 40 },
+    { from: 'epics', to: 'elk', label: 'request', fromShift: -36, toShift: -36 },
+    { from: 'elk', to: 'epics', label: 'places', fromShift: 44, toShift: 44 },
     { from: 'epics', to: 'reactflow', label: 'frames' },
   ],
   steps: [

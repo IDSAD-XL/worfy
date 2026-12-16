@@ -72,7 +72,8 @@
     },
     "text": [
       "Каждая страница — <webview>, который слой под всеми Node-ами рисует на месте рамки, поэтому zoom Canvas её масштабирует, а другие Node-ы закрывают. У неё нет preload и Node integration, и она работает в sandbox.",
-      "Main хранит состояние каждого Browser и раз в секунду проверяет правила сна. Пока Session ведёт Browser, переход главного frame за пределы origin-ов profile отменяется в домене Fetch протокола CDP."
+      "Main хранит состояние каждого Browser и раз в секунду проверяет правила сна. Пока Session ведёт Browser, переход главного frame за пределы origin-ов profile отменяется в домене Fetch протокола CDP.",
+      "Session Claude Code получает worfy-browser в процессе worfy, а Codex Session — тот же сервер по HTTP на 127.0.0.1, со своим token-ом. Страница, которая попала на страницу входа своего profile или чей главный документ ответил 401, потеряла вход. Тогда Health check показывает в группе Project-а одну строку «Browser profile», упавшую и некритичную, с каждым таким profile, а «Open Browser» показывает Browser, где вход истёк последним."
     ],
     "files": {
       "src/main/browser/live.ts": "Жизнь, управление и владелец каждого Browser",
@@ -80,7 +81,8 @@
       "src/main/browser/cdp.ts": "Сессия CDP на одной странице",
       "src/main/mcp/browser-server.ts": "MCP-сервер и его инструменты",
       "src/renderer/canvas/overlays/BrowserLayer.tsx": "Слой страниц",
-      "src/main/browser/profiles.ts": "Browser profile-ы Project-а"
+      "src/main/browser/profiles.ts": "Browser profile-ы Project-а",
+      "src/main/vendors/codex/mcp.ts": "MCP-серверы worfy по HTTP для Codex Session"
     },
     "limits": [
       "Live сразу: по умолчанию 3 Browser-а, можно до 10, на всю Machine. По умолчанию Live Browser может уснуть через 30 с вне экрана или через 5 мин без использования.",

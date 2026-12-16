@@ -28,6 +28,8 @@ export const PULL_REQUESTS_SCENE: SceneSpec = {
     { id: 'inbox', x: 380, y: 300, group: 'workflow' },
     { id: 'groups', x: 372, y: 370, group: 'workflow', shape: 'chip', width: 176 },
     { id: 'review', x: 60, y: 170, group: 'workflow' },
+    // Code story of a PR row: the story of the PR's Ticket.
+    { id: 'codeStory', x: 60, y: 300, group: 'workflow', topic: 'code-stories', page: page('code-stories') },
     { id: 'reply', x: 700, y: 170, group: 'workflow' },
     { id: 'session', x: 700, y: 300, group: 'agents', topic: 'sessions', page: page('sessions') },
     // The bottom row: a Ticket, its Changes view, the repository it reads.

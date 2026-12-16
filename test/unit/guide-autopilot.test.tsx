@@ -1,10 +1,13 @@
 // The two diagrams of the Guide's Topic Autopilot (worfy-guide ticket 06): a thing drawn in both has
-// the same colour group in both, so the reader sees one Orchestrator, not two.
+// the same colour group in both, so the reader sees one Orchestrator, not two. And the labels of every
+// Topic's diagrams (worfy-guide-refresh ticket 23): none covers a label, a block, an area caption or a frame.
+import type { ComponentType, ReactElement } from 'react'
 import { describe, expect, it } from 'vitest'
+import { GUIDE_CONTENT, GUIDE_STRINGS, type SceneProps } from '../../src/renderer/guide/content'
 import en from '../../src/renderer/guide/topics/autopilot/en.json'
 import ru from '../../src/renderer/guide/topics/autopilot/ru.json'
 import { AUTOPILOT_FLOW, AUTOPILOT_SCENE } from '../../src/renderer/guide/topics/autopilot/spec'
-import { boxOf, edgeId, edgeShape, litParts, type Box, type SceneSpec } from '../../src/renderer/guide/scene/model'
+import { boxOf, edgeId, edgeShape, labelBox, litParts, type Box, type SceneSpec } from '../../src/renderer/guide/scene/model'
 
 /** Each block of `spec` by its English title. */
 function byTitle(spec: SceneSpec, labels: Readonly<Record<string, string>>): Map<string, string> {
@@ -28,17 +31,36 @@ describe('the diagrams of the Topic Autopilot', () => {
   })
 })
 
-// worfy-guide-refresh ticket 06, review round 1: step 6 lit «records the run» and «read back at
-// start» on top of each other. Whatever is lit at once — a step of the player, or a block under the
-// pointer with its Edges — no label of an Edge covers another lit label or any block. The pill is
-// sized as LivingScene.tsx draws it before the real text width replaces the estimate: 6.2 units a
-// character plus 14, 19 high, centred on the middle of the curve.
-describe('the labels of the Topic Autopilot', () => {
-  const CHAR = 6.2
-  const PADDING = 14
-  const HEIGHT = 19
+// worfy-guide-refresh ticket 06, review round 1: step 6 of Autopilot lit «records the run» and «read
+// back at start» on top of each other. Ticket 23 made the check every Topic's: in each diagram, Scene
+// and Flow, in both languages, whatever is lit at once — a step of the player, or a block under the
+// pointer with its Edges — no label of an Edge covers another lit label, a block, an area caption or a
+// frame's border (0 units of overlap; the corners of a frame count as its border), or leaves the
+// diagram. The pill is labelBox, as LivingScene.tsx draws it before the real text width replaces the
+// estimate. Each Scene.tsx and Flow.tsx is a function that hands its spec to LivingScene: called, it
+// gives the element, and the element's props the spec.
+describe('the labels of every Topic', () => {
+  /** About how wide a character of an 11 px area caption is: capitals, semibold, 0.06em apart. */
+  const CAPTION_CHAR = 7.2
+  const CAPTION_HEIGHT = 13
 
   const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  /** Whether the line from (x1, y1) to (x2, y2), level or upright, touches `box`. */
+  const touches = (box: Box, x1: number, y1: number, x2: number, y2: number): boolean =>
+    box.x <= Math.max(x1, x2) && Math.min(x1, x2) <= box.x + box.width && box.y <= Math.max(y1, y2) && Math.min(y1, y2) <= box.y + box.height
+
+  type Draw = (props: SceneProps) => ReactElement<{ spec: SceneSpec }>
+  const specOf = (draw: ComponentType<SceneProps>): SceneSpec => (draw as Draw)({ labels: {}, strings: GUIDE_STRINGS.en }).props.spec
+
+  const diagrams = [...GUIDE_CONTENT.values()].flatMap((topic) => {
+    const each: [string, SceneSpec, Readonly<Record<string, string>>][] = []
+    for (const language of ['en', 'ru'] as const) {
+      const text = topic.text[language]
+      if (topic.Scene !== null) each.push([`${topic.id}, scene, ${language}`, specOf(topic.Scene), text.scene.labels])
+      if (topic.Flow !== null) each.push([`${topic.id}, flow, ${language}`, specOf(topic.Flow), text.underTheHood.flow?.labels ?? {}])
+    }
+    return each
+  })
 
   /** Every lit state of `spec`: each step, and each block under the pointer. */
   function states(spec: SceneSpec): [string, ReadonlySet<string>][] {
@@ -50,32 +72,49 @@ describe('the labels of the Topic Autopilot', () => {
   function collisions(spec: SceneSpec, labels: Readonly<Record<string, string>>): string[] {
     const byId = new Map(spec.blocks.map((block) => [block.id, block]))
     const pill = new Map(
-      spec.edges.map((edge) => {
-        const middle = edgeShape(byId.get(edge.from)!, byId.get(edge.to)!, edge).middle
-        const width = (labels[edge.label ?? ''] ?? '').length * CHAR + PADDING
-        return [edgeId(edge), { x: middle.x - width / 2, y: middle.y - HEIGHT / 2, width, height: HEIGHT }]
-      }),
+      spec.edges
+        .filter((edge) => edge.label !== undefined)
+        .map((edge) => [edgeId(edge), labelBox(edgeShape(byId.get(edge.from)!, byId.get(edge.to)!, edge).label, labels[edge.label!] ?? '')]),
     )
+    const captions = (spec.regions ?? []).map((region) => {
+      const text = labels[region.label] ?? region.label
+      return { id: region.label, box: { x: region.x, y: region.y - 10, width: text.length * CAPTION_CHAR, height: CAPTION_HEIGHT } }
+    })
     const found = new Set<string>()
     for (const [state, edges] of states(spec)) {
-      const lit = [...edges]
+      const lit = [...edges].filter((id) => pill.has(id))
       for (const [i, id] of lit.entries()) {
-        for (const other of lit.slice(i + 1)) if (overlap(pill.get(id)!, pill.get(other)!)) found.add(`${state}: ${id} × ${other}`)
-        for (const block of spec.blocks) if (overlap(pill.get(id)!, boxOf(block))) found.add(`${state}: ${id} × block ${block.id}`)
-        const { x, y, width, height } = pill.get(id)!
-        if (x < 0 || y < 0 || x + width > spec.width || y + height > spec.height) found.add(`${state}: ${id} off the diagram`)
+        const box = pill.get(id)!
+        for (const other of lit.slice(i + 1)) if (overlap(box, pill.get(other)!)) found.add(`${state}: ${id} × ${other}`)
+        for (const block of spec.blocks) if (overlap(box, boxOf(block))) found.add(`${state}: ${id} × block ${block.id}`)
+        for (const caption of captions) if (overlap(box, caption.box)) found.add(`${state}: ${id} × caption ${caption.id}`)
+        for (const { block, x, y, width, height } of spec.frames ?? []) {
+          const sides = [touches(box, x, y, x + width, y), touches(box, x, y + height, x + width, y + height), touches(box, x, y, x, y + height), touches(box, x + width, y, x + width, y + height)]
+          if (sides.some(Boolean)) found.add(`${state}: ${id} × frame ${block}`)
+        }
+        if (box.x < 0 || box.y < 0 || box.x + box.width > spec.width || box.y + box.height > spec.height) found.add(`${state}: ${id} off the diagram`)
       }
     }
     return [...found]
   }
 
-  it.each([
-    ['scene, en', AUTOPILOT_SCENE, en.scene.labels],
-    ['scene, ru', AUTOPILOT_SCENE, ru.scene.labels],
-    ['flow, en', AUTOPILOT_FLOW, en.underTheHood.flow.labels],
-    ['flow, ru', AUTOPILOT_FLOW, ru.underTheHood.flow.labels],
-  ])('%s: no lit label covers another lit label or a block, or leaves the diagram', (_diagram, spec, labels) => {
+  it('reach every Topic with a diagram, Autopilot among them', () => {
+    expect(diagrams.map(([name]) => name)).toEqual(expect.arrayContaining(['autopilot, scene, en', 'autopilot, flow, ru', 'map-of-worfy, scene, en']))
+    expect(diagrams.length).toBeGreaterThanOrEqual(4 * 20)
+  })
+
+  it.each(diagrams)('%s: no lit label covers another lit label, a block, an area caption or a frame, or leaves the diagram', (_diagram, spec, labels) => {
     expect(collisions(spec, labels)).toEqual([])
+  })
+
+  it.each(diagrams)('%s: every block, area caption, Edge label and step has its text', (_diagram, spec, labels) => {
+    const keys = [
+      ...spec.blocks.map((block) => block.id),
+      ...(spec.regions ?? []).map((region) => region.label),
+      ...spec.edges.flatMap((edge) => (edge.label === undefined ? [] : [edge.label])),
+      ...(spec.steps ?? []).map((step) => step.caption),
+    ]
+    expect(keys.filter((key) => labels[key] === undefined)).toEqual([])
   })
 })
 

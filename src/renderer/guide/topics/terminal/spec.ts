@@ -29,8 +29,8 @@ export const TERMINAL_SCENE: SceneSpec = {
   ],
   edges: [
     // There and back between the Node and its shell: two level lines, apart.
-    { from: 'terminal', to: 'shell', label: 'keys', fromShift: -12, toShift: -12 },
-    { from: 'shell', to: 'terminal', label: 'output', fromShift: 12, toShift: 12 },
+    { from: 'terminal', to: 'shell', label: 'keys', fromShift: -12, toShift: -12, labelAt: 0.75 },
+    { from: 'shell', to: 'terminal', label: 'output', fromShift: 12, toShift: 12, labelAt: 0.39 },
     { from: 'shell', to: 'folder', label: 'startsIn' },
     { from: 'other', to: 'shell', label: 'sameShell' },
     // Down to Terminal AI and back up, side by side.

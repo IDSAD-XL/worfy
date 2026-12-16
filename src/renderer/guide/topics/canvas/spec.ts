@@ -51,9 +51,9 @@ export const CANVAS_SPEC: SceneSpec = {
     { from: 'ticket1', to: 'wave', label: 'readyNow', fromSide: 'top', toSide: 'bottom' },
     // From the top of the tab's right side to the overview's left side, above the Session's top edge.
     { from: 'epic', to: 'overview', label: 'doubleClick', fromSide: 'right', toSide: 'left', fromShift: -14 },
-    { from: 'session', to: 'focus', label: 'focusKey', toShift: -16 },
-    { from: 'card', to: 'focus', label: 'focusKey' },
-    { from: 'terminal', to: 'focus', label: 'focusKey', toShift: 16 },
+    { from: 'session', to: 'focus', label: 'focusKey', toShift: -16, labelAt: 0.61 },
+    { from: 'card', to: 'focus', label: 'focusKey', labelAt: 0.58 },
+    { from: 'terminal', to: 'focus', label: 'focusKey', toShift: 16, labelAt: 0.61 },
   ],
   steps: [
     { caption: 'step1', blocks: ['canvas', 'session', 'card', 'terminal', 'browser', 'note', 'image'] },

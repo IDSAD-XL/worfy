@@ -11,7 +11,7 @@ const page = (name: string): string => `docs/features/${name}.md`
 
 export const ASSISTANT_SCENE: SceneSpec = {
   width: 860,
-  height: 440,
+  height: 540,
   // Position means belonging: everything is on this Machine but the Linked machine, under a title of its own.
   regions: [
     { label: 'thisMachine', x: 16, y: 24 },
@@ -26,6 +26,8 @@ export const ASSISTANT_SCENE: SceneSpec = {
     { id: 'core', x: 330, y: 40, group: 'machine' },
     { id: 'assistant', x: 330, y: 200, group: 'agents' },
     { id: 'limits', x: 330, y: 360, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
+    // A Schedule, which the Assistant only proposes to change: your click on its card does.
+    { id: 'schedule', x: 330, y: 460, group: 'agents', topic: 'schedules', page: page('schedules') },
     // What the person sees: the section, its speech card, and what waits on a Linked machine.
     { id: 'speech', x: 640, y: 40, group: 'machine' },
     { id: 'section', x: 640, y: 200, group: 'machine' },
@@ -51,7 +53,7 @@ export const ASSISTANT_SCENE: SceneSpec = {
     { caption: 'step2', blocks: ['sources', 'projects', 'core', 'section'] },
     { caption: 'step3', blocks: ['core', 'assistant', 'limits'] },
     { caption: 'step4', blocks: ['assistant', 'closedList', 'projects'] },
-    { caption: 'step5', blocks: ['assistant', 'section'] },
+    { caption: 'step5', blocks: ['assistant', 'section', 'schedule'] },
     { caption: 'step6', blocks: ['core', 'speech', 'section', 'linked'], edges: ['core->speech', 'linked->section'] },
   ],
 }

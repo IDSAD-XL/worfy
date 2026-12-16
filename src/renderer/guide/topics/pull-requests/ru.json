@@ -4,7 +4,7 @@
     "Pull requests — PR inbox Project-а: ваши открытые pull request-ы и review, о которых просят вас, по группам — чей сейчас ход, с их review threads. В GitHub он пишет только по вашему клику: ответ — по Send, review — по Submit review. Changes показывает, что Ticket изменил в своих репозиториях, по данным git."
   ],
   "scene": {
-    "description": "Pull requests и Changes в worfy. GitHub, репозитории Project-а, читается в вид Pull requests; main раскладывает PR-ы по группам — чей сейчас ход. Из вида Start review открывает Review mode, и Submit review уносит review наверх, в GitHub. Draft replies запускает Session со skill-ом pr-reply, она пишет черновик ответа; Send уносит ответ наверх, в GitHub. Внизу Changes на Ticket-е открывает вид Changes: он читает репозиторий через git и ничего в него не пишет.",
+    "description": "Pull requests и Changes в worfy. GitHub, репозитории Project-а, читается в вид Pull requests; main раскладывает PR-ы по группам — чей сейчас ход. Из вида Start review открывает Review mode, и Submit review уносит review наверх, в GitHub. Draft replies запускает Session со skill-ом pr-reply, она пишет черновик ответа; Send уносит ответ наверх, в GitHub. Внизу Changes на Ticket-е открывает вид Changes: он читает репозиторий через git и ничего в него не пишет. Code story у PR открывает Code story Ticket-а этого PR.",
     "labels": {
       "github": "GitHub",
       "githubNote": "репозитории Project-а",
@@ -14,6 +14,8 @@
       "groupsNote": "main считает их при каждом чтении",
       "review": "Review mode",
       "reviewNote": "черновик на этой машине",
+      "codeStory": "Code story",
+      "codeStoryNote": "кнопка PR: story его Ticket-а",
       "session": "Session",
       "sessionNote": "skill pr-reply; ничего не публикует",
       "reply": "Черновик ответа",

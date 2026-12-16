@@ -5,7 +5,7 @@
     "Code story on a Ticket card, on the Epic frame or on a pull request in Pull requests opens the Story view, one step per screen: a click on the right half or → goes on, and Esc goes back. Select lines of the code to ask a question about them. A story with questions ends with Check yourself, which is optional, and the bar on top marks the screens you have read."
   ],
   "scene": {
-    "description": "Where Code stories come from and where they are read. On the Canvas, a Ticket lies in its Epic frame; below it stand the implementer that ships the Ticket and a Subagent of the Orchestrator. Outside the Canvas, the implementer writes and checks the PR story, and the Subagent writes and checks the Epic story. land checks the PR story before it merges the PR and copies the Epic story into the documents PR. Code story on a Ticket with a PR and no story file builds a story by the button. The Story view opens all three.",
+    "description": "Where Code stories come from and where they are read. On the Canvas, a Ticket lies in its Epic frame; below it stand the implementer that ships the Ticket and a Subagent of the Orchestrator. Outside the Canvas, the implementer writes and checks the PR story, and the Subagent writes and checks the Epic story. land checks the PR story before it merges the PR and copies the Epic story into the documents PR. Code story on a Ticket with a PR and no story file builds a story by the button. The Story view opens all three. Code story on a pull request in Pull requests opens it too.",
     "labels": {
       "notNodes": "NOT NODES",
       "canvas": "Canvas",
@@ -25,6 +25,8 @@
       "epicStoryNote": "story.md of the Epic",
       "storyView": "Story view",
       "storyViewNote": "one step per screen",
+      "pullRequests": "Pull requests",
+      "pullRequestsNote": "Code story on a PR",
       "land": "land",
       "landNote": "guards the merge of a Ticket's PR",
       "noFile": "Code story, no file",

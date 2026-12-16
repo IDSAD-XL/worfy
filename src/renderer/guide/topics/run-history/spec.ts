@@ -21,7 +21,7 @@ export const RUN_HISTORY_SCENE: SceneSpec = {
     // The middle: the run that writes the journal, the screen, and the Limits ledger under it.
     { id: 'autopilot', x: 360, y: 40, group: 'workflow', topic: 'autopilot', page: page('autopilot') },
     { id: 'runHistory', x: 360, y: 205, group: 'workflow' },
-    { id: 'ledger', x: 360, y: 370, group: 'machine', page: page('limits-ledger') },
+    { id: 'ledger', x: 360, y: 370, group: 'machine', topic: 'sessions', page: page('limits-ledger') },
     // Right: what the screen shows, top to bottom as on screen.
     { id: 'summary', x: 724, y: 40, group: 'workflow' },
     { id: 'timeline', x: 724, y: 150, group: 'workflow' },

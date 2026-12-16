@@ -15,7 +15,7 @@ export const SCHEDULES_SCENE: SceneSpec = {
   blocks: [
     // Where a Schedule is made: the Schedules view with its editor, and the Assistant's chat.
     { id: 'view', x: 16, y: 60, group: 'machine' },
-    { id: 'assistant', x: 16, y: 250, group: 'agents' },
+    { id: 'assistant', x: 16, y: 250, group: 'agents', topic: 'assistant', page: 'docs/features/assistant.md' },
     // The Schedule, and the Needs you of the Project panel under it.
     { id: 'schedule', x: 230, y: 155, group: 'agents' },
     { id: 'needsYou', x: 230, y: 330, group: 'project', topic: 'sessions', page: 'docs/features/project-panel.md' },

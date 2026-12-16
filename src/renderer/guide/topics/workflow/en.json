@@ -6,7 +6,7 @@
     "The Epic overview shows one Epic over the whole window: its spec with a table of contents, its Tickets by wave with their results and full text in place, its materials opened in place, a prototype running live, and its work. A double click on the Epic frame opens it, and so do the Epic's row in the sidebar, its name in In work and in the Orchestrator's answers, and Open epic overview in the Command palette, closed Epics too; Esc goes back. Edit on a ## section of the spec, a Ticket or a markdown material turns it into its markdown, and Done shows it again. In Full mode the edit waits in worfy as not in main yet until Save hands it to the Orchestrator for a docs PR; in Silent mode Done writes the file in the Workflow folder, unless it changed since it was read. Undo puts back the version before the last edit. A Ticket's header lines are never edited."
   ],
   "scene": {
-    "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. Under the card of Ticket 02 are the Session's status line, Running pnpm test · 12 s, and the Changes button. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper.",
+    "description": "Workflow in worfy. worfy reads the Ticket files and draws the Epic as a frame on the Canvas with a card per Ticket. Ticket 01 is done and blocks Ticket 02, which is open and ready now, so it is in the Ready wave chip on the frame. Run wave on the frame sends the Wave to the Orchestrator, which is bound to the Epic. Ship ticket on Ticket 02 starts a Session, which is bound to the Ticket and claims it in the Ticket files with ticket claim. Under the card of Ticket 02 are the Session's status line, Running pnpm test · 12 s, and the Changes button. The Pipeline takes the status from the Ticket files and the PR, checks and marks from GitHub, and shows the Ticket's Stage on its card as a stepper. Under Changes, the chip Evidence n/m counts the verified items of the Ticket, and Code story opens the story of its PR.",
     "labels": {
       "notNodes": "NOT NODES",
       "canvas": "Canvas",
@@ -21,6 +21,10 @@
       "agentLineNote": "what the bound agent does now, and how long the step has taken",
       "changes": "Changes",
       "changesNote": "opens the Ticket's changes over the whole window",
+      "evidence": "Evidence",
+      "evidenceNote": "Evidence n/m: n of m items verified",
+      "codeStory": "Code story",
+      "codeStoryNote": "beside Open PR: the story of the Ticket's PR",
       "orchestrator": "Orchestrator",
       "orchestratorNote": "the Project's main Session",
       "session": "Session",
@@ -47,7 +51,7 @@
       "step3": "Ship ticket starts a Session for one Ticket; Run wave sends the Wave to the Orchestrator. The agent marks its Ticket claimed itself, with ticket claim.",
       "step4": "The Pipeline puts each Ticket on a Stage by its status, its PR, CI checks and marks. The card shows the Stage as a stepper, the Pipeline board as columns.",
       "step5": "A Binding ties each agent to one Ticket or Epic by the strongest of seven signals: your drop of its Node, a launch by worfy, its last ticket claim, /epic-wave, its branch or worktree, /ship-ticket, and for a Subagent the Ticket in its task. A dashed line shows it.",
-      "step6": "While its bound agent works, the card shows what the agent does now and how long the step has taken. Below come the chips, Evidence n/m among them, and the actions: Changes opens the Ticket's changes over the whole window, and Resolve conflicts, Fix checks or Address comments shows when its PR needs it."
+      "step6": "While its bound agent works, the card shows what the agent does now and how long the step has taken. Below come the chips, Evidence n/m among them, and the actions: Changes opens the Ticket's changes over the whole window, Code story beside Open PR opens the story of its PR, and Resolve conflicts, Fix checks or Address comments shows when its PR needs it."
     }
   },
   "underTheHood": {

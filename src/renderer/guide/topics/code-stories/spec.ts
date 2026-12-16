@@ -38,6 +38,8 @@ export const CODE_STORIES_SCENE: SceneSpec = {
     { id: 'prStory', x: 450, y: 300, group: 'project' },
     { id: 'epicStory', x: 450, y: 420, group: 'project' },
     { id: 'storyView', x: 800, y: 100, group: 'workflow' },
+    // Pull requests, where a PR's Code story opens the Story view too.
+    { id: 'pullRequests', x: 800, y: 230, group: 'workflow', topic: 'pull-requests', page: page('pr-inbox') },
     { id: 'land', x: 800, y: 360, group: 'harness', topic: 'gate-and-github', page: page('gate-and-github') },
   ],
   edges: [
@@ -49,6 +51,8 @@ export const CODE_STORIES_SCENE: SceneSpec = {
     { from: 'byButton', to: 'storyView', label: 'built', toShift: -20 },
     { from: 'prStory', to: 'storyView', label: 'opens' },
     { from: 'epicStory', to: 'storyView', label: 'opens', fromSide: 'right', toSide: 'left', toShift: 20 },
+    // Up into the Story view's bottom.
+    { from: 'pullRequests', to: 'storyView', label: 'opens' },
     // land reads the PR story at the PR's head before the merge and copies the Epic story: both on its
     // left side, apart.
     { from: 'prStory', to: 'land', label: 'checked', toShift: -12 },
@@ -59,7 +63,7 @@ export const CODE_STORIES_SCENE: SceneSpec = {
     { caption: 'step2', blocks: ['prStory', 'land'] },
     { caption: 'step3', blocks: ['epic', 'subagent', 'epicStory', 'land'], edges: ['subagent->epicStory', 'land->epicStory'] },
     { caption: 'step4', blocks: ['epic', 'ticket', 'byButton'] },
-    { caption: 'step5', blocks: ['byButton', 'prStory', 'epicStory', 'storyView'], edges: ['byButton->storyView', 'prStory->storyView', 'epicStory->storyView'] },
+    { caption: 'step5', blocks: ['byButton', 'prStory', 'epicStory', 'storyView', 'pullRequests'], edges: ['byButton->storyView', 'prStory->storyView', 'epicStory->storyView', 'pullRequests->storyView'] },
   ],
 }
 

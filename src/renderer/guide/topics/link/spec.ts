@@ -14,7 +14,7 @@ import type { SceneSpec } from '../../scene/model'
  */
 export const LINK_SCENE: SceneSpec = {
   width: 976,
-  height: 500,
+  height: 600,
   regions: [
     { label: 'thisMachine', x: 16, y: 24 },
     { label: 'otherMachine', x: 800, y: 24 },
@@ -26,8 +26,11 @@ export const LINK_SCENE: SceneSpec = {
     { id: 'window', x: 16, y: 300, group: 'machine' },
     // The other Machine.
     { id: 'linked', x: 800, y: 40, group: 'machine' },
+    // Its Acceptance queue and its Schedules, which a window on it shows.
+    { id: 'acceptance', x: 800, y: 160, group: 'workflow', topic: 'evidence-and-acceptance', page: 'docs/features/acceptance.md' },
     { id: 'access', x: 800, y: 300, group: 'machine' },
     { id: 'project', x: 800, y: 420, group: 'project', topic: 'projects', page: 'docs/features/projects.md' },
+    { id: 'schedules', x: 800, y: 520, group: 'agents', topic: 'schedules', page: 'docs/features/schedules.md' },
   ],
   edges: [
     // Apart on the Linked machine's left side: the code arrives above, the state leaves below.
@@ -44,7 +47,7 @@ export const LINK_SCENE: SceneSpec = {
     { caption: 'step3', blocks: ['access', 'project'] },
     { caption: 'step4', blocks: ['window', 'access', 'project'] },
     // Acceptance and Schedules of the other Machine: the access level decides what the window may do.
-    { caption: 'step5', blocks: ['window', 'access'] },
+    { caption: 'step5', blocks: ['window', 'access', 'acceptance', 'schedules'] },
   ],
 }
 
