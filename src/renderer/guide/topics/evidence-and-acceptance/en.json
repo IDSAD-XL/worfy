@@ -1,0 +1,107 @@
+{
+  "title": "Evidence and Acceptance",
+  "summary": [
+    "Evidence is a line under an item of a Ticket's done section: what proved the item, where it was checked, and at which commit. The Ticket card counts the verified items. Acceptance lists the checks that wait for you in every Project of the Machine: you pass or fail each one, and the Orchestrator records your word as an Evidence line."
+  ],
+  "scene": {
+    "description": "Evidence and Acceptance in worfy. The implementer writes test-run, gate and commit lines into the Ticket file; the Orchestrator writes review, ci-check and owner-check lines. A screenshot or a clip is the file a screenshot or video line leads to, and the privacy check reads its metadata. The Ticket card on the Canvas shows Evidence n/m. The manual items that wait go to the Acceptance view; you choose Pass or Fail there, and worfy sends Record owner check to the Orchestrator. The Stable copy says whether the change is in your copy.",
+    "labels": {
+      "canvas": "Canvas",
+      "canvasNote": "the Ticket card lies here",
+      "card": "Ticket card",
+      "cardNote": "Evidence n/m; the matrix in Focus mode",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "checks that wait for you",
+      "owner": "You",
+      "ownerNote": "check in a copy, on a platform",
+      "ticket": "Ticket file",
+      "ticketNote": "items of the done section and their lines",
+      "stable": "Stable copy",
+      "stableNote": "is the change in your copy?",
+      "implementer": "Implementer",
+      "implementerNote": "proves its items before the PR",
+      "orchestrator": "Orchestrator",
+      "orchestratorNote": "writes at the close and on your word",
+      "pictures": "Screenshot, clip",
+      "picturesNote": "from a fixture build of worfy",
+      "privacy": "Privacy check",
+      "privacyNote": "personal data a branch would publish",
+      "testRun": "test-run, gate, commit",
+      "closeLines": "review, ci-check, owner-check",
+      "lineRef": "ref of a screenshot or video line",
+      "chip": "Evidence n/m",
+      "waits": "manual items that wait",
+      "decision": "Pass or Fail",
+      "record": "Record owner check",
+      "inCopy": "in your Stable copy?",
+      "metadata": "metadata",
+      "step1": "Each Evidence line under an item says what proved it, at which commit, and, when it names them, on which platform and copy. The implementer writes test-run, gate and commit lines before its PR; the Orchestrator writes review and ci-check at the close. An item is Verified or Not verified, and Failed when its last line says fail.",
+      "step2": "The Ticket card shows Evidence n/m: green when every item is verified, red when one failed. In Focus mode the Evidence matrix shows each item with its state and lines; a SHA opens its commit, PR #N its pull request.",
+      "step3": "A manual item, not ticked and not verified, waits in Acceptance, a view over every Project of the Machine. You choose Pass or Fail; worfy sends Record owner check to the Orchestrator, whose skill owner-check writes the line. Pass ticks the item, Fail files a rework Ticket.",
+      "step4": "In a Project of worfy's own repository, an item of Ready to check says whether its change is in your Stable copy. When it is not yet, the item waits in Update first, with Update worfy when an Available update has the change.",
+      "step5": "An item about how something looks gets a screenshot in both themes; one about motion, a clip with its contact sheet, both from a fixture build of worfy. The pixels are checked by eye and dated in scrub:; the privacy check reads the metadata, not the pixels."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The data flow of Evidence and Acceptance. In the renderer: the chip and the Evidence matrix, and the Acceptance view. In the main process: the workflow reader, the Acceptance service, the Stable copy line and the ActionLauncher. Outside worfy: the Ticket files. In Claude Code: the Orchestrator and the Harness's ticket evidence it runs. The reader parses the done section of each Ticket file and sends the items with their states to the chip and the matrix; the Acceptance service computes the queue over the same workflow model, adds the Stable copy line and sends the queue with acceptance.changed. A decision goes back with actions.ownerCheck; the launcher sends Record owner check to the Orchestrator, whose skill owner-check runs ticket evidence, which writes the line into the Ticket file.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "outside": "OUTSIDE WORFY",
+        "claude": "CLAUDE CODE",
+        "matrix": "Chip and matrix",
+        "matrixNote": "evidenceSummary counts",
+        "view": "Acceptance view",
+        "viewNote": "draws the queue main sends",
+        "reader": "Workflow reader",
+        "readerNote": "evidenceItems of each Ticket",
+        "queue": "Acceptance service",
+        "queueNote": "the groups and the Sent marks",
+        "stableLine": "StableLine",
+        "stableLineNote": "asks gh and git, keeps answers",
+        "launcher": "ActionLauncher",
+        "launcherNote": "ownerCheck fills the template",
+        "ticketFile": "Ticket files",
+        "ticketFileNote": "done sections, Evidence lines",
+        "cli": "ticket evidence",
+        "cliNote": "the only writer of a line",
+        "orchestrator": "Orchestrator",
+        "orchestratorNote": "the Project's Session",
+        "doneSections": "done sections",
+        "items": "items, states",
+        "model": "workflow model",
+        "line": "Stable copy line",
+        "changed": "acceptance.changed",
+        "ownerCheck": "actions.ownerCheck",
+        "record": "Record owner check",
+        "skill": "skill owner-check",
+        "writes": "writes a line"
+      }
+    },
+    "text": [
+      "The Ticket file is the source of truth, and worfy only reads it (ADR-0002): worfy writes no line and ticks no item. The Harness's ticket evidence is the only writer of a line. It refuses a line its grammar refuses, and a screenshot file or a clip without its scrub: date. A line is bound to a commit; when it names where it was checked, it names a platform, never a host name. worfy does not check a line against its source: a line is an honest record with a visible state.",
+      "The Acceptance queue is computed in main over the workflow model of each Project. It is not the Stage Human review, which waits for a review on GitHub before the merge. Ready to check holds a waiting item whose change is merged, or whose Ticket waits for you; Update first, one whose change is not in your Stable copy yet; Waits for you, a Ticket blocked with Waits: owner and with no item waiting; Failed, a manual item whose last line says fail. A decision reads Sent until its owner-check line comes, and Not recorded yet after 24 hours without it. The view opens from its View button, the Acceptance section of the sidebar, Needs you of the Project panel, the Command palette, and an \"is waiting for you\" notification of a Ticket the queue holds. A window on a Linked machine shows that Machine's queue; with Read only, Pass and Fail are inactive.",
+      "The privacy check, evidence-check, reads what a branch adds to the Tickets root: home folder paths, host names, Tailscale addresses, UUIDs, e-mail addresses, tokens and the words of your personal list. Of a screenshot it reads the metadata, and a new picture needs its line with scrub:. ticket evidence, land and pnpm lint stop on a finding; the fix is a stand-in such as ~, <home>, <host> or <uuid>. It cannot catch text on the pixels, the frames between the seconds of a clip's contact sheet, or a name in a form it does not know."
+    ],
+    "files": {
+      "harness/bin/ticket": "ticket evidence: the matrix, and the one writer of a line",
+      "src/shared/workflow/evidence.ts": "The grammar and the state rules, worfy's copy",
+      "src/main/workflow/reader.ts": "Reads the items with the Ticket",
+      "src/renderer/canvas/nodes/EvidenceMatrix.tsx": "The Evidence matrix of Focus mode",
+      "src/shared/acceptance/queue.ts": "Which item waits for you, and the groups",
+      "src/main/acceptance/service.ts": "The queue over every Project, the Sent marks",
+      "src/main/acceptance/stable-line.ts": "The Stable copy line",
+      "src/renderer/acceptance/AcceptanceView.tsx": "The view, its two panes and the decision row",
+      "harness/bin/evidence-check": "The privacy check"
+    },
+    "limits": [
+      "A clip is a .webm or .mp4 of at most 60 s and 8 MB, without sound, with its contact sheet <name>.sheet.png next to it.",
+      "A review line alone proves nothing; a manual item is proved only by an owner-check, screenshot or video line that passed.",
+      "Fail needs a comment. While Autopilot runs in the item's Project, Pass and Fail are inactive.",
+      "An item of a Ticket closed more than 14 days ago goes to Older. A Stable copy line that could not be checked is asked again about 5 minutes later.",
+      "In the matrix, a screenshot whose file lies in <epic>/evidence/ shows a thumbnail, and a clip plays in place; a window on a Linked machine shows neither.",
+      "A screenshot or video line that passed makes its file a Result of the Project, in the Project panel and the Library."
+    ]
+  }
+}

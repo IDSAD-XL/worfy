@@ -1,0 +1,107 @@
+{
+  "title": "Pull requests",
+  "summary": [
+    "Pull requests is the PR inbox of a Project: your open pull requests and the reviews asked of you, grouped by whose move it is, with their review threads. It writes to GitHub only on your click: a reply on Send, a review on Submit review. Changes shows what a Ticket changed in its repositories, read from git."
+  ],
+  "scene": {
+    "description": "Pull requests and Changes in worfy. GitHub, the Project's repositories, is read into the Pull requests view; main sorts the PRs into groups by whose move it is. From the view, Start review opens Review mode, and Submit review takes the review up to GitHub. Draft replies starts a Session with skill pr-reply, which writes a draft reply; Send takes the reply up to GitHub. At the bottom, Changes on a Ticket opens the Changes view, which reads the repository with git and writes nothing.",
+    "labels": {
+      "github": "GitHub",
+      "githubNote": "the Project's repositories",
+      "inbox": "Pull requests",
+      "inboxNote": "the PR inbox of a Project",
+      "groups": "Groups by whose move",
+      "groupsNote": "computed by main on each read",
+      "review": "Review mode",
+      "reviewNote": "a draft on this machine",
+      "session": "Session",
+      "sessionNote": "skill pr-reply; posts nothing",
+      "reply": "Draft reply",
+      "replyNote": "under its thread; you edit it",
+      "ticket": "Ticket",
+      "ticketNote": "Changes on its card",
+      "changes": "Changes",
+      "changesNote": "files, lines, commits",
+      "repo": "Repository",
+      "repoNote": "read with git; nothing written",
+      "reads": "reads",
+      "startReview": "Start review",
+      "draftReplies": "Draft replies",
+      "writes": "writes a draft",
+      "submit": "Submit review",
+      "send": "Send, on your click",
+      "changesButton": "Changes",
+      "readsGit": "reads git",
+      "step1": "The Pull requests View button, or its row in the Command palette, opens the inbox of the active Project. Main reads the Project's repositories on GitHub when the view opens, at most once per 30 seconds, and searches again every 5 minutes.",
+      "step2": "The list on the left has five groups, always in this order, and shows those that hold a PR: Needs my review, Needs my answer, Needs a fix, Ready, Waiting on others. On the right, the selected PR: what to do next, its CI and approvals, its review threads.",
+      "step3": "Draft replies on the selected PR starts a Session on Claude Code with the Project's template, skill pr-reply by default: it writes a draft for each thread that waits for an answer, and posts nothing. The draft shows under its thread; you edit it, and Send posts it, once.",
+      "step4": "On a PR that asks for your review, Start review opens Review mode: the PR's diff with GitHub's threads on their lines. You, or an Agent review, write comments into a draft on this machine; nothing goes to GitHub before Submit review, which posts the review in one request.",
+      "step5": "A Ticket with a branch or work on it has Changes on its card. It opens the Changes view over the main area: the Ticket's files, lines and commits since its merge-base, read from git. It has no View button: ← Canvas or Esc goes back. Send there gives comments on lines to a Session bound to the Ticket, or to the Orchestrator."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "The data flow of Pull requests and Changes. In the renderer: the Pull requests view, Review mode and the Changes view. In the main process: the inbox reader, pr-reply-send, pr-review-submit and the git runner. Outside worfy: GitHub; the Session of skill pr-reply, in its Claude Code process; and the repository on disk. The reader searches GitHub, reads the details of the PRs that moved and sends the view a snapshot. The Session writes a draft file; on Send the view asks pr-reply-send over prInbox.send, which posts the reply to GitHub in one POST. Review mode asks pr-review-submit over prReview.submit, which posts the review in one POST. The Changes view asks the git runner over its reading channels, and the runner reads the repository and writes nothing.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "githubRegion": "GITHUB",
+        "claude": "CLAUDE CODE",
+        "disk": "ON DISK",
+        "view": "Pull requests view",
+        "viewNote": "draws main's snapshot",
+        "reviewMode": "Review mode",
+        "reviewModeNote": "the draft of comments",
+        "changesView": "Changes view",
+        "changesViewNote": "the tree and the diff",
+        "reader": "Inbox reader",
+        "readerNote": "groups, counts, approvals",
+        "send": "pr-reply-send",
+        "sendNote": "lint, then one POST",
+        "submit": "pr-review-submit",
+        "submitNote": "lint, then one POST",
+        "gitRunner": "git runner",
+        "gitRunnerNote": "reading commands only",
+        "github": "GitHub",
+        "githubNote": "gh, as the Project's account",
+        "session": "Session",
+        "sessionNote": "pr-reply writes drafts",
+        "repo": "Repository",
+        "repoNote": "the Ticket's worktree or branch",
+        "search": "search, details",
+        "snapshot": "snapshot",
+        "sendChannel": "prInbox.send",
+        "draftFile": "draft file",
+        "post": "one POST",
+        "submitChannel": "prReview.submit",
+        "channels": "reading channels",
+        "readsOnly": "reads, never writes"
+      }
+    },
+    "text": [
+      "Main reads GitHub with the Project's GitHub account (gh's own one when the Profile names none), only the Project's repositories: a search every 5 minutes, then the details of the PRs that moved. It computes the groups and the counts and sends the view a snapshot; the view only draws it. What you have seen is kept as ids, a commit and a time, never a text.",
+      "Two actions write to GitHub, each on your click (ADR-0105, ADR-0112): Send posts a reply, and Submit review, in the dialog Finish review opens, posts one review. Main first reads the draft file again and checks the text with review-draft-lint; a finding posts nothing. worfy never resolves a thread, requests a review or leaves a pending review.",
+      "The search bar finds any PR the Project's GitHub account can see: in this Project, in its organizations or in all of GitHub; a colleague's PR it finds outside the inbox has Start review too. The sidebar section Pull requests lists the groups that hold a PR, with their counts, for each Project of the Machine, or for the active one alone while the sidebar's Project switcher is on one Project; and Project settings has the switch Read pull requests from GitHub, on by default.",
+      "A window on a Linked machine shows the inbox as the Project's Machine read it, without drafts, Send or Start review; View changes opens Review mode read only.",
+      "Changes counts from the merge-base of the Ticket's branch with the base its Profile names (worktree.base, else the default branch of origin). Its scopes: All changes, Uncommitted, one Commit, and Compare against another branch. git runs only through one runner that knows a fixed list of reading commands: no index, ref, object or lock file is written, and nothing is fetched. A pull request's diff is read the same way when a checkout has both its commits, else from GitHub with gh api, a GET."
+    ],
+    "files": {
+      "src/renderer/pr-inbox/PrInboxView.tsx": "The view: the list, the selected PR, the threads",
+      "src/main/github/inbox.ts": "The reader: a search every 5 minutes, the details",
+      "src/main/github/inbox-groups.ts": "The five groups and their order",
+      "src/main/github/pr-reply-send.ts": "Send: the draft file, the check, the one POST",
+      "src/renderer/pr-review/ReviewMode.tsx": "Review mode in the place of the PR pane",
+      "src/main/github/pr-review-submit.ts": "Submit review: the check and the one POST",
+      "src/renderer/changes/ChangesView.tsx": "The Changes view: the reads, ← Canvas, Esc",
+      "src/main/changes/git.ts": "The runner of reading git commands",
+      "src/main/changes/base.ts": "The base and the merge-base"
+    },
+    "limits": [
+      "The inbox is searched every 5 minutes. Opening the view reads it again at once, but not within 30 seconds of the last read, nor while GitHub's rate limit or a failed read makes it wait.",
+      "Send all posts at most 80 replies a minute, GitHub's limit; the first failure of GitHub stops the rest.",
+      "Review mode takes the Viewed marks of github.com once, for at most the first 3,000 files; GitHub lists at most 3,000 files of a pull request.",
+      "Changes folds a file with more than 2 000 lines changed, a patch over 1 MB, a lock file and a generated file; Show reads it whole, up to 64 MB.",
+      "At most 20 saved searches, besides the two built-in ones."
+    ]
+  }
+}
