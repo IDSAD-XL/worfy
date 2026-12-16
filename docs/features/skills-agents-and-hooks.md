@@ -398,7 +398,11 @@ check cannot read the Profile, the command goes on.
 is not refused. A Subagent is told by `agent_id`: on Claude Code the main thread of a Session started with `--agent` has
 `agent_type` too. It also refuses `profile-set` of `workflow.ci_check`, `workflow.pipeline`, `workflow.merge`,
 `workflow.ci`, `workflow.ci_batch_run`, `worktree.base` or `tickets.root` (it decides which PR has documents only) from
-any agent Session (`profile-set-merge-fields`): the owner changes those fields. Which files a Subagent edits is not
+any agent Session (`profile-set-merge-fields`): the owner changes those fields. For the six fields other than
+`workflow.pipeline`, the refusal tells the agent to propose the change with the `worfy-canvas` tool `profile_propose` if
+its Session has it (in the worfy app; the owner accepts it in a card), and otherwise to name the change and the reason
+in its report; for `workflow.pipeline` and a whole `workflow`, `tickets` or `worktree` object it names the Edit profile
+form and a terminal. Which files a Subagent edits is not
 checked against the trail of its Ticket: a change of a CI workflow, a test setting or a Harness hook goes like any other
 (the owner's decision of 2026-12-07, [ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)).
 
@@ -435,7 +439,8 @@ a Subagent, Codex), a PR merges only through `land`, which checks the merge cond
 `gh pr merge` from node, which no hook sees. The guard lets an agent's `gh pr merge <N>` through only when
 `land --check <N>` answers ready; a PR that waits is refused as not ready, with `land`'s line, and a `land` that cannot
 tell or does not answer within 18 s is refused with "run land" (for a merge the guard fails closed; a Profile with no
-`workflow.ci_check` is such a case, and the refusal names the `profile-set` call the owner runs). A PR with documents
+`workflow.ci_check` is such a case, and the refusal says to propose the field with `profile_propose` if the Session has
+it, or else that the owner sets it in the Edit profile form or with `profile-set` outside an agent Session). A PR with documents
 only (every path inside the tickets root) is ready on the CI check alone, as `land` merges its own documents PR. A PR
 whose base is not the main branch — the night branch of `overnight-fix-loop` — is not `land`'s: the guard reads the base
 with `gh pr view <N> --json baseRefName` and does not ask `land` (no answer from `gh`: `land` is asked). A merge with no PR number, or

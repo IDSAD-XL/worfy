@@ -1556,14 +1556,18 @@ function denial(rule) {
 }
 
 // --- 4. Ticket mark, profile-set ---------------------------------------------------------------------------------
-// The fields of the profile the merge condition depends on: only the owner changes them (the Edit profile form, or a
-// terminal), never an agent's session.
+// The fields of the profile the merge condition depends on: only the owner changes them (the Edit profile form, a
+// proposal the owner accepts in the worfy app, or a terminal), never an agent's session.
 // tickets.root: land --check takes a PR whose every path is inside it as documents only, ready with no review mark.
 // worktree.base: the main branch, which a push may not write and whose PRs land is asked about (another base: not land's).
 // workflow.ci: anything but "pr" means land is not asked at all, and the main Session merges unchecked.
 // workflow.ci_batch_run: the command of a batch CI, which bin/profile requires with workflow.ci "batch".
 const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root", "worktree.base", "workflow.ci", "workflow.ci_batch_run"]
 const guardedField = (f) => f === "workflow" || f === "tickets" || f === "worktree" || MERGE_FIELDS.includes(f)
+// The merge fields a Session in the worfy app may propose with its worfy-canvas tool profile_propose: the owner accepts
+// the proposal in a card, and the app writes it with profile-set. The Harness does not read the app's code, so this list
+// is its own copy of PROFILE_PROPOSABLE_FIELDS in src/shared/ipc/profile-edit.ts: a change to one changes the other.
+const PROPOSABLE_FIELDS = ["workflow.ci_check", "workflow.merge", "workflow.ci", "workflow.ci_batch_run", "worktree.base", "tickets.root"]
 const firstLine = (s) => String(s || "").trim().split("\n")[0]
 const baseName = (w) => String(w).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "")
 
@@ -1789,10 +1793,13 @@ function marksAndFields() {
                 else if (a.startsWith("--field=")) fields.push(a.slice(8))
             })
             const named = fields.length ? fields.filter(guardedField) : ["workflow.pipeline"]
+            // the worfy app's tool exists only where the app runs, so the refusal names it as a condition, not a promise
+            const how = named.every((f) => PROPOSABLE_FIELDS.includes(f))
+                ? "only the owner changes it. If this Session has the worfy-canvas tool profile_propose, propose it there (the owner accepts it in a card); otherwise name the change and the reason in your report."
+                : "only the owner changes it, in the Edit profile form of worfy or in a terminal. Name the change and the reason in your report."
             if (named.length)
                 deny(
-                    `profile-set would change ${named.join(", ")}, a field the merge condition depends on (${MERGE_FIELDS.join(", ")}): ` +
-                        "only the owner changes it, in the Edit profile form of worfy or in a terminal. Name the change and the reason in your report.",
+                    `profile-set would change ${named.join(", ")}, a field the merge condition depends on (${MERGE_FIELDS.join(", ")}): ${how}`,
                     "profile-set-merge-fields"
                 )
         }
@@ -2358,8 +2365,9 @@ function askLand(asks) {
                   : `\`land --check ${a.n}\` cannot tell (${r.signal ? `signal ${r.signal}` : `exit ${r.status}`}${line ? `: ${line}` : ""})`
         // a profile with no workflow.ci_check: no land merges in this project until the owner names the check
         const fix = /names no workflow\.ci_check/.test(line)
-            ? " The project's profile names no workflow.ci_check, so no merge is ready until it does: the owner sets it outside an agent Session (the guard refuses it to agents) — " +
-              "`profile-set --field workflow.ci_check --read` for the fingerprint, then `profile-set --field workflow.ci_check --expect <fingerprint> --set '{\"workflow.ci_check\":\"<check name>\"}'`."
+            ? " The project's profile names no workflow.ci_check, so no merge is ready until it does. If this Session has the worfy-canvas tool profile_propose, " +
+              "propose workflow.ci_check there (the owner accepts it in a card); otherwise the owner sets it in the Edit profile form of worfy, " +
+              "or with `profile-set --field workflow.ci_check` outside an agent Session (the guard refuses it to agents)."
             : ""
         deny(`${a.said} was not run: ${why}, and for a merge the guard fails closed: ${runLand}${fix}`, "merge-outside-land")
     }

@@ -152,7 +152,9 @@ E=(LAND_CODE=2 "LAND_LINE=#1 unverified: git fetch origin main (exit 128): no ne
 rule "gh pr merge 1, land --check exit 2 -> deny, run land" merge-outside-land "$(bash_ 'gh pr merge 1')" "run land"
 [[ "$got" == *"no network"* ]] && ok "exit 2: the refusal carries land's line" || bad "exit 2: ${got:0:300}"
 E=(LAND_CODE=2 "LAND_LINE=#1 unverified: the profile names no workflow.ci_check, the CI check a merge waits for")
-rule "gh pr merge 1, land exit 2 for a profile with no workflow.ci_check -> deny naming the fix" merge-outside-land "$(bash_ 'gh pr merge 1')" "profile-set --field workflow.ci_check"
+rule "gh pr merge 1, land exit 2 for a profile with no workflow.ci_check -> deny naming the fix" merge-outside-land "$(bash_ 'gh pr merge 1')" "profile_propose"
+[[ "$got" == *"Edit profile"* && "$got" == *"profile-set"* && "$got" != *"--expect <fingerprint>"* ]] \
+    && ok "no workflow.ci_check: the hint names the Edit profile form and profile-set, not terminal commands" || bad "no workflow.ci_check hint: ${got:0:600}"
 E=(LAND_CODE=0 "LAND_LINE=#1 ready" LAND_SLEEP_MS=8000 CLAUDE_GUARD_LAND_MS=1500)
 started=$(date +%s)
 rule "gh pr merge 1, land --check does not answer in time -> deny, run land" merge-outside-land "$(bash_ 'gh pr merge 1')" "run land"
@@ -467,6 +469,19 @@ grep -q 'spawnSync(gh(), \[\.\.\.args\]\|ghBin\|LAND_GH' "$HARNESS/bin/land" && 
 for f in worktree.base workflow.ci workflow.ci_batch_run; do
     rule "profile-set --field $f from a Subagent -> deny" profile-set-merge-fields \
         "$(bash_ "\"$HARNESS/bin/profile-set\" --field $f --expect x --set '{\"$f\":\"x\"}'" "$W" "$IMPL")" "$f"
+    [[ "$got" == *"profile_propose"* ]] && ok "profile-set --field $f: the refusal names profile_propose" || bad "profile-set --field $f refusal: ${got:0:600}"
+done
+# A field the worfy app's profile_propose takes: the refusal names it, and the report as the way without it.
+rule "profile-set --field workflow.ci_check from a Subagent -> deny naming profile_propose" profile-set-merge-fields \
+    "$(bash_ "\"$HARNESS/bin/profile-set\" --field workflow.ci_check --expect x --set '{\"workflow.ci_check\":\"ci-ok\"}'" "$W" "$IMPL")" "profile_propose"
+[[ "$got" == *"owner accepts it in a card"* && "$got" == *"in your report"* ]] \
+    && ok "workflow.ci_check: the refusal says the owner accepts the proposal, and the report without the tool" || bad "workflow.ci_check refusal: ${got:0:600}"
+# The Pipeline and a whole object are not proposable: the refusal stays as it was, with no profile_propose.
+for args in "--field workflow.pipeline" "--field workflow" "--field workflow.ci_check --field workflow.pipeline"; do
+    rule "profile-set $args from a Subagent -> deny" profile-set-merge-fields \
+        "$(bash_ "\"$HARNESS/bin/profile-set\" $args --expect x --set '{}'" "$W" "$IMPL")" "only the owner changes it"
+    [[ "$got" != *"profile_propose"* && "$got" == *"Edit profile form"* ]] \
+        && ok "profile-set $args: the refusal does not name profile_propose" || bad "profile-set $args refusal: ${got:0:600}"
 done
 # with the profile's base unchanged (origin/main), a merge into main still asks land
 fresh
