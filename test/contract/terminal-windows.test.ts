@@ -159,7 +159,7 @@ describe.runIf(WINDOWS)('closing a Terminal on Windows, on a real pty', () => {
 
   // Review of PR #280 (item 5): the count of hosts was compared, not their pids, and nothing showed
   // that the host of the package's console (OpenConsole.exe) was counted at all.
-  quarantined('terminal-windows-close-no-console-host')('close leaves no console host behind, neither conhost.exe nor OpenConsole.exe; it is done well inside its bound', async (context) => {
+  it('close leaves no console host behind, neither conhost.exe nor OpenConsole.exe; it is done well inside its bound', async (context) => {
     needsWindowsPowerShellOffRunner(context)
     const h = await harness({ nodes: ['n1', 'n2', 'n3'] })
     const before = new Set(consoleHosts())
