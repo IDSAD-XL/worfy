@@ -489,7 +489,7 @@ describe('quarantined(): what the helper does with a test', () => {
   it('skips each Windows exception of this repository on win32 alone: on the Mac and on Linux it runs', () => {
     const exceptions = readEntryFiles(QUARANTINE_DIR).filter((file) => (JSON.parse(file.text) as { kind?: string }).kind === 'windows-exception')
     expect(exceptions.map((file) => file.id)).toEqual(
-      expect.arrayContaining(['terminal-windows-close-no-console-host', 'workflow-branches-gone-worktree-then-repository']),
+      expect.arrayContaining(['terminal-windows-end-descendants-under-shell', 'terminal-windows-end-descendants-pid-reused']),
     )
     for (const file of exceptions) {
       const raw = JSON.parse(file.text) as { test: string; since: string }
