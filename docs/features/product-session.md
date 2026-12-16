@@ -195,8 +195,9 @@ Resume or after a restart, reads the kind from the Node and starts the Session w
 not know keeps its kind and refuses to start.
 
 **The limits travel with the kind.** The kind reaches the Claude Code driver. There it adds the PreToolUse guard,
-`WORFY_SESSION_KIND=product` in the environment of Claude Code, the Mind map server, and a canvas server without the
-Autopilot starter. The rules hook of the Harness reads the variable: with it, the `product` rules print and the
+`WORFY_SESSION_KIND=product` in the environment of Claude Code, the Mind map server, and a canvas server with no
+Autopilot starter: its `autopilot_start` is there and refuses with the reason in the table above. The rules hook of the
+Harness reads the variable: with it, the `product` rules print and the
 `orchestrator` rules do not. The guard fails closed: input it cannot read, a folder it cannot resolve or an error of its
 own is a refusal.
 

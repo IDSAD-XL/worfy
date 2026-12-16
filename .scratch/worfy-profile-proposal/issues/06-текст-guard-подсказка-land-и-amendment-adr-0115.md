@@ -1,7 +1,8 @@
 # 06: Отказ guard-а и подсказка `land` называют `profile_propose`; Amendment ADR-0115
 
 Type: task
-Status: claimed 2026-12-16T01:29Z
+Status: done 2026-12-16T02:11Z
+PR: #3133
 Branch: worfy-profile-proposal/06
 Blocked by: 04, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решения без владельца», D5 (часть текста), D6; «Решено при нарезке»
