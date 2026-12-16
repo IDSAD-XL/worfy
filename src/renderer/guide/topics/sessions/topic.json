@@ -1,13 +1,13 @@
 {
   "sources": [
-    { "page": "docs/features/sessions.md", "sha": "ed833cb4" },
+    { "page": "docs/features/sessions.md", "sha": "ec0e92f2" },
     { "page": "docs/features/transcripts-and-usage.md", "sha": "541566f1" },
     { "page": "docs/features/work-track.md", "sha": "541566f1" },
     { "page": "docs/features/mcp-servers.md", "sha": "541566f1" },
     { "page": "docs/features/claude-memory.md", "sha": "541566f1" },
     { "page": "docs/features/limits-ledger.md", "sha": "541566f1" },
-    { "page": "docs/features/project-panel.md", "sha": "541566f1" },
-    { "page": "docs/features/vendors.md", "sha": "541566f1" }
+    { "page": "docs/features/project-panel.md", "sha": "ec0e92f2" },
+    { "page": "docs/features/vendors.md", "sha": "6767b8f7" }
   ],
   "files": [
     "src/main/agent/session.ts",
