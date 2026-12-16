@@ -232,6 +232,7 @@ interface Server {
  * Codex's own limit of one MCP tool call when the server's config names none: "the default 60s per-tool timeout"
  * (`mcp_servers.<id>.tool_timeout_sec`, Codex's configuration reference; DEFAULT_TOOL_TIMEOUT of codex-rs 0.166.0).
  */
+// unscaled: Codex's own default limit of a tool call, a product number, not a limit of this test
 const CODEX_DEFAULT_TOOL_TIMEOUT_SEC = 60
 
 /**
@@ -640,7 +641,7 @@ describe('profile_propose in a Codex Session asks on the Session\'s own gate', (
   it('a wait past Codex\'s default limit of a tool call does not end the call: the thread raises the limit for worfy-canvas, and the card still answers after it', async () => {
     const at = await proposing()
     // Codex waits for the tool at least as long as the tool waits for the owner, which is more than its default.
-    expect(at.canvas.tool_timeout_sec).toBeGreaterThanOrEqual(PROFILE_PROPOSE_WAIT_MS / 1000)
+    expect(at.canvas.tool_timeout_sec).toBeGreaterThan(PROFILE_PROPOSE_WAIT_MS / 1000)
     expect(PROFILE_PROPOSE_WAIT_MS / 1000).toBeGreaterThan(CODEX_DEFAULT_TOOL_TIMEOUT_SEC)
 
     // The app's clock, which the tool's own wait runs on, moves past the default limit while the card is open.
