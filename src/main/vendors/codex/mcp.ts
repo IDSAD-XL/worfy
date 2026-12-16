@@ -53,7 +53,7 @@ import type { IntegrationProxy, SessionIntegration } from '../../integrations/pr
 import { INTEGRATION_JOINED, joinedIntegrationRows, type IntegrationRowFacts } from '../../integrations/rows'
 import type { MachineIntegrations } from '../../integrations/session-set'
 import type { BrowserBinding } from '../../mcp/browser-server'
-import type { CanvasBinding } from '../../mcp/canvas-server'
+import type { CanvasBinding, CanvasRequest, ProfileChangeAsker } from '../../mcp/canvas-server'
 import type { McpHttpEndpoint } from '../../mcp/http-server'
 import { PartNotWired } from '../driver'
 import { McpActionRefused, type McpPart, type McpServer } from '../mcp'
@@ -342,11 +342,15 @@ export interface CodexMcpSession {
   close(): void
 }
 
-/** What a Session starts with, as far as its servers go. Never rejects: a failure gives no servers. */
-export type CodexMcpResolver = (request: { cwd: string; resume: string | undefined; unattended: boolean }) => Promise<CodexMcpSession | null>
+/**
+ * What a Session starts with, as far as its servers go. Never rejects: a failure gives no servers. `profileChange`: the
+ * asker of profile_propose over the Session's gate (worfy-profile-proposal ticket 04), which the canvas gets; absent —
+ * a Product Session —, the tool refuses.
+ */
+export type CodexMcpResolver = (request: { cwd: string; resume: string | undefined; unattended: boolean; profileChange?: ProfileChangeAsker | undefined }) => Promise<CodexMcpSession | null>
 
 export interface CodexMcpDeps {
-  canvas(request: { cwd: string; resume: string | undefined }): Promise<CanvasBinding | null>
+  canvas(request: CanvasRequest): Promise<CanvasBinding | null>
   browser(request: { cwd: string; resume: string | undefined; autopilot: boolean }): Promise<BrowserBinding | null>
   /** The MCP servers the Profile of the Project at `cwd` lists (readMcpAllowlist); never rejects. */
   allowlist(cwd: string): Promise<readonly string[]>
@@ -355,6 +359,21 @@ export interface CodexMcpDeps {
   integrations?: CodexIntegrationsResolver
   /** The MCP servers of the user's config.toml (codexConfigServerNames); none when absent or unreadable (ticket 09). */
   userServers?: () => Promise<readonly string[]>
+}
+
+/**
+ * What `mcp_servers.worfy-canvas` has beyond its URL and token (worfy-profile-proposal ticket 04):
+ * - `tool_timeout_sec`: Codex ends a call of an MCP tool after 60 s unless the server's config says otherwise, and two
+ *   canvas tools wait for a person for 10 minutes — profile_propose (PROFILE_PROPOSE_WAIT_MS) and autopilot_start
+ *   (CONFIRM_WAIT_MS). Codex waits for them that long and a minute more, so the tool's own answer ("no answer") comes
+ *   back rather than Codex's timeout. A literal: the constants live in modules this one does not load.
+ * - `tools.profile_propose.approval_mode` `approve`: Codex never asks about the call of profile_propose — the proposal
+ *   is the one card (the proposal's own permission request) —, in any approval policy. Only that tool: the other
+ *   canvas tools keep Codex's approvals.
+ */
+const CODEX_CANVAS_KEYS: Record<string, JsonValue> = {
+  tool_timeout_sec: 11 * 60,
+  tools: { profile_propose: { approval_mode: 'approve' } },
 }
 
 /** The hosts the endpoint's URLs may name; the URLs name MCP_HTTP_HOST (src/main/mcp/http-server.ts). */
@@ -461,7 +480,9 @@ async function orNull<T>(what: string, cwd: string, make: () => Promise<T | null
 /** The servers of each Codex Session over `deps`; the app's are appCodexMcp. */
 export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
   return async (request) => {
-    const canvas = await orNull('canvas tools', request.cwd, () => deps.canvas({ cwd: request.cwd, resume: request.resume }))
+    const canvas = await orNull('canvas tools', request.cwd, () =>
+      deps.canvas({ cwd: request.cwd, resume: request.resume, ...(request.profileChange === undefined ? {} : { profileChange: request.profileChange }) }),
+    )
     if (canvas === null) return null
     const [browser, listed] = await Promise.all([
       orNull('Browser tools', request.cwd, () => deps.browser({ cwd: request.cwd, resume: request.resume, autopilot: request.unattended })),
@@ -478,7 +499,9 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
     const grant = endpoint.grant(servers)
     const config: Record<string, JsonValue> = {}
     // One key per server, not the whole `mcp_servers` table: the user's own servers stay as they are.
-    for (const server of servers) config[`mcp_servers.${server.name}`] = { url: grant.urls[server.name]!, bearer_token_env_var: MCP_TOKEN_ENV }
+    for (const server of servers) {
+      config[`mcp_servers.${server.name}`] = { url: grant.urls[server.name]!, bearer_token_env_var: MCP_TOKEN_ENV, ...(server.name === CANVAS_SERVER_NAME ? CODEX_CANVAS_KEYS : {}) }
+    }
     const byName = new Map(integrations.map((each) => [each.name, each]))
     const attended = !request.unattended
     // Read at the start, as the Session's set is: the user's servers an Integration replaces, and — for a Session a

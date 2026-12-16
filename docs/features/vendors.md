@@ -180,7 +180,10 @@ no row, so a user who never chose Codex gets no warning for it. The row never op
 
 **worfy's tools in Codex.** A Codex Session in a Project gets the same MCP servers as a Claude Code Session, `worfy-canvas`
 (Canvas, and Cards with `worfy.ask`) and `worfy-browser`, over HTTP on `127.0.0.1` with a token of its own process. The
-details are in [Cards](cards.md) and [Browser](browser.md). The enabled Integrations of the Project come the same way,
+details are in [Cards](cards.md) and [Browser](browser.md). Codex waits up to 11 minutes for a call of a `worfy-canvas`
+tool, not its default of 60 seconds, so `autopilot_start` and `profile_propose` can wait 10 minutes for the user. Codex
+never asks about the call of `profile_propose`: the proposal itself is a permission request with Accept and Decline, the
+same card as in a Claude Code Session. Codex's approval of the other canvas tools stays as Codex has it. The enabled Integrations of the Project come the same way,
 each under its server name, with the Project's tools filter; the service's token stays in worfy
 ([MCP servers of a Session](mcp-servers.md#codex)).
 
