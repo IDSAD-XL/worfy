@@ -19,12 +19,12 @@ import type { SceneSpec } from '../../scene/model'
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const WORKFLOW_SCENE: SceneSpec = {
-  width: 976,
+  width: 992,
   height: 508,
-  regions: [{ label: 'notNodes', x: 776, y: 32 }],
+  regions: [{ label: 'notNodes', x: 816, y: 32 }],
   frames: [
     { block: 'canvas', kind: 'canvas', x: 16, y: 40, width: 640, height: 452 },
-    { block: 'epic', kind: 'epic', x: 36, y: 104, width: 600, height: 200 },
+    { block: 'epic', kind: 'epic', x: 36, y: 104, width: 600, height: 266 },
   ],
   blocks: [
     // On the Canvas: the Epic frame with its Tickets and the ready Wave, and the agents below it.
@@ -36,17 +36,21 @@ export const WORKFLOW_SCENE: SceneSpec = {
     // Right under the open Ticket's card, as parts of it: the bound agent's line (computed from its events, stored
     // nowhere) and the Changes button, whose view reads git and keeps nothing.
     { id: 'agentLine', x: 436, y: 232, group: 'agents', shape: 'chip', width: 160 },
-    { id: 'changes', x: 436, y: 264, group: 'workflow', page: page('changes'), shape: 'chip', width: 92 },
+    { id: 'changes', x: 436, y: 264, group: 'workflow', topic: 'pull-requests', page: page('changes'), shape: 'chip', width: 92 },
+    // Under Changes, the chip Evidence n/m: computed from the Ticket file, stored nowhere.
+    { id: 'evidence', x: 436, y: 298, group: 'workflow', topic: 'evidence-and-acceptance', page: page('evidence'), shape: 'chip', width: 92 },
+    // And the card's Code story, beside Open PR, which opens the story of the Ticket's PR.
+    { id: 'codeStory', x: 436, y: 332, group: 'workflow', topic: 'code-stories', page: page('code-stories'), shape: 'chip', width: 100 },
     { id: 'orchestrator', x: 60, y: 392, group: 'harness', topic: 'sessions', page: page('sessions') },
     // Left of the card's column, so its Edges to the card come in by the card's left side, clear of the two chips.
     { id: 'session', x: 256, y: 392, group: 'agents', topic: 'sessions', page: page('sessions') },
     // Not Nodes: GitHub, the Pipeline, and the files the workflow is read from, next to the Session that claims in them.
-    { id: 'github', x: 776, y: 44, group: 'project', topic: 'gate-and-github', page: page('gate-and-github') },
-    { id: 'pipeline', x: 776, y: 236, group: 'workflow' },
-    { id: 'files', x: 776, y: 420, group: 'project' },
+    { id: 'github', x: 816, y: 44, group: 'project', topic: 'gate-and-github', page: page('gate-and-github') },
+    { id: 'pipeline', x: 816, y: 236, group: 'workflow' },
+    { id: 'files', x: 816, y: 420, group: 'project' },
   ],
   edges: [
-    { from: 'files', to: 'ticketReady', label: 'readsFiles', fromSide: 'left', toSide: 'right', fromShift: -14, toShift: 12 },
+    { from: 'files', to: 'ticketReady', label: 'readsFiles', fromSide: 'left', toSide: 'right', fromShift: -14, toShift: 12, labelAt: 0.42 },
     { from: 'ticketDone', to: 'ticketReady', label: 'blocks', fromShift: -10, toShift: -10 },
     { from: 'ticketReady', to: 'wave', label: 'readyNow', fromSide: 'top', toSide: 'bottom' },
     // Down out of the tab to the Orchestrator and back up, far enough apart that their lit labels do not meet.
@@ -54,11 +58,11 @@ export const WORKFLOW_SCENE: SceneSpec = {
     { from: 'orchestrator', to: 'epic', label: 'binding', fromSide: 'top', toSide: 'bottom', fromShift: 50, toShift: 24 },
     // Out of the card's left side down to the Session, and back up into it above, apart, so they neither cross nor
     // meet with their lit labels.
-    { from: 'ticketReady', to: 'session', label: 'shipTicket', fromSide: 'left', toSide: 'top', fromShift: 20, toShift: 40 },
+    { from: 'ticketReady', to: 'session', label: 'shipTicket', fromSide: 'left', toSide: 'top', fromShift: 20, toShift: 40, labelAt: 0.55 },
     { from: 'session', to: 'ticketReady', label: 'binding', fromSide: 'top', toSide: 'left', fromShift: -64, toShift: 6 },
-    { from: 'session', to: 'agentLine', label: 'stepLine', fromSide: 'right', toSide: 'bottom', fromShift: -14, toShift: 60 },
-    { from: 'session', to: 'files', label: 'ticketClaim', fromSide: 'right', toSide: 'left', fromShift: 14, toShift: 14 },
-    { from: 'pipeline', to: 'ticketReady', label: 'stepper', toShift: -12 },
+    { from: 'session', to: 'agentLine', label: 'stepLine', fromSide: 'right', toSide: 'bottom', fromShift: -14, toShift: 66, labelAt: 0.39 },
+    { from: 'session', to: 'files', label: 'ticketClaim', fromSide: 'right', toSide: 'left', fromShift: 14, toShift: 14, labelAt: 0.46 },
+    { from: 'pipeline', to: 'ticketReady', label: 'stepper', toShift: -12, labelAt: 0.38 },
     { from: 'files', to: 'pipeline', label: 'status' },
     { from: 'github', to: 'pipeline', label: 'facts' },
   ],

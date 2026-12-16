@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GUIDE_STRINGS } from '../../src/renderer/guide/content'
 import { LivingScene } from '../../src/renderer/guide/scene/LivingScene'
-import { STEP_SECONDS, type SceneSpec } from '../../src/renderer/guide/scene/model'
+import { STEP_SECONDS, edgeId, edgeShape, type SceneSpec } from '../../src/renderer/guide/scene/model'
 import { useGuide } from '../../src/renderer/guide/store'
 
 const strings = GUIDE_STRINGS.en
@@ -173,6 +173,19 @@ describe('the diagram', () => {
       'Guide → Topic folder: reads',
     ])
     expect(scene().getAttribute('role')).toBe('group')
+  })
+
+  // worfy-guide-refresh ticket 23: an Edge's labelAt moves its label along the curve.
+  it('stands each label where edgeShape puts it: the middle of the curve, or the point its labelAt names', () => {
+    const moved: SceneSpec = { ...SPEC, edges: SPEC.edges.map((each) => (each.from === 'guide' ? { ...each, labelAt: 0.25 } : each)) }
+    renderScene(moved)
+    const byId = new Map(SPEC.blocks.map((each) => [each.id, each]))
+    for (const each of moved.edges) {
+      const at = edgeShape(byId.get(each.from)!, byId.get(each.to)!, each).label
+      expect(label(edgeId(each)).getAttribute('transform'), edgeId(each)).toBe(`translate(${at.x} ${at.y})`)
+    }
+    const plain = edgeShape(byId.get('guide')!, byId.get('topics')!)
+    expect(label('guide->topics').getAttribute('transform')).not.toBe(`translate(${plain.middle.x} ${plain.middle.y})`)
   })
 
   it('nothing is lit at first, and no Edge shows its label', () => {

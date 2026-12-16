@@ -50,12 +50,12 @@ export const BROWSER_SCENE: SceneSpec = {
  * another screen watches its frames and sends its input back.
  */
 export const BROWSER_FLOW: SceneSpec = {
-  width: 1040,
+  width: 1100,
   height: 476,
   regions: [
     { label: 'window', x: 16, y: 24 },
     { label: 'main', x: 380, y: 24 },
-    { label: 'claude', x: 864, y: 24 },
+    { label: 'claude', x: 924, y: 24 },
     { label: 'others', x: 16, y: 388 },
   ],
   blocks: [
@@ -70,20 +70,20 @@ export const BROWSER_FLOW: SceneSpec = {
     { id: 'screencast', x: 380, y: 404, group: 'machine' },
     { id: 'server', x: 620, y: 130, group: 'machine' },
     // Claude Code.
-    { id: 'process', x: 864, y: 130, group: 'agents' },
+    { id: 'process', x: 924, y: 130, group: 'agents' },
   ],
   edges: [
     { from: 'layer', to: 'page', label: 'draws' },
     // Three Edges on the layer's right side and three on the left side of LiveBrowsers, each anchored
     // apart: browser.page.live highest, then browser.screen, browser.lives.changed, browser.input.
-    { from: 'layer', to: 'lives', label: 'screen', fromShift: -10, toShift: -10 },
-    { from: 'lives', to: 'layer', label: 'livesChanged', fromShift: 6, toShift: 6 },
+    { from: 'layer', to: 'lives', label: 'screen', fromShift: -12, toShift: -12 },
+    { from: 'lives', to: 'layer', label: 'livesChanged', fromShift: 8, toShift: 8 },
     // Up from the top of the layer's right side into the lower half of the CdpPage's left side.
     { from: 'layer', to: 'cdp', label: 'pageLive', fromSide: 'right', toSide: 'left', fromShift: -24, toShift: 14 },
     { from: 'cdp', to: 'page', label: 'debugger', fromShift: -10, toShift: -10 },
     { from: 'process', to: 'server', label: 'call' },
-    { from: 'server', to: 'cdp', label: 'commands', fromShift: -14 },
-    { from: 'server', to: 'lives', label: 'holds', fromShift: 14 },
+    { from: 'server', to: 'cdp', label: 'commands', fromShift: -14, labelAt: 0.46 },
+    { from: 'server', to: 'lives', label: 'holds', fromShift: 14, labelAt: 0.46 },
     { from: 'lives', to: 'screencast', label: 'newPage' },
     { from: 'other', to: 'screencast', label: 'watch', fromShift: -12, toShift: -12 },
     { from: 'screencast', to: 'other', label: 'frame', fromShift: 12, toShift: 12 },

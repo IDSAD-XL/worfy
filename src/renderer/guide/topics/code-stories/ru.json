@@ -5,7 +5,7 @@
     "Code story на карточке Ticket-а, на рамке Epic-а или у pull request-а в Pull requests открывает Story view, один шаг на экран: щелчок по правой половине или → ведёт дальше, Esc возвращает назад. Выделите строки кода, чтобы задать о них вопрос. Story с вопросами кончается экраном Check yourself, он необязателен, а полоска сверху отмечает прочитанные экраны."
   ],
   "scene": {
-    "description": "Откуда берутся Code story и где их читают. На Canvas Ticket лежит в рамке своего Epic-а; под ним стоят implementer, который ведёт этот Ticket, и Subagent Orchestrator-а. Вне Canvas implementer пишет и проверяет PR story, а Subagent пишет и проверяет Epic story. land проверяет PR story перед merge PR и копирует Epic story в docs PR. Code story у Ticket-а с PR и без файла story строит story по кнопке. Story view открывает все три.",
+    "description": "Откуда берутся Code story и где их читают. На Canvas Ticket лежит в рамке своего Epic-а; под ним стоят implementer, который ведёт этот Ticket, и Subagent Orchestrator-а. Вне Canvas implementer пишет и проверяет PR story, а Subagent пишет и проверяет Epic story. land проверяет PR story перед merge PR и копирует Epic story в docs PR. Code story у Ticket-а с PR и без файла story строит story по кнопке. Story view открывает все три. Code story у pull request-а в Pull requests тоже его открывает.",
     "labels": {
       "notNodes": "НЕ NODE-Ы",
       "canvas": "Canvas",
@@ -25,6 +25,8 @@
       "epicStoryNote": "story.md Epic-а",
       "storyView": "Story view",
       "storyViewNote": "один шаг на экран",
+      "pullRequests": "Pull requests",
+      "pullRequestsNote": "Code story у PR",
       "land": "land",
       "landNote": "охраняет merge PR Ticket-а",
       "noFile": "Code story без файла",

@@ -6,7 +6,7 @@
     "Results в Project panel рядом с разговором Orchestrator-а показывает, что сделала работа Project-а: самые новые Card-ы, прототипы тем Product Session, скриншоты и клипы из Evidence Ticket-ов — плитками с картинками, и строку «N Code stories since yesterday». View all открывает Library: все Result-ы Project-а по дням, с фильтром, поиском и Ticket-ом, PR и Session, из которых вышел каждый. Card можно ещё закрепить вкладкой панели, Pinned Card."
   ],
   "scene": {
-    "description": "Project-ы в worfy. Add project сначала спрашивает Vendor account, если у Vendor-а их два или больше, потом добавляет Project в список Projects и по Connect поручает Harness записать его Profile. Profile называет Workflow folder; в Full mode это корень репозитория, а в Silent mode Harness не пускает в репозиторий никаких следов workflow. Щелчок в списке Projects переключает Canvas и открывает Orchestrator этого Project-а. Pause в toolbar ставит Project на паузу. Меню строки открывает Project settings, на вкладке General которого — Edit profile и Team reviewer; Edit profile сохраняет Profile и переносит Workflow folder между режимами. Remove project убирает Project из Harness. Из Workflow folder worfy читает HANDOFF.md для Node-а HANDOFF на Canvas и docs/adr/ для секции ADR в rail.",
+    "description": "Project-ы в worfy. Add project сначала спрашивает Vendor account, если у Vendor-а их два или больше, потом добавляет Project в список Projects и по Connect поручает Harness записать его Profile. Profile называет Workflow folder; в Full mode это корень репозитория, а в Silent mode Harness не пускает в репозиторий никаких следов workflow. Щелчок в списке Projects переключает Canvas и открывает Orchestrator этого Project-а. Pause в toolbar ставит Project на паузу. Меню строки открывает Project settings, на вкладке General которого — Edit profile и Team reviewer; Edit profile сохраняет Profile и переносит Workflow folder между режимами. Remove project убирает Project из Harness. Из Workflow folder worfy читает HANDOFF.md для Node-а HANDOFF на Canvas и docs/adr/ для секции ADR в rail. Под Team reviewer стоят ещё две настройки вкладки General: Masking и Code stories for PRs.",
     "labels": {
       "account": "Vendor account",
       "accountNote": "сначала, если аккаунтов 2+",
@@ -24,6 +24,10 @@
       "editProfileNote": "поля Profile-а, перенос",
       "teamReviewer": "Team reviewer",
       "teamReviewerNote": "skill review голосом команды",
+      "masking": "Masking",
+      "maskingNote": "уровень, категории, свои слова",
+      "codeStories": "Code stories",
+      "codeStoriesNote": "for PRs: switch, вкл. или выкл.",
       "canvas": "Canvas",
       "canvasNote": "активного Project-а",
       "orchestrator": "Orchestrator",

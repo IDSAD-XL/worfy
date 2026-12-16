@@ -4,7 +4,7 @@
     "Окно worfy — это sidebar слева, toolbar над основной областью и footer внизу во всю ширину. Семь View buttons в этих трёх местах выбирают, что показывает основная область. Rail в sidebar открывает Settings, на нём же кнопка Health check. Уведомления говорят, когда вас ждёт Session, Ticket или pull request. Окно светлое или тёмное, как система. Своё состояние worfy хранит в папке данных на этой Machine, а Ticket-ы, ADR и транскрипты читает там, где они лежат."
   ],
   "scene": {
-    "description": "Окно и ваши данные. В середине — окно: sidebar, чей rail открывает Settings, и кнопка Health check на rail-е, которая открывает Settings на разделе Health; toolbar, чьё поле Search or run открывает Command palette со строкой Settings…; Settings с четырьмя группами App, Agents, Workflow и Workspace; toast; основная область, где показан Canvas с Ticket-ом и Session; и footer с его View buttons и version chip. Слева — то, что worfy читает на месте: файлы workflow — Ticket-ы, HANDOFF и ADR, из них читается Ticket на Canvas; и Claude home, из транскриптов которого читается разговор Session. Справа, вне окна: диагностика, которая пишет logs/ и diagnostics/ в папку данных; папка данных, куда сохраняются Settings и Layout, Card-ы и корзина каждого Canvas; системное уведомление, которое поднимает Session, когда закончила, ждёт вашего ответа или Autopilot отложил её запрос, и Ticket, который ждёт вас; и pull request-ы на GitHub, чьи запросы review и новые ответы тоже его поднимают. Автоматический архив Canvas показывает toast с Undo.",
+    "description": "Окно и ваши данные. В середине — окно: sidebar, чей rail открывает Settings, и кнопка Health check на rail-е, которая открывает Settings на разделе Health; toolbar, чьё поле Search or run открывает Command palette со строкой Settings…; Settings с четырьмя группами App, Agents, Workflow и Workspace; toast; основная область, где показан Canvas с Ticket-ом и Session; и footer с его View buttons и version chip. Слева — то, что worfy читает на месте: файлы workflow — Ticket-ы, HANDOFF и ADR, из них читается Ticket на Canvas; и Claude home, из транскриптов которого читается разговор Session. Справа, вне окна: диагностика, которая пишет logs/ и diagnostics/ в папку данных; папка данных, куда сохраняются Settings и Layout, Card-ы и корзина каждого Canvas; системное уведомление, которое поднимает Session, когда закончила, ждёт вашего ответа или Autopilot отложил её запрос, и Ticket, который ждёт вас; и pull request-ы на GitHub, чьи запросы review и новые ответы тоже его поднимают. Автоматический архив Canvas показывает toast с Undo. Acceptance — один из видов окна: проверки, которые ждут вас. Ожидающее Update — янтарная точка на version chip в footer, красная, когда вас ждёт и Harness; тихое обновление точки не даёт.",
     "labels": {
       "read": "ЧИТАЕТСЯ НА МЕСТЕ",
       "window": "ОКНО",
@@ -23,6 +23,8 @@
       "settingsNote": "App, Agents, Workflow, Workspace",
       "toast": "Toast",
       "toastNote": "короткое сообщение в окне",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "проверки, которые ждут вас",
       "canvas": "Canvas",
       "ticket": "Ticket",
       "ticketNote": "читается из своего файла",
@@ -38,6 +40,8 @@
       "notificationNote": "когда worfy не на переднем плане",
       "pullRequests": "Pull request-ы",
       "pullRequestsNote": "на GitHub, их читает PR inbox",
+      "update": "Update",
+      "updateNote": "точка янтарная, красная или нет",
       "railSettings": "Settings (⌘,)",
       "opensHealth": "Settings → Health",
       "paletteSettings": "⌘K: Settings…",

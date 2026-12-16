@@ -15,9 +15,9 @@ import type { SceneSpec } from '../../scene/model'
 const page = (name: string): string => `docs/features/${name}.md`
 
 export const AUTOPILOT_SCENE: SceneSpec = {
-  width: 1056,
+  width: 1116,
   height: 520,
-  regions: [{ label: 'notNodes', x: 680, y: 68 }],
+  regions: [{ label: 'notNodes', x: 740, y: 68 }],
   frames: [
     { block: 'canvas', kind: 'canvas', x: 16, y: 32, width: 600, height: 440 },
     { block: 'epic', kind: 'epic', x: 36, y: 96, width: 560, height: 124 },
@@ -35,18 +35,18 @@ export const AUTOPILOT_SCENE: SceneSpec = {
     // Orchestrator's own, so in its group and right under it.
     { id: 'modes', x: 392, y: 380, group: 'harness', page: page('orchestrator-modes') },
     // Not Nodes: the run, the Limits it waits for, its journal, and Needs you of the Project panel.
-    { id: 'limits', x: 680, y: 80, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
-    { id: 'autopilot', x: 680, y: 300, group: 'workflow' },
-    { id: 'journal', x: 680, y: 444, group: 'machine' },
-    { id: 'needsYou', x: 880, y: 190, group: 'project', page: page('project-panel') },
+    { id: 'limits', x: 740, y: 80, group: 'machine', topic: 'sessions', page: page('transcripts-and-usage') },
+    { id: 'autopilot', x: 740, y: 300, group: 'workflow' },
+    { id: 'journal', x: 740, y: 444, group: 'machine', topic: 'run-history', page: page('flight-recorder') },
+    { id: 'needsYou', x: 940, y: 190, group: 'project', page: page('project-panel') },
   ],
   edges: [
     // Into the chip from below, side by side.
     { from: 'tickets', to: 'wave', label: 'readyNow', fromSide: 'right', toSide: 'bottom', toShift: -30 },
     { from: 'autopilot', to: 'wave', label: 'takes', fromSide: 'top', toSide: 'bottom', fromShift: -40, toShift: 30 },
     // There and back between Autopilot and the Orchestrator: two level lines, apart.
-    { from: 'autopilot', to: 'orchestrator', label: 'sendsRunWave', fromShift: -12, toShift: -12 },
-    { from: 'orchestrator', to: 'autopilot', label: 'turnEnded', fromShift: 12, toShift: 12 },
+    { from: 'autopilot', to: 'orchestrator', label: 'sendsRunWave', fromShift: -12, toShift: -12, labelAt: 0.35 },
+    { from: 'orchestrator', to: 'autopilot', label: 'turnEnded', fromShift: 12, toShift: 12, labelAt: 0.63 },
     { from: 'orchestrator', to: 'implementers', label: 'startsInBackground' },
     { from: 'implementers', to: 'tickets', label: 'workOn' },
     { from: 'autopilot', to: 'limits', label: 'waitsForReset', fromShift: 20, toShift: 20 },

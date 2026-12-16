@@ -4,7 +4,7 @@
     "A worfy window is the sidebar on the left, the toolbar over the main area, and the footer across the bottom. Seven View buttons in those three places pick what the main area shows. The sidebar's rail opens Settings and holds the Health check button. Notifications tell you when a Session, a Ticket or a pull request needs you. The window is light or dark as the system is. worfy keeps its own state in a data folder on this Machine, and reads Tickets, ADRs and transcripts where they lie."
   ],
   "scene": {
-    "description": "The window and your data. In the middle, the window: the sidebar, whose rail opens Settings, and the Health check button of the rail, which opens Settings at Health; the toolbar, whose Search or run field opens the Command palette with its Settings… row; Settings with its four groups App, Agents, Workflow and Workspace; a toast; the main area showing the Canvas with a Ticket and a Session; and the footer with its View buttons and the version chip. On the left, what worfy reads where it lies: the workflow files, Tickets, HANDOFF and ADRs, from which a Ticket on the Canvas is read; and Claude home, from whose transcripts a Session's conversation is read. On the right, outside the window: Diagnostics, which write logs/ and diagnostics/ into the data folder; the data folder, where Settings and each Canvas's Layout, Cards and trash are saved; the system notification, which a Session that finished, needs your answer or had a request parked by Autopilot raises, as does a Ticket that waits for you; and pull requests on GitHub, whose review requests and new replies raise one too. The Canvas's automatic archive shows a toast with Undo.",
+    "description": "The window and your data. In the middle, the window: the sidebar, whose rail opens Settings, and the Health check button of the rail, which opens Settings at Health; the toolbar, whose Search or run field opens the Command palette with its Settings… row; Settings with its four groups App, Agents, Workflow and Workspace; a toast; the main area showing the Canvas with a Ticket and a Session; and the footer with its View buttons and the version chip. On the left, what worfy reads where it lies: the workflow files, Tickets, HANDOFF and ADRs, from which a Ticket on the Canvas is read; and Claude home, from whose transcripts a Session's conversation is read. On the right, outside the window: Diagnostics, which write logs/ and diagnostics/ into the data folder; the data folder, where Settings and each Canvas's Layout, Cards and trash are saved; the system notification, which a Session that finished, needs your answer or had a request parked by Autopilot raises, as does a Ticket that waits for you; and pull requests on GitHub, whose review requests and new replies raise one too. The Canvas's automatic archive shows a toast with Undo. Acceptance is one of the window's views: the checks that wait for you. An Update waiting shows as an amber dot on the footer's version chip, red when the Harness needs you too; a quiet update shows none.",
     "labels": {
       "read": "READ WHERE THEY LIE",
       "window": "THE WINDOW",
@@ -23,6 +23,8 @@
       "settingsNote": "App, Agents, Workflow, Workspace",
       "toast": "Toast",
       "toastNote": "a short message in the window",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "the checks that wait for you",
       "canvas": "Canvas",
       "ticket": "Ticket",
       "ticketNote": "read from its file",
@@ -38,6 +40,8 @@
       "notificationNote": "when worfy is not in front",
       "pullRequests": "Pull requests",
       "pullRequestsNote": "on GitHub, read by the PR inbox",
+      "update": "Update",
+      "updateNote": "amber or red dot, or none",
       "railSettings": "Settings (⌘,)",
       "opensHealth": "Settings → Health",
       "paletteSettings": "⌘K: Settings…",

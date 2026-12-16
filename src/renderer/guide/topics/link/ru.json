@@ -4,7 +4,7 @@
     "Machine — одна папка данных worfy. Свяжите две Machine кодом из 6 цифр, и каждая сможет открывать Project-ы другой, если та это разрешила. Project по-прежнему работает на своей Machine: ваше окно его показывает и передаёт команды. Связь работает в локальной сети, а через Tailscale — когда обе стороны его включили."
   ],
   "scene": {
-    "description": "Две связанные Machine. Под «Эта Machine»: сама Machine, раздел Machines внизу rail её боковой панели и ваше окно. Под «Другая Machine»: Linked machine, доступ, который она даёт этой, и её Project. Machine связана с другой кодом из 6 цифр. Раздел Machines показывает состояние Linked machine. Ваше окно передаёт команды другой Machine; пока у неё включён переключатель «Linked machines can work with my Projects», уровень доступа, который она дала этой Machine, решает, что доходит до Project-а, а Project показан в вашем окне. Тот же уровень решает, что ваше окно может делать в Acceptance и Schedules той Machine.",
+    "description": "Две связанные Machine. Под «Эта Machine»: сама Machine, раздел Machines внизу rail её боковой панели и ваше окно. Под «Другая Machine»: Linked machine, доступ, который она даёт этой, и её Project. Machine связана с другой кодом из 6 цифр. Раздел Machines показывает состояние Linked machine. Ваше окно передаёт команды другой Machine; пока у неё включён переключатель «Linked machines can work with my Projects», уровень доступа, который она дала этой Machine, решает, что доходит до Project-а, а Project показан в вашем окне. Тот же уровень решает, что ваше окно может делать в Acceptance и Schedules той Machine. Её Acceptance и Schedules стоят под другой Machine.",
     "labels": {
       "thisMachine": "Эта Machine",
       "otherMachine": "Другая Machine",
@@ -16,10 +16,14 @@
       "windowNote": "показывает Project-ы одной Machine",
       "linked": "Linked machine",
       "linkedNote": "связь в обе стороны",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "её очередь в вашем окне",
       "access": "Доступ",
       "accessNote": "Off, Read only, Full access",
       "project": "Project",
       "projectNote": "его Session-ы работают здесь",
+      "schedules": "Schedules",
+      "schedulesNote": "создаются только на своей Machine",
       "code": "код из 6 цифр",
       "state": "её состояние",
       "commands": "команды",

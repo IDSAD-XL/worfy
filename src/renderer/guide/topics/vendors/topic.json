@@ -1,5 +1,5 @@
 {
-  "sources": [{ "page": "docs/features/vendors.md", "sha": "0ca05c7a" }],
+  "sources": [{ "page": "docs/features/vendors.md", "sha": "6767b8f7" }],
   "files": [
     "src/shared/vendors/capabilities.ts",
     "src/main/vendors/driver.ts",

@@ -6,7 +6,7 @@
     "Results, in the Project panel beside the Orchestrator's conversation, shows what the work of the Project made: its newest Cards, prototypes of Product Session topics and screenshots and clips of Tickets' Evidence, as tiles with pictures, and the line \"N Code stories since yesterday\". View all opens the Library: every Result of the Project by day, with a filter, a search and the Ticket, PR and Session each came from. A Card can also be pinned as a tab of the panel, Pinned Card."
   ],
   "scene": {
-    "description": "Projects in worfy. Add project first asks for the Vendor account when a Vendor has two or more, then adds the Project to the Projects list and, on Connect, has the Harness write its Profile. The Profile names the Workflow folder, which in Full mode is the root of the repository; in Silent mode the Harness keeps the repository free of any trace of the workflow. A click in the Projects list switches the Canvas and opens the Orchestrator of that Project. Pause in the toolbar marks a Project paused. A row's menu opens Project settings, whose General tab holds Edit profile and the Team reviewer; Edit profile saves the Profile and moves the Workflow folder between the modes. Remove project takes the Project out of the Harness. From the Workflow folder, worfy reads HANDOFF.md for the HANDOFF Node on the Canvas and docs/adr/ for the ADR section of the rail.",
+    "description": "Projects in worfy. Add project first asks for the Vendor account when a Vendor has two or more, then adds the Project to the Projects list and, on Connect, has the Harness write its Profile. The Profile names the Workflow folder, which in Full mode is the root of the repository; in Silent mode the Harness keeps the repository free of any trace of the workflow. A click in the Projects list switches the Canvas and opens the Orchestrator of that Project. Pause in the toolbar marks a Project paused. A row's menu opens Project settings, whose General tab holds Edit profile and the Team reviewer; Edit profile saves the Profile and moves the Workflow folder between the modes. Remove project takes the Project out of the Harness. From the Workflow folder, worfy reads HANDOFF.md for the HANDOFF Node on the Canvas and docs/adr/ for the ADR section of the rail. Under Team reviewer stand two more settings of the General tab: Masking and Code stories for PRs.",
     "labels": {
       "account": "Vendor account",
       "accountNote": "asked first, with 2+ accounts",
@@ -24,6 +24,10 @@
       "editProfileNote": "the Profile's fields, the move",
       "teamReviewer": "Team reviewer",
       "teamReviewerNote": "a review skill in your team's voice",
+      "masking": "Masking",
+      "maskingNote": "level, categories, own words",
+      "codeStories": "Code stories",
+      "codeStoriesNote": "for PRs: a switch, on or off",
       "canvas": "Canvas",
       "canvasNote": "of the active Project",
       "orchestrator": "Orchestrator",

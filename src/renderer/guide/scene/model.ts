@@ -48,6 +48,11 @@ export interface SceneEdge {
   /** How far an end moves from the middle of its side (right or down is positive), so two Edges of one side do not meet. */
   readonly fromShift?: number
   readonly toShift?: number
+  /**
+   * Where along the curve its label stands, from 0 at `from` to 1 at the tip; one half by default. An
+   * Edge that crosses a frame's border halfway, or passes a block there, moves its label off it.
+   */
+  readonly labelAt?: number
 }
 
 /**
@@ -128,8 +133,10 @@ export interface EdgeShape {
   tip: Point
   /** The direction the arrowhead points, in degrees: 0 right, 90 down. */
   angle: number
-  /** The middle of the curve (its parameter at one half), where the Edge's label stands. */
+  /** The middle of the curve (its parameter at one half). */
   middle: Point
+  /** Where the Edge's label stands: the point of the curve at its `labelAt`, the middle by default. */
+  label: Point
 }
 
 const round = (value: number): number => Math.round(value * 10) / 10
@@ -180,7 +187,7 @@ function facingSides(from: Box, to: Box): [Side, Side] {
  * side of `to` — the sides that face each other across the larger gap, unless `route` names them —
  * each arm max(26, 0.42 × the distance between the ends) along the outward normal of its side.
  */
-export function edgeShape(from: SceneBlock, to: SceneBlock, route: Pick<SceneEdge, 'fromSide' | 'toSide' | 'fromShift' | 'toShift'> = {}): EdgeShape {
+export function edgeShape(from: SceneBlock, to: SceneBlock, route: Pick<SceneEdge, 'fromSide' | 'toSide' | 'fromShift' | 'toShift' | 'labelAt'> = {}): EdgeShape {
   const fromBox = boxOf(from)
   const toBox = boxOf(to)
   const [exitSide, entrySide] = facingSides(fromBox, toBox)
@@ -197,8 +204,28 @@ export function edgeShape(from: SceneBlock, to: SceneBlock, route: Pick<SceneEdg
     y: round(point.y),
   }))
   const [p0, p1, p2, p3] = curve as [Point, Point, Point, Point]
-  const middle = { x: round((p0.x + 3 * p1.x + 3 * p2.x + p3.x) / 8), y: round((p0.y + 3 * p1.y + 3 * p2.y + p3.y) / 8) }
-  return { d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`, tip: { x: round(tip.x), y: round(tip.y) }, angle: ENTRY_ANGLE[entry], middle }
+  const at = (t: number): Point => {
+    const [a, b, c, e] = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3]
+    return { x: round(a * p0.x + b * p1.x + c * p2.x + e * p3.x), y: round(a * p0.y + b * p1.y + c * p2.y + e * p3.y) }
+  }
+  const middle = at(0.5)
+  const label = route.labelAt === undefined ? middle : at(route.labelAt)
+  return { d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`, tip: { x: round(tip.x), y: round(tip.y) }, angle: ENTRY_ANGLE[entry], middle, label }
+}
+
+/** About how wide a character of an 11 px Edge label is; the real width replaces it once drawn. */
+export const LABEL_CHAR_WIDTH = 6.2
+export const LABEL_PADDING = 14
+export const LABEL_HEIGHT = 19
+
+/**
+ * The pill of an Edge's label as LivingScene.tsx first draws it, centred on `at`: LABEL_CHAR_WIDTH a
+ * character plus LABEL_PADDING wide, LABEL_HEIGHT high. Drawn, the pill takes the real width of its
+ * text; test/unit/guide-autopilot.test.tsx checks the estimate against every Topic's diagrams.
+ */
+export function labelBox(at: Point, text: string): Box {
+  const width = text.length * LABEL_CHAR_WIDTH + LABEL_PADDING
+  return { x: at.x - width / 2, y: at.y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT }
 }
 
 /** Where a click on a block leads: a Topic of the Guide, a page on GitHub, or nowhere. */

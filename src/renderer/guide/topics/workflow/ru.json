@@ -6,7 +6,7 @@
     "Epic overview показывает один Epic на всё окно: его spec с оглавлением, его Ticket-ы по волнам с результатами и полным текстом на месте, его материалы с открытием на месте, живой прототип и его работу. Его открывает двойной щелчок по рамке Epic-а, а также строка Epic-а в sidebar, его имя в In work и в ответах Orchestrator-а и Open epic overview в Command palette, у закрытых Epic-ов тоже; Esc возвращает назад. Edit у раздела ## spec-а, Ticket-а или markdown-материала превращает его в markdown, а Done снова показывает раздел. В Full mode правка ждёт в worfy с пометкой not in main yet, пока Save не отдаст её Orchestrator-у на docs PR; в Silent mode Done пишет файл в Workflow folder, если он не изменился с чтения. Undo возвращает версию до последней правки. Строки шапки Ticket-а не правятся никогда."
   ],
   "scene": {
-    "description": "Workflow в worfy. worfy читает файлы Ticket-ов и рисует Epic рамкой на Canvas с карточкой на каждый Ticket. Ticket 01 сделан и блокирует Ticket 02, который открыт и готов сейчас, поэтому входит в плашку Ready wave на рамке. Run wave на рамке отправляет Wave Orchestrator-у, и он привязан к Epic-у. Ship ticket на Ticket 02 запускает Session, она привязана к Ticket-у и берёт его в файлах Ticket-ов командой ticket claim. Под карточкой Ticket 02 — строка статуса Session, Running pnpm test · 12 s, и кнопка Changes. Pipeline берёт статус из файлов Ticket-ов, а PR, проверки и отметки — из GitHub, и показывает Stage Ticket-а на его карточке как stepper.",
+    "description": "Workflow в worfy. worfy читает файлы Ticket-ов и рисует Epic рамкой на Canvas с карточкой на каждый Ticket. Ticket 01 сделан и блокирует Ticket 02, который открыт и готов сейчас, поэтому входит в плашку Ready wave на рамке. Run wave на рамке отправляет Wave Orchestrator-у, и он привязан к Epic-у. Ship ticket на Ticket 02 запускает Session, она привязана к Ticket-у и берёт его в файлах Ticket-ов командой ticket claim. Под карточкой Ticket 02 — строка статуса Session, Running pnpm test · 12 s, и кнопка Changes. Pipeline берёт статус из файлов Ticket-ов, а PR, проверки и отметки — из GitHub, и показывает Stage Ticket-а на его карточке как stepper. Под Changes чип Evidence n/m считает подтверждённые пункты Ticket-а, а Code story открывает story его PR.",
     "labels": {
       "notNodes": "Не Node-ы",
       "canvas": "Canvas",
@@ -21,6 +21,10 @@
       "agentLineNote": "что привязанный агент делает сейчас и сколько длится шаг",
       "changes": "Changes",
       "changesNote": "открывает изменения Ticket-а на всё окно",
+      "evidence": "Evidence",
+      "evidenceNote": "Evidence n/m: подтверждены n из m пунктов",
+      "codeStory": "Code story",
+      "codeStoryNote": "рядом с Open PR: story PR-а этого Ticket-а",
       "orchestrator": "Orchestrator",
       "orchestratorNote": "главная Session Project-а",
       "session": "Session",
@@ -47,7 +51,7 @@
       "step3": "Ship ticket запускает Session на один Ticket, Run wave отправляет Wave Orchestrator-у. Агент сам отмечает свой Ticket взятым командой ticket claim.",
       "step4": "Pipeline ставит каждый Ticket на Stage по его статусу, PR, проверкам CI и отметкам. Карточка показывает Stage как stepper, доска Pipeline — колонками.",
       "step5": "Binding связывает каждого агента с одним Ticket-ом или Epic-ом по сильнейшему из семи сигналов: вы бросили его Node на цель, его запустил worfy, его последний ticket claim, /epic-wave, его ветка или worktree, /ship-ticket, а у Subagent-а — Ticket в его задаче. Его показывает пунктирная линия.",
-      "step6": "Пока привязанный агент работает, карточка показывает, что агент делает сейчас и сколько длится шаг. Ниже — чипы, среди них Evidence n/m, и действия: Changes открывает изменения Ticket-а на всё окно, а Resolve conflicts, Fix checks или Address comments появляется, когда этого требует его PR."
+      "step6": "Пока привязанный агент работает, карточка показывает, что агент делает сейчас и сколько длится шаг. Ниже — чипы, среди них Evidence n/m, и действия: Changes открывает изменения Ticket-а на всё окно, Code story рядом с Open PR открывает story его PR, а Resolve conflicts, Fix checks или Address comments появляется, когда этого требует его PR."
     }
   },
   "underTheHood": {

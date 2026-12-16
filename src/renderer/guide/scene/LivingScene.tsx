@@ -23,6 +23,8 @@ import {
   CHIP_HEIGHT,
   DOTS_PER_EDGE,
   HEADER_HEIGHT,
+  LABEL_HEIGHT,
+  LABEL_PADDING,
   NODE_HEIGHT,
   NODE_WIDTH,
   STEP_SECONDS,
@@ -30,6 +32,7 @@ import {
   blockTarget,
   edgeId,
   edgeShape,
+  labelBox,
   litParts,
   noteLines,
   playerReducer,
@@ -51,9 +54,6 @@ export interface LivingSceneProps {
 
 /** The arrowhead, its tip at the origin, pointing right. */
 const ARROW = 'M 0 0 L -9 -4.5 L -7 0 L -9 4.5 Z'
-/** About how wide a character of an 11 px Edge label is; the real width replaces it once drawn. */
-const LABEL_CHAR_WIDTH = 6.2
-const LABEL_PADDING = 14
 
 /** `--c`, the colour of the block's group; an Edge and its dots take the colour of the block they leave. */
 const colourOf = (block: SceneBlock): CSSProperties => ({ ['--c' as string]: GROUP_COLOURS[block.group] })
@@ -308,12 +308,13 @@ export function LivingScene({ spec, labels, strings, testId = 'guide-scene' }: L
           {edges.map(({ id, edge, shape, hot }) => {
             const text = edge.label === undefined ? undefined : labels[edge.label]
             if (text === undefined) return null
-            const width = text.length * LABEL_CHAR_WIDTH + LABEL_PADDING
-            // shortcut: the label stands at the middle of its curve and does not move off a block it
-            // covers, as the style's prototype does; redo when a diagram's lit labels overlap.
+            const { width } = labelBox(shape.label, text)
+            // The label stands where its Edge's labelAt puts it, the middle of the curve by default; it
+            // does not move off a block by itself: test/unit/guide-autopilot.test.tsx finds every label
+            // of every Topic that covers a label, a block, an area caption or a frame's border.
             return (
-              <g key={id} className={classes('w-guide-scene__label', hot && 'is-hot')} transform={`translate(${shape.middle.x} ${shape.middle.y})`} data-edge-label={id}>
-                <rect x={-width / 2} y="-9.5" width={width} height="19" rx="9.5" />
+              <g key={id} className={classes('w-guide-scene__label', hot && 'is-hot')} transform={`translate(${shape.label.x} ${shape.label.y})`} data-edge-label={id}>
+                <rect x={-width / 2} y={-LABEL_HEIGHT / 2} width={width} height={LABEL_HEIGHT} rx={LABEL_HEIGHT / 2} />
                 <text y="4" textAnchor="middle">
                   {text}
                 </text>

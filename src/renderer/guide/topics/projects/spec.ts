@@ -18,25 +18,28 @@ const page = (name: string): string => `docs/features/${name}.md`
  * to the HANDOFF Node runs up the gap between the third and the fourth column, clear of the Team reviewer.
  */
 export const PROJECTS_SCENE: SceneSpec = {
-  width: 976,
+  width: 1016,
   height: 630,
-  frames: [{ block: 'canvas', kind: 'canvas', x: 528, y: 40, width: 432, height: 186 }],
+  frames: [{ block: 'canvas', kind: 'canvas', x: 568, y: 40, width: 432, height: 186 }],
   blocks: [
     // "Add project" and the Harness it writes through.
-    { id: 'account', x: 16, y: 40, group: 'machine' },
+    { id: 'account', x: 16, y: 40, group: 'machine', topic: 'vendors', page: page('vendors') },
     { id: 'addProject', x: 16, y: 168, group: 'machine' },
     { id: 'harness', x: 16, y: 296, group: 'harness', topic: 'harness', page: page('harness') },
     // The toolbar, the Projects list and the items of a row's menu.
     { id: 'pause', x: 296, y: 40, group: 'machine' },
     { id: 'projects', x: 296, y: 168, group: 'machine' },
     { id: 'remove', x: 296, y: 296, group: 'machine' },
-    { id: 'settings', x: 544, y: 296, group: 'machine' },
+    { id: 'settings', x: 544, y: 296, group: 'machine', topic: 'integrations', page: page('integrations') },
     { id: 'editProfile', x: 544, y: 424, group: 'machine' },
-    { id: 'teamReviewer', x: 792, y: 296, group: 'harness' },
+    // Three settings of the General tab, one under another: Team reviewer, Masking, Code stories for PRs.
+    { id: 'teamReviewer', x: 832, y: 296, group: 'harness' },
+    { id: 'masking', x: 832, y: 380, group: 'agents', topic: 'masking', page: page('masking') },
+    { id: 'codeStories', x: 832, y: 464, group: 'workflow', topic: 'code-stories', page: page('code-stories') },
     // On the Canvas.
-    { id: 'canvas', x: 544, y: 24, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },
-    { id: 'orchestrator', x: 560, y: 152, group: 'harness', topic: 'sessions', page: page('sessions') },
-    { id: 'handoff', x: 792, y: 152, group: 'machine' },
+    { id: 'canvas', x: 584, y: 24, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },
+    { id: 'orchestrator', x: 600, y: 152, group: 'harness', topic: 'sessions', page: page('sessions') },
+    { id: 'handoff', x: 832, y: 152, group: 'machine' },
     // The Profile and the files.
     { id: 'profile', x: 296, y: 424, group: 'harness', topic: 'harness', page: page('harness') },
     { id: 'repository', x: 16, y: 552, group: 'project' },
@@ -75,7 +78,7 @@ export const PROJECTS_SCENE: SceneSpec = {
     { caption: 'step3', blocks: ['projects', 'canvas', 'orchestrator'] },
     { caption: 'step4', blocks: ['workflowFolder', 'handoff', 'adrs'] },
     { caption: 'step5', blocks: ['pause', 'projects'] },
-    { caption: 'step6', blocks: ['projects', 'settings', 'editProfile', 'profile', 'workflowFolder'], edges: ['projects->settings', 'settings->editProfile', 'editProfile->profile', 'editProfile->workflowFolder'] },
+    { caption: 'step6', blocks: ['projects', 'settings', 'editProfile', 'profile', 'workflowFolder', 'masking', 'codeStories'], edges: ['projects->settings', 'settings->editProfile', 'editProfile->profile', 'editProfile->workflowFolder'] },
     { caption: 'step7', blocks: ['addProject', 'settings', 'teamReviewer'], edges: ['settings->teamReviewer'] },
     { caption: 'step8', blocks: ['projects', 'remove', 'harness', 'profile'], edges: ['projects->remove', 'remove->harness'] },
   ],

@@ -34,7 +34,7 @@ export const GATE_SCENE: SceneSpec = {
     { id: 'gate', x: 16, y: 290, group: 'harness' },
     { id: 'worktree', x: 16, y: 420, group: 'project' },
     { id: 'land', x: 340, y: 420, group: 'harness' },
-    { id: 'prInbox', x: 620, y: 40, group: 'machine', page: page('pr-inbox') },
+    { id: 'prInbox', x: 720, y: 40, group: 'machine', topic: 'pull-requests', page: page('pr-inbox') },
     // On the Canvas: the Nodes that show the chips.
     { id: 'canvas', x: 316, y: 40, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },
     { id: 'ticket', x: 340, y: 110, group: 'workflow', topic: 'workflow', page: page('workflow') },
@@ -53,7 +53,7 @@ export const GATE_SCENE: SceneSpec = {
     // Into the Ticket's right side, two Edges apart: the PR inbox's from above, gh's from below.
     { from: 'github', to: 'ticket', label: 'prChips', fromSide: 'left', toSide: 'right', fromShift: -12, toShift: 12 },
     { from: 'github', to: 'prInbox', label: 'yourPrs', fromSide: 'top', toSide: 'right' },
-    { from: 'prInbox', to: 'ticket', label: 'inboxChips', fromSide: 'left', toSide: 'right', toShift: -14 },
+    { from: 'prInbox', to: 'ticket', label: 'inboxChips', fromSide: 'left', toSide: 'right', toShift: -14, labelAt: 0.39 },
     { from: 'land', to: 'github', label: 'merges', fromSide: 'right', toSide: 'bottom' },
   ],
   steps: [

@@ -72,14 +72,14 @@ export const MAP_SPEC: SceneSpec = {
     { from: 'machine', to: 'project', label: 'hosts' },
     { from: 'project', to: 'canvas', label: 'hasOne' },
     // Round the right of the Project and the Profile, between the column and the Canvas.
-    { from: 'machine', to: 'harness', label: 'onePerMachine', fromSide: 'right', toSide: 'right', fromShift: 12, toShift: -14 },
+    { from: 'machine', to: 'harness', label: 'onePerMachine', fromSide: 'right', toSide: 'right', fromShift: 12, toShift: -14, labelAt: 0.34 },
     { from: 'harness', to: 'profile', label: 'runsBy' },
     { from: 'profile', to: 'project', label: 'describes' },
-    { from: 'harness', to: 'session', label: 'guides', fromShift: 14 },
+    { from: 'harness', to: 'session', label: 'guides', fromShift: 14, labelAt: 0.44 },
     { from: 'harness', to: 'gate', label: 'includes' },
     // Into the chip from below, not along the Epic frame's top edge.
     { from: 'ticket', to: 'wave', label: 'readyNow', fromSide: 'right', toSide: 'bottom' },
-    { from: 'autopilot', to: 'wave', label: 'runsWaves' },
+    { from: 'autopilot', to: 'wave', label: 'runsWaves', labelAt: 0.31 },
     { from: 'autopilot', to: 'limits', label: 'waitsForReset' },
     { from: 'session', to: 'subagent', label: 'starts' },
     { from: 'session', to: 'ticket', label: 'binding', toShift: -30 },

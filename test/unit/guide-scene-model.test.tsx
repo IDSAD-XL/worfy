@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest'
 import {
   CHIP_HEIGHT,
   DOT_SPEED,
+  LABEL_CHAR_WIDTH,
+  LABEL_HEIGHT,
+  LABEL_PADDING,
   NODE_HEIGHT,
   NODE_WIDTH,
   TAB_HEIGHT,
@@ -14,6 +17,7 @@ import {
   dotFraction,
   edgeId,
   edgeShape,
+  labelBox,
   litParts,
   noteLines,
   playerReducer,
@@ -66,6 +70,27 @@ describe('edgeShape: a cubic curve from the middle of a side to the middle of a 
     expect(shape.tip).toEqual({ x: 10 + NODE_WIDTH / 2, y: 100 })
     expect(shape.angle).toBe(90)
     expect(edgeShape(block('a', 0, 100), block('b', 0, 0)).angle).toBe(-90)
+  })
+})
+
+// worfy-guide-refresh ticket 23: an Edge that crosses a frame's border halfway moves its label along the curve.
+describe('where the label of an Edge stands', () => {
+  it('at the middle of the curve by default, at the point of the curve its labelAt names otherwise', () => {
+    const from = block('a', 0, 0)
+    const to = block('b', 400, 100)
+    const plain = edgeShape(from, to)
+    expect(plain.label).toEqual(plain.middle)
+    const moved = edgeShape(from, to, { labelAt: 0.25 })
+    const [sx, sy, c1x, c1y, c2x, c2y, ex, ey] = numbers(moved.d)
+    // The cubic Bézier at t = 1/4: weights 27, 27, 9 and 1 of 64.
+    expect(moved.label.x).toBeCloseTo((27 * sx! + 27 * c1x! + 9 * c2x! + ex!) / 64, 0)
+    expect(moved.label.y).toBeCloseTo((27 * sy! + 27 * c1y! + 9 * c2y! + ey!) / 64, 0)
+    expect(moved.middle).toEqual(plain.middle)
+    expect(moved.d).toBe(plain.d)
+  })
+
+  it('labelBox: the pill as LivingScene first draws it, centred on the point', () => {
+    expect(labelBox({ x: 100, y: 50 }, 'abcde')).toEqual({ x: 100 - (5 * LABEL_CHAR_WIDTH + LABEL_PADDING) / 2, y: 50 - LABEL_HEIGHT / 2, width: 5 * LABEL_CHAR_WIDTH + LABEL_PADDING, height: LABEL_HEIGHT })
   })
 })
 

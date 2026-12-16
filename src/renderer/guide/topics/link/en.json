@@ -4,7 +4,7 @@
     "A Machine is one worfy data folder. Link two Machines with a 6-digit code, and each can open the other's Projects when that Machine allows it. A Project still runs on its own Machine: your window shows it and sends commands. The link works on the local network, and through Tailscale when both sides turn it on."
   ],
   "scene": {
-    "description": "Two linked Machines. Under This Machine: the Machine, the Machines section at the foot of its sidebar's rail, and your window. Under Other Machine: the Linked machine, the access it gives this one, and its Project. The Machine is linked to the other by a 6-digit code. The Machines section shows the state of the Linked machine. Your window sends commands to the other Machine; while its switch “Linked machines can work with my Projects” is on, the access level it gives this Machine decides what reaches the Project, and the Project is shown in your window. The same level decides what your window may do in that Machine's Acceptance and Schedules.",
+    "description": "Two linked Machines. Under This Machine: the Machine, the Machines section at the foot of its sidebar's rail, and your window. Under Other Machine: the Linked machine, the access it gives this one, and its Project. The Machine is linked to the other by a 6-digit code. The Machines section shows the state of the Linked machine. Your window sends commands to the other Machine; while its switch “Linked machines can work with my Projects” is on, the access level it gives this Machine decides what reaches the Project, and the Project is shown in your window. The same level decides what your window may do in that Machine's Acceptance and Schedules. Its Acceptance and its Schedules stand under the other Machine.",
     "labels": {
       "thisMachine": "THIS MACHINE",
       "otherMachine": "OTHER MACHINE",
@@ -16,10 +16,14 @@
       "windowNote": "shows one Machine's Projects",
       "linked": "Linked machine",
       "linkedNote": "linked both ways",
+      "acceptance": "Acceptance",
+      "acceptanceNote": "its queue, in your window",
       "access": "Access",
       "accessNote": "Off, Read only, Full access",
       "project": "Project",
       "projectNote": "its Sessions run here",
+      "schedules": "Schedules",
+      "schedulesNote": "made only on their Machine",
       "code": "6-digit code",
       "state": "its state",
       "commands": "commands",

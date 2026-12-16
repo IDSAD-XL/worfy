@@ -1,5 +1,5 @@
 {
-  "sources": [{ "page": "docs/features/cards.md", "sha": "0ca05c7a" }],
+  "sources": [{ "page": "docs/features/cards.md", "sha": "6767b8f7" }],
   "files": [
     "src/main/cards/store.ts",
     "src/main/cards/protocol.ts",
