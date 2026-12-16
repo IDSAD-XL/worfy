@@ -254,6 +254,198 @@ describe('the permission card', () => {
   })
 })
 
+// worfy-profile-proposal ticket 05: an agent's proposed change of a Profile field, as profileChangeAsker of
+// src/main/agent/profile-change.ts puts it on the Session's gate — its own head and rows, Accept and Decline.
+describe('the card of a proposed Profile change', () => {
+  const REASON = 'land waits for ci-ok, the one check that covers every job'
+  const PROPOSED = { field: 'workflow.ci_check', current: null, proposed: 'ci-ok', reason: REASON }
+  const proposal = (input: unknown = PROPOSED): Request =>
+    request({
+      requestId: 'req-p',
+      toolName: 'profile_propose',
+      toolUseId: null,
+      subject: 'worfy:profile-change',
+      input,
+      title: 'Agent proposes workflow.ci_check = ci-ok',
+      description: typeof (input as { reason?: unknown }).reason === 'string' ? (input as { reason: string }).reason : null,
+      options: [{ id: 'allow', label: 'Accept', kind: 'allow' }, { id: 'deny', label: 'Decline', kind: 'deny' }],
+    })
+  const row = (card: HTMLElement, name: string) => within(card).getByRole('definition', { name })
+
+  async function renderLive() {
+    const { useSessionLog } = await import('../../src/renderer/session/store')
+    const { Transcript } = await import('../../src/renderer/session/Transcript')
+    function Live() {
+      const log = useSessionLog('s1')
+      return <Transcript events={log.events} sessionId="s1" />
+    }
+    render(<Live />)
+  }
+
+  it('shows the field, Now and Proposed as JSON, the reason, and Accept / Decline; Accept answers with its id', async () => {
+    await renderTranscript([proposal()])
+    const card = screen.getByTestId('permission-card')
+    expect(within(card).getByText('Profile change proposed')).toBeTruthy()
+    expect(within(card).queryByText('Permission request')).toBeNull()
+    expect(row(card, 'Field').textContent).toBe('workflow.ci_check')
+    expect(row(card, 'Now').textContent).toBe('null')
+    expect(row(card, 'Proposed').textContent).toBe('"ci-ok"')
+    expect(row(card, 'Reason').textContent).toBe(REASON)
+    expect(within(card).queryByTestId('permission-input')).toBeNull()
+    expect(within(card).getAllByRole('button').map((button) => button.textContent)).toEqual(['Accept', 'Decline'])
+    await act(async () => {
+      fireEvent.click(within(card).getByRole('button', { name: 'Accept' }))
+      await Promise.resolve()
+    })
+    expect(asked.filter((each) => each.channel === 'agent.permission')).toEqual([{ channel: 'agent.permission', input: { sessionId: 's1', requestId: 'req-p', decision: 'allow' } }])
+  })
+
+  it('tells an empty string from null: Now "" and Proposed null', async () => {
+    await renderTranscript([proposal({ field: 'worktree.base', current: '', proposed: null, reason: REASON })])
+    const card = screen.getByTestId('permission-card')
+    expect(row(card, 'Now').textContent).toBe('""')
+    expect(row(card, 'Proposed').textContent).toBe('null')
+  })
+
+  it('spells out a bidi override and other hidden characters in Proposed, so it shows what Accept writes', async () => {
+    // U+202E turns what follows right to left: "main" would read as "niam"; U+0085 and U+2028 break or hide.
+    await renderTranscript([proposal({ field: 'worktree.base', current: 'origin/main', proposed: 'origin/‮niam\u0085x y', reason: REASON })])
+    const card = screen.getByTestId('permission-card')
+    expect(row(card, 'Proposed').textContent).toBe('"origin/\\u202Eniam\\u0085x\\u2028y"')
+    expect(row(card, 'Now').textContent).toBe('"origin/main"')
+  })
+
+  it.each([
+    ['allow', 'Accepted'],
+    ['deny', 'Declined'],
+  ])('answered %s, says «%s» and drops its buttons', async (decision, said) => {
+    await renderLive()
+    emit('s1', proposal())
+    emit('s1', { type: 'permission_resolved', requestId: 'req-p', decision })
+    const card = screen.getByTestId('permission-card')
+    expect(within(card).getByTestId('permission-resolution').textContent).toBe(said)
+    expect(within(card).queryAllByRole('button')).toEqual([])
+  })
+
+  it('on a read-only screen shows the proposal, and Accept and Decline are inactive and send nothing', async () => {
+    vi.doMock('../../src/renderer/projects/useProjects', async (importOriginal) => ({ ...(await importOriginal<object>()), useReadOnly: () => 'Studio gives this Machine read-only access' }))
+    try {
+      await renderTranscript([proposal()])
+      const card = screen.getByTestId('permission-card')
+      expect(row(card, 'Proposed').textContent).toBe('"ci-ok"')
+      for (const name of ['Accept', 'Decline']) {
+        const button = within(card).getByRole('button', { name })
+        expect(button.getAttribute('aria-disabled')).toBe('true')
+        await act(async () => {
+          fireEvent.click(button)
+          await Promise.resolve()
+        })
+      }
+      expect(asked.filter((each) => each.channel === 'agent.permission')).toEqual([])
+    } finally {
+      vi.doUnmock('../../src/renderer/projects/useProjects')
+    }
+  })
+
+  it('shows a reason with HTML and markdown as the text it is', async () => {
+    const reason = '<b>urgent</b> <a href="https://example.invalid">see</a> **now** [docs](https://example.invalid/docs)'
+    await renderTranscript([proposal({ ...PROPOSED, reason })])
+    const card = screen.getByTestId('permission-card')
+    expect(row(card, 'Reason').textContent).toBe(reason)
+    expect(within(card).queryByRole('link')).toBeNull()
+    expect(card.querySelector('b, strong, a')).toBeNull()
+  })
+
+  it('folds a long reason with «Show all», and opens it whole', async () => {
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(120)
+    try {
+      await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
+      const card = screen.getByTestId('permission-card')
+      const text = () => row(card, 'Reason').firstElementChild as HTMLElement
+      expect(text().style.overflow).toBe('hidden')
+      const more = within(card).getByRole('button', { name: 'Show all' })
+      expect(more.getAttribute('aria-expanded')).toBe('false')
+      fireEvent.click(more)
+      expect(within(card).getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
+      expect(text().textContent).toBe(`${REASON}\n`.repeat(12))
+      expect(text().style.overflow).toBe('')
+      expect(text().getAttribute('style') ?? '').toBe('')
+    } finally {
+      height.mockRestore()
+    }
+  })
+
+  it('drawn while hidden (no height yet), offers «Show all» once it shows and the reason overflows', async () => {
+    // Every observer of the page, with the element it watches and whether it was let go; the transcript has its own.
+    const observers: { target: Element | null; callback: () => void; disconnected: boolean }[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly entry: (typeof observers)[number]
+        constructor(callback: () => void) {
+          this.entry = { target: null, callback, disconnected: false }
+          observers.push(this.entry)
+        }
+        // As the browser's: the first call comes on observe(), with the size the element has then.
+        observe(target: Element) {
+          this.entry.target = target
+          this.entry.callback()
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.disconnected = true
+        }
+      },
+    )
+    const sizes = { scrollHeight: 0 }
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => sizes.scrollHeight)
+    try {
+      const { unmount } = await renderTranscript([proposal({ ...PROPOSED, reason: `${REASON}\n`.repeat(12) })])
+      const card = screen.getByTestId('permission-card')
+      const reason = row(card, 'Reason').firstElementChild
+      const ofReason = observers.filter((each) => each.target === reason)
+      expect(ofReason).toHaveLength(1)
+      expect(within(card).queryByRole('button', { name: 'Show all' })).toBeNull()
+      sizes.scrollHeight = 120
+      act(() => ofReason[0]!.callback())
+      expect(within(card).getByRole('button', { name: 'Show all' })).toBeTruthy()
+      expect(ofReason[0]!.disconnected).toBe(false)
+      unmount()
+      expect(ofReason[0]!.disconnected).toBe(true)
+    } finally {
+      height.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([
+    ['without current', { field: 'workflow.ci_check', proposed: 'ci-ok', reason: REASON }],
+    ['with a key more', { ...PROPOSED, note: 'hidden?' }],
+    ['with a proposed number', { ...PROPOSED, proposed: 7 }],
+    ['with a field number', { ...PROPOSED, field: 7 }],
+    ['with a reason object', { ...PROPOSED, reason: {} }],
+  ])('draws an input %s as any request: its JSON, and «Allowed» once allowed', async (_shape, input) => {
+    await renderLive()
+    emit('s1', proposal(input))
+    const card = screen.getByTestId('permission-card')
+    expect(within(card).getByText('Permission request')).toBeTruthy()
+    expect(within(card).queryByText('Profile change proposed')).toBeNull()
+    expect(JSON.parse(within(card).getByTestId('permission-input').textContent ?? '')).toEqual(input)
+    emit('s1', { type: 'permission_resolved', requestId: 'req-p', decision: 'allow' })
+    expect(within(screen.getByTestId('permission-card')).getByTestId('permission-resolution').textContent).toBe('Allowed')
+  })
+
+  it.each([
+    ['another tool', { toolName: 'mcp__worfy-canvas__profile_propose', subject: 'mcp__worfy-canvas__profile_propose' }],
+    ['another subject', { subject: 'profile_propose' }],
+  ])('draws the four fields of %s as any request', async (_other, overrides) => {
+    await renderTranscript([{ ...proposal(), ...overrides }])
+    const card = screen.getByTestId('permission-card')
+    expect(within(card).getByText('Permission request')).toBeTruthy()
+    expect(JSON.parse(within(card).getByTestId('permission-input').textContent ?? '')).toEqual(PROPOSED)
+  })
+})
+
 describe('the "Needs permission" badge', () => {
   const subject = { kind: 'session' as const, projectId: 'alpha', root: '/Users/test/alpha', sessionId: 'sdk-7' }
 

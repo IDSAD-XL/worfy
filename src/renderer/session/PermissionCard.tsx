@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
+import type { CanvasToolName } from '../../shared/canvas/tools'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
@@ -18,6 +19,15 @@ import { useSessionLog } from './store'
 // (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
 // the Project's list in Project settings, and the card says so.
+//
+// An agent's proposed change of a Profile field (profile_propose, worfy-profile-proposal ticket 05) is the same
+// request with its own face: «Profile change proposed», the rows Field, Now, Proposed and Reason, Accept and
+// Decline, then «Accepted» or «Declined». Now is what main read from the Profile, not the agent's word; Now and
+// Proposed show as JSON, so "" and null differ, with control, format (bidi) and line-separator characters spelled
+// out as \uXXXX, so the owner sees what Accept writes. The reason is the agent's: plain text, folded with «Show all».
+// Only the exact shape main's asker puts (src/main/agent/profile-change.ts) gets this face; any other input of
+// that tool is drawn as any request, as JSON, so a forged shape hides nothing. What the write gave shows in the
+// tool call's own row, which stands above the card (fold.ts groups the call when it starts), not here.
 
 export type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }>
 /** The id of the option picked, or `cancelled`. */
@@ -36,6 +46,25 @@ const RESOLVED: Record<PermissionOptionKind, string> = {
   deny: 'Denied',
 }
 
+/** What a proposal's card says once Accept or Decline was picked. */
+const PROPOSAL_RESOLVED: Record<PermissionOptionKind, string> = {
+  allow: 'Accepted',
+  allow_always: 'Accepted',
+  deny: 'Declined',
+}
+
+/** The tool and the subject of a proposal's request: PROFILE_CHANGE_TOOL and PROFILE_CHANGE_SUBJECT of src/main/agent/profile-change.ts. */
+const PROFILE_PROPOSE: CanvasToolName = 'profile_propose'
+const PROFILE_CHANGE_SUBJECT = 'worfy:profile-change'
+
+/** A proposed change of one Profile field, as the card shows it. */
+interface ProfileProposal {
+  field: string
+  current: unknown
+  proposed: string | null
+  reason: string
+}
+
 /** The Button variant of each kind (Deny the quiet danger beside Allow), and its test id. */
 const BUTTON: Record<PermissionOptionKind, { variant: 'primary' | 'secondary' | 'danger'; testId: string }> = {
   allow: { variant: 'primary', testId: 'permission-allow' },
@@ -51,6 +80,7 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
   if (resolution === 'cancelled') return 'Cancelled'
   const option = request.options.find((each) => each.id === resolution)
   if (option === undefined) return resolution
+  if (proposalOf(request) !== null) return PROPOSAL_RESOLVED[option.kind]
   return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${request.productWrite.folder}` : RESOLVED[option.kind]
 }
 
@@ -73,6 +103,92 @@ function commandOf(toolName: string, input: unknown): { command: string; cwd: st
   if (toolName === 'Bash') return { command: record.command, cwd: null }
   if (!('cwd' in record) || (record.cwd !== null && typeof record.cwd !== 'string')) return null
   return { command: record.command, cwd: typeof record.cwd === 'string' && record.cwd !== '' ? record.cwd : null }
+}
+
+const PROPOSAL_KEYS = ['current', 'field', 'proposed', 'reason']
+
+/**
+ * The proposal a request carries: profile_propose's request whose input has exactly the four keys, each of its
+ * type; null for any other request, which the card draws as JSON.
+ */
+function proposalOf(request: PermissionRequestEvent): ProfileProposal | null {
+  if (request.toolName !== PROFILE_PROPOSE || request.subject !== PROFILE_CHANGE_SUBJECT) return null
+  const record = fields(request.input)
+  if (record === null || Object.keys(record).sort().join() !== PROPOSAL_KEYS.join()) return null
+  const { field, current, proposed, reason } = record
+  if (typeof field !== 'string' || typeof reason !== 'string' || (proposed !== null && typeof proposed !== 'string')) return null
+  return { field, current, proposed, reason }
+}
+
+/** Control, format (bidi among them) and line-separator characters: drawn as nothing, or reordering what follows. */
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+
+/** A text with each hidden character spelled out as \uXXXX, so the card shows every character it holds. */
+const visible = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
+
+/** A Profile value as the card shows it: JSON, so "" and null differ, with every hidden character spelled out. */
+const jsonValue = (value: unknown): string => visible(JSON.stringify(value) ?? String(value))
+
+// The styles of a proposal's rows and of its folded reason, inline: session.css has no rule for them.
+const PROPOSAL_ROWS: CSSProperties = { display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: '2px var(--space-2)', margin: 0, fontSize: 'var(--text-12)' }
+const PROPOSAL_TERM: CSSProperties = { color: 'var(--text-secondary)' }
+const PROPOSAL_VALUE: CSSProperties = { margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }
+const PROPOSAL_ROW: CSSProperties = { display: 'contents' }
+const REASON_FOLDED: CSSProperties = { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }
+
+/** The agent's reason: plain text, folded to four lines with «Show all» when they hide something. */
+function ProposalReason({ reason }: { reason: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [clamped, setClamped] = useState(false)
+  // Measured again whenever its size changes: a card drawn in a hidden view has no height until it shows.
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (element === null || open) return
+    const measure = () => setClamped(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [reason, open])
+  return (
+    <>
+      <div ref={ref} style={open ? undefined : REASON_FOLDED}>
+        {reason}
+      </div>
+      {clamped || open ? (
+        <button type="button" className="w-link" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+/** A proposal's rows: the field, its value now and the one proposed, each a definition named by its term. */
+function ProposalRows({ proposal }: { proposal: ProfileProposal }) {
+  const id = useId()
+  const rows: { term: string; value: ReactNode; mono: boolean }[] = [
+    { term: 'Field', value: visible(proposal.field), mono: true },
+    { term: 'Now', value: jsonValue(proposal.current), mono: true },
+    { term: 'Proposed', value: jsonValue(proposal.proposed), mono: true },
+    { term: 'Reason', value: <ProposalReason reason={proposal.reason} />, mono: false },
+  ]
+  return (
+    <dl style={PROPOSAL_ROWS} data-testid="permission-proposal">
+      {rows.map((row) => (
+        <div key={row.term} style={PROPOSAL_ROW}>
+          <dt id={`${id}-${row.term}`} style={PROPOSAL_TERM}>
+            {row.term}
+          </dt>
+          <dd aria-labelledby={`${id}-${row.term}`} className={row.mono ? 'w-mono' : undefined} style={PROPOSAL_VALUE}>
+            {row.value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 /** The files a request would change, in its order: an input whose `changes` each name a `path`; null for any other request. */
@@ -112,6 +228,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
   const readOnly = useReadOnly()
   const description = request.description ?? request.title
   const command = commandOf(request.toolName, request.input)
+  const proposal = proposalOf(request)
 
   const answer = async (optionId: string): Promise<void> => {
     if (sessionId === null) return
@@ -129,16 +246,27 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
       <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
       <div className="w-tr__body">
         <div className="w-permission" data-open={open}>
-          <div className="w-permission__head">
-            <span className="w-permission__title">Permission request</span>
-            <span className="w-permission__tool w-mono" data-testid="permission-tool">
-              {request.subject}
-            </span>
-          </div>
-          {description !== null ? <div className="w-permission__description">{description}</div> : null}
-          <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
-            {permissionInputText(request.toolName, request.input)}
-          </pre>
+          {proposal !== null ? (
+            <>
+              <div className="w-permission__head">
+                <span className="w-permission__title">Profile change proposed</span>
+              </div>
+              <ProposalRows proposal={proposal} />
+            </>
+          ) : (
+            <>
+              <div className="w-permission__head">
+                <span className="w-permission__title">Permission request</span>
+                <span className="w-permission__tool w-mono" data-testid="permission-tool">
+                  {request.subject}
+                </span>
+              </div>
+              {description !== null ? <div className="w-permission__description">{description}</div> : null}
+              <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
+                {permissionInputText(request.toolName, request.input)}
+              </pre>
+            </>
+          )}
           {command?.cwd != null ? (
             <div className="w-permission__note w-mono" data-testid="permission-cwd" title="The folder the command runs in">
               in {command.cwd}

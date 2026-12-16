@@ -99,6 +99,7 @@ waits. The Asks, in the order of the list:
 |---|---|---|---|
 | Answer | A Session's question with options | The question, its options and "Other", one question at a time | That Session |
 | Allow | A Session's permission request | The command or action whole, Allow, Deny and the other options | That Session |
+| Allow | A Profile change a Session's agent proposes (`profile_propose`) | The line "Agent proposes <field> = <value>"; the proposal's card from the Session: Field, Now, Proposed, Reason, Accept and Decline | That Session, whose Accept writes the field |
 | Resume | An Autopilot run a restart cut off | What cut it off and when, Resume, Discard | Autopilot |
 | Resume | An Autopilot run that ended in a failure | The reason from the run's journal, "Start again…", Dismiss | The Start Autopilot window over its Epic |
 | Resume | A Session in error | The error and a field: your message continues the conversation | That Session |

@@ -1,7 +1,8 @@
 # 05: Карточка предложения: поле, текущее и новое значение, причина, Accept и Decline
 
 Type: task
-Status: open
+Status: claimed 2026-12-15T22:55Z
+Branch: worfy-profile-proposal/05
 Blocked by: 02, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 2; «Решения без владельца», D1, D4; «Решено при нарезке»
 («Что стало после Accept…»); «Безопасность»; «Риски» («Агент торопит владельца»); истории 1–3
@@ -43,12 +44,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 2; «Реш
 - [ ] Component test: запрос `profile_propose` с `{field: "workflow.ci_check", current: null, proposed: "ci-ok", reason}`
       → видны `Field`, `Now` `null`, `Proposed` `"ci-ok"`, `Reason`; кнопки Accept и Decline; клик Accept шлёт
       `agent.permission` с id ответа Accept.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx` exit 1 before the change, exit 0 after · mac - · 8d8b4235038ac26a1e17408050794664f246e50f
 - [ ] Component test: после ответа карточка пишет «Accepted» или «Declined»; на экране только для чтения кнопки
       неактивны, как у любого запроса.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx` exit 1 before the change, exit 0 after · mac - · 8d8b4235038ac26a1e17408050794664f246e50f
 - [ ] Component test: причина с HTML и markdown показывается текстом; `input` без `current` рисуется JSON-ом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx` exit 1 before the change, exit 0 after · mac - · 8d8b4235038ac26a1e17408050794664f246e50f
 - [ ] Component test Needs you: Ask предложения показывает ту же карточку и строку `Agent proposes workflow.ci_check =
       ci-ok`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx` exit 1 before the change, exit 0 after · mac - · 8d8b4235038ac26a1e17408050794664f246e50f
 - [ ] `docs/features/sessions.md` и `docs/features/project-panel.md` описывают карточку.
+  - evidence: commit pass · worfy-profile-proposal/05: the card of a proposed Profile change in the Session and Needs you · - - · 8d8b4235038ac26a1e17408050794664f246e50f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца Session предлагает `workflow.ci_check`, карточка появляется в Session view и в Needs
       you, Accept пишет поле, и `profile --field workflow.ci_check` печатает значение. Проверка — в sandbox Project-е,
@@ -69,3 +75,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 2; «Реш
 - `test/unit/project-panel-needs-you.test.tsx`
 - `docs/features/sessions.md` — запросы permission (`:312-323`)
 - `docs/features/project-panel.md` — таблица Needs you (`:93-111`)
+
+## Итог
+
+- Сначала падающие: 7 новых test-ов в `test/unit/permission-card.test.tsx` и 1 в
+  `test/unit/project-panel-needs-you.test.tsx` — до правки exit 1 (8 красных), после — exit 0. Test-ы формы «не та
+  форма → JSON» (без `current`, лишний ключ, `proposed` числом, другой tool, другой subject) были зелёными и до правки:
+  они держат старое поведение. Test «drawn while hidden» добавлен при self-check: красный до правки с `ResizeObserver`.
+- `PermissionCard` (`src/renderer/session/PermissionCard.tsx`): `proposalOf` узнаёт предложение по `toolName`
+  `profile_propose`, subject `worfy:profile-change` и ровно четырём ключам `input` нужных типов. Тогда карточка —
+  «Profile change proposed» и строки `<dl>` Field, Now, Proposed, Reason; Now и Proposed — `JSON.stringify`, так `""` и
+  `null` различимы. Причина — обычный текст React, свёрнута до четырёх строк, «Show all» появляется, когда строки что-то
+  прячут; мерка повторяется через `ResizeObserver`, иначе карточка, нарисованная в скрытом view, не дала бы «Show all».
+  После ответа — «Accepted» или «Declined». Любая другая форма рисуется по-старому, JSON-ом.
+- Стили строк — inline в компоненте: `session.css` нет в «Где в коде».
+- Feature pages: `docs/features/sessions.md` (абзац «A proposed Profile change»), `docs/features/project-panel.md`
+  (строка Allow предложения в таблице Needs you).
+- Mutant-ы (в дереве, с возвратом): без проверки ровно четырёх ключей — красные 2 test-а формы; без «Accepted» /
+  «Declined» — красные 2 test-а ответа; значения без JSON — красные 3 test-а; без проверки subject — красный test
+  «another subject».
+- Ревью #3128, раунд 1: test «Show all» проверяет снятую свёртку; `ResizeObserver` отпускается при unmount; случаи
+  `field: 7` и `reason: {}` рисуются JSON-ом; ответ в Needs you закрывает карточку Session-а; Field, Now и Proposed
+  пишут управляющие, bidi и line-separator символы как `\uXXXX` (test с U+202E). Mutant-ы этих правок — все красные.
+- Не проверено: `ci-ok` (ждёт Orchestrator), ручной пункт 7, вид карточки на экране (приложение не запускалось), где
+  именно строка вызова tool-а стоит относительно карточки (выше или ниже). Token-ы: не знаю.
