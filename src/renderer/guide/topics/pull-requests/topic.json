@@ -1,0 +1,17 @@
+{
+  "sources": [
+    { "page": "docs/features/pr-inbox.md", "sha": "f2690540" },
+    { "page": "docs/features/changes.md", "sha": "d9067e4b" }
+  ],
+  "files": [
+    "src/renderer/pr-inbox/PrInboxView.tsx",
+    "src/main/github/inbox.ts",
+    "src/main/github/inbox-groups.ts",
+    "src/main/github/pr-reply-send.ts",
+    "src/renderer/pr-review/ReviewMode.tsx",
+    "src/main/github/pr-review-submit.ts",
+    "src/renderer/changes/ChangesView.tsx",
+    "src/main/changes/git.ts",
+    "src/main/changes/base.ts"
+  ]
+}

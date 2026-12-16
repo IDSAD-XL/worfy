@@ -1,0 +1,17 @@
+{
+  "sources": [
+    { "page": "docs/features/flight-recorder.md", "sha": "819c02e65" },
+    { "page": "docs/features/limits-ledger.md", "sha": "7607fb479" }
+  ],
+  "files": [
+    "src/main/flight-recorder/service.ts",
+    "src/main/flight-recorder/run-timelines.ts",
+    "src/shared/flight-recorder/spans.ts",
+    "src/shared/flight-recorder/summary.ts",
+    "src/renderer/flight-recorder/RunHistoryView.tsx",
+    "src/renderer/flight-recorder/Timeline.tsx",
+    "src/renderer/flight-recorder/DetailPanel.tsx",
+    "src/renderer/flight-recorder/LimitsBlock.tsx",
+    "src/shared/usage/ledger.ts"
+  ]
+}

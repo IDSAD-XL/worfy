@@ -1,7 +1,7 @@
 # 246 — Карточка Assistant не уходит за край окна
 
 Type: task
-Status: open
+Status: done 2026-12-15T22:03Z
 PR: #3106
 Branch: worfy-polish/246
 Blocked by: —

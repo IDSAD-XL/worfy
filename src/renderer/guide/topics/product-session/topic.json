@@ -1,0 +1,14 @@
+{
+  "sources": [{ "page": "docs/features/product-session.md", "sha": "33fc639e" }],
+  "files": [
+    "src/main/agent/node-sessions.ts",
+    "src/main/agent/product-guard.ts",
+    "src/main/vendors/claude/options.ts",
+    "src/main/mcp/mind-map-server.ts",
+    "src/main/product/save-signal.ts",
+    "src/renderer/session/ProductSessionPanel.tsx",
+    "src/renderer/product/MindMap.tsx",
+    "src/shared/product/share.ts",
+    "harness/agents/critic.md"
+  ]
+}
