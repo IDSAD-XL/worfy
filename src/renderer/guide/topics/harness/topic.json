@@ -1,7 +1,7 @@
 {
   "sources": [
     { "page": "docs/features/harness.md", "sha": "0ca05c7a" },
-    { "page": "docs/features/skills-agents-and-hooks.md", "sha": "0ca05c7a" }
+    { "page": "docs/features/skills-agents-and-hooks.md", "sha": "ea01f0c5" }
   ],
   "files": [
     "src/main/harness/install.ts",
