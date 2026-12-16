@@ -1,5 +1,5 @@
 {
-  "sources": [{ "page": "docs/features/product-session.md", "sha": "33fc639e" }],
+  "sources": [{ "page": "docs/features/product-session.md", "sha": "41e0ec92" }],
   "files": [
     "src/main/agent/node-sessions.ts",
     "src/main/agent/product-guard.ts",

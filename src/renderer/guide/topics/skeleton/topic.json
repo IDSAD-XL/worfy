@@ -1,4 +1,4 @@
 {
-  "sources": [{ "page": "docs/features/app-shell.md", "sha": "26cc57b6" }],
+  "sources": [{ "page": "docs/features/app-shell.md", "sha": "41e0ec92" }],
   "files": ["src/renderer/guide/GuideWindow.tsx", "src/renderer/guide/registry.ts", "src/main/menu.ts", "scripts/guide-lag.mjs"]
 }

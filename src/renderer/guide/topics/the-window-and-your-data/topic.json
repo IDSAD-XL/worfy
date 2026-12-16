@@ -1,6 +1,6 @@
 {
   "sources": [
-    { "page": "docs/features/app-shell.md", "sha": "0ca05c7a" },
+    { "page": "docs/features/app-shell.md", "sha": "41e0ec92" },
     { "page": "docs/features/notifications.md", "sha": "0ca05c7a" },
     { "page": "docs/features/storage-and-diagnostics.md", "sha": "0ca05c7a" }
   ],
