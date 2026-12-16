@@ -1,0 +1,107 @@
+{
+  "title": "Code stories",
+  "summary": [
+    "Code story — короткий рассказ о готовом изменении для того, кто отвечает за код. Она состоит из шагов: ключевой кусок diff-а, что код делает, зачем он здесь, что сломается без него, какому требованию отвечает и чего не покрывают test-ы. По умолчанию implementer пишет PR story для своего PR; Subagent Orchestrator-а пишет Epic story до merge последнего PR Epic-а с кодом; где файла story нет, кнопка Code story строит её на Project-е с Claude Code.",
+    "Code story на карточке Ticket-а, на рамке Epic-а или у pull request-а в Pull requests открывает Story view, один шаг на экран: щелчок по правой половине или → ведёт дальше, Esc возвращает назад. Выделите строки кода, чтобы задать о них вопрос. Story с вопросами кончается экраном Check yourself, он необязателен, а полоска сверху отмечает прочитанные экраны."
+  ],
+  "scene": {
+    "description": "Откуда берутся Code story и где их читают. На Canvas Ticket лежит в рамке своего Epic-а; под ним стоят implementer, который ведёт этот Ticket, и Subagent Orchestrator-а. Вне Canvas implementer пишет и проверяет PR story, а Subagent пишет и проверяет Epic story. land проверяет PR story перед merge PR и копирует Epic story в docs PR. Code story у Ticket-а с PR и без файла story строит story по кнопке. Story view открывает все три.",
+    "labels": {
+      "notNodes": "НЕ NODE-Ы",
+      "canvas": "Canvas",
+      "epic": "Epic",
+      "epicNote": "с Code story",
+      "ticket": "Ticket 04",
+      "ticketNote": "Code story справа от Open PR",
+      "implementer": "Implementer",
+      "implementerNote": "ведёт Ticket и его PR",
+      "subagent": "Subagent",
+      "subagentNote": "Orchestrator-а, на Canvas",
+      "byButton": "По кнопке",
+      "byButtonNote": "хранится в stories.json worfy",
+      "prStory": "PR story",
+      "prStoryNote": "stories/NN-slug.md Epic-а",
+      "epicStory": "Epic story",
+      "epicStoryNote": "story.md Epic-а",
+      "storyView": "Story view",
+      "storyViewNote": "один шаг на экран",
+      "land": "land",
+      "landNote": "охраняет merge PR Ticket-а",
+      "noFile": "Code story без файла",
+      "writes": "пишет и проверяет",
+      "built": "открывает готовую",
+      "opens": "открывает",
+      "checked": "проверка до merge",
+      "copies": "Full mode: в docs PR",
+      "step1": "Implementer Ticket-а пишет PR story последним шагом перед PR и проверяет её story-check; в Full mode она входит commit-ом в тот же PR. Каждый шаг с кодом цитирует кусок diff-а и говорит, что он делает, зачем он здесь, что сломается без него, его требование и чего не покрывают test-ы.",
+      "step2": "Когда code_stories.pr включён (так по умолчанию), land не делает merge PR Ticket-а, пока в его head нет ровно одной story этого Ticket-а с зелёным story-check. До тех пор PR ждёт.",
+      "step3": "Перед тем как land сделает merge последнего PR Epic-а с кодом, Subagent Orchestrator-а пишет Epic story по PR story, spec-у и вердиктам и проверяет её. В Full mode land копирует её в story.md Epic-а в docs PR этого merge, в Silent mode — в Workflow folder.",
+      "step4": "На Project-е с Claude Code кнопка Code story на рамке Epic-а или на карточке Ticket-а с PR строит story по кнопке, если файла story нет: невидимый запрос к Vendor-у Project-а читает PR или Epic на текущий момент. Полоса прогресса показывает, что он читает, а Stop его останавливает. Story хранится в stories.json в папке данных worfy.",
+      "step5": "Story view открывает story любого вида на всю главную область, один шаг на экран, и читает код каждого шага с кодом из git. Esc возвращает туда, откуда story открыли."
+    }
+  },
+  "underTheHood": {
+    "flow": {
+      "description": "Поток данных Story view. В renderer: Story view. В main process: watcher и reader, разбор, код из git, сборка, которая отвечает и на вопросы, и хранилище story со stories.json. Вне worfy: файлы story, story-check и git; и свой процесс Claude Code на каждый разовый запрос. story-check проверяет файлы story. Watcher пропускает story.md и stories/*.md Epic-а, а reader перечисляет их вместе с Epic-ом. View открывает файл через stories.read, который его разбирает, и просит у stories.code код каждого шага с кодом, прочитанный из git. Без файла stories.make читает материал, запускает разовый запрос и сохраняет story в stories.json; вопрос о строках идёт так же, через stories.ask. Отметка прочтения и ответ Check yourself идут через stories.markRead и stories.selfCheck в stories.json.",
+      "labels": {
+        "renderer": "RENDERER",
+        "main": "MAIN PROCESS",
+        "outside": "ВНЕ WORFY",
+        "claude": "CLAUDE CODE",
+        "view": "Story view",
+        "viewNote": "экраны, вопросы, отметки",
+        "watcher": "Watcher, reader",
+        "watcherNote": "story.md и stories/*.md",
+        "read": "Разбор",
+        "readNote": "формат, оба языка",
+        "code": "Код из git",
+        "codeNote": "ближе всего к строкам story",
+        "make": "Сборка и ответы",
+        "makeNote": "stories.make и stories.ask",
+        "store": "Хранилище story",
+        "storeNote": "stories.json в данных worfy",
+        "files": "Файлы story",
+        "filesNote": "папка Ticket-ов или Workflow folder",
+        "storyCheck": "story-check",
+        "storyCheckNote": "перед commit-ом и merge",
+        "git": "git",
+        "gitNote": "commit story или head PR",
+        "vendor": "Разовый запрос",
+        "vendorNote": "не Session, без transcript",
+        "checks": "проверяет",
+        "events": "события файлов",
+        "theFile": "файл",
+        "lines": "строки commit-а",
+        "listed": "вместе с Epic-ом",
+        "storiesRead": "stories.read",
+        "storiesCode": "stories.code",
+        "storiesMake": "stories.make, ask",
+        "storiesMarks": "markRead, selfCheck",
+        "oneShot": "oneShot",
+        "keeps": "сохраняет"
+      }
+    },
+    "text": [
+      "Story — файл Markdown: шапка с Kind, Epic, Ticket, PR и Language, затем пронумерованные шаги. Шаг с кодом цитирует один кусок, Code: path:from-to · key lines, и пять полей; причина, которую никто не записал, читается как not recorded, а не догадка. story-check из Harness проверяет форму, сверяет каждый кусок с кодом строка за строкой и ищет личные данные: exit 0 — зелёный, 2 — красный, 1 — не смог проверить.",
+      "Поле Profile-а code_stories.pr по умолчанию включено; переключатель Code stories for PRs в Project settings… пишет его сразу. Пока он включён, land делает merge PR Ticket-а, только если в его head ровно одна зелёная story этого Ticket-а, кроме PR, который меняет лишь файлы в папках code_stories.exempt_paths. В Full mode после merge land дописывает шаг What review found and what remains из вердикта, а для последнего PR Epic-а с кодом копирует Epic story.",
+      "Story по кнопке — разовый запрос к Vendor-у Project-а, не Session: он идёт в собственной папке worfy, не оставляет transcript и читает checkout PR только через Read, Glob и Grep. Его кончает лишь Stop или выход из worfy. Файлов story worfy не пишет: то, что он собрал, ответы и отметки прочтения хранятся в stories.json. На Linked machine каждый вызов Story view идёт на ту Machine, и доступ только на чтение открывает и читает story, но не строит, не спрашивает и не отмечает.",
+      "Чего нет: story изменений без PR, кнопки, которая спрашивает автора, отметок прочтения как условия, подсветки синтаксиса, а также story по кнопке и вопроса на Project-е Codex."
+    ],
+    "files": {
+      "harness/bin/story-check": "Проверяет форму, куски кода и личные данные",
+      "harness/bin/land": "Охрана merge, шаг review, Epic story",
+      "src/main/workflow/watch.ts": "Пропускает story.md и stories/*.md",
+      "src/shared/stories/parse.ts": "Разбирает story, с подписями обоих языков",
+      "src/main/stories/code.ts": "Код куска из git",
+      "src/main/stories/by-button.ts": "Материал story по кнопке",
+      "src/main/stories/store.ts": "stories.json: собранные story, ответы, отметки",
+      "src/renderer/stories/StoryView.tsx": "View и его экраны"
+    },
+    "limits": [
+      "Вопрос о строках — не больше 2 000 знаков.",
+      "Story по кнопке читает последние 20 вердиктов review от GitHub-аккаунта Project-а.",
+      "От 760 px в ширину код стоит слева от текста; уже — в одну колонку под ним.",
+      "Вызов на Linked machine ждёт 30 с; сборку или ответ, которые идут дольше, окно дожидается на той Machine, не спрашивая заново."
+    ]
+  }
+}
