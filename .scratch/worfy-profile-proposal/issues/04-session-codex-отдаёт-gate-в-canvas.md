@@ -1,7 +1,8 @@
 # 04: Session Codex задаёт вопрос `profile_propose` на своём PermissionGate
 
 Type: task
-Status: claimed 2026-12-15T22:54Z
+Status: done 2026-12-16T01:29Z
+PR: #3129
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения без владельца», D1, D2; «Claude Code и Codex»; «Риски» («Предел
 времени вызова MCP tool у Codex»); история 5
