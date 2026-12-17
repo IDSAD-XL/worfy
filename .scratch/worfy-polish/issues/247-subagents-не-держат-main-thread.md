@@ -47,6 +47,7 @@ Source: сообщение владельца 2026-12-18 («юайка подл�
 - [ ] Замер на fixture из 300 subagent-ов: синхронное время main на одно обновление после изменения одного файла
   — до и после правки, по шагам, в «Итог»; после правки — меньше 50 ms и не растёт с числом subagent-ов (сравнить
   100 и 300).
+  - evidence: test-run pass · `WORFY_MEASURE_SUBAGENTS=1 node scripts/vitest-electron.mjs test/contract/subagents-update-cost.test.ts` exit 0: longest block under 50 ms at 100 and 300 Subagents; the Linked-machine update still grows on the link whole-answer JSON, out of scope, item left unticked · mac - · 34eb52d558af2801c2ee07ba60681c4dc7aa434d
 - [ ] Новый test красный до правки и зелёный после: второе обновление после изменения одного файла subagent-а
   разбирает и маскирует только этот файл (spy/счётчик на разборе и маскере), ответ окну равен ответу полного
   чтения.
