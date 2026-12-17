@@ -142,6 +142,31 @@ describe('merging', () => {
     expect(values(a)).toEqual([1])
   })
 
+  it('merges every change told during a read into one read after it, the window asking again included (worfy-polish ticket 247)', async () => {
+    const answers: ((value: number) => void)[] = []
+    const source = sourceOf(0, { read: () => new Promise<number>((done) => answers.push(done)) })
+    const a = subscriber()
+    const open = push.open(a.client, 'k', source, a.send)
+    answers.shift()!(0)
+    await open
+    push.touch('topic')
+    await vi.advanceTimersByTimeAsync(GAP_MS)
+    expect(answers).toHaveLength(1)
+    // While that read is under way: twenty files change, and the window subscribes again five times.
+    for (let n = 0; n < 20; n++) push.touch('topic')
+    for (let n = 0; n < 5; n++) void push.open(a.client, 'k', source, a.send)
+    await vi.advanceTimersByTimeAsync(5 * (COLLECT_MS + GAP_MS))
+    expect(answers).toHaveLength(1)
+    answers.shift()!(1)
+    await vi.advanceTimersByTimeAsync(COLLECT_MS + GAP_MS)
+    expect(answers).toHaveLength(1)
+    answers.shift()!(2)
+    // Short of the safety tick (SAFETY_MS since the open): nothing else told of a change.
+    await vi.advanceTimersByTimeAsync(3 * (COLLECT_MS + GAP_MS))
+    expect(answers).toHaveLength(0)
+    expect(values(a)).toEqual([1, 2])
+  })
+
   it('keeps the least time of a soft touch, which a plain one beats', async () => {
     const source = sourceOf(0)
     const a = subscriber()
