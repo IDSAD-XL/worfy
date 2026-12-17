@@ -34,6 +34,7 @@ import { WorkerIndex } from '../../src/main/usage/transcript-index/client'
 import { claudeHomeSubagentsPushed, claudeHomeWatchSubagents, patchedSubagents, subagentsPatchOf, type SubagentsPatch } from '../../src/shared/ipc/claude-home'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { removeTestTree } from '../remove'
+import { ms as scaled } from '../time-scale'
 import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle'
 import { appendToSubagent, writeLongSession } from './perf/long-session'
 
@@ -112,13 +113,13 @@ function maskingOf(): HistoryMasking {
   }
 }
 
-/** Waits until `done` holds, polling every 5 ms, at most 20 s. */
+/** Waits until `done` holds, polling every 5 ms, at most 20 s times the multiplier of the run (test/time-scale.ts). */
 async function until(done: () => boolean): Promise<void> {
-  for (let waited = 0; !done() && waited < 20_000; waited += 5) await delay(5)
+  for (let waited = 0; !done() && waited < scaled(20_000); waited += 5) await delay(5)
 }
 
 describe.skipIf(!MEASURES).each([100, 300])('one update of the Subagents of a Session of %i Subagents (WORFY_MEASURE_SUBAGENTS=1 only)', (agents) => {
-  it('holds the main thread under 50 ms for a window and for a Linked machine', { timeout: 600_000 }, async () => {
+  it('holds the main thread under 50 ms for a window and for a Linked machine', { timeout: scaled(600_000) }, async () => {
     const session = writeLongSession(join(base, `s${agents}`), { seed: 247 + agents, agents, running: 3, bulkBytes: 256 * 1024 })
     const index = new WorkerIndex(() => new Worker(workerFile, { workerData: { home: session.claudeHome } }))
     const replies: VersionedTree[] = []
