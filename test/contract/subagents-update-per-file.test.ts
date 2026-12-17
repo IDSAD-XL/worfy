@@ -157,6 +157,33 @@ describe('an update of the Subagents for a Linked machine after one Subagent fil
   })
 })
 
+describe('what a Linked machine was given masked under other settings or another table', () => {
+  it('is masked anew after the Project turns Masking off, and after the Session masks a value of its own', async () => {
+    const session = longSession()
+    const writer = session.running[2]!
+    // A word of the Subagent's last answer that only the Session's table knows (masked by hand), not the detectors.
+    await appendToSubagent(session, writer, 3)
+    let level: 'secrets' | 'off' = 'secrets'
+    const masking = { ...maskingOf(), settings: () => ({ level }) }
+    const { call } = linkedCall(session, masking)
+    const first = await maskedBy(call)
+    expect(first.value.files.find((file) => file.agentId === writer)?.finalText).toBe('Working 3')
+
+    level = 'off'
+    const off = await maskedBy(call)
+    expect(off.texts.length).toBeGreaterThan(first.texts.length / 2)
+    expect(off.value).toEqual(await linkedCall(session, masking).call())
+
+    const table = masking.store.table({ vendor: 'claude', id: session.sessionId })
+    table.placeholderFor('NAME', 'Working')
+    masking.store.saveTable({ vendor: 'claude', id: session.sessionId }, table)
+    const named = await maskedBy(call)
+    expect(named.texts.length).toBeGreaterThan(first.texts.length / 2)
+    expect(named.value.files.find((file) => file.agentId === writer)?.finalText).toBe('‹NAME_1› 3')
+    expect(named.value).toEqual(await linkedCall(session, masking).call())
+  })
+})
+
 describe('the size of an answer for a link connection (fitSubagentsAnswer)', () => {
   it('counts the bytes of the JSON of the answer exactly, its Subagents counted once each', async () => {
     const session = longSession()
