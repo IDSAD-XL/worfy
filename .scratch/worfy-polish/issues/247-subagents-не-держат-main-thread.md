@@ -47,13 +47,18 @@ Source: сообщение владельца 2026-12-18 («юайка подл�
 - [ ] Замер на fixture из 300 subagent-ов: синхронное время main на одно обновление после изменения одного файла
   — до и после правки, по шагам, в «Итог»; после правки — меньше 50 ms и не растёт с числом subagent-ов (сравнить
   100 и 300).
+  - evidence: commit pass · worfy-polish/247: test a Linked machine's masking after a settings or table change; result in the ticket · - - · f3d9f77741136ef63a502019499b1b7c0ddac740
 - [ ] Новый test красный до правки и зелёный после: второе обновление после изменения одного файла subagent-а
   разбирает и маскирует только этот файл (spy/счётчик на разборе и маскере), ответ окну равен ответу полного
   чтения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-update-per-file.test.ts` exit 0 · mac - · f3d9f77741136ef63a502019499b1b7c0ddac740
 - [ ] Test на слияние очереди: N изменений во время идущего обновления дают не больше одного следующего обновления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · f3d9f77741136ef63a502019499b1b7c0ddac740
 - [ ] Все существующие unit и contract test-ы модулей `claude-home`, `ipc/claude-home`, `push`, prompt-privacy
   маскирования subagent-ов зелёные; ни один не ослаблен.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 26 test files that import src/main/ipc/claude-home, src/main/agent/session/masking or src/main/push/scheduler exit 0 · mac - · f3d9f77741136ef63a502019499b1b7c0ddac740
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · f3d9f77741136ef63a502019499b1b7c0ddac740
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: на Mac владельца, пока у долгой Session работают subagent-ы, в `main-thread.log` нет блоков
   `claudeHome.watchSubagents` от 200 ms, скролл memory во вкладке Context не замирает.
