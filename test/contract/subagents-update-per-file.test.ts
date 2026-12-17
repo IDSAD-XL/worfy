@@ -157,6 +157,39 @@ describe('an update of the Subagents for a Linked machine after one Subagent fil
   })
 })
 
+describe('a read for a Linked machine whose masking grows the table', () => {
+  it('gives a kept Subagent the value the table gained from the next read on, as a read from scratch does', async () => {
+    const session = longSession()
+    // Later in the answer, a Subagent's last answer holds the key glued into a word: the detectors do not find it there
+    // (a key is a whole word), so it is kept as it is.
+    const [first, , later] = session.running as [string, string, string]
+    await appendFile(
+      join(session.subagents, `agent-${later}.jsonl`),
+      `${JSON.stringify({ isSidechain: true, sessionId: session.sessionId, agentId: later, type: 'assistant', timestamp: '2026-12-18T08:00:00.000Z', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `Seen zz${KEY}zz` }] } })}\n`,
+    )
+    const masking = maskingOf()
+    const { call } = linkedCall(session, masking)
+    expect((await call()).files.find((file) => file.agentId === later)?.finalText).toBe(`Seen zz${KEY}zz`)
+
+    // An earlier Subagent writes the key as a word: the detectors put it in the table in the middle of this read. A masker
+    // replaces the values its table had when it was made (HistoryMasker), so this read leaves the glued key as it was,
+    // with or without what was kept.
+    await appendFile(
+      join(session.subagents, `agent-${first}.jsonl`),
+      `${JSON.stringify({ isSidechain: true, sessionId: session.sessionId, agentId: first, type: 'assistant', timestamp: '2026-12-18T08:00:01.000Z', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `Deploy with ${KEY} now` }] } })}\n`,
+    )
+    const grown = await call()
+    expect(grown.files.find((file) => file.agentId === first)?.finalText).toBe('Deploy with ‹API_KEY_1› now')
+    expect(grown.files.find((file) => file.agentId === later)?.finalText).toBe(`Seen zz${KEY}zz`)
+
+    // The next read: the later Subagent, which did not change, is not given as it was kept, but with the table's
+    // placeholder, as a read from scratch gives it.
+    const next = await call()
+    expect(next.files.find((file) => file.agentId === later)?.finalText).toBe('Seen zz‹API_KEY_1›zz')
+    expect(next).toEqual(await linkedCall(session, masking).call())
+  })
+})
+
 describe('what a Linked machine was given masked under other settings or another table', () => {
   it('is masked anew after the Project turns Masking off, and after the Session masks a value of its own', async () => {
     const session = longSession()

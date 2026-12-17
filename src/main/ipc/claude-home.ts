@@ -510,6 +510,7 @@ function maskEach<T extends object>(masker: HistoryMasker, basis: string, items:
     if (before !== undefined && before.basis === basis) return before.masked as T
     const masked = masker.masked(item, shape)
     if (!grown.yes) {
+      // A safety margin, no output tells it apart today: a masker replaces only the values its table had when it was made.
       if (masker.grew()) grown.yes = true
       else kept.set(item, { basis, masked })
     }

@@ -15,7 +15,7 @@ Session-Orchestrator-а с сотнями Subagent-ов работают Subagen
 
 ## 2. Замаскированный Subagent хранится по объекту и по basis маскера
 
-Code: `src/main/ipc/claude-home.ts:504-518` · key lines: 510, 513, 514
+Code: `src/main/ipc/claude-home.ts:504-519` · key lines: 510, 514, 515
 
 ```ts
 function maskEach<T extends object>(masker: HistoryMasker, basis: string, items: readonly T[], shape: HistoryShape, grown: { yes: boolean }): T[] {
@@ -27,6 +27,7 @@ function maskEach<T extends object>(masker: HistoryMasker, basis: string, items:
     if (before !== undefined && before.basis === basis) return before.masked as T
     const masked = masker.masked(item, shape)
     if (!grown.yes) {
+      // A safety margin, no output tells it apart today: a masker replaces only the values its table had when it was made.
       if (masker.grew()) grown.yes = true
       else kept.set(item, { basis, masked })
     }
@@ -37,7 +38,9 @@ function maskEach<T extends object>(masker: HistoryMasker, basis: string, items:
 
 - Что делает: маскирует signals и files ответа по одному, в том же порядке, что `masker.masked` маскировал массив.
   Signal или file, который reader отдал тем же объектом, а маскер того же basis уже маскировал, берётся из `WeakMap`.
-  Как только детекторы пополнили таблицу посреди чтения, всё дальше маскируется заново и не сохраняется.
+  Как только детекторы пополнили таблицу посреди чтения, всё дальше маскируется заново и не сохраняется. Этот сброс —
+  запас: сегодня ни один ответ его не выдаёт, потому что маскер заменяет только значения своей таблицы на момент
+  создания; от новых значений кэш защищает `basis` со следующего чтения.
 - Почему здесь: Ticket называет `maskedSubagents` в `src/main/ipc/claude-home.ts` в «Где в коде»; рядом уже стоит
   `cutEach` — такой же кэш по объекту для окна (ticket 216), и reader отдаёт неизменившегося Subagent-а тем же объектом.
 - Без него: чтение для Linked machine маскирует все тексты всех Subagent-ов на каждое изменение одного файла — около
@@ -121,6 +124,9 @@ function bytesOf(answer: SubagentsAnswer): number {
   чтении маскер получил 307 текстов чужих Subagent-ов), после — exit 0.
 - `node scripts/vitest-electron.mjs` на 26 файлах test-ов, импортирующих `src/main/ipc/claude-home`,
   `src/main/agent/session/masking` или `src/main/push/scheduler`, — exit 0; `main-thread-budget.test.ts` — exit 0.
+- `WORFY_MEASURE_SUBAGENTS=1 node scripts/vitest-electron.mjs test/contract/subagents-update-cost.test.ts` — exit 0:
+  замер по запросу, самый долгий блок обновления меньше 50 ms и для окна, и для Linked machine, при 100 и 300
+  Subagent-ах. Путь Linked machine всё ещё растёт на JSON всего ответа в link-соединении (вне ticket-а, см. «Итог»).
 - `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался: в брифе он запрещён на этом Mac.
 - Мутанты: без сравнения basis, без сохранения в кэш, с лишней запятой в `listBytes`, scheduler, читающий ключ во время
   чтения, — каждый даёт красный test.
@@ -132,10 +138,11 @@ function bytesOf(answer: SubagentsAnswer): number {
    - Строки: `src/main/agent/session/masking.ts:397-399`
    - Ответ: новое слово — в сохранённой таблице, новый маскер видит её в `before`, значит у него другой `basis`, и запись
      кэша с прежним basis не подходит.
-2. Детекторы нашли ключ в изменившемся файле посреди чтения. Что будет с Subagent-ами после него в том же ответе?
-   - Строки: `src/main/ipc/claude-home.ts:509-514`
-   - Ответ: `grown.yes` становится true, кэш больше не читается и не пишется; они маскируются заново по пополненной
-     таблице, как маскировал бы весь массив прежний код.
+2. Детекторы нашли ключ в изменившемся файле посреди чтения. Когда неизменившийся Subagent с тем же ключом, вклеенным
+   в слово, получит placeholder?
+   - Строки: `src/main/agent/session/masking.ts:397-399`
+   - Ответ: со следующего чтения: в этом маскер заменяет только значения таблицы на момент своего создания (как и
+     прежний код), а следующий маскер видит пополненную таблицу, у него другой `basis`, и кэш не подходит.
 3. Почему окно этой Machine правка не затрагивает?
-   - Строки: `src/main/ipc/claude-home.ts:526-532`
+   - Строки: `src/main/ipc/claude-home.ts:527-533`
    - Ответ: у окна `maskers` равен null, и ответ только режется через `cutEach`; кэш по объекту там уже был с ticket 216.
