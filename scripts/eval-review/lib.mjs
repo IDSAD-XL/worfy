@@ -20,6 +20,9 @@ export const LINE_TOLERANCE = 15
 /** The severities that count: a `low` finding neither finds a known defect nor is a new one. */
 export const COUNTED_SEVERITIES = ['high', 'med']
 
+/** The statuses of a run that called claude and got no answer to score. */
+export const FAILED_STATUSES = ['error', 'timeout', 'limit']
+
 /** Which commit of a PR a snapshot checks out: its reviewed head or its base. */
 export const SNAPSHOTS = ['head', 'base']
 
@@ -37,14 +40,30 @@ export const PERMISSION_MODE = 'bypassPermissions'
  */
 export const SETTING_SOURCES = 'project,local'
 
-/** The flag of `claude` that caps the cost of one call, passed when `claude --help` lists it. */
+/**
+ * The flag of `claude` that caps the cost of one call. A paid run needs it: the stand refuses to run
+ * when `claude --help` does not list it.
+ */
 export const CALL_BUDGET_FLAG = '--max-budget-usd'
+
+/** The flag that keeps a print-mode run out of the transcripts, passed when `claude --help` lists it. */
+export const NO_PERSISTENCE_FLAG = '--no-session-persistence'
+
+/**
+ * The cap of one run when --max-run-usd is not given (never above --max-cost-usd). A run whose answer
+ * names no cost is counted at the cap it was given.
+ */
+export const DEFAULT_RUN_USD = 3
+
+/** The tools no run may use: a historical snapshot has nothing to push and nothing to post. */
+export const DISALLOWED_TOOLS = ['Bash(git push:*)', 'Bash(gh:*)']
 
 /**
  * Variables the child `claude` never gets: the API key variables (the runs go on the subscription
- * only) and the GitHub tokens (a historical snapshot has nothing to post).
+ * only), the GitHub tokens (a historical snapshot has nothing to post) and the variables of an eval
+ * run that would point the Harness scripts at another state folder or git (harness/bin/profile).
  */
-export const DROPPED_VARIABLES = [...KEY_VARIABLES, 'GH_TOKEN', 'GITHUB_TOKEN']
+export const DROPPED_VARIABLES = [...KEY_VARIABLES, 'GH_TOKEN', 'GITHUB_TOKEN', 'EVAL_HARNESS_HOME', 'EVAL_GIT']
 
 /**
  * `--max-cost-usd` from its text: a plain decimal above 0 and at most COST_CEILING_USD, else null.
@@ -150,10 +169,10 @@ export function fillBrief(text, values) {
 
 /**
  * The arguments of `claude` for one run: print mode with one JSON answer, the pilot model, the
- * permission mode and the setting sources above, the variant's plugin copy, and the cap of one call
- * when `budget` gives one ({ flag, usd }).
+ * permission mode and the setting sources above, DISALLOWED_TOOLS, the variant's plugin copy, the cap
+ * of the call (`capUsd`) and, with `noPersistence`, NO_PERSISTENCE_FLAG.
  */
-export function claudeArgs({ brief, pluginDir, budget = null }) {
+export function claudeArgs({ brief, pluginDir, capUsd, noPersistence = false }) {
   return [
     '-p',
     brief,
@@ -165,15 +184,35 @@ export function claudeArgs({ brief, pluginDir, budget = null }) {
     PERMISSION_MODE,
     '--setting-sources',
     SETTING_SOURCES,
+    '--disallowedTools',
+    ...DISALLOWED_TOOLS,
     '--plugin-dir',
     pluginDir,
-    ...(budget ? [budget.flag, budget.usd.toFixed(2)] : []),
+    CALL_BUDGET_FLAG,
+    capUsd.toFixed(2),
+    ...(noPersistence ? [NO_PERSISTENCE_FLAG] : []),
   ]
 }
 
-/** The environment of a child `claude`: `env` without DROPPED_VARIABLES; a new object. */
-export function runEnv(env) {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !DROPPED_VARIABLES.includes(key)))
+/**
+ * The environment of a child `claude`: `env` without DROPPED_VARIABLES, with the Harness state in
+ * `harnessHome` (the hooks of the variant's plugin write there, and harness/hooks/gh-token-env.mjs
+ * reads the project's GitHub account there: the stand's copy has none), the gh configuration in the
+ * empty `ghConfigDir` (no hosts.yml), and `remote.origin.pushurl` set to
+ * `pushUrl`, a path that is not a repository, through GIT_CONFIG_COUNT after any entries `env`
+ * already has. A new object.
+ */
+export function runEnv(env, { harnessHome, ghConfigDir, pushUrl }) {
+  const out = Object.fromEntries(Object.entries(env).filter(([key]) => !DROPPED_VARIABLES.includes(key)))
+  const count = /^\d+$/.test(out.GIT_CONFIG_COUNT ?? '') ? Number(out.GIT_CONFIG_COUNT) : 0
+  return {
+    ...out,
+    HARNESS_HOME: harnessHome,
+    GH_CONFIG_DIR: ghConfigDir,
+    GIT_CONFIG_COUNT: String(count + 1),
+    [`GIT_CONFIG_KEY_${count}`]: 'remote.origin.pushurl',
+    [`GIT_CONFIG_VALUE_${count}`]: pushUrl,
+  }
 }
 
 /**
@@ -284,6 +323,12 @@ export function scoreAnswer(answer, known) {
  * its new findings, tokens, cost and time. Only the PRs both it and the control have a counted run of
  * enter the comparison. `stop` lists `stop: <variant>` for a variant that lost more than one of every
  * ten known defects the control found.
+ *
+ * A failed run (FAILED_STATUSES) leaves its PR out of that comparison, so a variant that fails where
+ * the defects are would keep a full share. Such a variant gets no verdict to keep:
+ * `incomplete: <variant> <n>`, n its failed runs on PRs where the control found a known defect; for
+ * the control, its failed runs on PRs with a known defect, which leave those PRs out for every
+ * variant. An `env-failed` run is the snapshot's failure, the same for every variant, and stays out.
  */
 export function summarize(runs, variants, control) {
   const counted = runs.filter((r) => r.status === 'counted' && Array.isArray(r.found))
@@ -291,7 +336,12 @@ export function summarize(runs, variants, control) {
   const controlKeys = keys(control)
   const out = {}
   const stop = []
+  const incomplete = []
   for (const { name } of variants) {
+    const failedRuns = runs.filter(
+      (r) => r.variant === name && FAILED_STATUSES.includes(r.status) && (name === control ? (r.known?.length ?? 0) > 0 : (controlKeys.get(r.pr)?.size ?? 0) > 0),
+    ).length
+    if (failedRuns > 0) incomplete.push(`incomplete: ${name} ${failedRuns}`)
     const mine = counted.filter((r) => r.variant === name)
     const own = keys(name)
     let controlFound = 0
@@ -314,8 +364,9 @@ export function summarize(runs, variants, control) {
       cost_usd: sum(all.map((r) => r.cost_usd)),
       tokens: sum(all.map((r) => r.tokens?.total)),
       duration_ms: sum(all.map((r) => r.duration_ms)),
+      incomplete: failedRuns,
     }
     if (name !== control && lost * 10 > controlFound) stop.push(`stop: ${name}`)
   }
-  return { variants: out, stop }
+  return { variants: out, stop, incomplete }
 }

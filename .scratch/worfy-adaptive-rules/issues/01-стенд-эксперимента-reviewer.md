@@ -159,10 +159,32 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
   аргументы `claude`, разбор JSON-ответа, находки, совпадение, сводка и `stop:`) — `scripts/eval-review/lib.mjs`.
   Ни одного платного вызова: test-ы — только `--dry-run` и поддельный `claude`.
 - Форма вызова: `claude -p <бриф> --output-format json --model claude-opus-5-5 --permission-mode bypassPermissions
-  --setting-sources project,local --plugin-dir <копия harness/ варианта>`, плюс `--max-budget-usd <остаток предела>`,
-  если его называет `claude --help`. `--setting-sources project,local` — чтобы настройки пользователя не включили
-  рядом установленную копию Harness и не отличали один прогон от другого. `bypassPermissions` — как у ветки с
-  плагином в пилоте: в режиме `-p` команды Reviewer-а иначе отказаны.
+  --setting-sources project,local --disallowedTools 'Bash(git push:*)' 'Bash(gh:*)' --plugin-dir <копия harness/
+  варианта> --max-budget-usd <предел запуска>`, плюс `--no-session-persistence`, если его называет `claude --help`.
+  `--setting-sources project,local` — чтобы настройки пользователя не включили рядом установленную копию Harness и не
+  отличали один прогон от другого. `bypassPermissions` — как у ветки с плагином в пилоте: в режиме `-p` команды
+  Reviewer-а иначе отказаны.
+- Бюджет (round 2). Предел одного запуска — меньшее из остатка и `--max-run-usd` (по умолчанию 3 USD, не выше
+  `--max-cost-usd`, больше — exit 2). Отступление от текста Ticket-а («передаёт флаг, если `claude` его знает»):
+  `claude`, чей `--help` не называет `--max-budget-usd`, не запускается вовсе (exit 1). Без этого флага один запуск
+  ничем не ограничен. Запуск без цены в ответе (убит по timeout, упал) считается по своему пределу. Два таких запуска
+  подряд останавливают стенд с exit 1 и строкой `broken` в `results.json`.
+- Что достаётся запуску (round 2). Нет `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`,
+  `EVAL_HARNESS_HOME`, `EVAL_GIT`. `HARNESS_HOME` — папка запуска `work/<id>/harness` с копией `gate/config.json`,
+  `user.json` и файлов верхнего уровня каждой папки `projects/<имя>/` (без `state/` и `secrets/`): Reviewer находит
+  profile проекта, а hook-и копии плагина пишут туда. В копии `profile.json` поле `github` — `null`: тогда
+  `harness/hooks/gh-token-env.mjs` не ставит `GH_TOKEN`. Одного пустого `GH_CONFIG_DIR` мало: проверено, что
+  `gh auth token -u <account>` с пустой папкой конфигурации берёт token из системного keyring и выходит 0.
+  `GH_CONFIG_DIR` всё равно пустой: у `gh` нет `hosts.yml`. `remote.origin.pushurl` — путь, где нет репозитория
+  (`GIT_CONFIG_COUNT`). `HOME` остаётся настоящим: в нём вход подписки.
+- `incomplete` (round 2, выбран вариант «нет вердикта», а не «засчитать потерянными»). Запуски `error`, `timeout` и
+  `limit` у варианта на PR, где контроль нашёл известную ошибку, — строка `incomplete: <вариант> <n>`. У контроля так
+  считаются его неудачные запуски на PR с известной ошибкой: они выводят PR из сравнения для всех вариантов. Стенд
+  выходит с кодом 1. `env-failed` с обеих сторон в счёт не идёт. Причина выбора: потеря из-за сбоя — не потеря
+  находки, и такой вариант нужно перезапустить, а не отклонить.
+- Снимки (round 2): `--dry-run` называет SHA, которых нет в репозитории, и выходит с кодом 1; запуск с таким SHA не
+  стартует (exit 1). Запуск, где был хоть один `env-failed`, выходит с кодом 1. Сбой копии варианта — исключение, а не
+  `process.exit`: `finally` убирает `variants/`, `work/` и снимки.
 - Бриф по умолчанию просит основную Session запустить ровно одного `worfy:reviewer` со строками `Review depth:
   <глубина>`, `Lens: correctness`, `Repository: <снимок>`, diff `<base>..<head>` и напечатать его ответ. Линза
   названа по-английски: правило lint `worfy/no-cyrillic` не пускает кириллицу в код вне комментариев.
@@ -172,8 +194,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
   годится любое).
 - Папка прогона — `--out` (по умолчанию `<tmp>/eval-review-<время>`): `variants/`, `snapshots/`, `runs/<id>/`
   (сырой ответ) и `results.json` после каждого запуска. Снимок создаётся при первом запуске PR и убирается после
-  последнего; копии вариантов и оставшиеся снимки убираются в конце. Без цены в ответе запуск считается по самому
-  дорогому до него.
+  последнего; копии вариантов, `work/` и оставшиеся снимки убираются в конце.
 - Вне «Где в коде»: `docs/features/harness.md` — абзац про `pnpm eval:review` (новое поведение, страница описывает
   соседние стенды).
 - Токены на Ticket не замерены.
