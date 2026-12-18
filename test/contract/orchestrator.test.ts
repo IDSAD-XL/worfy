@@ -595,6 +595,26 @@ describe('Orchestrator status block built by the app', () => {
     expect(h.view().statusBlock).toMatch(/\n— Now: idle since \d\d:\d\d\n/)
   })
 
+  it('drops a Subagent of an interrupted turn that never reported its end, and keeps one that runs in the background', async () => {
+    const scripts = join(scratch, 'status-scripts')
+    mkdirSync(scripts)
+    const [wait, init, answer, interrupt, result] = readFileSync(join(scriptsDir, 'orchestrator.jsonl'), 'utf8').split('\n')
+    const started = (taskId: string, description: string, backgrounded: boolean) =>
+      JSON.stringify({ type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: `toolu_${taskId}`, description, subagent_type: 'scout', is_backgrounded: backgrounded, task_type: 'local_agent', session_id: '{{session}}', uuid: `00000000-0000-4000-8016-${taskId.padStart(12, '0')}` })
+    // The turn is interrupted while both run; no task-notification comes for either.
+    writeFileSync(join(scripts, 'interrupted.jsonl'), [wait, init, started('1', 'Map the code', false), started('2', 'Review the diff', true), answer, interrupt, result, wait].join('\n'))
+    const h = harness({ scripts, script: 'interrupted', statusByApp: true, statusFacts: () => FACTS })
+    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    h.registry.get(tempId).send('прогони волну 5')
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
+    expect(h.view().statusBlock).toMatch(/\n— Now: subagents: Map the code, Review the diff\n/)
+    void h.registry.get(tempId).interrupt()
+    await vi.waitFor(() => expect(h.view().costUsd).toBe(0.0125))
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    expect(h.view().statusBlock).toMatch(/\n— Now: subagents: Review the diff\n/)
+  })
+
   it('keeps the last built block when the facts cannot be read, never the block of the answer', async () => {
     let broken = false
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)

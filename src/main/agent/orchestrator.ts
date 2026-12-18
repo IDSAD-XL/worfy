@@ -351,6 +351,11 @@ function noteStatusEvent(run: Run, event: AgentEvent): void {
       } else {
         run.activity = { kind }
       }
+      // Out of a turn only background tasks live: a Subagent of the turn whose end never came (an interrupt) is gone.
+      if (kind !== 'working') {
+        const live = new Set(run.tasks.map((task) => task.taskId))
+        for (const taskId of [...run.subagents.keys()]) if (!live.has(taskId)) run.subagents.delete(taskId)
+      }
       break
     }
     default:
