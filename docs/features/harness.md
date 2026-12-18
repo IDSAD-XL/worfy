@@ -885,3 +885,23 @@ folder of the report, the tasks with their prompts and graders, `FREEZE.md` and 
 results folder, and, when all of them are in the repository, gives the command line that writes the report again.
 A record with a missing or odd field stops the report; what the records cannot give the rule is a deviation,
 named at the top, and without `--allow-deviations` nothing is written.
+
+`pnpm eval:review` (`scripts/eval-review.mjs`) is the stand of the Reviewer experiment: each run is one
+`claude -p --output-format json` on `claude-opus-5-5`, on the host, in a `git worktree` snapshot of a PR (its reviewed
+head, or its base under `--snapshot base`), with the `harness/` folder of a git ref as `--plugin-dir`
+(`--variant <name>=<ref>[:<depth>]`). The default brief launches one `worfy:reviewer` with the correctness lens at the
+variant's depth; `--brief <file>` replaces it. The sample is `scripts/eval-review/sample.json`: 40 PR numbers and the
+known product defect of each, as `path:line`; `--labels` adds the SHAs and lives outside the repository. A finding
+`high` or `med` in the same file no more than 15 lines away finds a known defect; the rest are new findings. The
+results give per variant the share of the control's known defects it found, tokens, cost at API prices and time,
+`stop: <variant>` for one that lost more than one in ten, and `incomplete: <variant> <n>` for one whose failed runs
+(error, timeout, limit) fell on PRs where the control found a known defect: such a variant gets no verdict to keep,
+and the stand exits 1. `--max-cost-usd` is required, at most 300 USD; the stand stops before a run that would pass it,
+refuses in CI and runs on the subscription only. Each call gets `--max-budget-usd`, the lower of what is left and
+`--max-run-usd` (3 USD by default); a `claude` that does not list that flag runs nothing, a run that reports no cost
+counts at its cap, an error answer (a crash may report a zeroed cost; a run its cap stopped is an `error` whose reason
+names `error_max_budget_usd`) at no less than its cap, and two such runs in a row stop the stand. A run gets no API key or GitHub token, a Harness state
+folder of its own with a copy of the registry and the profiles (their GitHub account removed, so the plugin's
+`SessionStart` hook sets no `GH_TOKEN`), an empty `GH_CONFIG_DIR`, a push URL that leads nowhere, and `git push` and
+`gh` as disallowed tools. `--dry-run` prints every command, names snapshot SHAs the
+repository lacks, and calls nothing.

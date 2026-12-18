@@ -1,7 +1,8 @@
 # 01: Стенд эксперимента Reviewer — снимки 40 PR, известные ошибки, токены и цена
 
 Type: research+task
-Status: open
+Status: claimed 2026-12-18T00:49Z
+Branch: worfy-adaptive-rules/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 3; «Решено при нарезке» (контроль, правило
 совпадения, разметка вне репозитория)
@@ -109,21 +110,46 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 
 - [ ] Contract test: `--dry-run` с двумя вариантами и тремя PR печатает 6 команд `claude -p`, число запусков, предел и
       потолок; поддельный `claude` не вызван, worktree не создан, exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
 - [ ] Contract test: запуск без `--max-cost-usd`, с `0`, с `301`, дважды — exit 2, поддельный `claude` не вызван.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
 - [ ] Contract test: предел 1 USD, поддельный `claude` отвечает ценой 0,6 — второй запуск не стартует, отчёт называет
       остаток и остановку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] Contract test: в окружении дочернего процесса нет `ANTHROPIC_API_KEY`; с `CI=true` — exit 2 до вызова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] Unit-уровень в том же test-е: находка `high` в том же файле на 12 строк ниже — найдено; на 16 строк — нет;
       `low` в той же строке — нет; разметка без строки — совпадение по файлу.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
 - [ ] Contract test: `results.json` для двух вариантов, где второй потерял 2 из 10 известных ошибок контроля, несёт
       `stop: <второй>`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] PR без `head` в разметке пропускается с причиной, остальные идут.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
 - [ ] Contract test: `--brief <file> --snapshot base --dry-run` печатает команды с текстом брифа (подстановки
       сделаны) и SHA базы, предел и потолок; `claude` не вызван, exit 0. PR без `base` в разметке — пропуск с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
 - [ ] Contract test: `--brief <file> --snapshot base` без `--max-cost-usd` — exit 2; с пределом 1 USD и ценой
       поддельного `claude` 0,6 — второй запуск не стартует.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] В репозитории нет пути вне репозитория, имени аккаунта или текста verdict-ов: только номера и `path:line`
       (`node scripts/check-personal.mjs` exit 0).
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -141,3 +167,55 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 - `scripts/eval-review/sample.json` (новый) — 40 PR и известные ошибки
 - `test/contract/eval-review.test.ts` (новый)
 - `package.json` — скрипт `eval:review`
+
+## Итог
+
+- Стенд — `scripts/eval-review.mjs`, чистая часть (аргументы варианта и бюджета, разметка, порядок со seed, бриф,
+  аргументы `claude`, разбор JSON-ответа, находки, совпадение, сводка и `stop:`) — `scripts/eval-review/lib.mjs`.
+  Ни одного платного вызова: test-ы — только `--dry-run` и поддельный `claude`.
+- Форма вызова: `claude -p <бриф> --output-format json --model claude-opus-5-5 --permission-mode bypassPermissions
+  --setting-sources project,local --disallowedTools 'Bash(git push:*)' 'Bash(gh:*)' --plugin-dir <копия harness/
+  варианта> --max-budget-usd <предел запуска>`, плюс `--no-session-persistence`, если его называет `claude --help`.
+  `--setting-sources project,local` — чтобы настройки пользователя не включили рядом установленную копию Harness и не
+  отличали один прогон от другого. `bypassPermissions` — как у ветки с плагином в пилоте: в режиме `-p` команды
+  Reviewer-а иначе отказаны.
+- Бюджет (round 2). Предел одного запуска — меньшее из остатка и `--max-run-usd` (по умолчанию 3 USD, не выше
+  `--max-cost-usd`, больше — exit 2). Отступление от текста Ticket-а («передаёт флаг, если `claude` его знает»):
+  `claude`, чей `--help` не называет `--max-budget-usd`, не запускается вовсе (exit 1). Без этого флага один запуск
+  ничем не ограничен. Запуск без цены в ответе (убит по timeout, упал) считается по своему пределу. Два таких запуска
+  подряд останавливают стенд с exit 1 и строкой `broken` в `results.json`.
+- Ответ-ошибка (round 3). Ответ с `is_error` или с subtype `error_*` (у SDK это `SDKResultError`, и `is_error` там
+  может быть `false`) считается по большему из названной цены и предела запуска. Он помечается `cost_estimated` и
+  идёт в счёт «двух подряд»: при сбое на старте SDK может прислать нулевую цену. Запуск с ценой сбрасывает этот счёт.
+  Запуск, который остановил его `--max-budget-usd` (subtype `error_max_budget_usd`), получает статус `error`, а не
+  `limit`, и причина начинается с subtype. Статус `limit` у стенда значит отказ по лимиту плана подписки: такой отказ
+  останавливает весь стенд. Предел одного запуска — не лимит плана.
+- Что достаётся запуску (round 2). Нет `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`,
+  `EVAL_HARNESS_HOME`, `EVAL_GIT`. `HARNESS_HOME` — папка запуска `work/<id>/harness` с копией `gate/config.json`,
+  `user.json` и файлов верхнего уровня каждой папки `projects/<имя>/` (без `state/` и `secrets/`): Reviewer находит
+  profile проекта, а hook-и копии плагина пишут туда. В копии `profile.json` поле `github` — `null`: тогда
+  `harness/hooks/gh-token-env.mjs` не ставит `GH_TOKEN`. Одного пустого `GH_CONFIG_DIR` мало: проверено, что
+  `gh auth token -u <account>` с пустой папкой конфигурации берёт token из системного keyring и выходит 0.
+  `GH_CONFIG_DIR` всё равно пустой: у `gh` нет `hosts.yml`. `remote.origin.pushurl` — путь, где нет репозитория
+  (`GIT_CONFIG_COUNT`). `HOME` остаётся настоящим: в нём вход подписки.
+- `incomplete` (round 2, выбран вариант «нет вердикта», а не «засчитать потерянными»). Запуски `error`, `timeout` и
+  `limit` у варианта на PR, где контроль нашёл известную ошибку, — строка `incomplete: <вариант> <n>`. У контроля так
+  считаются его неудачные запуски на PR с известной ошибкой: они выводят PR из сравнения для всех вариантов. Стенд
+  выходит с кодом 1. `env-failed` с обеих сторон в счёт не идёт. Причина выбора: потеря из-за сбоя — не потеря
+  находки, и такой вариант нужно перезапустить, а не отклонить.
+- Снимки (round 2): `--dry-run` называет SHA, которых нет в репозитории, и выходит с кодом 1; запуск с таким SHA не
+  стартует (exit 1). Запуск, где был хоть один `env-failed`, выходит с кодом 1. Сбой копии варианта — исключение, а не
+  `process.exit`: `finally` убирает `variants/`, `work/` и снимки.
+- Бриф по умолчанию просит основную Session запустить ровно одного `worfy:reviewer` со строками `Review depth:
+  <глубина>`, `Lens: correctness`, `Repository: <снимок>`, diff `<base>..<head>` и напечатать его ответ. Линза
+  названа по-английски: правило lint `worfy/no-cyrillic` не пускает кириллицу в код вне комментариев.
+- Контроль — вариант с именем `control`, иначе первый `--variant`. Доля считается по PR, где у варианта и контроля
+  есть засчитанный запуск; `stop: <вариант>` — когда потеряно больше одной из каждых десяти (`lost * 10 > control`).
+- Известная ошибка в `sample.json` — `path:line`, `path` или список мест одной ошибки (PR 1910, 2602, 2637: два места,
+  годится любое).
+- Папка прогона — `--out` (по умолчанию `<tmp>/eval-review-<время>`): `variants/`, `snapshots/`, `runs/<id>/`
+  (сырой ответ) и `results.json` после каждого запуска. Снимок создаётся при первом запуске PR и убирается после
+  последнего; копии вариантов, `work/` и оставшиеся снимки убираются в конце.
+- Вне «Где в коде»: `docs/features/harness.md` — абзац про `pnpm eval:review` (новое поведение, страница описывает
+  соседние стенды).
+- Токены на Ticket не замерены.
