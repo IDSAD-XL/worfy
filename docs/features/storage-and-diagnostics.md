@@ -363,6 +363,14 @@ the task's label. A block that no labelled task held is `unknown`. When the file
 `main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
 are no blocks, and nothing is ever sent anywhere.
 
+The time main spends taking an answer of the transcript index's worker thread is labelled with the question:
+`transcriptIndex.<method>`, for example `transcriptIndex.subagents` or `transcriptIndex.runTimeline`. The worker sends
+each answer as bytes it serialized itself, so taking it is a step of JavaScript that a label reaches. An answer over
+1 MiB comes in pieces of at most 1 MiB, cut along its lists and objects, and main takes one piece per turn of its event
+loop. A cloned message would be taken in one piece, in native code before any callback, where no label reaches: the whole
+Subagent tree of a generated Session of 2,400 Subagents held main 55–67 ms that way on a Mac, and holds it 4–10 ms at a
+time in pieces.
+
 The parse and check of the answer of the Harness script `epic-status`, which runs after each batch of changes the file
 watcher sees, is labelled `epic-status.parse`. On a generated Project of 100 Epics and 2,000 Tickets (1.1 MB of JSON)
 it takes about 2 ms, and 7 ms the first time.
