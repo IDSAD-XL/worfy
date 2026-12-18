@@ -51,17 +51,24 @@ Source: [spec.md](../spec.md), «Таблица решений», A1, A2, A3, A4
 
 - [ ] Shell test `rules-hooks.test.sh`: обе формы называют правило вопросом, держат «confidence» и «lead with the
       number» и требуют искать опровергающие факты; одинаковый абзац в двух формах сверяется дословно.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Shell test: Phase 0 не требует Scout-а для локального вопроса и называет случаи, где он нужен; бриф Scout-а
       по-прежнему требует путь проекта.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Shell test: `qmd` в Phase 0 привязан к работе по Ticket-у; в короткой форме — «no qmd query», как сейчас.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Shell test: Quota держит оба счётчика и правило «связанная цепочка идёт дальше одной строкой в отчёте»;
       закрытый список не тронут (`ORCH_TOPICS`, строка «Your own hands»).
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Shell test: Phase 2 ссылается на `risk-classes.md`; правка класса риска получает Reviewer при любом размере;
       глубина Ticket-а сильнее; исключение «без профиля — без Reviewer-а» стоит первым и дословно (`:883-892`);
       повторного Reviewer-а после skill-а нет.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Mutant: вернуть «one file and under ~20 lines» как единственное условие — test красный.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 1 on the mutant with only the old one-file-and-20-lines rule in Phase 2 (5 Phase 2 checks red) · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Короткая форма — не больше 1 500 знаков (`SHORT_MAX`, `rules-hooks.test.sh:271`), полная — меньше 10 000
       (`LIMIT`, `harness/hooks/inject-rules.mjs:52`: дальше Claude Code режет текст).
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -80,3 +87,34 @@ Source: [spec.md](../spec.md), «Таблица решений», A1, A2, A3, A4
 - `harness/skills/orchestrator-rules/SKILL.md` — Quota (`:12-23`)
 - `harness/skills/ship-ticket/risk-classes.md` (новый)
 - `harness/hooks/tests/rules-hooks.test.sh`
+
+## Итог
+
+- **A1.** Раздел «Answering, not exploring» в обеих формах — один и тот же абзац: правило про вопрос, не про правку
+  кода; сначала ответ с уверенностью и слабым местом, затем поиск фактов, которые его опровергнут, гипотеза отдельно от
+  проверенного; число первым. Заголовок оставлен прежним: `src/main/harness/migrate/plan.ts`
+  (`IMPORTED_CLAUDE_MD_HEADINGS`) сверяет заголовки старого CLAUDE.md с заголовками plugin-а, и новый заголовок
+  оставил бы старую секцию пользователя на месте при переезде. Про вопрос говорит первая фраза.
+- **A3, A4.** Phase 0: локальный вопрос читается напрямую, `worfy:scout` — для нового репозитория, нескольких
+  подсистем или параллельных гипотез. Один поиск `qmd` — перед работой по Ticket-у (claim, бриф Implementer-а, план
+  Wave), с коллекций Profile-я и шире при промахе; вопрос его не получает. Шаг 2 Default loop — текстом Ticket-а.
+- **A2.** Quota: исполнителей называют, только если у фазы есть независимые куски; на пятом файле раздаётся то, что не
+  связано с текущей цепочкой, связанная цепочка идёт дальше; остаться одному — одна строка в отчёте хода. Шаг 3
+  Default loop — «independent slices». Закрытый список не тронут, test сверяет его дословно.
+- **A5.** Новый `harness/skills/ship-ticket/risk-classes.md`: пять классов, у каждого пример из истории plugin-а с путём
+  от корня plugin-а (`hooks/guard.mjs`, `bin/land`, `bin/worktree-lock`, `hooks/gh-token-env.mjs`, `bin/wave-gate`) —
+  пути проекта-пользователя в общий текст plugin-а не попадают. Phase 2: исключение «без профиля» первым и дословно,
+  затем класс риска — Reviewer при любом размере, вне классов размер — подсказка (около одного файла и 20 строк, без
+  новых test case-ов) или механическая правка; глубина Ticket-а сильнее; после `ship-ticket` шаг 7 и gate Wave второго
+  Reviewer-а нет. Ссылка на файл — без `${CLAUDE_PLUGIN_ROOT}`: с длинным корнем plugin-а полная форма вышла бы за
+  10 000 знаков.
+- **Размеры.** Полная форма 9 536 знаков, с длинным корнем plugin-а 9 956 (предел 10 000); короткая — 1 475 (предел
+  1 500): ради места из неё ушла фраза «Plain language, evidence before "green" and context hygiene are in the common
+  rules» — часть `common` приходит в той же Session.
+- **Файлы вне «Где в коде».** `harness/evals/lib/coverage.json` — новый файл правил обязан иметь в карте eval-ов case
+  или причину (`test/contract/harness-evals-run.test.ts`); добавлена причина «No case yet».
+  `docs/features/skills-agents-and-hooks.md` — абзац «Rules» описывает часть `orchestrator`, добавлено новое поведение.
+- **Проверки.** `rules-hooks.test.sh` на старых текстах — 22 красных, на новых — 468 зелёных. Mutant-ы: Phase 2 с
+  одним прежним правилом «one file and under ~20 lines» — 5 красных; короткая форма с прежним «and only then go
+  looking» — красный; Quota с прежним «say out loud» — 2 красных; Phase 0 с «first move is always» scout-ом — 4
+  красных. Eval-ы `scout-answer` и `trigger-orchestrator-rules-1` не запускались: платные, решение Orchestrator-а.
