@@ -49,6 +49,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
       `Waits: owner` — Node показывает Stage этого Epic-а, `Waiting` с вопросом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 59bf0e8f83b98d75e77fff09021cb4bc7c25b6df
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 (Next = the lowest ready Ticket of the Epic; mutants ready.at(-1) and readyWave without the Epic exit 1) · mac - · db0f084bbb386aa2aa0734355810450c1f733b82
 - [ ] Contract test: изменение Stage в `stageHub` обновляет блок без ответа модели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 59bf0e8f83b98d75e77fff09021cb4bc7c25b6df
@@ -135,8 +136,8 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
   Фраза о Codex-Orchestrator-е («блок с первого ответа») исправлена.
 - Test-ы: `test/contract/status-by-app-env.test.ts` (новый, 5: Orchestrator attended + unattended и обычная Session +
   запуск по расписанию на Claude Code и Codex, `guardVariables`); в `test/contract/app-orchestrators.test.ts` новый
-  `describe` (3: Epic Wave + Next + вопрос + Ticket владельца + смена Stage без ответа модели; два открытых запроса;
-  Epic без прогона и без готового Ticket-а). На Claude Code `status-by-app-env` проверяет `env` опций SDK
+  `describe` (4: Epic Wave + Next + вопрос + Ticket владельца + смена Stage без ответа модели; два открытых запроса;
+  Epic без прогона и без готового Ticket-а; Next — младший готовый Ticket Epic-а, review round 2). На Claude Code `status-by-app-env` проверяет `env` опций SDK
   (`sessionOptions` → `sessionEnv`), а не только `QueryRequest.environment` (review round 1).
   Все test-ы модулей `session.ts`, `orchestrator.ts`, `app-orchestrators.ts` (по импорту) и названные в брифе —
   112 файлов, 2606 test-ов, exit 0 (review round 1).
@@ -150,4 +151,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
     без учёта Epic-а — exit 1 (test без прогона); `STATUS_EVENTS` без четырёх событий запросов — exit 1 (test двух
     запросов); переменная в `sessionEnv` для каждой Session — `status-by-app-env.test.ts` exit 1 (обычная Session на
     Claude Code).
+  - review round 2: новый test `projectStatusFacts` (в Epic-е готовы 03 и 05, 04 ждёт 03, 02 сделан; готовый 01 другого
+    Epic-а) — Next `ticket 03`. Мутант `ready.at(-1)` — `app-orchestrators.test.ts` exit 1 (получен `ticket 05`);
+    `readyWave` без Epic-а — exit 1 (получен `ticket 01`).
 - Токены: не известны.
