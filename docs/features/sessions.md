@@ -619,8 +619,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   - `Waiting` — the open question or permission request of the Orchestrator's Session, else the first Ticket of the
     Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
   - There is no `Next` line: the Stages do not tell the next step.
-  The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. Until the
-  first block is built, a resumed Orchestrator shows the last block of its transcript.
+  The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. The
+  first block is built as the Session starts, so a resumed Orchestrator does not show the block of its transcript.
 - A regular Session, a scheduled run, a Session outside worfy and an old transcript keep the block the model writes at the
   end of its answer: worfy builds none for them, and their processes start without `WORFY_STATUS_BY_APP`.
 
