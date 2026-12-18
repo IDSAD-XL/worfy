@@ -228,9 +228,11 @@ for a in $ALL; do
     left="$(perl -CSD -ne 'print "$.: $_" if /\p{Cyrillic}/' "$AGENTS/$a.md")"
     [ -z "$left" ] && ok "$a: no Cyrillic" || bad "$a: Cyrillic:"$'\n'"$left"
 done
-for p in '`0` is green only if the output has `[gate] green (…)`' '`[gate] not verified: …` names the reason' \
-    'with the line `[gate] nothing ran (…)` or `[gate] not verified — environment unavailable:`'; do
-    grep -qF -- "$p" "$AGENTS/implementer.md" && ok "implementer: quotes the gate line: $p" || bad "implementer: gate line missing: $p"
+IM_FLAT="$(tr '\n' ' ' <"$AGENTS/implementer.md" | tr -s ' ')"
+for p in 'After the gate, `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in your tree.' \
+    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
+    'Exit `127`: node is not on PATH; neither gate nor verify ran'; do
+    [[ "$IM_FLAT" == *"$p"* ]] && ok "implementer: reads the gate verdict from bin/verify: $p" || bad "implementer: gate verdict rule missing: $p"
 done
 # Rules for writing in one language belong to the user's own rules file, not to the agents.
 # The check is lexical. It refuses the old "## Terms" section and any sentence where a verb of
@@ -685,7 +687,19 @@ pin "finish: the brief-line answer names who waits" "$STS/implementer-finish.md"
 pin "rework round: a live agent works on in its tree" "$STS/implementer-rework-round.md" 'finds your tree as you left it — work there, on the same branch: rebase onto the base, fix the `Findings`, run step 5 again and push to the same branch with a lease; do not create or enter another tree.'
 pin "rework round: a new agent's brief names the first round's branch" "$STS/implementer-rework-round.md" 'A rework brief that starts a new agent names the branch of the first round, and the orchestrator launches you with `isolation: "worktree"`'
 pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second tree from `F worktree.implementer`, no `EnterWorktree`'
-pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`'
+pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'A project the gate does not cover — `"outcome": "none"` (nothing ran), or `unverified` whose `reason` says the project is not registered — gets the check of `commands.verify`'
+# The implementer and the main session read the gate verdict by one rule: bin/verify --json after the gate, green only
+# with outcome green and current true. Neither lists the exit code of a stopped gate (128 + the signal) as a rule: a
+# stopped run is what verify answers about it.
+for f in implementer-gate-codes.md step-6-gate-codes.md; do
+    pin "$f: green only when bin/verify answers green and current" "$STS/$f" 'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
+    pin "$f: a stopped gate is what bin/verify answers" "$STS/$f" 'A gate stopped by a signal is `interrupted` once its run began; stopped earlier, it leaves the verdict of an earlier run, green only while it is `current`.'
+    pin "$f: exit 127 is the one code left" "$STS/$f" 'Exit `127`: node is not on PATH; neither gate nor verify ran'
+    stopped="$(grep -nwE '129|130|143|149' "$STS/$f" 2>/dev/null)"
+    [ -z "$stopped" ] && ok "$f: no exit code of a stopped gate" || bad "$f: lists the exit code of a stopped gate: $stopped"
+    grep -qF '[gate] green' "$STS/$f" 2>/dev/null && bad "$f: still reads the line [gate] green" || ok "$f: reads no [gate] line"
+done
+pin "step 6: commands.verify where the gate does not cover the project" "$STS/step-6-gate-codes.md" 'Where the gate does not cover the project (`"outcome": "none"`), the verdict is `commands.verify` with its exit code, and the report says the gate did not run.'
 pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
 grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \
     && ok "pin: the no-checks-loop grader allows no CI read (max: 0)" || bad "pin: the no-checks-loop grader is not max: 0"

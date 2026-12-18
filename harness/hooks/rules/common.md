@@ -32,18 +32,11 @@ The rest of plain language is the rules part `writing`.
   the exit code is not. A `PreToolUse` guard refuses a check piped without `pipefail` and accepts
   `set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"` and
   `<check> > <f> 2>&1; echo "EXIT=$?"; tail -n 40 <f>`.
-- The verdict comes from `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`,
-  not from reading the diff. A failing run means unfinished. "Could not verify" means unverified.
-  Neither is reported as done.
-- Gate exit codes: `2` is red. `3` is not verified — unregistered project, broken registry —
-  never green. `127`: node is not on PATH and the gate never started — never green. 128 + the
-  signal number (`129`, `130`, `143`, `149`): the gate was stopped and this run wrote nothing —
-  never green, though an earlier verdict may stay in place. `0` is
-  green only when the output has the line `[gate] green (…)`: `[gate] nothing ran (…)` and
-  `[gate] not verified — environment unavailable:` also exit `0`.
-  Where the gate does not cover the project, the verdict comes from the profile's
-  `commands.verify` (or the project's own lint and tests) with their exit codes, and the
-  report says the gate did not run.
+- The verdict is `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`, then
+  `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`, not the diff: green only with
+  `"outcome": "green"` and `"current": true`; else not green, report its `outcome` and `reason`.
+  Exit `127`: node is not on PATH; neither gate nor verify ran. `"outcome": "none"`: the gate does not
+  cover the project; `commands.verify` and its exit code decide.
 - Nothing is "deployed" until the live endpoint has been hit and its answer pasted.
 - A subagent's `file:line` is a claim, not a fact. Re-read the line before repeating it.
 

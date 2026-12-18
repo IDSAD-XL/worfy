@@ -1,7 +1,8 @@
 # 13: Правила читают `bin/verify --json` вместо толкования кодов выхода gate
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T15:28Z
+Branch: worfy-adaptive-rules/13
 Blocked by: 12
 Source: [spec.md](../spec.md), «Таблица решений», B2 («`worfy verify --json` вместо толкования кодов gate
 (0/2/3/127/129+) в промптах»)

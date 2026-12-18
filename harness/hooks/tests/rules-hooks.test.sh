@@ -868,8 +868,8 @@ COMMON_TOPICS=(
     'Plain language|Plain language|never seen this project|smoke test|gloss it|glossary (`docs.context`)'
     'Codes carry their meaning|Codes carry their meaning|backlog/18|next message explains again'
     "Which language|language.reports|language.team|With no profile|Personal language rules, if any, come from the user's rules file."
-    'Evidence before "green"|Evidence before "green"|set -o pipefail|PreToolUse|exit code|not from reading the diff|Neither is reported as done'
-    'Gate verdict|`2` is red|`3`|never green|is green only when|nothing ran|commands.verify|gate did not run'
+    'Evidence before "green"|Evidence before "green"|set -o pipefail|PreToolUse|exit code|not the diff'
+    'Gate verdict|`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`|green only with `"outcome": "green"` and `"current": true`|else not green, report its `outcome` and `reason`|Exit `127`: node is not on PATH; neither gate nor verify ran.|`"outcome": "none"`: the gate does not cover the project; `commands.verify` and its exit code decide.'
     'Deployed|live endpoint'
     'Subagent claims|is a claim, not a fact|Re-read the line'
     'Context hygiene|Context hygiene|minimal fragment|`Edit`|compress|Unbounded output|only what changed'
@@ -907,6 +907,24 @@ check_topics() {
 ORCH_SKILL="$HARNESS/skills/orchestrator-rules/SKILL.md"
 check_topics "$all" "${ORCH_TOPICS[@]}"
 check_topics "$RULES/common.md" "${COMMON_TOPICS[@]}"
+# The gate verdict is read from bin/verify, not from the gate's exit codes. The rule on the exit code and on filtering
+# with pipefail stays word for word; no code of a stopped gate (128 + the signal) is a rule for the model any more:
+# what such a run left is what verify answers.
+ev_flat="$(tr '\n' ' ' <"$RULES/common.md" 2>/dev/null | tr -s ' ')"
+ev_kept='Never call lint, tests or CI clean without the exit code. Filtering long output is required; losing the exit code is not. A `PreToolUse` guard refuses a check piped without `pipefail` and accepts `set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"` and `<check> > <f> 2>&1; echo "EXIT=$?"; tail -n 40 <f>`.'
+[[ "$ev_flat" == *"$ev_kept"* ]] && ok "common.md: the exit-code and pipefail rule, word for word" || bad "common.md: the exit-code and pipefail rule changed"
+ev_verify='then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`, not the diff: green only with `"outcome": "green"` and `"current": true`; else not green'
+[[ "$ev_flat" == *"$ev_verify"* ]] && ok "common.md: after the gate, bin/verify --json; green only with outcome green and current true" \
+    || bad "common.md: no rule 'bin/verify --json after the gate, green only with outcome green and current true'"
+stopped="$(grep -nwE '129|130|143|149' "$RULES/common.md" 2>/dev/null)"
+[ -z "$stopped" ] && ok "common.md: no exit code of a stopped gate" || bad "common.md: lists the exit code of a stopped gate: $stopped"
+grep -qF '[gate] green' "$RULES/common.md" 2>/dev/null && bad "common.md: still reads the line [gate] green" || ok "common.md: reads no [gate] line"
+# common.md was 4,305 bytes at main cb61059b4, with the table of gate exit codes; the rule on bin/verify takes at least
+# 500 bytes fewer.
+OLD_COMMON_BYTES=4305
+n="$(wc -c <"$RULES/common.md" | tr -d ' ')"
+[ "$((OLD_COMMON_BYTES - n))" -ge 500 ] && ok "common.md: $n bytes, $((OLD_COMMON_BYTES - n)) fewer than with the table of gate codes (>= 500)" \
+    || bad "common.md: $n bytes, $((OLD_COMMON_BYTES - n)) fewer than with the table of gate codes (want >= 500)"
 check_topics "$RULES/shell-claude.md" "${SHELL_TOPICS[@]}"
 # The half of Plain language a recipient writing prose for a person needs (worfy-adaptive-rules 10, RFC B1) is the part
 # writing: its topics are searched there alone (section 5b checks that none of its sentences is left in common.md).
@@ -1416,11 +1434,11 @@ for label in Этап Сейчас Дальше Жду; do
 done
 grep -qF 'The four labels are fixed English tokens' "$RULES/orchestrator.md" 2>/dev/null \
     && ok "orchestrator.md: the labels are fixed tokens worfy parses" || bad "orchestrator.md: no fixed-token rule for the labels"
-for p in '[gate] green (…)' '[gate] nothing ran (…)' '[gate] not verified — environment'; do
-    grep -qF -- "$p" "$all" && ok "gate verdict line quoted as the gate prints it: $p" || bad "gate verdict line missing: $p"
+for p in '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json' '"outcome": "green"' '"current": true' '"outcome": "none"'; do
+    grep -qF -- "$p" "$all" && ok "gate verdict read from bin/verify as it prints it: $p" || bad "gate verdict of bin/verify missing: $p"
 done
 
-# No Cyrillic at all: the gate verdict lines are English. Rules for writing in one language
+# No Cyrillic at all: the gate verdict is English. Rules for writing in one language
 # live in the user's own rules file, not in the plugin.
 ALLOWED='[]'
 for p in 'Writing in Russian' 'stays in Latin' '## Terms'; do

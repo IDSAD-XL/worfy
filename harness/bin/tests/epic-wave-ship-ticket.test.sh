@@ -312,9 +312,10 @@ check "epic-wave: gate exit code 0 without the green line is not a check" \
     'exit code 0 without it means `[gate] nothing ran (…)`' 'and that is not a check'
 check "epic-wave: both verdicts of the other platform take the green line of a gate of the release before" \
     bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "prints the same line with a Russian word in place of \`green\`" | wc -l)" -eq 2 ]' _ "$EW"
-check "ship-ticket: gate exit code 0 is green only with the English green line" \
-    bash -c 'grep -qF "$2" "$1" && grep -qF "$3" "$1"' _ "$ST" \
-    'Gate exit codes: `0` — green, only if the output has the line `[gate] green (…)`' 'line `[gate] not verified: …` names the reason'
+check "ship-ticket: the gate is green only when bin/verify answers green and current" \
+    bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* ]]' _ "$ST" \
+    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.' \
+    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
 check "ship-ticket: mutations only in your own worktree or on copies" \
     has "$ST" 'In both modes mutations only in your own worktree or on copies in your own scratchpad subdirectory'
 check "ship-ticket: do not run other agents' scripts (the mut.sh lesson)" \
