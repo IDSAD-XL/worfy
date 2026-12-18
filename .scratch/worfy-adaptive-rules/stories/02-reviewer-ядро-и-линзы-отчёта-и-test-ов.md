@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-adaptive-rules · Ticket: 02 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-`harness/agents/reviewer.md` — 28 567 знаков, и каждый Reviewer читает его целиком, какую бы линзу ему ни дали. Две
+`harness/agents/reviewer.md` — 28 807 знаков на main перед переносом, и каждый Reviewer читает его целиком, какую бы линзу ему ни дали. Две
 линзы — «implementer's report» (её получает verifier Wave) и «tests and interface» (ранний review) — занимали около
 6 000 знаков, которые нужны только Reviewer-у с этой линзой.
 
@@ -48,8 +48,8 @@ Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one tha
 ```
 
 - Что делает: после заголовка и строки «Plugin root:» идёт текст `reviewer.md:221-279` с main `7d0ffa795` без правки;
-  во втором файле, `reviewer-lens-tests-and-interface.md`, — текст `:283-297` под заголовком
-  `# reviewer: lens "tests and interface"`.
+  во втором файле, `reviewer-lens-tests-and-interface.md`, — текст `:283-299` с main перед переносом (с исключением
+  `Test strategy: refactoring` из Ticket-а 09) под заголовком `# reviewer: lens "tests and interface"`.
 - Почему здесь: место файлов — решение spec-а («Решено при нарезке», файлы специализаций Reviewer): рядом с
   `implementer-*.md`; в `harness/agents/` Claude Code читал бы каждый `.md` как определение агента. Строка
   «Plugin root:» — требование `harness/bin/tests/start-context.test.sh`: каждый файл skill-а, где есть
@@ -62,7 +62,7 @@ Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one tha
 
 ## 4. Test: каждый абзац перенесён и не остался в reviewer.md
 
-Code: `harness/bin/tests/agents-text.test.sh:352-379` · key lines: 358, 361, 370, 374, 376
+Code: `harness/bin/tests/agents-text.test.sh:352-380` · key lines: 358, 361, 371, 375, 377
 
 ```bash
 RAW_RV="$ROOT/agents/reviewer.md"
@@ -82,7 +82,8 @@ in_text "$raw_descriptions" 'in it read every `CLAUDE_PLUGIN_ROOT` placeholder a
     && ok "reviewer: a lens file is read with the plugin root spelled out" \
     || bad "reviewer: 'Lens descriptions' does not say how to read CLAUDE_PLUGIN_ROOT in a lens file"
 # moved FILE LENS: every paragraph on stdin ("label :: paragraph", the text of reviewer.md on main
-# 7d0ffa795, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
+# 7d0ffa795 with the later edits of main up to the move — worfy-adaptive-rules 09 added the refactoring
+# exception —, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
 moved() {
     local line text rv_text
     text="$(lens_file "$1")" rv_text="$(cat "$RAW_RV")"
@@ -97,7 +98,8 @@ moved() {
 
 - Что делает: `reviewer.md` читается как есть (`RAW_RV`, без подстановки файлов), файлы линз — как их подставляет
   `skill_text`. Для каждого файла: он есть, и раздел `## Lens descriptions` называет его строкой `Read`. Затем
-  `moved` берёт абзацы двух описаний с main `7d0ffa795`, записанные в test-е (17 абзацев), и проверяет по
+  `moved` берёт абзацы двух описаний с main `7d0ffa795` и поправкой Ticket-а 09, записанные в test-е
+  (17 абзацев), и проверяет по
   нормализованным строкам, что каждый есть в своём файле и ни одного нет в `reviewer.md`. Прежние проверки двух линз
   (каждое предложение, «nothing but these sentences», абзац verdict-а, «Read `not_verified` first») теперь читают
   файлы линз.
@@ -118,7 +120,7 @@ moved() {
 ## 6. Как проверено
 
 - `bash harness/bin/tests/agents-text.test.sh` — до правки `reviewer.md` exit 1 (20 проверок: абзацы ещё в
-  `reviewer.md`, нет строк `Read`), после — exit 0 (706 проверок).
+  `reviewer.md`, нет строк `Read`), после — exit 0 (710 проверок после rebase на main).
 - Мутанты на копии Harness через `AGENTS_DIR`: без абзаца «The Evidence lines» в файле линзы — exit 1; файл
   «tests and interface» переименован — exit 1.
 - `epic-wave-ship-ticket`, `skill-blocks`, `plugin-neutral`, `start-context`, `land-story`, `review-depth`,
@@ -134,6 +136,6 @@ moved() {
    - Ответ: так строку узнаёт `skill_text` и подставляет файл линзы на её место; прежние проверки текста Reviewer-а
      видят линзу там, где её прочтёт агент, а пропавший файл оставляет строку как есть, и проверки краснеют.
 2. Что поймает test, если абзац линзы скопировать в новый файл, но забыть удалить из `reviewer.md`?
-   - Строки: `harness/bin/tests/agents-text.test.sh:376-377`
+   - Строки: `harness/bin/tests/agents-text.test.sh:377-378`
    - Ответ: `moved` ищет каждый эталонный абзац в `reviewer.md` как есть, без подстановки, и находка — `FAIL … is still
      in reviewer.md`.
