@@ -87,7 +87,7 @@ function withStatusRule(text) {
 
 ## 4. Test: обе формы, с переменной и без
 
-Code: `harness/hooks/tests/rules-hooks.test.sh:460-475` · key lines: 464, 467, 472
+Code: `harness/hooks/tests/rules-hooks.test.sh:462-477` · key lines: 466, 469, 474
 
 ```bash
 for form in orchestrator orchestrator-no-profile; do
