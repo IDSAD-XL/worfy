@@ -22,7 +22,9 @@ const RUN_MS = ms(60_000)
 // answers --help with FAKE_HELP (by default a text that lists --max-budget-usd and
 // --no-session-persistence), and answers a run with the JSON of `claude -p --output-format json`: the
 // answer of FAKE_ANSWERS for the variant whose plugin copy it got, and the cost FAKE_COST. FAKE_PLAN,
-// a JSON list by the number of the run: `nojson` exits 1 with no output, as a killed or crashed claude.
+// a JSON list by the number of the run: `nojson` exits 1 with no output, as a killed or crashed claude;
+// `zero-error` is an error answer with a zeroed cost, as a crash may give; `budget` is a run its
+// --max-budget-usd stopped (subtype error_max_budget_usd, is_error false, 1.02 USD).
 // A variant FAKE_FAIL_VARIANTS names gets an error answer (is_error) with its cost.
 const FAKE_CLAUDE = `
 import { spawnSync } from 'node:child_process'
@@ -55,10 +57,15 @@ const variant = plugin.split(/[\\\\/]/).at(-2)
 const fail = (process.env.FAKE_FAIL_VARIANTS ?? '').split(',').includes(variant)
 const answers = JSON.parse(readFileSync(process.env.FAKE_ANSWERS, 'utf8'))
 const cost = Number(process.env.FAKE_COST)
+const special =
+  mode === 'zero-error' ? { subtype: 'error_during_execution', is_error: true, result: '', total_cost_usd: 0 }
+  : mode === 'budget' ? { subtype: 'error_max_budget_usd', is_error: false, result: '', total_cost_usd: 1.02 }
+  : {}
 process.stdout.write(JSON.stringify({
   type: 'result', subtype: fail ? 'error_during_execution' : 'success', is_error: fail, result: fail ? 'API Error: 500' : answers[variant] ?? 'clean', total_cost_usd: cost, duration_ms: 1200,
   usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   modelUsage: { 'model-a': { inputTokens: 100, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 40 } },
+  ...special,
 }) + '\\n')
 `
 
@@ -72,6 +79,7 @@ interface RunRecord {
   pr: number
   variant: string
   status: string
+  reason: string | null
   found: number[] | null
   missed: number[] | null
   new: { path: string; line: number }[] | null
@@ -325,6 +333,51 @@ describe('eval-review: the budget', () => {
     expect(existsSync(join(s.out, 'variants'))).toBe(false)
     expect(existsSync(join(s.out, 'work'))).toBe(false)
     expect(s.worktrees()).toBe(1)
+  })
+
+  it('an error answer with a zeroed cost counts at its cap and toward the stop: two in a row stop the stand', () => {
+    const s = stand()
+    const prs = { 1746: { head: s.head, base: s.base }, 1754: { head: s.head, base: s.base }, 1781: { head: s.head, base: s.base } }
+    const run = s.run(['--variant', 'control=HEAD', '--labels', s.labels(prs), '--pr', '1746', '--pr', '1754', '--pr', '1781', '--max-cost-usd', '5', '--max-run-usd', '1', '--out', s.out], {
+      FAKE_PLAN: JSON.stringify(['zero-error', 'zero-error']),
+    })
+    expect(run.status, output(run)).toBe(1)
+    expect(runCalls(s)).toHaveLength(2)
+    const results = s.results()
+    expect(results.runs.map((r) => [r.status, r.cost_usd, r.cost_estimated])).toEqual([
+      ['error', 1, true],
+      ['error', 1, true],
+    ])
+    expect(results.spent_usd).toBeCloseTo(2)
+    expect(results.broken).toContain('runs 001 and 002 in a row reported no cost or an error')
+  })
+
+  it('no cost, a cost, no cost: the run with a cost breaks the row, and the stand does not stop', () => {
+    const s = stand()
+    const prs = { 1746: { head: s.head, base: s.base }, 1754: { head: s.head, base: s.base }, 1781: { head: s.head, base: s.base } }
+    const run = s.run(['--variant', 'control=HEAD', '--labels', s.labels(prs), '--pr', '1746', '--pr', '1754', '--pr', '1781', '--max-cost-usd', '5', '--max-run-usd', '1', '--out', s.out], {
+      FAKE_PLAN: JSON.stringify(['nojson', 'ok', 'nojson']),
+      FAKE_COST: '0.1',
+    })
+    expect(run.status, output(run)).toBe(1)
+    expect(runCalls(s)).toHaveLength(3)
+    const results = s.results()
+    expect(results.broken).toBeNull()
+    expect(results.runs.map((r) => r.status)).toEqual(['error', 'counted', 'error'])
+    expect(results.spent_usd).toBeCloseTo(2.1)
+    expect(run.stderr).toContain('2 run(s) failed')
+  })
+
+  it('a run its --max-budget-usd stopped is an error whose reason names error_max_budget_usd, counted at no less than its cap', () => {
+    const s = stand()
+    const labels = s.labels({ 1746: { head: s.head, base: s.base } })
+    const run = s.run(['--variant', 'control=HEAD', '--pr', '1746', '--labels', labels, '--max-cost-usd', '5', '--max-run-usd', '1', '--out', s.out], {
+      FAKE_PLAN: JSON.stringify(['budget']),
+    })
+    expect(run.status, output(run)).toBe(1)
+    const [record] = s.results().runs
+    expect(record).toMatchObject({ status: 'error', cost_usd: 1.02, cost_estimated: true })
+    expect(record?.reason).toMatch(/^error_max_budget_usd/)
   })
 
   it('--max-run-usd above --max-cost-usd refuses with exit 2; without it a run is capped at 3 USD', () => {

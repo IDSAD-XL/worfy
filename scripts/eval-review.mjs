@@ -28,7 +28,9 @@
 // the run and says what is left. Each call gets --max-budget-usd, the lower of what is left and
 // --max-run-usd (3 USD by default, never above --max-cost-usd); a claude whose --help does not list
 // that flag runs nothing. A run whose answer names no cost (killed at the timeout, crashed) is counted
-// at that cap, and two such runs in a row stop the stand with exit 1. Before each run it asks the
+// at that cap, a run with an error answer (a crash may report a zeroed cost; a run stopped by its cap,
+// subtype error_max_budget_usd, is an `error` whose reason names the subtype) at no less than the cap,
+// and two such runs in a row stop the stand with exit 1. Before each run it asks the
 // plan's usage as the pilot does (scripts/eval-pilot/usage.mjs; EVAL_REVIEW_LIMITS replaces it with a
 // JSON argument list) and stops when the weekly share is unknown or at 80 %. With CI in the
 // environment a run is refused.
@@ -483,13 +485,18 @@ try {
       record.tokens = answer?.tokens ?? null
       record.answer = answer?.text ?? null
       // A run with no cost in its answer (killed, crashed) is counted at the cap it was given: never as free.
-      record.cost_usd = answer?.costUsd ?? capUsd
-      record.cost_estimated = answer?.costUsd == null
-      noCostInRow = record.cost_estimated ? [...noCostInRow, entry.id] : []
+      // So is an error answer: a crash or start-up error may report a zeroed cost (sdk.d.ts, SDKResultError
+      // total_cost_usd), and a run stopped by its cap reports about the cap; it counts at no less than the cap.
+      const guessed = answer?.costUsd == null || (answer.isError && !limited)
+      record.cost_usd = answer?.costUsd == null ? capUsd : guessed ? Math.max(answer.costUsd, capUsd) : answer.costUsd
+      record.cost_estimated = guessed
+      noCostInRow = guessed ? [...noCostInRow, entry.id] : []
+      const subtype = answer?.subtype && answer.subtype !== 'success' ? `${answer.subtype}: ` : ''
       if (timedOut) Object.assign(record, { status: 'timeout', reason: `no answer within ${RUN_TIMEOUT_MS / 60_000} min` })
-      else if (limited) Object.assign(record, { status: 'limit', reason: answer.text.slice(0, 300) })
-      else if (!answer || answer.isError || run.status !== 0) Object.assign(record, { status: 'error', reason: run.error?.message ?? (answer ? answer.text.slice(0, 300) : `exit ${run.status}, no JSON answer`) })
-      else record.status = 'counted'
+      else if (limited) Object.assign(record, { status: 'limit', reason: `${subtype}${answer.text.slice(0, 300)}` })
+      else if (!answer || answer.isError || run.status !== 0) {
+        Object.assign(record, { status: 'error', reason: run.error?.message ?? (answer ? `${subtype}${answer.text.slice(0, 300)}` || `exit ${run.status}` : `exit ${run.status}, no JSON answer`) })
+      } else record.status = 'counted'
       if (record.status === 'counted' && briefText === null) Object.assign(record, scoreAnswer(answer.text, record.known))
       spent += record.cost_usd
       dearest = Math.max(dearest, record.cost_usd)
@@ -506,8 +513,8 @@ try {
     }
     write()
     if (noCostInRow.length >= 2) {
-      // Two runs in a row that report no cost: claude is not answering as the stand reads it, and each such run is a guess.
-      broken = `runs ${noCostInRow.join(' and ')} in a row reported no cost; each was counted at its cap`
+      // Two runs in a row with no cost or an error answer: claude is not answering as the stand reads it, and each such run is a guess.
+      broken = `runs ${noCostInRow.join(' and ')} in a row reported no cost or an error; each was counted at no less than its cap`
       break
     }
     if (lastRunOf.get(entry.pr) === index) dropSnapshot(entry.pr)

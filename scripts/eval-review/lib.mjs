@@ -227,7 +227,7 @@ export function budgetAllows(spent, dearest, limit) {
 const sum = (values) => values.reduce((total, n) => total + (typeof n === 'number' && Number.isFinite(n) ? n : 0), 0)
 
 /**
- * The answer of `claude -p --output-format json`: { text, isError, costUsd, durationMs, tokens }, or
+ * The answer of `claude -p --output-format json`: { text, subtype, isError, costUsd, durationMs, tokens }, or
  * null when stdout holds no JSON object. The tokens are those of `modelUsage` (every model of the run,
  * subagents too) when the answer has it, else those of `usage`; costUsd is `total_cost_usd`, the price
  * at API rates whoever pays.
@@ -256,9 +256,12 @@ export function readAnswer(stdout) {
           cache_read: sum([usage.cache_read_input_tokens]),
           cache_creation: sum([usage.cache_creation_input_tokens]),
         }
+  const subtype = typeof answer.subtype === 'string' ? answer.subtype : null
   return {
     text: typeof answer.result === 'string' ? answer.result : '',
-    isError: answer.is_error === true,
+    subtype,
+    // An error result of the SDK (SDKResultError: error_during_execution, error_max_budget_usd, …) is an error even with is_error false.
+    isError: answer.is_error === true || (subtype?.startsWith('error') ?? false),
     costUsd: typeof answer.total_cost_usd === 'number' && Number.isFinite(answer.total_cost_usd) ? answer.total_cost_usd : null,
     durationMs: typeof answer.duration_ms === 'number' ? answer.duration_ms : null,
     tokens: { ...tokens, total: tokens.input + tokens.output + tokens.cache_read + tokens.cache_creation },

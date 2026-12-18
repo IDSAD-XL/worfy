@@ -179,6 +179,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
   `claude`, чей `--help` не называет `--max-budget-usd`, не запускается вовсе (exit 1). Без этого флага один запуск
   ничем не ограничен. Запуск без цены в ответе (убит по timeout, упал) считается по своему пределу. Два таких запуска
   подряд останавливают стенд с exit 1 и строкой `broken` в `results.json`.
+- Ответ-ошибка (round 3). Ответ с `is_error` или с subtype `error_*` (у SDK это `SDKResultError`, и `is_error` там
+  может быть `false`) считается по большему из названной цены и предела запуска. Он помечается `cost_estimated` и
+  идёт в счёт «двух подряд»: при сбое на старте SDK может прислать нулевую цену. Запуск с ценой сбрасывает этот счёт.
+  Запуск, который остановил его `--max-budget-usd` (subtype `error_max_budget_usd`), получает статус `error`, а не
+  `limit`, и причина начинается с subtype. Статус `limit` у стенда значит отказ по лимиту плана подписки: такой отказ
+  останавливает весь стенд. Предел одного запуска — не лимит плана.
 - Что достаётся запуску (round 2). Нет `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`,
   `EVAL_HARNESS_HOME`, `EVAL_GIT`. `HARNESS_HOME` — папка запуска `work/<id>/harness` с копией `gate/config.json`,
   `user.json` и файлов верхнего уровня каждой папки `projects/<имя>/` (без `state/` и `secrets/`): Reviewer находит

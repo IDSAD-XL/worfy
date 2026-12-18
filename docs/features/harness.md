@@ -899,7 +899,8 @@ results give per variant the share of the control's known defects it found, toke
 and the stand exits 1. `--max-cost-usd` is required, at most 300 USD; the stand stops before a run that would pass it,
 refuses in CI and runs on the subscription only. Each call gets `--max-budget-usd`, the lower of what is left and
 `--max-run-usd` (3 USD by default); a `claude` that does not list that flag runs nothing, a run that reports no cost
-counts at its cap, and two such runs in a row stop the stand. A run gets no API key or GitHub token, a Harness state
+counts at its cap, an error answer (a crash may report a zeroed cost; a run its cap stopped is an `error` whose reason
+names `error_max_budget_usd`) at no less than its cap, and two such runs in a row stop the stand. A run gets no API key or GitHub token, a Harness state
 folder of its own with a copy of the registry and the profiles (their GitHub account removed, so the plugin's
 `SessionStart` hook sets no `GH_TOKEN`), an empty `GH_CONFIG_DIR`, a push URL that leads nowhere, and `git push` and
 `gh` as disallowed tools. `--dry-run` prints every command, names snapshot SHAs the
