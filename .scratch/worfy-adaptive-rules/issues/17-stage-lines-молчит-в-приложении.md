@@ -1,7 +1,8 @@
 # 17: `stage-lines.mjs` молчит у Orchestrator-а, чей блок статуса строит приложение
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T15:29Z
+Branch: worfy-adaptive-rules/17
 Blocked by: 16
 Source: [spec.md](../spec.md), «Решения владельца», 2 (B3); «Таблица решений», B3
 

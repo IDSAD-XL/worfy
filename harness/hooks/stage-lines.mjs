@@ -8,6 +8,9 @@
 //   {"hookSpecificOutput":{"hookEventName":"<event>","additionalContext":"<heading>\n<line>\n…"}}
 // only when all of these hold; otherwise nothing, and exit 0:
 //   - the Session is not a Product Session (WORFY_SESSION_KIND=product): its rules have no status block;
+//   - worfy does not build this Session's status block itself (WORFY_STATUS_BY_APP=1, exactly "1", as
+//     inject-rules.mjs reads it): the rules there tell the model not to write the block, so it needs no Stage
+//     line, and the hook starts no epic-status; any other value, or none, counts as no variable;
 //   - the input is not of a Subagent (no agent_id or agent_type): a Subagent reports to its caller;
 //   - the session directory (`cwd` of the input) belongs to a project whose profile keeps tickets
 //     (`tickets.path` of `bin/profile --json`), Silent mode included;
@@ -24,7 +27,7 @@
 // whole text is at most the heading and MAX_LINES × (MAX_LINE + 1) characters.
 //
 // Codex runs the same hooks.json and has the event too (UserPromptSubmit, with additionalContext): the hook
-// answers there as it does under Claude Code.
+// answers there as it does under Claude Code, and keeps silent there by the same variables.
 //
 // A broken hook must not hold the prompt back: every failure — stdin that is not JSON, a `cwd` that is not a
 // directory, bin/profile failing
@@ -173,6 +176,7 @@ function inPlay({ lines, tickets, current, branches }) {
 async function main() {
     const input = await readStdin(firstByteWait(FIRST_BYTE_MS["stage-lines.mjs"], "CLAUDE_HOOK_STDIN_WAIT_MS"))
     if (process.env.WORFY_SESSION_KIND === "product") return
+    if (process.env.WORFY_STATUS_BY_APP === "1") return
     if (!input.trim()) return
     let hook
     try {
