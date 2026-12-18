@@ -202,6 +202,8 @@ Pipeline puts it before `ci`, on the PR's head after step 8 when after.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-7-review.md` at this step and follow it: the step is all there.
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/risk-classes.md` when you decide whether a change needs a reviewer: the classes of what a mistake costs, which the main session's Phase 2 goes by.
+
 ## 8. PR and green CI
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-8-pr-and-ci.md` at this step and follow it: the step is all there.
