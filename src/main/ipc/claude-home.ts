@@ -268,7 +268,39 @@ function cutFile(file: SubagentFile, length: TextCut): SubagentFile {
   }
 }
 
-const bytesOf = (answer: SubagentsAnswer): number => Buffer.byteLength(JSON.stringify(answer))
+/** The UTF-8 bytes of the JSON of each signal and file, by the object: one that did not change is not written again. */
+const itemBytes = new WeakMap<object, number>()
+
+/** The UTF-8 bytes of the JSON of `items` as an array: the bytes of each, and a comma between two. */
+function listBytes(items: readonly object[]): number {
+  let bytes = items.length === 0 ? 0 : items.length - 1
+  for (const item of items) {
+    let each = itemBytes.get(item)
+    if (each === undefined) itemBytes.set(item, (each = Buffer.byteLength(JSON.stringify(item))))
+    bytes += each
+  }
+  return bytes
+}
+
+/**
+ * The UTF-8 bytes of the JSON of `answer`, as Buffer.byteLength(JSON.stringify(answer)) counts them: the rest of the
+ * answer with empty lists, and the bytes of each list's items in their place (worfy-polish ticket 247).
+ */
+function bytesOf(answer: SubagentsAnswer): number {
+  const { signals, files, ...rest } = answer
+  return Buffer.byteLength(JSON.stringify({ ...rest, signals: [], files: [] })) + listBytes(signals) + listBytes(files)
+}
+
+/** Each signal and file cut to each length, by the object: what a read made of an item that did not change is reused. */
+const cutItems = new Map<TextCut, WeakMap<object, object>>()
+
+function cutOnce<T extends object>(item: T, length: TextCut, cut: (item: T, length: TextCut) => T): T {
+  let ofLength = cutItems.get(length)
+  if (ofLength === undefined) cutItems.set(length, (ofLength = new WeakMap()))
+  let made = ofLength.get(item) as T | undefined
+  if (made === undefined) ofLength.set(item, (made = cut(item, length)))
+  return made
+}
 
 /**
  * The answer of `claudeHome.subagents`, made to fit in `maxBytes` (worfy-link ticket 33): a Session
@@ -282,7 +314,7 @@ export function fitSubagentsAnswer(answer: SubagentsAnswer, maxBytes: number): S
   if (bytesOf(answer) <= maxBytes) return answer
   let cut: SubagentsAnswer = answer
   for (const length of TEXT_CUTS) {
-    cut = { ...answer, signals: answer.signals.map((signal) => cutSignal(signal, length)), files: answer.files.map((file) => cutFile(file, length)), truncated: true }
+    cut = { ...answer, signals: answer.signals.map((signal) => cutOnce(signal, length, cutSignal)), files: answer.files.map((file) => cutOnce(file, length, cutFile)), truncated: true }
     if (bytesOf(cut) <= maxBytes) return cut
   }
   // shortcut: with only one line of each text left the oldest half of the signals and of the files is left out until the answer fits, so the oldest Subagents leave the tree; redo with pages of the answer when a Session of so many Subagents (tens of thousands) is seen.
@@ -460,9 +492,36 @@ function cutEach<T extends object>(items: readonly T[], shape: HistoryShape): T[
   })
 }
 
+/** What a masker of each basis made of each signal and file a reader gave, by the object and its shape (maskEach). */
+const maskings = new WeakMap<HistoryShape, WeakMap<object, { basis: string; masked: unknown }>>()
+
+/**
+ * Each item of `items` masked by `masker` as it masks the array, in order (worfy-polish ticket 247): an item a masker of
+ * the same basis masked before is not masked again, so a read for a Linked machine with one Subagent changed masks that
+ * one. Once the detectors add to the table (`grown`, shared by the parts of one answer), what was kept no longer holds:
+ * every item after that is masked anew, and nothing masked then is kept; the next read has another basis.
+ */
+function maskEach<T extends object>(masker: HistoryMasker, basis: string, items: readonly T[], shape: HistoryShape, grown: { yes: boolean }): T[] {
+  let ofShape = maskings.get(shape)
+  if (ofShape === undefined) maskings.set(shape, (ofShape = new WeakMap()))
+  const kept = ofShape
+  return items.map((item) => {
+    const before = grown.yes ? undefined : kept.get(item)
+    if (before !== undefined && before.basis === basis) return before.masked as T
+    const masked = masker.masked(item, shape)
+    if (!grown.yes) {
+      // A safety margin, no output tells it apart today: a masker replaces only the values its table had when it was made.
+      if (masker.grew()) grown.yes = true
+      else kept.set(item, { basis, masked })
+    }
+    return masked
+  })
+}
+
 /**
  * `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`, then cut to their limits; without
  * `maskers` (a window of this Machine) only cut. The readers keep the texts whole (src/shared/transcript/subagents.ts).
+ * Either way a Subagent that did not change is not cut or masked again (cutEach, maskEach).
  */
 function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: SubagentsAnswer): SubagentsAnswer {
   if (maskers === null) {
@@ -474,10 +533,12 @@ function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | 
     }
   }
   const masker = maskers(session)
+  const basis = masker.basis
+  const grown = { yes: false }
   const masked: SubagentsAnswer = {
     ...answer,
-    signals: masker.masked(answer.signals, SIGNAL_SHAPE),
-    files: masker.masked(answer.files, FILE_SHAPE),
+    signals: maskEach(masker, basis, answer.signals, SIGNAL_SHAPE, grown),
+    files: maskEach(masker, basis, answer.files, FILE_SHAPE, grown),
     ...(answer.tree === undefined ? {} : { tree: masker.masked(answer.tree, INFO_SHAPE) }),
   }
   masker.save()

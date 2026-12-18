@@ -389,9 +389,23 @@ export class HistoryMasker {
     return shaped(value, shape, (text) => this.text(text))
   }
 
+  /**
+   * What its masking depends on besides the text: the table as it was made, the detectors' settings and the kept path.
+   * Two maskers of one basis mask a text alike while neither table grew (grew): a caller may keep what one masked for the
+   * other (worfy-polish ticket 247).
+   */
+  get basis(): string {
+    return JSON.stringify([this.before, this.settings, [...this.keep]])
+  }
+
+  /** Whether the detectors added to the table since the masker was made: a text masked now may differ from before. */
+  grew(): boolean {
+    return JSON.stringify(this.table.snapshot()) !== this.before
+  }
+
   /** Saves the table when the detectors added to it. */
   save(): void {
-    if (JSON.stringify(this.table.snapshot()) !== this.before) this.store.saveTable(this.session, this.table)
+    if (this.grew()) this.store.saveTable(this.session, this.table)
   }
 }
 
