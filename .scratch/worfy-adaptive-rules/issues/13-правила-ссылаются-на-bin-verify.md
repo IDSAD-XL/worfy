@@ -1,7 +1,8 @@
 # 13: Правила читают `bin/verify --json` вместо толкования кодов выхода gate
 
 Type: task
-Status: claimed 2026-12-18T15:28Z
+Status: done 2026-12-18T16:26Z
+PR: #3160
 Branch: worfy-adaptive-rules/13
 Blocked by: 12
 Source: [spec.md](../spec.md), «Таблица решений», B2 («`worfy verify --json` вместо толкования кодов gate
@@ -55,6 +56,7 @@ Source: [spec.md](../spec.md), «Таблица решений», B2 («`worfy v
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0: common.md 3803 bytes, 502 fewer than 4305 · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0: common.md 3798 bytes, 507 fewer than 4305 (ceiling 3805) · mac - · 7c23063d9001187aaf7088dbbc00df4b4643795f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head cb8eef5 of #3160 · linux - · cb8eef52f75bc6675bb10a17e64d293a8564fa82
 
 ## Тесты
 
