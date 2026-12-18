@@ -37,13 +37,16 @@ Source: [spec.md](../spec.md), «Таблица решений», B1 («особ
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
 - [ ] Shell test: ввод Codex — вывода `shell-claude.md` нет, `common` и `writing` по правилам Ticket-а 10 есть.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, round 2: Codex gets the unattended-run sentences · mac - · 489e608c3b81e6e3087674013971ac72e7e974cb
 - [ ] Shell test: каждое предложение раздела с main `7d0ffa795` есть в `shell-claude.md`; в `common.md` его нет;
       проверка «ровно эти разделы» (`:906-912`) обновлена.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, round 2: every old sentence in exactly one file · mac - · 489e608c3b81e6e3087674013971ac72e7e974cb
 - [ ] Mutant: `isCodexInput` всегда `false` — test красный.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 1 on the mutant isCodexInput always false, 10 checks red · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
 - [ ] Contract test `test/contract/codex-parity.test.ts` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-parity.test.ts` exit 0 · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-parity.test.ts` exit 0, round 2 · mac - · 489e608c3b81e6e3087674013971ac72e7e974cb
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -61,20 +64,29 @@ Source: [spec.md](../spec.md), «Таблица решений», B1 («особ
 
 ## Итог
 
-- Новая часть `harness/hooks/rules/shell-claude.md` — раздел «Shell commands without a confirmation» с main
-  `7d0ffa795` слово в слово; в `common.md` раздела больше нет, строки на его месте тоже.
+- Новая часть `harness/hooks/rules/shell-claude.md` — механизмы Claude Code из раздела «Shell commands without a
+  confirmation» с main `7d0ffa795`, слово в слово: подтверждение команд, отказ в вопросе (`AskUserQuestion`), git в
+  isolation worktree.
+- В `common.md`, слово в слово, осталось то, что верно для любого Vendor-а (круг 2, review REJECTED): «Quote a glob
+  argument» — пункт Context hygiene; «Decide by the project's rules…» и «A choice only the user can make…» — новый
+  раздел «Unattended runs». Codex их получает (test раздела 5c).
 - `inject-rules.mjs common` дописывает `shell-claude` сразу после `common` для ввода Claude Code, до `writing`
-  (`inject-rules.mjs:129`); Implementer и Scout на Claude Code её получают. Ввод Codex (`isCodexInput`) — без неё, файл
+  (`inject-rules.mjs:130`); Implementer и Scout на Claude Code её получают. Ввод Codex (`isCodexInput`) — без неё, файл
   не читается. Нет `shell-claude.md` — `common` идёт без неё, одна строка в stderr.
-- Своей метки `# worfy Harness — … rules` у части нет, первая строка — заголовок раздела: так Claude Code получает
-  байт в байт прежний текст (`common.md` + пустая строка + `shell-claude.md` = `common.md` main), ссылки агентов на
-  «the common rules, section …» верны, а экономия Implementer-а из Ticket-а 10 осталась 1 024 знака (с меткой было бы
-  986, test требует не меньше 1 000). Проверка метки в разделе 1 `rules-hooks.test.sh` ждёт для неё заголовок раздела.
-- Codex на `SessionStart` и `SubagentStart` получает на 1 801 знак меньше. Отдельного предела правил пользователя для
+- На Claude Code текст больше не тот же байт в байт: два оставленных абзаца идут до раздела shell, а не в его конце.
+  Каждое предложение прежнего раздела приходит ровно один раз; новый порядок держит test раздела 5b целиком.
+- Своей метки `# worfy Harness — … rules` у части нет, первая строка — заголовок раздела: ссылки агентов на раздел
+  «common rules» верны, а экономия Implementer-а из Ticket-а 10 — 1 002 знака при пороге 1 000 (порог не менялся; метка
+  стоила бы 38). Проверка метки в разделе 1 `rules-hooks.test.sh` ждёт для неё заголовок раздела.
+- `harness/agents/implementer.md` и `reviewer.md`: правило про новую папку `mktemp -d` — без условий, ссылка на раздел —
+  «On Claude Code»: из этих текстов worfy пишет агентов Codex. `harness/README.md`: на Codex основная Session получает
+  три части.
+- Codex на `SessionStart` и `SubagentStart` получает на 1 436 знаков меньше. Отдельного предела правил пользователя для
   Codex в `inject-rules.mjs` на main нет (бриф говорил о нём): общий предел 10 000 знаков не менялся.
 - Файлы вне «Где в коде»: `harness/evals/lib/coverage.json` (новый файл правил без case-а — в `uncovered` с причиной,
   иначе `harness-evals-run.test.ts` красный); `harness/bin/tests/agents-text.test.sh` (раздел, на который ссылаются
-  агенты, ищется в `shell-claude.md`, иначе красный); `harness/bin/start-context` и `start-context.test.sh` (без
+  агенты, ищется в `shell-claude.md`, иначе красный; круг 2 — ссылка «On Claude Code»); `harness/agents/implementer.md`,
+  `harness/agents/reviewer.md` (круг 2, review); `harness/bin/start-context` и `start-context.test.sh` (без
   правки `shell-claude` и `writing` уходили в несчитаемую долю правил пользователя); `src/main/projects/instructions.ts`
   и `test/unit/project-instructions.test.ts` (вкладка Context показывает `shell-claude.md` после `common.md`);
   `harness/README.md`, `docs/features/skills-agents-and-hooks.md`, `project-panel.md`, `sessions.md` — описание частей.
