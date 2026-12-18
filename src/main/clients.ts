@@ -25,6 +25,12 @@ export interface Client {
    * sent; else `out` is called once it is out of this process, or never will be.
    */
   deliver?(channel: string, payload: unknown, out: () => void): boolean
+  /**
+   * Of a client over a connection: whether the other end takes the changes of the push subscription `watch` (its
+   * `watch…` channel) as patches (src/main/push/handlers.ts, worfy-polish ticket 248). Absent or false: it is sent each
+   * answer whole.
+   */
+  takesPatches?(watch: string): boolean
 }
 
 /**

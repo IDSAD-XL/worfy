@@ -50,6 +50,11 @@ export class EventStream {
     return this.current
   }
 
+  /** The connection the stream goes over now. */
+  get over(): LinkConnection {
+    return this.connection
+  }
+
   event(channel: string, payload: unknown): void {
     this.connection.event(channel, payload, this.mark())
   }

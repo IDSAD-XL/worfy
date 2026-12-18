@@ -75,6 +75,13 @@ export function linkPlatform(platform: NodeJS.Platform = process.platform): Link
 /** The most names `accepts` of `hello` carries (ADR-0079, point 1). */
 export const MAX_ACCEPTS = 200
 
+/**
+ * The push subscriptions, by their `watch…` channel, whose changes this build takes as patches (src/shared/push.ts,
+ * pushPatchFields): its main parses the patch form of their events, and its windows make the answer of it
+ * (src/renderer/push.ts). `patches` of `hello` names them (worfy-polish ticket 248).
+ */
+export const PATCHED_PUSHES: readonly string[] = ['claudeHome.watchSubagents']
+
 /** Who this Machine is, sent by both sides as the first frame of every connection. */
 export const helloMessage = defineLinkMessage(
   'hello',
@@ -101,6 +108,12 @@ export const helloMessage = defineLinkMessage(
      * drop the other side asks to go on with it. Absent from a build before it, which cannot; a build before it drops the field.
      */
     stream: z.string().min(1).max(100).optional().catch(undefined),
+    /**
+     * The push subscriptions this Machine takes as patches (PATCHED_PUSHES, worfy-polish ticket 248): the other side sends
+     * it only what changed of their answers. Absent from a build before it, which is sent each answer whole; a build
+     * before it drops the field. A list it cannot read counts as none.
+     */
+    patches: z.array(z.string().min(1).max(200)).max(MAX_ACCEPTS).optional().catch(undefined),
   }),
 )
 

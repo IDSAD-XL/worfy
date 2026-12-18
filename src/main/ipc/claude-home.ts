@@ -664,7 +664,8 @@ export function claudeHomeHandlers(
       }
     },
     send: (target, input, update) => emit(target, claudeHomeSubagentsPushed, { ...input, ...update }),
-    // A Subagent that did not change is the object the window was given before (cutEach): it goes as its index.
+    // A Subagent that did not change is the object the window was given before (cutEach): it goes as its index. So it is
+    // for a Linked machine that takes patches (maskEach, and fitSubagentsAnswer's cut by the object).
     patches: { of: subagentsPatchOf, send: (target, input, patch) => emit(target, claudeHomeSubagentsPushed, { ...input, ...patch }) },
   })
   /**

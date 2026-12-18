@@ -10,8 +10,10 @@
 //   WORFY_MEASURE_SUBAGENTS=1 node scripts/vitest-electron.mjs test/contract/subagents-update-cost.test.ts
 //
 // The numbers go to test-results/subagents-update-cost.txt (WORFY_MEASURE_OUT names another file). The run is red when an
-// update's longest block, for a window or a Linked machine, is 50 ms or more (the ticket's bound). Nothing here is real
-// data; the Session is written into the test's own temporary folder and only read.
+// update's longest block, for a window or a Linked machine, is 50 ms or more (the ticket's bound). A Linked machine is
+// measured twice (worfy-polish ticket 248): as a build before that ticket, sent each answer whole, and as one that takes
+// patches, whose longest block must stay under 10 ms and grow by 2 ms at most from 100 to 300 Subagents (by the median of
+// the updates). Nothing here is real data; the Session is written into the test's own temporary folder and only read.
 import { createHook } from 'node:async_hooks'
 import { EventEmitter } from 'node:events'
 import { appendFileSync, mkdirSync } from 'node:fs'
@@ -42,7 +44,12 @@ const MEASURES = process.env.WORFY_MEASURE_SUBAGENTS === '1'
 const OUT = process.env.WORFY_MEASURE_OUT ?? join('test-results', 'subagents-update-cost.txt')
 /** The ticket's bound for one update of the main thread. */
 const BOUND_MS = 50
+/** Worfy-polish ticket 248's bounds for a Linked machine that takes patches: the longest block, and its growth from 100 to 300 Subagents. */
+const PATCHES_BOUND_MS = 10
+const PATCHES_GROWTH_MS = 2
 const UPDATES = 5
+/** The median longest block of an update of a Linked machine that takes patches, by the number of Subagents. */
+const linkedLongest = new Map<number, number>()
 
 let base: string
 let workerFile: string
@@ -143,7 +150,7 @@ describe.skipIf(!MEASURES).each([100, 300])('one update of the Subagents of a Se
     const input = { projectRoot: session.projectRoot, sessionId: session.sessionId }
     const m = meter()
     const rows: string[] = []
-    const longest: { window: number[]; linked: number[] } = { window: [], linked: [] }
+    const longest: { window: number[]; linked: number[]; patches: number[] } = { window: [], linked: [], patches: [] }
     try {
       // A window of this Machine: sent a patch, serialized as Electron's IPC serializes it in main.
       const push = new PushScheduler()
@@ -194,45 +201,55 @@ describe.skipIf(!MEASURES).each([100, 300])('one update of the Subagents of a Se
       }
       push.dispose()
 
-      // A Linked machine: masked, fitted to the link, sent whole as the link connection writes it (JSON).
-      const linkedPush = new PushScheduler()
-      const linkedHandlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), linkedPush), reader, () => [{ path: session.projectRoot }], undefined, undefined, undefined, undefined, linkedPush, async () => maskingOf())
-      const delivered: { bytes: number; ms: number; payload: Record<string, unknown> }[] = []
-      const linked = Object.assign(new EventEmitter(), {
-        id: 'link:measure',
-        isDestroyed: () => false,
-        send: () => undefined,
-        deliver: (channel: string, payload: Record<string, unknown>, out: () => void) => {
-          const at = performance.now()
-          const bytes = Buffer.byteLength(JSON.stringify({ t: 'event', channel, payload }))
-          delivered.push({ bytes, ms: performance.now() - at, payload })
-          setImmediate(out)
-          return true
-        },
-      })
-      const linkedWatch = linkedHandlers.find((handler) => handler.channel.name === 'claudeHome.watchSubagents')!
-      let linkedShown = ((await linkedWatch.handle(input, { event: { sender: linked } as never })) as { result: { value: SubagentsAnswer } }).result.value
-      for (let n = 0; n < UPDATES; n++) {
-        const [readsBefore, sentBefore] = [reads, delivered.length]
-        await appendToSubagent(session, session.running[1]!, 200 + n)
-        m.start()
-        touchSession(linkedPush, session.sessionId)
-        await until(() => reads > readsBefore && delivered.length > sentBefore)
-        await delay(30)
-        const total = m.stop()
-        const update = delivered[sentBefore]
-        expect(update, 'a Linked machine is sent the change').toBeDefined()
-        const value = (update!.payload.result as { value: SubagentsAnswer }).value
-        const before = linkedShown
-        linkedShown = value
-        longest.linked.push(total.longest)
-        rows.push(
-          `linked update ${n}: total ${ms(total.total)} longest ${ms(total.longest)} | fit ${ms(timed(() => fitSubagentsAnswer(value, SUBAGENTS_LINK_BYTES), 3))}` +
-            ` compare ${ms(timed(() => isDeepStrictEqual({ ok: true, value: before }, { ok: true, value }), 3))} emit-parse ${ms(timed(() => claudeHomeSubagentsPushed.payload.safeParse(update!.payload), 3))}` +
-            ` deliver-json ${ms(update!.ms)} (${update!.bytes} B)`,
-        )
+      // A Linked machine: masked, fitted to the link, sent as the link connection writes it (JSON). One of a build before
+      // worfy-polish ticket 248 (its client has no takesPatches) is sent each answer whole; one whose `hello` names the
+      // subscription in `patches` is sent what changed (src/main/push/handlers.ts).
+      for (const [label, takes] of [
+        ['linked', false],
+        ['linked-patches', true],
+      ] as const) {
+        const linkedPush = new PushScheduler()
+        const linkedHandlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), linkedPush), reader, () => [{ path: session.projectRoot }], undefined, undefined, undefined, undefined, linkedPush, async () => maskingOf())
+        const delivered: { bytes: number; ms: number; payload: Record<string, unknown> }[] = []
+        const linked = Object.assign(new EventEmitter(), {
+          id: `link:measure-${label}`,
+          isDestroyed: () => false,
+          send: () => undefined,
+          deliver: (channel: string, payload: Record<string, unknown>, out: () => void) => {
+            const at = performance.now()
+            const bytes = Buffer.byteLength(JSON.stringify({ t: 'event', channel, payload }))
+            delivered.push({ bytes, ms: performance.now() - at, payload })
+            setImmediate(out)
+            return true
+          },
+          ...(takes ? { takesPatches: (watch: string) => watch === 'claudeHome.watchSubagents' } : {}),
+        })
+        const linkedWatch = linkedHandlers.find((handler) => handler.channel.name === 'claudeHome.watchSubagents')!
+        let linkedShown = ((await linkedWatch.handle(input, { event: { sender: linked } as never })) as { result: { value: SubagentsAnswer } }).result.value
+        for (let n = 0; n < UPDATES; n++) {
+          const [readsBefore, sentBefore] = [reads, delivered.length]
+          await appendToSubagent(session, session.running[takes ? 2 : 1]!, (takes ? 300 : 200) + n)
+          m.start()
+          touchSession(linkedPush, session.sessionId)
+          await until(() => reads > readsBefore && delivered.length > sentBefore)
+          await delay(30)
+          const total = m.stop()
+          const update = delivered[sentBefore]
+          expect(update, 'a Linked machine is sent the change').toBeDefined()
+          const before = linkedShown
+          const value = takes ? patchedSubagents(before, update!.payload.patch as SubagentsPatch)! : (update!.payload.result as { value: SubagentsAnswer }).value
+          expect(value, 'a Linked machine makes the answer of the update').toBeTruthy()
+          linkedShown = value
+          ;(takes ? longest.patches : longest.linked).push(total.longest)
+          rows.push(
+            `${label} update ${n}: total ${ms(total.total)} longest ${ms(total.longest)} | fit ${ms(timed(() => fitSubagentsAnswer(value, SUBAGENTS_LINK_BYTES), 3))}` +
+              ` compare ${ms(timed(() => isDeepStrictEqual({ ok: true, value: before }, { ok: true, value }), 3))} emit-parse ${ms(timed(() => claudeHomeSubagentsPushed.payload.safeParse(update!.payload), 3))}` +
+              ` deliver-json ${ms(update!.ms)} (${update!.bytes} B)`,
+          )
+        }
+        linkedPush.dispose()
       }
-      linkedPush.dispose()
+      linkedLongest.set(agents, median(longest.patches))
       mkdirSync(dirname(OUT), { recursive: true })
       appendFileSync(OUT, `\n=== ${new Date().toISOString()} ${agents} Subagents, whole answer ${serialize(first).length} B\n${rows.join('\n')}\n`)
     } finally {
@@ -241,5 +258,15 @@ describe.skipIf(!MEASURES).each([100, 300])('one update of the Subagents of a Se
     }
     expect(Math.max(...longest.window), 'the longest block of a window update, ms').toBeLessThan(BOUND_MS)
     expect(Math.max(...longest.linked), "the longest block of a Linked machine's update, ms").toBeLessThan(BOUND_MS)
+    expect(Math.max(...longest.patches), "the longest block of an update of a Linked machine that takes patches, ms").toBeLessThan(PATCHES_BOUND_MS)
+  })
+})
+
+describe.skipIf(!MEASURES)('an update of a Linked machine that takes patches (WORFY_MEASURE_SUBAGENTS=1 only)', () => {
+  it('costs the main thread about the same at 300 Subagents as at 100', () => {
+    const [at100, at300] = [linkedLongest.get(100), linkedLongest.get(300)]
+    expect(at100, 'measured at 100 Subagents').toBeDefined()
+    expect(at300, 'measured at 300 Subagents').toBeDefined()
+    expect(at300! - at100!, 'the median longest block at 300 Subagents less that at 100, ms').toBeLessThanOrEqual(PATCHES_GROWTH_MS)
   })
 })
