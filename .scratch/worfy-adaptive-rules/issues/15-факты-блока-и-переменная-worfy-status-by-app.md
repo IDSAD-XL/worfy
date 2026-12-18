@@ -47,14 +47,20 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
 
 - [ ] Contract test `app-orchestrators.test.ts`: Orchestrator с Epic-ом Wave, одним открытым вопросом и Ticket-ом
       `Waits: owner` — Node показывает Stage этого Epic-а, `Waiting` с вопросом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] Contract test: изменение Stage в `stageHub` обновляет блок без ответа модели.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] Contract test `status-by-app-env.test.ts`: старт Orchestrator-а (attended и unattended, Claude Code и Codex)
       несёт `WORFY_STATUS_BY_APP=1`; у unattended — вместе с окружением прогона.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/status-by-app-env.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] Contract test: обычная Session на Session Node и запуск по расписанию её **не** получают; `guardVariables`
       её не возвращает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/status-by-app-env.test.ts` exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] Mutant: переменная в `guardVariables` вместо старта Orchestrator-а — test обычной Session красный; переменная
       убрана — test Orchestrator-а красный.
+  - evidence: test-run pass · mutant WORFY_STATUS_BY_APP in guardVariables instead of the Orchestrator start: `node scripts/vitest-electron.mjs test/contract/status-by-app-env.test.ts` exit 1 (plain Session on Codex and guardVariables red); mutant without the variable: exit 1 (Orchestrator red); restored exit 0 · mac - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] `docs/features/sessions.md` называет, откуда строки блока и где блок по-прежнему пишет модель.
+  - evidence: commit pass · worfy-adaptive-rules/15: the app gives the status block its facts; WORFY_STATUS_BY_APP=1 only on the Orchestrator launch (docs/features/sessions.md) · - - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца: Orchestrator Wave показывает Stage Epic-а и `Waiting` с открытым вопросом до
       ответа модели.
@@ -75,3 +81,60 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
 - `test/contract/app-orchestrators.test.ts`
 - `test/contract/status-by-app-env.test.ts` (новый)
 - `docs/features/sessions.md` — Orchestrator (`:609-625`)
+
+## Итог
+
+- `src/main/agent/session.ts` — константа `STATUS_BY_APP_VARIABLE = 'WORFY_STATUS_BY_APP'` и `startEnvironment()`: при
+  `launch.orchestrator === true` окружение старта (`SessionStart.environment`) получает `WORFY_STATUS_BY_APP=1` поверх
+  окружения `approvalStart` (Autopilot — `TMPDIR` и git-окружение прогона рядом). Policy прогона по-прежнему судит в
+  окружении прогона без переменной. `guardVariables` не менялась. Решение Orchestrator-а 2026-12-18 (возражение 2
+  критика) текст Ticket-а уже учитывал — отступления от него здесь нет.
+- `src/main/agent/app-orchestrators.ts` — hub приложения создаётся с `statusByApp: true` и `statusFacts`; чистая
+  `projectStatusFacts({ snapshot, waveEpic, requests })`:
+  - Stage — Epic Wave (`runningEpic`), без прогона — единственный Epic с Ticket-ами в работе (не `queued` и не `done`);
+    при Ticket-ах нескольких Epic-ов — `no epic in play`. Строка: `<epic> <done>/<всего> · NN <Stage по названию столбца
+    Pipeline>[ (blocked)], …`.
+  - Waiting — самый старый открытый вопрос или запрос permission Session-а Orchestrator-а (`question: …` /
+    `permission: <tool>: <command>`), иначе первый Ticket Epic-а, который ждёт владельца по правилу `whoWaits`
+    (`owner: Ticket 03`), иначе `nothing`.
+  - Next — нет: в снимке Stage-й нет `Blocked by:` и плана Wave, следующий шаг неизвестен, строки `Next` нет.
+  - Stage-и читаются из `stageHub.current(root)` (`src/main/ipc/pipeline.ts`) без запуска своего вычисления, как
+    `src/main/claude-home/pulse.ts`: снимок есть, пока Project считает окно (sidebar, Pipeline, Ticket-ы на холсте). Без
+    него Stage — `no epic in play` или только имя Epic-а Wave.
+  - `ipc/pipeline.ts` грузится динамическим `import()` в `startOrchestrators()`, как `ipc/autopilot`: это модуль
+    IPC-обработчиков, статический импорт тянул бы его во все test-ы `app-orchestrators.ts`. `stageHub.onChange` →
+    `statusChanged` каждого Project-а.
+  - Отступление: `ownerTicket` — номер Ticket-а без заголовка: в снимке Stage-й заголовков нет.
+- Вне «Где в коде»:
+  - `src/main/agent/orchestrator.ts` — публичный `statusChanged(projectId)`: блок строится заново без события
+    Session-а (замечание reviewer-а Ticket-а 14; иначе критерий 2 не выполнить). `STATUS_EVENTS` дополнены
+    `permission_request`, `question_request`, `permission_resolved`, `question_resolved`: при двух открытых запросах
+    закрытие первого не меняет state Session-а, и без этих событий Waiting показывал бы уже закрытый вопрос. Этот
+    случай test-ом не закреплён.
+  - Test-ы, которые сравнивали окружение старта Orchestrator-а целиком, теперь ждут в нём и
+    `WORFY_STATUS_BY_APP=1`: `test/contract/auto-approve-claude.test.ts` (5 мест, `ORCHESTRATOR_ENV`),
+    `test/contract/autopilot-background.test.ts`, `test/contract/autopilot-wait.test.ts`,
+    `test/contract/orchestrator-wave-epic.test.ts` (там это итоговый `env` опций SDK — подтверждение, что Claude Code
+    получает переменную в окружении процесса). Ослаблений нет: прежние значения сравниваются так же целиком.
+  - `test/contract/app-orchestrators.test.ts`, test «opens on Codex … without reading a transcript»: вместо
+    `statusBlock: null` — блок, который построило приложение (`no epic in play` / `starting` / `nothing`); `model: null`
+    и `thread/resume` проверяются как раньше.
+- Побочный эффект на Codex: при непустом `environment` драйвер закрепляет переменные в shell-е команд
+  (`codexPinned`: `HOME`/`USERPROFILE` и переменные старта через `shell_environment_policy.set`). Теперь так и у
+  attended Orchestrator-а на Codex, и у unattended в Off: `HOME` закрепляется тем же значением, что у процесса
+  app-server.
+- Feature page `docs/features/sessions.md`: откуда каждая строка блока Orchestrator-а, когда он строится заново, что
+  `Next` нет; обычная Session, запуск по расписанию, Session вне worfy и старый transcript — блок пишет модель.
+  Фраза о Codex-Orchestrator-е («блок с первого ответа») исправлена.
+- Test-ы: `test/contract/status-by-app-env.test.ts` (новый, 5: Orchestrator attended + unattended и обычная Session +
+  запуск по расписанию на Claude Code и Codex, `guardVariables`); в `test/contract/app-orchestrators.test.ts` новый
+  `describe` (2: Epic Wave + вопрос + Ticket владельца + смена Stage без ответа модели; Epic без прогона).
+  Все test-ы модулей `session.ts`, `orchestrator.ts`, `app-orchestrators.ts` (по импорту) и названные в брифе —
+  111 файлов, 2563 test-а, exit 0.
+- Мутанты (по одному, код восстановлен):
+  - переменная в `guardVariables` вместо старта Orchestrator-а — `status-by-app-env.test.ts` exit 1: красные обычная
+    Session на Codex, `guardVariables` и Orchestrator на Claude Code;
+  - переменная убрана из старта Orchestrator-а — exit 1, красные test-ы Orchestrator-а на обеих Vendor-ах;
+  - `stageHub.onChange` не вызывает `statusChanged` — `app-orchestrators.test.ts` exit 1, красные оба новых test-а;
+  - открытые запросы Session-а не передаются в факты — exit 1, красный test с вопросом.
+- Токены: не известны.
