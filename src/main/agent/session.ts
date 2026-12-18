@@ -109,6 +109,11 @@
 // input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
 // shown in the `prompt` event or given to the driver, so the queue, the events and both drivers see only
 // placeholders. A side question is masked the same way.
+//
+// Every process of the Orchestrator's Session (launch.orchestrator, worfy-adaptive-rules ticket 15) starts with
+// WORFY_STATUS_BY_APP=1 among the variables of its start (SessionStart.environment), on either Vendor, attended or
+// unattended: worfy builds the status block of that Session (orchestrator.ts). Any other Session — a Session Node, a
+// scheduled run — starts without it, so it is not one of the guard's variables (guardVariables).
 import { randomUUID } from 'node:crypto'
 import type { Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
@@ -189,6 +194,12 @@ export interface McpActionDeps {
 
 /** How long Allow asks for the rows after its Restart, until the server has left `pending`. */
 export const ALLOW_SETTLE_MS = 10_000
+
+/**
+ * The variable of the Orchestrator's processes (worfy-adaptive-rules ticket 15): worfy builds the status block of this
+ * Session; the Harness rules do not ask the model for it (harness/hooks/inject-rules.mjs).
+ */
+export const STATUS_BY_APP_VARIABLE = 'WORFY_STATUS_BY_APP'
 
 /** The error of an Allow whose write landed but whose Restart did not bring the server: the person must not take it for done. */
 export const allowNotStarted = (name: string): string =>
@@ -1150,6 +1161,17 @@ export class Session {
   }
 
   /**
+   * The approval policy and the environment a process of this Session starts with: approvalStart's, and for the
+   * Orchestrator's Session STATUS_BY_APP_VARIABLE beside the run's variables. The policy judges in the run's own
+   * environment (approvalStart); the variable only tells the Harness who builds the status block.
+   */
+  private startEnvironment(): Pick<SessionStart, 'approval' | 'environment'> {
+    const start = this.approvalStart()
+    if (this.launch.orchestrator !== true) return start
+    return { ...start, environment: { ...start.environment, [STATUS_BY_APP_VARIABLE]: '1' } }
+  }
+
+  /**
    * worfy quits (src/main/quit-grace.ts): from now on a message sent waits in the queue, and the end of a turn
    * sends nothing from it. Unlike halt() the queue is not held and the turn runs on: a start after the quit
    * finds the queue as it was (live-sessions.ts).
@@ -1191,7 +1213,7 @@ export class Session {
       ...(this.launch.account === undefined ? {} : { account: this.launch.account }),
       permissions: this.permissions,
       refused: (subject, message, details) => this.refuseDialog('permission_request', subject, message, details),
-      ...this.approvalStart(),
+      ...this.startEnvironment(),
       stderr: (data) => {
         run.stderr.push(data)
         if (run.stderr.length > STDERR_KEEP) run.stderr.shift()

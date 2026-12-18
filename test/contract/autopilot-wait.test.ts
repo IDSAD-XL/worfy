@@ -16,7 +16,7 @@ import { ActionLauncher } from '../../src/main/actions/launch'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import type { LaunchApproval, RunApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
-import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import { SessionRegistry, STATUS_BY_APP_VARIABLE, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -574,7 +574,8 @@ describe('a run accepted while the Orchestrator is busy waits for it (worfy-auto
     h.releases.release('turn')
     await waveOne(h)
     expect(h.requests.map((request) => request.unattended)).toEqual([false, true])
-    expect(h.requests.at(-1)?.environment).toEqual({ TMPDIR: h.approvals[0]!.runTemp })
+    // Beside the Orchestrator's own variable (worfy-adaptive-rules ticket 15).
+    expect(h.requests.at(-1)?.environment).toEqual({ TMPDIR: h.approvals[0]!.runTemp, [STATUS_BY_APP_VARIABLE]: '1' })
     expect(h.unattendedCalls[0]?.mode()).toBe('on')
     expect((await h.journal())[0]).toMatchObject({ kind: 'run-started', autoApproval: 'on', run: h.approvals[0]!.run })
   })

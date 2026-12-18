@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
-import { SessionRegistry, type QueryFactory, type QueryRequest } from '../../src/main/agent/session'
+import { SessionRegistry, STATUS_BY_APP_VARIABLE, type QueryFactory, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { waveInstructions } from '../../src/main/vendors/claude/options'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -164,8 +164,9 @@ describe('the Epic of a Wave in the Orchestrator\'s Session', () => {
       [false, undefined],
     ])
     expect([epicOf(0), epicOf(1), epicOf(2)]).toEqual([undefined, 'ep-a', undefined])
-    // The unattended Session also tells the Harness's guard that no person is at it, and where worfy's data folder is.
-    expect(sdkOptions(1).env).toEqual({ ...LOGIN_ENV, WORFY_EPIC: 'ep-a', WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataDir })
+    // The unattended Session also tells the Harness's guard that no person is at it, and where worfy's data folder is;
+    // as the Orchestrator's, it says worfy builds its status block (worfy-adaptive-rules ticket 15).
+    expect(sdkOptions(1).env).toEqual({ ...LOGIN_ENV, WORFY_EPIC: 'ep-a', WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataDir, [STATUS_BY_APP_VARIABLE]: '1' })
     expect(appended(1)).toContain(waveInstructions('ep-a'))
     expect(appended(0)).not.toContain('wave-brief')
     expect(appended(2)).not.toContain('wave-brief')
