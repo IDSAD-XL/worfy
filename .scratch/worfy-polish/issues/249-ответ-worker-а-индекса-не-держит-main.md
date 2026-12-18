@@ -1,7 +1,8 @@
 # 249 — Ответ worker-а индекса транскриптов не держит main и виден watchdog-у
 
 Type: task
-Status: open
+Status: claimed 2026-12-17T23:57Z
+Branch: worfy-polish/249
 Blocked by: —
 Source: worfy-polish 247 (#3136), «Итог», пункт 5; `diagnostics/main-thread.log` владельца 2026-12-16–17.
 
