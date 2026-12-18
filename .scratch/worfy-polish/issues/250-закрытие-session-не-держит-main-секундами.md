@@ -1,7 +1,8 @@
 # 250 — Закрытие Session не держит main секундами
 
 Type: task
-Status: claimed 2026-12-17T23:57Z
+Status: done 2026-12-18T02:00Z
+PR: #3138
 Blocked by: —
 Source: worfy-polish 247 (#3136), «Итог», пункт 5; `diagnostics/main-thread.log` владельца 2026-12-16.
 
