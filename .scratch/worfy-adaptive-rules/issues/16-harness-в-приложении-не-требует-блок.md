@@ -1,4 +1,4 @@
-# 16: Harness в приложении worfy не требует блок статуса; standalone — как сейчас
+# 16: Harness не требует блок статуса у Orchestrator-а worfy; остальные Session-и и standalone — как сейчас
 
 Type: task
 Status: open
@@ -14,8 +14,9 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — 
 
 - Полная форма правил требует блок в каждом рабочем ходе (`harness/hooks/rules/orchestrator.md:121-145`), короткая —
   тоже (`orchestrator-no-profile.md:24-34`).
-- После Ticket-а 15 приложение ставит `WORFY_STATUS_BY_APP=1` каждой Session-и, которую запускает, и строит блок
-  само. Модель всё ещё пишет свой, и приложение его не читает.
+- После Ticket-а 15 приложение ставит `WORFY_STATUS_BY_APP=1` только запуску Orchestrator-а и строит его блок само.
+  Модель Orchestrator-а всё ещё пишет свой, и приложение его не читает. Обычная Session на Session Node и запуск по
+  расписанию переменной не получают: им блок никто не строит, и правило для них остаётся.
 - `inject-rules.mjs` уже выбирает текст по переменной окружения (`WORFY_SESSION_KIND`, `:24-30`, `:57-72`).
 - Phase 3 держит `harness/hooks/tests/rules-hooks.test.sh:817-838`; вывод части целиком сверяется с файлом (`:168-175`);
   короткая форма — дословно (`:344-367`).
@@ -34,8 +35,8 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — 
      остаются.
 3. Значение переменной, кроме `1`, — как без неё. Product Session и Assistant — без изменений (у них нет части
    `orchestrator`).
-4. **Feature page** `docs/features/skills-agents-and-hooks.md`: в приложении worfy блок не требуется; вне его — как
-   сейчас.
+4. **Feature page** `docs/features/skills-agents-and-hooks.md`: Orchestrator в worfy блок не пишет; обычная Session,
+   запуск по расписанию и Session вне worfy — как сейчас.
 5. **Contract test** в `rules-hooks.test.sh` — оба случая для обеих форм.
 
 ## Готово, когда
@@ -50,7 +51,8 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — 
 - [ ] Contract test `test/contract/codex-parity.test.ts` зелёный.
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца после обновления: Orchestrator в worfy заканчивает ход без блока, Node показывает
-      блок, построенный приложением; Claude Code в терминале в том же репозитории пишет блок, как раньше.
+      блок, построенный приложением; обычная Session на Session Node в worfy и Claude Code в терминале в том же
+      репозитории пишут блок, как раньше.
 
 ## Тесты
 

@@ -1,13 +1,17 @@
 # worfy-adaptive-rules: правила Harness по риску задачи, а не одним списком для всех
 
-Status: черновик — ждёт приёмки владельцем
+Status: принят владельцем 2026-12-18
+Critic: [docs/product/critic/worfy-adaptive-rules-2026-12-18.md](../../docs/product/critic/worfy-adaptive-rules-2026-12-18.md)
+— Reorder, applied: C1 вливается только после эксперимента, переменная B3 — только у Orchestrator-а, стенд Ticket-а 01
+гоняет и Ticket 19.
 Source: RFC [#3137](https://github.com/IDSAD-XL/worfy/issues/3137) и комментарий с таблицей решений к нему. Номера
 строк в spec-е и в Ticket-ах сверены с main `7d0ffa795`.
-Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/01`–`issues/19`. Шапка — `Type:` /
+Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 7 Wave-ах, `issues/01`–`issues/19`. Шапка — `Type:` /
 `Status:` / `Blocked by:` / `Source:`. Порядок — раздел «Волны».
 
-Таблицу решений по RFC владелец принял 2026-12-18 (раздел «Решения владельца»); нарезку на Ticket-ы — ещё нет.
-`worfy:critic` на этот spec не запускался: его запускает Orchestrator перед приёмкой.
+Приёмка: таблицу решений по RFC владелец принял 2026-12-18 (раздел «Решения владельца»), Epic — тем же днём словами
+«заводи эпик и сразу можешь его начинать». Возражения критика Orchestrator принял 2026-12-18 в автономии, которую
+владелец оставил ему на ночь (ответы — в файле критика, раздел «Решено после критика» ниже).
 
 Слова:
 
@@ -100,8 +104,9 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 - **Как Harness знает, что он в приложении.** Общей переменной «Session запущена worfy» сейчас нет:
   `WORFY_SESSION_KIND` ставится только Product Session и Assistant-у (`harness/hooks/inject-rules.mjs:24-30`), а
   `WORFY_UNATTENDED` — только Session без человека (`src/main/vendors/session.ts:25`). Ticket 15 вводит
-  `WORFY_STATUS_BY_APP=1`. Приложение ставит её только там, где само строит блок. Нет переменной — standalone,
-  правило как сейчас. Переменная называет договор, а не место запуска.
+  `WORFY_STATUS_BY_APP=1`. Приложение ставит её только там, где само строит блок: на запуске Orchestrator-а (метка
+  `orchestrator: true`, `src/main/agent/orchestrator.ts:831-834`), не в `guardVariables`, которую получает каждая
+  Session. Нет переменной — правило как сейчас. Переменная называет договор, а не место запуска.
 - **Классы риска** — один файл `harness/skills/ship-ticket/risk-classes.md` (Ticket 05). Его читают правило review
   основной Session (A5), шкала глубин (C4) и self-check мутаций (D2).
 - **B1: кто получает редакторскую часть.** Основная Session, Reviewer, Critic и любые другие Subagent-ы — да.
@@ -110,8 +115,29 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 - **Quota смягчается, не исчезает.** Оба счётчика остаются. На пятом файле дробится только то, что не связано с
   текущей цепочкой. Связанная цепочка идёт дальше одной строкой в отчёте вместо отдельного объявления.
 - **Контроль эксперимента** — Reviewer из `7d0ffa795`, до Ticket-а 02: так C1 сравнивается с текстом до разбиения.
-  Один Reviewer на PR, линза «корректность», бриф глубины `medium` без sceptic-ов. Вариант A4 — ветка эксперимента, не
-  вливается. Известная ошибка найдена, если находка `high` или `med` называет тот же файл и строку не дальше 15 строк.
+  Один Reviewer на PR, линза «корректность», бриф глубины `medium` без sceptic-ов. Вариант `a4` — ветка эксперимента от
+  `7d0ffa795`, не вливается. Вариант `c1` — ref из голов PR Ticket-ов 02 и 03 (до их merge). Известная ошибка найдена,
+  если находка `high` или `med` называет тот же файл и строку не дальше 15 строк.
+
+## Решено после критика
+
+Orchestrator, 2026-12-18, в автономии владельца на ночь. Файл критика:
+[docs/product/critic/worfy-adaptive-rules-2026-12-18.md](../../docs/product/critic/worfy-adaptive-rules-2026-12-18.md).
+
+- **C1 до merge.** Ticket-ы 02 и 03 делаются и проходят review, но их PR вливаются только после отчёта Ticket-а 18
+  без `stop: c1`. 03 строится на ветке PR 02 (stacked PR). В этом Epic-е `Blocked by: 02` у Ticket-а 03 и `02, 03` у
+  Ticket-а 18 значат «PR получил `VERIFIED`», а не «влит»: `epic-status` не покажет 03 и 18 свободными, и Orchestrator
+  запускает их по имени. Для 07, 04 и 08 `Blocked by: 02` / `03` значит, как обычно, «влит»: они стоят после отчёта 18.
+- **Если отчёт 18 напечатал `stop: c1`:** PR 02 и 03 закрываются без merge, Ticket-ы 02 и 03 — `done` с итогом
+  «отклонено экспериментом». Ticket-ы 07, 04 и 08 нарезаются заново: их правки идут в `harness/agents/reviewer.md`
+  вместо файлов линз, «Где в коде» и Волны переписываются до их запуска.
+- **Переменная B3 — только у Orchestrator-а** (Ticket 15). Блок строится только для Orchestrator Node. Обычная Session
+  на Session Node и запуск по расписанию переменной не получают и пишут блок, как сейчас. Так читается уточнение
+  владельца «внутри приложения блок строит приложение»: приложение строит блок там, где его показывает.
+- **Стенд Ticket-а 01 гоняет и Ticket 19:** `--brief <file>` и снимок `--snapshot base`; предел `--max-cost-usd` и
+  `--dry-run` действуют на этом пути.
+- **Бюджет Ticket-а 19 — 30 USD:** утвердил Orchestrator 2026-12-18 по разрешению владельца на платные test-ы на время
+  его ночного отсутствия.
 - **Отчёты экспериментов** — `evals-history/<имя>-2026-12/`, как у пилота (`evals-history/pilot-2026-12/`).
   Разметка выборки (полный список находок и SHA снимков) живёт вне репозитория у Orchestrator-а. В репозитории — только
   номера PR и `path:line` известных ошибок продукта (Ticket 01).
@@ -122,8 +148,8 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
   `inject-rules.mjs`, гоняет `test/contract/codex-parity.test.ts`.
 - Блок статуса Codex-Orchestrator-а приложение сейчас берёт из того же события `text`
   (`src/main/agent/orchestrator.ts:918-919`). Ticket 14 строит блок одинаково для обеих Vendor-ов. Ticket 15 ставит
-  переменную для обеих через `guardVariables` (`src/main/vendors/session.ts:37`; вызовы —
-  `src/main/vendors/claude/options.ts:925`, `src/main/vendors/codex/session.ts:980`).
+  переменную в окружение старта Orchestrator-а (`SessionStart.environment`, `src/main/vendors/session.ts:171-174`),
+  которое читают обе Vendor-ы (`src/main/vendors/claude/options.ts:928`, `src/main/vendors/codex/session.ts:977`).
 - B1, часть окружения (Ticket 11): раздел про команды shell, которые Claude Code просит подтвердить, Codex не нужен.
 
 ## Не в этом Epic-е
@@ -138,11 +164,12 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 ## Ticket-ы
 
 1. **Стенд эксперимента Reviewer** (research+task): скрипт гонит вариант Reviewer по снимкам 40 PR и считает
-   найденные известные ошибки, новые находки, токены и цену; `--dry-run`, предел бюджета. Blocked by: —.
+   найденные известные ошибки, новые находки, токены и цену; `--dry-run`, предел бюджета, `--brief` и снимок базы
+   для Ticket-а 19. Blocked by: —.
 2. **Reviewer: ядро и специализации, часть 1** (C1): линзы «implementer's report» и «tests and interface» в своих
-   файлах. Blocked by: —.
+   файлах. PR вливается после отчёта 18. Blocked by: —.
 3. **Reviewer: специализации, часть 2** (C1): линзы «documentation», «simplification» и проверка UI в своих файлах.
-   Blocked by: 02.
+   Stacked на PR 02, вливается после отчёта 18. Blocked by: 02 (PR `VERIFIED`).
 4. **Reviewer: `qmd` перед `high` и `med`, чистое review, дефект против сбоя окружения** (A4, C2, C6). Blocked by: 03,
    18.
 5. **Правила основной Session** (A1, A2 — Quota, A3, A4, A5) и файл классов риска. Blocked by: —.
@@ -155,10 +182,11 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 12. **`bin/verify --json` над состоянием gate** (B2). Blocked by: —.
 13. **Правила ссылаются на `bin/verify`** (B2). Blocked by: 12.
 14. **Приложение строит блок статуса** (B3, построитель и Orchestrator Node). Blocked by: —.
-15. **Приложение даёт факты блока и ставит `WORFY_STATUS_BY_APP`** (B3). Blocked by: 14.
-16. **Harness в приложении не требует блок** (B3). Blocked by: 15.
-17. **`stage-lines.mjs` молчит в приложении** (B3). Blocked by: 16.
-18. **Платный прогон эксперимента и отчёт** (Orchestrator). Blocked by: 01, 02, 03.
+15. **Приложение даёт факты блока и ставит `WORFY_STATUS_BY_APP` только запуску Orchestrator-а** (B3). Blocked by: 14.
+16. **Harness не требует блок у Orchestrator-а worfy** (B3). Blocked by: 15.
+17. **`stage-lines.mjs` молчит у Orchestrator-а worfy** (B3). Blocked by: 16.
+18. **Платный прогон эксперимента и отчёт** (Orchestrator); решает судьбу PR 02 и 03. Blocked by: 01, 02, 03 (01 влит,
+    PR 02 и 03 `VERIFIED`).
 19. **Эксперимент независимой приёмки** (D4). Blocked by: 01.
 
 ## Волны
@@ -173,21 +201,28 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 | 14 | `src/shared/agent/app-status.ts`, `test/unit/app-status.test.ts`, `src/main/agent/orchestrator.ts`, `test/contract/orchestrator.test.ts` | no | 1 |
 | 03 | `harness/agents/reviewer.md`, `harness/skills/ship-ticket/reviewer-lens-documentation.md`, `harness/skills/ship-ticket/reviewer-lens-simplification.md`, `harness/skills/ship-ticket/reviewer-ui-checks.md`, `harness/bin/tests/agents-text.test.sh` | no | 2 |
 | 10 | `harness/hooks/rules/common.md`, `harness/hooks/rules/writing.md`, `harness/hooks/inject-rules.mjs`, `harness/hooks/tests/rules-hooks.test.sh`, `docs/features/skills-agents-and-hooks.md` | no | 2 |
-| 15 | `src/main/agent/app-orchestrators.ts`, `src/main/vendors/session.ts`, `test/contract/app-orchestrators.test.ts`, `docs/features/sessions.md` | no | 2 |
+| 15 | `src/main/agent/app-orchestrators.ts`, `src/main/agent/session.ts`, `test/contract/app-orchestrators.test.ts`, `test/contract/status-by-app-env.test.ts`, `docs/features/sessions.md` | no | 2 |
 | 19 | `evals-history/independent-acceptance-2026-12/report.md` | no | 2 |
-| 07 | `harness/skills/ship-ticket/implementer-self-check.md`, `harness/skills/ship-ticket/implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/bin/tests/agents-text.test.sh` | no | 3 |
 | 11 | `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/inject-rules.mjs`, `harness/hooks/tests/rules-hooks.test.sh` | no | 3 |
 | 18 | `evals-history/review-variants-2026-12/report.md`, `evals-history/review-variants-2026-12/results.json` | no | 3 |
-| 04 | `harness/agents/reviewer.md`, `harness/skills/ship-ticket/reviewer-ui-checks.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-documentation.md`, `harness/bin/tests/agents-text.test.sh` | no | 4 |
+| 07 | `harness/skills/ship-ticket/implementer-self-check.md`, `harness/skills/ship-ticket/implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/bin/tests/agents-text.test.sh` | no | 4 |
 | 06 | `harness/skills/ship-ticket/step-7-review.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/profiles/README.md`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 4 |
 | 16 | `harness/hooks/inject-rules.mjs`, `harness/hooks/rules/orchestrator.md`, `harness/hooks/rules/orchestrator-no-profile.md`, `harness/hooks/tests/rules-hooks.test.sh`, `docs/features/skills-agents-and-hooks.md` | no | 4 |
-| 13 | `harness/hooks/rules/common.md`, `harness/skills/ship-ticket/step-6-gate-codes.md`, `harness/skills/ship-ticket/implementer-gate-codes.md`, `harness/hooks/tests/rules-hooks.test.sh`, `harness/bin/tests/agents-text.test.sh` | no | 5 |
+| 04 | `harness/agents/reviewer.md`, `harness/skills/ship-ticket/reviewer-ui-checks.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-documentation.md`, `harness/bin/tests/agents-text.test.sh` | no | 5 |
 | 17 | `harness/hooks/stage-lines.mjs`, `harness/hooks/tests/session-hooks.test.sh`, `docs/features/skills-agents-and-hooks.md` | no | 5 |
-| 08 | `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 6 |
+| 13 | `harness/hooks/rules/common.md`, `harness/skills/ship-ticket/step-6-gate-codes.md`, `harness/skills/ship-ticket/implementer-gate-codes.md`, `harness/hooks/tests/rules-hooks.test.sh`, `harness/bin/tests/agents-text.test.sh` | no | 6 |
+| 08 | `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 7 |
 
-Миграций в проекте нет. Ticket-ы одной Волны общих путей не имеют. Длинные цепочки — это общие файлы test-ов:
-`harness/hooks/tests/rules-hooks.test.sh` (05 → 10 → 11 → 16 → 13) и `harness/bin/tests/agents-text.test.sh`
-(02 → 03 → 07 → 04 → 13 → 08). Ticket-ы 04 и 06 ждут отчёта Ticket-а 18: его итог решает, какие значения по умолчанию
+Миграций в проекте нет. Ticket-ы одной Волны общих путей не имеют.
+
+**C1 до merge** (раздел «Решено после критика»). PR Ticket-ов 02 (Волна 1) и 03 (Волна 2, stacked на 02) получают
+`VERIFIED` и ждут. Ticket 18 (Волна 3) гоняет `c1` с головы PR 03; `Blocked by: 01, 02, 03` у него значит «01 влит,
+PR 02 и 03 `VERIFIED`». Между Волнами 3 и 4 Orchestrator по отчёту 18 вливает PR 02 и 03 или закрывает их (`stop:
+c1`, Ticket-ы 07, 04, 08 нарезаются заново). С Волны 4 Ticket-ы 07, 04, 08 работают поверх влитых 02 и 03.
+
+Длинные цепочки — это общие файлы test-ов: `harness/hooks/tests/rules-hooks.test.sh` (05 → 10 → 11 → 16 → 13) и
+`harness/bin/tests/agents-text.test.sh` (02 → 03 → 07 → 04 → 13 → 08); по `agents-text.test.sh` до merge PR 02 и 03
+никто, кроме них, не правит. Ticket-ы 04 и 06 ждут отчёта Ticket-а 18: его итог решает, какие значения по умолчанию
 они ставят.
 
 ## Риски
@@ -198,8 +233,11 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
   сверяют, что каждая фраза, которую держали прежние проверки, есть в новом файле.
 - **Старый зелёный вердикт засчитывается новому прогону.** Мера: Ticket 12 — метка начала прогона и отпечаток дерева;
   прерванный прогон даёт `interrupted`, никогда `green`.
-- **Блок статуса пропадает.** Session в приложении без переменной, старый transcript, standalone — блок по-прежнему из
-  текста модели. Ticket 14 держит разбор `status-block.ts`, Ticket 16 проверяет оба случая.
+- **Блок статуса пропадает.** Переменная — только у Orchestrator-а, которому блок строит приложение (Ticket 15
+  проверяет, что обычная Session и запуск по расписанию её не получают). Они, старый transcript и standalone — блок
+  по-прежнему из текста модели. Ticket 14 держит разбор `status-block.ts`, Ticket 16 проверяет оба случая.
+- **C1 отклонён экспериментом.** Мера: PR 02 и 03 не влиты до отчёта 18; при `stop: c1` они закрываются, а 07, 04, 08
+  нарезаются заново до запуска.
 - **Эксперимент тратит больше бюджета.** Мера: обязательный предел `--max-cost-usd`, остановка до запуска, который
   его превысит, `--dry-run` перед платным прогоном.
 
@@ -207,4 +245,4 @@ Ticket-ы: Epic `worfy-adaptive-rules`, 19 Ticket-ов в 6 Wave-ах, `issues/0
 
 Ticket-ы 01–19 закрыты, `ci-ok` зелёный на каждом PR. Отчёт Ticket-а 18 называет для каждого варианта решение
 «оставить по умолчанию» или «не менять». Владелец на своём Mac видит блок статуса Orchestrator-а, построенный
-приложением, а в standalone-Session — блок от модели (ручной пункт Ticket-а 16).
+приложением, а в обычной Session и standalone-Session — блок от модели (ручной пункт Ticket-а 16).

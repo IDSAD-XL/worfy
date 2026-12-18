@@ -65,7 +65,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 ## Что делаем
 
 1. **`scripts/eval-review.mjs`** — `pnpm eval:review -- --variant <name>=<git ref>[:<depth>] … [--pr <N>…]
-   [--labels <file>] --max-cost-usd <usd> [--dry-run] [--out <dir>]`.
+   [--labels <file>] [--brief <file>] [--snapshot head|base] --max-cost-usd <usd> [--dry-run] [--out <dir>]`.
    - Вариант — копия `harness/` из `<git ref>` (`git archive`) в папку прогона и необязательная глубина брифа
      (`low` / `medium` / `high`; по умолчанию `medium`). Плагин копии идёт в `claude -p --plugin-dir`.
    - Снимок PR — `git worktree add --detach` на SHA проверенной головы из `--labels` (поле `head`), в папке прогона.
@@ -75,6 +75,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
      с линзой «корректность» и глубиной варианта, diff `<base>..<head>`. Точную форму вызова выбирает Ticket; её
      печатает `--dry-run`.
    - Порядок запусков — перемешан со seed, варианты вперемешку, как в пилоте.
+   - **`--brief <file>`** заменяет бриф Reviewer-а текстом файла; в нём подставляются `<pr>`, `<base>`, `<head>`,
+     `<worktree>`. **`--snapshot head|base`** (по умолчанию `head`) выбирает SHA снимка: проверенную голову PR или его
+     базу (поле `base` разметки). Так Ticket 19 гоняет через стенд свой бриф на базе PR и на его голове, с тем же
+     пределом бюджета, `--dry-run` и счётом токенов и цены. Разбор находок для чужого брифа не нужен: `results.json`
+     несёт ответ, токены, цену и exit code.
 2. **Бюджет.** `--max-cost-usd` обязателен для запуска, потолок 300 (опечатка в нулях не доходит до вызова). Перед
    каждым запуском скрипт сравнивает потраченное плюс самый дорогой запуск до сих пор с пределом. Не помещается —
    останавливается до запуска и пишет, сколько осталось. Если установленный `claude` знает флаг предела одного вызова
@@ -113,13 +118,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 - [ ] Contract test: `results.json` для двух вариантов, где второй потерял 2 из 10 известных ошибок контроля, несёт
       `stop: <второй>`.
 - [ ] PR без `head` в разметке пропускается с причиной, остальные идут.
+- [ ] Contract test: `--brief <file> --snapshot base --dry-run` печатает команды с текстом брифа (подстановки
+      сделаны) и SHA базы, предел и потолок; `claude` не вызван, exit 0. PR без `base` в разметке — пропуск с причиной.
+- [ ] Contract test: `--brief <file> --snapshot base` без `--max-cost-usd` — exit 2; с пределом 1 USD и ценой
+      поддельного `claude` 0,6 — второй запуск не стартует.
 - [ ] В репозитории нет пути вне репозитория, имени аккаунта или текста verdict-ов: только номера и `path:line`
       (`node scripts/check-personal.mjs` exit 0).
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
 
-- `test/contract/eval-review.test.ts` (новый) — критерии 1–7. Поддельный `claude` — скрипт во временной папке test-а,
+- `test/contract/eval-review.test.ts` (новый) — критерии 1–9. Поддельный `claude` — скрипт во временной папке test-а,
   путь к нему скрипт берёт из переменной `EVAL_REVIEW_CLAUDE`.
 - Брифу — все test-ы соседних стендов, чтобы общий код не сломался: `test/contract/eval-pilot.test.ts`,
   `test/contract/eval-pilot-report.test.ts`, `test/contract/harness-evals-outcome.test.ts`,

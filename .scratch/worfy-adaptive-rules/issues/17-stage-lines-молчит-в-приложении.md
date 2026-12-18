@@ -1,4 +1,4 @@
-# 17: `stage-lines.mjs` молчит в Session-и, чей блок статуса строит приложение
+# 17: `stage-lines.mjs` молчит у Orchestrator-а, чей блок статуса строит приложение
 
 Type: task
 Status: open
@@ -14,8 +14,9 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3); «
 - Hook `UserPromptSubmit` `harness/hooks/stage-lines.mjs` подаёт основной Session до трёх строк `epic-status` на
   каждый prompt, чтобы модель скопировала строку Stage в блок (`:1-5`). Он молчит в Product Session (`:175`) и для
   Subagent-а.
-- После Ticket-а 16 модель в приложении блок не пишет: строки Stage ей не нужны, а платит она за них на каждом
-  prompt-е и ждёт `epic-status` до 2,5 с.
+- После Ticket-а 16 Orchestrator в приложении (единственный, у кого есть `WORFY_STATUS_BY_APP=1`, Ticket 15) блок не
+  пишет: строки Stage ему не нужны, а платит он за них на каждом prompt-е и ждёт `epic-status` до 2,5 с. Обычная
+  Session и запуск по расписанию переменной не имеют и строки получают, как сейчас.
 - Hook держит `harness/hooks/tests/session-hooks.test.sh:546-` («stage-lines.mjs: one epic-status per prompt»).
   Строка hook-а в таблице — `docs/features/skills-agents-and-hooks.md:298`.
 
