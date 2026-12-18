@@ -62,7 +62,8 @@
 //   run      — the id of this run, the one of its start marker (below): <pid>-<8 hex digits>;
 //   tree     — the fingerprint of what the worktree held as the run started: HEAD, uncommitted changes
 //              and untracked files git does not ignore (treeFingerprint in gate-paths.mjs), or null
-//              when there is none (no commit yet).
+//              when there is none (no commit yet, or an untracked entry that cannot be read as a file,
+//              such as a nested git repository).
 // `run` and `tree` came later than the rest, under the same version: a reader that does not know
 // them reads the file as before. The file gate.sh writes without node carries neither.
 //
@@ -1239,7 +1240,7 @@ async function main() {
         writeMarker(cacheFile, `${fp}\n`)
         writeMarker(`${cacheFile}.time`, cacheTimeRecord(fp, utcNow(), wsSteps))
     }
-    // The logs too: a run that was stopped writes nothing to the state folder.
+    // The logs too: a run that was stopped leaves nothing in the state folder but its start marker.
     const saved = new Set(logs.filter(([name, out]) => writeScriptLog(logDir, name, out)).map(([name]) => name))
     totalMs = Math.round(performance.now() - began)
     const outcome = failedLabels ? "red" : envBroken ? "unverified" : ran || cached ? "green" : "none"

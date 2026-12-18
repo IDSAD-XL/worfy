@@ -93,8 +93,12 @@ export const startedFileName = (tag) => `started-${tag}.json`
 // what the cache of green runs hashes per package (gate.mjs, fingerprint), here for the whole
 // worktree. Binary changes go in whole (--binary), not as "Binary files differ", and no external diff
 // or text conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
-// nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit. The gate
-// writes it into the verdict file as `tree`, bin/verify counts it again; null never matches.
+// nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit, or an
+// untracked entry that cannot be read as a file — a nested git repository git lists as `dir/`, a file
+// without read permission, a dangling link. Such an entry's content would go in by its name only, and
+// an edit inside it would leave the fingerprint as it was. The gate writes the fingerprint into the
+// verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
+// has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
 const TREE_OUTPUT_MAX = 1024 ** 3
 export function treeFingerprint(worktree) {
@@ -114,12 +118,14 @@ export function treeFingerprint(worktree) {
     hash.update(diff)
     for (const file of others.split("\0")) {
         if (!file) continue
-        let content = null
+        let content
         try {
             content = fs.readFileSync(path.join(worktree, file))
-        } catch {}
-        hash.update(content === null ? `\0${file}\0-\0` : `\0${file}\0${content.length}\0`)
-        if (content) hash.update(content)
+        } catch {
+            return null
+        }
+        hash.update(`\0${file}\0${content.length}\0`)
+        hash.update(content)
     }
     return hash.digest("hex")
 }

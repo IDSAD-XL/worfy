@@ -96,6 +96,32 @@ answer "a commit after the green run (HEAD moved) -> stale" 3 '.outcome == "stal
 git -C "$R" reset -q --soft HEAD~1
 v "$R"
 answer "HEAD back where the run saw it -> green, current" 0 '.outcome == "green" and .current == true'
+# An untracked entry the fingerprint cannot read as a file: a nested git repository that is not ignored
+# (git lists it as `lib/`, and its files are not in the outer diff) or a file without read permission.
+# Its content cannot be fingerprinted, so no verdict about such a worktree is current: an edit inside
+# it must never leave a green, current answer.
+mkdir -p "$R/lib"
+git -C "$R/lib" init -q
+echo one >"$R/lib/x.js"
+gate "$R"
+[ "$rc" -eq 0 ] || bad "the green run with a nested repository: rc=$rc, out: ${out:0:300}"
+echo two >"$R/lib/x.js"
+v "$R"
+answer "a nested git repository edited after the green run -> not current, exit 3" 3 '.current == false and .outcome != "green"'
+mv "$R/lib" "$T/lib.moved"
+if [ "$WIN" -eq 0 ] && [ "$(id -u)" != 0 ]; then
+    echo secret >"$R/locked.txt"
+    chmod 000 "$R/locked.txt"
+    gate "$R"
+    [ "$rc" -eq 0 ] || bad "the green run with an unreadable file: rc=$rc, out: ${out:0:300}"
+    v "$R"
+    answer "an untracked file nobody can read -> not current, exit 3" 3 '.current == false and .outcome != "green"'
+    chmod 600 "$R/locked.txt"
+    mv "$R/locked.txt" "$T/locked.moved"
+else echo "skip the unreadable file: no file mode on Windows, root reads everything"; fi
+gate "$R"
+v "$R"
+answer "the entries moved out, a new run -> green, current again" 0 '.outcome == "green" and .current == true'
 
 # --- 4. interrupted: a run that began after the green verdict and wrote none -------------------------
 # The run is of profile full, so the cache of the fast green has no entry for it and the script runs;

@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-adaptive-rules · Ticket: 12 · PR: - · Language: ru
 
 ## 2. Метка начала прогона
 
-Code: `harness/hooks/gate.mjs:404-417` · key lines: 409, 411, 412, 415
+Code: `harness/hooks/gate.mjs:405-418` · key lines: 410, 412, 413, 416
 
 ```js
 // Writes the start marker <state>/started-<tag>.json, {run, at}, as the run starts (see the header),
@@ -42,7 +42,7 @@ function writeStarted() {
 
 ## 3. Где в прогоне пишутся метка и отпечаток
 
-Code: `harness/hooks/gate.mjs:997-1000` · key lines: 999, 1000
+Code: `harness/hooks/gate.mjs:998-1001` · key lines: 1000, 1001
 
 ```js
     // The start marker, then what the worktree holds as the run starts: bin/verify tells by them a
@@ -62,7 +62,7 @@ Code: `harness/hooks/gate.mjs:997-1000` · key lines: 999, 1000
 
 ## 4. Отпечаток дерева, общий для gate и verify
 
-Code: `harness/hooks/gate-paths.mjs:100-125` · key lines: 104, 107, 109, 110, 121
+Code: `harness/hooks/gate-paths.mjs:104-131` · key lines: 108, 111, 113, 114, 125
 
 ```js
 export function treeFingerprint(worktree) {
@@ -82,27 +82,34 @@ export function treeFingerprint(worktree) {
     hash.update(diff)
     for (const file of others.split("\0")) {
         if (!file) continue
-        let content = null
+        let content
         try {
             content = fs.readFileSync(path.join(worktree, file))
-        } catch {}
-        hash.update(content === null ? `\0${file}\0-\0` : `\0${file}\0${content.length}\0`)
-        if (content) hash.update(content)
+        } catch {
+            return null
+        }
+        hash.update(`\0${file}\0${content.length}\0`)
+        hash.update(content)
     }
     return hash.digest("hex")
 }
 ```
 
 - Что делает: SHA-1 от HEAD, всех незакоммиченных правок (с бинарными целиком) и неотслеживаемых не игнорируемых
-  файлов с содержимым. Нет коммита или git не ответил — `null`; git, убитый сигналом, — исключение, как у `gitLine`.
+  файлов с содержимым. Нет коммита, git не ответил или неотслеживаемую запись нельзя прочитать как файл (вложенный
+  git-репозиторий, который git показывает как `lib/`, файл без права чтения) — `null`; git, убитый сигналом, —
+  исключение, как у `gitLine`.
 - Почему здесь: файла нет в «Где в коде»; в `gate-paths.mjs` уже лежит то, что gate и другие скрипты обязаны считать
   одинаково (тег worktree, папка состояния). Способ — как у кэша (`fingerprint` в `gate.mjs`), это записано в
   Ticket-е; `--binary` и отказ от внешнего diff — решение этого PR-а: иначе правка бинарного файла давала бы тот же
   отпечаток.
-- Без него: `verify` не мог бы сказать, что после зелёного прогона дерево поменялось.
+- Без него: `verify` не мог бы сказать, что после зелёного прогона дерево поменялось. Без `return null` в `catch`
+  такая запись входила бы в отпечаток одним именем, и правка внутри вложенного репозитория оставляла бы ответ
+  `green`, `current` (находка review, раунд 1).
 - Требование: [Что делаем, п. 1 и 2](../issues/12-bin-verify-json.md#что-делаем)
 - Риски и пробелы test-ов: дерево с выводом diff больше 1 GiB даёт `null`, и вердикт никогда не `current`; test-а на
-  это нет.
+  это нет. Битая ссылка среди неотслеживаемых файлов тоже даёт `null`: такой worktree не получит текущего вердикта,
+  пока ссылку не уберут.
 
 ## 5. Решение `bin/verify`
 
@@ -145,7 +152,7 @@ Code: `harness/bin/verify:93-114` · key lines: 94, 100, 105, 106, 107, 112
 
 ## 6. Test: убитый прогон не делает старый зелёный текущим
 
-Code: `harness/bin/tests/verify.test.sh:120-130` · key lines: 123, 125, 126, 128
+Code: `harness/bin/tests/verify.test.sh:146-156` · key lines: 149, 151, 152, 154
 
 ```bash
 if [ "$WIN" -eq 1 ]; then echo "skip the killed runs: Windows has no SIGKILL or SIGINT for a .cmd file"; else
@@ -179,7 +186,7 @@ if [ "$WIN" -eq 1 ]; then echo "skip the killed runs: Windows has no SIGKILL or 
 
 ## 8. Как проверено
 
-- `bash harness/bin/tests/verify.test.sh` — exit 0 (37 проверок); `bash harness/hooks/tests/gate-verdict.test.sh` —
+- `bash harness/bin/tests/verify.test.sh` — exit 0 (40 проверок); `bash harness/hooks/tests/gate-verdict.test.sh` —
   exit 0 (70), на gate.mjs до правки — exit 1 (4 FAIL раздела 1b).
 - Остальные shell test-ы gate (`gate-verdict-signals`, `gate-verdict-inside`, `guard-cache`, `stop-gate-cycle`,
   `gate-file-size`, `gate-shim`, `gate-failures`, `gate-log`, `gate-timings`, `gate-args`, `gate-scope`,
@@ -188,7 +195,7 @@ if [ "$WIN" -eq 1 ]; then echo "skip the killed runs: Windows has no SIGKILL or 
   `test/contract/harness-evals-run.test.ts`, `test/contract/test-timeout-scale.test.ts` и test-ов feature pages — exit 0;
   `pnpm typecheck`, `pnpm lint` — exit 0.
 - Mutant-ы `bin/verify` через `HARNESS_DIR`: без сравнения `tree` — 4 FAIL, без чтения метки — 17 FAIL, `>` вместо
-  `>=` — 1 FAIL.
+  `>=` — 1 FAIL; неотслеживаемая запись, которую нельзя прочитать, снова входит в отпечаток одним именем — 2 FAIL (вложенный репозиторий, файл без права чтения).
 
 ## Проверить себя
 
@@ -202,4 +209,4 @@ if [ "$WIN" -eq 1 ]; then echo "skip the killed runs: Windows has no SIGKILL or 
    - Строки: `harness/bin/verify:98-100`
 3. Что видит `verify`, если запись метки упала?
    - Ответ: старая метка удалена, у вердикта нет своей метки — `current: false`, exit 3, а не зелёный.
-   - Строки: `harness/hooks/gate.mjs:413-416`, `harness/bin/verify:112-113`
+   - Строки: `harness/hooks/gate.mjs:414-417`, `harness/bin/verify:112-113`

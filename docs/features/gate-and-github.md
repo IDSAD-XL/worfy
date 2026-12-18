@@ -127,6 +127,8 @@ and by worfy, and `nokey-<kind>-<tag>-<session>`, read by the hook. The verdict 
 run, a machine contract for worfy whose fields do not depend on the wording of the verdict lines: outcome, profile, worktree, key,
 head, exit code, time, reason (one line in English for `unverified` and `none`), timings, the run id `run`, and `tree`. `tree` is
 a fingerprint of what the worktree held as the run started: HEAD, uncommitted changes and untracked files git does not ignore.
+It is `null` with no commit yet, or when an untracked entry cannot be read as a file (a nested git repository, a file without
+read permission): such a verdict is never current.
 A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
 stays only when another process holds it open on Windows, when a run was killed with SIGKILL, or when a run ended before that
 point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. One more marker is about the
