@@ -110,21 +110,31 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 
 - [ ] Contract test: `--dry-run` с двумя вариантами и тремя PR печатает 6 команд `claude -p`, число запусков, предел и
       потолок; поддельный `claude` не вызван, worktree не создан, exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: запуск без `--max-cost-usd`, с `0`, с `301`, дважды — exit 2, поддельный `claude` не вызван.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: предел 1 USD, поддельный `claude` отвечает ценой 0,6 — второй запуск не стартует, отчёт называет
       остаток и остановку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: в окружении дочернего процесса нет `ANTHROPIC_API_KEY`; с `CI=true` — exit 2 до вызова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Unit-уровень в том же test-е: находка `high` в том же файле на 12 строк ниже — найдено; на 16 строк — нет;
       `low` в той же строке — нет; разметка без строки — совпадение по файлу.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: `results.json` для двух вариантов, где второй потерял 2 из 10 известных ошибок контроля, несёт
       `stop: <второй>`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] PR без `head` в разметке пропускается с причиной, остальные идут.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: `--brief <file> --snapshot base --dry-run` печатает команды с текстом брифа (подстановки
       сделаны) и SHA базы, предел и потолок; `claude` не вызван, exit 0. PR без `base` в разметке — пропуск с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] Contract test: `--brief <file> --snapshot base` без `--max-cost-usd` — exit 2; с пределом 1 USD и ценой
       поддельного `claude` 0,6 — второй запуск не стартует.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] В репозитории нет пути вне репозитория, имени аккаунта или текста verdict-ов: только номера и `path:line`
       (`node scripts/check-personal.mjs` exit 0).
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
