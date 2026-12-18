@@ -21,6 +21,7 @@ import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { CODEX_CAPABILITIES } from '../../src/main/vendors/codex/capabilities'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import type { PipelineSnapshot, PipelineTicket } from '../../src/shared/ipc/pipeline'
+import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -225,11 +226,54 @@ function snapshotOf(tickets: PipelineTicket[]): PipelineSnapshot {
   return { root: '/repo', pipeline: [column('queued', 'Queued'), column('implementing', 'Implementing'), column('ci', 'CI'), column('done', 'Done')], tickets, error: null }
 }
 
+/** A Ticket of Epic `ep` as the workflow model gives it: open, no blockers, its own file. */
+function modelTicket(num: number, over: Partial<Ticket> = {}): Ticket {
+  return {
+    epic: 'ep',
+    num,
+    slug: `t${String(num)}`,
+    title: `Ticket ${String(num)}`,
+    statusRaw: 'open',
+    state: 'open',
+    blockedRaw: '—',
+    blockedNums: [],
+    blockedParsed: true,
+    files: [`src/t${String(num)}.ts`],
+    filesListed: true,
+    fromBranch: null,
+    ...over,
+  }
+}
+
+/** A Ticket blocked by `nums`. */
+const blockedBy = (...nums: number[]): Partial<Ticket> => ({ blockedNums: nums, blockedRaw: nums.join(', ') })
+
+/** The app's workflow hub (ipc/workflow.ts) answers `tickets()` as the model of every Project. */
+async function workflowModel(tickets: () => Ticket[]): Promise<{ reads: () => number }> {
+  const { workflowHub } = await import('../../src/main/ipc/workflow')
+  const spy = vi.spyOn(workflowHub, 'model').mockImplementation((root): Promise<WorkflowModel> => Promise.resolve({ root, epics: [], tickets: tickets(), error: null, branchErrors: [] }))
+  return { reads: () => spy.mock.calls.length }
+}
+
+/** Tells the status block's listeners that the Stages changed, as the app's StageHub does. */
+const stagesChanged = (): void => {
+  for (const listener of stages.listeners) listener()
+}
+
 describe("the app builds the Orchestrator's status block from the Project's facts (worfy-adaptive-rules ticket 15)", () => {
-  it("names the Wave's Epic with the Stages of its Tickets, Waiting the open question before the Ticket that waits for the owner, and follows a Stage that moves without an answer of the model", async () => {
+  it("names the Wave's Epic with the Stages of its Tickets, the first ready Ticket as Next, Waiting the open question before the Ticket that waits for the owner, and follows a Stage that moves without an answer of the model", async () => {
     vi.resetModules()
     const { sharedOrchestrators, startOrchestrators } = await import('../../src/main/agent/app-orchestrators')
     const { sharedAutopilot } = await import('../../src/main/ipc/autopilot')
+    // The workflow model: 04 is ready (its blocker 01 is done), 05 waits for 02, which is at work.
+    let tickets = [
+      modelTicket(1, { state: 'done' }),
+      modelTicket(2, { state: 'work' }),
+      modelTicket(3, { state: 'blocked', waits: 'owner' }),
+      modelTicket(4, { title: 'Cache cleanup', ...blockedBy(1) }),
+      modelTicket(5, { title: 'Report', ...blockedBy(2) }),
+    ]
+    await workflowModel(() => tickets)
     vi.spyOn(sharedAutopilot(), 'runningEpic').mockImplementation((projectId) => (projectId === PROJECT ? 'ep' : null))
     // The Orchestrator's Session asks a question in its first turn (AskUserQuestion on the fake agent).
     const fake = fakeQueryFactory({ scriptsDir: join(REPO, 'test', 'fixtures', 'agent-scripts'), script: 'question' })
@@ -237,12 +281,13 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     ;(stand.registry as SessionRegistry).closeAll()
     stand.registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
     writeSettings()
-    // Ticket 03 is blocked, its Waits: names the owner; 02 is at work; 01 done; 04 still queued.
+    // Ticket 03 is blocked, its Waits: names the owner; 02 is at work; 01 done; 04 and 05 still queued.
     stages.snapshot = snapshotOf([
       staged(1, 'done'),
       staged(2, 'implementing'),
       staged(3, 'implementing', { blocked: { reason: 'which cache?' }, waits: 'owner' }),
       staged(4, 'queued'),
+      staged(5, 'queued'),
     ])
     startOrchestrators()
     await vi.waitFor(() => expect(stages.listeners).toHaveLength(1))
@@ -252,16 +297,18 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     await vi.waitFor(() => expect(sharedOrchestrators().view(nodeId)?.state).toBe('idle'))
     // The facts are read for the Project's own repository.
     expect(stages.roots).toContain(repo)
-    expect(block()).toContain('— Stage: ep 1/4 · 02 Implementing, 03 Implementing (blocked)')
+    expect(block()).toContain('— Stage: ep 1/5 · 02 Implementing, 03 Implementing (blocked)')
     expect(block()).toContain('— Waiting: owner: Ticket 03')
+    // The workflow model is read after the Stages change, as their first computation tells.
+    stagesChanged()
+    await vi.waitFor(() => expect(block()).toContain('— Next: ticket 04: Cache cleanup'))
 
     const session = sharedOrchestrators().liveSession(PROJECT)
     if (session === null) throw new Error('the Orchestrator has no live Session')
     session.send('go on')
     await vi.waitFor(() => expect(block()).toContain('— Waiting: question: Which database should the cache use?'))
-    expect(block()).toContain('— Stage: ep 1/4 · 02 Implementing, 03 Implementing (blocked)')
-    // No Next line: the next step is not known from the Stages.
-    expect(block()).not.toContain('— Next:')
+    expect(block()).toContain('— Stage: ep 1/5 · 02 Implementing, 03 Implementing (blocked)')
+    expect(block()).toContain('— Next: ticket 04: Cache cleanup')
 
     // The question declined: Waiting goes back to the Ticket that waits for the owner.
     const [open] = session.openRequests()
@@ -270,18 +317,64 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     await vi.waitFor(() => expect(block()).toContain('— Waiting: owner: Ticket 03'))
     await vi.waitFor(() => expect(sharedOrchestrators().view(nodeId)?.state).toBe('idle'))
 
-    // A Stage moves while the Session says nothing: the block follows the Stages.
+    // A Stage moves while the Session says nothing: the block follows the Stages at once, and the next Ticket once the
+    // workflow model is read again (04 taken, 05's blocker 02 done).
     const before = sharedOrchestrators().view(nodeId)?.version ?? 0
-    stages.snapshot = snapshotOf([staged(1, 'done'), staged(2, 'ci'), staged(3, 'done'), staged(4, 'implementing')])
-    for (const listener of stages.listeners) listener()
-    expect(block()).toContain('— Stage: ep 2/4 · 02 CI, 04 Implementing')
+    stages.snapshot = snapshotOf([staged(1, 'done'), staged(2, 'done'), staged(3, 'done'), staged(4, 'implementing'), staged(5, 'queued')])
+    tickets = [
+      modelTicket(1, { state: 'done' }),
+      modelTicket(2, { state: 'done' }),
+      modelTicket(3, { state: 'done' }),
+      modelTicket(4, { state: 'work', title: 'Cache cleanup', ...blockedBy(1) }),
+      modelTicket(5, { title: 'Report', ...blockedBy(2) }),
+    ]
+    stagesChanged()
+    expect(block()).toContain('— Stage: ep 3/5 · 04 Implementing')
     expect(block()).toContain('— Waiting: nothing')
     expect(sharedOrchestrators().view(nodeId)?.version).toBeGreaterThan(before)
+    await vi.waitFor(() => expect(block()).toContain('— Next: ticket 05: Report'))
   })
 
-  it('names no Epic while no run holds the Orchestrator and the Tickets in play belong to two Epics', async () => {
+  it('names the oldest of two open requests in Waiting, and the other once the first is answered', async () => {
+    vi.resetModules()
+    const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+    // A permission request opens first through the driver's canUseTool (as Claude Code asks for a tool), then the fake
+    // agent asks its question in the turn and waits for the answer.
+    const fake = fakeQueryFactory({ scriptsDir: join(REPO, 'test', 'fixtures', 'agent-scripts'), script: 'question' })
+    const asked: QueryRequest[] = []
+    const claude = claudeSessions((request) => (asked.push(request), fake(request)), { model: () => null, effort: () => null })
+    ;(stand.registry as SessionRegistry).closeAll()
+    stand.registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
+    writeSettings()
+    const { nodeId } = await sharedOrchestrators().open(PROJECT)
+    const block = (): string => sharedOrchestrators().view(nodeId)?.statusBlock ?? ''
+    await vi.waitFor(() => expect(sharedOrchestrators().view(nodeId)?.state).toBe('idle'))
+    const session = sharedOrchestrators().liveSession(PROJECT)
+    const request = asked[0]
+    if (session === null || request === undefined) throw new Error('the Orchestrator has no live Session')
+    void request.canUseTool('Bash', { command: 'ls build' }, { signal: new AbortController().signal, toolUseID: 'toolu_first', suggestions: [] })
+    await vi.waitFor(() => expect(session.openRequests()).toHaveLength(1))
+    session.send('go on')
+    await vi.waitFor(() => expect(session.openRequests()).toHaveLength(2))
+    // The oldest is named while the question waits behind it.
+    await vi.waitFor(() => expect(block()).toContain('— Waiting: permission: Bash: ls build'))
+
+    // The permission answered: the question still holds the Session in needs_permission, no state event comes, and
+    // Waiting names the question.
+    const permission = session.openRequests().find((open) => open.type === 'permission_request')
+    if (permission?.type !== 'permission_request') throw new Error('no open permission request')
+    const option = permission.options[0]
+    if (option === undefined) throw new Error('the permission request has no option')
+    session.answerPermission(permission.requestId, option.id)
+    await vi.waitFor(() => expect(block()).toContain('— Waiting: question: Which database should the cache use?'))
+    expect(sharedOrchestrators().view(nodeId)?.state).toBe('needs_permission')
+  })
+
+  it('names no Epic while no run holds the Orchestrator and the Tickets in play belong to two Epics, and no Next while none of its Tickets is ready', async () => {
     vi.resetModules()
     const { sharedOrchestrators, startOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+    // 03 of `ep` waits for 02 at work; the ready Ticket 06 is of another Epic.
+    const model = await workflowModel(() => [modelTicket(2, { state: 'work' }), modelTicket(3, blockedBy(2)), { ...modelTicket(6), epic: 'other' }])
     writeSettings()
     stages.snapshot = snapshotOf([staged(2, 'implementing'), { ...staged(5, 'ci'), epic: 'other' }])
     startOrchestrators()
@@ -291,8 +384,12 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     expect(sharedOrchestrators().view(nodeId)?.statusBlock).toContain('— Stage: no epic in play')
 
     // One Epic in play: that Epic.
-    stages.snapshot = snapshotOf([staged(2, 'implementing'), { ...staged(5, 'done'), epic: 'other' }])
-    for (const listener of stages.listeners) listener()
-    expect(sharedOrchestrators().view(nodeId)?.statusBlock).toContain('— Stage: ep 0/1 · 02 Implementing')
+    stages.snapshot = snapshotOf([staged(2, 'implementing'), staged(3, 'queued'), { ...staged(5, 'done'), epic: 'other' }])
+    stagesChanged()
+    expect(sharedOrchestrators().view(nodeId)?.statusBlock).toContain('— Stage: ep 0/2 · 02 Implementing')
+    // Once the workflow model is read and the block built again: still no Next.
+    await vi.waitFor(() => expect(model.reads()).toBeGreaterThan(0))
+    await new Promise((done) => setImmediate(done))
+    expect(sharedOrchestrators().view(nodeId)?.statusBlock).not.toContain('— Next:')
   })
 })

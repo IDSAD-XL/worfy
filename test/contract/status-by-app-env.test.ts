@@ -19,6 +19,7 @@ import { ATTENDED, SessionSettingsStore, type SessionLaunch } from '../../src/ma
 import { LayoutStore } from '../../src/main/layout/store'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { scheduleLaunch } from '../../src/main/schedules/run'
+import { sessionOptions, type RuntimeInfo } from '../../src/main/vendors/claude/options'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexSessions } from '../../src/main/vendors/codex/session'
@@ -114,9 +115,30 @@ function orchestrators(vendor: VendorId): Orchestrators {
   })
 }
 
-/** The variables over its own environment each process of `vendor` started with, in order. */
+/** The runtime the SDK options are built for: not packaged, so no bundled Claude Code is looked for. */
+const OPTIONS_RUNTIME: RuntimeInfo = { packaged: false, resourcesPath: '/nowhere', platform: process.platform, arch: process.arch }
+
+/**
+ * The environment Claude Code's process gets for `request`: the `env` of the SDK options the driver builds from it
+ * (sessionOptions over the fields src/main/vendors/claude/query.ts passes, its sessionEnv), over a login shell's HOME.
+ */
+function claudeProcessEnv(request: QueryRequest): Readonly<Record<string, string | undefined>> {
+  const options = sessionOptions({
+    cwd: request.cwd,
+    env: { HOME: '/home/someone' },
+    runtime: OPTIONS_RUNTIME,
+    unattended: request.unattended,
+    environment: request.environment,
+    epic: request.epic,
+    guardLog: request.guardLog,
+    kind: request.kind,
+  })
+  return options.env ?? {}
+}
+
+/** The whole environment each process of `vendor` started with, in order. */
 function starts(vendor: VendorId): Readonly<Record<string, string | undefined>>[] {
-  return vendor === 'claude' ? requests.map((request) => request.environment ?? {}) : codexEnvs
+  return vendor === 'claude' ? requests.map(claudeProcessEnv) : codexEnvs
 }
 
 /** A Session of `vendor` started with `launch`, outside any Orchestrator. */
@@ -141,12 +163,13 @@ describe.each(['claude', 'codex'] as const)('WORFY_STATUS_BY_APP on %s (worfy-ad
     await hub.open(PROJECT)
     await vi.waitFor(() => expect(starts(vendor)).toHaveLength(1), UNTIL)
     expect(starts(vendor)[0]?.[STATUS_BY_APP_VARIABLE]).toBe('1')
-    if (vendor === 'claude') expect(starts(vendor)[0]).toEqual({ [STATUS_BY_APP_VARIABLE]: '1' })
+    // What the Session gave the Claude driver over the login shell's environment: the variable alone.
+    if (vendor === 'claude') expect(requests[0]?.environment).toEqual({ [STATUS_BY_APP_VARIABLE]: '1' })
 
     await hub.setUnattended(PROJECT, true, runApproval)
     await vi.waitFor(() => expect(starts(vendor)).toHaveLength(2), UNTIL)
     expect(starts(vendor)[1]).toMatchObject({ ...RUN_ENV, [STATUS_BY_APP_VARIABLE]: '1' })
-    if (vendor === 'claude') expect(starts(vendor)[1]).toEqual({ ...RUN_ENV, [STATUS_BY_APP_VARIABLE]: '1' })
+    if (vendor === 'claude') expect(requests[1]?.environment).toEqual({ ...RUN_ENV, [STATUS_BY_APP_VARIABLE]: '1' })
   })
 
   it("a plain Session (a Session Node's launch) and a scheduled run start without it", async () => {

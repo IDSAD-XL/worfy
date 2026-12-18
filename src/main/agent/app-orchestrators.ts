@@ -24,8 +24,10 @@
 // worfy builds each Orchestrator's status block (statusByApp, worfy-adaptive-rules ticket 15) from the facts of
 // projectStatusFacts: the Stages of the Project's Tickets as the app computes them for its windows (the StageHub of
 // ipc/pipeline.ts, read without starting a computation, as the live state of the Projects reads it), the Epic of the
-// Autopilot run, and the open questions and permission requests of the Orchestrator's own Session. A change of the
-// Stages builds the block again without an event of the Session (Orchestrators.statusChanged).
+// Autopilot run, the open questions and permission requests of the Orchestrator's own Session, and the Tickets of the
+// workflow model (the WorkflowHub of ipc/workflow.ts, read again after each change of the Stages) for the next Ticket:
+// the first of the Epic's ready Wave (readyWave). A change of the Stages builds the block again without an event of
+// the Session (Orchestrators.statusChanged).
 import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -38,6 +40,8 @@ import { whoWaits } from '../../shared/asks/who-waits'
 import { agentEvent } from '../../shared/ipc/agent'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
+import type { Ticket } from '../../shared/workflow/types'
+import { readyWave } from '../../shared/workflow/waves'
 import { parseTranscriptLines } from '../../shared/transcript/parse'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
@@ -59,6 +63,7 @@ import { updateDir, updateStateFile } from '../update/state'
 import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
 import { harnessScriptCommand } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
+import type { WorkflowHub } from '../workflow/watch'
 import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
@@ -112,6 +117,8 @@ export interface StatusFactsInput {
   waveEpic: string | null
   /** The open questions and permission requests of the Orchestrator's Session, oldest first (Session.openRequests). */
   requests: readonly OpenRequestEvent[]
+  /** The Tickets of the Project's workflow model, as last read (readTickets); null while none was read. */
+  tickets: readonly Ticket[] | null
 }
 
 const ticketNumber = (num: number): string => String(num).padStart(2, '0')
@@ -149,12 +156,16 @@ function requestText(request: OpenRequestEvent): string {
 
 /**
  * The Project's facts of the Orchestrator's status block (OrchestratorDeps.statusFacts): the Epic's line, the oldest
- * open request of the Session, the first Ticket of the Epic that waits for the owner (whoWaits, the rule of Needs you).
- * The next step stays unknown: the Stages carry no `Blocked by:`, so the block has no Next line.
+ * open request of the Session, the first Ticket of the Epic that waits for the owner (whoWaits, the rule of Needs you),
+ * and the next step: the first Ticket of the Epic's ready Wave, as Autopilot takes it (readyWave). No Epic, no Tickets
+ * read, or nothing ready: no next step, and the block has no Next line.
  */
 export function projectStatusFacts(input: StatusFactsInput): ProjectStatusFacts {
   const epic = epicInPlay(input)
   const request = input.requests[0]
+  const tickets = input.tickets ?? []
+  const first = epic === null ? undefined : readyWave(tickets, epic).ready[0]
+  const nextTicket = first === undefined ? undefined : tickets.find((ticket) => ticket.epic === epic && ticket.num === first.num)
   const owner =
     epic === null
       ? undefined
@@ -166,12 +177,16 @@ export function projectStatusFacts(input: StatusFactsInput): ProjectStatusFacts 
     ticketStage: null,
     ask: request === undefined ? null : requestText(request),
     ownerTicket: owner === undefined ? null : ticketNumber(owner.num),
-    next: null,
+    // As the epic-status line names a Ticket: «ticket 04: <title>».
+    next: nextTicket === undefined ? null : `ticket ${ticketNumber(nextTicket.num)}: ${nextTicket.title}`,
   }
 }
 
 /** The app's Stages (ipc/pipeline.ts), once startOrchestrators has loaded them; null before. */
 let stages: Pick<StageHub, 'current' | 'onChange'> | null = null
+
+/** The Tickets of each Project's workflow model by its root, read after each change of the Stages (readTickets). */
+const ticketsOf = new Map<string, readonly Ticket[]>()
 
 /** What a Node shows before its Session says anything, when the transcript is not read. */
 const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
@@ -227,12 +242,15 @@ export function sharedOrchestrators(): Orchestrators {
       // worfy builds the status block (worfy-adaptive-rules ticket 15); an Orchestrator's launch carries
       // WORFY_STATUS_BY_APP (session.ts), so the Harness does not ask the model for it.
       statusByApp: true,
-      statusFacts: (projectId) =>
-        projectStatusFacts({
-          snapshot: stages?.current(projectStore().get(projectId).path) ?? null,
+      statusFacts: (projectId) => {
+        const root = projectStore().get(projectId).path
+        return projectStatusFacts({
+          snapshot: stages?.current(root) ?? null,
           waveEpic: runningEpic(projectId),
           requests: shared?.liveSession(projectId)?.openRequests() ?? [],
-        }),
+          tickets: ticketsOf.get(root) ?? null,
+        })
+      },
       broadcast: (sessionId, event) => toEveryWindow((target) => emit(target, agentEvent, { sessionId, event })),
       publish: (view) => {
         try {
@@ -549,16 +567,38 @@ export async function continueAfterRestart(): Promise<void> {
 let started = false
 let continuing = false
 
-/** The status block reads `hub`'s Stages, and every open Orchestrator's block is built again when they change. */
-function followStages(hub: Pick<StageHub, 'current' | 'onChange'>): void {
+/** Every open Orchestrator's status block is built again from the facts now. */
+function statusChangedEverywhere(): void {
+  if (shared === null) return
+  try {
+    for (const project of projectStore().list()) shared.statusChanged(project.id)
+  } catch (error) {
+    console.warn('[orchestrator] the status blocks could not be built after a change of the Stages', error)
+  }
+}
+
+/**
+ * The Tickets of every Project's workflow model, as `models` holds it now (WorkflowHub.model: nothing is started for a
+ * Project no window watches, and its Tickets are forgotten).
+ */
+async function readTickets(models: Pick<WorkflowHub, 'model'>): Promise<void> {
+  for (const project of projectStore().list()) {
+    const model = await models.model(project.path).catch(() => null)
+    if (model === null) ticketsOf.delete(project.path)
+    else ticketsOf.set(project.path, model.tickets)
+  }
+}
+
+/**
+ * The status block reads `hub`'s Stages, and every open Orchestrator's block is built again when they change: at once
+ * with the new Stages, and again once the Tickets of the workflow model (for the next Ticket) are read anew — the
+ * Stages are computed after each change of that model.
+ */
+function followStages(hub: Pick<StageHub, 'current' | 'onChange'>, models: Pick<WorkflowHub, 'model'>): void {
   stages = hub
   hub.onChange(() => {
-    if (shared === null) return
-    try {
-      for (const project of projectStore().list()) shared.statusChanged(project.id)
-    } catch (error) {
-      console.warn('[orchestrator] the status blocks could not be built after a change of the Stages', error)
-    }
+    statusChangedEverywhere()
+    readTickets(models).then(statusChangedEverywhere, (error: unknown) => console.warn('[orchestrator] the Tickets for the status block could not be read', error))
   })
 }
 
@@ -581,10 +621,10 @@ function onWindow(_event?: unknown, window?: BrowserWindow): void {
 export function startOrchestrators(): void {
   if (started) return
   started = true
-  // The app's Stages, by a dynamic import as Autopilot is: ipc/pipeline.ts is a module of IPC handlers that the app
-  // loads anyway, and the status block only reads what its windows compute.
-  void import('../ipc/pipeline').then(
-    (module) => followStages(module.stageHub),
+  // The app's Stages and workflow model, by a dynamic import as Autopilot is: ipc/pipeline.ts and ipc/workflow.ts are
+  // modules of IPC handlers that the app loads anyway, and the status block only reads what its windows compute.
+  void Promise.all([import('../ipc/pipeline'), import('../ipc/workflow')]).then(
+    ([pipeline, workflow]) => followStages(pipeline.stageHub, workflow.workflowHub),
     (error: unknown) => console.warn('[orchestrator] could not load the Stages: the status block names no Epic', error),
   )
   app.on('browser-window-created', onWindow)

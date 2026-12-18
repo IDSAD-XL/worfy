@@ -614,11 +614,14 @@ cost in its tooltip as `API-equivalent`) and its status block.
   event of the Session and whenever a Ticket's Stage moves, without waiting for an answer of the model:
   - `Stage` — the Epic of the Autopilot run that holds the Orchestrator, else the one Epic whose Tickets are in work: its
     name, how many of its Tickets are done of all, and the Stage of each Ticket in work (`ep 1/4 · 02 Implementing, 03 CI`),
-    as the [Pipeline](workflow.md#pipeline) shows them. With no run and Tickets of several Epics in work, `no epic in play`.
+    as the [Pipeline](workflow.md#pipeline) shows them. worfy takes them from the Stages a window of the Project
+    counts; while no window counts them, the line names only the Epic of the run, or reads `no epic in play`. With no
+    run and Tickets of several Epics in work, `no epic in play` too.
   - `Now` — the Subagents and background tasks at work by name, else since when the Session works or idles.
-  - `Waiting` — the open question or permission request of the Orchestrator's Session, else the first Ticket of the
-    Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
-  - There is no `Next` line: the Stages do not tell the next step.
+  - `Next` — the first Ticket of that Epic that is ready to be taken, as Autopilot picks a Wave
+    (`ticket 04: Cache cleanup`). No line while no Ticket of the Epic is ready, or no Epic is named.
+  - `Waiting` — the oldest open question or permission request of the Orchestrator's Session, else the first Ticket of
+    the Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
   The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. The
   first block is built as the Session starts, so a resumed Orchestrator does not show the block of its transcript.
 - A regular Session, a scheduled run, a Session outside worfy and an old transcript keep the block the model writes at the
