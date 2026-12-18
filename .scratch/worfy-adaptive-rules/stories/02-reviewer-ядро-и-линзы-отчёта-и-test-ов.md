@@ -62,7 +62,7 @@ Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one tha
 
 ## 4. Test: каждый абзац перенесён и не остался в reviewer.md
 
-Code: `harness/bin/tests/agents-text.test.sh:352-380` · key lines: 358, 361, 371, 375, 377
+Code: `harness/bin/tests/agents-text.test.sh:354-382` · key lines: 360, 363, 373, 377, 379
 
 ```bash
 RAW_RV="$ROOT/agents/reviewer.md"
@@ -120,7 +120,7 @@ moved() {
 ## 6. Как проверено
 
 - `bash harness/bin/tests/agents-text.test.sh` — до правки `reviewer.md` exit 1 (20 проверок: абзацы ещё в
-  `reviewer.md`, нет строк `Read`), после — exit 0 (710 проверок после rebase на main).
+  `reviewer.md`, нет строк `Read`), после — exit 0 (725 проверок после rebase на main).
 - Мутанты на копии Harness через `AGENTS_DIR`: без абзаца «The Evidence lines» в файле линзы — exit 1; файл
   «tests and interface» переименован — exit 1.
 - `epic-wave-ship-ticket`, `skill-blocks`, `plugin-neutral`, `start-context`, `land-story`, `review-depth`,
@@ -136,6 +136,6 @@ moved() {
    - Ответ: так строку узнаёт `skill_text` и подставляет файл линзы на её место; прежние проверки текста Reviewer-а
      видят линзу там, где её прочтёт агент, а пропавший файл оставляет строку как есть, и проверки краснеют.
 2. Что поймает test, если абзац линзы скопировать в новый файл, но забыть удалить из `reviewer.md`?
-   - Строки: `harness/bin/tests/agents-text.test.sh:377-378`
+   - Строки: `harness/bin/tests/agents-text.test.sh:379-380`
    - Ответ: `moved` ищет каждый эталонный абзац в `reviewer.md` как есть, без подстановки, и находка — `FAIL … is still
      in reviewer.md`.
