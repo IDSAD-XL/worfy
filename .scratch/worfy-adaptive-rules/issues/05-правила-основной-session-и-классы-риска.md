@@ -52,23 +52,29 @@ Source: [spec.md](../spec.md), «Таблица решений», A1, A2, A3, A4
 - [ ] Shell test `rules-hooks.test.sh`: обе формы называют правило вопросом, держат «confidence» и «lead with the
       number» и требуют искать опровергающие факты; одинаковый абзац в двух формах сверяется дословно.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] Shell test: Phase 0 не требует Scout-а для локального вопроса и называет случаи, где он нужен; бриф Scout-а
       по-прежнему требует путь проекта.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] Shell test: `qmd` в Phase 0 привязан к работе по Ticket-у; в короткой форме — «no qmd query», как сейчас.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] Shell test: Quota держит оба счётчика и правило «связанная цепочка идёт дальше одной строкой в отчёте»;
       закрытый список не тронут (`ORCH_TOPICS`, строка «Your own hands»).
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] Shell test: Phase 2 ссылается на `risk-classes.md`; правка класса риска получает Reviewer при любом размере;
       глубина Ticket-а сильнее; исключение «без профиля — без Reviewer-а» стоит первым и дословно (`:883-892`);
       повторного Reviewer-а после skill-а нет.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] Mutant: вернуть «one file and under ~20 lines» как единственное условие — test красный.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 1 on the mutant with only the old one-file-and-20-lines rule in Phase 2 (5 Phase 2 checks red) · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
 - [ ] Короткая форма — не больше 1 500 знаков (`SHORT_MAX`, `rules-hooks.test.sh:271`), полная — меньше 10 000
       (`LIMIT`, `harness/hooks/inject-rules.mjs:52`: дальше Claude Code режет текст).
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 41c112509a59c9c16570d6ccc55926cc7903d6f4
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f59aca8e07ff721f4ecc9de29b88d6fd59aa79a6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
