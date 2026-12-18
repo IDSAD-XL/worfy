@@ -1,7 +1,8 @@
 # 11: Правила по окружению — раздел про команды shell с подтверждением только для Claude Code
 
 Type: task
-Status: claimed 2026-12-18T13:27Z
+Status: done 2026-12-18T14:35Z
+PR: #3154
 Branch: worfy-adaptive-rules/11
 Blocked by: 10
 Source: [spec.md](../spec.md), «Таблица решений», B1 («особенности shell, unattended и провайдера подключать по
@@ -48,6 +49,7 @@ Source: [spec.md](../spec.md), «Таблица решений», B1 («особ
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-parity.test.ts` exit 0 · mac - · 4a196e2c835626a53a4591279767ad1f1cf073ee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-parity.test.ts` exit 0, round 2 · mac - · 489e608c3b81e6e3087674013971ac72e7e974cb
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 5231bcd of #3154 · linux - · 5231bcdbcef6d461b5b21346c1465f61adf027a7
 
 ## Тесты
 
