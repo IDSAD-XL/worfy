@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-adaptive-rules · Ticket: 03 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-После Ticket-а 02 в `harness/agents/reviewer.md` (22 903 знака) оставались описания линз «documentation» и
+После Ticket-а 02 в `harness/agents/reviewer.md` (22 929 знаков на ветке 02 после её rebase на main) оставались описания линз «documentation» и
 «simplification» и абзац о снимках экрана UI-ticket-а. Их читал каждый Reviewer, хотя нужны они только Reviewer-у с
 этой линзой или с UI-ticket-ом.
 
@@ -22,7 +22,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/reviewer-lens-simplification.md` 
 
 - Что делает: на месте разделов `### Lens: documentation` и `### Lens: simplification` — по строке на линзу, той же
   формы, что строки Ticket-а 02 выше. Текст разделов перенесён без правки в два новых файла skill-а `ship-ticket`
-  (сверено `diff` с `reviewer.md` на main `7d0ffa795`); `reviewer.md` — 16 105 знаков.
+  (сверено `diff` с `reviewer.md` на main `7d0ffa795` и на ветке 02 после rebase: main этих абзацев не менял);
+  `reviewer.md` — 16 131 знак.
 - Почему здесь: Ticket называет `reviewer.md` и три новых файла в «Где в коде» и задаёт форму строки «как в Ticket-е
   02» («Что делаем», пункт 2). Строка начинается с `Read`, поэтому `skill_text` (`harness/bin/tests/skill-text.sh`)
   подставляет файл на её место, и прежние проверки текста агента видят линзу там, где её прочтёт Reviewer.
@@ -55,7 +56,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/reviewer-ui-checks.md` when you r
 
 ## 4. Test: файл назван, у него заголовок линзы, строка UI на своём месте
 
-Code: `harness/bin/tests/agents-text.test.sh:364-383` · key lines: 366, 369, 375, 381
+Code: `harness/bin/tests/agents-text.test.sh:366-385` · key lines: 368, 371, 377, 383
 
 ```bash
 for pair in "documentation:$DOC_FILE" "simplification:$SIMP_FILE"; do
@@ -93,12 +94,13 @@ repeat_at="$(grep -nF -- '**A repeat round.**' "$RAW_RV" | head -n 1 | cut -d: -
 
 ## 5. Test: каждый абзац перенесён целиком, в прежнем порядке, и не остался в reviewer.md
 
-Code: `harness/bin/tests/agents-text.test.sh:386-403` · key lines: 394, 396, 400, 401
+Code: `harness/bin/tests/agents-text.test.sh:388-406` · key lines: 395, 399, 403, 404
 
 ```bash
     || bad "reviewer: 'Lens descriptions' does not say how to read CLAUDE_PLUGIN_ROOT in a lens file"
 # moved FILE LENS: every paragraph on stdin ("label :: paragraph", the text of reviewer.md on main
-# 7d0ffa795, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
+# 7d0ffa795 with the later edits of main up to the move — worfy-adaptive-rules 09 added the refactoring
+# exception —, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
 # With a third argument `whole`, the paragraphs in their order, joined by spaces, are also all of FILE.
 moved() {
     local line text rv_text all=""
@@ -130,7 +132,7 @@ moved() {
 
 ## 6. Ранний Reviewer получает примеры строки `EARLY:` в своём файле
 
-Code: `harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md:15-22` · key lines: 17, 19, 21
+Code: `harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md:17-24` · key lines: 19, 21, 23
 
 ```md
 No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY:
@@ -165,10 +167,10 @@ Wrong: a sentence about what you ran or checked on a line above the verdict.
 ## 8. Как проверено
 
 - `bash harness/bin/tests/agents-text.test.sh` — до правки `reviewer.md` exit 1 (28 проверок: абзацы ещё в
-  `reviewer.md`, нет строк `Read`), после — exit 0 (770 проверок).
+  `reviewer.md`, нет строк `Read`), после — exit 0 (после rebase на новую ветку 02 — 789 проверок).
 - Мутанты на копиях Harness через `AGENTS_DIR`: без пункта «Behaviour no page describes» в файле «documentation» —
   exit 1; файл «simplification» переименован — exit 1; абзац UI оставлен и в `reviewer.md` — exit 1.
-- `epic-wave-ship-ticket`, `skill-blocks`, `plugin-neutral`, `start-context` (Reviewer — 8 875 токенов),
+- `epic-wave-ship-ticket`, `skill-blocks`, `plugin-neutral`, `start-context` (Reviewer — 8 801 токен), `rules-hooks`,
   `review-depth`, `max-review`, `wave-brief`, `silent-mode`, `land-story`, `decision-log` — exit 0.
 - `node scripts/vitest-electron.mjs` на `harness-evals-run`, `harness-evals`, `harness-plugin`, `codex-parity`,
   `harness-evals-story`, `harness-migrate`, `harness-human-review-setup` — exit 0.
@@ -181,6 +183,6 @@ Wrong: a sentence about what you ran or checked on a line above the verdict.
    - Ответ: она изменила бы правило: раньше Reviewer UI-ticket-а снимал экран, если бриф не отдал снимки другому;
      строка сохраняет это условие, а Ticket запрещает менять смысл правил.
 2. Что поймает test, если перенести абзацы в файл в другом порядке?
-   - Строки: `harness/bin/tests/agents-text.test.sh:400-403`
+   - Строки: `harness/bin/tests/agents-text.test.sh:403-406`
    - Ответ: с `whole` `moved` сравнивает весь файл с эталонными абзацами, склеенными по порядку; перестановка даёт
      `FAIL … is not exactly these paragraphs in this order`.

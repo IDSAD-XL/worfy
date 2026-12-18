@@ -43,17 +43,17 @@ merge)
 ## Готово, когда
 
 - [ ] `reviewer.md` после Ticket-ов 02 и 03 — меньше 18 000 знаков (`wc -c`; было 28 567).
-  - evidence: test-run pass · `wc -c harness/agents/reviewer.md` exit 0: 16105 bytes, 22903 after ticket 02, 28567 on 7d0ffa795 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
+  - evidence: test-run pass · `wc -c harness/agents/reviewer.md` exit 0: 16131 bytes, 22929 on ticket 02 after its rebase, 28567 on 7d0ffa795 · mac - · f3a68c1f23ed20fd5f386187fa393a315348f649
 - [ ] Shell test `agents-text.test.sh`: каждое предложение линзы «simplification» — в новом файле, в прежнем порядке,
       фильтры — пункты 1.–3.; в `reviewer.md` их нет.
-  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with the simplification lens file renamed exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with the simplification lens file renamed exit 1 · mac - · f3a68c1f23ed20fd5f386187fa393a315348f649
 - [ ] Shell test: каждый абзац «documentation» и «UI ticket» с main `7d0ffa795` — в своём новом файле, в
       `reviewer.md` их нет; mutant «удалить абзац из копии» — test красный.
-  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutants: a documentation bullet removed from the copy exit 1, the UI paragraph left in reviewer.md exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutants: a documentation bullet removed from the copy exit 1, the UI paragraph left in reviewer.md exit 1 · mac - · f3a68c1f23ed20fd5f386187fa393a315348f649
 - [ ] Shell test: `reviewer.md` называет все три пути; файлы существуют.
-  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with a lens file renamed exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with a lens file renamed exit 1 · mac - · f3a68c1f23ed20fd5f386187fa393a315348f649
 - [ ] Прочие проверки `agents-text.test.sh` зелёные.
-  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (770 passed, 0 failed) · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (789 passed, 0 failed) · mac - · f3a68c1f23ed20fd5f386187fa393a315348f649
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -76,7 +76,8 @@ merge)
 
 Линзы «documentation» и «simplification» и абзац «UI ticket — screenshots in both themes» перенесены слово в слово в
 `harness/skills/ship-ticket/reviewer-lens-documentation.md`, `reviewer-lens-simplification.md` и `reviewer-ui-checks.md`
-(сверено `diff` с `reviewer.md` на main `7d0ffa795`). `reviewer.md` — 16 105 знаков (после Ticket-а 02 — 22 903, на
+(сверено `diff` с `reviewer.md` на main `7d0ffa795` и на ветке 02 после её rebase на main: эти абзацы main не менял).
+`reviewer.md` — 16 131 знак (на ветке 02 после rebase — 22 929, на
 `7d0ffa795` — 28 567). Code story — [stories/03-reviewer-линзы-документов-упрощения-и-ui.md](../stories/03-reviewer-линзы-документов-упрощения-и-ui.md).
 
 Отличия от буквы Ticket-а:
@@ -109,3 +110,8 @@ about manual checks below») теперь указывают на `reviewer.md`;
 
 PR stacked на PR Ticket-а 02 (#3146), база — ветка `worfy-adaptive-rules/02`; вливается после него. Gate fast не
 запускался (бриф запрещает на этом Mac); eval `reviewer-simplification` не запускался — он платный. Токены не известны.
+
+Rebase на ветку 02 после её rebase на main (head `5884ad9b6`): один конфликт — комментарий над `moved` в
+`agents-text.test.sh`; оставлены обе части (поправка main про исключение refactoring из Ticket-а 09 и строка о
+`whole`). Файл «tests and interface» слился сам: исключение `Test strategy: refactoring` из main и примеры строки
+`EARLY:` стоят вместе.
