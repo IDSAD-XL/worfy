@@ -1,7 +1,8 @@
 # 16: Harness не требует блок статуса у Orchestrator-а worfy; остальные Session-и и standalone — как сейчас
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T14:36Z
+Branch: worfy-adaptive-rules/16
 Blocked by: 15
 Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — уточнение владельца); «Решено при нарезке» (как Harness
 знает, что он в приложении)

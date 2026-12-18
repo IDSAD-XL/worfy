@@ -140,11 +140,11 @@ const GUARANTEES: Guarantee[] = [
     row: 7,
     guarantee: 'the Harness rules at the start of a Session and of a Subagent',
     readme: 'Rules at the start',
-    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in, and common followed by the part writing (the agent_type of Codex there is its own, never worfy:implementer or worfy:scout); the part product, for a Product Session only, gives nothing',
+    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in and its status-block marker lines left out, and common followed by the part writing (the agent_type of Codex there is its own, never worfy:implementer or worfy:scout); the part product, for a Product Session only, gives nothing',
     claude: [
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'for ev in SessionStart SubagentStart; do' },
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'ok "hooks.json SessionStart, no kind: orchestrator + common"' },
-      { file: 'harness/hooks/tests/rules-hooks.test.sh', check: `expected="$(sed 's#\${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$part.md")"` },
+      { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'expected="$(with_root "$part")"' },
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'SubagentStart||$N/hooks/inject-rules.mjs" common|10' },
     ],
   },
@@ -373,9 +373,10 @@ interface Project {
 
 /**
  * Variables of the test's own environment that would point a hook at the machine's own Harness, gate, gh or qmd,
- * or change the rules it gives (WORFY_SESSION_KIND of a test run inside a Product Session).
+ * or change the rules it gives (WORFY_SESSION_KIND of a test run inside a Product Session, WORFY_STATUS_BY_APP inside an
+ * Orchestrator whose status block worfy builds).
  */
-const MACHINE_VARIABLES = /^(CLAUDE_|HARNESS_HOME$|EVAL_HARNESS_HOME$|GATE_|GH_TOKEN$|GITHUB_TOKEN$|QMD_|XDG_|WORFY_CODEX|WORFY_SESSION_KIND$)/i
+const MACHINE_VARIABLES = /^(CLAUDE_|HARNESS_HOME$|EVAL_HARNESS_HOME$|GATE_|GH_TOKEN$|GITHUB_TOKEN$|QMD_|XDG_|WORFY_CODEX|WORFY_SESSION_KIND$|WORFY_STATUS_BY_APP$)/i
 
 /**
  * A registered project for one run: a linked git worktree with status.txt, whose first line is what its one
@@ -586,9 +587,15 @@ async function play(script: string, codexHome: string, p: Project, maxPrompts = 
   return Object.assign(played, { endMs: Date.now() - closed, code })
 }
 
-/** rules/<part>.md of the installed plugin as inject-rules.mjs hands it over: the plugin root filled in. */
+/** The marker lines around the rule of the status block, which inject-rules.mjs never hands over. */
+const STATUS_MARKER = /^<!-- \/?status-block -->\n/gm
+/**
+ * rules/<part>.md of the installed plugin as inject-rules.mjs hands it over to a Session whose status block the model
+ * writes: the marker lines of the status block left out, the plugin root filled in.
+ */
 const rulesFile = (codexHome: string, part: string) =>
   readFileSync(join(pluginRootOf(codexHome), 'hooks', 'rules', `${part}.md`), 'utf8')
+    .replace(STATUS_MARKER, '')
     .replace(/\n+$/, '')
     .split('${CLAUDE_PLUGIN_ROOT}')
     .join(pluginRootOf(codexHome))
@@ -754,7 +761,7 @@ describe('the rules contexts on Codex, against the additionalContextLimit Codex 
       ['SubagentStart common', context('common', 'SubagentStart')],
     ] as const
     expect(contexts[0][1]).toContain(REAL_PLUGIN_ROOT)
-    expect(contexts[0][1]).toBe(readFileSync(join(pluginRootOf(approvedHome), 'hooks', 'rules', 'orchestrator.md'), 'utf8').replace(/\n+$/, '').split('${CLAUDE_PLUGIN_ROOT}').join(REAL_PLUGIN_ROOT))
+    expect(contexts[0][1]).toBe(readFileSync(join(pluginRootOf(approvedHome), 'hooks', 'rules', 'orchestrator.md'), 'utf8').replace(STATUS_MARKER, '').replace(/\n+$/, '').split('${CLAUDE_PLUGIN_ROOT}').join(REAL_PLUGIN_ROOT))
     expect(contexts[1][1]).toContain(REAL_PLUGIN_ROOT)
     expect(approximateTokens(contexts[1][1])).toBeLessThan(approximateTokens(contexts[0][1]))
     const sizes = contexts.map(([name, text]) => `${name}: ${approximateTokens(text)}`)

@@ -29,6 +29,9 @@ USER_RULES="$HARNESS_HOME/user/rules.md"
 # The kind of Session worfy started (WORFY_SESSION_KIND, section 2b): none, unless a check sets it, so a
 # run of this file inside a Product Session checks the same as anywhere else.
 unset WORFY_SESSION_KIND
+# The Session whose status block worfy builds itself (WORFY_STATUS_BY_APP, section 2d): none, unless a check sets it,
+# so a run of this file inside such a Session checks the same as anywhere else.
+unset WORFY_STATUS_BY_APP
 # The part orchestrator depends on the folder (section 2c): the whole part where a profile covers it, a short one
 # where none does. A registry of this file's own, with one registered project: run_inject runs the hook from that
 # project and hands it this registry, unless a check names other values.
@@ -113,12 +116,15 @@ IN_PROJECT=(CLAUDE_GATE_CONFIG="$REG/registry.json" CLAUDE_PROFILES_DIR="$REG/pr
 project_env() { reg=(); [ "$1" = orchestrator ] && reg=("${IN_PROJECT[@]}"); return 0; }
 ctx() { out_field additionalContext; }
 event() { out_field hookEventName; }
+# with_root <part>: the part as inject-rules hands it on its own in a Session whose status block the model writes (no
+# WORFY_STATUS_BY_APP, section 2d): the plugin root /opt/worfy-plugin, the marker lines of the status block left out.
+with_root() { sed -e 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' -e '/^<!-- \/\{0,1\}status-block -->$/d' "$RULES/$1.md" 2>/dev/null; }
 # part_with_root <part>: the part as inject-rules hands it to a Claude Code recipient that also gets the part writing
 # (sections 5b, 5c), the plugin root /opt/worfy-plugin: for common, common.md, shell-claude.md and writing.md with one
-# blank line between them; any other part alone.
+# blank line between them; any other part alone, as with_root gives it.
 part_with_root() {
     local t
-    t="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md")"
+    t="$(with_root "$1")"
     if [ "$1" = common ]; then
         t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/shell-claude.md")"
         t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/writing.md")"
@@ -133,7 +139,7 @@ for ev in SessionStart SubagentStart; do
         run_inject "$part" "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin ${reg[@]+"${reg[@]}"}
         [ "$rc" -eq 0 ] && ok "$ev/$part: exit 0" || bad "$ev/$part: exit $rc"
         [ "$(event)" = "$ev" ] && ok "$ev/$part: hookEventName is $ev" || bad "$ev/$part: hookEventName '$(event)'"
-        expected="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$part.md")"
+        expected="$(with_root "$part")"
         # A general-purpose Subagent and a main Session get the part writing after common.
         [ "$part" = common ] && expected="$(part_with_root common)"
         [ -n "$expected" ] && [ "$(ctx)" = "$expected" ] \
@@ -190,7 +196,7 @@ for kind in '' plain Product; do
     run_inject product "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind"
     expect_silent "kind '$kind': product"
     run_inject orchestrator "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND="$kind" "${IN_PROJECT[@]}"
-    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/orchestrator.md")" ] \
+    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$(with_root orchestrator)" ] \
         && ok "kind '$kind': orchestrator as before" || bad "kind '$kind': orchestrator rc=$rc, first line '$(ctx | head -n 1)'"
 done
 run_inject product "$SS" -u WORFY_SESSION_KIND CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
@@ -293,7 +299,6 @@ full_n="$(chars "$RULES/orchestrator.md")"
 [ -n "$short_n" ] && [ "$short_n" -gt 0 ] && [ "$short_n" -le "$SHORT_MAX" ] \
     && ok "orchestrator-no-profile.md: $short_n characters <= $SHORT_MAX (the whole part: $full_n)" \
     || bad "orchestrator-no-profile.md: '${short_n:-none}' characters, want 1..$SHORT_MAX"
-with_root() { sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md" 2>/dev/null; }
 mkdir -p "$T/plain" "$T/hh-none" "$T/home-none" "$T/hh-broken/gate" "$T/hh-link/gate" "$T/hh-locked/gate" "$T/home-legacy/.claude/gate"
 PLAIN="$(cd "$T/plain" && { pwd -W 2>/dev/null || pwd -P; })"
 printf '{' >"$T/hh-broken/gate/config.json"
@@ -394,6 +399,91 @@ for f in orchestrator orchestrator-no-profile; do
         && ok "$f.md Answering: a question, not a code change; answer first with confidence; look for disproving facts; the number leads (word for word)" \
         || bad "$f.md Answering differs from the shared paragraph: '$(answering "$RULES/$f.md")'"
 done
+
+# --- 2d. The status block where worfy builds it ----------------------------------------------------
+# The rule of the status block stands between the lines <!-- status-block --> and <!-- /status-block --> in both forms
+# of the part orchestrator. worfy starts the Session whose block it builds itself from the project state with
+# WORFY_STATUS_BY_APP=1: there the rule becomes one line, and the rules of Phase 3 around it (ticket status, the state
+# file, ADRs, "done" after a green run) stay. No variable or any other value — a Session in a terminal, any other
+# Session worfy starts — keeps the rule word for word. No output carries a marker line.
+BY_APP_LINE="worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one."
+LABEL_LINE='^[[:space:]]*(—|–|-)[[:space:]]*(Stage|Now|Next|Waiting)[[:space:]]*:'
+# by_app <part>: the part as inject-rules hands it with WORFY_STATUS_BY_APP=1: the marked rule replaced by the line.
+by_app() {
+    sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md" 2>/dev/null \
+        | awk -v line="$BY_APP_LINE" '$0 == "<!-- status-block -->" { print line; skip = 1; next } $0 == "<!-- /status-block -->" { skip = 0; next } !skip'
+}
+# The marks: one pair in each form, around the four labels and the words "four-line status block", under the heading
+# of Phase 3, which stays outside them.
+for f in orchestrator orchestrator-no-profile; do
+    pairs="$(grep -cx '<!-- status-block -->' "$RULES/$f.md" 2>/dev/null) $(grep -cx '<!-- /status-block -->' "$RULES/$f.md" 2>/dev/null)"
+    open_at="$(grep -nx '<!-- status-block -->' "$RULES/$f.md" 2>/dev/null | cut -d: -f1 | head -n 1)"
+    close_at="$(grep -nx '<!-- /status-block -->' "$RULES/$f.md" 2>/dev/null | cut -d: -f1 | head -n 1)"
+    head_at="$(grep -n '^## Phase 3' "$RULES/$f.md" 2>/dev/null | cut -d: -f1 | head -n 1)"
+    marked="$(awk '$0 == "<!-- status-block -->" { on = 1; next } $0 == "<!-- /status-block -->" { on = 0 } on' "$RULES/$f.md" 2>/dev/null)"
+    labels="$(printf '%s\n' "$marked" | grep -cE "$LABEL_LINE")"
+    [ "$pairs" = "1 1" ] && [ -n "$head_at" ] && [ "$head_at" -lt "$open_at" ] && [ "$open_at" -lt "$close_at" ] && [ "$labels" = 4 ] \
+        && [[ "$(printf '%s' "$marked" | tr '\n' ' ')" == *'four-line status block'* ]] \
+        && ok "$f.md: one pair of status-block marks around the rule of the block, under the Phase 3 heading" \
+        || bad "$f.md: status-block marks '$pairs' times, first at '$open_at' / '$close_at' (Phase 3 at ${head_at:-none}), $labels label lines between them"
+done
+# expect_status <description> <form> <want text>: exit 0, nothing on stderr, the text, no marker line
+expect_status() {
+    local got
+    got="$(ctx)"
+    [ "$rc" -eq 0 ] && [ ! -s "$T/err" ] && [ -n "$3" ] && [ "$got" = "$3" ] \
+        && ok "$1: the $2 part as expected" \
+        || bad "$1: rc=$rc, the $2 part differs, stderr '$(head -c 200 "$T/err")'"
+    printf '%s\n' "$got" | grep -qE '^<!-- /?status-block -->$' \
+        && bad "$1: a status-block marker line in the output" || ok "$1: no status-block marker line in the output"
+}
+# expect_block <description>: the rule of the block is there — the four label lines and its first sentence
+expect_block() {
+    local got
+    got="$(ctx)"
+    [ "$(printf '%s\n' "$got" | grep -cE "$LABEL_LINE")" = 4 ] && [[ "$got" == *'four-line status block'* ]] && [[ "$got" != *"$BY_APP_LINE"* ]] \
+        && ok "$1: Stage, Now, Next, Waiting and the four-line status block rule are there" \
+        || bad "$1: the status block rule is not whole"
+}
+# expect_no_block <description> <form>: the line instead of the rule, the rules around it kept
+expect_no_block() {
+    local got kept
+    got="$(ctx)"
+    kept='## Phase 3'
+    [ "$2" = orchestrator ] && kept='Ticket status moves through'
+    [ "$(printf '%s\n' "$got" | grep -cE "$LABEL_LINE")" = 0 ] && [[ "$got" != *'four-line status block'* ]] \
+        && [ "$(printf '%s\n' "$got" | grep -cxF "$BY_APP_LINE")" = 1 ] && [[ "$got" == *"$kept"* ]] \
+        && ok "$1: no status block rule, the line that worfy builds the block, '$kept' kept" \
+        || bad "$1: the status block rule is still there, or the line is missing, or '$kept' is gone"
+}
+# Each form in the folder that gets it: the whole part in a registered project, the short one in a plain folder.
+for form in orchestrator orchestrator-no-profile; do
+    dir="$REGD"
+    [ "$form" = orchestrator-no-profile ] && dir="$PLAIN"
+    in="{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$dir\"}"
+    run_inject orchestrator "$in" -u WORFY_STATUS_BY_APP CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+    expect_status "no WORFY_STATUS_BY_APP, $form" "$form" "$(with_root "$form")"
+    expect_block "no WORFY_STATUS_BY_APP, $form"
+    for value in 0 true ''; do
+        run_inject orchestrator "$in" WORFY_STATUS_BY_APP="$value" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+        expect_status "WORFY_STATUS_BY_APP='$value', $form: as without it" "$form" "$(with_root "$form")"
+        expect_block "WORFY_STATUS_BY_APP='$value', $form"
+    done
+    run_inject orchestrator "$in" WORFY_STATUS_BY_APP=1 CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+    expect_status "WORFY_STATUS_BY_APP=1, $form" "$form" "$(by_app "$form")"
+    expect_no_block "WORFY_STATUS_BY_APP=1, $form" "$form"
+done
+run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"}" WORFY_STATUS_BY_APP=1 CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+[[ "$(ctx | tr '\n' ' ' | tr -s ' ')" == *'**In the report, "done" comes after a green run**, not after the last edit lands. Failing tests are reported as failing.'* ]] \
+    && ok "WORFY_STATUS_BY_APP=1: the report still says done only after a green run" \
+    || bad "WORFY_STATUS_BY_APP=1: the rule of done after a green run went with the status block"
+# The other kinds of Session have no part orchestrator; their parts do not change with the variable.
+run_inject product "$SS" WORFY_STATUS_BY_APP=1 WORFY_SESSION_KIND=product CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
+expect_status "WORFY_STATUS_BY_APP=1 in a Product Session" product "$(with_root product)"
+run_inject orchestrator "$SS" WORFY_STATUS_BY_APP=1 WORFY_SESSION_KIND=product CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin "${IN_PROJECT[@]}"
+expect_silent "WORFY_STATUS_BY_APP=1 in a Product Session: orchestrator"
+run_inject common "$SS" WORFY_STATUS_BY_APP=1 CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
+expect_status "WORFY_STATUS_BY_APP=1: common" common "$(part_with_root common)"
 
 # --- 3. Plugin root from the script's own path; failures stay quiet ----------------------------
 

@@ -49,6 +49,13 @@
 // needs a profile, and a Session pays for its text on each model call. A profile or registry that cannot be read, and
 // a bin/profile that does not answer (one line on stderr), get the whole part, which says what to do then.
 //
+// Who writes the status block decides its rule in both forms of "orchestrator". The rule stands between the lines
+// <!-- status-block --> and <!-- /status-block -->. worfy starts the Session whose status block it builds itself from
+// the project state with WORFY_STATUS_BY_APP=1 in its environment: there the text between the lines becomes one line
+// telling the model not to write the block, since worfy does not read one the model writes. In any other Session (no
+// variable, or another value: a Session in a terminal, any other Session worfy starts) the rule stays and only the two
+// marker lines go. No part goes out with a marker line.
+//
 // Always exits 0: a broken hook must not break the session. When it cannot do its job (no part
 // file, empty or unreadable stdin, stdin that is not JSON, an internal error) it prints nothing on
 // stdout and one line on stderr.
@@ -78,6 +85,12 @@ const SHELL_PART = "shell-claude"
 // The part that follows "common", and the Subagents (`agent_type` of SubagentStart) that go without it.
 const WRITING_PART = "writing"
 const WITHOUT_WRITING = ["worfy:implementer", "worfy:scout"]
+// The variable worfy sets where it builds the status block itself, the lines around the rule of the block, and the
+// line that stands for the rule there.
+const STATUS_BY_APP_VARIABLE = "WORFY_STATUS_BY_APP"
+const STATUS_BLOCK = /^<!-- status-block -->\r?\n[\s\S]*?^<!-- \/status-block -->(\r?\n|$)/gm
+const STATUS_MARKER = /^<!-- \/?status-block -->(\r?\n|$)/gm
+const STATUS_BY_APP_LINE = "worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one.\n"
 
 /**
  * Whether `part` is for a Session of this kind: product and assistant only in a Session of their kind,
@@ -127,6 +140,7 @@ function main() {
     const event = { name: hook?.hook_event_name, cwd: hook?.cwd }
     if (typeof event.name !== "string" || !event.name) fail(`no hook_event_name on stdin; rules part '${part}' not injected`)
     if (part === "orchestrator" && event.name !== PRE_COMPACT && noProfileCovers(event.cwd, here)) text = readPart(here, NO_PROFILE_PART)
+    text = withStatusRule(text)
     if (part === "common" && !isCodexInput(hook)) text = withPart(text, here, SHELL_PART)
     if (part === "common" && !WITHOUT_WRITING.includes(hook?.agent_type)) text = withPart(text, here, WRITING_PART)
 
@@ -148,6 +162,13 @@ function readPart(here, part) {
     } catch {
         fail(`no rules part '${part}' (${file})`)
     }
+}
+
+// `text` with the rule of the status block as this Session gets it (see the head of this file): replaced by one line
+// where worfy builds the block (WORFY_STATUS_BY_APP=1), kept without its marker lines anywhere else.
+function withStatusRule(text) {
+    if (process.env[STATUS_BY_APP_VARIABLE] === "1") text = text.replace(STATUS_BLOCK, STATUS_BY_APP_LINE)
+    return text.replace(STATUS_MARKER, "")
 }
 
 // `base` (the part common, with any part already added to it) followed by the part `name` (shell-claude or writing)
