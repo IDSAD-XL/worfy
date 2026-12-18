@@ -4,6 +4,7 @@
 // where the picked model, effort and permission mode are kept instead (session-settings.ts),
 // resume after a restart and when the saved session is gone, the `orchestrator.*` channels and
 // main's own wiring (src/main/agent/app-orchestrators.ts).
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,8 +17,14 @@ import { CostCounter, Orchestrators, orchestratorPlace } from '../../src/main/ag
 import type { TranscriptFacts } from '../../src/main/agent/orchestrator-transcript'
 import { UNATTENDED_DENIED_MESSAGE } from '../../src/main/vendors/claude/session'
 import { SessionRegistry, type QueryFactory, type QueryRequest } from '../../src/main/agent/session'
+import { hasExited } from '../../src/main/agent/session/process'
 import { SESSION_SETTINGS_FILE, SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
+import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
+import { codexCapabilities } from '../../src/main/vendors/codex/capabilities'
+import { codexCommands } from '../../src/main/vendors/codex/commands'
+import { codexSessions } from '../../src/main/vendors/codex/session'
+import type { ProjectStatusFacts } from '../../src/shared/agent/app-status'
 import type { AgentEventEnvelope } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -30,6 +37,8 @@ import {
 } from '../../src/shared/ipc/orchestrator'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { APP_URL } from '../app-url'
+import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({
   listeners: new Map<string, (() => void)[]>(),
@@ -95,6 +104,10 @@ interface HarnessOptions {
   record?: (call: FakeCall) => void
   /** What lets the `wait_release` lines of the scripts pass. */
   releases?: FakeReleases
+  /** The app builds the status block (OrchestratorDeps.statusByApp). */
+  statusByApp?: boolean
+  /** The Project's facts of the built status block (OrchestratorDeps.statusFacts). */
+  statusFacts?: (projectId: string) => ProjectStatusFacts
 }
 
 const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
@@ -129,6 +142,8 @@ function harness(options: HarnessOptions = {}) {
     },
     broadcast: (sessionId, event) => broadcast.push({ sessionId, event }),
     publish: (view) => published.push(view),
+    ...(options.statusByApp === undefined ? {} : { statusByApp: options.statusByApp }),
+    ...(options.statusFacts === undefined ? {} : { statusFacts: options.statusFacts }),
   })
   const node = (): LayoutNode => {
     const found = layout.get(PROJECT).layout.nodes.filter((each) => each.kind === 'orchestrator')
@@ -493,6 +508,188 @@ function messagesPerProcess(calls: readonly FakeCall[]): string[][] {
   }
   return processes
 }
+
+// The status block worfy builds (worfy-adaptive-rules ticket 14): with statusByApp the hub builds the block from the
+// Project's facts and the Session's events, and the model's own block is never shown; without it the block is the
+// model's, as before. The facts are the test's own: main wires the real ones (ticket 15).
+describe('Orchestrator status block built by the app', () => {
+  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ticketStage: null, ask: 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
+  const BUILT = /^— Stage: demo · 1\/3 done · 02 claimed\n/
+  /** Every status block the Node was shown, in order, without repeats. */
+  const blocks = (h: ReturnType<typeof harness>) => h.published.map((each) => each.statusBlock).filter((block, index, all) => index === 0 || all[index - 1] !== block)
+  /** The Orchestrator's own answer `messageId` has gone through the hub (it applies an event before it broadcasts it). */
+  const answered = (h: ReturnType<typeof harness>, messageId: string) =>
+    h.broadcast.some((each) => each.event.type === 'text' && each.event.messageId === messageId)
+
+  it('shows the block built from the facts and the Session; the blocks of the model answers never cover it', async () => {
+    let facts = FACTS
+    const asked: string[] = []
+    const h = harness({
+      statusByApp: true,
+      statusFacts: (projectId) => {
+        asked.push(projectId)
+        return facts
+      },
+    })
+    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    expect(h.view().statusBlock).toMatch(/^— Stage: demo · 1\/3 done · 02 claimed\n— Now: idle since \d\d:\d\d\n— Next: Ticket 03\n— Waiting: Merge PR #7\?$/)
+    expect(new Set(asked)).toEqual(new Set([PROJECT]))
+
+    // Turn 1 answers with BLOCK_1 and holds the turn open until it is interrupted.
+    h.registry.get(tempId).send('прогони волну 5')
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
+    expect(h.view().state).toBe('busy')
+    expect(h.view().statusBlock).toMatch(/^— Stage: demo · 1\/3 done · 02 claimed\n— Now: working since \d\d:\d\d\n— Next: Ticket 03\n— Waiting: Merge PR #7\?$/)
+
+    // The facts change: the end of the turn builds the block again, with no Next and nothing to wait for.
+    facts = { ...FACTS, ask: null, next: null }
+    void h.registry.get(tempId).interrupt()
+    await vi.waitFor(() => expect(h.view().costUsd).toBe(0.0125))
+    expect(h.view().statusBlock).toMatch(/^— Stage: demo · 1\/3 done · 02 claimed\n— Now: idle since \d\d:\d\d\n— Waiting: nothing$/)
+
+    // Turns 2 and 3: a subagent's block, Claude Code's own, an answer without one and an answer with two.
+    h.registry.get(tempId).send('статус')
+    await vi.waitFor(() => expect(h.view().costUsd).toBe(0.02))
+    h.registry.get(tempId).send('статус')
+    await vi.waitFor(() => expect(h.view().costUsd).toBe(0.03))
+    expect(answered(h, 'msg_orch_3')).toBe(true)
+    const shown = blocks(h)
+    expect(shown[0]).toBeNull()
+    for (const block of shown.slice(1)) expect(block).toMatch(BUILT)
+    expect(shown).not.toContain(BLOCK_1)
+    expect(shown).not.toContain(BLOCK_3)
+  })
+
+  it('opens a saved session with the block of its transcript until the first built one', async () => {
+    savedNode({ sessionId: 'sdk-saved' })
+    const h = harness({ statusByApp: true, statusFacts: () => FACTS, transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
+    await h.orchestrators.open(PROJECT)
+    expect(h.published[0]?.statusBlock).toBe(BLOCK_TERMINAL)
+    await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
+  })
+
+  it('names the Subagents at work, and the Session idle once they finished', async () => {
+    const scripts = join(scratch, 'status-scripts')
+    mkdirSync(scripts)
+    const lines = readFileSync(join(scriptsDir, 'orchestrator.jsonl'), 'utf8').split('\n')
+    const started = (taskId: string, description: string, subagentType: string, backgrounded: boolean) =>
+      JSON.stringify({ type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: `toolu_${taskId}`, description, subagent_type: subagentType, is_backgrounded: backgrounded, task_type: 'local_agent', session_id: '{{session}}', uuid: `00000000-0000-4000-8014-${taskId.padStart(12, '0')}` })
+    const finished = (taskId: string, n: number) =>
+      JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: taskId, tool_use_id: `toolu_${taskId}`, status: 'completed', summary: 'done', session_id: '{{session}}', uuid: `00000000-0000-4000-8015-00000000000${String(n)}` })
+    // The first turn of orchestrator.jsonl, with two Subagents started before its answer and finished after it.
+    const [wait, init, answer, , result] = lines
+    writeFileSync(
+      join(scripts, 'subagents.jsonl'),
+      [wait, init, started('1', 'Review the diff', 'reviewer', true), started('2', 'Map the code', 'scout', false), answer, JSON.stringify({ fake: 'wait_release', name: 'subagents' }), finished('2', 1), finished('1', 2), result, wait].join('\n'),
+    )
+    const releases = new FakeReleases()
+    const h = harness({ scripts, script: 'subagents', releases, statusByApp: true, statusFacts: () => FACTS })
+    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    h.registry.get(tempId).send('прогони волну 5')
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
+    expect(h.view().statusBlock).toMatch(/\n— Now: subagents: Review the diff, Map the code\n/)
+    releases.release('subagents')
+    await vi.waitFor(() => expect(h.view().costUsd).toBe(0.0125))
+    expect(h.view().statusBlock).toMatch(/\n— Now: idle since \d\d:\d\d\n/)
+  })
+
+  it('keeps the last built block when the facts cannot be read, never the block of the answer', async () => {
+    let broken = false
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const h = harness({
+      statusByApp: true,
+      statusFacts: () => {
+        if (broken) throw new Error('the Stage hub is gone')
+        return FACTS
+      },
+    })
+    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    const built = h.view().statusBlock
+    expect(built).toMatch(BUILT)
+    broken = true
+    h.registry.get(tempId).send('прогони волну 5')
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
+    expect(h.view().statusBlock).toBe(built)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the status facts'), expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it('without statusByApp shows the block of the answer even with facts at hand', async () => {
+    const h = harness({ statusFacts: () => FACTS })
+    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    expect(h.view().statusBlock).toBeNull()
+    h.registry.get(tempId).send('прогони волну 5')
+    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+  })
+
+  describe('on Codex', () => {
+    const RUNTIME: CodexRuntime = { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch }
+    const REPO = join(import.meta.dirname, '..', '..')
+    /** How long the fake app-server may take to answer, as the other Codex contract tests wait for it. */
+    const CODEX_WAIT = { timeout: ms(10_000) }
+    const children: ChildProcess[] = []
+
+    afterEach(async () => {
+      for (const child of children.splice(0)) {
+        if (child.pid === undefined || hasExited(child)) continue
+        const exited = new Promise<void>((done) => child.once('exit', () => done()))
+        child.kill('SIGKILL')
+        await exited
+      }
+    })
+
+    it('builds the block after the first event of the Session, and again after a turn whose answer has none', async () => {
+      const codexHome = join(scratch, 'codex-home')
+      mkdirSync(codexHome)
+      const codex = codexSessions(() =>
+        Promise.resolve({
+          runtime: RUNTIME,
+          appPath: REPO,
+          clientVersion: '9.9.9',
+          env: { ...process.env, CODEX_HOME: codexHome, WORFY_CODEX_SCRIPTS: join(REPO, 'test', 'fixtures', 'codex-scripts'), WORFY_CODEX_SCRIPT: 'turn', WORFY_CODEX_LOG: join(scratch, 'codex.log') },
+          spawnProcess: (_file: string, args: readonly string[], spawnOptions: SpawnOptions): ChildProcess => {
+            const child = spawn(scriptNode(), [...args], spawnOptions)
+            children.push(child)
+            return child
+          },
+          log: () => undefined,
+        }),
+      )
+      const registry = new SessionRegistry({ sessionsOf: () => codex, partsOf: () => ({ capabilities: codexCapabilities, commands: codexCommands }) })
+      registries.push(registry)
+      const views: OrchestratorView[] = []
+      const orchestrators = new Orchestrators({
+        layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
+        projectPath: () => repo,
+        registry,
+        vendor: () => 'codex',
+        settings: { read: () => undefined, write: () => undefined },
+        transcript: () => Promise.resolve(NO_FACTS),
+        broadcast: () => undefined,
+        publish: (view) => views.push(view),
+        statusByApp: true,
+        statusFacts: () => FACTS,
+      })
+      const opened = await orchestrators.open(PROJECT)
+      expect(opened.vendor).toBe('codex')
+      expect(views[0]?.statusBlock).toBeNull()
+      await vi.waitFor(() => expect(views.at(-1)?.statusBlock).toMatch(BUILT), CODEX_WAIT)
+      await vi.waitFor(() => expect(views.at(-1)?.state).toBe('idle'), CODEX_WAIT)
+      expect(views.at(-1)?.statusBlock).toMatch(/\n— Now: idle since \d\d:\d\d\n— Next: Ticket 03\n— Waiting: Merge PR #7\?$/)
+
+      // The fake's answer ("Hello from the fake Codex.") has no block; the built one stays and follows the turn.
+      registry.get(views.at(-1)?.sessionId ?? '').send('hello')
+      await vi.waitFor(() => expect(views.some((view) => view.state === 'busy')).toBe(true), CODEX_WAIT)
+      await vi.waitFor(() => expect(views.at(-1)?.state).toBe('idle'), CODEX_WAIT)
+      expect(views.filter((view) => view.state === 'busy').map((view) => view.statusBlock)).toContainEqual(expect.stringMatching(/\n— Now: working since \d\d:\d\d\n/))
+      expect(views.at(-1)?.statusBlock).toMatch(BUILT)
+    })
+  })
+})
 
 /**
  * Scripts of the relaunch tests, in a folder of the test: `turn` ends each turn at once; `held`

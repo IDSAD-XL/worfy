@@ -69,8 +69,15 @@
 // beside its Vendor; a saved session recorded under another account than the Project's now (or whose account's folder
 // holds another sign-in since) is not resumed: the Orchestrator starts a new session, exactly as on another Vendor, and
 // the Node keeps the old session, its account and its cost until the new session's first init.
+//
+// The status block the Node shows (worfy-adaptive-rules ticket 14): with deps.statusByApp the app builds it
+// (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
+// Subagents, background tasks and turns — after each such event, for either Vendor alike; the block of the model's
+// answer is not read. A saved session opens with the block of its transcript until the first one is built. Without
+// statusByApp the block is the last one of the Orchestrator's own answers, as the model wrote it (status-block.ts).
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
+import { buildStatusBlock, NO_PROJECT_FACTS, type ProjectStatusFacts, type SessionActivity } from '../../shared/agent/app-status'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import { findStatusBlock } from '../../shared/agent/status-block'
 import {
@@ -213,7 +220,20 @@ export interface OrchestratorDeps {
    * environment of a process is fixed when it starts. Absent: no Session gets an Epic.
    */
   waveEpic?(projectId: string): string | null
+  /**
+   * worfy builds the Orchestrator's status block (worfy-adaptive-rules ticket 14) rather than reading it from the
+   * model's answers. Absent or false: the block is the one the model wrote.
+   */
+  statusByApp?: boolean
+  /**
+   * What the app knows of the Project for the status block it builds: the Epic's line, an open question, a Ticket that
+   * waits for the owner, the next step. Asked after every event that rebuilds the block. Absent: nothing is known.
+   */
+  statusFacts?(projectId: string): ProjectStatusFacts
 }
+
+/** The events after which a built status block is built again: the Session's tasks, turns and answers. */
+const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set(['init', 'state', 'subagent', 'background_tasks', 'result', 'text'])
 
 /** After the last background task of a Session waiting to be given back ended: the wait for its task-notification turn. */
 export const RETURN_GRACE_MS = 30_000
@@ -237,6 +257,12 @@ interface Run {
    * events and may come after that turn has ended.
    */
   turnSinceTasks: boolean
+  /** The Subagents at work in this Session, by task id, named for the built status block. */
+  subagents: Map<string, string>
+  /** The Session's live background tasks, as its last `background_tasks` event listed them. */
+  tasks: readonly BackgroundTask[]
+  /** What the Session does when nothing runs in it, for the built status block. */
+  activity: SessionActivity
 }
 
 interface Entry {
@@ -306,6 +332,31 @@ const liveTasksOf = (entry: Entry): number => entry.run?.session?.backgroundTask
 const awaitsGiveBack = (entry: Entry): boolean => entry.launch.unattended && entry.wanted !== null && !entry.wanted.unattended
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** What one event of the Session changes in the facts of the built status block that the Session's events give. */
+function noteStatusEvent(run: Run, event: AgentEvent): void {
+  switch (event.type) {
+    case 'subagent':
+      if (event.phase === 'finished') run.subagents.delete(event.taskId)
+      else if (event.ambient !== true) run.subagents.set(event.taskId, event.description ?? event.subagentType ?? event.taskId)
+      break
+    case 'background_tasks':
+      run.tasks = event.tasks
+      break
+    case 'state': {
+      // A permission asked within a turn keeps the turn's start; Waiting names the ask.
+      const kind = event.state === 'busy' || event.state === 'needs_permission' ? 'working' : event.state
+      if (kind === 'working' || kind === 'idle') {
+        if (run.activity.kind !== kind) run.activity = { kind, since: event.at ?? Date.now() }
+      } else {
+        run.activity = { kind }
+      }
+      break
+    }
+    default:
+      break
+  }
+}
 
 /** The running Orchestrators of the app, one per Project at most. */
 export class Orchestrators {
@@ -811,7 +862,7 @@ export class Orchestrators {
 
   /** Starts the Orchestrator's Session; with `after`, its Claude Code process waits for `after` (relaunch). */
   private launch(entry: Entry, resume: string | undefined, facts: TranscriptFacts, after?: Promise<void>, fresh = false): void {
-    const run: Run = { current: true, resume, initSeen: false, fresh, session: null, turnSinceTasks: false }
+    const run: Run = { current: true, resume, initSeen: false, fresh, session: null, turnSinceTasks: false, subagents: new Map(), tasks: [], activity: { kind: 'starting' } }
     entry.run = run
     // The view goes first: the registry reports `starting` before start() returns.
     this.setView(entry, {
@@ -913,6 +964,8 @@ export class Orchestrators {
         this.patch(entry, { costUsd: next.costUsd, ...(entry.cost.reported === undefined ? {} : { reportedUsd: entry.cost.reported }) })
         break
       case 'text': {
+        // The app builds the block: the model's own block in the answer is not read.
+        if (this.deps.statusByApp === true) break
         // Only the Orchestrator's own answers: not a subagent's, and not text Claude Code wrote.
         if (event.parentToolUseId !== null || event.synthetic) break
         const block = findStatusBlock(event.text)
@@ -923,7 +976,26 @@ export class Orchestrators {
         // Nothing to show, but a `renamed` event carries the Session's final id.
         break
     }
+    if (this.deps.statusByApp === true && STATUS_EVENTS.has(event.type)) {
+      noteStatusEvent(run, event)
+      const block = this.builtStatus(entry, run)
+      if (block !== null) next.statusBlock = block
+    }
     this.setView(entry, next)
+  }
+
+  /** The status block of the Project's facts and the Session's events; null when the facts cannot be read (the block stays). */
+  private builtStatus(entry: Entry, run: Run): string | null {
+    let project: ProjectStatusFacts
+    try {
+      project = this.deps.statusFacts?.(entry.projectId) ?? NO_PROJECT_FACTS
+    } catch (error) {
+      console.warn(`[orchestrator] could not read the status facts of ${entry.projectId}`, error)
+      return null
+    }
+    const subagentIds = new Set(run.subagents.keys())
+    const tasks = run.tasks.filter((task) => !subagentIds.has(task.taskId)).map((task) => task.description ?? task.taskType ?? task.taskId)
+    return buildStatusBlock({ ...project, subagents: [...run.subagents.values()], tasks, activity: run.activity }).text
   }
 
   /**
