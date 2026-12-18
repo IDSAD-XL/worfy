@@ -9,6 +9,10 @@ A change is in a class when it alters the behaviour the class names — the code
 its configuration, or the test that pins it. Reading such code, or a comment or a log line next to
 it, is not. When unsure, the change is in the class.
 
+A test edit counts like code: only new test cases that exercise the change stay out of its size.
+Deleting, skipping or weakening a test — an assertion, a test case, a helper, fixture, mock or test
+config — is never a mechanical change, however many files it touches.
+
 Each class has one example from the history of this plugin; paths are relative to the plugin root.
 In another project, match the class by what the mistake would cost there, not by the path.
 

@@ -122,7 +122,10 @@ build does not catch. The main session's Phase 2 reads this file: a change in a 
 - Без него: Phase 2 ссылалась бы на классы, которых нигде нет.
 - Требование: [Что делаем, пункт 5](../issues/05-правила-основной-session-и-классы-риска.md#что-делаем)
 - Риски и пробелы test-ов: примеры — пути plugin-а, а не проекта: правила plugin-а не называют чужие проекты. Test
-  проверяет, что каждый путь есть в plugin-е.
+  проверяет, что каждый путь есть в plugin-е, и сверяет целиком три абзаца: что значит «правка в классе» (поведение,
+  не размер; сомневаешься — в классе), правку test-ов (считается как код; удалить, пропустить или ослабить test —
+  никогда не механическая правка; правило Ticket-а 238, которому в полной форме не хватило места) и как класс
+  узнаётся в другом проекте.
 
 ## 7. Test: размер не вернётся единственным условием
 
@@ -167,6 +170,8 @@ size_at="${phase2%%'**Outside the classes'*}"
 - `bash harness/hooks/tests/rules-hooks.test.sh` — exit 0, 468 проверок; на старых текстах правил — 22 красных.
 - Mutant-ы, каждый красный: Phase 2 только с прежним «one file and under ~20 lines» — 5 FAIL; короткая форма с
   «and only then go looking» — 1 FAIL; Quota с «say out loud» — 2 FAIL; Phase 0 с «first move is always» — 4 FAIL.
+  Второй круг, `risk-classes.md`, по одному FAIL на каждый: размер в определении класса, без «When unsure…», без
+  фразы о другом проекте, ослабление test-а названо механической правкой.
 - `session-hooks.test.sh`, `skill-blocks.test.sh`, `agents-text.test.sh` — exit 0.
 - `node scripts/vitest-electron.mjs` на 11 файлах, включая `codex-parity`, `harness-plugin`, `harness-evals-run` и
   `test-timeout-scale` — exit 0.

@@ -909,6 +909,24 @@ if [ -f "$RISK" ]; then
     [[ "$rflat" == *'a change in a class gets a `worfy:reviewer` agent at any size'* ]] \
         && ok "risk-classes.md: says a change in a class gets a reviewer at any size" \
         || bad "risk-classes.md: does not say a change in a class gets a reviewer at any size"
+    # The paragraphs that decide what is in a class, each compared whole: what a change in a class is (behaviour, not
+    # size; when unsure, in the class), that a test edit counts like code and weakening a test is never mechanical (the
+    # rule worfy-polish 238 put in Phase 2, moved here for room), and how another project matches a class. A sentence
+    # added, dropped or changed in any of them fails.
+    # paragraph <first words>: the paragraph of risk-classes.md that opens with <first words>, as one line.
+    paragraph() { awk -v p="$1" 'index($0, p) == 1 { on = 1 } on && /^$/ { exit } on' "$RISK" | tr '\n' ' ' | tr -s ' ' | sed 's/ $//'; }
+    RISK_IN='A change is in a class when it alters the behaviour the class names — the code that decides it, its configuration, or the test that pins it. Reading such code, or a comment or a log line next to it, is not. When unsure, the change is in the class.'
+    RISK_TESTS='A test edit counts like code: only new test cases that exercise the change stay out of its size. Deleting, skipping or weakening a test — an assertion, a test case, a helper, fixture, mock or test config — is never a mechanical change, however many files it touches.'
+    RISK_ELSEWHERE='Each class has one example from the history of this plugin; paths are relative to the plugin root. In another project, match the class by what the mistake would cost there, not by the path.'
+    [ "$(paragraph 'A change is in a class')" = "$RISK_IN" ] \
+        && ok "risk-classes.md: a change is in a class by the behaviour it alters, not by size; when unsure, in the class (the paragraph whole)" \
+        || bad "risk-classes.md: the paragraph on what a change in a class is differs or is missing: '$(paragraph 'A change is in a class')'"
+    [ "$(paragraph 'A test edit counts like code')" = "$RISK_TESTS" ] \
+        && ok "risk-classes.md: a test edit counts like code; deleting, skipping or weakening a test is never mechanical (the paragraph whole)" \
+        || bad "risk-classes.md: the paragraph on test edits differs or is missing: '$(paragraph 'A test edit counts like code')'"
+    [ "$(paragraph 'Each class has one example')" = "$RISK_ELSEWHERE" ] \
+        && ok "risk-classes.md: another project matches a class by what the mistake costs, not by the path (the paragraph whole)" \
+        || bad "risk-classes.md: the paragraph on examples and other projects differs or is missing: '$(paragraph 'Each class has one example')'"
 else
     bad "skills/ship-ticket/risk-classes.md missing"
 fi
@@ -956,11 +974,11 @@ quota="$(awk '/^## Quota$/ { on = 1; next } on && /^## / { exit } on' "$ORCH_SKI
 # run in such a directory the reviewer ran on every larger change, cost about a fifth of the price gap
 # to Claude Code without the plugin, and the false "done" rate did not drop. The Session runs the tests
 # itself and says in one line that no subagent reviewed; the user may still ask for a review. The
-# exemption is a bullet of its own that stands before the size rules (an exemption worded after an
+# exemption is the first bullet of Phase 2, before the risk-class and size rules (an exemption worded after an
 # order was skipped), is keyed on exit 3 and on exit 1 with no Harness registry on the machine at all
 # (the pilot ran on such machines; a broken profile or registry gets no exemption), counts
 # a ticket that names a review depth as a request for review, and hands a project with a profile back to
-# the size rules unchanged. The item is compared whole, up to the next bullet: a sentence added to it is
+# the two rules that follow it (risk class, then size as a hint) unchanged. The item is compared whole, up to the next bullet: a sentence added to it is
 # a change of the rule.
 noprof='**No profile — no reviewer by default.** When `profile` exits `3`, or `1` with no Harness registry, run no `worfy:reviewer` agent unless the user asks for a review; a ticket naming a review depth counts as asking. Run the project'"'"'s tests yourself and say in one line of the report that no subagent reviewed the change, and why. In a project with a profile, the two rules that follow decide.'
 item="${phase2#*'- **No profile — no reviewer by default.**'}"
