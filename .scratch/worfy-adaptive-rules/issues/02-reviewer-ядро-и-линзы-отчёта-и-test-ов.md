@@ -48,12 +48,16 @@ Ticket 18 гоняет вариант `c1` с головы PR Ticket-а 03, ко
 ## Готово, когда
 
 - [ ] `reviewer.md` короче не меньше чем на 5 000 знаков (`wc -c`; две линзы — около 6 200).
+  - evidence: test-run pass · `wc -c harness/agents/reviewer.md` exit 0: 22903 bytes, 28567 on 7d0ffa795 (5664 less) · mac - · cb194bc6c51eeca2f9ba46baf7c0c28b5475d87a
 - [ ] Shell test `agents-text.test.sh`: каждый абзац описаний «implementer's report» и «tests and interface» с main
       `7d0ffa795` найден в своём новом файле; в `reviewer.md` их нет. Удалённый абзац в новом файле — test красный
       (mutant: удалить абзац «The Evidence lines» из копии).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (706 passed); mutant without the Evidence lines paragraph exit 1 · mac - · cb194bc6c51eeca2f9ba46baf7c0c28b5475d87a
 - [ ] Shell test: `reviewer.md` называет оба пути, файлы существуют; переименование файла — test красный.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with the tests-and-interface lens file renamed exit 1 · mac - · cb194bc6c51eeca2f9ba46baf7c0c28b5475d87a
 - [ ] Прочие проверки `agents-text.test.sh` зелёные, в том числе «Read `not_verified` first» (`:754`), теперь в
       файле линзы.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (706 passed, 0 failed) · mac - · cb194bc6c51eeca2f9ba46baf7c0c28b5475d87a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -71,3 +75,29 @@ Ticket 18 гоняет вариант `c1` с головы PR Ticket-а 03, ко
 - `harness/skills/ship-ticket/reviewer-lens-implementer-report.md` (новый)
 - `harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md` (новый)
 - `harness/bin/tests/agents-text.test.sh`
+
+## Итог
+
+Две линзы перенесены в `harness/skills/ship-ticket/reviewer-lens-implementer-report.md` и
+`harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md` слово в слово. `reviewer.md` — 22 903 знака вместо
+28 567 (на 5 664 короче). Code story — [stories/02-reviewer-ядро-и-линзы-отчёта-и-test-ов.md](../stories/02-reviewer-ядро-и-линзы-отчёта-и-test-ов.md).
+
+Отличия от буквы Ticket-а:
+
+- **Строка выбора начинается с `Read`**, а не с «Lens "…": read …»: «Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/<файл>`
+  when the brief gives you the lens "<имя>", before the first check.» Так строки Implementer-а, и так их узнаёт
+  `skill_text` (`harness/bin/tests/skill-text.sh`): прежние проверки текста Reviewer-а (слова заглавными, ссылки на
+  несуществующие пути) видят линзу там, где её прочтёт агент.
+- **Одна фраза перед строками выбора**: файлы линз читаются только с этой линзой, а `CLAUDE_PLUGIN_ROOT` в них — папка
+  plugin-а (как в `harness/agents/implementer.md`): Claude Code подставляет путь только в определение агента.
+- **Строка «Plugin root:» третьей строкой** файла «implementer's report» — её требует
+  `harness/bin/tests/start-context.test.sh` у каждого файла skill-а с `${CLAUDE_PLUGIN_ROOT}`.
+- **Файл вне «Где в коде»: `harness/evals/lib/coverage.json`.** Без него красный
+  `test/contract/harness-evals-run.test.ts`: карта eval-ов называет каждый файл правил. «implementer's report» добавлен в
+  case `reviewer-verdict`, «tests and interface» — в `uncovered` (ни один case не даёт раннего review).
+
+Заметка для review: в перенесённом тексте «above» («the mutation rules above», «(above)» у временного HOME, «the format
+above») теперь указывает на `reviewer.md`, а не на текст выше в том же файле; слова не правились по условию Ticket-а.
+
+PR открыт против `main`, а не против ветки эпика: PR эпика #3139 ещё не влит, поэтому в PR есть два его commit-а.
+Gate fast не запускался (бриф запрещает на этом Mac); eval `reviewer-verdict` не запускался — он платный.
