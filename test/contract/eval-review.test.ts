@@ -525,7 +525,7 @@ describe('eval-review: the score', () => {
     const s = stand()
     s.answers({ control: 'src/a.ts:10: [high] a defect; scenario: x — y' })
     const labels = s.labels({ 1746: { head: s.head, base: s.base, known: ['src/a.ts:10'] } })
-    const run = s.run(['--variant', 'control=HEAD', '--variant', 'b=HEAD', '--pr', '1746', '--labels', labels, '--max-cost-usd', '5', '--out', s.out], {
+    const run = s.run(['--variant', 'control=HEAD', '--variant', 'b=HEAD', '--pr', '1746', '--labels', labels, '--max-cost-usd', '5', '--max-run-usd', '1', '--out', s.out], {
       FAKE_FAIL_VARIANTS: 'b',
     })
     expect(run.status, output(run)).toBe(1)

@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-adaptive-rules · Ticket: 01 · PR: - · Language: ru
 
 ## 2. Предел бюджета и предел запуска проверяются до любого вызова
 
-Code: `scripts/eval-review.mjs:165-176` · key lines: 165, 166, 168, 169, 171, 176
+Code: `scripts/eval-review.mjs:167-178` · key lines: 167, 168, 170, 171, 173, 178
 
 ```js
 if (options.costs.length === 0) usage(`--max-cost-usd <usd> is required: every run is paid`)
@@ -56,21 +56,25 @@ export function budgetAllows(spent, dearest, limit) {
 - Требование: [Что делаем, п. 2](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
 - Риски и пробелы test-ов: работает ли `--max-budget-usd` у установленного `claude`, проверено только на поддельном.
 
-## 4. Запуск без цены считается по своему пределу
+## 4. Запуск без цены или с ответом-ошибкой считается не меньше своего предела
 
-Code: `scripts/eval-review.mjs:485-488` · key lines: 486, 488
+Code: `scripts/eval-review.mjs:487-493` · key lines: 490, 491, 493
 
 ```js
       // A run with no cost in its answer (killed, crashed) is counted at the cap it was given: never as free.
-      record.cost_usd = answer?.costUsd ?? capUsd
-      record.cost_estimated = answer?.costUsd == null
-      noCostInRow = record.cost_estimated ? [...noCostInRow, entry.id] : []
+      // So is an error answer: a crash or start-up error may report a zeroed cost (sdk.d.ts, SDKResultError
+      // total_cost_usd), and a run stopped by its cap reports about the cap; it counts at no less than the cap.
+      const guessed = answer?.costUsd == null || (answer.isError && !limited)
+      record.cost_usd = answer?.costUsd == null ? capUsd : guessed ? Math.max(answer.costUsd, capUsd) : answer.costUsd
+      record.cost_estimated = guessed
+      noCostInRow = guessed ? [...noCostInRow, entry.id] : []
 ```
 
 - Что делает: запуск, убитый по timeout или упавший без JSON, стоит для бюджета столько, сколько ему разрешили
-  (`--max-budget-usd` этого запуска). Два таких подряд останавливают стенд с кодом 1.
+  (`--max-budget-usd` этого запуска). Ответ-ошибка (`is_error` или subtype `error_*`) стоит не меньше этого предела.
+  Два таких запуска подряд останавливают стенд с кодом 1; запуск с ценой сбрасывает счёт.
 - Почему здесь: review round 1 воспроизвёл, что прежнее `?? dearest` до первой цены давало 0, и все запуски шли с
-  пределом всего бюджета.
+  пределом всего бюджета. Review round 2 воспроизвёл то же для ответа `is_error: true, total_cost_usd: 0`.
 - Без него: упавшие запуски были бы бесплатными, и бюджет не остановил бы ни один.
 - Требование: [Что делаем, п. 2](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
 - Риски и пробелы test-ов: если настоящий `claude` при превышении `--max-budget-usd` тратит больше предела, счёт
@@ -107,7 +111,7 @@ export function runEnv(env, { harnessHome, ghConfigDir, pushUrl }) {
 
 ## 6. Совпадение находки с известной ошибкой
 
-Code: `scripts/eval-review/lib.mjs:299-305` · key lines: 300, 303
+Code: `scripts/eval-review/lib.mjs:302-308` · key lines: 303, 306
 
 ```js
 export function finds(finding, defect) {
@@ -128,7 +132,7 @@ export function finds(finding, defect) {
 
 ## 7. Вариант со сбоями не получает вердикта
 
-Code: `scripts/eval-review/lib.mjs:338-345` · key lines: 342, 344
+Code: `scripts/eval-review/lib.mjs:341-348` · key lines: 345, 347
 
 ```js
   const stop = []
@@ -154,7 +158,7 @@ Code: `scripts/eval-review/lib.mjs:338-345` · key lines: 342, 344
 
 `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts test/contract/eval-pilot.test.ts
 test/contract/eval-pilot-report.test.ts test/contract/harness-evals-outcome.test.ts
-test/contract/test-timeout-scale.test.ts` — exit 0, 391 test. 18 мутантов, каждый красный: среди них `?? 0` и
+test/contract/test-timeout-scale.test.ts` — exit 0, 394 test-а. 23 мутанта, каждый красный: среди них ответ-ошибка с нулевой ценой без оценки по пределу, счёт «подряд» без сброса после запуска с ценой, `?? 0` и
 `?? dearest` вместо `?? capUsd`, без остановки после двух запусков без цены, без отказа без `--max-budget-usd`, без
 `HARNESS_HOME`, без `GH_CONFIG_DIR`, без адреса push, `github` в копии profile, без запрещённых инструментов, без
 правила `incomplete`, без уборки `variants/` и `work/`. `pnpm typecheck` и `pnpm lint` — exit 0.
@@ -166,7 +170,7 @@ test/contract/test-timeout-scale.test.ts` — exit 0, 391 test. 18 мутант�
    Строки: `scripts/eval-review/lib.mjs:224`
 2. Первый запуск упал без JSON. Сколько он стоит для бюджета?
    Ответ: столько, сколько ему разрешили: его `--max-budget-usd`, а не 0.
-   Строки: `scripts/eval-review.mjs:486`
+   Строки: `scripts/eval-review.mjs:491`
 3. Почему у копии profile-я `github` равен `null`, если `GH_TOKEN` и так убран из окружения?
    Ответ: hook `gh-token-env.mjs` берёт аккаунт из profile-я и ставит `GH_TOKEN` заново, а `gh` находит token в
    keyring даже с пустым `GH_CONFIG_DIR`.
