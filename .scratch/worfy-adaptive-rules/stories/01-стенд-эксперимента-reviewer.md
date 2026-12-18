@@ -10,15 +10,18 @@ Kind: pr · Epic: worfy-adaptive-rules · Ticket: 01 · PR: - · Language: ru
 
 - Требование: [Что происходит](../issues/01-стенд-эксперимента-reviewer.md#что-происходит)
 
-## 2. Предел бюджета проверяется до любого вызова
+## 2. Предел бюджета и предел запуска проверяются до любого вызова
 
-Code: `scripts/eval-review.mjs:144-152` · key lines: 144, 145, 147, 152
+Code: `scripts/eval-review.mjs:165-176` · key lines: 165, 166, 168, 169, 171, 176
 
 ```js
 if (options.costs.length === 0) usage(`--max-cost-usd <usd> is required: every run is paid`)
 if (options.costs.length > 1) usage(`--max-cost-usd is given ${options.costs.length} times; give it once`)
 const limitUsd = parseCost(options.costs[0])
 if (limitUsd === null) usage(`--max-cost-usd takes a plain decimal above 0 and at most ${COST_CEILING_USD}, not "${options.costs[0]}"`)
+if (options.runCap !== undefined && options.runCap > limitUsd) usage(`--max-run-usd ${options.runCap} is above --max-cost-usd ${limitUsd}`)
+/** The cap of one run: --max-run-usd, else DEFAULT_RUN_USD, never above the limit. */
+const runCapUsd = options.runCap ?? Math.min(DEFAULT_RUN_USD, limitUsd)
 if (options.variants.length === 0) usage('give at least one --variant')
 const names = options.variants.map((v) => v.name)
 if (new Set(names).size !== names.length) usage('two variants have the same name')
@@ -27,16 +30,17 @@ if (!options.dryRun && process.env.CI !== undefined) usage('CI is in the environ
 ```
 
 - Что делает: без `--max-cost-usd`, с ним дважды, с нулём или больше 300 USD (`parseCost`) скрипт выходит с кодом 2;
-  в CI отказывает так же. Всё это — до чтения разметки и до `claude --help`.
-- Почему здесь: Ticket требует обязательный предел с потолком 300 и отказ в CI с кодом 2; проверка стоит сразу за
-  разбором аргументов, так что ни одна ветка кода до вызова не доходит без предела.
+  `--max-run-usd` выше общего предела — тоже. Без него предел запуска — 3 USD, но не выше общего предела. В CI запуск
+  отказан с кодом 2. Всё это — до чтения разметки и до `claude --help`.
+- Почему здесь: Ticket требует обязательный предел с потолком 300 и отказ в CI; предел запуска добавлен по review
+  round 1 (вердикт `REJECTED`, пункт 1).
 - Без него: опечатка в нулях или забытый предел дошли бы до платного вызова.
 - Требование: [Что делаем, п. 2 и 3](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
 - Риски и пробелы test-ов: `--dry-run` в CI разрешён намеренно (он ничего не зовёт); test на это не написан.
 
 ## 3. Остановка до запуска, который может превысить предел
 
-Code: `scripts/eval-review/lib.mjs:183-186` · key lines: 185
+Code: `scripts/eval-review/lib.mjs:222-225` · key lines: 224
 
 ```js
 export function budgetAllows(spent, dearest, limit) {
@@ -50,12 +54,60 @@ export function budgetAllows(spent, dearest, limit) {
 - Почему здесь: правило бюджета названо в Ticket-е дословно; чистая функция в `lib.mjs`, место — из «Где в коде».
 - Без него: стенд остановился бы только после превышения, на запуске, который его перешёл.
 - Требование: [Что делаем, п. 2](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
-- Риски и пробелы test-ов: первый запуск ничем не ограничен, кроме `--max-budget-usd` самого `claude`, если его
-  называет `claude --help`; работает ли этот флаг у установленного `claude`, проверено только на поддельном.
+- Риски и пробелы test-ов: работает ли `--max-budget-usd` у установленного `claude`, проверено только на поддельном.
 
-## 4. Совпадение находки с известной ошибкой
+## 4. Запуск без цены считается по своему пределу
 
-Code: `scripts/eval-review/lib.mjs:260-266` · key lines: 261, 264
+Code: `scripts/eval-review.mjs:485-488` · key lines: 486, 488
+
+```js
+      // A run with no cost in its answer (killed, crashed) is counted at the cap it was given: never as free.
+      record.cost_usd = answer?.costUsd ?? capUsd
+      record.cost_estimated = answer?.costUsd == null
+      noCostInRow = record.cost_estimated ? [...noCostInRow, entry.id] : []
+```
+
+- Что делает: запуск, убитый по timeout или упавший без JSON, стоит для бюджета столько, сколько ему разрешили
+  (`--max-budget-usd` этого запуска). Два таких подряд останавливают стенд с кодом 1.
+- Почему здесь: review round 1 воспроизвёл, что прежнее `?? dearest` до первой цены давало 0, и все запуски шли с
+  пределом всего бюджета.
+- Без него: упавшие запуски были бы бесплатными, и бюджет не остановил бы ни один.
+- Требование: [Что делаем, п. 2](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
+- Риски и пробелы test-ов: если настоящий `claude` при превышении `--max-budget-usd` тратит больше предела, счёт
+  стенда занижен; проверить это можно только платным запуском.
+
+## 5. Что достаётся запуску
+
+Code: `scripts/eval-review/lib.mjs:205-216` · key lines: 206, 210, 211, 213, 214
+
+```js
+export function runEnv(env, { harnessHome, ghConfigDir, pushUrl }) {
+  const out = Object.fromEntries(Object.entries(env).filter(([key]) => !DROPPED_VARIABLES.includes(key)))
+  const count = /^\d+$/.test(out.GIT_CONFIG_COUNT ?? '') ? Number(out.GIT_CONFIG_COUNT) : 0
+  return {
+    ...out,
+    HARNESS_HOME: harnessHome,
+    GH_CONFIG_DIR: ghConfigDir,
+    GIT_CONFIG_COUNT: String(count + 1),
+    [`GIT_CONFIG_KEY_${count}`]: 'remote.origin.pushurl',
+    [`GIT_CONFIG_VALUE_${count}`]: pushUrl,
+  }
+}
+```
+
+- Что делает: убирает ключи API, токены GitHub и переменные eval-прогона; даёт свою папку состояния Harness (копия
+  реестра и profile-ей, у которых `github` — `null`), пустой `GH_CONFIG_DIR` и адрес push, где нет репозитория.
+- Почему здесь: Reviewer работает на хосте в `bypassPermissions`; review round 1 (пункт 2) показал, что hook
+  `gh-token-env.mjs` копии плагина ставит `GH_TOKEN` заново, а снимок — worktree основного репозитория.
+- Без него: запуск мог бы сделать `git push` в настоящий remote, писать комментарии в PR и писать в настоящее
+  состояние Harness.
+- Требование: [Что делаем, п. 3](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
+- Риски и пробелы test-ов: `HOME` настоящий (в нём вход подписки); `gh` находит token в системном keyring, поэтому
+  защита от `gh` — `--disallowedTools` и отсутствие `hosts.yml`, а не отсутствие входа.
+
+## 6. Совпадение находки с известной ошибкой
+
+Code: `scripts/eval-review/lib.mjs:299-305` · key lines: 300, 303
 
 ```js
 export function finds(finding, defect) {
@@ -72,60 +124,50 @@ export function finds(finding, defect) {
 - Почему здесь: правило совпадения записано в spec-е («Решено при нарезке», контроль эксперимента) и в Ticket-е.
 - Без него: долю найденных ошибок нечем было бы считать.
 - Требование: [Что делаем, п. 5](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
-- Риски и пробелы test-ов: находка, где путь и строка записаны не в форме `path:line: [severity]`, не читается вовсе.
+- Риски и пробелы test-ов: находка не в форме `path:line: [severity]` не читается вовсе.
 
-## 5. Условие остановки варианта
+## 7. Вариант со сбоями не получает вердикта
 
-Code: `scripts/eval-review/lib.mjs:300-319` · key lines: 305, 318
+Code: `scripts/eval-review/lib.mjs:338-345` · key lines: 342, 344
 
 ```js
-      const theirs = controlKeys.get(pr)
-      if (!theirs) continue
-      controlFound += theirs.size
-      for (const key of theirs) if (found.has(key)) kept++
-    }
-    const lost = controlFound - kept
-    const all = runs.filter((r) => r.variant === name)
-    out[name] = {
-      runs: mine.length,
-      known_found: mine.reduce((n, r) => n + r.found.length, 0),
-      control_found: controlFound,
-      lost,
-      share: controlFound === 0 ? null : kept / controlFound,
-      new: mine.reduce((n, r) => n + r.new.length, 0),
-      cost_usd: sum(all.map((r) => r.cost_usd)),
-      tokens: sum(all.map((r) => r.tokens?.total)),
-      duration_ms: sum(all.map((r) => r.duration_ms)),
-    }
-    if (name !== control && lost * 10 > controlFound) stop.push(`stop: ${name}`)
-  }
+  const stop = []
+  const incomplete = []
+  for (const { name } of variants) {
+    const failedRuns = runs.filter(
+      (r) => r.variant === name && FAILED_STATUSES.includes(r.status) && (name === control ? (r.known?.length ?? 0) > 0 : (controlKeys.get(r.pr)?.size ?? 0) > 0),
+    ).length
+    if (failedRuns > 0) incomplete.push(`incomplete: ${name} ${failedRuns}`)
+    const mine = counted.filter((r) => r.variant === name)
 ```
 
-- Что делает: по PR, где засчитаны и вариант, и контроль, считает, сколько ошибок, найденных контролем, вариант
-  потерял; больше одной из каждых десяти — строка `stop: <вариант>`.
-- Почему здесь: условие остановки — решение владельца 3 в spec-е; что контроль — вариант `control`, иначе первый,
-  решено в этом Ticket-е.
-- Без него: Ticket 18 считал бы остановку вручную.
+- Что делает: запуски `error`, `timeout` и `limit` варианта на PR, где контроль нашёл известную ошибку (у контроля —
+  на PR с известной ошибкой), дают строку `incomplete: <вариант> <n>`, и стенд выходит с кодом 1. `env-failed` в счёт
+  не идёт.
+- Почему здесь: review round 1 (пункт 3) показал, что сбой выводил PR из знаменателя, и вариант со сбоями на нужных
+  PR получал долю 1,0 без `stop:`. Выбран вариант «нет вердикта», а не «засчитать потерянными»: см. «Итог».
+- Без него: вариант, упавший на PR с ошибками, прошёл бы как не потерявший ни одной.
 - Требование: [Что делаем, п. 5](../issues/01-стенд-эксперимента-reviewer.md#что-делаем)
-- Риски и пробелы test-ов: PR, где у контроля запуск упал, выпадает из сравнения для всех вариантов; это не
-  отмечается отдельной строкой.
+- Риски и пробелы test-ов: правило `stop:` (`lost * 10 > controlFound`) считается только по PR, где засчитаны оба.
 
-## 6. Как проверено
+## 8. Как проверено
 
 `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts test/contract/eval-pilot.test.ts
 test/contract/eval-pilot-report.test.ts test/contract/harness-evals-outcome.test.ts
-test/contract/test-timeout-scale.test.ts` — exit 0, 382 test-а. Мутанты: без `spent + dearest` в `budgetAllows`,
-`>=` вместо `>` в условии остановки, без ключей API в `DROPPED_VARIABLES`, без отказа в CI, допуск 16 строк вместо 15,
-`--dry-run` без раннего выхода — каждый красный. `pnpm typecheck` и `pnpm lint` — exit 0.
+test/contract/test-timeout-scale.test.ts` — exit 0, 391 test. 18 мутантов, каждый красный: среди них `?? 0` и
+`?? dearest` вместо `?? capUsd`, без остановки после двух запусков без цены, без отказа без `--max-budget-usd`, без
+`HARNESS_HOME`, без `GH_CONFIG_DIR`, без адреса push, `github` в копии profile, без запрещённых инструментов, без
+правила `incomplete`, без уборки `variants/` и `work/`. `pnpm typecheck` и `pnpm lint` — exit 0.
 
 ## Проверить себя
 
 1. Почему второй запуск при пределе 1 USD и цене 0,6 не стартует, хотя потрачено меньше предела?
    Ответ: перед запуском к потраченному прибавляется самый дорогой запуск до сих пор: 0,6 + 0,6 больше 1.
-   Строки: `scripts/eval-review/lib.mjs:185`
-2. Вариант потерял ровно одну из десяти ошибок контроля. Будет ли `stop:`?
-   Ответ: нет: условие строгое, `lost * 10 > controlFound`, 10 не больше 10.
-   Строки: `scripts/eval-review/lib.mjs:318`
-3. Почему находка `low` в той же строке, что известная ошибка, не находит её?
-   Ответ: `finds` сразу отвергает всё, кроме `high` и `med`.
-   Строки: `scripts/eval-review/lib.mjs:261`
+   Строки: `scripts/eval-review/lib.mjs:224`
+2. Первый запуск упал без JSON. Сколько он стоит для бюджета?
+   Ответ: столько, сколько ему разрешили: его `--max-budget-usd`, а не 0.
+   Строки: `scripts/eval-review.mjs:486`
+3. Почему у копии profile-я `github` равен `null`, если `GH_TOKEN` и так убран из окружения?
+   Ответ: hook `gh-token-env.mjs` берёт аккаунт из profile-я и ставит `GH_TOKEN` заново, а `gh` находит token в
+   keyring даже с пустым `GH_CONFIG_DIR`.
+   Строки: `scripts/eval-review/lib.mjs:210`
