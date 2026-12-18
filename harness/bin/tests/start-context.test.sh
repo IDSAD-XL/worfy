@@ -13,7 +13,8 @@
 #     exit 1;
 #   - the parts the Harness does not write (the user's rules, the instructions, the profile) blown up:
 #     shown with their size, not counted, exit 0; common.md blown up: every agent red; writing.md
-#     counted for the reviewer and the verifier only, as the hook adds it by agent_type;
+#     counted for the reviewer and the verifier only, as the hook adds it by agent_type; shell-claude.md
+#     counted for all four, as the hook adds it to a Claude Code input;
 #   - a part blown up above the threshold: exit 1, the red line names the agent and its largest
 #     part — a definition (the reviewer and the verifier, which shares it), then a skill (the
 #     implementer only);
@@ -208,7 +209,21 @@ want_user="${want_rules#* }"
 [ "$got" = "$want_user $want_user $want_user $want_user" ] \
     && ok "writing.md: the user's rules are measured apart for every agent, writing not among them ($want_user B)" \
     || bad "writing.md: the user's rules part is $got B, want $want_user for each agent"
-rm -f "$H/hooks/rules/writing.md"
+# rules/shell-claude.md goes between common.md and writing.md for a Claude Code input, the one start-context hands the
+# hook: a counted part of its own for all four agents, the blank line before it included; writing.md stays counted for
+# the reviewer and the verifier alone, and the user's rules stay apart.
+printf '%s\n' '## Shell rules' '' 'Delete by a literal path under `${CLAUDE_PLUGIN_ROOT}`.' '' >"$H/hooks/rules/shell-claude.md"
+run "$H/bin/start-context" --profile "$(tn "$P")" --instructions "$(tn "$T/instr-a")" --json
+want_shell=$(( $(spelled "$H/hooks/rules/shell-claude.md" strip) + 2 ))
+got="$(field 'j.agents.map((a) => a.agent + ":" + (a.parts.find((p) => p.name === "rules shell-claude.md (SubagentStart hook)" && p.counted)?.bytes ?? "none")).join(" ")')"
+[ "$rc" = 0 ] && [ "$got" = "implementer:$want_shell reviewer:$want_shell verifier:$want_shell scout:$want_shell" ] \
+    && ok "shell-claude.md: counted for all four agents ($want_shell B, plugin root at 150 bytes)" \
+    || bad "shell-claude.md: exit $rc, $got, want $want_shell B for each agent"
+got="$(field 'j.agents.map((a) => a.agent + ":" + (a.parts.find((p) => p.name === "rules writing.md (SubagentStart hook)" && p.counted)?.bytes ?? "none") + ":" + a.parts.find((p) => p.name.startsWith("rules of the user")).bytes).join(" ")')"
+[ "$got" = "implementer:none:$want_user reviewer:$want_writing:$want_user verifier:$want_writing:$want_user scout:none:$want_user" ] \
+    && ok "shell-claude.md: writing.md still counted for the reviewer and the verifier, the user's rules apart" \
+    || bad "shell-claude.md: writing and user parts $got, want writing $want_writing B for the reviewer and the verifier, user $want_user B"
+rm -f "$H/hooks/rules/writing.md" "$H/hooks/rules/shell-claude.md"
 
 # --- 3. The real texts of this Harness, a fixture rules.md of 23 KB -------------------------------
 R="$T/real-profile"; mkdir -p "$R"

@@ -1,7 +1,8 @@
 # 11: Правила по окружению — раздел про команды shell с подтверждением только для Claude Code
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T13:27Z
+Branch: worfy-adaptive-rules/11
 Blocked by: 10
 Source: [spec.md](../spec.md), «Таблица решений», B1 («особенности shell, unattended и провайдера подключать по
 окружению»); «Claude Code и Codex»

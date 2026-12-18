@@ -61,6 +61,7 @@ if (typeof v === "string") process.stdout.write(v + "\n")' "$T/out" "$1" 2>/dev/
 [ -f "$RULES/common.md" ] && ok "common.md exists" || bad "common.md missing"
 [ -f "$RULES/product.md" ] && ok "product.md exists" || bad "product.md missing"
 [ -f "$RULES/assistant.md" ] && ok "assistant.md exists" || bad "assistant.md missing"
+[ -f "$RULES/shell-claude.md" ] && ok "shell-claude.md exists" || bad "shell-claude.md missing"
 
 parts=()
 for f in "$RULES"/*.md; do [ -f "$f" ] && parts+=("$f"); done
@@ -76,6 +77,9 @@ for f in ${parts[@]+"${parts[@]}"}; do
         # The short part is the orchestrator rules of a folder no profile covers: the same label (section 2c).
         orchestrator | orchestrator-no-profile) want="# worfy Harness — orchestrator rules" ;;
         common) want="# worfy Harness — common rules" ;;
+        # The part shell-claude goes on the part common in one text (section 5c): it opens with its section, which the
+        # agents name as a section of the common rules, not with a label of its own.
+        shell-claude) want="## Shell commands without a confirmation" ;;
         *) want="# worfy Harness — $name rules" ;;
     esac
     [ "$first" = "$want" ] && ok "$name.md: first line is the label" || bad "$name.md: first line is '$first'"
@@ -109,12 +113,16 @@ IN_PROJECT=(CLAUDE_GATE_CONFIG="$REG/registry.json" CLAUDE_PROFILES_DIR="$REG/pr
 project_env() { reg=(); [ "$1" = orchestrator ] && reg=("${IN_PROJECT[@]}"); return 0; }
 ctx() { out_field additionalContext; }
 event() { out_field hookEventName; }
-# part_with_root <part>: the part as inject-rules hands it to a recipient that also gets the part writing (section 5b),
-# the plugin root /opt/worfy-plugin: for common, common.md, one blank line and writing.md; any other part alone.
+# part_with_root <part>: the part as inject-rules hands it to a Claude Code recipient that also gets the part writing
+# (sections 5b, 5c), the plugin root /opt/worfy-plugin: for common, common.md, shell-claude.md and writing.md with one
+# blank line between them; any other part alone.
 part_with_root() {
     local t
     t="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md")"
-    [ "$1" = common ] && t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/writing.md")"
+    if [ "$1" = common ]; then
+        t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/shell-claude.md")"
+        t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/writing.md")"
+    fi
     printf '%s\n' "$t"
 }
 
@@ -585,11 +593,14 @@ cmp -s "$T/want" "$T/ctx" && ok "cut user rules: trailing white space before the
 
 # A file whose first line alone does not fit: the part as before and one line on stderr naming the
 # file, not a note with no rules under it. A leading line of spaces changes nothing.
-# $1 part, $2 plugin root (no '#'); common with the part writing after it, as part_with_root.
+# $1 part, $2 plugin root (no '#'); common with the parts shell-claude and writing after it, as part_with_root.
 part_root() {
     local t
     t="$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/$1.md")"
-    [ "$1" = common ] && t="$t"$'\n\n'"$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/writing.md")"
+    if [ "$1" = common ]; then
+        t="$t"$'\n\n'"$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/shell-claude.md")"
+        t="$t"$'\n\n'"$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/writing.md")"
+    fi
     printf '%s\n' "$t"
 }
 stderr_names_file() { local e; e="$(cat "$T/err")"; [[ "$e" == *"$HARNESS_HOME/user/rules.md"* || "${e//\\//}" == *"$HH_N/user/rules.md"* ]]; }
@@ -765,6 +776,10 @@ COMMON_TOPICS=(
     'Deployed|live endpoint'
     'Subagent claims|is a claim, not a fact|Re-read the line'
     'Context hygiene|Context hygiene|minimal fragment|`Edit`|compress|Unbounded output|only what changed'
+)
+# The section on the shell commands Claude Code asks a person to confirm is the part shell-claude, which a Claude Code
+# input gets after common (section 5c): its topics are searched there alone.
+SHELL_TOPICS=(
     'Shell commands without a confirmation|Shell commands without a confirmation|asks a human before the shell commands below, even in `bypassPermissions`, and no allow rule lets them through|In a session without a human|the request is denied and the step breaks'
     'rm target that could shrink to a folder|`rm` or `rmdir` whose target could shrink to `/` or to a whole folder|a glob after `cd`|`$VAR/` followed by a glob, another `$VAR`, a `/` or nothing|`rm -rf "$M/$d"`|even when the folder came from `mktemp -d`|Delete by a literal path|by a variable and a fixed name (`rm -f "$L/holder.json"`)|make a new one with `mktemp -d`; do not clean the old one'
     'Multi-line -c script from a file|A multi-line `sh -c`, `bash -c` or `zsh -c` script that may delete something and that Claude Code could not check|`zmodload`|Put a multi-line script into a file in your own scratchpad subdirectory and run the file (`zsh -f <file>`)'
@@ -793,6 +808,7 @@ check_topics() {
 ORCH_SKILL="$HARNESS/skills/orchestrator-rules/SKILL.md"
 check_topics "$all" "${ORCH_TOPICS[@]}"
 check_topics "$RULES/common.md" "${COMMON_TOPICS[@]}"
+check_topics "$RULES/shell-claude.md" "${SHELL_TOPICS[@]}"
 # The half of Plain language a recipient writing prose for a person needs (worfy-adaptive-rules 10, RFC B1) is the part
 # writing: its topics are searched there alone (section 5b checks that none of its sentences is left in common.md).
 WRITING_TOPICS=(
@@ -1026,11 +1042,14 @@ exit12='- `1` / `2` — the profile or registry is broken. Report it; do not gue
     && ok "orchestrator.md Project profile: the exit 1/2 bullet, whole, is the last one" \
     || bad "orchestrator.md Project profile: the exit 1/2 bullet differs or is followed by more text"
 
-# common.md holds exactly Plain language, Evidence before "green", Context hygiene and Shell commands
-# without a confirmation (the agents point at that section by its name).
+# common.md holds exactly Plain language, Evidence before "green" and Context hygiene; shell-claude.md holds exactly
+# Shell commands without a confirmation (the agents point at that section by its name; section 5c).
 heads="$(grep '^## ' "$RULES/common.md" 2>/dev/null | tr '\n' '|')"
-[ "$heads" = '## Plain language|## Evidence before "green"|## Context hygiene|## Shell commands without a confirmation|' ] \
-    && ok "common.md sections: Plain language, Evidence, Context hygiene, Shell commands" || bad "common.md sections: $heads"
+[ "$heads" = '## Plain language|## Evidence before "green"|## Context hygiene|' ] \
+    && ok "common.md sections: Plain language, Evidence, Context hygiene" || bad "common.md sections: $heads"
+heads="$(grep '^## ' "$RULES/shell-claude.md" 2>/dev/null | tr '\n' '|')"
+[ "$heads" = '## Shell commands without a confirmation|' ] \
+    && ok "shell-claude.md sections: Shell commands without a confirmation" || bad "shell-claude.md sections: $heads"
 for p in 'Phase 0' 'Quota' 'Default loop' 'Phase 2' 'Phase 3' 'Delegate by default' 'Subagent contract'; do
     if grep -qF "$p" "$RULES/common.md" 2>/dev/null; then bad "common.md carries the orchestrator topic $p"; else ok "common.md has no $p"; fi
 done
@@ -1100,15 +1119,19 @@ mkdir -p "$W_HH/user"
 printf 'Rule of the user: keep it short.\n' >"$W_HH/user/rules.md"
 W_USER=$'\n\n## User rules\n\nRule of the user: keep it short.'
 W_COMMON="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/common.md")"
+# A Claude Code input gets the part shell-claude right after common (section 5c); a Codex input does not.
+W_SHELL="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/shell-claude.md")"
+W_COMMON_SHELL="$W_COMMON"$'\n\n'"$W_SHELL"
 W_BOTH="$(part_with_root common)"
+W_CODEX="$W_COMMON"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/writing.md")"
 # sub_start <agent_type>: the SubagentStart input of Claude Code for a Subagent of that type.
 sub_start() { printf '{"session_id":"t-1","transcript_path":"/tmp/t.jsonl","cwd":"%s","hook_event_name":"SubagentStart","agent_id":"a-1","agent_type":"%s"}' "$REGD" "$1"; }
 for agent in worfy:implementer worfy:scout; do
     run_inject common "$(sub_start "$agent")" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$W_HH"
     c="$(ctx)"
-    [ "$rc" -eq 0 ] && [ "$c" = "$W_COMMON$W_USER" ] && [ ! -s "$T/err" ] \
-        && ok "SubagentStart $agent: common and the user's rules, no part writing" \
-        || bad "SubagentStart $agent: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + the user's rules"
+    [ "$rc" -eq 0 ] && [ "$c" = "$W_COMMON_SHELL$W_USER" ] && [ ! -s "$T/err" ] \
+        && ok "SubagentStart $agent: common, shell-claude and the user's rules, no part writing" \
+        || bad "SubagentStart $agent: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + shell-claude + the user's rules"
     [[ "$c" != *'Metaphors are the failure mode'* && "$c" != *'**Self-check before sending.**'* && "$c" != *'# worfy Harness — writing rules'* ]] \
         && ok "SubagentStart $agent: no text of writing.md" || bad "SubagentStart $agent: carries text of writing.md"
     [[ "$c" == *'**Codes carry their meaning.**'* && "$c" == *'**Which language.**'* && "$c" == *'Rule of the user: keep it short.'* ]] \
@@ -1127,10 +1150,13 @@ for who in main worfy:reviewer worfy:critic general-purpose codex-subagent codex
         codex-session) input="$W_CODEX_START" ;;
         *) input="$(sub_start "$who")" ;;
     esac
+    # A Claude Code recipient gets shell-claude between common and writing; a Codex one goes without it (section 5c).
+    want="$W_BOTH" what="common, shell-claude, writing"
+    case "$who" in codex-*) want="$W_CODEX" what="common, writing" ;; esac
     run_inject common "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$W_HH"
-    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_BOTH$W_USER" ] && [ ! -s "$T/err" ] \
-        && ok "$who: common, then writing whole, then the user's rules" \
-        || bad "$who: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + writing + the user's rules"
+    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$want$W_USER" ] && [ ! -s "$T/err" ] \
+        && ok "$who: $what whole, then the user's rules" \
+        || bad "$who: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not $what + the user's rules"
 done
 # The saving: the implementer's rules are at least 1,000 characters shorter than common.md of main 7d0ffa795 as the
 # hook printed it (6,739 characters, trailing newline cut; Plain language was 2,414 of them). The plugin root stays
@@ -1141,15 +1167,96 @@ n="$(ctx | chars)"
 [ "$n" -gt 0 ] && [ $((OLD_COMMON_CHARS - n)) -ge 1000 ] \
     && ok "worfy:implementer: $n characters, $((OLD_COMMON_CHARS - n)) fewer than before the split (>= 1000)" \
     || bad "worfy:implementer: $n characters, $((OLD_COMMON_CHARS - n)) fewer than before the split (want >= 1000)"
-# writing.md cannot be read: common still goes, with one line on stderr.
+# writing.md cannot be read: common (with shell-claude, for this Claude Code input) still goes, with one line on stderr.
 W_PLUGIN="$T/plugin-no-writing"
 mkdir -p "$W_PLUGIN/hooks/rules"
 cp "$INJECT" "$HOOKS/codex-input.mjs" "$HOOKS/eval-env.cjs" "$HOOKS/gate-paths.mjs" "$W_PLUGIN/hooks/"
-cp "$RULES/common.md" "$W_PLUGIN/hooks/rules/"
+cp "$RULES/common.md" "$RULES/shell-claude.md" "$W_PLUGIN/hooks/rules/"
 (printf '%s' "$W_MAIN" | env CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none" node "$W_PLUGIN/hooks/inject-rules.mjs" common >"$T/out" 2>"$T/err"); rc=$?
-[ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_COMMON" ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "rules part 'writing' not injected" "$T/err" \
-    && ok "no writing.md: common alone, one line on stderr" \
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_COMMON_SHELL" ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "rules part 'writing' not injected" "$T/err" \
+    && ok "no writing.md: common and shell-claude alone, one line on stderr" \
     || bad "no writing.md: rc=$rc, stderr '$(head -c 200 "$T/err")'"
+
+# --- 5c. The part shell-claude, by vendor -------------------------------------------------------------
+# The section "Shell commands without a confirmation" is about Claude Code: which shell commands it asks a person to
+# confirm even in bypassPermissions, and what to do in a Session without a person. Codex runs the same hooks.json and
+# would pay for the text on every model call. So the section is a part of its own, shell-claude.md, word for word, and
+# inject-rules.mjs prints it right after common for a Claude Code input only (isCodexInput of codex-input.mjs), before
+# writing: a Claude Code recipient reads the same text as before the split. Every recipient on Claude Code gets it, an
+# implementer and a scout too: they run the shell. A Codex input gets common and writing, as section 5b checks whole.
+# Every sentence of the section at main 7d0ffa795, before the split, is in shell-claude.md and not in common.md.
+# Searched as one line with whitespace runs collapsed.
+SHELL_SENTENCES=(
+    '## Shell commands without a confirmation'
+    'Claude Code asks a human before the shell commands below, even in `bypassPermissions`, and no allow rule lets them through.'
+    'In a session without a human (an unattended run) the request is denied and the step breaks.'
+    '- `rm` or `rmdir` whose target could shrink to `/` or to a whole folder: a glob after `cd` (`rm -rf *`), or `$VAR/` followed by a glob, another `$VAR`, a `/` or nothing (`rm -rf "$M/$d"`, `rm -rf $T/*`), even when the folder came from `mktemp -d`.'
+    'Delete by a literal path (`rm -rf /tmp/x/trace`) or by a variable and a fixed name (`rm -f "$L/holder.json"`).'
+    'Need a clean folder — make a new one with `mktemp -d`; do not clean the old one.'
+    'An `rm` in a loop or a condition is as unresolvable: name every target in one `rm`.'
+    $'- A multi-line `sh -c`, `bash -c` or `zsh -c` script that may delete something and that Claude Code could not check (zsh built-ins such as `zmodload` count), or one fed to a shell as a here-document (`bash <<\'EOF\'`).'
+    'Put a multi-line script into a file in your own scratchpad subdirectory and run the file (`zsh -f <file>`).'
+    '- With isolation `"worktree"`, git that Claude Code cannot prove stays in the tree: one git command per call, literal paths, no `$(…)`, loops or `xargs`; read main by `git show origin/main:<path>`, not by `cd` to the shared checkout.'
+    $'Quote a glob argument (`--include=\'*.ts\'`): zsh stops at one that matches nothing.'
+    'In a session without a human a question is refused too: there, do not call `AskUserQuestion`.'
+    $'Decide by the project\'s rules, recorded decisions and the brief; say so in the report.'
+    'A choice only the user can make (money, deleted data, an irreversible step, an unrecorded direction) goes into the ticket as a question; go on with work it does not block.'
+)
+cw_shell="$(tr '\n' ' ' <"$RULES/shell-claude.md" 2>/dev/null | tr -s ' ')"
+for s in "${SHELL_SENTENCES[@]}"; do
+    [[ "$cw_shell" == *"$s"* && "$cw_common" != *"$s"* ]] \
+        && ok "shell sentence in shell-claude.md, not in common.md: ${s:0:60}" || bad "shell sentence not in shell-claude.md alone: $s"
+done
+# shell-claude.md is that section and nothing else: its text, whitespace collapsed, is the sentences above in order.
+want_shell="$(printf '%s ' "${SHELL_SENTENCES[@]}" | sed 's/ $//')"
+[ "$(printf '%s' "$cw_shell" | sed 's/ $//')" = "$want_shell" ] \
+    && ok "shell-claude.md: the section of main 7d0ffa795, word for word, nothing added" \
+    || bad "shell-claude.md differs from the section of main 7d0ffa795"
+
+# A Claude Code input: the main Session (SessionStart) and every Subagent (SubagentStart), an implementer and a scout
+# included, get the text of shell-claude.md right after common.
+for who in main worfy:implementer worfy:scout worfy:reviewer; do
+    case "$who" in
+        main) input="$W_MAIN" ;;
+        *) input="$(sub_start "$who")" ;;
+    esac
+    run_inject common "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none"
+    c="$(ctx)"
+    [ "$rc" -eq 0 ] && [[ "$c" == "$W_COMMON_SHELL"* ]] && [ ! -s "$T/err" ] \
+        && ok "Claude Code $who: shell-claude.md right after common" \
+        || bad "Claude Code $who: rc=$rc, stderr '$(head -c 200 "$T/err")', no shell-claude.md right after common"
+done
+# A Codex input: no text of shell-claude.md, whatever its agent; common and writing are there (section 5b checks the
+# whole text). A Codex SubagentStart of the implementer the installer writes (worfy-implementer) too.
+W_CODEX_IMPL="${W_CODEX_SUB/\"agent_type\":\"default\"/\"agent_type\":\"worfy-implementer\"}"
+for who in codex-session codex-subagent codex-implementer; do
+    case "$who" in
+        codex-session) input="$W_CODEX_START" ;;
+        codex-subagent) input="$W_CODEX_SUB" ;;
+        codex-implementer) input="$W_CODEX_IMPL" ;;
+    esac
+    run_inject common "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none"
+    c="$(ctx)"
+    [ "$rc" -eq 0 ] && [ "$c" = "$W_CODEX" ] && [ ! -s "$T/err" ] \
+        && ok "Codex $who: common and writing, no shell-claude.md" \
+        || bad "Codex $who: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + writing"
+    [[ "$c" != *'## Shell commands without a confirmation'* && "$c" != *'AskUserQuestion'* && "$c" != *'bypassPermissions'* ]] \
+        && ok "Codex $who: no text of shell-claude.md" || bad "Codex $who: carries text of shell-claude.md"
+done
+# shell-claude.md cannot be read: a Claude Code input still gets common and writing, with one line on stderr; a Codex
+# input, which never reads the file, gets the same and says nothing.
+S_PLUGIN="$T/plugin-no-shell"
+mkdir -p "$S_PLUGIN/hooks/rules"
+cp "$INJECT" "$HOOKS/codex-input.mjs" "$HOOKS/eval-env.cjs" "$HOOKS/gate-paths.mjs" "$S_PLUGIN/hooks/"
+cp "$RULES/common.md" "$RULES/writing.md" "$S_PLUGIN/hooks/rules/"
+(printf '%s' "$W_MAIN" | env CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none" node "$S_PLUGIN/hooks/inject-rules.mjs" common >"$T/out" 2>"$T/err"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_CODEX" ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "rules part 'shell-claude' not injected" "$T/err" \
+    && ok "no shell-claude.md, Claude Code: common and writing, one line on stderr" \
+    || bad "no shell-claude.md, Claude Code: rc=$rc, stderr '$(head -c 200 "$T/err")'"
+(printf '%s' "$W_CODEX_START" | env CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none" node "$S_PLUGIN/hooks/inject-rules.mjs" common >"$T/out" 2>"$T/err"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_CODEX" ] && [ ! -s "$T/err" ] \
+    && ok "no shell-claude.md, Codex: common and writing, nothing on stderr" \
+    || bad "no shell-claude.md, Codex: rc=$rc, stderr '$(head -c 200 "$T/err")'"
 
 # --- 6. Machine-read strings and Cyrillic --------------------------------------------------------
 

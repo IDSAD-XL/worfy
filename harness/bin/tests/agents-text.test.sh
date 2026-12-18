@@ -882,13 +882,14 @@ the verdict on the first line :: The first line of the answer is the verdict, `E
 EOF
 
 # --- 12. implementer, reviewer: deletes and -c scripts by the common rules -------------------
-# The full rule lives once, in hooks/rules/common.md, which every session and subagent gets. The
-# agents point at its section by name and keep no second copy of it.
-COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/common.md}"
+# The full rule lives once, in hooks/rules/shell-claude.md, which the hook of the common rules hands every
+# Claude Code session and subagent right after common.md. The agents point at its section by name and keep no
+# second copy of it.
+COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/shell-claude.md}"
 SHELL_REF='Deleting files and multi-line `sh -c` scripts follow the common rules, section "Shell commands without a confirmation"'
 if grep -qx '## Shell commands without a confirmation' "$COMMON" 2>/dev/null; then
-    ok "common.md has the section the agents point at"
-else bad "common.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
+    ok "shell-claude.md has the section the agents point at"
+else bad "shell-claude.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
 for a in implementer reviewer; do
     if flat "$a" | grep -qF -- "$SHELL_REF"; then ok "$a: points at the common rule on deletes and -c scripts"
     else bad "$a: no reference '$SHELL_REF'"; fi

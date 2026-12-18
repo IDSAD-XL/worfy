@@ -13,7 +13,7 @@
 // are one constant per agent.
 //
 // Only the parts the Harness writes count toward the threshold: the definition, rules/common.md,
-// rules/writing.md where the agent gets it, and the skill. The others — the constant, the user's rules, the instructions, the brief, the profile —
+// rules/shell-claude.md, rules/writing.md where the agent gets it, and the skill. The others — the constant, the user's rules, the instructions, the brief, the profile —
 // are measured and printed on their own lines, but not counted: the Harness cannot shorten them.
 //
 //   tokens = (sum of the bytes of the counted parts) / BYTES_PER_TOKEN        (against THRESHOLD)
@@ -23,9 +23,10 @@
 //   - definition    agents/<definition>.md without its frontmatter, ${CLAUDE_PLUGIN_ROOT} spelled
 //                   out as Claude Code passes it, at a worst-case length (ROOT_BYTES below);
 //   - rules         what hooks/inject-rules.mjs common prints for a SubagentStart event of the
-//                   agent's agent_type in the current folder, in up to three parts: rules/common.md
-//                   (counted), rules/writing.md (counted; the hook adds it for the reviewer and the
-//                   verifier, not for the implementer and the scout) and the user's
+//                   agent's agent_type in the current folder, in up to four parts: rules/common.md
+//                   (counted), rules/shell-claude.md (counted; the hook adds it for every agent, as
+//                   the input is Claude Code's), rules/writing.md (counted; the hook adds it for the
+//                   reviewer and the verifier, not for the implementer and the scout) and the user's
 //                   $HARNESS_HOME/user/rules.md with its heading (not counted);
 //   - instructions  the files Claude Code puts into every request: <config>/CLAUDE.md (<config> is
 //                   CLAUDE_CONFIG_DIR or ~/.claude), CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md
@@ -173,20 +174,26 @@ function definitionText(name) {
 
 // The rules part: exactly what the SubagentStart hook would inject in this folder for a Subagent of
 // `agentType`, split into rules/common.md as the hook spells it (trailing newlines cut, the plugin
-// root spelled out; counted at ROOT_BYTES), rules/writing.md with the blank line before it when the
-// hook adds it for that agent (counted the same way; null when it does not) and the rest — the
-// user's rules with their heading.
+// root spelled out; counted at ROOT_BYTES), rules/shell-claude.md and rules/writing.md, each with the
+// blank line before it, in that order, when the hook adds it for that agent (counted the same way;
+// null when it does not) and the rest — the user's rules with their heading.
 function rulesParts(agentType) {
     const part = (name) => (readText(path.join(HARNESS, "hooks", "rules", `${name}.md`)) ?? "").replace(/\n+$/, "")
     const common = part("common")
-    const writing = part("writing")
     const injected = injectedRules(agentType)
     const asInjected = spellRoot(common, HARNESS)
     let rest = injected.startsWith(asInjected) ? injected.slice(asInjected.length) : ""
-    const writingAsInjected = `\n\n${spellRoot(writing, HARNESS)}`
-    const getsWriting = writing !== "" && rest.startsWith(writingAsInjected)
-    if (getsWriting) rest = rest.slice(writingAsInjected.length)
-    return { common: spellRoot(common, COUNTED_ROOT), writing: getsWriting ? `\n\n${spellRoot(writing, COUNTED_ROOT)}` : null, user: rest }
+    // The part `name` when the hook added it next, at the head of `rest` (which then loses it); null otherwise.
+    const next = (name) => {
+        const text = part(name)
+        const asAdded = `\n\n${spellRoot(text, HARNESS)}`
+        if (text === "" || !rest.startsWith(asAdded)) return null
+        rest = rest.slice(asAdded.length)
+        return `\n\n${spellRoot(text, COUNTED_ROOT)}`
+    }
+    const shell = next("shell-claude")
+    const writing = next("writing")
+    return { common: spellRoot(common, COUNTED_ROOT), shell, writing, user: rest }
 }
 
 function injectedRules(agentType) {
@@ -295,6 +302,7 @@ function estimate(name, shared) {
     const parts = [
         { name: `definition ${def.file}`, bytes: bytesOf(def.text), counted: true },
         { name: "rules common.md (SubagentStart hook)", bytes: bytesOf(rules.common), counted: true },
+        ...(rules.shell === null ? [] : [{ name: "rules shell-claude.md (SubagentStart hook)", bytes: bytesOf(rules.shell), counted: true }]),
         ...(rules.writing === null ? [] : [{ name: "rules writing.md (SubagentStart hook)", bytes: bytesOf(rules.writing), counted: true }]),
         { name: "rules of the user (SubagentStart hook)", bytes: bytesOf(rules.user), counted: false },
         { name: `instructions (${shared.instructions.length} files)`, bytes: shared.instructions.reduce((sum, f) => sum + bytesOf(f.text), 0), counted: false },
