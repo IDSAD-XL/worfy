@@ -94,9 +94,10 @@ export const startedFileName = (tag) => `started-${tag}.json`
 // worktree. Binary changes go in whole (--binary), not as "Binary files differ", and no external diff
 // or text conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
 // nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit, or an
-// untracked entry that cannot be read as a file — a nested git repository git lists as `dir/`, a file
-// without read permission, a dangling link. Such an entry's content would go in by its name only, and
-// an edit inside it would leave the fingerprint as it was. The gate writes the fingerprint into the
+// untracked entry that is neither a symbolic link nor readable as a file — a nested git repository
+// git lists as `dir/`, a file without read permission. Such an entry's content would go in by its name
+// only, and an edit inside it would leave the fingerprint as it was. An untracked symbolic link goes in
+// by its target, as git records a link, and is never followed. The gate writes the fingerprint into the
 // verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
 // has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
@@ -118,13 +119,20 @@ export function treeFingerprint(worktree) {
     hash.update(diff)
     for (const file of others.split("\0")) {
         if (!file) continue
+        const where = path.join(worktree, file)
         let content
         try {
-            content = fs.readFileSync(path.join(worktree, file))
+            if (fs.lstatSync(where).isSymbolicLink()) {
+                // A link is its target, as git records it: never followed, so a broken one is fine.
+                content = fs.readlinkSync(where, { encoding: "buffer" })
+                hash.update(`\0${file}\0link\0${content.length}\0`)
+            } else {
+                content = fs.readFileSync(where)
+                hash.update(`\0${file}\0file\0${content.length}\0`)
+            }
         } catch {
             return null
         }
-        hash.update(`\0${file}\0${content.length}\0`)
         hash.update(content)
     }
     return hash.digest("hex")

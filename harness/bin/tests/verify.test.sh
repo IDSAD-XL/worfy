@@ -122,6 +122,20 @@ else echo "skip the unreadable file: no file mode on Windows, root reads everyth
 gate "$R"
 v "$R"
 answer "the entries moved out, a new run -> green, current again" 0 '.outcome == "green" and .current == true'
+# An untracked symbolic link goes in by its target, as git records a link, and is never followed: a
+# broken one does not keep the worktree from a current verdict, and a new target makes the verdict stale.
+if [ "$WIN" -eq 0 ]; then
+    ln -s no-such-target "$R/dangling"
+    gate "$R"
+    [ "$rc" -eq 0 ] || bad "the green run with a broken link: rc=$rc, out: ${out:0:300}"
+    v "$R"
+    answer "an untracked broken symbolic link -> green, current after a gate run" 0 '.outcome == "green" and .current == true'
+    ln -sfn other-target "$R/dangling"
+    v "$R"
+    answer "the link given another target after the run -> not current, exit 3" 3 '.current == false and .outcome != "green"'
+    mv "$R/dangling" "$T/dangling.moved"
+    gate "$R"
+else echo "skip the symbolic links: Git Bash makes copies, not links, by default"; fi
 
 # --- 4. interrupted: a run that began after the green verdict and wrote none -------------------------
 # The run is of profile full, so the cache of the fast green has no entry for it and the script runs;
