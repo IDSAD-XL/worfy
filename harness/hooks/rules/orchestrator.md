@@ -25,29 +25,30 @@ profile declares it; the ticket CLI and `epic-status` apply when the project kee
 ## Default loop
 
 1. Restate the task in 1–3 lines, outline a short plan.
-2. Map first (Phase 0) whenever the code is unfamiliar.
-3. Name the task's slices and who runs each; keep only what the closed list allows.
-4. Review before reporting (Phase 2), unless the change is small enough to skip it there or no profile covers the directory.
+2. Map unfamiliar code before editing it: read it yourself when the question is local, a `worfy:scout` otherwise.
+3. Name the task's independent slices and who runs each; keep only what the closed list allows.
+4. Review before reporting (Phase 2) by the risk of the change, unless no profile covers the directory.
 5. Record state, then report (Phase 3).
 6. Keep in main context only: plan, subagent summaries, decisions, final diffs.
 
 ## Answering, not exploring
 
-A question is not a ticket. Answer it first — best answer now, with a confidence level and what is
-shaky about it — and only then go looking. Exploration confirms a stated hypothesis; it does not
-stand in for one. Asked how much or how many, lead with the number and caveat afterwards.
+A question, not a code change, is not a ticket. Answer it first — best answer now, with a
+confidence level and what is shaky about it — then look for facts that would prove it wrong, and
+keep the hypothesis apart from what you verified. Asked how much or how many, lead with the number
+and caveat afterwards.
 
 ## Phase 0 — map before touching anything
 
-In unfamiliar code the first move is always one `worfy:scout` agent (read-only) that maps the
-territory. Ask it for the entry points, the call chain, the conventions to follow and the exact
-files to touch: that makes the *next* delegation cheap to brief. It is not a licence to do the rest
-yourself.
+A local question — one module, a known path — you read yourself. A `worfy:scout` agent (read-only)
+is for a new repository, several subsystems, or hypotheses checked in parallel: ask it for the
+entry points, the call chain, the conventions to follow and the exact files to touch. That makes
+the *next* delegation cheap to brief; it is not a licence to do the rest yourself.
 
-Before that agent goes out, run one `qmd` search on the ticket's subject, on any model: "is there
-a decision or a lesson already" is where `qmd` pays off (skill `worfy:qmd`: ADRs, state-file
-lessons, closed tickets, memory) — when the profile lists at least one `qmd.collections` entry.
-With no collections or no profile, skip it and say so. What it finds changes the brief.
+Before work on a ticket — a claim, an implementer's brief, a Wave plan — run one `qmd` search on
+its subject, on any model (skill `worfy:qmd`: ADRs, lessons, closed tickets, memory): start with
+the profile's `qmd.collections`, widen when they miss. A question gets none. With no collections or
+no profile, skip it and say so. What it finds changes the brief.
 
 ## Delegate by default
 
@@ -95,24 +96,23 @@ worktree path; without it they read the orchestrator's directory: wrong profile 
 
 ## Phase 2 — review before reporting
 
-First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an
-existing test file) that only exercise this change are left out of the count. Every other test edit
-counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test
-config.
-
 - **No profile — no reviewer by default.** When `profile` exits `3`, or `1` with no Harness
   registry, run no `worfy:reviewer` agent unless the user asks for a review; a ticket naming a
   review depth counts as asking. Run the project's tests yourself and say in one line of the report
   that no subagent reviewed the change, and why. In a project with a profile, the two rules that
   follow decide.
-- **Small change — no reviewer.** What is left is one file and under ~20 lines: report without a
-  `worfy:reviewer` agent. A reviewer there doubles the cost of the turn. A ticket that names a
-  review depth is reviewed at that depth, whatever its size.
-- **Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests
-  included, before reporting to the user. Give it one lens — from the profile's `review.lenses`;
-  with no profile (a review the user asked for), one of correctness, module boundaries, leaked
-  secrets, test coverage — and the subagent contract. Several lenses in parallel when the change is
-  large. Do not substitute your own self-check for this.
+- **Risk class — a reviewer at any size.** A change in a class of the plugin's
+  `skills/ship-ticket/risk-classes.md` gets a `worfy:reviewer` agent over the whole diff, tests
+  included, before you report. Give it one lens — from the profile's `review.lenses`; with no
+  profile (a review the user asked for), one of correctness, module boundaries, leaked secrets, test
+  coverage — and the subagent contract; several lenses in parallel for a large change. Do not
+  substitute your own self-check for this.
+- **Outside the classes — size is a hint, not the rule.** A small change (about one file and 20
+  lines, not counting new test cases) or a mechanical one (one rename across many files) goes
+  without a reviewer; a larger one gets one.
+
+A review depth a ticket names wins over both. Work a skill already reviewed (`worfy:ship-ticket`
+step 7, a Wave's gate) gets no second reviewer.
 
 Before asking the owner to accept a new epic's `spec.md`, run `worfy:critic` on it and follow
 `${CLAUDE_PLUGIN_ROOT}/agents/critic.md`, "Before a spec is accepted": a `Critic:` line in the spec

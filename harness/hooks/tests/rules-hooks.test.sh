@@ -345,7 +345,7 @@ done
 nflat="$(tr '\n' ' ' <"$SHORT" 2>/dev/null | tr -s ' ')"
 for p in '`${CLAUDE_PLUGIN_ROOT}/bin/profile` exits `3`' 'or `1` on a machine with no Harness registry at all' \
     'no qmd query, no ticket CLI' 'look for a state file in the repo and ask before creating one' \
-    'A question is not a ticket. Answer it first' 'lead with the number' '**No profile — no reviewer by default.**'; do
+    'A question, not a code change, is not a ticket. Answer it first' 'lead with the number' '**No profile — no reviewer by default.**'; do
     [[ "$nflat" == *"$p"* ]] && ok "orchestrator-no-profile.md names $p" || bad "orchestrator-no-profile.md does not name $p"
 done
 for p in 'Wave' 'Quota' '`land`' 'epic-status' 'Phase 0' 'worfy:implementer'; do
@@ -365,6 +365,17 @@ oflat_review="$(tr '\n' ' ' <"$RULES/orchestrator.md" 2>/dev/null | tr -s ' ')"
 [[ "$nflat" == *"$SHARED_REVIEW"* && "$oflat_review" == *"$SHARED_REVIEW"* ]] \
     && ok "both forms of the orchestrator rules carry the same no-profile review rule" \
     || bad "the no-profile review rule differs between orchestrator.md and orchestrator-no-profile.md, or is missing"
+# "Answering, not exploring" (worfy-adaptive-rules 05, RFC A1): the rule is for a question, not a code change. The
+# answer still comes first, with a confidence level, and the number leads; checking it means looking for the facts that
+# would prove it wrong, not for ones that agree, with the hypothesis kept apart from what was verified. The paragraph is
+# the whole section, the same in both forms, compared word for word.
+answering() { awk '/^## Answering, not exploring$/ { on = 1; next } on && /^## / { exit } on' "$1" 2>/dev/null | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+SHARED_ANSWER='A question, not a code change, is not a ticket. Answer it first — best answer now, with a confidence level and what is shaky about it — then look for facts that would prove it wrong, and keep the hypothesis apart from what you verified. Asked how much or how many, lead with the number and caveat afterwards.'
+for f in orchestrator orchestrator-no-profile; do
+    [ "$(answering "$RULES/$f.md")" = "$SHARED_ANSWER" ] \
+        && ok "$f.md Answering: a question, not a code change; answer first with confidence; look for disproving facts; the number leads (word for word)" \
+        || bad "$f.md Answering differs from the shared paragraph: '$(answering "$RULES/$f.md")'"
+done
 
 # --- 3. Plugin root from the script's own path; failures stay quiet ----------------------------
 
@@ -711,12 +722,12 @@ ORCH_TOPICS=(
     'Orchestrator role|orchestrator|main context'
     'Project profile|profile|`-C <path>`|--field|exit code|`0`|`3`|`1` / `2`|`4`'
     'Default loop|Default loop|Restate the task|Phase 0|Phase 2|Phase 3|summaries'
-    'Answering, not exploring|Answering, not exploring|confidence|hypothesis|lead with the number'
-    'Phase 0|Phase 0|read-only|entry points|call chain|exact files to touch|qmd.collections'
+    'Answering, not exploring|Answering, not exploring|confidence|hypothesis|facts that would prove it wrong|lead with the number'
+    'Phase 0|Phase 0|read-only|entry points|call chain|exact files to touch|qmd.collections|widen when they miss'
     'Delegate by default|Delegate by default|>200 lines|grep/glob|research|First draft|several agents in one message|side quests'
     'Your own hands|closed list|Single-file edit|targeted read|Trivial follow-ups|Coupled sequential chains|raw output drives'
     'Subagent contract|Subagent contract|exact output format|30 lines|"not found"|repo or worktree path'
-    'Phase 2|Phase 2|one file and under ~20 lines|review.lenses|leaked secrets|self-check'
+    'Phase 2|Phase 2|risk-classes.md|size is a hint, not the rule|review.lenses|leaked secrets|self-check'
     'Phase 3: status block|status block|purely conversational|Four lines|Only verified state goes in'
     'An Update at a Wave boundary|`Update <version> is ready: finish this Wave, start no new one`|start no new implementer and no new Wave|save `wave-brief`|section "5. Report"|`worfy updated to <version>; continue <epic>`|How to resume a wave'
 )
@@ -724,7 +735,7 @@ ORCH_TOPICS=(
 # skill and phrases searched in that section alone, at least one per paragraph and none of them in the
 # pointer lines of orchestrator.md, so a paragraph deleted from the skill is a missing phrase.
 SKILL_TOPICS=(
-    'Quota|true item by item and false in aggregate|Two counters, both checkable|A slice that is not on the closed list gets an agent assigned right there|At the fifth, stop and re-slice what is left|Hitting a counter and staying solo is a decision you say out loud'
+    'Quota|true item by item and false in aggregate|Two counters, both checkable|**Before a phase** that has independent slices, name them and who runs each|A slice that is not on the closed list gets an agent assigned right there|**Inside a phase**, count the files you edited yourself. At the fifth, re-slice what is left|the coupled chain goes on in your hands|Going on alone past a counter takes one line in the turn'"'"'s report, with the reason'
     'Long output: filter first, delegate second|~15 lines|Delegate the run only when it needs interpretation|Read `land` and agent output as a summary'
     'Ticket status|`claim` when picking one up|`block <reason>` when it stalls|`done <epic> <NN>` once the work is finished the way `workflow.finish` says|--pr <N>|tickets.path|`ticket migrate`|No tickets in the profile — no ticket CLI'
     'State file|docs.handoff|Update it at phase boundaries and at session end, never per message|A documents PR rewrites only the lines of its own epic|Never invent a second state file|one of them is lying|The log is not committed and is not read when work resumes'
@@ -837,34 +848,109 @@ step_flat="$(printf '%s\n' "$phase3" | awk -v a="${run_at:-0}" -v b="${block_at:
     && ok "orchestrator.md Phase 3: the step says the block is written only after the run" \
     || bad "orchestrator.md Phase 3: no 'only then write the block' between the epic-status run and the status block"
 
-# "Phase 2": the small-change exemption is a decision taken first, and it counts the change without the
-# new test cases that exercise it. Worded as one clause after "Run a reviewer", sessions ran
-# worfy:reviewer on a fix of a few lines plus its test in a second file (a cost measure: about twice the
-# cost of the turn, nothing caught), since a fix with its test is never "one file". Only added test cases
-# leave the count: whole test files would keep an existing one in it, and a changed, deleted or skipped
-# assertion is a change of behaviour that needs a reviewer. A review depth a ticket names wins over size.
-# The default loop says the step may be skipped, so its unconditional "Review before reporting" does not
-# overrule the exemption.
+# "Phase 2" decides by what a mistake costs, not by the size of the diff (worfy-adaptive-rules 05, RFC A5). Under the
+# old rule ("one file and under ~20 lines — no reviewer") a one-line edit of a permission went unreviewed and a rename
+# across thirty files got a reviewer. Now a change in a class of skills/ship-ticket/risk-classes.md gets a reviewer at
+# any size; outside the classes size is a hint: a small change (new test cases left out of the count, as worfy-polish
+# 238 measured: a fix with its test is never "one file") or a mechanical one goes without. A review depth a ticket
+# names wins over both. Work a skill already reviewed (ship-ticket step 7, a Wave's gate) gets no second reviewer.
+# The bullets are compared whole: a size threshold put back as the only condition fails the risk-class item.
 phase2="$(awk '/^## Phase 2/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
 phase2="${phase2# }"
-[[ "$phase2" == 'First size the diff without the test cases it adds: new test cases (it/test blocks, in a new or an existing test file) that only exercise this change are left out of the count. Every other test edit counts like code: a changed, deleted or skipped assertion or test, a helper, fixture, mock or test config.'* ]] \
-    && ok "orchestrator.md Phase 2: sizing the diff without the test cases it adds comes first; every other test edit counts" \
-    || bad "orchestrator.md Phase 2: does not open with sizing the diff without the new test cases, or does not count every other test edit like code"
-[[ "$phase2" == *'A ticket that names a review depth is reviewed at that depth, whatever its size.'* ]] \
-    && ok "orchestrator.md Phase 2: a review depth a ticket names wins over the size" \
-    || bad "orchestrator.md Phase 2: no rule that a ticket naming a review depth is reviewed at that depth"
+# bullet <text> <bold head>: the bullet of <text> that opens with <bold head>, whole, up to the next bullet or paragraph.
+bullet() { local rest="${1#*"- $2"}"; [ "$rest" = "$1" ] && return; printf '%s' "$2${rest%%' - **'*}"; }
+risk_item='**Risk class — a reviewer at any size.** A change in a class of the plugin'"'"'s `skills/ship-ticket/risk-classes.md` gets a `worfy:reviewer` agent over the whole diff, tests included, before you report. Give it one lens — from the profile'"'"'s `review.lenses`; with no profile (a review the user asked for), one of correctness, module boundaries, leaked secrets, test coverage — and the subagent contract; several lenses in parallel for a large change. Do not substitute your own self-check for this.'
+size_item='**Outside the classes — size is a hint, not the rule.** A small change (about one file and 20 lines, not counting new test cases) or a mechanical one (one rename across many files) goes without a reviewer; a larger one gets one.'
+got_risk="$(bullet "$phase2" '**Risk class — a reviewer at any size.**')"
+[ "$got_risk" = "$risk_item" ] \
+    && ok "orchestrator.md Phase 2: a change in a risk class (risk-classes.md) gets a reviewer over the whole diff at any size (the item whole)" \
+    || bad "orchestrator.md Phase 2: the risk-class item differs or is missing: '$got_risk'"
+got_size="$(bullet "$phase2" '**Outside the classes — size is a hint, not the rule.**')"
+got_size="${got_size%% A review depth*}"
+[ "$got_size" = "$size_item" ] \
+    && ok "orchestrator.md Phase 2: outside the classes size is a hint; a small (new test cases not counted) or mechanical change goes without a reviewer (the item whole)" \
+    || bad "orchestrator.md Phase 2: the outside-the-classes item differs or is missing: '$got_size'"
+risk_at="${phase2%%'**Risk class — a reviewer at any size.**'*}"
+size_at="${phase2%%'**Outside the classes'*}"
+[ "${#risk_at}" -lt "${#size_at}" ] && [ "${#risk_at}" -lt "${#phase2}" ] \
+    && ok "orchestrator.md Phase 2: the risk-class rule stands before the size hint" \
+    || bad "orchestrator.md Phase 2: the risk-class rule is missing or comes after the size hint"
+[[ "$phase2" != *'one file and under ~20 lines'* && "$phase2" != *'**Small change — no reviewer.**'* && "$phase2" != *'**Anything larger — a reviewer.**'* ]] \
+    && ok "orchestrator.md Phase 2: no size threshold as the rule (no 'one file and under ~20 lines', no small/larger bullets)" \
+    || bad "orchestrator.md Phase 2: the old size threshold is back as a rule"
+[[ "$phase2" == *' A review depth a ticket names wins over both. Work a skill already reviewed (`worfy:ship-ticket` step 7, a Wave'"'"'s gate) gets no second reviewer. '* ]] \
+    && ok "orchestrator.md Phase 2: a ticket's review depth wins; work a skill already reviewed gets no second reviewer (closing paragraph)" \
+    || bad "orchestrator.md Phase 2: no closing paragraph on the ticket's review depth and on no second reviewer after ship-ticket or a Wave's gate"
 [[ "$phase2" != *'since running them checks them'* ]] \
     && ok "orchestrator.md Phase 2: no claim that running the tests checks them" \
     || bad "orchestrator.md Phase 2: still says running the tests checks them"
-[[ "$phase2" == *'**Small change — no reviewer.** What is left is one file and under ~20 lines: report without a `worfy:reviewer` agent.'* ]] \
-    && ok "orchestrator.md Phase 2: a small change is reported without a reviewer" \
-    || bad "orchestrator.md Phase 2: no rule that a small change (one file and under ~20 lines, tests left out) goes without a reviewer"
-[[ "$phase2" == *'**Anything larger — a reviewer.** Run a `worfy:reviewer` agent over the whole diff, tests included, before reporting to the user.'* ]] \
-    && ok "orchestrator.md Phase 2: a larger change gets a reviewer over the whole diff" \
-    || bad "orchestrator.md Phase 2: no rule that a larger change gets a reviewer over the whole diff, tests included"
-grep -qxF '4. Review before reporting (Phase 2), unless the change is small enough to skip it there or no profile covers the directory.' "$RULES/orchestrator.md" 2>/dev/null \
-    && ok "orchestrator.md Default loop: the review step names the small-change and the no-profile exemptions" \
-    || bad "orchestrator.md Default loop: step 4 orders a review with no word of the small-change or the no-profile exemption"
+grep -qxF '4. Review before reporting (Phase 2) by the risk of the change, unless no profile covers the directory.' "$RULES/orchestrator.md" 2>/dev/null \
+    && ok "orchestrator.md Default loop: the review step goes by risk and names the no-profile exemption" \
+    || bad "orchestrator.md Default loop: step 4 does not say the review goes by risk, or drops the no-profile exemption"
+# The file Phase 2 points at: in the plugin, the five classes of the ticket, one example path each.
+RISK="$HARNESS/skills/ship-ticket/risk-classes.md"
+if [ -f "$RISK" ]; then
+    ok "skills/ship-ticket/risk-classes.md exists"
+    rflat="$(tr '\n' ' ' <"$RISK" | tr -s ' ')"
+    for c in '**Access rights and permissions**' '**Guards, the gate, `land` and merge conditions**' \
+        '**Data integrity and deletion, stopping processes, replacing a copy**' '**Money and secrets**' '**State and concurrency**'; do
+        [[ "$rflat" == *"$c"* ]] && ok "risk-classes.md: class $c" || bad "risk-classes.md: no class $c"
+    done
+    n_classes="$(grep -cE '^[1-9]\. \*\*' "$RISK")"
+    examples="$(printf '%s' "$rflat" | grep -oE 'Example: `[^`]+`' | sed -E 's/^Example: `([^` ]+).*$/\1/')"
+    n_examples="$(printf '%s\n' "$examples" | grep -c .)"
+    [ "$n_classes" = 5 ] && [ "$n_examples" = 5 ] \
+        && ok "risk-classes.md: five classes, one example path each" \
+        || bad "risk-classes.md: $n_classes classes, $n_examples examples with a path (want 5 and 5)"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -e "$HARNESS/$p" ] && ok "risk-classes.md: example path $p exists in the plugin" || bad "risk-classes.md: example path $p is not in the plugin"
+    done <<<"$examples"
+    [[ "$rflat" == *'a change in a class gets a `worfy:reviewer` agent at any size'* ]] \
+        && ok "risk-classes.md: says a change in a class gets a reviewer at any size" \
+        || bad "risk-classes.md: does not say a change in a class gets a reviewer at any size"
+else
+    bad "skills/ship-ticket/risk-classes.md missing"
+fi
+
+# "Phase 0" (worfy-adaptive-rules 05, RFC A3, A4): a scout is a choice, not the first move in any unfamiliar code. A
+# local question is read directly; the scout is for a new repository, several subsystems or hypotheses checked in
+# parallel, and its brief still names the project or worktree path (Subagent contract). The qmd search belongs to work
+# on a ticket (a claim, an implementer's brief, a Wave plan), not to a question; it starts with the profile's
+# collections and widens when they miss. The short form keeps "no qmd query".
+phase0="$(awk '/^## Phase 0/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
+for p in 'A local question — one module, a known path — you read yourself.' \
+    'A `worfy:scout` agent (read-only) is for a new repository, several subsystems, or hypotheses checked in parallel' \
+    'Before work on a ticket — a claim, an implementer'"'"'s brief, a Wave plan — run one `qmd` search on its subject' \
+    'start with the profile'"'"'s `qmd.collections`, widen when they miss. A question gets none.'; do
+    [[ "$phase0" == *"$p"* ]] && ok "orchestrator.md Phase 0 says: $p" || bad "orchestrator.md Phase 0 does not say: $p"
+done
+for p in 'the first move is always' 'Before that agent goes out'; do
+    [[ "$phase0" != *"$p"* ]] && ok "orchestrator.md Phase 0: no '$p' (scout or qmd before every question)" || bad "orchestrator.md Phase 0 still says '$p'"
+done
+grep -qxF '2. Map unfamiliar code before editing it: read it yourself when the question is local, a `worfy:scout` otherwise.' "$RULES/orchestrator.md" 2>/dev/null \
+    && ok "orchestrator.md Default loop: step 2 maps by reading a local question, a scout otherwise" \
+    || bad "orchestrator.md Default loop: step 2 is not 'Map unfamiliar code before editing it: read it yourself when the question is local, a worfy:scout otherwise.'"
+contract="$(awk '/^## Subagent contract/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
+[[ "$contract" == *'`worfy:scout` (read-only map)'* && "$contract" == *'so every brief names the repo or worktree path'* \
+    && "$contract" == *'Give each agent: goal, scope (paths/modules), and the exact output format.'* ]] \
+    && ok "orchestrator.md Subagent contract: a scout's brief still names the repo or worktree path, the goal, the scope and the output format" \
+    || bad "orchestrator.md Subagent contract: a scout's brief no longer names the repo or worktree path, goal, scope or output format"
+[[ "$nflat" == *'no qmd query'* && "$nflat" != *'Phase 0'* ]] \
+    && ok "orchestrator-no-profile.md: still 'no qmd query', no Phase 0" \
+    || bad "orchestrator-no-profile.md: lost 'no qmd query' or carries Phase 0"
+
+# The closed list of "Your own hands" stays as it was (the owner kept it, RFC A2): the section word for word. Only the
+# Quota of skill orchestrator-rules got softer (section 5, SKILL_TOPICS).
+own="$(awk '/^## Your own hands — a closed list$/ { on = 1; next } on && /^## / { exit } on' "$RULES/orchestrator.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
+OWN_HANDS='- Single-file edit with a known path - One targeted read or grep with a small, predictable result - Trivial follow-ups to work already in context - **Coupled sequential chains** — steps that depend on each other or edit the same files. Parallel agents don'"'"'t speed this up, they collide. Own the chain. - **Anything whose raw output drives your next decision** — live debugging, curl/browser verification, reading a failing response. A summary drops the detail you are deciding on. The list is closed. Work that is not on it goes to an agent.'
+[ "$own" = "$OWN_HANDS" ] \
+    && ok "orchestrator.md: the closed list of 'Your own hands' is unchanged (word for word)" \
+    || bad "orchestrator.md: the closed list of 'Your own hands' changed: '$own'"
+quota="$(awk '/^## Quota$/ { on = 1; next } on && /^## / { exit } on' "$ORCH_SKILL" 2>/dev/null | tr '\n' ' ' | tr -s ' ')"
+[[ "$quota" != *'a decision you say out loud'* && "$quota" != *'stop and re-slice'* ]] \
+    && ok "orchestrator-rules Quota: no separate announcement and no stop at the fifth file for the coupled chain" \
+    || bad "orchestrator-rules Quota: still asks for a separate announcement or a stop at the fifth file"
 
 # "Phase 2" in a directory no profile covers (profile exit 3): no worfy:reviewer by default. In a pilot
 # run in such a directory the reviewer ran on every larger change, cost about a fifth of the price gap
@@ -882,10 +968,9 @@ item="**No profile — no reviewer by default.**${item%%' - **'*}"
 [[ "$phase2" == *'- **No profile — no reviewer by default.**'* && "$item" == "$noprof" ]] \
     && ok "orchestrator.md Phase 2: no reviewer by default where no profile covers the directory; tests and one line instead (the item whole)" \
     || bad "orchestrator.md Phase 2: the no-profile item differs from the rule (exit 3 or no registry, a review depth counts as asking, tests, the report line, the hand-back to the size rules): '$item'"
-before_small="${phase2%%'**Small change — no reviewer.**'*}"
-[[ "$before_small" == *'**No profile — no reviewer by default.**'* ]] \
-    && ok "orchestrator.md Phase 2: the no-profile exemption stands before the size rules" \
-    || bad "orchestrator.md Phase 2: the no-profile exemption is missing or comes after the size rules"
+[[ "$phase2" == '- **No profile — no reviewer by default.**'* ]] \
+    && ok "orchestrator.md Phase 2: the no-profile exemption stands first, before the risk and size rules" \
+    || bad "orchestrator.md Phase 2: the no-profile exemption is missing or does not open the section"
 [ "$(grep -o 'no reviewer by default' "$RULES/orchestrator.md" 2>/dev/null | wc -l | tr -d ' ')" = 1 ] \
     && [[ "$phase2" != *'`2`'* && "$phase2" != *'`4`'* ]] \
     && ok "orchestrator.md Phase 2: the no-profile exemption is one rule, keyed on exit 3 and no registry alone" \

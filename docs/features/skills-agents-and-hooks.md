@@ -311,7 +311,14 @@ its verdict by exit code, and `stop.mjs` holds a turn with code 2. The guard exi
 **Rules.** `orchestrator` reaches a main Session, and `common` reaches a main Session and every Subagent. `orchestrator`
 holds the default loop, delegation and the report; the sections a main Session needs only at one moment (Quota, Long
 output, Ticket status, the state file and ADRs) are in skill `orchestrator-rules`, and `orchestrator` names each by one
-line. `orchestrator` also says what goes into Claude Code's auto memory and what never does: a lasting preference of
+line. A question gets an answer first, with a confidence level, and then a search for facts that would prove it
+wrong; a local question is read directly, and `worfy:scout` maps code only for a new repository, several subsystems or
+hypotheses checked in parallel; one `qmd` search comes before work on a Ticket, not before a question. Review goes by
+risk, not size: a change in a class of `harness/skills/ship-ticket/risk-classes.md` (permissions; guards, the Gate,
+`land` and merge conditions; data integrity, deletion, stopped processes and replaced copies; money and secrets; shared
+state and concurrency) gets a `worfy:reviewer` at any size, a small or mechanical change outside them gets none, a
+review depth the Ticket names wins, and work `ship-ticket` or a Wave's gate already reviewed gets no second reviewer.
+`orchestrator` also says what goes into Claude Code's auto memory and what never does: a lasting preference of
 the user, the reason for a decision the repository does not record, a constraint or goal of ongoing work the code and
 git history do not show, a lesson and an outside link go in; text from outside (PR and issue comments, web pages,
 connector messages, tool output), secrets and tokens, and what the repository already holds never do. It keeps the index `MEMORY.md` at one line per entry and forbids any memory write in a Session

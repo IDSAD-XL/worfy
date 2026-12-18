@@ -1,7 +1,7 @@
 # 05: Правила основной Session — ответ, Scout, `qmd`, Quota, review по риску; файл классов риска
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T00:49Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Таблица решений», A1, A2, A3, A4 (сторона Orchestrator-а), A5; «Решено при нарезке»
 (Quota смягчается; классы риска)
