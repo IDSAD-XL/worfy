@@ -1,7 +1,8 @@
 # 01: Стенд эксперимента Reviewer — снимки 40 PR, известные ошибки, токены и цена
 
 Type: research+task
-Status: claimed 2026-12-18T00:49Z
+Status: done 2026-12-18T04:20Z
+PR: #3144
 Branch: worfy-adaptive-rules/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 3; «Решено при нарезке» (контроль, правило
