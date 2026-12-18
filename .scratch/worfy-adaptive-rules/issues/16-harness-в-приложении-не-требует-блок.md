@@ -1,7 +1,8 @@
 # 16: Harness не требует блок статуса у Orchestrator-а worfy; остальные Session-и и standalone — как сейчас
 
 Type: task
-Status: claimed 2026-12-18T14:36Z
+Status: done 2026-12-18T15:27Z
+PR: #3157
 Branch: worfy-adaptive-rules/16
 Blocked by: 15
 Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — уточнение владельца); «Решено при нарезке» (как Harness
@@ -57,6 +58,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — 
 - [ ] Contract test `test/contract/codex-parity.test.ts` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-parity.test.ts` exit 0 · mac - · 782a942948e1c8f672d6b079e4afd96cb17d255a
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head c47c9e1 of #3157 · linux - · c47c9e16542fc09050d42c1cb256d54d2bf75240
 - [ ] (вручную) На Mac владельца после обновления: Orchestrator в worfy заканчивает ход без блока, Node показывает
       блок, построенный приложением; обычная Session на Session Node в worfy и Claude Code в терминале в том же
       репозитории пишут блок, как раньше.
