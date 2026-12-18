@@ -52,9 +52,10 @@
 // Who writes the status block decides its rule in both forms of "orchestrator". The rule stands between the lines
 // <!-- status-block --> and <!-- /status-block -->. worfy starts the Session whose status block it builds itself from
 // the project state with WORFY_STATUS_BY_APP=1 in its environment: there the text between the lines becomes one line
-// telling the model not to write the block, since worfy does not read one the model writes. In any other Session (no
-// variable, or another value: a Session in a terminal, any other Session worfy starts) the rule stays and only the two
-// marker lines go. No part goes out with a marker line.
+// telling the model not to write the block, since worfy does not read one the model writes; the line also wins over a
+// skill that asks for the block (a Wave's report, an audit), whose text stays the same for every Session. In any other
+// Session (no variable, or another value: a Session in a terminal, any other Session worfy starts) the rule stays and
+// only the two marker lines go. No part goes out with a marker line.
 //
 // Always exits 0: a broken hook must not break the session. When it cannot do its job (no part
 // file, empty or unreadable stdin, stdin that is not JSON, an internal error) it prints nothing on
@@ -90,7 +91,7 @@ const WITHOUT_WRITING = ["worfy:implementer", "worfy:scout"]
 const STATUS_BY_APP_VARIABLE = "WORFY_STATUS_BY_APP"
 const STATUS_BLOCK = /^<!-- status-block -->\r?\n[\s\S]*?^<!-- \/status-block -->(\r?\n|$)/gm
 const STATUS_MARKER = /^<!-- \/?status-block -->(\r?\n|$)/gm
-const STATUS_BY_APP_LINE = "worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one.\n"
+const STATUS_BY_APP_LINE = "worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one, even where a skill asks for it.\n"
 
 /**
  * Whether `part` is for a Session of this kind: product and assistant only in a Session of their kind,

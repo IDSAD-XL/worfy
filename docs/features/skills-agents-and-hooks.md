@@ -330,7 +330,8 @@ a review (a Ticket that names a review depth counts as asking), and the four-lin
 `bin/profile` that does not answer, keep the whole part. In both forms the rule of the four-line status block (Stage,
 Now, Next, Waiting) stands between the lines `<!-- status-block -->` and `<!-- /status-block -->`, which never reach a
 Session. worfy starts the Orchestrator with `WORFY_STATUS_BY_APP=1` and builds its block itself from the project state:
-there the rule is one line telling the model not to write a block, and the rest of Phase 3 (ticket status, the state
+there the rule is one line telling the model not to write a block, even where a skill (a Wave's report, an audit, the
+overnight loop) asks for one, and the rest of Phase 3 (ticket status, the state
 file, "done" only after a green run) stays. A Session on a Session Node, a scheduled run and a Session outside worfy
 (Claude Code in a terminal) get no such variable, and any value but `1` counts as none: they keep the rule and write
 the block as before. `common` holds plain language, evidence before "green",

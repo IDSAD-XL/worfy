@@ -81,11 +81,15 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3 — 
 - Правило блока статуса стоит между строками `<!-- status-block -->` и `<!-- /status-block -->`:
   `orchestrator.md:123-146`, `orchestrator-no-profile.md:26-36`. Заголовок Phase 3 в обеих формах — вне меток: с
   переменной строка-замена стоит под ним.
-- `inject-rules.mjs` (`withStatusRule`, `:169`; вызов `:143`): при `WORFY_STATUS_BY_APP=1` текст между метками
+- `inject-rules.mjs` (`withStatusRule`, `:170`; вызов `:144`): при `WORFY_STATUS_BY_APP=1` текст между метками
   заменён строкой «worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not
-  write one.»; иначе (нет переменной, `0`, `true`, пустая) вырезаются только строки меток, остальной текст — слово в
+  write one, even where a skill asks for it.»; иначе (нет переменной, `0`, `true`, пустая) вырезаются только строки меток, остальной текст — слово в
   слово. Строк меток нет ни в одном выводе, в том числе у частей `common`, `product`, `assistant`. Product Session и
   Assistant — без изменений (test раздела 2d).
+- Круг 2 (review REJECTED, пункт med): блок просят и skills, которым следует Orchestrator, — отчёт Wave
+  (`epic-wave/step-5-report.md`, `epic-wave/SKILL.md`), `continuous-audit`, `overnight-fix-loop`. Skills не правились:
+  вне worfy они те же. Вместо этого строка-замена говорит «even where a skill asks for it»; test раздела 2d держит эту
+  фразу, mutant «прежняя строка» — 5 проверок красные.
 - Отступление от «Что делаем», п. 1 (урок review Ticket-а 11): предложения «"Done" after a green run, not after the
   last edit lands. Failing tests are reported as failing.» вынесены из блока в абзац после метки
   (`orchestrator.md:148`): Orchestrator в worfy пишет отчёт и без блока, правило ему нужно. В блоке осталось «Only

@@ -61,7 +61,7 @@ are reported as failing.
 
 ## 3. Выбор текста в inject-rules
 
-Code: `harness/hooks/inject-rules.mjs:167-172` · key lines: 170, 171
+Code: `harness/hooks/inject-rules.mjs:168-173` · key lines: 171, 172
 
 ```javascript
 // `text` with the rule of the status block as this Session gets it (see the head of this file): replaced by one line
@@ -73,12 +73,14 @@ function withStatusRule(text) {
 ```
 
 - Что делает: при `WORFY_STATUS_BY_APP=1` текст между метками (вместе с ними) заменяется одной строкой «worfy builds
-  this Session's status block … do not write one.»; затем в любом случае вырезаются оставшиеся строки меток. Вызов —
-  сразу после выбора формы `orchestrator` (`:143`), для любой части: ни одна часть не уходит со строкой метки.
+  this Session's status block … do not write one, even where a skill asks for it.»; затем в любом случае вырезаются оставшиеся строки меток. Вызов —
+  сразу после выбора формы `orchestrator` (`:144`), для любой части: ни одна часть не уходит со строкой метки.
   Значение, кроме `1`, — как без переменной.
 - Почему здесь: Ticket называет `inject-rules.mjs`, п. 2–3 «Что делаем»; hook уже выбирает текст по окружению
-  (`WORFY_SESSION_KIND`).
-- Без него: метки дошли бы до модели, а Orchestrator в worfy по-прежнему получал бы требование блока.
+  (`WORFY_SESSION_KIND`). «even where a skill asks for it» — review первого круга: блок просят и skills отчёта Wave,
+  `continuous-audit` и `overnight-fix-loop`, а их текст один для всех Session-ов.
+- Без него: метки дошли бы до модели, а Orchestrator в worfy по-прежнему получал бы требование блока — от правил или
+  от skill-а, по которому заканчивает Wave.
 - Требование: [Что делаем, п. 2](../issues/16-harness-в-приложении-не-требует-блок.md#что-делаем)
 - Риски и пробелы test-ов: регулярное выражение принимает `\r\n`, но test гоняет только LF (`.gitattributes` держит
   `harness/` в LF). Живой Orchestrator в worfy с переменной не запускался — ручной пункт Ticket-а.
@@ -125,7 +127,7 @@ Session Node, запуск по расписанию и Claude Code в терм�
 
 ## 6. Как проверено
 
-`bash harness/hooks/tests/rules-hooks.test.sh` — exit 0 (606); `session-hooks.test.sh`, `hook-cost.test.sh`,
+`bash harness/hooks/tests/rules-hooks.test.sh` — exit 0 (607); `session-hooks.test.sh`, `hook-cost.test.sh`,
 `start-context.test.sh`, `agents-text.test.sh`, `plugin-neutral.test.sh` — exit 0; `node scripts/vitest-electron.mjs`
 с `codex-parity`, `harness-hook-stdin`, `harness-evals`, `harness-evals-run`, `harness-plugin`, `test-timeout-scale`,
 `project-instructions`, `project-instructions-app` и test-ами feature pages — exit 0; `pnpm typecheck`, `pnpm lint` —
@@ -138,7 +140,7 @@ exit 0. Gate fast не запускался (бриф: на этом Mac он з
 Ответ: полное правило блока, как без переменной: hook сравнивает значение строго с `"1"`, остальные значения только
 снимают строки меток.
 
-Строки: `harness/hooks/inject-rules.mjs:167-172`
+Строки: `harness/hooks/inject-rules.mjs:168-173`
 
 ### 2. Почему фраза про «done» после зелёного прогона стоит после закрывающей метки, а не в списке правил блока?
 

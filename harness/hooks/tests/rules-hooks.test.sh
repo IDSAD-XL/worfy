@@ -405,8 +405,10 @@ done
 # of the part orchestrator. worfy starts the Session whose block it builds itself from the project state with
 # WORFY_STATUS_BY_APP=1: there the rule becomes one line, and the rules of Phase 3 around it (ticket status, the state
 # file, ADRs, "done" after a green run) stay. No variable or any other value — a Session in a terminal, any other
-# Session worfy starts — keeps the rule word for word. No output carries a marker line.
-BY_APP_LINE="worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one."
+# Session worfy starts — keeps the rule word for word. No output carries a marker line. Skills the Session follows (the
+# report of a Wave, an audit, a night loop) also ask for the block and are the same for every Session, so the line
+# says it holds there too.
+BY_APP_LINE="worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one, even where a skill asks for it."
 LABEL_LINE='^[[:space:]]*(—|–|-)[[:space:]]*(Stage|Now|Next|Waiting)[[:space:]]*:'
 # by_app <part>: the part as inject-rules hands it with WORFY_STATUS_BY_APP=1: the marked rule replaced by the line.
 by_app() {
@@ -477,6 +479,11 @@ run_inject orchestrator "{\"hook_event_name\":\"SessionStart\",\"cwd\":\"$REGD\"
 [[ "$(ctx | tr '\n' ' ' | tr -s ' ')" == *'**In the report, "done" comes after a green run**, not after the last edit lands. Failing tests are reported as failing.'* ]] \
     && ok "WORFY_STATUS_BY_APP=1: the report still says done only after a green run" \
     || bad "WORFY_STATUS_BY_APP=1: the rule of done after a green run went with the status block"
+# The line wins over a skill that asks for the block (the report of a Wave, an audit, a night loop): those texts stay as
+# they are for a Session outside worfy.
+[ "$(ctx | grep -cF 'from the project state: do not write one, even where a skill asks for it.')" = 1 ] \
+    && ok "WORFY_STATUS_BY_APP=1: the line holds where a skill asks for the block too" \
+    || bad "WORFY_STATUS_BY_APP=1: the line does not say it holds where a skill asks for the block"
 # The other kinds of Session have no part orchestrator; their parts do not change with the variable.
 run_inject product "$SS" WORFY_STATUS_BY_APP=1 WORFY_SESSION_KIND=product CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin
 expect_status "WORFY_STATUS_BY_APP=1 in a Product Session" product "$(with_root product)"
