@@ -119,9 +119,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
       остаток и остановку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] Contract test: в окружении дочернего процесса нет `ANTHROPIC_API_KEY`; с `CI=true` — exit 2 до вызова.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] Unit-уровень в том же test-е: находка `high` в том же файле на 12 строк ниже — найдено; на 16 строк — нет;
       `low` в той же строке — нет; разметка без строки — совпадение по файлу.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
@@ -130,6 +132,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
       `stop: <второй>`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] PR без `head` в разметке пропускается с причиной, остальные идут.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
@@ -141,10 +144,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
       поддельного `claude` 0,6 — второй запуск не стартует.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-review.test.ts` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] В репозитории нет пути вне репозитория, имени аккаунта или текста verdict-ов: только номера и `path:line`
       (`node scripts/check-personal.mjs` exit 0).
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 5575e60db6652d05df069af498bc9b03e3a9cc8d
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 33f340841bf589d205037b8f1c8faad3149a9420
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · d6d6b6e8b2f074bfb6d9a4d043d7f491fabdc839
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
