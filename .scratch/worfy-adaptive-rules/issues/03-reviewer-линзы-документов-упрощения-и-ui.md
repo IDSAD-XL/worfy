@@ -43,12 +43,17 @@ merge)
 ## Готово, когда
 
 - [ ] `reviewer.md` после Ticket-ов 02 и 03 — меньше 18 000 знаков (`wc -c`; было 28 567).
+  - evidence: test-run pass · `wc -c harness/agents/reviewer.md` exit 0: 16105 bytes, 22903 after ticket 02, 28567 on 7d0ffa795 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
 - [ ] Shell test `agents-text.test.sh`: каждое предложение линзы «simplification» — в новом файле, в прежнем порядке,
       фильтры — пункты 1.–3.; в `reviewer.md` их нет.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with the simplification lens file renamed exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
 - [ ] Shell test: каждый абзац «documentation» и «UI ticket» с main `7d0ffa795` — в своём новом файле, в
       `reviewer.md` их нет; mutant «удалить абзац из копии» — test красный.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutants: a documentation bullet removed from the copy exit 1, the UI paragraph left in reviewer.md exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
 - [ ] Shell test: `reviewer.md` называет все три пути; файлы существуют.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with a lens file renamed exit 1 · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
 - [ ] Прочие проверки `agents-text.test.sh` зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (770 passed, 0 failed) · mac - · d48c645561b48f9230fc38973f9a5355d3b46363
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -66,3 +71,41 @@ merge)
 - `harness/skills/ship-ticket/reviewer-lens-simplification.md` (новый)
 - `harness/skills/ship-ticket/reviewer-ui-checks.md` (новый)
 - `harness/bin/tests/agents-text.test.sh`
+
+## Итог
+
+Линзы «documentation» и «simplification» и абзац «UI ticket — screenshots in both themes» перенесены слово в слово в
+`harness/skills/ship-ticket/reviewer-lens-documentation.md`, `reviewer-lens-simplification.md` и `reviewer-ui-checks.md`
+(сверено `diff` с `reviewer.md` на main `7d0ffa795`). `reviewer.md` — 16 105 знаков (после Ticket-а 02 — 22 903, на
+`7d0ffa795` — 28 567). Code story — [stories/03-reviewer-линзы-документов-упрощения-и-ui.md](../stories/03-reviewer-линзы-документов-упрощения-и-ui.md).
+
+Отличия от буквы Ticket-а:
+
+- **Строка выбора для UI начинается с `Read`** и сохраняет прежнее условие: «Read `…/reviewer-ui-checks.md` when you
+  review a UI ticket (its diff changes what is visible on screen) and the brief does not assign the screenshots to
+  another reviewer, before the first check.» Формулировка Ticket-а «whose brief gives you the screenshots» сузила бы
+  правило: раньше Reviewer UI-ticket-а снимал экран всегда, кроме случая, когда бриф отдал снимки другому, а
+  `epic-wave` (шаг 3) не «выдаёт» снимки, а только называет ticket UI-ticket-ом. Это нарушило бы границу Ticket-а
+  «смысл ни одного правила не меняется». Начало `Read` — чтобы `skill_text` подставлял файл, как в Ticket-е 02.
+- **Строка UI стоит там, где стоял абзац** (перед «A repeat round»): полный текст агента сохраняет порядок; test
+  проверяет и место.
+- **Проверка «inside Lens descriptions»** для двух линз заменена: `reviewer.md` называет файл строкой `Read` с именем
+  линзы, первая строка файла — `# reviewer: lens "<имя>"`. Прежние проверки предложений и фильтров 1.–3. читают файл.
+
+Файлы вне «Где в коде», с причиной:
+
+- `harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md` и `harness/evals/reviewer-verdict/prompt.md` — по
+  находкам review Ticket-а 02 (сообщение Orchestrator-а): ранний Reviewer не читает линзу «implementer's report», поэтому
+  ссылка «as under the lens "implementer's report"» заменена примерами строки `EARLY:` (Right/Wrong: без bold, без
+  метки перед verdict-ом) прямо в файле; описание eval-а называет файл линзы, а не раздел `reviewer.md`. Примеры
+  закреплены в `agents-text.test.sh`.
+- `harness/evals/reviewer-simplification/prompt.md` и `harness/skills/max-review/SKILL.md` — та же причина: оба называли
+  заголовок «Lens: simplification», которого в `reviewer.md` больше нет; теперь — файл линзы.
+- `harness/evals/lib/coverage.json` — без него красный `test/contract/harness-evals-run.test.ts`: файл линзы
+  «simplification» добавлен в case `reviewer-simplification`, «documentation» и UI — в `uncovered` с причиной.
+
+Заметка для review: в перенесённом тексте «above» и «below» («the scope rule above», «(the paragraph above)», «the rule
+about manual checks below») теперь указывают на `reviewer.md`; слова не правились по условию Ticket-а.
+
+PR stacked на PR Ticket-а 02 (#3146), база — ветка `worfy-adaptive-rules/02`; вливается после него. Gate fast не
+запускался (бриф запрещает на этом Mac); eval `reviewer-simplification` не запускался — он платный. Токены не известны.
