@@ -330,13 +330,21 @@ function longBlockProject(): string {
   return repo
 }
 
-/** A turn that starts a Subagent and asks a question, then waits for the answer that never comes. */
+/**
+ * A turn that starts a Subagent and asks a question; once the question is answered, the Subagent's call gets its result
+ * and the turn ends. Left open, the Agent call (no result yet) would hold the app's quit for its whole grace
+ * (src/main/quit-grace.ts, GRACE_MS), as it holds a real Subagent's.
+ */
 function longBlockScript(): string {
   const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['AskUserQuestion', 'Bash'], mcp_servers: [], model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: '00000000-0000-4000-8000-000000000101' }
   const agent = { type: 'assistant', message: { id: 'msg_long_1', model: 'claude-opus-5-5', type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_long_subagent', name: 'Agent', input: { description: SUBAGENT, subagent_type: 'reviewer', prompt: 'Review the layout' } }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000103' }
   const subagent = { type: 'system', subtype: 'task_started', task_id: 'aaafake00000long1', tool_use_id: 'toolu_long_subagent', description: SUBAGENT, subagent_type: 'reviewer', is_backgrounded: false, task_type: 'local_agent', session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000102' }
   const question = { fake: 'question', toolUseId: 'toolu_fake_long_question', questions: [{ question: QUESTION, header: 'Layout', multiSelect: false, options: [{ label: 'Cut', description: 'One line each' }, { label: 'Wrap', description: 'As long as it is' }] }] }
-  return `${[{ fake: 'wait_message' }, init, agent, subagent, question].map((line) => JSON.stringify(line)).join('\n')}\n`
+  const agentResult = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_long_subagent', content: 'The layout holds.', is_error: false }] }, parent_tool_use_id: null, session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000104' }
+  const text = 'The block keeps four lines.'
+  const answer = { type: 'assistant', message: { id: 'msg_long_2', model: 'claude-opus-5-5', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000105' }
+  const result = { type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.01, duration_ms: 1500, duration_api_ms: 1100, num_turns: 1, usage: { input_tokens: 20, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000106' }
+  return `${[{ fake: 'wait_message' }, init, agent, subagent, question, agentResult, answer, result].map((line) => JSON.stringify(line)).join('\n')}\n`
 }
 
 test('a status block of four 90-character lines fits the Orchestrator Node: the old fourth label (Waiting) is seen without scrolling', async () => {
@@ -359,7 +367,8 @@ test('a status block of four 90-character lines fits the Orchestrator Node: the 
     await expect(block).toHaveText(LONG_BLOCK_BEFORE_TURN, { useInnerText: true, timeout: ms(15_000) })
     // The turn starts the Subagent and asks the question: Now and Waiting name them.
     const opened = await invoke<{ sessionId: string }>(window, 'orchestrator.open', { projectId: PROJECT })
-    await send(window, opened.value?.sessionId ?? '', 'статус')
+    const sessionId = opened.value?.sessionId ?? ''
+    await send(window, sessionId, 'статус')
     await expect(block).toHaveText(LONG_BLOCK, { useInnerText: true })
 
     const fit = await block.evaluate((found) => {
@@ -415,6 +424,15 @@ test('a status block of four 90-character lines fits the Orchestrator Node: the 
       await window.emulateMedia({ colorScheme: scheme })
       await node.screenshot({ path: test.info().outputPath(`orchestrator-long-block-${scheme}.png`) })
     }
+
+    // The question declined, the turn ends: the Node is idle, Waiting names nothing, and no call holds the quit.
+    const requests = await invoke<{ requests: { type: string; requestId: string }[] }>(window, 'agent.requests', { sessionId })
+    const asked = requests.value?.requests.find((request) => request.type === 'question_request')
+    expect(asked).toBeDefined()
+    const answered = await invoke<{ answered: boolean }>(window, 'agent.answerQuestion', { sessionId, requestId: asked?.requestId ?? '', answers: null })
+    expect(answered.value).toEqual({ answered: true })
+    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await expect(block.getByTestId('orchestrator-status-line').last()).toHaveText('— Waiting: nothing')
   } finally {
     await app.close()
   }
