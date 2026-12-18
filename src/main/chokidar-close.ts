@@ -15,6 +15,9 @@ export const CLOSE_SLICE_MS = 10
 
 const nextTurn = (): Promise<void> => new Promise((done) => setImmediate(done))
 
+/** The close of each watcher closeForGood was called for: a repeat call returns it. */
+const inFlight = new WeakMap<FSWatcher, Promise<void>>()
+
 /**
  * Closes a chokidar watch so that it stays closed. chokidar 5.0.0 can open a watch again after
  * close(): a file listener whose stat of a removed file fails after the close calls `_remove`,
@@ -37,6 +40,10 @@ const nextTurn = (): Promise<void> => new Promise((done) => setImmediate(done))
  * moves it (test/unit/chokidar-close.test.ts fails then).
  */
 export function closeForGood(watcher: FSWatcher): Promise<void> {
+  // A watcher closed again while its handles still close (src/main/workflow/watch.ts closes a watcher it is
+  // replacing, then the whole watch): the second call waits for the same handles, not for an empty list.
+  const closing = inFlight.get(watcher)
+  if (closing) return closing
   watcher.add = () => watcher
   // A fake watch of a test has no `_closers`.
   const held = (watcher as { _closers?: FSWatcher['_closers'] })._closers
@@ -44,7 +51,9 @@ export function closeForGood(watcher: FSWatcher): Promise<void> {
   held?.clear()
   const closed = watcher.close()
   watcher.on('error', () => undefined)
-  return Promise.all([closed, closeInSlices(closers)]).then(() => undefined)
+  const done = Promise.all([closed, closeInSlices(closers)]).then(() => undefined)
+  inFlight.set(watcher, done)
+  return done
 }
 
 /** Runs `closers` a run of at most CLOSE_SLICE_MS at a time; every one runs, the first failure is thrown at the end. */

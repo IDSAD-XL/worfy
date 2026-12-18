@@ -82,7 +82,11 @@ main больше не стоит всё это время подряд.
 Claude home, Cards, workflow). Он забирает handle-ы из `_closers` watcher-а до его `close()`, затем `close()` (watcher
 сразу закрыт и молчит), затем закрывает handle-ы сам, отдавая event loop каждые `CLOSE_SLICE_MS` = 10 ms. Promise
 разрешается после последнего handle-а, так что `claudeHome.close` отвечает, когда ни одного handle-а Session не осталось.
-Закрыватель, который бросил ошибку, не останавливает остальные; ошибка — в конце. Handle общий для watcher-ов одного
+Закрыватель, который бросил ошибку, не останавливает остальные; ошибка — в конце. Повторный вызов для того же
+watcher-а, пока первый ещё закрывает, возвращает тот же promise (правка после review: `src/main/workflow/watch.ts`
+закрывает заменяемый watcher, а потом весь watch ещё раз). Предел 10 ms — на один вызов: `Promise.all` по нескольким
+watcher-ам (`src/main/workflow/watch.ts`, `src/main/cards/store.ts`) может выполнить их первые части подряд; review на
+300 папках видел 22,5–25,3 ms — меньше 50 ms, переделывать не стали. Handle общий для watcher-ов одного
 пути (`FsWatchInstances` chokidar), поэтому повторное открытие той же Session во время закрытия держит свой handle.
 
 **Test-ы.** `test/contract/claude-home-close.test.ts` (41 папка): после `claudeHome.close` ни одного `FSEventWrap`,

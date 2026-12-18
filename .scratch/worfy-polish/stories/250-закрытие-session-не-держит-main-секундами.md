@@ -14,10 +14,14 @@ worktree (их оставляют Subagent-ы). На macOS закрытие hand
 
 ## 2. closeForGood забирает handle-ы у watcher-а до его close()
 
-Code: `src/main/chokidar-close.ts:39-48` · key lines: 42, 43, 44, 47
+Code: `src/main/chokidar-close.ts:42-57` · key lines: 46, 49, 50, 51, 54
 
 ```ts
 export function closeForGood(watcher: FSWatcher): Promise<void> {
+  // A watcher closed again while its handles still close (src/main/workflow/watch.ts closes a watcher it is
+  // replacing, then the whole watch): the second call waits for the same handles, not for an empty list.
+  const closing = inFlight.get(watcher)
+  if (closing) return closing
   watcher.add = () => watcher
   // A fake watch of a test has no `_closers`.
   const held = (watcher as { _closers?: FSWatcher['_closers'] })._closers
@@ -25,13 +29,16 @@ export function closeForGood(watcher: FSWatcher): Promise<void> {
   held?.clear()
   const closed = watcher.close()
   watcher.on('error', () => undefined)
-  return Promise.all([closed, closeInSlices(closers)]).then(() => undefined)
+  const done = Promise.all([closed, closeInSlices(closers)]).then(() => undefined)
+  inFlight.set(watcher, done)
+  return done
 }
 ```
 
 - Что делает: закрыватели handle-ов берутся из `_closers` chokidar и map очищается, поэтому `close()` только
   помечает watcher закрытым и снимает слушателей — быстро. Сами handle-ы закрывает `closeInSlices`; promise
-  разрешается после последнего.
+  разрешается после последнего. Повторный вызов для того же watcher-а получает тот же promise (`inFlight`, WeakMap):
+  иначе он нашёл бы пустой `_closers` и разрешился раньше, чем закрыты handle-ы (находка review).
 - Почему здесь: тикет называет `closeForGood` и `src/main/chokidar-close.ts`; через `closeForGood` закрываются все
   chokidar-watcher-ы приложения (так требует его заголовок и `test/unit/chokidar-close-callers.test.ts`). Почему не
   один watcher на общую папку — not recorded в тикете; из diff: правка не меняет, что и как watch-ится.
@@ -42,7 +49,7 @@ export function closeForGood(watcher: FSWatcher): Promise<void> {
 
 ## 3. Закрытие частями с уступкой event loop
 
-Code: `src/main/chokidar-close.ts:51-69` · key lines: 56, 57, 64, 68
+Code: `src/main/chokidar-close.ts:60-78` · key lines: 65, 66, 73, 77
 
 ```ts
 async function closeInSlices(closers: readonly unknown[]): Promise<void> {
@@ -144,6 +151,8 @@ Code: `test/unit/chokidar-close.test.ts:78-90` · key lines: 81, 82, 87
   и 11,4–12,0 ms).
 - Mutant-ы: без уступки event loop — красные unit test и замер; пропуск одного закрывателя — красные contract test и
   unit test-ы.
+- Второй одновременный вызов (правка после review): unit test «a second call while the first still closes…» без
+  `inFlight` красный (закрыты 2 из 6 закрывателей), с ним — зелёный.
 - 104 файла unit и contract test-ов модулей, которые вызывают `closeForGood` или импортируют `chokidar-close` — exit 0.
 - `pnpm typecheck` — exit 0, `pnpm lint` — exit 0. Gate fast не запускался: по брифу на этом Mac он зависает.
 
@@ -151,11 +160,11 @@ Code: `test/unit/chokidar-close.test.ts:78-90` · key lines: 81, 82, 87
 
 1. Почему `close()` chokidar после правки больше не держит main, хотя вызывается так же?
    Ответ: map `_closers` очищена до вызова, и `close()` закрывать уже нечего — handle-ы закрывает `closeInSlices`.
-   Строки: `src/main/chokidar-close.ts:43-45`
+   Строки: `src/main/chokidar-close.ts:50-52`
 2. Почему ответ `claudeHome.close` по-прежнему означает, что handle-ов Session не осталось?
    Ответ: promise `closeForGood` ждёт и `close()`, и `closeInSlices`, а он разрешается только после последнего
    закрывателя.
-   Строки: `src/main/chokidar-close.ts:47-47`
+   Строки: `src/main/chokidar-close.ts:54-56`
 3. Что не даёт закрывателю с ошибкой оставить остальные handle-ы открытыми?
    Ответ: каждый вызов в своём `try`, ошибка запоминается и бросается после цикла.
-   Строки: `src/main/chokidar-close.ts:60-68`
+   Строки: `src/main/chokidar-close.ts:69-77`

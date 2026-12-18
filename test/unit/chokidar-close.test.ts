@@ -89,6 +89,19 @@ describe('closeForGood gives the event loop back while it closes (worfy-polish t
     await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
   })
 
+  it('a second call while the first still closes resolves only once every handle is closed', async () => {
+    const { watcher, before } = await watched()
+    const log: string[] = []
+    const count = 6
+    for (let n = 0; n < count; n++) watcher._addPathCloser(`/slow-${n}`, slowCloser(log, `close-${n}`, CLOSE_SLICE_MS / 2))
+    const first = closeForGood(watcher)
+    // As src/main/workflow/watch.ts does: a watcher still closing is closed again by the close of its whole watch.
+    await closeForGood(watcher)
+    expect(log).toHaveLength(count)
+    await first
+    await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
+  })
+
   it('runs every closer when one fails, and rejects with that failure', async () => {
     const { watcher, before } = await watched()
     const log: string[] = []
