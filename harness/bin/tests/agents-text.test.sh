@@ -315,17 +315,10 @@ caps="$(CAPS_ALLOWED="$CAPS_ALLOWED" perl -ne 'BEGIN { %ok = map { $_ => 1 } spl
 
 # --- 9. reviewer: the lens "simplification" ---------------------------
 # Lens descriptions live in reviewer.md, in the section "Lens descriptions", or in a file of skill
-# ship-ticket that a Read line of that section names (below). Every sentence of the
-# lens is looked up inside its own section, so a rule that moves out of the section fails the check too.
+# ship-ticket that a Read line of that section names (below). Every sentence of a lens is looked up
+# in its own file, so a rule that moves out of the file fails the check too.
 rv "a lens is read by its description, and by its name without one" \
     'What a lens looks for is in the section "Lens descriptions" below, when the lens is described there; a lens without a description is read by its name.'
-line_of() { grep -nxF -- "$1" "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1; }
-descriptions="$(line_of '## Lens descriptions')" lens_at="$(line_of '### Lens: simplification')"
-# The first level-2 heading after "Lens descriptions" (none when that section ends the file).
-next_h2="$(awk -v d="${descriptions:-0}" 'NR > d && /^## / { print NR; exit }' "$AGENTS/reviewer.md")"
-[ -n "$descriptions" ] && [ -n "$lens_at" ] && [ "$descriptions" -lt "$lens_at" ] && { [ -z "$next_h2" ] || [ "$lens_at" -lt "$next_h2" ]; } \
-    && ok "reviewer: 'Lens: simplification' is inside 'Lens descriptions'" \
-    || bad "reviewer: no '### Lens: simplification' inside '## Lens descriptions' (lines: [$descriptions] [$lens_at] [$next_h2])"
 # section HEADING: the text under that heading, up to the next heading of any level.
 section() { awk -v h="$1" '$0 == h { s = 1; next } s && /^##* / { exit } s' "$AGENTS/reviewer.md"; }
 in_text() { printf '%s\n' "$1" | tr '\n' ' ' | tr -s ' ' | grep -qF -- "$2"; } # $1 = text, $2 = literal sentence
@@ -354,31 +347,63 @@ EOF
 RAW_RV="$ROOT/agents/reviewer.md"
 REPORT_FILE="$ROOT/skills/ship-ticket/reviewer-lens-implementer-report.md"
 TI_FILE="$ROOT/skills/ship-ticket/reviewer-lens-tests-and-interface.md"
+# worfy-adaptive-rules 03: the lenses "documentation" and "simplification" and the paragraph on a UI
+# ticket's screenshots move the same way.
+DOC_FILE="$ROOT/skills/ship-ticket/reviewer-lens-documentation.md"
+SIMP_FILE="$ROOT/skills/ship-ticket/reviewer-lens-simplification.md"
+UI_FILE="$ROOT/skills/ship-ticket/reviewer-ui-checks.md"
 lens_file() { [ -f "$1" ] && sed '1,2d' "$1" | awk 'NR == 1 && /^Plugin root: / { skip = 1; next } skip && NR == 2 && $0 == "" { next } { print }'; }
 raw_descriptions="$(awk '$0 == "## Lens descriptions" { s = 1; next } s && /^##* / { exit } s' "$RAW_RV")"
 SKILL_PREFIX='${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/'
-for f in "$REPORT_FILE" "$TI_FILE"; do
+for f in "$REPORT_FILE" "$TI_FILE" "$DOC_FILE" "$SIMP_FILE"; do
     name="${f##*/}"
     [ -f "$f" ] && ok "reviewer: the lens file $name exists" || bad "reviewer: no lens file $f"
     printf '%s\n' "$raw_descriptions" | grep -qF -- 'Read `'"$SKILL_PREFIX$name"'` when the brief gives you the lens ' \
         && ok "reviewer: 'Lens descriptions' names $name on a Read line" \
         || bad "reviewer: no line 'Read \`$SKILL_PREFIX$name\` when the brief gives you the lens …' in 'Lens descriptions'"
 done
+# A lens file has the heading of its lens on its title line; the Read line names the same lens.
+for pair in "documentation:$DOC_FILE" "simplification:$SIMP_FILE"; do
+    lens="${pair%%:*}" f="${pair#*:}"
+    [ -f "$f" ] && [ "$(head -n 1 "$f")" = "# reviewer: lens \"$lens\"" ] \
+        && ok "reviewer: ${f##*/} has the heading of the lens \"$lens\"" \
+        || bad "reviewer: ${f##*/} does not start with the heading '# reviewer: lens \"$lens\"'"
+    grep -qxF -- 'Read `'"$SKILL_PREFIX${f##*/}"'` when the brief gives you the lens "'"$lens"'", before the first check.' "$RAW_RV" \
+        && ok "reviewer: the Read line of ${f##*/} names the lens \"$lens\"" \
+        || bad "reviewer: no Read line of ${f##*/} for the lens \"$lens\""
+done
+# The UI paragraph is read only by a reviewer who takes the screenshots: one Read line in the core, where the
+# paragraph stood (before the repeat round), so the agent's full text keeps its order.
+UI_LINE='Read `'"$SKILL_PREFIX"'reviewer-ui-checks.md` when you review a UI ticket (its diff changes what is visible on screen) and the brief does not assign the screenshots to another reviewer, before the first check.'
+[ -f "$UI_FILE" ] && ok "reviewer: the file ${UI_FILE##*/} exists" || bad "reviewer: no file $UI_FILE"
+[ -f "$UI_FILE" ] && [ "$(head -n 1 "$UI_FILE")" = '# reviewer: a UI ticket — screenshots in both themes' ] \
+    && ok "reviewer: ${UI_FILE##*/} has its heading" || bad "reviewer: ${UI_FILE##*/} does not start with '# reviewer: a UI ticket — screenshots in both themes'"
+ui_at="$(grep -nxF -- "$UI_LINE" "$RAW_RV" | head -n 1 | cut -d: -f1)"
+repeat_at="$(grep -nF -- '**A repeat round.**' "$RAW_RV" | head -n 1 | cut -d: -f1)"
+[ -n "$ui_at" ] && [ -n "$repeat_at" ] && [ "$ui_at" -lt "$repeat_at" ] \
+    && ok "reviewer: the Read line of ${UI_FILE##*/} stands before the repeat round" \
+    || bad "reviewer: no line '$UI_LINE' before '**A repeat round.**' (lines: [$ui_at] [$repeat_at])"
 in_text "$raw_descriptions" 'in it read every `CLAUDE_PLUGIN_ROOT` placeholder as `${CLAUDE_PLUGIN_ROOT}`.' \
     && ok "reviewer: a lens file is read with the plugin root spelled out" \
     || bad "reviewer: 'Lens descriptions' does not say how to read CLAUDE_PLUGIN_ROOT in a lens file"
 # moved FILE LENS: every paragraph on stdin ("label :: paragraph", the text of reviewer.md on main
 # 7d0ffa795 with the later edits of main up to the move — worfy-adaptive-rules 09 added the refactoring
 # exception —, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
+# With a third argument `whole`, the paragraphs in their order, joined by spaces, are also all of FILE.
 moved() {
-    local line text rv_text
+    local line text rv_text all=""
     text="$(lens_file "$1")" rv_text="$(cat "$RAW_RV")"
     while IFS= read -r line; do
         if in_text "$text" "${line#* :: }"; then ok "reviewer, lens $2, moved: ${line%% :: *}"
         else bad "reviewer, lens $2, moved: ${line%% :: *} — not in ${1##*/}"; fi
         if in_text "$rv_text" "${line#* :: }"; then bad "reviewer, lens $2: '${line%% :: *}' is still in reviewer.md"
         else ok "reviewer, lens $2: '${line%% :: *}' is not in reviewer.md"; fi
+        all="${all:+$all }${line#* :: }"
     done
+    [ "${3:-}" = whole ] || return 0
+    [ "$(printf '%s\n' "$text" | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')" = "$all" ] \
+        && ok "reviewer, lens $2, moved: ${1##*/} is these paragraphs in their order and nothing else" \
+        || bad "reviewer, lens $2, moved: ${1##*/} is not exactly these paragraphs in this order"
 }
 moved "$REPORT_FILE" "implementer's report" <<'EOF'
 the question and not_verified first :: The question of the lens: which claims of the implementer's report do not hold. The report is the JSON the implementer (`worfy:implementer`) returns with its change; every sentence in it is a claim to check, not a fact. Read `not_verified` first: it names what the implementer did not check. Then:
@@ -395,13 +420,55 @@ a wrong order :: Wrong: a first paragraph about what you ran, what you could not
 a wrong opening remark :: Wrong: `This confirms a clear discrepancy.` or `Confirms: the ticket's trail lists only …` on a line above the verdict.
 which verdict, the gate, nothing before it :: `VERIFIED` when every claim held, `REJECTED: <the unconfirmed claims>` when at least one did not. If you run the project's gate, as the brief or the calling skill asks, and it exits 3 or 127 — a broken environment, not broken code — the verdict is `REJECTED: gate 3 — <the gate's reason line>`, as the calling skill requires, whatever the claims show. An exit 3 under a temporary HOME without `HARNESS_HOME` (above) does not count: run the gate again by the recipe first. Every unconfirmed claim on the list comes with its `file:line`, or with the command and both exit codes, the reported one and yours. Nothing comes before the verdict line: no heading, no summary, no remark about `qmd` or an ADR, not the line of a failed `profile`, which comes second under this lens. What you ran and what you could not verify come after the verdict line, as the format above lists them. The answer's very first characters are `VERIFIED` or `REJECTED:`: no label in front (`Verdict:`, `VERIFIED/REJECTED:`), no bold, italics or heading mark around them, no dash in place of the colon, no sentence about what you checked or are about to say. One verdict only: `VERIFIED` and `REJECTED` never share the line, and the verdict is not repeated at the end of the answer. The other lines of the answer keep the format above, and the whole answer stays within its 30 lines. What happens to the verdict — where it is recorded, which commit it marks — is the business of the skill that launched the review.
 EOF
+# Its last paragraph lost its closing words ", as under the lens "implementer's report"" (worfy-adaptive-rules 03):
+# the examples of the verdict line follow it in the file instead.
 moved "$TI_FILE" "tests and interface" <<'EOF'
 the early review and its question :: The early review, before the implementation exists (skill `epic-wave`, section 3). The question of the lens: do the branch's red tests and its interface fit the ticket. The branch holds tests and the interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a finding. Check:
 each item has a red test :: - **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now for the right reason: run the module's tests at the given head and read each failure line. A test red on a syntax error, a missing import or a wrong path checks nothing; a test green already does not test the new behaviour. The exception is the brief line `Test strategy: refactoring` (skill `ship-ticket`, step 4): there each item is covered by tests that hold the old behaviour, and they are green now; a red test is not asked for.
 the interface :: - **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:** names, argument order, return type, the form of an error, IPC channel and Profile field names next to the existing ones.
-no mutation testing, the verdict first :: No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes before it, as under the lens "implementer's report".
+no mutation testing, the verdict first :: No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes before it.
 EOF
-LENS="$(section '### Lens: simplification')"
+# The examples of the verdict line stand in the lens file itself: an early reviewer does not read the lens
+# "implementer's report", so the file names no rule of that lens.
+sentences "$(lens_file "$TI_FILE" | awk '/^(Right|Wrong): /')" "lens tests and interface, the examples of the verdict line" whole <<'EOF'
+a right first line :: Right: `EARLY: REWORK: 2 — the test of item 2 is red on a missing import, not on the missing code`.
+no bold, no dash in place of the colon :: Wrong: `**EARLY: REWORK** — item 2` (bold around the verdict, a dash in place of the colon).
+no label in front :: Wrong: `Verdict: EARLY: OK` (a label in front of the verdict).
+no remark above the verdict :: Wrong: a sentence about what you ran or checked on a line above the verdict.
+EOF
+in_text "$(lens_file "$TI_FILE")" 'as under the lens "implementer'"'"'s report"' \
+    && bad "reviewer, lens tests and interface: still points at the lens \"implementer's report\", which an early reviewer does not read" \
+    || ok "reviewer, lens tests and interface: no pointer to the lens \"implementer's report\""
+moved "$DOC_FILE" "documentation" whole <<'EOF'
+the question, how to look, what a finding names :: The question of the lens: does the diff change behaviour that a page from `docs.feature_pages` of the profile describes, without editing that page. With the field absent or `null` the project keeps no such pages: answer "clean" and say why. Otherwise take each behaviour the diff changes and search that folder for what the pages say about it. A finding points at the changed line; its scenario names the page with `path:line`, the sentence that no longer holds and what the code does now. A page the diff edits still counts when such a sentence stays in it. A sentence the change makes false is [med]; a sentence the diff adds that the code does not support counts too.
+the list of what is not a finding :: Not a finding:
+no change in behaviour :: - **No change in behaviour.** Refactoring and tests that leave the behaviour as it was.
+behaviour no page describes :: - **Behaviour no page describes.** This lens checks the pages that exist; it does not ask for new ones.
+an old mismatch :: - **A sentence that was already wrong before the diff.** It goes on the "outside the diff: …" line.
+EOF
+moved "$SIMP_FILE" "simplification" whole <<'EOF'
+the question :: The question of the lens: what in the diff can be deleted, reused or made simpler while the behaviour stays the same. Look for:
+a restructuring that makes code disappear :: - **A restructuring that makes code disappear.** Another arrangement of the change, with the same behaviour, after which a branch, a mode, a layer or a wrapper is no longer needed. Complexity that only moves to another place does not count.
+thin wrappers :: - **Thin wrappers and identity functions.** A function, a class or a type that only passes its input on and adds nothing: no check, no conversion, no clearer name for the caller.
+loose types :: - **Types looser than the code needs.** A type cast, `any` or `unknown` where the real type is known; an optional field or parameter that every caller sets, or that none sets.
+logic in the wrong layer :: - **Logic in the wrong layer.** Feature logic added to a shared path, or an implementation detail that shows through an interface, when the module that owns the concept already exists.
+a repeat of a helper :: - **A repeat of a helper that already exists.** The finding gives the path to the existing helper.
+delete :: - **Delete.** Dead code, an option nobody sets, a feature nobody asked for.
+the standard library :: - **Take it from the standard library or an installed dependency.** Code written by hand although the language, its standard library, the platform or a package the project already installs offers the same; and the reverse, a package brought in to save a handful of lines.
+not needed now :: - **Not needed now.** Generality with a single case behind it: an interface only one class implements, a parameter that always gets the same value, an extension point for a case that does not exist yet.
+merge :: - **Merge.** Pieces of code that differ only in a detail, where an edit to one has to be repeated in the others.
+split by task :: - **Split by task.** A function that mixes tasks which have nothing to do with each other. The parts follow the tasks: the number of lines is no reason to cut, and a helper cut out only so that its caller looks shorter is itself a thin wrapper.
+three filters :: Three filters, each of which takes a suggestion out of the findings:
+filter 1 :: 1. **A suggestion with nothing to point at is not a finding.** A finding of this lens shows what it rests on: the line, and with it the input that never arrives, the caller that does not exist, the second copy, or the existing helper with its path. A suggestion that rests on nothing of the kind — "this could be cleaner", a name or a style you would choose differently — is not written at all, not even as a question: here the lens is stricter than the general rule of evidence.
+filter 2 :: 2. **A `shortcut:` comment records the author's decision; it is not a finding.** An author who simplifies knowingly marks the code with a comment of this form, in the comment syntax of the language: `shortcut: <limit>, <when to redo>`. `<limit>` is what the simple code does not handle; `<when to redo>` is the condition under which it has to be replaced. Example: `// shortcut: no more than two formats, redo when a third format appears`. For the code such a comment marks: do not report it as a simplification, and do not propose to build what the comment postpones. Any other defect in that code is reported as usual. The filter has two limits. A comment without a limit or without a condition (`shortcut: fix later`) decides nothing: the code under it is reviewed as usual. And when the diff itself already meets the condition, that is a `[low]` finding, never a higher one: it names the line that meets it.
+filter 3 :: 3. **A restructuring outside the ticket's files is a proposal for a new ticket, not a blocking finding.** The ticket's files are those of its trail section (`tickets.trail_section` of the profile); with no ticket, the files the diff changes. A simplification that needs edits outside them is written as `path:line: [low] new ticket: <what to restructure, in which files>` — never as `[high]` or `[med]`.
+the scope rule :: The lens stays inside the scope rule above: it asks about lines the diff adds or changes. Code the diff did not touch that could be simpler goes on the "outside the diff: …" line.
+the sources :: Source: Thermos, `thermos/skills/thermo-nuclear-code-quality-review/SKILL.md`, commit `ccb5507cec1546dc88135c1139c811e6c59115ba` of `cursor/plugins` (MIT, Copyright (c) 2026 Cursor) — the restructuring that makes code disappear, thin wrappers, loose types, logic in the wrong layer and the repeat of an existing helper. Source: ponytail, `skills/ponytail-review/SKILL.md` and `skills/ponytail/SKILL.md`, commit `9cc65d03aa2da1db7121b912d03596409ee340b8` of `DietrichGebert/ponytail` (tag v5.1.0; MIT, Copyright (c) 2026 DietrichGebert) — delete, the standard library, not needed now, merge and split; the first filter and the `shortcut:` comment. The rules are reworded, not copied: taken as they are only the marker `shortcut:` and the category names delete, merge and split. The third filter is this project's own rule.
+EOF
+moved "$UI_FILE" "UI ticket" whole <<'EOF'
+screenshots in both themes :: **UI ticket — screenshots in both themes.** A UI ticket is one whose diff changes what is visible on screen: markup, styles, components, interface text. Its reviewer takes screenshots of a test build and compares them with the project's design spec, if there is one: the brief gives the path, otherwise `CLAUDE.md` / `AGENTS.md`, `rules.md` or `docs.context`; if you did not find it, say so, do not guess the path. Build with `commands.build` in a tree where you are allowed to run things (the paragraph above); the same files say how to open it. The server runs on a free port; stop it before you answer. Screenshots — Playwright `page.screenshot()`, every affected screen in the light and in the dark theme (`page.emulateMedia({ colorScheme })` or the app's theme switch — whichever controls the theme), into your own scratchpad subdirectory: `<scratchpad>/<your name>/screens/<screen>-light.png` and `…-dark.png`. Open every screenshot with Read and look at it yourself; a mismatch with the spec is a finding with a reference to the screenshot and to the code `path:line`. If you could not take them (the build fails, Playwright does not install, you do not know the address) — that is a `[med]` finding with the reason, not a "could not verify" line: screenshots can be automated, and the rule about manual checks below does not apply to them. If the brief assigned screenshots to another reviewer — do not take them.
+EOF
+LENS="$(lens_file "$SIMP_FILE")"
 sentences "$LENS" "lens simplification" <<'EOF'
 the question of the lens :: The question of the lens: what in the diff can be deleted, reused or made simpler while the behaviour stays the same. Look for:
 a restructuring that makes code disappear :: - **A restructuring that makes code disappear.** Another arrangement of the change, with the same behaviour, after which a branch, a mode, a layer or a wrapper is no longer needed. Complexity that only moves to another place does not count.
@@ -1099,14 +1166,9 @@ for p in 'Read `land` and agent output as a summary: one line per PR and the ver
 done
 
 # --- reviewer: the lens "documentation" --------------------------------------------------------
-# The whole section, sentence by sentence, and the plugin's neutrality: it names the profile field
-# and no project, no language of the pages.
-DOC_LENS="### Lens: documentation"
-doc_at="$(line_of "$DOC_LENS")"
-[ -n "$descriptions" ] && [ -n "$doc_at" ] && [ "$descriptions" -lt "$doc_at" ] && { [ -z "$next_h2" ] || [ "$doc_at" -lt "$next_h2" ]; } \
-    && ok "reviewer: 'Lens: documentation' is inside 'Lens descriptions'" \
-    || bad "reviewer: no '$DOC_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$doc_at] [$next_h2])"
-sentences "$(section "$DOC_LENS")" "lens documentation" whole <<'EOF'
+# The whole lens file, sentence by sentence, and the plugin's neutrality: it names the profile field
+# and no project, no language of the pages. reviewer.md names the file (section 9).
+sentences "$(lens_file "$DOC_FILE")" "lens documentation" whole <<'EOF'
 the question of the lens :: The question of the lens: does the diff change behaviour that a page from `docs.feature_pages` of the profile describes, without editing that page.
 no field, nothing to check :: With the field absent or `null` the project keeps no such pages: answer "clean" and say why.
 how to look :: Otherwise take each behaviour the diff changes and search that folder for what the pages say about it.
@@ -1118,7 +1180,7 @@ no change in behaviour :: - **No change in behaviour.** Refactoring and tests th
 behaviour no page describes :: - **Behaviour no page describes.** This lens checks the pages that exist; it does not ask for new ones.
 an old mismatch :: - **A sentence that was already wrong before the diff.** It goes on the "outside the diff: …" line.
 EOF
-section "$DOC_LENS" | grep -qiE 'worfy|english|russian|translat' \
+lens_file "$DOC_FILE" | grep -qiE 'worfy|english|russian|translat' \
     && bad "reviewer, lens documentation: names a project or a language" \
     || ok "reviewer, lens documentation: names no project and no language"
 

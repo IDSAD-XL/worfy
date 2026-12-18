@@ -1,7 +1,7 @@
 # 03: Reviewer — специализации, часть 2: «documentation», «simplification» и проверка UI
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T01:17Z
 Blocked by: 02
 Source: [spec.md](../spec.md), «Таблица решений», C1; «Решено при нарезке» (файлы специализаций Reviewer; C1 до
 merge)

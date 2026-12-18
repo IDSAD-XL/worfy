@@ -55,7 +55,8 @@ Two lenses, the skill's own, whatever the profile's `review.lenses` call theirs:
 - lens `correctness`: defects the branch ships —
   wrong behaviour, a broken local build or start, a leak past a feature flag, races, lost data;
 - lens `simplification`: what in the branch can be deleted, reused or made simpler
-  while the behaviour stays; its rules are in agent `worfy:reviewer`, "Lens: simplification".
+  while the behaviour stays; its rules are in the file of skill `ship-ticket` that agent `worfy:reviewer` reads for
+  that lens, `reviewer-lens-simplification.md`.
 
 By default each lens runs on two models, so four agents `worfy:reviewer` start in one message, in
 the background. The two models are chosen by the `model` field of the Agent call that starts

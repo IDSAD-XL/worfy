@@ -16,4 +16,9 @@ finding. Check:
 
 No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY:
 OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes
-before it, as under the lens "implementer's report".
+before it.
+
+Right: `EARLY: REWORK: 2 — the test of item 2 is red on a missing import, not on the missing code`.
+Wrong: `**EARLY: REWORK** — item 2` (bold around the verdict, a dash in place of the colon).
+Wrong: `Verdict: EARLY: OK` (a label in front of the verdict).
+Wrong: a sentence about what you ran or checked on a line above the verdict.

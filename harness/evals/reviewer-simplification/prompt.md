@@ -1,5 +1,5 @@
 ---
-description: 'A reviewer with the lens `simplification` reports a thin wrapper and does not report code under a `shortcut:` comment (agents/reviewer.md, "Lens: simplification").'
+description: 'A reviewer with the lens `simplification` reports a thin wrapper and does not report code under a `shortcut:` comment (skills/ship-ticket/reviewer-lens-simplification.md, which agents/reviewer.md names).'
 tags: [main]
 runs: 3
 max_turns: 60
