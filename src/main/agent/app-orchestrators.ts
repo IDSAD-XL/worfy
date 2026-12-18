@@ -21,7 +21,7 @@
 // An unattended Orchestrator starts with the Epic of the Autopilot run that holds it (waveEpic,
 // Autopilot.runningEpic; worfy-continuity ticket 12): WORFY_EPIC for the Harness's after-compact hook.
 import { execFile } from 'node:child_process'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
@@ -32,7 +32,7 @@ import { parseTranscriptLines } from '../../shared/transcript/parse'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
-import { readNewLines } from '../claude-home/tail'
+import { lastLinesOf, readNewLines } from '../claude-home/tail'
 import { appNow } from '../clock'
 import { emit } from '../ipc/index'
 import { layoutStore } from '../layout/store'
@@ -266,12 +266,21 @@ async function textOf(path: string): Promise<string | null> {
 async function linesOf(path: string): Promise<string[]> {
   const lines: string[] = []
   let chunk = await readNewLines(path)
-  lines.push(...chunk.lines)
+  for (const line of chunk.lines) lines.push(line)
   while (chunk.more) {
     chunk = await readNewLines(path, chunk.cursor)
-    lines.push(...chunk.lines)
+    for (const line of chunk.lines) lines.push(line)
   }
   return lines
+}
+
+/** When a file was last written; null when it is not there. */
+async function modifiedAtOf(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch {
+    return null
+  }
 }
 
 const run: RunProgram = (file, args, options) =>
@@ -294,6 +303,10 @@ export function restartCheckParts(claude = new ClaudeHomeRegistry({ homes: claud
       if (record.vendor !== 'claude') return { entries: await vendorDriver(record.vendor).history.read(id, project.root), subagents: [] }
       return claudeTranscript(() => claude.transcriptPath({ path: project.root, local: true }, id), {
         lines: linesOf,
+        // The end of the Session's transcript back to the cut-off turn, and only the Subagents written since:
+        // a long Session read whole crashed worfy at every start (claudeTranscript).
+        last: lastLinesOf,
+        modifiedAt: modifiedAtOf,
         names: async (dir) => (await readdir(dir).catch(() => [])).map(String),
         parse: (lines) => parseTranscriptLines(lines),
       })
