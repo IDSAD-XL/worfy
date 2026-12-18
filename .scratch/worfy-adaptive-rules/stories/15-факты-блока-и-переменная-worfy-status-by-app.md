@@ -40,12 +40,15 @@ Code: `src/main/agent/session.ts:1163-1172` · key lines: 1170, 1171
 
 ## 3. Факты блока в main
 
-Code: `src/main/agent/app-orchestrators.ts:155-171` · key lines: 156, 157, 162, 165, 167
+Code: `src/main/agent/app-orchestrators.ts:163-183` · key lines: 164, 165, 167, 168, 173, 181
 
 ```ts
 export function projectStatusFacts(input: StatusFactsInput): ProjectStatusFacts {
   const epic = epicInPlay(input)
   const request = input.requests[0]
+  const tickets = input.tickets ?? []
+  const first = epic === null ? undefined : readyWave(tickets, epic).ready[0]
+  const nextTicket = first === undefined ? undefined : tickets.find((ticket) => ticket.epic === epic && ticket.num === first.num)
   const owner =
     epic === null
       ? undefined
@@ -57,40 +60,46 @@ export function projectStatusFacts(input: StatusFactsInput): ProjectStatusFacts 
     ticketStage: null,
     ask: request === undefined ? null : requestText(request),
     ownerTicket: owner === undefined ? null : ticketNumber(owner.num),
-    next: null,
+    // As the epic-status line names a Ticket: «ticket 04: <title>».
+    next: nextTicket === undefined ? null : `ticket ${ticketNumber(nextTicket.num)}: ${nextTicket.title}`,
   }
 }
 ```
 
-- Что делает: из снимка Stage-й, Epic-а Wave и открытых запросов Session-а собирает факты: строку Epic-а, самый старый
-  открытый вопрос или запрос permission, первый Ticket Epic-а, который ждёт владельца (то же правило `whoWaits`, что у
-  Needs you). `next` всегда `null`.
-- Почему здесь: Ticket называет `app-orchestrators.ts` («даёт hub-у `statusByApp: true` и `statusFacts(projectId)`»).
-  Почему Next нет: в снимке Stage-й нет `Blocked by:` и плана Wave, а Ticket 14 требует строку `Next` только при
-  известном шаге.
-- Без него: hub строил бы блок без Epic-а и вопросов — `no epic in play` и `nothing` всегда.
+- Что делает: из снимка Stage-й, Epic-а Wave, открытых запросов Session-а и Ticket-ов модели workflow собирает факты:
+  строку Epic-а, самый старый открытый вопрос или запрос permission, первый Ticket Epic-а, который ждёт владельца (то же
+  правило `whoWaits`, что у Needs you), и Next — первый Ticket готовой Wave этого Epic-а (`readyWave`, как берёт Wave
+  Autopilot) с заголовком. Нет Epic-а или готового Ticket-а — `next` `null`, строки Next нет.
+- Почему здесь: Ticket называет `app-orchestrators.ts` («даёт hub-у `statusByApp: true` и `statusFacts(projectId)`»,
+  среди фактов — «следующий Ticket»); Ticket 14 определяет Next как первый свободный Ticket Epic-а. Review round 1
+  PR #3150: без Next владелец терял строку, которую раньше писала модель.
+- Без него: hub строил бы блок без Epic-а, вопросов и следующего шага.
 - Требование: [Что делаем](../issues/15-факты-блока-и-переменная-worfy-status-by-app.md#что-делаем)
-- Риски и пробелы test-ов: `ownerTicket` — только номер, заголовков в снимке нет. Epic без прогона — единственный Epic с
-  Ticket-ами в работе; Epic текущей ветки не читается.
+- Риски и пробелы test-ов: `ownerTicket` — только номер. Epic без прогона — единственный Epic с Ticket-ами в работе;
+  Epic текущей ветки не читается. Next не учитывает Ticket-ы, названные Autopilot-у (`named` у `readyWave`).
 
 ## 4. Откуда факты в приложении
 
-Code: `src/main/agent/app-orchestrators.ts:227-235` · key lines: 229, 232, 234
+Code: `src/main/agent/app-orchestrators.ts:242-253` · key lines: 244, 248, 250, 251
 
 ```ts
       // worfy builds the status block (worfy-adaptive-rules ticket 15); an Orchestrator's launch carries
       // WORFY_STATUS_BY_APP (session.ts), so the Harness does not ask the model for it.
       statusByApp: true,
-      statusFacts: (projectId) =>
-        projectStatusFacts({
-          snapshot: stages?.current(projectStore().get(projectId).path) ?? null,
+      statusFacts: (projectId) => {
+        const root = projectStore().get(projectId).path
+        return projectStatusFacts({
+          snapshot: stages?.current(root) ?? null,
           waveEpic: runningEpic(projectId),
           requests: shared?.liveSession(projectId)?.openRequests() ?? [],
-        }),
+          tickets: ticketsOf.get(root) ?? null,
+        })
+      },
 ```
 
 - Что делает: включает построение блока в hub-е приложения; снимок Stage-й берёт из `stageHub.current` для корня
-  Project-а, Epic — у Autopilot, запросы — у живой Session-и Orchestrator-а.
+  Project-а, Epic — у Autopilot, запросы — у живой Session-и Orchestrator-а, Ticket-ы — из последнего прочтения модели
+  workflow (`ticketsOf`).
 - Почему здесь: Ticket называет создание hub-а (`new AppOrchestrators`) в «Где в коде». `current()` читает снимок без
   запуска вычисления, как живое состояние Project-ов (`src/main/claude-home/pulse.ts`).
 - Без него: в приложении блок оставался бы блоком модели.
@@ -100,29 +109,33 @@ Code: `src/main/agent/app-orchestrators.ts:227-235` · key lines: 229, 232, 234
 
 ## 5. Смена Stage без события Session-а
 
-Code: `src/main/agent/app-orchestrators.ts:552-563` · key lines: 554, 558
+Code: `src/main/agent/app-orchestrators.ts:592-603` · key lines: 598, 600, 601
 
 ```ts
-/** The status block reads `hub`'s Stages, and every open Orchestrator's block is built again when they change. */
-function followStages(hub: Pick<StageHub, 'current' | 'onChange'>): void {
+/**
+ * The status block reads `hub`'s Stages, and every open Orchestrator's block is built again when they change: at once
+ * with the new Stages, and again once the Tickets of the workflow model (for the next Ticket) are read anew — the
+ * Stages are computed after each change of that model.
+ */
+function followStages(hub: Pick<StageHub, 'current' | 'onChange'>, models: Pick<WorkflowHub, 'model'>): void {
   stages = hub
   hub.onChange(() => {
-    if (shared === null) return
-    try {
-      for (const project of projectStore().list()) shared.statusChanged(project.id)
-    } catch (error) {
-      console.warn('[orchestrator] the status blocks could not be built after a change of the Stages', error)
-    }
+    statusChangedEverywhere()
+    readTickets(models).then(statusChangedEverywhere, (error: unknown) => console.warn('[orchestrator] the Tickets for the status block could not be read', error))
   })
 }
 ```
 
-- Что делает: при любой смене снимков Stage-й просит каждый Project-а hub построить блок заново.
-  `startOrchestrators()` подключает `stageHub` динамическим `import()`.
-- Почему здесь: критерий 2 Ticket-а; `ipc/pipeline.ts` — модуль IPC-обработчиков, его грузят так же, как `ipc/autopilot`.
-- Без него: строка Stage обновлялась бы только с очередным событием Session-а, после ответа модели.
+- Что делает: при любой смене снимков Stage-й просит hub построить блок каждого Project-а заново — сразу, и ещё раз,
+  когда Ticket-ы модели workflow (`WorkflowHub.model`, без запуска наблюдения) прочитаны заново. `startOrchestrators()`
+  подключает `stageHub` и `workflowHub` динамическим `import()`.
+- Почему здесь: критерий 2 Ticket-а; `ipc/pipeline.ts` и `ipc/workflow.ts` — модули IPC-обработчиков, их грузят так же,
+  как `ipc/autopilot`. `statusFacts` синхронный, поэтому Ticket-ы модели читаются заранее и хранятся.
+- Без него: строка Stage обновлялась бы только с очередным событием Session-а, после ответа модели, а Next не знал бы
+  Ticket-ов.
 - Требование: [Готово, когда](../issues/15-факты-блока-и-переменная-worfy-status-by-app.md#готово-когда)
-- Риски и пробелы test-ов: блок строится для каждого Project-а при каждой смене любого снимка.
+- Риски и пробелы test-ов: блок строится для каждого Project-а при каждой смене любого снимка. Два быстрых `onChange`
+  читают модель параллельно; каждое чтение берёт текущую модель, последнее перестроение — по последней.
 
 ## 6. Публичный метод hub-а
 
@@ -175,7 +188,9 @@ const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set([
   (`needs_permission` остаётся), и Waiting показывал бы закрытый вопрос.
 - Без него: Waiting мог бы назвать вопрос, на который уже ответили.
 - Требование: [Что делаем](../issues/15-факты-блока-и-переменная-worfy-status-by-app.md#что-делаем)
-- Риски и пробелы test-ов: случай двух открытых запросов test-ом не закреплён; один вопрос проверен.
+- Риски и пробелы test-ов: два открытых запроса закреплены test-ом (review round 1 PR #3150): запрос permission, затем
+  вопрос; после ответа на permission Waiting называет вопрос, state остаётся `needs_permission`. Без этих событий test
+  красный.
 
 ## 8. Что сознательно не меняли
 
@@ -185,12 +200,14 @@ const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set([
 
 ## 9. Как проверено
 
-`test/contract/status-by-app-env.test.ts` (5 test-ов) и новый `describe` в `test/contract/app-orchestrators.test.ts`
-(2 test-а) — exit 0. Test-ы, сравнивавшие окружение Orchestrator-а целиком, ждут в нём и переменную
-(`auto-approve-claude`, `autopilot-background`, `autopilot-wait`, `orchestrator-wave-epic`). Все test-ы, импортирующие
-`session.ts`, `orchestrator.ts`, `app-orchestrators.ts`, и названные в брифе — 111 файлов, 2563 test-а, exit 0.
-Мутанты, все красные (exit 1): переменная в `guardVariables` вместо старта Orchestrator-а; переменная убрана; `onChange`
-не вызывает `statusChanged`; открытые запросы не передаются в факты. `pnpm typecheck`, `pnpm lint` — exit 0.
+`test/contract/status-by-app-env.test.ts` (5 test-ов; на Claude Code — `env` опций SDK, `sessionEnv`) и новый
+`describe` в `test/contract/app-orchestrators.test.ts` (3 test-а) — exit 0. Test-ы, сравнивавшие окружение
+Orchestrator-а целиком, ждут в нём и переменную (`auto-approve-claude`, `autopilot-background`, `autopilot-wait`,
+`orchestrator-wave-epic`). Все test-ы, импортирующие `session.ts`, `orchestrator.ts`, `app-orchestrators.ts`, и
+названные в брифе — 112 файлов, 2606 test-ов, exit 0. Мутанты, все красные (exit 1): переменная в `guardVariables`
+вместо старта Orchestrator-а; переменная в `sessionEnv` для каждой Session; переменная убрана; `onChange` не вызывает
+`statusChanged`; открытые запросы не передаются в факты; `next` всегда `null`; Next из готовой Wave другого Epic-а;
+`STATUS_EVENTS` без событий запросов. `pnpm typecheck`, `pnpm lint` — exit 0.
 
 ## Проверить себя
 
@@ -199,8 +216,10 @@ const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set([
    запуск по расписанию остались бы без блока совсем.
    Строки: `src/main/agent/session.ts:1170`
 2. Что увидит Node, если Stage Ticket-а сменилась, а модель молчит?
-   Ответ: новую строку Stage: `onChange` вызывает `statusChanged`, который строит блок заново без события Session-а.
-   Строки: `src/main/agent/app-orchestrators.ts:558`, `src/main/agent/orchestrator.ts:734`
-3. Почему у Orchestrator-а нет строки `Next`?
-   Ответ: факты не знают следующего шага — `next` всегда `null`, а построитель без него строку не пишет.
-   Строки: `src/main/agent/app-orchestrators.ts:169`
+   Ответ: новую строку Stage сразу: `onChange` вызывает `statusChanged`, который строит блок заново без события
+   Session-а; Next — после нового чтения модели workflow.
+   Строки: `src/main/agent/app-orchestrators.ts:600`, `src/main/agent/app-orchestrators.ts:601`, `src/main/agent/orchestrator.ts:734`
+3. Когда у блока Orchestrator-а нет строки `Next`?
+   Ответ: когда Epic не назван или в готовой Wave этого Epic-а нет Ticket-а — тогда `next` `null`, и построитель строку
+   не пишет.
+   Строки: `src/main/agent/app-orchestrators.ts:167`, `src/main/agent/app-orchestrators.ts:181`
