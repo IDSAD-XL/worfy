@@ -338,7 +338,8 @@ function noteStatusEvent(run: Run, event: AgentEvent): void {
   switch (event.type) {
     case 'subagent':
       if (event.phase === 'finished') run.subagents.delete(event.taskId)
-      else if (event.ambient !== true) run.subagents.set(event.taskId, event.description ?? event.subagentType ?? event.taskId)
+      // A Bash is a task too (local_bash), never a Subagent: a background one is named through run.tasks.
+      else if (event.ambient !== true && event.taskType !== 'local_bash') run.subagents.set(event.taskId, event.description ?? event.subagentType ?? event.taskId)
       break
     case 'background_tasks':
       run.tasks = event.tasks
@@ -346,8 +347,12 @@ function noteStatusEvent(run: Run, event: AgentEvent): void {
     case 'state': {
       // A permission asked within a turn keeps the turn's start; Waiting names the ask.
       const kind = event.state === 'busy' || event.state === 'needs_permission' ? 'working' : event.state
-      if (kind === 'working' || kind === 'idle') {
-        if (run.activity.kind !== kind) run.activity = { kind, since: event.at ?? Date.now() }
+      const since = event.at ?? Date.now()
+      if (kind === 'working') {
+        if (run.activity.kind !== kind) run.activity = { kind, since }
+      } else if (kind === 'idle') {
+        // Idle right after the process started (a new Session, a restart, a relaunch): since when is not known.
+        if (run.activity.kind !== kind) run.activity = { kind, since: run.activity.kind === 'starting' ? null : since }
       } else {
         run.activity = { kind }
       }

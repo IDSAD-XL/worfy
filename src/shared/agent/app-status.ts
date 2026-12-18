@@ -3,7 +3,8 @@
 // than read from the model's answer. Outside the app (a Session in a terminal, an old transcript) the model still
 // writes the block, and status-block.ts reads it.
 //
-// The text has the form the model writes, so the Node shows it as before and findStatusBlock reads it back:
+// The text has the form the model writes, so the Node shows it as before; findStatusBlock reads a four-line block back,
+// not a three-line one (it looks for four lines), which only the Node shows:
 //
 //   — Stage: <the epic-status line of the Session's Epic; with no Epic in play, the stage in words>
 //   — Now: <the Subagents and background tasks at work by name, else since when the Session works or idles>
@@ -27,8 +28,14 @@ export interface ProjectStatusFacts {
   next: string | null
 }
 
-/** What the Session works on when no Subagent or background task runs. */
-export type SessionActivity = { kind: 'working' | 'idle'; since: number } | { kind: 'starting' | 'error' | 'closed' }
+/**
+ * What the Session works on when no Subagent or background task runs. An idle `since` of null: the Session idled
+ * before this process started (a restart or a relaunch), and since when is not known.
+ */
+export type SessionActivity =
+  | { kind: 'working'; since: number }
+  | { kind: 'idle'; since: number | null }
+  | { kind: 'starting' | 'error' | 'closed' }
 
 /** What the Orchestrator's own events say about it now (the hub keeps it, orchestrator.ts). */
 export interface SessionStatusFacts {
@@ -83,7 +90,7 @@ function nowOf(facts: StatusFacts): string {
     case 'working':
       return `working since ${timeOfDay(activity.since)}`
     case 'idle':
-      return `idle since ${timeOfDay(activity.since)}`
+      return activity.since === null ? 'idle' : `idle since ${timeOfDay(activity.since)}`
     case 'starting':
       return 'starting'
     case 'error':

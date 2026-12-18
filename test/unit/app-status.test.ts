@@ -70,6 +70,8 @@ describe('buildStatusBlock', () => {
     const quiet = { ...FULL, subagents: [], tasks: [] }
     expect(timeOfDay(NINE_OH_FIVE)).toBe('09:05')
     expect(buildStatusBlock({ ...quiet, activity: { kind: 'idle', since: NINE_OH_FIVE } }).now).toBe('idle since 09:05')
+    // Idle since before the process started (a restart): no time it does not know.
+    expect(buildStatusBlock({ ...quiet, activity: { kind: 'idle', since: null } }).now).toBe('idle')
     expect(buildStatusBlock({ ...quiet, activity: { kind: 'working', since: NINE_OH_FIVE } }).now).toBe('working since 09:05')
     expect(buildStatusBlock({ ...quiet, activity: { kind: 'starting' } }).now).toBe('starting')
     expect(buildStatusBlock({ ...quiet, activity: { kind: 'error' } }).now).toBe('stopped on an error')
