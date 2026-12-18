@@ -9,7 +9,8 @@ interface", in its own tree at that head (`F worktree.reviewer`); the brief name
 the branch and the sha. Is each item of `F tickets.done_section` covered by a test of the kind the
 implementer names (`test strategy: <kind>`, `/worfy:ship-ticket`, step 4): `red-first` — a test that
 is red now for the right reason; `refactoring` — green tests that hold the old behaviour? Is the
-interface the one the spec and the neighbouring code ask for? Its first line is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
+interface the one the spec and the neighbouring code ask for? Its first line is the verdict,
+`EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
 as it is to the same implementer through `SendMessage` when its report came less than 1 h before (the
 rule of the rework round below); older — a new `worfy:implementer` whose brief starts with
 `Early review: <verdict>` and names the branch, launched as the rework round below launches a new
