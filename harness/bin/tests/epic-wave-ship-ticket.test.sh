@@ -14,6 +14,7 @@ ST="${SHIP_TICKET_FILE:-$HARNESS/skills/ship-ticket/SKILL.md}"
 . "$HARNESS/bin/tests/skill-text.sh"
 STT="$(mktemp -d)"; trap 'rm -rf "$STT"' EXIT
 EW_SRC="$EW" # the SKILL.md itself, for the checks of its step files (section 0)
+ST_SRC="$ST" # the same for ship-ticket (step 4 and its pointer line)
 [ -f "$EW" ] && { skill_text "$EW" "$STT/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$STT/epic-wave.md"; }
 [ -f "$ST" ] && { skill_text "$ST" "$STT/ship-ticket.md" || { echo "FAIL cannot assemble $ST"; exit 1; }; ST="$STT/ship-ticket.md"; }
 pass=0 fail=0
@@ -155,23 +156,51 @@ check "ship-ticket sections 0-11" test "$(nums "$ST")" = "## 0. ## 1. ## 2. ## 3
 sec8="$(awk '/^## 8\./{p=1; next} /^## /{p=0} p' "$ST")"
 check "ship-ticket step 8 holds the gh run watch block (agents cite it)" bash -c '[[ "$1" == *"gh run watch"* ]]' _ "$sec8"
 
-# 6a. ship-ticket step 5: the smallest complete change. Step 4 — the failing
-# test first — stays word for word as it was, and step 5 keeps its first paragraph.
+# 6a. ship-ticket step 5: the smallest complete change. Step 4 — the test first, by the kind of change
+# (worfy-adaptive-rules 09): red before the fix only where red means something — a bug, a contract, a
+# business rule; other kinds of change get their own check. Word for word; step 5 keeps its first paragraph.
+# The list of kinds lives in step-4-test-strategy.md (the implementer's start context, bin/start-context);
+# SKILL.md keeps the pointer to it inside step 4.
+check "ship-ticket step 4 heading: the test first, by the kind of change" grep -qxF '## 4. Test first, by the kind of change' "$ST"
+check "ship-ticket SKILL.md step 4 points at step-4-test-strategy.md" bash -c \
+    'awk "/^## 4\\./{p=1; next} /^## /{p=0} p" "$1" | grep -qxF "$2"' _ "$ST_SRC" \
+    'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-4-test-strategy.md` before the first test: red first only for a bug, a contract or a business rule.'
 st4="$(awk '/^## 4\./{p=1; next} /^## /{p=0} p' "$ST")"
 want4='
 ```bash
 <F commands.test_one>        # placeholder <file>
 ```
 
-Make sure the test is red, and only then fix. What must be running for the tests —
-`F commands.requires`; pitfalls of a targeted run — `rules.md`.'
-check "ship-ticket step 4 (failing test first) is unchanged" test "$st4" = "$want4"
+The kind of change decides what the test step proves. A kind the ticket names itself wins; otherwise
+choose it by the ticket. A change of several kinds goes by the strictest of its parts, the first of
+them in this list. Name the kind in your report in one line, `test strategy: <kind>`; an implementer
+agent puts it into the field `test_strategy` of its JSON report.
+- `red-first` — a reproducible bug, a new contract, a changed business rule: make sure the test is
+  red for the right reason, and only then fix; after the fix it is green.
+- `refactoring` — first the green tests that hold the old behaviour, written where they are missing;
+  after the change they are still green.
+- `view` — markup and styles: a visual check (the implementer'"'"'s screenshots or the reviewer'"'"'s UI
+  checks), plus a test of the behaviour when the behaviour changes too.
+- `dependency` — an update of a dependency: the existing tests and a check of compatibility (build,
+  typecheck).
+- `document` — each claim of the document checked against the code.
+- `prototype` — the question the prototype answers, written down before it.
+
+What must be running for the tests — `F commands.requires`; pitfalls of a targeted run — `rules.md`.'
+check "ship-ticket step 4 (test first, by the kind of change) word for word" test "$st4" = "$want4"
+in_st4() { printf '%s\n' "$st4" | tr '\n' ' ' | tr -s ' ' | grep -qF -- "$1"; }
+check "ship-ticket step 4: red before green for a bug, a contract and a business rule" in_st4 \
+    '- `red-first` — a reproducible bug, a new contract, a changed business rule: make sure the test is red for the right reason, and only then fix; after the fix it is green.'
+check "ship-ticket step 4: a refactoring keeps green tests of the old behaviour" in_st4 \
+    '- `refactoring` — first the green tests that hold the old behaviour, written where they are missing; after the change they are still green.'
+check "ship-ticket step 4: the report names the kind in one line" in_st4 '`test strategy: <kind>`'
 st5="$(awk '/^## 5\./{p=1; next} /^## /{p=0} p' "$ST")"
 in_st5() { printf '%s\n' "$st5" | tr '\n' ' ' | tr -s ' ' | grep -qF -- "$1"; }
 check "ship-ticket step 5 keeps its first paragraph" in_st5 \
     'Along the files listed in the ticket (section `F tickets.trail_section`). Going outside that list is a reason to say so, not to widen the change silently.'
-check "ship-ticket step 5: the smallest complete change, after the failing test" in_st5 \
-    "The change is the smallest one that does the whole ticket. It comes after step 4 — the failing test stays first — and it never drops an item of the ticket's list of what \"done\" means."
+check "ship-ticket step 5: the smallest complete change, after the test step" in_st5 \
+    "The change is the smallest one that does the whole ticket. It comes after step 4 — the test step stays first — and it never drops an item of the ticket's list of what \"done\" means."
+check "ship-ticket step 5: no longer says the failing test stays first" bash -c '! printf "%s\n" "$1" | tr "\n" " " | tr -s " " | grep -qF "the failing test stays first"' _ "$st5"
 check "ship-ticket step 5: before the edit, every place the change has to reach" in_st5 \
     '- Before the edit, list every place the change has to reach: callers, tests, fixtures, configuration, exports.'
 check "ship-ticket step 5: a bug — grep every caller, fix once in the shared code" in_st5 \
@@ -1428,7 +1457,10 @@ for p in \
     'A report with `early_review: <branch> <sha>`' \
     'gets no verifier, no review mark and no round' \
     'one agent `worfy:reviewer`, name `early-<NN>`, depth `low`, lens "tests and interface"' \
-    'covered by a test that is red now for the right reason' \
+    'the brief names the ticket file, the branch and the sha, and carries the line `Test strategy: <kind>` with the report'"'"'s field `test_strategy` (`red-first` when the report has none).' \
+    'covered by a test of the kind the brief names (`/worfy:ship-ticket`, step 4)' \
+    '`red-first` — a test that is red now for the right reason' \
+    '`refactoring` — green tests that hold the old behaviour' \
     '`EARLY: OK` or `EARLY: REWORK: <items>`' \
     'The orchestrator sends that line as it is to the same implementer through `SendMessage` when its report came less than 1 h before' \
     'a new `worfy:implementer` whose brief starts with `Early review: <verdict>` and names the branch' \
@@ -1451,8 +1483,17 @@ done
 check "epic-wave, resume: the early-review line sits in 'How to resume a wave'" \
     grep -qF -- 'A branch the early review pushed without a PR' <<<"$(awk '/^## How to resume a wave/{s=1} s' "$EW")"
 # ship-ticket step 5: an implementer with the early review starts the implementation after the verdict.
-check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its red tests" \
-    in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.'
+check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its tests" \
+    in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its tests.'
+# The implementer's early review follows the test strategy of step 4 (worfy-adaptive-rules 09): it pushes after
+# the test step, and a refactoring shows green tests of the old behaviour instead of red ones.
+ER_FILE="$HARNESS/skills/ship-ticket/implementer-early-review.md"
+check "implementer-early-review.md: pushes after the test step" \
+    grep -qF -- '**What you push, after the test step and before the implementation.**' "$ER_FILE"
+check "implementer-early-review.md: no longer pushes 'after the failing test'" lacks "$ER_FILE" 'after the failing test'
+check "implementer-early-review.md: a refactoring pushes green tests of the old behaviour" \
+    grep -qF -- 'With `test strategy: refactoring` (ticket skill, step 4) these are green tests that hold the old behaviour' \
+    <<<"$(tr '\n' ' ' <"$ER_FILE" | tr -s ' ')"
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"

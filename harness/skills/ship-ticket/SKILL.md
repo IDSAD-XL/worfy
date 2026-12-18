@@ -145,20 +145,21 @@ Both `null` or absent — "the project has no ADR or migration numbers, step 3 s
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-3-numbers.md` when the profile keeps numbers: where the next free number comes from, the placeholder, and the order of migrations.
 
-## 4. Failing test first
+## 4. Test first, by the kind of change
 
 ```bash
 <F commands.test_one>        # placeholder <file>
 ```
 
-Make sure the test is red, and only then fix. What must be running for the tests —
-`F commands.requires`; pitfalls of a targeted run — `rules.md`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-4-test-strategy.md` before the first test: red first only for a bug, a contract or a business rule.
+
+What must be running for the tests — `F commands.requires`; pitfalls of a targeted run — `rules.md`.
 
 ## 5. Implementation
 
 Along the files listed in the ticket (section `F tickets.trail_section`).
 Going outside that list is a reason to say so, not to widen the change silently.
-An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.
+An implementer agent whose brief says `Early review: yes` starts here after the verdict on its tests.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-5-smallest-change.md` before the first edit of the implementation: the change is the smallest one that does the whole ticket, and the file holds the places to list first, the order of options, what is never cut and the `shortcut:` comment.
 

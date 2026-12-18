@@ -24,7 +24,10 @@ prints it, the item you wrote its Evidence line under (step 6); `null` for a cla
 verifier repeats one mutant of the list in its own copy, so an entry it cannot reproduce is a rejected
 claim.
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`):
-`"<branch> <sha>"`, the pushed head of the red tests and the interface; absent in every other report.
+`"<branch> <sha>"`, the pushed head of the tests and the interface; absent in every other report.
+`test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`,
+`view`, `dependency`, `document`, `prototype`; the early reviewer's brief takes it from here (skill
+`epic-wave`, section 3).
 Every claim in `claims` will be re-checked by a separate agent: a claim without evidence is
 rejected, and the ticket comes back for rework.
 
