@@ -911,7 +911,7 @@ if [ -f "$RISK" ]; then
         || bad "risk-classes.md: does not say a change in a class gets a reviewer at any size"
     # The paragraphs that decide what is in a class, each compared whole: what a change in a class is (behaviour, not
     # size; when unsure, in the class), that a test edit counts like code and weakening a test is never mechanical (the
-    # rule worfy-polish 238 put in Phase 2, moved here for room), and how another project matches a class. A sentence
+    # rule that used to stand in Phase 2, moved here for room), and how another project matches a class. A sentence
     # added, dropped or changed in any of them fails.
     # paragraph <first words>: the paragraph of risk-classes.md that opens with <first words>, as one line.
     paragraph() { awk -v p="$1" 'index($0, p) == 1 { on = 1 } on && /^$/ { exit } on' "$RISK" | tr '\n' ' ' | tr -s ' ' | sed 's/ $//'; }
