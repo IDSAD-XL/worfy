@@ -142,8 +142,9 @@ lastrun() { ls "$LOGS" 2>/dev/null | grep -E '^[0-9]{4}-' | LC_ALL=C sort | tail
 logof() { cat "$LOGS/$(lastrun)/$1"-*.log 2>/dev/null; }
 # An expression over the fields of the run file $1, through node: `failures.length`, `dirty`.
 field() { node -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); with (r) process.stdout.write(String(eval(process.argv[2])))' "$@"; }
-# The verdict file without the fields that tell the time.
-timeless() { jq -S 'del(.at, .total_ms) | .steps |= map(del(.ms)) | .cached |= map(del(.ms, .at))' "$VERDICT"; }
+# The verdict file without the fields that tell the time, the run id and the fingerprint of the
+# worktree the run started on (each run has its own; gate-verdict.test.sh checks both).
+timeless() { jq -S 'del(.at, .total_ms, .run, .tree) | .steps |= map(del(.ms)) | .cached |= map(del(.ms, .at))' "$VERDICT"; }
 
 # --- 1. Two rows of a failed test: the run file, the step, HEAD, the verdict line ----------
 mode rows; run

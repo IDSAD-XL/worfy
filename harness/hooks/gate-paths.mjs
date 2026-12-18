@@ -84,6 +84,46 @@ export function worktreeTag(worktree) {
     return crypto.createHash("sha1").update(worktree).digest("hex").slice(0, 8)
 }
 
+// The name of the start marker of a worktree's gate run, next to its verdict file: gate.mjs writes
+// {run, at} there as a run starts, and bin/verify compares it with the verdict file.
+export const startedFileName = (tag) => `started-${tag}.json`
+
+// The fingerprint of what the worktree holds now: HEAD, every uncommitted change to a tracked file
+// (staged or not, a deletion too) and every untracked file git does not ignore, with its content —
+// what the cache of green runs hashes per package (gate.mjs, fingerprint), here for the whole
+// worktree. Binary changes go in whole (--binary), not as "Binary files differ", and no external diff
+// or text conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
+// nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit. The gate
+// writes it into the verdict file as `tree`, bin/verify counts it again; null never matches.
+// Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
+const TREE_OUTPUT_MAX = 1024 ** 3
+export function treeFingerprint(worktree) {
+    const out = (args, encoding) => {
+        const run = spawnSync(git, ["-C", worktree, ...args], { encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: TREE_OUTPUT_MAX, windowsHide: true })
+        if (run.error?.code === "ENOBUFS") return null
+        if (run.signal) throw endedBySignal(`git ${args.join(" ")}`, run.signal)
+        return run.status === 0 ? run.stdout : null
+    }
+    const head = out(["rev-parse", "--verify", "--quiet", "HEAD"], "utf8")?.trim()
+    if (!head) return null
+    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--"], "buffer")
+    const others = out(["ls-files", "--others", "--exclude-standard", "-z"], "utf8")
+    if (diff === null || others === null) return null
+    const hash = crypto.createHash("sha1")
+    hash.update(`${head}\n`)
+    hash.update(diff)
+    for (const file of others.split("\0")) {
+        if (!file) continue
+        let content = null
+        try {
+            content = fs.readFileSync(path.join(worktree, file))
+        } catch {}
+        hash.update(content === null ? `\0${file}\0-\0` : `\0${file}\0${content.length}\0`)
+        if (content) hash.update(content)
+    }
+    return hash.digest("hex")
+}
+
 // The path the registry knows a repository by: the folder that holds its common git directory.
 // It is the same for every worktree of the repository, wherever the worktree lives. null when
 // git does not answer. git is asked from the worktree root: from a subfolder it prints the

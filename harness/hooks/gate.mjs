@@ -58,7 +58,20 @@
 //              when the run ended before the hook input was read;
 //   steps    — [{ step, package, script, ms, exit }]: each script the run started, in order;
 //   cached   — [{ step, ms, at }]: each script the green cache answered for, with the time it took
-//              in the green run that wrote the entry, or null (see gate-log.mjs).
+//              in the green run that wrote the entry, or null (see gate-log.mjs);
+//   run      — the id of this run, the one of its start marker (below): <pid>-<8 hex digits>;
+//   tree     — the fingerprint of what the worktree held as the run started: HEAD, uncommitted changes
+//              and untracked files git does not ignore (treeFingerprint in gate-paths.mjs), or null
+//              when there is none (no commit yet).
+// `run` and `tree` came later than the rest, under the same version: a reader that does not know
+// them reads the file as before. The file gate.sh writes without node carries neither.
+//
+// The start marker. Once it knows the worktree and its signal handlers are in place, every run writes
+// <state>/started-<tag>.json, {"run": <id>, "at": <UTC time>}, over the one of the run before, and
+// only then counts `tree`. A finished run leaves a verdict file with the same `run`; a run that was
+// stopped, or killed with no chance to clean up (SIGKILL), leaves a marker newer than the verdict
+// file and with another id. bin/verify reads both and answers whether the verdict is about this
+// worktree as it is now: an older green after such a run is never taken for the new run's.
 // The output logs (see gate-log.mjs). The whole output of every script the gate runs, green ones
 // too, goes to <state>/logs/<tag>/<run>/<NN>-<label>.log. The report of a failed script keeps its
 // last 40 lines right under «--- FAILED: <label>», then, for Playwright-shaped output, the failure
@@ -114,7 +127,8 @@
 // stop and its own signal handler ran (a hook that ran out of time, Ctrl-C in the window of the
 // gate): the gate exits with 128 + the number of the signal (SIGHUP 129, SIGINT 130, SIGTERM
 // 143, Ctrl+Break of Windows 149) and writes no marker, no cache entry and no verdict file; the
-// verdict file of the run before is removed, its markers stay.
+// verdict file of the run before is removed, its markers stay. Its start marker stays too: that is
+// how bin/verify tells that the run began and never ended.
 // The gate looks for that signal (see "a signal while the gate waits"): after each call to the
 // resolver or a script, after a call to git that a signal ended, before the cache answers and
 // before a script starts, and once more right before the outcome is written down. A signal that
@@ -131,7 +145,8 @@
 // Two moments are left: a signal before the handlers exist — the first tens of milliseconds of
 // the process, or the up to 2 s the gate waits on an open stdin that sends nothing — ends the
 // process by the signal's default action. The code is the same, but the verdict file of an earlier
-// run may still be in place.
+// run may still be in place. Such a run has not written its start marker yet either, so bin/verify
+// still reads the earlier verdict, as the verdict about the worktree only while `tree` matches.
 // An error inside the gate itself — a git that a signal ended alone among them — ends as «[gate]
 // not verified: …» with code 3, the marker nokey-broken-<tag>-<session> and no verdict file:
 // the file of the run before is removed. One call is before all that: the first call to git, the
@@ -174,7 +189,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { cachedTimes, cacheTimeRecord, playwrightFailures, pruneLogs, runLogDir, stepLine, timingLine, writeScriptLog, writeTimings } from "./gate-log.mjs"
-import { endedBySignal, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, worktreeRoot, worktreeTag } from "./gate-paths.mjs"
+import { endedBySignal, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag } from "./gate-paths.mjs"
 import { git as GIT } from "./eval-env.cjs"
 
 const WINDOWS = process.platform === "win32"
@@ -233,6 +248,9 @@ let SESSION = ""
 let mb = "" // the merge-base of HEAD with the base branch, or empty
 let changed = [] // paths changed relative to the merge-base, plus the worktree and the index
 let verdictFile = ""
+// The id of this run in the start marker and the verdict file, made as the tail of a temporary file name is.
+const RUN = `${process.pid}-${crypto.randomBytes(4).toString("hex")}`
+let tree = null // the fingerprint of the worktree as the run started (treeFingerprint), for the verdict file
 let verdictWritten = false
 let head = null // the SHA of HEAD for the verdict file, read by `settle`
 let settled = false // the outcome is about to be written down: a signal no longer stops the run
@@ -370,6 +388,8 @@ function writeVerdict(outcome, exit, reason) {
         total_ms: totalMs ?? (began === null ? null : Math.round(performance.now() - began)),
         steps,
         cached: cachedSteps,
+        run: RUN,
+        tree,
     }
     const tmp = path.join(STATE, `.verdict-${tag}.${process.pid}-${crypto.randomBytes(4).toString("hex")}`)
     try {
@@ -378,6 +398,21 @@ function writeVerdict(outcome, exit, reason) {
         verdictWritten = true
     } catch {
         remove(tmp)
+    }
+}
+
+// Writes the start marker <state>/started-<tag>.json, {run, at}, as the run starts (see the header),
+// whole or not at all, as the verdict file. A marker that cannot be written takes the one of the run
+// before with it: an older run's id must not stand for this run.
+function writeStarted() {
+    const file = path.join(STATE, startedFileName(tag))
+    const tmp = path.join(STATE, `.started-${tag}.${RUN}`)
+    try {
+        fs.writeFileSync(tmp, `${JSON.stringify({ run: RUN, at: utcNow() })}\n`, { flag: "wx" })
+        patiently(() => fs.renameSync(tmp, file))
+    } catch {
+        remove(tmp)
+        remove(file)
     }
 }
 
@@ -959,6 +994,10 @@ async function main() {
             process.exit(settled ? (outcomeCode ?? 3) : stopped)
         })
     }
+    // The start marker, then what the worktree holds as the run starts: bin/verify tells by them a
+    // run that began and wrote no verdict, and a verdict about other content than the worktree's now.
+    writeStarted()
+    tree = treeFingerprint(repo)
 
     const canon = repositoryRoot(repo)
     if (!canon) return 0
@@ -966,7 +1005,7 @@ async function main() {
     // Markers without a project key (project not determined) older than a week are garbage from
     // abandoned sessions and deleted worktrees; so are the temporary files (.run-…, .verdict-…)
     // of a gate that was killed before it removed them.
-    removeOld(STATE, (name) => /^(nokey-|\.run-|\.verdict-)/.test(name))
+    removeOld(STATE, (name) => /^(nokey-|\.run-|\.verdict-|\.started-)/.test(name))
     removeOld(BLOCKS, (name) => name.includes("__"))
 
     const which = spawnSync(process.execPath, [RESOLVE, "--which", canon], { encoding: "utf8", windowsHide: true })

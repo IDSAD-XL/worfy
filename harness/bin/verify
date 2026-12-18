@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// verify — one answer about the gate check of the worktree as it is now.
+//
+//   verify [--json] [-C <path>] [--profile <profile>]
+//
+// Reads what the gate (hooks/gate.mjs, its header) left for the worktree <path> is in (the current
+// folder without -C): the verdict file verdict-<tag>.json and the start marker started-<tag>.json in
+// the gate state folder (hooks/gate-paths.mjs: CLAUDE_GATE_STATE, else <Harness home>/gate/state).
+// It counts the fingerprint of the worktree again (treeFingerprint, the one the gate wrote as `tree`)
+// and starts nothing else: no gate, no script, no write.
+//
+// The outcome, one of:
+//   green | red | unverified | none — the outcome of the verdict file, when that verdict is about the
+//                 worktree as it is now (`none` — nothing ran — is not green);
+//   interrupted — a run began after the verdict and wrote none: the start marker carries another run
+//                 id and is not older than the verdict, or there is a marker and no verdict file. The
+//                 run is still going, or it was stopped or killed;
+//   stale       — the verdict is not about the worktree now: its `tree` differs from the fingerprint of
+//                 now (a commit, an edit, an untracked file), it has no `tree` (an older gate, gate.sh
+//                 without node, no commit), it names another worktree, or it is of another profile
+//                 than --profile asks for;
+//   missing     — no verdict file and no start marker, or the folder is not in a git worktree.
+// An older green after an interrupted run, or after the worktree changed, is never `green`.
+// `current` is true only when the verdict names this worktree, its `tree` is the fingerprint of now,
+// and its `run` is the one of the start marker.
+//
+// --json prints one JSON object:
+//   {"outcome", "current", "run", "at", "head", "steps", "cached", "reason", "profile"}
+// run, at, head, steps, cached and profile are those of the verdict file (null and [] without one);
+// reason is one line in English that says why the outcome is what it is (null for a current green
+// or red). Without --json: one line, «[verify] <outcome> (<profile>): <what it means>».
+//
+// Exit codes: 0 — green and current; 2 — red; 3 — anything else, a usage error among them (the usage
+// on stderr): this is not green. --help prints the usage with 0.
+// Node only: the same code runs on macOS, Linux and Windows.
+
+import fs from "node:fs"
+import path from "node:path"
+import { gateStateDir, startedFileName, treeFingerprint, worktreeRoot, worktreeTag } from "../hooks/gate-paths.mjs"
+
+const USAGE = "usage: verify [--json] [-C <path>] [--profile <profile>]\n"
+const OUTCOMES = new Set(["green", "red", "unverified", "none"])
+
+function args(argv) {
+    const parsed = { json: false, dir: undefined, profile: null }
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i]
+        const value = argv[i + 1]
+        if (a === "--help" || a === "-h") return { help: true }
+        if (a === "--json") parsed.json = true
+        else if (a === "-C" && value) parsed.dir = argv[++i]
+        else if (a === "--profile" && value && !value.startsWith("-")) parsed.profile = argv[++i]
+        else return null
+    }
+    return parsed
+}
+
+// The object in a JSON file, or null when there is none or it is not an object.
+function readObject(file) {
+    try {
+        const value = JSON.parse(fs.readFileSync(file, "utf8"))
+        return value && typeof value === "object" && !Array.isArray(value) ? value : null
+    } catch {
+        return null
+    }
+}
+
+// The answer for the worktree `dir` is in, wanted `profile` (null — any).
+function answer(dir, profile) {
+    const result = (outcome, reason, verdict = null, current = false) => ({
+        outcome,
+        current,
+        run: typeof verdict?.run === "string" ? verdict.run : null,
+        at: verdict?.at ?? null,
+        head: verdict?.head ?? null,
+        steps: Array.isArray(verdict?.steps) ? verdict.steps : [],
+        cached: Array.isArray(verdict?.cached) ? verdict.cached : [],
+        reason,
+        profile: verdict?.profile ?? null,
+    })
+    let root = null
+    try {
+        root = worktreeRoot(dir)
+    } catch {}
+    if (!root) return result("missing", `${dir ?? "the current folder"} is not in a git worktree, or git does not answer there`)
+    const state = gateStateDir(process.env, root)
+    const tag = worktreeTag(root)
+    const verdict = readObject(path.join(state, `verdict-${tag}.json`))
+    const started = readObject(path.join(state, startedFileName(tag)))
+    const startedRun = typeof started?.run === "string" ? started.run : null
+    const startedAt = typeof started?.at === "string" ? started.at : ""
+
+    if (!verdict) {
+        if (started) return result("interrupted", `the gate run ${startedRun} began at ${startedAt} and wrote no verdict: it is still running, or it was stopped`)
+        return result("missing", `no verdict file of the gate for ${root}`)
+    }
+    const was = `the last verdict (${verdict.outcome}, ${verdict.profile}, at ${verdict.at})`
+    // ISO times without fractions compare as strings; the same second counts as newer, since the
+    // marker is written before the verdict of its own run.
+    if (started && startedRun !== verdict.run && startedAt >= String(verdict.at ?? "")) {
+        return result("interrupted", `the gate run ${startedRun} began at ${startedAt}, after ${was}, and wrote no verdict: it is still running, or it was stopped`, verdict)
+    }
+    if (profile && verdict.profile !== profile) return result("stale", `${was} is of another profile than ${profile}`, verdict)
+    if (verdict.worktree !== root) return result("stale", `${was} names the worktree ${verdict.worktree}, not ${root}`, verdict)
+    if (typeof verdict.tree !== "string") return result("stale", `${was} carries no fingerprint of the worktree: it cannot be matched with the worktree now`, verdict)
+    let now = null
+    try {
+        now = treeFingerprint(root)
+    } catch {}
+    if (verdict.tree !== now) return result("stale", `the worktree changed since ${was}: HEAD, an uncommitted change or an untracked file differs`, verdict)
+    if (!OUTCOMES.has(verdict.outcome)) return result("unverified", `${was} has an outcome this script does not know`, verdict)
+    const current = startedRun !== null && startedRun === verdict.run
+    const reason = current ? verdict.reason ?? null : `${was} has no start marker of its own run`
+    return result(verdict.outcome, reason, verdict, current)
+}
+
+const MEANING = {
+    green: "the gate passed on the worktree as it is now",
+    red: "the gate failed on the worktree as it is now",
+    unverified: "the gate could not verify the worktree",
+    none: "nothing ran, this is not green",
+    interrupted: "a gate run began and wrote no verdict, this is not green",
+    stale: "the verdict is not about the worktree as it is now, this is not green",
+    missing: "no gate verdict for this worktree, this is not green",
+}
+
+function exitCode({ outcome, current }) {
+    if (outcome === "green" && current) return 0
+    if (outcome === "red") return 2
+    return 3
+}
+
+// One line: the outcome, «, not current» for a verdict whose own run cannot be shown, the profile,
+// what the outcome means and the reason.
+function line(found) {
+    const notCurrent = OUTCOMES.has(found.outcome) && !found.current
+    const meaning = notCurrent && found.outcome === "green" ? "the gate passed, but that run cannot be shown to be the last one, this is not green" : MEANING[found.outcome]
+    const why = found.reason ? `: ${found.reason}` : ""
+    return `[verify] ${found.outcome}${notCurrent ? ", not current" : ""} (${found.profile ?? "no profile"}): ${meaning}${why}`
+}
+
+const parsed = args(process.argv.slice(2))
+if (!parsed) {
+    process.stderr.write(USAGE)
+    process.exit(3)
+}
+if (parsed.help) {
+    process.stdout.write(USAGE)
+    process.exit(0)
+}
+const found = answer(parsed.dir, parsed.profile)
+process.stdout.write(parsed.json ? `${JSON.stringify(found)}\n` : `${line(found)}\n`)
+process.exitCode = exitCode(found)

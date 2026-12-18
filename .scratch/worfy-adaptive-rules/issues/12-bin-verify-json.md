@@ -1,7 +1,7 @@
 # 12: `bin/verify --json` — один структурированный ответ о проверке текущего дерева
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T00:49Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Таблица решений», B2; «Решено при нарезке» (имя команды); «Что не трогается» (gate)
 

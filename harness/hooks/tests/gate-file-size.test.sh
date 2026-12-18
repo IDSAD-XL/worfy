@@ -95,8 +95,9 @@ silent() { # $1 = description, $2 = path: no warning names it
 }
 nwarn() { printf '%s\n' "$out" | grep -cF "$WARN"; }
 # Without the time of the run and the timings, which differ from run to run by themselves
-# (gate-timings.test.sh checks them).
-verdict_json() { jq -S 'del(.at, .total_ms, .steps, .cached)' "$STATE/verdict-$(tag "$1").json" 2>/dev/null; }
+# (gate-timings.test.sh checks them), and without the run id and the fingerprint of the worktree,
+# which name the run and the content it started on (gate-verdict.test.sh checks them).
+verdict_json() { jq -S 'del(.at, .total_ms, .steps, .cached, .run, .tree)' "$STATE/verdict-$(tag "$1").json" 2>/dev/null; }
 
 R="$T/reg"      # key "t": the main fixture
 C="$T/control"  # key "c": the same project with no file over the limit
