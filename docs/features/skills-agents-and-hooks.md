@@ -327,11 +327,12 @@ without a human. Where no profile covers the Session's folder (`bin/profile` exi
 Harness registry at all), `orchestrator` gives a short form of under 1,500 characters instead: say once that there is
 no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
 a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
-`bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green" and
-context hygiene. The shell commands that need a person's confirmation in Claude Code, even in `bypassPermissions`, and
-what to do in a Session without a person are the part `shell-claude`, which follows `common` for a Claude Code input
-only, every Subagent included: a Claude Code Session reads the same text as when the section was the end of `common`.
-A Codex input (`turn_id`, or a `rollout-*.jsonl` transcript) goes without it. Of plain language, `common` keeps the industry's terms,
+`bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green",
+context hygiene (quoting a glob argument for zsh among it) and what to decide in an unattended run. The shell commands
+that need a person's confirmation in Claude Code, even in `bypassPermissions`, its question refused in a Session without
+a person (`AskUserQuestion`) and the git of an isolation worktree are the part `shell-claude`, which follows `common`
+for a Claude Code input only, every Subagent included. A Codex input (`turn_id`, or a `rollout-*.jsonl` transcript)
+goes without it. Of plain language, `common` keeps the industry's terms,
 "Codes carry their meaning" and "Which language"; the rest — metaphors, restating instead of pointing back, short
 sentences, the self-check — is the part `writing`, which follows `common` everywhere except in a `worfy:implementer` or
 `worfy:scout` Subagent (`agent_type` of `SubagentStart`): their answer goes to the Orchestrator, not to a person. Codex

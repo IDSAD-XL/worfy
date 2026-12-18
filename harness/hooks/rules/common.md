@@ -57,4 +57,11 @@ The rest of plain language is the rules part `writing`.
   `${CLAUDE_PLUGIN_ROOT}/bin/epic-status` of its epic) and run `git status` before the next step. The
   summary may have dropped or bent a fact; the files have not.
 - Unbounded output gets filtered before it lands; delegate the run only when no filter does the job.
+- Quote a glob argument (`--include='*.ts'`): zsh stops at one that matches nothing.
 - Report to the user only what changed and what they need to decide.
+
+## Unattended runs
+
+Decide by the project's rules, recorded decisions and the brief; say so in the report. A choice only
+the user can make (money, deleted data, an irreversible step, an unrecorded direction) goes into the
+ticket as a question; go on with work it does not block.

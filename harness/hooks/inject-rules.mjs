@@ -21,11 +21,12 @@
 // recorded input), and Codex names the Harness agents worfy-implementer and worfy-scout, neither of them on this list.
 // A missing "writing" costs one line on stderr, never "common".
 // Between "common" and "writing" goes the part "shell-claude" (the shell commands Claude Code asks a person to confirm
-// even in bypassPermissions, and what to do in a Session without a person), for a Claude Code input only: the text is
-// about Claude Code, and Codex, which runs the same hooks.json, would pay for it on every model call. Every Claude Code
-// recipient gets it, an implementer and a scout too, since they run the shell; a Claude Code recipient reads the same
-// text as when the section was the last one of "common". A Codex input (isCodexInput) goes without it, and a missing
-// "shell-claude" costs one line on stderr, never "common".
+// even in bypassPermissions, its question refused in a Session without a person, the git of an isolation worktree),
+// for a Claude Code input only: the text is about Claude Code, and Codex, which runs the same hooks.json, would pay for
+// it on every model call. What holds on any vendor — what to decide in a run without a person, quoting a glob for
+// zsh — stays in "common". Every Claude Code recipient gets the part, an implementer and a scout too, since they run
+// the shell. A Codex input (isCodexInput) goes without it, and a missing "shell-claude" costs one line on stderr,
+// never "common".
 // The part "common" also carries the user's own rules file, $HARNESS_HOME/user/rules.md, when it exists.
 // Before that file it names the language of reports for the session's folder as a value, not only as the
 // setting `language.reports`: a session that saw only the setting's name answered in the language of the

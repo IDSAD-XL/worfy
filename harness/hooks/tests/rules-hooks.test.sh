@@ -776,6 +776,8 @@ COMMON_TOPICS=(
     'Deployed|live endpoint'
     'Subagent claims|is a claim, not a fact|Re-read the line'
     'Context hygiene|Context hygiene|minimal fragment|`Edit`|compress|Unbounded output|only what changed'
+    "Glob argument quoted|Quote a glob argument (\`--include='*.ts'\`)|zsh stops at one that matches nothing"
+    "Unattended runs|## Unattended runs|Decide by the project's rules, recorded decisions and the brief|goes into the ticket as a question; go on with work it does not block"
 )
 # The section on the shell commands Claude Code asks a person to confirm is the part shell-claude, which a Claude Code
 # input gets after common (section 5c): its topics are searched there alone.
@@ -1042,11 +1044,11 @@ exit12='- `1` / `2` — the profile or registry is broken. Report it; do not gue
     && ok "orchestrator.md Project profile: the exit 1/2 bullet, whole, is the last one" \
     || bad "orchestrator.md Project profile: the exit 1/2 bullet differs or is followed by more text"
 
-# common.md holds exactly Plain language, Evidence before "green" and Context hygiene; shell-claude.md holds exactly
-# Shell commands without a confirmation (the agents point at that section by its name; section 5c).
+# common.md holds exactly Plain language, Evidence before "green", Context hygiene and Unattended runs; shell-claude.md
+# holds exactly Shell commands without a confirmation (the agents point at that section by its name; section 5c).
 heads="$(grep '^## ' "$RULES/common.md" 2>/dev/null | tr '\n' '|')"
-[ "$heads" = '## Plain language|## Evidence before "green"|## Context hygiene|' ] \
-    && ok "common.md sections: Plain language, Evidence, Context hygiene" || bad "common.md sections: $heads"
+[ "$heads" = '## Plain language|## Evidence before "green"|## Context hygiene|## Unattended runs|' ] \
+    && ok "common.md sections: Plain language, Evidence, Context hygiene, Unattended runs" || bad "common.md sections: $heads"
 heads="$(grep '^## ' "$RULES/shell-claude.md" 2>/dev/null | tr '\n' '|')"
 [ "$heads" = '## Shell commands without a confirmation|' ] \
     && ok "shell-claude.md sections: Shell commands without a confirmation" || bad "shell-claude.md sections: $heads"
@@ -1178,14 +1180,23 @@ cp "$RULES/common.md" "$RULES/shell-claude.md" "$W_PLUGIN/hooks/rules/"
     || bad "no writing.md: rc=$rc, stderr '$(head -c 200 "$T/err")'"
 
 # --- 5c. The part shell-claude, by vendor -------------------------------------------------------------
-# The section "Shell commands without a confirmation" is about Claude Code: which shell commands it asks a person to
-# confirm even in bypassPermissions, and what to do in a Session without a person. Codex runs the same hooks.json and
-# would pay for the text on every model call. So the section is a part of its own, shell-claude.md, word for word, and
-# inject-rules.mjs prints it right after common for a Claude Code input only (isCodexInput of codex-input.mjs), before
-# writing: a Claude Code recipient reads the same text as before the split. Every recipient on Claude Code gets it, an
-# implementer and a scout too: they run the shell. A Codex input gets common and writing, as section 5b checks whole.
-# Every sentence of the section at main 7d0ffa795, before the split, is in shell-claude.md and not in common.md.
-# Searched as one line with whitespace runs collapsed.
+# The section "Shell commands without a confirmation" of common.md at main 7d0ffa795 is split by what it is about.
+# The Claude Code mechanisms — the shell commands Claude Code asks a person to confirm even in bypassPermissions, its
+# refused question (AskUserQuestion) in a Session without a person, the git of an isolation worktree — are a part of
+# their own, shell-claude.md, word for word: Codex runs the same hooks.json and would pay for them on every model call.
+# What holds on any vendor stays in common.md, word for word: quoting a glob for zsh (a bullet of Context hygiene) and
+# what to decide in a run without a person (the section "Unattended runs"). inject-rules.mjs prints shell-claude right
+# after common for a Claude Code input only (isCodexInput of codex-input.mjs), before writing. Every recipient on
+# Claude Code gets it, an implementer and a scout too: they run the shell. A Codex input gets common and writing, as
+# section 5b checks whole. The order on Claude Code changed: the two kept paragraphs come before the section, not at its
+# end; section 5b pins the whole text, common, shell-claude, writing.
+# Every sentence of the old section is in exactly one of the two files: the Claude Code ones in shell-claude.md, the
+# kept ones in common.md. Searched as one line with whitespace runs collapsed.
+SHELL_KEPT_SENTENCES=(
+    $'Quote a glob argument (`--include=\'*.ts\'`): zsh stops at one that matches nothing.'
+    $'Decide by the project\'s rules, recorded decisions and the brief; say so in the report.'
+    'A choice only the user can make (money, deleted data, an irreversible step, an unrecorded direction) goes into the ticket as a question; go on with work it does not block.'
+)
 SHELL_SENTENCES=(
     '## Shell commands without a confirmation'
     'Claude Code asks a human before the shell commands below, even in `bypassPermissions`, and no allow rule lets them through.'
@@ -1197,21 +1208,34 @@ SHELL_SENTENCES=(
     $'- A multi-line `sh -c`, `bash -c` or `zsh -c` script that may delete something and that Claude Code could not check (zsh built-ins such as `zmodload` count), or one fed to a shell as a here-document (`bash <<\'EOF\'`).'
     'Put a multi-line script into a file in your own scratchpad subdirectory and run the file (`zsh -f <file>`).'
     '- With isolation `"worktree"`, git that Claude Code cannot prove stays in the tree: one git command per call, literal paths, no `$(…)`, loops or `xargs`; read main by `git show origin/main:<path>`, not by `cd` to the shared checkout.'
-    $'Quote a glob argument (`--include=\'*.ts\'`): zsh stops at one that matches nothing.'
     'In a session without a human a question is refused too: there, do not call `AskUserQuestion`.'
-    $'Decide by the project\'s rules, recorded decisions and the brief; say so in the report.'
-    'A choice only the user can make (money, deleted data, an irreversible step, an unrecorded direction) goes into the ticket as a question; go on with work it does not block.'
 )
 cw_shell="$(tr '\n' ' ' <"$RULES/shell-claude.md" 2>/dev/null | tr -s ' ')"
 for s in "${SHELL_SENTENCES[@]}"; do
     [[ "$cw_shell" == *"$s"* && "$cw_common" != *"$s"* ]] \
         && ok "shell sentence in shell-claude.md, not in common.md: ${s:0:60}" || bad "shell sentence not in shell-claude.md alone: $s"
 done
-# shell-claude.md is that section and nothing else: its text, whitespace collapsed, is the sentences above in order.
+for s in "${SHELL_KEPT_SENTENCES[@]}"; do
+    [[ "$cw_common" == *"$s"* && "$cw_shell" != *"$s"* ]] \
+        && ok "shell sentence kept in common.md, not in shell-claude.md: ${s:0:60}" || bad "shell sentence not in common.md alone: $s"
+done
+# shell-claude.md is the Claude Code half of that section and nothing else: its text, whitespace collapsed, is the
+# sentences above in order.
 want_shell="$(printf '%s ' "${SHELL_SENTENCES[@]}" | sed 's/ $//')"
 [ "$(printf '%s' "$cw_shell" | sed 's/ $//')" = "$want_shell" ] \
-    && ok "shell-claude.md: the section of main 7d0ffa795, word for word, nothing added" \
-    || bad "shell-claude.md differs from the section of main 7d0ffa795"
+    && ok "shell-claude.md: the Claude Code sentences of main 7d0ffa795, word for word, nothing added" \
+    || bad "shell-claude.md differs from the Claude Code sentences of main 7d0ffa795"
+# The section Unattended runs of common.md is the two kept sentences on a run without a person, nothing else.
+unattended="$(awk '/^## Unattended runs$/ { on = 1; next } on && /^## / { exit } on' "$RULES/common.md" 2>/dev/null | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//')"
+[ "$unattended" = "${SHELL_KEPT_SENTENCES[1]} ${SHELL_KEPT_SENTENCES[2]}" ] \
+    && ok "common.md Unattended runs: the two sentences of main 7d0ffa795, word for word" \
+    || bad "common.md Unattended runs: '$unattended'"
+# count_in <text> <phrase>: how many times the phrase is in the text.
+count_in() {
+    local rest="$1" n=0
+    while [[ "$rest" == *"$2"* ]]; do rest="${rest#*"$2"}"; n=$((n + 1)); done
+    printf '%s' "$n"
+}
 
 # A Claude Code input: the main Session (SessionStart) and every Subagent (SubagentStart), an implementer and a scout
 # included, get the text of shell-claude.md right after common.
@@ -1225,6 +1249,14 @@ for who in main worfy:implementer worfy:scout worfy:reviewer; do
     [ "$rc" -eq 0 ] && [[ "$c" == "$W_COMMON_SHELL"* ]] && [ ! -s "$T/err" ] \
         && ok "Claude Code $who: shell-claude.md right after common" \
         || bad "Claude Code $who: rc=$rc, stderr '$(head -c 200 "$T/err")', no shell-claude.md right after common"
+    # Every sentence of the old section reaches a Claude Code recipient exactly once: none lost, none twice.
+    cf="$(printf '%s' "$c" | tr '\n' ' ' | tr -s ' ')"
+    twice=""
+    for s in "${SHELL_SENTENCES[@]}" "${SHELL_KEPT_SENTENCES[@]}"; do
+        [ "$(count_in "$cf" "$s")" = 1 ] || twice="$twice [$s]"
+    done
+    [ -z "$twice" ] && ok "Claude Code $who: every sentence of the old section exactly once" \
+        || bad "Claude Code $who: not exactly once:$twice"
 done
 # A Codex input: no text of shell-claude.md, whatever its agent; common and writing are there (section 5b checks the
 # whole text). A Codex SubagentStart of the implementer the installer writes (worfy-implementer) too.
@@ -1242,6 +1274,14 @@ for who in codex-session codex-subagent codex-implementer; do
         || bad "Codex $who: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + writing"
     [[ "$c" != *'## Shell commands without a confirmation'* && "$c" != *'AskUserQuestion'* && "$c" != *'bypassPermissions'* ]] \
         && ok "Codex $who: no text of shell-claude.md" || bad "Codex $who: carries text of shell-claude.md"
+    # What holds on any vendor reaches Codex: what to decide in a run without a person, and quoting a glob.
+    cf="$(printf '%s' "$c" | tr '\n' ' ' | tr -s ' ')"
+    missing=""
+    for s in "${SHELL_KEPT_SENTENCES[@]}"; do
+        [ "$(count_in "$cf" "$s")" = 1 ] || missing="$missing [$s]"
+    done
+    [ -z "$missing" ] && ok "Codex $who: the unattended-run sentences and the glob rule, once each" \
+        || bad "Codex $who: not exactly once:$missing"
 done
 # shell-claude.md cannot be read: a Claude Code input still gets common and writing, with one line on stderr; a Codex
 # input, which never reads the file, gets the same and says nothing.

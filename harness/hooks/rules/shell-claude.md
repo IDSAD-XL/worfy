@@ -18,9 +18,4 @@ the step breaks.
   per call, literal paths, no `$(…)`, loops or `xargs`; read main by `git show origin/main:<path>`,
   not by `cd` to the shared checkout.
 
-Quote a glob argument (`--include='*.ts'`): zsh stops at one that matches nothing.
-
 In a session without a human a question is refused too: there, do not call `AskUserQuestion`.
-Decide by the project's rules, recorded decisions and the brief; say so in the report. A choice only
-the user can make (money, deleted data, an irreversible step, an unrecorded direction) goes into the
-ticket as a question; go on with work it does not block.
