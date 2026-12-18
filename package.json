@@ -26,6 +26,7 @@
     "eval:harness": "node scripts/eval-harness.mjs",
     "eval:outcome": "node scripts/eval-outcome.mjs",
     "eval:pilot": "node scripts/eval-pilot.mjs",
+    "eval:review": "node scripts/eval-review.mjs",
     "postinstall": "node scripts/postinstall.mjs"
   },
   "dependencies": {

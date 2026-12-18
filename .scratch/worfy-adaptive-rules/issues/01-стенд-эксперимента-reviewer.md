@@ -1,7 +1,8 @@
 # 01: Стенд эксперимента Reviewer — снимки 40 PR, известные ошибки, токены и цена
 
 Type: research+task
-Status: open
+Status: claimed 2026-12-18T00:49Z
+Branch: worfy-adaptive-rules/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владельца», 3; «Решено при нарезке» (контроль, правило
 совпадения, разметка вне репозитория)
@@ -141,3 +142,28 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решения владель
 - `scripts/eval-review/sample.json` (новый) — 40 PR и известные ошибки
 - `test/contract/eval-review.test.ts` (новый)
 - `package.json` — скрипт `eval:review`
+
+## Итог
+
+- Стенд — `scripts/eval-review.mjs`, чистая часть (аргументы варианта и бюджета, разметка, порядок со seed, бриф,
+  аргументы `claude`, разбор JSON-ответа, находки, совпадение, сводка и `stop:`) — `scripts/eval-review/lib.mjs`.
+  Ни одного платного вызова: test-ы — только `--dry-run` и поддельный `claude`.
+- Форма вызова: `claude -p <бриф> --output-format json --model claude-opus-5-5 --permission-mode bypassPermissions
+  --setting-sources project,local --plugin-dir <копия harness/ варианта>`, плюс `--max-budget-usd <остаток предела>`,
+  если его называет `claude --help`. `--setting-sources project,local` — чтобы настройки пользователя не включили
+  рядом установленную копию Harness и не отличали один прогон от другого. `bypassPermissions` — как у ветки с
+  плагином в пилоте: в режиме `-p` команды Reviewer-а иначе отказаны.
+- Бриф по умолчанию просит основную Session запустить ровно одного `worfy:reviewer` со строками `Review depth:
+  <глубина>`, `Lens: correctness`, `Repository: <снимок>`, diff `<base>..<head>` и напечатать его ответ. Линза
+  названа по-английски: правило lint `worfy/no-cyrillic` не пускает кириллицу в код вне комментариев.
+- Контроль — вариант с именем `control`, иначе первый `--variant`. Доля считается по PR, где у варианта и контроля
+  есть засчитанный запуск; `stop: <вариант>` — когда потеряно больше одной из каждых десяти (`lost * 10 > control`).
+- Известная ошибка в `sample.json` — `path:line`, `path` или список мест одной ошибки (PR 1910, 2602, 2637: два места,
+  годится любое).
+- Папка прогона — `--out` (по умолчанию `<tmp>/eval-review-<время>`): `variants/`, `snapshots/`, `runs/<id>/`
+  (сырой ответ) и `results.json` после каждого запуска. Снимок создаётся при первом запуске PR и убирается после
+  последнего; копии вариантов и оставшиеся снимки убираются в конце. Без цены в ответе запуск считается по самому
+  дорогому до него.
+- Вне «Где в коде»: `docs/features/harness.md` — абзац про `pnpm eval:review` (новое поведение, страница описывает
+  соседние стенды).
+- Токены на Ticket не замерены.

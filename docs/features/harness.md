@@ -885,3 +885,15 @@ folder of the report, the tasks with their prompts and graders, `FREEZE.md` and 
 results folder, and, when all of them are in the repository, gives the command line that writes the report again.
 A record with a missing or odd field stops the report; what the records cannot give the rule is a deviation,
 named at the top, and without `--allow-deviations` nothing is written.
+
+`pnpm eval:review` (`scripts/eval-review.mjs`) is the stand of the Reviewer experiment: each run is one
+`claude -p --output-format json` on `claude-opus-5-5`, on the host, in a `git worktree` snapshot of a PR (its reviewed
+head, or its base under `--snapshot base`), with the `harness/` folder of a git ref as `--plugin-dir`
+(`--variant <name>=<ref>[:<depth>]`). The default brief launches one `worfy:reviewer` with the correctness lens at the
+variant's depth; `--brief <file>` replaces it. The sample is `scripts/eval-review/sample.json`: 40 PR numbers and the
+known product defect of each, as `path:line`; `--labels` adds the SHAs and lives outside the repository. A finding
+`high` or `med` in the same file no more than 15 lines away finds a known defect; the rest are new findings. The
+results give per variant the share of the control's known defects it found, tokens, cost at API prices and time, and
+`stop: <variant>` for one that lost more than one in ten. `--max-cost-usd` is required, at most 300 USD; the stand
+stops before a run that would pass it, refuses in CI and runs on the subscription only; `--dry-run` prints every
+command and calls nothing.
