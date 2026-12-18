@@ -1,7 +1,8 @@
 # 17: `stage-lines.mjs` молчит у Orchestrator-а, чей блок статуса строит приложение
 
 Type: task
-Status: claimed 2026-12-18T15:29Z
+Status: done 2026-12-18T15:59Z
+PR: #3159
 Branch: worfy-adaptive-rules/17
 Blocked by: 16
 Source: [spec.md](../spec.md), «Решения владельца», 2 (B3); «Таблица решений», B3
@@ -40,6 +41,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 2 (B3); «
 - [ ] `docs/features/skills-agents-and-hooks.md:298` называет условие.
   - evidence: commit pass · worfy-adaptive-rules/17: stage-lines.mjs keeps silent where worfy builds the status block · - - · 7d7befdd12c9bb3f0e20f848b2ebee6ff30f726f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 0910c8b of #3159 · linux - · 0910c8b928ab0cc9a8339195e3b64d8920666985
 
 ## Тесты
 
