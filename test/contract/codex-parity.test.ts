@@ -140,7 +140,7 @@ const GUARANTEES: Guarantee[] = [
     row: 7,
     guarantee: 'the Harness rules at the start of a Session and of a Subagent',
     readme: 'Rules at the start',
-    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in; the part product, for a Product Session only, gives nothing',
+    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in, and common followed by the part writing (Codex names no agent on SubagentStart); the part product, for a Product Session only, gives nothing',
     claude: [
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'for ev in SessionStart SubagentStart; do' },
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'ok "hooks.json SessionStart, no kind: orchestrator + common"' },
@@ -587,11 +587,17 @@ async function play(script: string, codexHome: string, p: Project, maxPrompts = 
 }
 
 /** rules/<part>.md of the installed plugin as inject-rules.mjs hands it over: the plugin root filled in. */
-const rulesPart = (codexHome: string, part: string) =>
+const rulesFile = (codexHome: string, part: string) =>
   readFileSync(join(pluginRootOf(codexHome), 'hooks', 'rules', `${part}.md`), 'utf8')
     .replace(/\n+$/, '')
     .split('${CLAUDE_PLUGIN_ROOT}')
     .join(pluginRootOf(codexHome))
+/**
+ * The part as a Codex input gets it: common is followed by the part writing after one blank line, since Codex names
+ * no agent on SubagentStart and only an implementer or a scout of Claude Code goes without writing.
+ */
+const rulesPart = (codexHome: string, part: string) =>
+  part === 'common' ? `${rulesFile(codexHome, 'common')}\n\n${rulesFile(codexHome, 'writing')}` : rulesFile(codexHome, part)
 
 const contexts = (runs: HookRun[]) => runs.flatMap((run) => run.entries.filter((entry) => entry.kind === 'context').map((entry) => entry.text))
 const statuses = (runs: HookRun[]) => runs.map((run) => run.status)

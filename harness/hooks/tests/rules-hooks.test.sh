@@ -109,6 +109,14 @@ IN_PROJECT=(CLAUDE_GATE_CONFIG="$REG/registry.json" CLAUDE_PROFILES_DIR="$REG/pr
 project_env() { reg=(); [ "$1" = orchestrator ] && reg=("${IN_PROJECT[@]}"); return 0; }
 ctx() { out_field additionalContext; }
 event() { out_field hookEventName; }
+# part_with_root <part>: the part as inject-rules hands it to a recipient that also gets the part writing (section 5b),
+# the plugin root /opt/worfy-plugin: for common, common.md, one blank line and writing.md; any other part alone.
+part_with_root() {
+    local t
+    t="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md")"
+    [ "$1" = common ] && t="$t"$'\n\n'"$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/writing.md")"
+    printf '%s\n' "$t"
+}
 
 for ev in SessionStart SubagentStart; do
     for part in orchestrator common; do
@@ -118,6 +126,8 @@ for ev in SessionStart SubagentStart; do
         [ "$rc" -eq 0 ] && ok "$ev/$part: exit 0" || bad "$ev/$part: exit $rc"
         [ "$(event)" = "$ev" ] && ok "$ev/$part: hookEventName is $ev" || bad "$ev/$part: hookEventName '$(event)'"
         expected="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$part.md")"
+        # A general-purpose Subagent and a main Session get the part writing after common.
+        [ "$part" = common ] && expected="$(part_with_root common)"
         [ -n "$expected" ] && [ "$(ctx)" = "$expected" ] \
             && ok "$ev/$part: additionalContext is the part with the plugin root substituted" \
             || bad "$ev/$part: additionalContext differs from the part"
@@ -165,7 +175,7 @@ run_inject product "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND
     && ok "Product Session: product is the part with the plugin root substituted" \
     || bad "Product Session: product rc=$rc, stderr '$(head -c 200 "$T/err")', first line '$(ctx | head -n 1)'"
 run_inject common "$SS" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin WORFY_SESSION_KIND=product
-[ "$rc" -eq 0 ] && [ "$(ctx)" = "$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/common.md")" ] \
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$(part_with_root common)" ] \
     && ok "Product Session: common as in any Session" || bad "Product Session: common rc=$rc, differs"
 # Without the variable, empty, or with another word: a plain Session.
 for kind in '' plain Product; do
@@ -405,7 +415,6 @@ expect_quiet_failure "part name with a path"
 # inject-rules appends the file to the part "common" under "## User rules", in SessionStart and in
 # SubagentStart, without reading its meaning. Without the file the part is unchanged (section 2).
 
-part_with_root() { sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/$1.md"; }
 mkdir -p "$HARNESS_HOME/user"
 printf 'Write reports in Klingon.\n\nKeep the token ${CLAUDE_PLUGIN_ROOT} as written.\n\n' >"$USER_RULES"
 for ev in SessionStart SubagentStart; do
@@ -565,7 +574,13 @@ cmp -s "$T/want" "$T/ctx" && ok "cut user rules: trailing white space before the
 
 # A file whose first line alone does not fit: the part as before and one line on stderr naming the
 # file, not a note with no rules under it. A leading line of spaces changes nothing.
-part_root() { sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/$1.md"; } # $1 part, $2 plugin root (no '#')
+# $1 part, $2 plugin root (no '#'); common with the part writing after it, as part_with_root.
+part_root() {
+    local t
+    t="$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/$1.md")"
+    [ "$1" = common ] && t="$t"$'\n\n'"$(sed "s#\${CLAUDE_PLUGIN_ROOT}#$2#g" "$RULES/writing.md")"
+    printf '%s\n' "$t"
+}
 stderr_names_file() { local e; e="$(cat "$T/err")"; [[ "$e" == *"$HARNESS_HOME/user/rules.md"* || "${e//\\//}" == *"$HH_N/user/rules.md"* ]]; }
 for lead in '' '  \n'; do
     node -e 'process.stdout.write(process.argv[1].replace("\\n", "\n") + "y".repeat(20000) + "\n")' "$lead" >"$USER_RULES"
@@ -731,13 +746,8 @@ SKILL_TOPICS=(
     'State file vs ADR|docs.adr_dir|An ADR is immutable and dated|They connect by links only'
 )
 COMMON_TOPICS=(
-    'Plain language|Plain language|never seen this project|smoke test|gloss it'
-    'Metaphors|Metaphors|plainly'
+    'Plain language|Plain language|never seen this project|smoke test|gloss it|glossary (`docs.context`)'
     'Codes carry their meaning|Codes carry their meaning|backlog/18|next message explains again'
-    "Restate, don't point back|Restate, don't point back|as above"
-    'Short sentences|Short sentences'
-    'Self-check before sending|Self-check before sending|joined today'
-    'Scope|Casual chat'
     "Which language|language.reports|language.team|With no profile|Personal language rules, if any, come from the user's rules file."
     'Evidence before "green"|Evidence before "green"|set -o pipefail|PreToolUse|exit code|not from reading the diff|Neither is reported as done'
     'Gate verdict|`2` is red|`3`|never green|is green only when|nothing ran|commands.verify|gate did not run'
@@ -772,6 +782,16 @@ check_topics() {
 ORCH_SKILL="$HARNESS/skills/orchestrator-rules/SKILL.md"
 check_topics "$all" "${ORCH_TOPICS[@]}"
 check_topics "$RULES/common.md" "${COMMON_TOPICS[@]}"
+# The half of Plain language a recipient writing prose for a person needs (worfy-adaptive-rules 10, RFC B1) is the part
+# writing: its topics are searched there alone (section 5b checks that none of its sentences is left in common.md).
+WRITING_TOPICS=(
+    'Metaphors|Metaphors|plainly'
+    "Restate, don't point back|Restate, don't point back|as above"
+    'Short sentences|Short sentences'
+    'Self-check before sending|Self-check before sending|joined today'
+    'Scope|Casual chat'
+)
+check_topics "$RULES/writing.md" "${WRITING_TOPICS[@]}"
 for line in "${SKILL_TOPICS[@]}"; do
     head="${line%%|*}"
     awk -v h="## $head" '$0 == h { on = 1; next } on && /^## / { exit } on' "$ORCH_SKILL" >"$T/skill-section.md" 2>/dev/null
@@ -911,6 +931,121 @@ heads="$(grep '^## ' "$RULES/common.md" 2>/dev/null | tr '\n' '|')"
 for p in 'Phase 0' 'Quota' 'Default loop' 'Phase 2' 'Phase 3' 'Delegate by default' 'Subagent contract'; do
     if grep -qF "$p" "$RULES/common.md" 2>/dev/null; then bad "common.md carries the orchestrator topic $p"; else ok "common.md has no $p"; fi
 done
+
+# --- 5b. The part writing, by recipient ------------------------------------------------------------
+# Plain language is split in two (worfy-adaptive-rules 10, RFC B1). common.md keeps what every recipient needs: the
+# industry's terms and the glossary, "Codes carry their meaning" (an implementer still writes commits, PRs and a
+# ticket's result) and "Which language", and one line that names the rest. writing.md holds the rest: metaphors,
+# "Restate, don't point back", short sentences, the self-check and the scope. inject-rules.mjs prints common, then
+# writing, to every recipient but a Subagent whose agent_type is worfy:implementer or worfy:scout: those answer the
+# orchestrator with a report or a code map, and pay for the text on every model call. Codex names no agent on
+# SubagentStart, so a Codex input gets both parts, as before the split.
+heads="$(grep '^## ' "$RULES/writing.md" 2>/dev/null | tr '\n' '|')"
+[ "$heads" = '## Plain language: how to write it|' ] \
+    && ok "writing.md sections: Plain language: how to write it" || bad "writing.md sections: $heads"
+grep -qxF 'The rest of plain language is the rules part `writing`.' "$RULES/common.md" 2>/dev/null \
+    && ok "common.md: one line names the part writing" || bad "common.md: no line naming the part writing"
+# Every sentence of the section Plain language of common.md at main 7d0ffa795, before the split, is in exactly one of
+# the two parts: none lost, none repeated. Searched as one line with whitespace runs collapsed.
+PLAIN_SENTENCES=(
+    'Write for a competent engineer who has never seen this project.'
+    'Name a thing by the term the industry already uses — smoke test, contract test, exit code, CI job — so the sentence still reads correctly outside this repo.'
+    'When a term really is local (an epic, a wave, `legal_lock`, `HANDOFF.md`), gloss it in half a sentence the first time it comes up in a turn.'
+    'Metaphors are the failure mode:'
+    '"rakes", "the sentinel" mean nothing to anyone who did not coin them.'
+    'Say what the thing is and what it does; with no standard term, describe it plainly rather than minting a new word.'
+    $'When the profile names a glossary (`docs.context`), its terms are the project\'s own words.'
+    '**Codes carry their meaning.** A ticket number, ADR number, wave, finding label or any code the project invented gets a few plain words in the same sentence the first time it appears in a message — "backlog/18 (the lot-withdrawal button shown to a moderator)".'
+    'Later mentions in the same message may stay bare; the next message explains again, because replies are read hours or days apart.'
+    $'**Restate, don\'t point back.** No "as above", "row 9", "ticket 04 from earlier".'
+    'Repeat the fact itself:'
+    $'"the race test where the first operation\'s rejection went unhandled".'
+    '**Short sentences, one idea each.** "X is done.'
+    'It lives in file Y.'
+    'Z is still missing." — not one long sentence joined by semicolons.'
+    '**Self-check before sending.** Scan the draft for capital-letter codes, acronyms, project shorthand and figures of speech.'
+    'Each code needs its plain words in the same sentence; each figure of speech becomes the literal thing.'
+    'Then ask: would an engineer who joined today understand every word without scrolling up?'
+    'If not, rewrite.'
+    'Scope: all of this governs work — reports, tickets, ADRs, commits, PRs, code comments.'
+    $'Casual chat, jokes or a personal message drafted for someone may match that conversation\'s tone.'
+    $'**Which language.** Reports to the user follow `language.reports` as `bin/profile` prints it (the user\'s own setting first); the section "Language of this session" names it when known.'
+    'Everything the team sees — commits, PRs, review comments, code comments — follows `language.team`.'
+    'With no profile and no such section: reports in the language the user writes in, team-facing text in the language the repo already uses.'
+    $'Personal language rules, if any, come from the user\'s rules file.'
+)
+cw_common="$(tr '\n' ' ' <"$RULES/common.md" 2>/dev/null | tr -s ' ')"
+cw_writing="$(tr '\n' ' ' <"$RULES/writing.md" 2>/dev/null | tr -s ' ')"
+for s in "${PLAIN_SENTENCES[@]}"; do
+    n=0
+    [[ "$cw_common" == *"$s"* ]] && n=$((n + 1))
+    [[ "$cw_writing" == *"$s"* ]] && n=$((n + 1))
+    [ "$n" = 1 ] && ok "Plain language sentence in exactly one part: ${s:0:60}" || bad "Plain language sentence in $n parts (want 1): $s"
+done
+# What stays in common for every recipient, and what goes to writing alone.
+for s in 'Write for a competent engineer' '**Codes carry their meaning.**' '**Which language.**' 'glossary (`docs.context`)'; do
+    [[ "$cw_common" == *"$s"* ]] && ok "common.md keeps $s" || bad "common.md lost $s"
+done
+for s in 'Metaphors are the failure mode' "**Restate, don't point back.**" '**Short sentences, one idea each.**' '**Self-check before sending.**' 'Scope: all of this governs work'; do
+    [[ "$cw_common" != *"$s"* && "$cw_writing" == *"$s"* ]] && ok "writing.md alone holds $s" || bad "$s is not in writing.md alone"
+done
+
+# Who gets writing. A state folder of its own with a user rules file: the user's rules reach every recipient.
+W_HH="$T/hh-writing"
+mkdir -p "$W_HH/user"
+printf 'Rule of the user: keep it short.\n' >"$W_HH/user/rules.md"
+W_USER=$'\n\n## User rules\n\nRule of the user: keep it short.'
+W_COMMON="$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/common.md")"
+W_BOTH="$(part_with_root common)"
+# sub_start <agent_type>: the SubagentStart input of Claude Code for a Subagent of that type.
+sub_start() { printf '{"session_id":"t-1","transcript_path":"/tmp/t.jsonl","cwd":"%s","hook_event_name":"SubagentStart","agent_id":"a-1","agent_type":"%s"}' "$REGD" "$1"; }
+for agent in worfy:implementer worfy:scout; do
+    run_inject common "$(sub_start "$agent")" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$W_HH"
+    c="$(ctx)"
+    [ "$rc" -eq 0 ] && [ "$c" = "$W_COMMON$W_USER" ] && [ ! -s "$T/err" ] \
+        && ok "SubagentStart $agent: common and the user's rules, no part writing" \
+        || bad "SubagentStart $agent: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + the user's rules"
+    [[ "$c" != *'Metaphors are the failure mode'* && "$c" != *'**Self-check before sending.**'* && "$c" != *'# worfy Harness — writing rules'* ]] \
+        && ok "SubagentStart $agent: no text of writing.md" || bad "SubagentStart $agent: carries text of writing.md"
+    [[ "$c" == *'**Codes carry their meaning.**'* && "$c" == *'**Which language.**'* && "$c" == *'Rule of the user: keep it short.'* ]] \
+        && ok "SubagentStart $agent: Codes carry their meaning, Which language and the user's rules" \
+        || bad "SubagentStart $agent: lost Codes carry their meaning, Which language or the user's rules"
+done
+# Every other recipient: a main Session, a reviewer, a critic, any other Subagent, a Codex input (turn_id on
+# SubagentStart, a rollout transcript on SessionStart; neither names an agent there).
+W_MAIN="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/t.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}"
+W_CODEX_SUB="{\"session_id\":\"t-1\",\"turn_id\":\"turn-1\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SubagentStart\"}"
+W_CODEX_START="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/sessions/2026/12/18/rollout-2026-12-18T00-00-00-thr.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}"
+for who in main worfy:reviewer worfy:critic general-purpose codex-subagent codex-session; do
+    case "$who" in
+        main) input="$W_MAIN" ;;
+        codex-subagent) input="$W_CODEX_SUB" ;;
+        codex-session) input="$W_CODEX_START" ;;
+        *) input="$(sub_start "$who")" ;;
+    esac
+    run_inject common "$input" CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$W_HH"
+    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_BOTH$W_USER" ] && [ ! -s "$T/err" ] \
+        && ok "$who: common, then writing whole, then the user's rules" \
+        || bad "$who: rc=$rc, stderr '$(head -c 200 "$T/err")', the output is not common + writing + the user's rules"
+done
+# The saving: the implementer's rules are at least 1,000 characters shorter than common.md of main 7d0ffa795 as the
+# hook printed it (6,739 characters, trailing newline cut; Plain language was 2,414 of them). The plugin root stays
+# the placeholder, as it was counted, and no user rules come along.
+OLD_COMMON_CHARS=6739
+run_inject common "$(sub_start worfy:implementer)" CLAUDE_PLUGIN_ROOT='${CLAUDE_PLUGIN_ROOT}' HARNESS_HOME="$T/hh-writing-none"
+n="$(ctx | chars)"
+[ "$n" -gt 0 ] && [ $((OLD_COMMON_CHARS - n)) -ge 1000 ] \
+    && ok "worfy:implementer: $n characters, $((OLD_COMMON_CHARS - n)) fewer than before the split (>= 1000)" \
+    || bad "worfy:implementer: $n characters, $((OLD_COMMON_CHARS - n)) fewer than before the split (want >= 1000)"
+# writing.md cannot be read: common still goes, with one line on stderr.
+W_PLUGIN="$T/plugin-no-writing"
+mkdir -p "$W_PLUGIN/hooks/rules"
+cp "$INJECT" "$HOOKS/codex-input.mjs" "$HOOKS/eval-env.cjs" "$HOOKS/gate-paths.mjs" "$W_PLUGIN/hooks/"
+cp "$RULES/common.md" "$W_PLUGIN/hooks/rules/"
+(printf '%s' "$W_MAIN" | env CLAUDE_PLUGIN_ROOT=/opt/worfy-plugin HARNESS_HOME="$T/hh-writing-none" node "$W_PLUGIN/hooks/inject-rules.mjs" common >"$T/out" 2>"$T/err"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(ctx)" = "$W_COMMON" ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "rules part 'writing' not injected" "$T/err" \
+    && ok "no writing.md: common alone, one line on stderr" \
+    || bad "no writing.md: rc=$rc, stderr '$(head -c 200 "$T/err")'"
 
 # --- 6. Machine-read strings and Cyrillic --------------------------------------------------------
 

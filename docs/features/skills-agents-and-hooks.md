@@ -320,7 +320,11 @@ Harness registry at all), `orchestrator` gives a short form of under 1,500 chara
 no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
 a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
 `bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green", context
-hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
+hygiene and the shell commands that need a person's confirmation. Of plain language, `common` keeps the industry's terms,
+"Codes carry their meaning" and "Which language"; the rest — metaphors, restating instead of pointing back, short
+sentences, the self-check — is the part `writing`, which follows `common` everywhere except in a `worfy:implementer` or
+`worfy:scout` Subagent (`agent_type` of `SubagentStart`): their answer goes to the Orchestrator, not to a person. Codex
+names no agent there, so it gets both. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
 section is left out. Claude Code cuts one such text above 10,000 characters
