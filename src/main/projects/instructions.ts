@@ -5,7 +5,8 @@
 //   3. the AGENTS.md of each repository;
 //   4. the rules.md of the Project's Profile;
 //   5. the rules the Harness plugin hands every Session (harness/hooks/inject-rules.mjs): its part for every agent
-//      (hooks/rules/common.md), its part for the Orchestrator (hooks/rules/orchestrator.md) and the user's own rules
+//      (hooks/rules/common.md), its writing rules that follow it for every agent but an implementer and a scout
+//      (hooks/rules/writing.md), its part for the Orchestrator (hooks/rules/orchestrator.md) and the user's own rules
 //      file of the Harness home (user/rules.md), which rides on the first. The plugin is the one Sessions load
 //      (sessionHarnessPlugin of src/main/vendors/claude/options.ts): the copy this build carries, with the plugin
 //      installed or no Harness at all; with the old Harness Sessions load none, and no rules are listed.
@@ -56,6 +57,7 @@ function places({ repos, claudeConfig, profileDir, harness }: InstructionPlaces)
       ? []
       : [
           { id: 'harness:common', kind: 'harness' as const, name: 'common.md', from: 'Harness rules for every agent', path: join(rules, 'common.md') },
+          { id: 'harness:writing', kind: 'harness' as const, name: 'writing.md', from: 'Harness writing rules, not for an implementer or a scout', path: join(rules, 'writing.md') },
           { id: 'harness:orchestrator', kind: 'harness' as const, name: 'orchestrator.md', from: 'Harness rules for the Orchestrator', path: join(rules, 'orchestrator.md') },
           { id: 'harness:user', kind: 'harness' as const, name: 'rules.md', from: 'Your own Harness rules', path: join(harness.harnessHome, 'user', 'rules.md') },
         ]),

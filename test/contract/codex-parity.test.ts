@@ -140,7 +140,7 @@ const GUARANTEES: Guarantee[] = [
     row: 7,
     guarantee: 'the Harness rules at the start of a Session and of a Subagent',
     readme: 'Rules at the start',
-    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in, and common followed by the part writing (Codex names no agent on SubagentStart); the part product, for a Product Session only, gives nothing',
+    codex: 'SessionStart gives the parts orchestrator and common, SubagentStart of a reviewer and a scout gives common, each as the Claude test expects it: the part file with the plugin root filled in, and common followed by the part writing (the agent_type of Codex there is its own, never worfy:implementer or worfy:scout); the part product, for a Product Session only, gives nothing',
     claude: [
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'for ev in SessionStart SubagentStart; do' },
       { file: 'harness/hooks/tests/rules-hooks.test.sh', check: 'ok "hooks.json SessionStart, no kind: orchestrator + common"' },
@@ -593,8 +593,9 @@ const rulesFile = (codexHome: string, part: string) =>
     .split('${CLAUDE_PLUGIN_ROOT}')
     .join(pluginRootOf(codexHome))
 /**
- * The part as a Codex input gets it: common is followed by the part writing after one blank line, since Codex names
- * no agent on SubagentStart and only an implementer or a scout of Claude Code goes without writing.
+ * The part as a Codex input gets it: common is followed by the part writing after one blank line: only a Subagent
+ * whose agent_type is worfy:implementer or worfy:scout goes without writing, and Codex's agent_type on SubagentStart is
+ * its own ("default" in the recorded input).
  */
 const rulesPart = (codexHome: string, part: string) =>
   part === 'common' ? `${rulesFile(codexHome, 'common')}\n\n${rulesFile(codexHome, 'writing')}` : rulesFile(codexHome, part)

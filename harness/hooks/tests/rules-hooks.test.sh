@@ -938,8 +938,9 @@ done
 # ticket's result) and "Which language", and one line that names the rest. writing.md holds the rest: metaphors,
 # "Restate, don't point back", short sentences, the self-check and the scope. inject-rules.mjs prints common, then
 # writing, to every recipient but a Subagent whose agent_type is worfy:implementer or worfy:scout: those answer the
-# orchestrator with a report or a code map, and pay for the text on every model call. Codex names no agent on
-# SubagentStart, so a Codex input gets both parts, as before the split.
+# orchestrator with a report or a code map, and pay for the text on every model call. A Codex input gets both parts,
+# as before the split: its SubagentStart carries agent_type "default" (test/fixtures/codex-messages/hooks/
+# SubagentStart.jsonl of the worfy repository), and its Harness agents are worfy-implementer and worfy-scout.
 heads="$(grep '^## ' "$RULES/writing.md" 2>/dev/null | tr '\n' '|')"
 [ "$heads" = '## Plain language: how to write it|' ] \
     && ok "writing.md sections: Plain language: how to write it" || bad "writing.md sections: $heads"
@@ -1011,10 +1012,10 @@ for agent in worfy:implementer worfy:scout; do
         && ok "SubagentStart $agent: Codes carry their meaning, Which language and the user's rules" \
         || bad "SubagentStart $agent: lost Codes carry their meaning, Which language or the user's rules"
 done
-# Every other recipient: a main Session, a reviewer, a critic, any other Subagent, a Codex input (turn_id on
-# SubagentStart, a rollout transcript on SessionStart; neither names an agent there).
+# Every other recipient: a main Session, a reviewer, a critic, any other Subagent, a Codex input. Codex's SubagentStart
+# has the fields of the recorded one, agent_type "default" included; its SessionStart a rollout transcript.
 W_MAIN="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/t.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}"
-W_CODEX_SUB="{\"session_id\":\"t-1\",\"turn_id\":\"turn-1\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SubagentStart\"}"
+W_CODEX_SUB="{\"session_id\":\"t-1\",\"turn_id\":\"turn-1\",\"transcript_path\":\"/tmp/sessions/2026/12/18/rollout-2026-12-18T00-00-00-thr.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SubagentStart\",\"model\":\"m-1\",\"permission_mode\":\"default\",\"agent_id\":\"a-2\",\"agent_type\":\"default\"}"
 W_CODEX_START="{\"session_id\":\"t-1\",\"transcript_path\":\"/tmp/sessions/2026/12/18/rollout-2026-12-18T00-00-00-thr.jsonl\",\"cwd\":\"$REGD\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}"
 for who in main worfy:reviewer worfy:critic general-purpose codex-subagent codex-session; do
     case "$who" in

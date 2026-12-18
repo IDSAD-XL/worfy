@@ -17,8 +17,9 @@
 // The part "common" is followed by the part "writing" (how to write prose for a person: metaphors, restating,
 // short sentences, the self-check) for every recipient but a Subagent whose `agent_type` is worfy:implementer or
 // worfy:scout: their answer goes to the orchestrator as a report or a code map, and each pays for the text on every
-// model call. Codex names its agents worfy-implementer and worfy-scout, and only inside a Subagent, never on
-// SubagentStart, so a Codex input gets both parts. A missing "writing" costs one line on stderr, never "common".
+// model call. A Codex input gets both parts: its SubagentStart carries an agent_type of its own ("default" in the
+// recorded input), and Codex names the Harness agents worfy-implementer and worfy-scout, neither of them on this list.
+// A missing "writing" costs one line on stderr, never "common".
 // The part "common" also carries the user's own rules file, $HARNESS_HOME/user/rules.md, when it exists.
 // Before that file it names the language of reports for the session's folder as a value, not only as the
 // setting `language.reports`: a session that saw only the setting's name answered in the language of the
