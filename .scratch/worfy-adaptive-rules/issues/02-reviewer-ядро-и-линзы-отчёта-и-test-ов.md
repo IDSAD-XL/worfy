@@ -48,12 +48,16 @@ Ticket 18 гоняет вариант `c1` с головы PR Ticket-а 03, ко
 ## Готово, когда
 
 - [ ] `reviewer.md` короче не меньше чем на 5 000 знаков (`wc -c`; две линзы — около 6 200).
+  - evidence: test-run pass · `wc -c harness/agents/reviewer.md` exit 0: 22929 bytes, 28807 on main before the move (5878 less) · mac - · 321c2f08a016bbb7da43d38c213ba2f1543cd11f
 - [ ] Shell test `agents-text.test.sh`: каждый абзац описаний «implementer's report» и «tests and interface» с main
       `7d0ffa795` найден в своём новом файле; в `reviewer.md` их нет. Удалённый абзац в новом файле — test красный
       (mutant: удалить абзац «The Evidence lines» из копии).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (710 passed); mutant without the Evidence lines paragraph exit 1 · mac - · 321c2f08a016bbb7da43d38c213ba2f1543cd11f
 - [ ] Shell test: `reviewer.md` называет оба пути, файлы существуют; переименование файла — test красный.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0; mutant with the tests-and-interface lens file renamed exit 1 · mac - · 321c2f08a016bbb7da43d38c213ba2f1543cd11f
 - [ ] Прочие проверки `agents-text.test.sh` зелёные, в том числе «Read `not_verified` first» (`:754`), теперь в
       файле линзы.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (710 passed, 0 failed) · mac - · 321c2f08a016bbb7da43d38c213ba2f1543cd11f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
