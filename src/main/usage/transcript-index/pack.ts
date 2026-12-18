@@ -10,8 +10,12 @@
 // is one piece, an element or entry over the size is cut the same way in turn. The main process takes the pieces one at
 // a time (unpacking: a step per piece), so each step is short and it can give the thread back between them, and it
 // takes them in a task of its own label. What the asker gets is the same data the clone gave: the same values, keys
-// in the same order. One thing the clone kept is not kept across pieces: a value two places of the answer share
-// becomes two equal copies. The index's answers are plain data and share nothing that a reader compares by identity.
+// in the same order. Where it differs from the clone:
+//   - a value two places of a cut answer share becomes two equal copies (the clone kept one);
+//   - a hole of a cut array becomes `undefined`, and a property of a cut array that is no index is lost (a run of
+//     elements is a slice of the array);
+//   - a Buffer arrives as a Buffer, in any answer (v8.deserialize makes one; the clone gave a Uint8Array).
+// The index's answers are plain objects and dense arrays of plain data today, with no Buffer.
 import { deserialize, serialize } from 'node:v8'
 
 /**
