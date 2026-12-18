@@ -96,11 +96,11 @@ const isDir = (p) => {
 }
 
 /** Runs `command args` in `cwd` with `input` on stdin: {code, out, timedOut}; code null when it did not start or ran past `ms`. */
-function run(command, args, cwd, { ms = STEP_MS, input = "" } = {}) {
+function run(command, args, cwd, { ms = STEP_MS, input = "", env = process.env } = {}) {
     return new Promise((resolve) => {
         let child
         try {
-            child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
+            child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
         } catch {
             resolve({ code: null, out: "", timedOut: false })
             return
@@ -188,9 +188,14 @@ function ordered(brief) {
     return [text(head), ...[...first, ...rest].map((s) => text(s.lines))].filter(Boolean).join("\n\n")
 }
 
-/** The Epic of the first Stage line stage-lines.mjs gives for `cwd`, or "". */
+/**
+ * The Epic of the first Stage line stage-lines.mjs gives for `cwd`, or "". Asked without WORFY_STATUS_BY_APP: that
+ * variable keeps the hook silent where worfy builds the status block, and the Epic in play is wanted there too.
+ */
 async function firstInPlay(cwd) {
-    const r = await node(path.join(here, "stage-lines.mjs"), [], cwd, { ms: STAGE_MS, input: JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd }) })
+    const env = { ...process.env }
+    delete env.WORFY_STATUS_BY_APP
+    const r = await node(path.join(here, "stage-lines.mjs"), [], cwd, { ms: STAGE_MS, input: JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd }), env })
     if (r.code !== 0) return ""
     let context
     try {
