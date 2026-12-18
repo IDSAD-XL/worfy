@@ -4,6 +4,18 @@
 import type { FSWatcher } from 'chokidar'
 
 /**
+ * The longest closeForGood closes handles in a row before it gives the event loop back (worfy-polish
+ * ticket 250). On macOS libuv watches every folder through one FSEvents stream per process; closing a
+ * folder's handle stops that stream and starts it again with every path still watched, and main waits
+ * for that. chokidar's close() closes them all in one turn: for a Project with 300 worktree folders
+ * that was one block of 300 ms (test/contract/claude-home-close-cost.test.ts), the owner's main-thread
+ * log had 11.2 s. Well under the main thread's 50 ms budget, so one slow close past it still fits.
+ */
+export const CLOSE_SLICE_MS = 10
+
+const nextTurn = (): Promise<void> => new Promise((done) => setImmediate(done))
+
+/**
  * Closes a chokidar watch so that it stays closed. chokidar 5.0.0 can open a watch again after
  * close(): a file listener whose stat of a removed file fails after the close calls `_remove`,
  * which calls `add()` on the closed watcher (index.js:723), and `add()` sets `closed` back to
@@ -13,14 +25,45 @@ import type { FSWatcher } from 'chokidar'
  * close() also removes every listener, and a walk still in flight whose realpath fails (EPERM while
  * Windows removes the folder) then emits 'error' with no listener: EventEmitter throws it, and it
  * became an unhandled rejection. The listener added after the close drops those late errors.
+ * The handles themselves are taken from the watcher before its close() and closed here, a run of
+ * at most CLOSE_SLICE_MS at a time; the promise resolves once the last one is closed. The watcher is
+ * closed and silent from the first, synchronous part on: a handle still open meanwhile reports to
+ * chokidar's listener, which drops what a closed watcher gets. Each handle is shared by the watchers
+ * of one path (chokidar's FsWatchInstances), so a new watch of the same paths opened meanwhile keeps it.
  * shortcut: covers only a late re-add through `add()`, redo when chokidar is upgraded and opens a
  * watch after close() another way (test/unit/chokidar-close.test.ts and
- * test/contract/workflow-branches-handles.test.ts count them).
+ * test/contract/workflow-branches-handles.test.ts count them). The handles are read from chokidar's
+ * `_closers`, a field its typings declare public but its docs do not name: redo when an upgrade
+ * moves it (test/unit/chokidar-close.test.ts fails then).
  */
 export function closeForGood(watcher: FSWatcher): Promise<void> {
   watcher.add = () => watcher
+  // A fake watch of a test has no `_closers`.
+  const held = (watcher as { _closers?: FSWatcher['_closers'] })._closers
+  const closers = held ? [...held.values()].flat() : []
+  held?.clear()
   const closed = watcher.close()
   watcher.on('error', () => undefined)
-  return closed
+  return Promise.all([closed, closeInSlices(closers)]).then(() => undefined)
 }
 
+/** Runs `closers` a run of at most CLOSE_SLICE_MS at a time; every one runs, the first failure is thrown at the end. */
+async function closeInSlices(closers: readonly unknown[]): Promise<void> {
+  const waits: Promise<unknown>[] = []
+  let failed: { error: unknown } | undefined
+  let sliceStart = performance.now()
+  for (const closer of closers) {
+    if (performance.now() - sliceStart >= CLOSE_SLICE_MS) {
+      await nextTurn()
+      sliceStart = performance.now()
+    }
+    try {
+      const result: unknown = (closer as () => unknown)()
+      if (result instanceof Promise) waits.push(result)
+    } catch (error) {
+      failed ??= { error }
+    }
+  }
+  await Promise.all(waits)
+  if (failed) throw failed.error
+}
