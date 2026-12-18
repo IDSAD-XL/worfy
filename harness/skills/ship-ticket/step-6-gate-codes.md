@@ -1,14 +1,16 @@
-# ship-ticket, step 6: the gate's exit codes
+# ship-ticket, step 6: the gate's verdict
 
-On an open stdin that sends nothing it waits 2 s before it starts, and a signal in those
-2 s may leave the verdict of an earlier run in place (the bash gate before it waited on `cat`
-forever: a ticket once stood like that for ten hours).
-Gate exit codes: `0` — green, only if the output has the line `[gate] green (…)` (exit code 0
-with `[gate] nothing ran (…)` or `[gate] not verified — environment unavailable:` is not a
-check); `2` — red, fix it; `3` — not verified, neither green nor red: the
-line `[gate] not verified: …` names the reason (project not registered, registry
-unreadable, resolver crashed); `127` — node is not on PATH and the gate never started; 128 + the
-signal number — `129`, `130`, `143`, `149` (SIGHUP, SIGINT, SIGTERM, Ctrl+Break of Windows) — the
-gate itself was stopped and this run wrote nothing. On exit code 3, 127, 129, 130, 143 or 149 do
-not merge and do not call the ticket done: the work is not verified, the code
-goes into the report as "not verified", and on 3 or 127 a human fixes the environment.
+Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
+
+Run the gate with stdin closed (`</dev/null`): on an open stdin that sends nothing it waits 2 s
+before it starts (the bash gate before it waited on `cat` forever: a ticket once stood like that
+for ten hours). Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.
+The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer
+is not green: `red` (exit `2`) — fix it. On any other `outcome` do not merge and do not call the
+ticket done: the work is not verified, and its `outcome` and `reason` go into the report as "not
+verified". A gate stopped by a signal is `interrupted` once its run began; stopped earlier, it
+leaves the verdict of an earlier run, green only while it is `current`.
+Exit `127`: node is not on PATH; neither gate nor verify ran. On exit `127`, and on `unverified`
+whose `reason` names a project that is not registered, the registry or the resolver, a human fixes
+the environment. Where the gate does not cover the project (`"outcome": "none"`), the verdict is
+`commands.verify` with its exit code, and the report says the gate did not run.
