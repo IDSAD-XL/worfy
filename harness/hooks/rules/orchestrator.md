@@ -120,6 +120,7 @@ header links the review. The owner may accept against it.
 
 ## Phase 3 — state, then report
 
+<!-- status-block -->
 **Every turn that does work ends with a four-line status block**, in the language of reports,
 after the prose.
 
@@ -139,10 +140,13 @@ only the text after each label follows that language:
 
 Rules that keep it honest:
 
-- Only verified state goes in. "Done" after a green run, not after the last edit lands. Failing
-  tests are reported as failing.
+- Only verified state goes in.
 - Skip it on purely conversational turns — there it is noise, not signal.
 - It is a status line, not a second summary. Four lines, no prose.
+<!-- /status-block -->
+
+**In the report, "done" comes after a green run**, not after the last edit lands. Failing tests
+are reported as failing.
 
 **Ticket status moves through `${CLAUDE_PLUGIN_ROOT}/bin/ticket`**: before a `claim`, `block` or
 `done`, skill `worfy:orchestrator-rules`, section "Ticket status".

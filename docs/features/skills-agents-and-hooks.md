@@ -327,7 +327,14 @@ without a human. Where no profile covers the Session's folder (`bin/profile` exi
 Harness registry at all), `orchestrator` gives a short form of under 1,500 characters instead: say once that there is
 no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
 a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
-`bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green",
+`bin/profile` that does not answer, keep the whole part. In both forms the rule of the four-line status block (Stage,
+Now, Next, Waiting) stands between the lines `<!-- status-block -->` and `<!-- /status-block -->`, which never reach a
+Session. worfy starts the Orchestrator with `WORFY_STATUS_BY_APP=1` and builds its block itself from the project state:
+there the rule is one line telling the model not to write a block, even where a skill (a Wave's report, an audit, the
+overnight loop) asks for one, and the rest of Phase 3 (ticket status, the state
+file, "done" only after a green run) stays. A Session on a Session Node, a scheduled run and a Session outside worfy
+(Claude Code in a terminal) get no such variable, and any value but `1` counts as none: they keep the rule and write
+the block as before. `common` holds plain language, evidence before "green",
 context hygiene (quoting a glob argument for zsh among it) and what to decide in an unattended run. The shell commands
 that need a person's confirmation in Claude Code, even in `bypassPermissions`, its question refused in a Session without
 a person (`AskUserQuestion`) and the git of an isolation worktree are the part `shell-claude`, which follows `common`
