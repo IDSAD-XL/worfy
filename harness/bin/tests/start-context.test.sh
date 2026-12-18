@@ -12,7 +12,8 @@
 #     raw text is within the threshold but over it with its placeholders spelled out at 150 bytes:
 #     exit 1;
 #   - the parts the Harness does not write (the user's rules, the instructions, the profile) blown up:
-#     shown with their size, not counted, exit 0; common.md blown up: every agent red;
+#     shown with their size, not counted, exit 0; common.md blown up: every agent red; writing.md
+#     counted for the reviewer and the verifier only, as the hook adds it by agent_type;
 #   - a part blown up above the threshold: exit 1, the red line names the agent and its largest
 #     part — a definition (the reviewer and the verifier, which shares it), then a skill (the
 #     implementer only);
@@ -192,6 +193,22 @@ fill "$H/hooks/rules/common.md" 50000
 run "$H/bin/start-context" --profile "$(tn "$P")" --instructions "$(tn "$T/instr-empty")" --json
 [ "$rc" = 1 ] && [ "$(field 'j.agents.filter((a) => a.over && a.largest === "rules common.md (SubagentStart hook)").length')" = 4 ] && ok "blown-up common.md: counted, all four agents red" || bad "blown-up common.md: exit $rc, $(field 'j.agents.map((a) => a.agent + " " + a.tokens + " " + a.largest).join(", ")')"
 cp "$T/common.md.small" "$H/hooks/rules/common.md"
+# rules/writing.md follows common.md for every agent but the implementer and the scout (the hook decides by agent_type):
+# a counted part of its own for the reviewer and the verifier, the blank line before it included; no part for the
+# other two; the user's rules after it stay apart, not counted.
+printf '%s\n' '# Writing rules' '' 'Plain words: `${CLAUDE_PLUGIN_ROOT}/hooks`.' '' >"$H/hooks/rules/writing.md"
+run "$H/bin/start-context" --profile "$(tn "$P")" --instructions "$(tn "$T/instr-a")" --json
+want_writing=$(( $(spelled "$H/hooks/rules/writing.md" strip) + 2 ))
+got="$(field 'j.agents.map((a) => a.agent + ":" + (a.parts.find((p) => p.name === "rules writing.md (SubagentStart hook)" && p.counted)?.bytes ?? "none")).join(" ")')"
+[ "$rc" = 0 ] && [ "$got" = "implementer:none reviewer:$want_writing verifier:$want_writing scout:none" ] \
+    && ok "writing.md: counted for the reviewer and the verifier ($want_writing B, plugin root at 150 bytes), no part for the implementer and the scout" \
+    || bad "writing.md: exit $rc, $got, want reviewer and verifier $want_writing B, implementer and scout none"
+got="$(field 'j.agents.map((a) => a.parts.find((p) => p.name.startsWith("rules of the user")).bytes).join(" ")')"
+want_user="${want_rules#* }"
+[ "$got" = "$want_user $want_user $want_user $want_user" ] \
+    && ok "writing.md: the user's rules are measured apart for every agent, writing not among them ($want_user B)" \
+    || bad "writing.md: the user's rules part is $got B, want $want_user for each agent"
+rm -f "$H/hooks/rules/writing.md"
 
 # --- 3. The real texts of this Harness, a fixture rules.md of 23 KB -------------------------------
 R="$T/real-profile"; mkdir -p "$R"

@@ -9,11 +9,7 @@ decision, the critic writes only `docs/product/critic/`.
 Write for a competent engineer who has never seen this project. Name a thing by the term the
 industry already uses — smoke test, contract test, exit code, CI job — so the sentence still
 reads correctly outside this repo. When a term really is local (an epic, a wave, `legal_lock`,
-`HANDOFF.md`), gloss it in half a sentence the first time it comes up in a turn.
-
-Metaphors are the failure mode: "rakes", "the sentinel" mean nothing to anyone who did not coin
-them. Say what the thing is and what it does; with no standard term, describe it plainly rather
-than minting a new word. When the profile
+`HANDOFF.md`), gloss it in half a sentence the first time it comes up in a turn. When the profile
 names a glossary (`docs.context`), its terms are the project's own words.
 
 **Codes carry their meaning.** A ticket number, ADR number, wave, finding label or any code the
@@ -22,25 +18,13 @@ message — "backlog/18 (the lot-withdrawal button shown to a moderator)". Later
 message may stay bare; the next message explains again, because replies are read hours or days
 apart.
 
-**Restate, don't point back.** No "as above", "row 9", "ticket 04 from earlier". Repeat the fact
-itself: "the race test where the first operation's rejection went unhandled".
-
-**Short sentences, one idea each.** "X is done. It lives in file Y. Z is still
-missing." — not one long sentence joined by semicolons.
-
-**Self-check before sending.** Scan the draft for capital-letter codes, acronyms, project
-shorthand and figures of speech. Each code needs its plain words in the same sentence; each figure
-of speech becomes the literal thing. Then ask: would an engineer who joined today understand every
-word without scrolling up? If not, rewrite.
-
-Scope: all of this governs work — reports, tickets, ADRs, commits, PRs, code comments. Casual
-chat, jokes or a personal message drafted for someone may match that conversation's tone.
-
 **Which language.** Reports to the user follow `language.reports` as `bin/profile` prints it (the
 user's own setting first); the section "Language of this session" names it when known. Everything
 the team sees — commits, PRs, review comments, code comments — follows `language.team`. With no
 profile and no such section: reports in the language the user writes in, team-facing text in the
 language the repo already uses. Personal language rules, if any, come from the user's rules file.
+
+The rest of plain language is the rules part `writing`.
 
 ## Evidence before "green"
 

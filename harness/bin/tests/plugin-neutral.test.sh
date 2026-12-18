@@ -48,7 +48,9 @@ ALLOWED=(
     'hooks/tests/guard-silent.test.sh|Ticket 05'
     # Generic examples in the text agents read: a phrase the rules forbid, the form of the wave
     # command, a line epic-status prints.
-    'hooks/rules/common.md|ticket 04 from'
+    'hooks/rules/writing.md|ticket 04 from'
+    # The test that checks every sentence of that phrase's section is still in one of the rules parts.
+    'hooks/tests/rules-hooks.test.sh|ticket 04 from'
     'skills/epic-wave/step-1-preflight.md|tickets 05, 06'
     'skills/epic-wave/step-3-verification-gate.md|tickets 05, 06'
     'skills/continuous-audit/SKILL.md|ticket 01 — …'

@@ -250,8 +250,8 @@ owner's word; an objection without a fact is not written, and a sound plan gets 
 in English and the text is in `language.team`. It is not one of the roles above: Eco mode and `agents.<role>` do not
 change its model, and Codex does not get it.
 
-**The starting context.** An agent starts with its definition, the common rules of [Hooks](#hooks) and the skill it
-reads at the start. `start-context` estimates this at 2.7 bytes per token, and exits 1 when the parts the Harness writes
+**The starting context.** An agent starts with its definition, the common rules of [Hooks](#hooks) (with the part
+`writing`, except an implementer and a scout) and the skill it reads at the start. `start-context` estimates this at 2.7 bytes per token, and exits 1 when the parts the Harness writes
 pass 15 000 tokens for an agent.
 
 ### How it works
@@ -320,7 +320,12 @@ Harness registry at all), `orchestrator` gives a short form of under 1,500 chara
 no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
 a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
 `bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green", context
-hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
+hygiene and the shell commands that need a person's confirmation. Of plain language, `common` keeps the industry's terms,
+"Codes carry their meaning" and "Which language"; the rest — metaphors, restating instead of pointing back, short
+sentences, the self-check — is the part `writing`, which follows `common` everywhere except in a `worfy:implementer` or
+`worfy:scout` Subagent (`agent_type` of `SubagentStart`): their answer goes to the Orchestrator, not to a person. Codex
+gets both: its `agent_type` there is its own (`default`), and it names the Harness agents `worfy-implementer` and
+`worfy-scout`, neither of them on that list. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
 section is left out. Claude Code cuts one such text above 10,000 characters
@@ -501,7 +506,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/hooks.json` wires every hook, through the plugin root.
 - `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
   `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
-  which the guard's merge and push rules read too), `harness/hooks/rules/common.md`,
+  which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/writing.md`,
   `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md` and `harness/hooks/rules/compaction.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.
