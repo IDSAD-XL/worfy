@@ -2,7 +2,7 @@
 
 Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
 
-The change is the smallest one that does the whole ticket. It comes after step 4 — the failing test
+The change is the smallest one that does the whole ticket. It comes after step 4 — the test step
 stays first — and it never drops an item of the ticket's list of what "done" means.
 - Before the edit, list every place the change has to reach: callers, tests, fixtures,
   configuration, exports.

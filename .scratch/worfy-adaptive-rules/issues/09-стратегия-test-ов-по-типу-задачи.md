@@ -1,7 +1,7 @@
 # 09: Стратегия test-ов по типу задачи — red-first там, где он что-то значит
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T00:49Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Таблица решений», D1
 

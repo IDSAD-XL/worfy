@@ -77,7 +77,7 @@ numbered:
 | 1 Claim | `ticket claim`, the Ticket and its spec, and one `qmd` call before the plan |
 | 2 Fresh base | A fresh base and the Ticket's own worktree, or the main checkout when the Profile says `single` |
 | 3 Numbers | ADR and migration numbers are taken before the content |
-| 4 Failing test | The test is seen red before the fix |
+| 4 Test first | By the kind of change: a bug, a new contract or a changed business rule gets a test seen red before the fix; a refactoring, green tests of the old behaviour before the change; markup, a dependency, a document or a prototype, their own check |
 | 5 Implementation | The change itself |
 | 6 Checks | `commands.verify` and the Gate, with the exit code visible |
 | 7 Review | Review agents on the diff, when the Pipeline has `agent-review` |
@@ -190,8 +190,8 @@ outside the scope. A premise of the brief that the code contradicts is not carri
 another way and says so first. It runs the check and the Gate with exit codes, opens a PR when the finish needs one and
 does not wait for CI. It does not merge, does not start review agents, and does not touch ADRs or the state file.
 With `Early review: yes` in its brief (a Ticket with code in more than one module, or a diff the plan puts above ~300
-lines), it first commits red tests and the interface, pushes the branch without a PR and ends its turn with
-`early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
+lines), it first commits red tests (green tests of the old behaviour for a refactoring) and the interface, pushes
+the branch without a PR and ends its turn with `early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
 Before the PR it checks itself in four ways:
 
 - it mutates each new rule the done items name, at most 8, in a copy;

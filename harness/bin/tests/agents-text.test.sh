@@ -798,7 +798,7 @@ Without `origin` (`git remote get-url origin` fails: `local-green`, Silent mode)
 the usual JSON report with `pr` `null`
 in `claims` one claim per red test, with the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
 A new agent instead (the old one's report was more than 1 h old): its brief starts with `Early review: <verdict>` and names the branch, and you are that agent.
-skip steps 1–4 of the ticket skill (claim, base, numbers, failing test)
+skip steps 1–4 of the ticket skill (claim, base, numbers, test first)
 never `git checkout -b`, the branch exists
 EOF
 # The self-check: four sections, at most 8 mutants, a copy outside the working tree, the report field;
