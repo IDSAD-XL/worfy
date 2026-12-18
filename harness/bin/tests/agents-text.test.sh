@@ -314,7 +314,8 @@ caps="$(CAPS_ALLOWED="$CAPS_ALLOWED" perl -ne 'BEGIN { %ok = map { $_ => 1 } spl
     || bad "reviewer: words in capitals:"$'\n'"$caps"
 
 # --- 9. reviewer: the lens "simplification" ---------------------------
-# Lens descriptions live in reviewer.md, in the section "Lens descriptions". Every sentence of the
+# Lens descriptions live in reviewer.md, in the section "Lens descriptions", or in a file of skill
+# ship-ticket that a Read line of that section names (below). Every sentence of the
 # lens is looked up inside its own section, so a rule that moves out of the section fails the check too.
 rv "a lens is read by its description, and by its name without one" \
     'What a lens looks for is in the section "Lens descriptions" below, when the lens is described there; a lens without a description is read by its name.'
@@ -344,6 +345,61 @@ sentences "$(section '## Lens descriptions')" "lens descriptions" <<'EOF'
 the general rules hold for every lens :: The rules above — the scope, the rules of evidence, the answer format — hold for every lens.
 a description adds what the lens looks for and leaves out :: A description below adds what its lens looks for and what it leaves out.
 a description goes by the lens name :: A description applies to the lens of that name, whether a skill assigns it or the profile's `review.lenses` lists it; a lens that has no description here is read by its name.
+EOF
+# The lenses "implementer's report" and "tests and interface" live in files of skill ship-ticket
+# (worfy-adaptive-rules 02): a reviewer reads a lens file only when its brief gives that lens, so the
+# definition every reviewer reads is shorter. RAW_RV is reviewer.md as written, without the step files
+# put in place; a lens file is read as skill_text puts it in place: without its title line, its
+# "Plugin root:" line and the blank line after each.
+RAW_RV="$ROOT/agents/reviewer.md"
+REPORT_FILE="$ROOT/skills/ship-ticket/reviewer-lens-implementer-report.md"
+TI_FILE="$ROOT/skills/ship-ticket/reviewer-lens-tests-and-interface.md"
+lens_file() { [ -f "$1" ] && sed '1,2d' "$1" | awk 'NR == 1 && /^Plugin root: / { skip = 1; next } skip && NR == 2 && $0 == "" { next } { print }'; }
+raw_descriptions="$(awk '$0 == "## Lens descriptions" { s = 1; next } s && /^##* / { exit } s' "$RAW_RV")"
+SKILL_PREFIX='${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/'
+for f in "$REPORT_FILE" "$TI_FILE"; do
+    name="${f##*/}"
+    [ -f "$f" ] && ok "reviewer: the lens file $name exists" || bad "reviewer: no lens file $f"
+    printf '%s\n' "$raw_descriptions" | grep -qF -- 'Read `'"$SKILL_PREFIX$name"'` when the brief gives you the lens ' \
+        && ok "reviewer: 'Lens descriptions' names $name on a Read line" \
+        || bad "reviewer: no line 'Read \`$SKILL_PREFIX$name\` when the brief gives you the lens …' in 'Lens descriptions'"
+done
+in_text "$raw_descriptions" 'in it read every `CLAUDE_PLUGIN_ROOT` placeholder as `${CLAUDE_PLUGIN_ROOT}`.' \
+    && ok "reviewer: a lens file is read with the plugin root spelled out" \
+    || bad "reviewer: 'Lens descriptions' does not say how to read CLAUDE_PLUGIN_ROOT in a lens file"
+# moved FILE LENS: every paragraph on stdin ("label :: paragraph", the text of reviewer.md on main
+# 7d0ffa795 with the later edits of main up to the move — worfy-adaptive-rules 09 added the refactoring
+# exception —, line breaks folded into spaces) is in FILE, word for word, and none is left in reviewer.md.
+moved() {
+    local line text rv_text
+    text="$(lens_file "$1")" rv_text="$(cat "$RAW_RV")"
+    while IFS= read -r line; do
+        if in_text "$text" "${line#* :: }"; then ok "reviewer, lens $2, moved: ${line%% :: *}"
+        else bad "reviewer, lens $2, moved: ${line%% :: *} — not in ${1##*/}"; fi
+        if in_text "$rv_text" "${line#* :: }"; then bad "reviewer, lens $2: '${line%% :: *}' is still in reviewer.md"
+        else ok "reviewer, lens $2: '${line%% :: *}' is not in reviewer.md"; fi
+    done
+}
+moved "$REPORT_FILE" "implementer's report" <<'EOF'
+the question and not_verified first :: The question of the lens: which claims of the implementer's report do not hold. The report is the JSON the implementer (`worfy:implementer`) returns with its change; every sentence in it is a claim to check, not a fact. Read `not_verified` first: it names what the implementer did not check. Then:
+every file:line in claims :: - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
+every exit_code in commands :: - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the reported one.
+the strongest sentence :: - **The strongest sentence of the report.** Look for its refutation: the test it cites passed before the change too, or the command it cites never ran the changed code.
+the Evidence lines :: - **The Evidence lines.** The lines `- evidence:` the branch adds under the items of the ticket's section `tickets.done_section` are claims too. In Full mode they are in the PR diff; in Silent mode they are in the ticket file in the Workflow folder, under the tickets root `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints, and the diff has none. `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN>` prints them under their items. For each line: its `ref` exists (run the command it names and compare the exit code, open the file it names), its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the item's `needs` line, if there is one. A line that does not hold is an unconfirmed claim. You write no Evidence lines yourself.
+the Code story :: - **The Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too. In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none. Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented. A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
+the self_check field :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red. A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
+the verdict on the first line :: The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or `REJECTED:` and the unconfirmed claims. Your last message is the answer and nothing else: a remark on what the last command or read showed goes into a message before your last tool call, or nowhere, and never in front of the verdict.
+a right first line :: Right: `REJECTED: node --test exits 1, the report says 0`.
+a wrong first line :: Wrong: `**REJECTED — node --test exits 1**` (bold around the verdict, a dash in place of the colon).
+a wrong order :: Wrong: a first paragraph about what you ran, what you could not verify or what `qmd` showed, and the verdict line at the end.
+a wrong opening remark :: Wrong: `This confirms a clear discrepancy.` or `Confirms: the ticket's trail lists only …` on a line above the verdict.
+which verdict, the gate, nothing before it :: `VERIFIED` when every claim held, `REJECTED: <the unconfirmed claims>` when at least one did not. If you run the project's gate, as the brief or the calling skill asks, and it exits 3 or 127 — a broken environment, not broken code — the verdict is `REJECTED: gate 3 — <the gate's reason line>`, as the calling skill requires, whatever the claims show. An exit 3 under a temporary HOME without `HARNESS_HOME` (above) does not count: run the gate again by the recipe first. Every unconfirmed claim on the list comes with its `file:line`, or with the command and both exit codes, the reported one and yours. Nothing comes before the verdict line: no heading, no summary, no remark about `qmd` or an ADR, not the line of a failed `profile`, which comes second under this lens. What you ran and what you could not verify come after the verdict line, as the format above lists them. The answer's very first characters are `VERIFIED` or `REJECTED:`: no label in front (`Verdict:`, `VERIFIED/REJECTED:`), no bold, italics or heading mark around them, no dash in place of the colon, no sentence about what you checked or are about to say. One verdict only: `VERIFIED` and `REJECTED` never share the line, and the verdict is not repeated at the end of the answer. The other lines of the answer keep the format above, and the whole answer stays within its 30 lines. What happens to the verdict — where it is recorded, which commit it marks — is the business of the skill that launched the review.
+EOF
+moved "$TI_FILE" "tests and interface" <<'EOF'
+the early review and its question :: The early review, before the implementation exists (skill `epic-wave`, section 3). The question of the lens: do the branch's red tests and its interface fit the ticket. The branch holds tests and the interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a finding. Check:
+each item has a red test :: - **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now for the right reason: run the module's tests at the given head and read each failure line. A test red on a syntax error, a missing import or a wrong path checks nothing; a test green already does not test the new behaviour. The exception is the brief line `Test strategy: refactoring` (skill `ship-ticket`, step 4): there each item is covered by tests that hold the old behaviour, and they are green now; a red test is not asked for.
+the interface :: - **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:** names, argument order, return type, the form of an error, IPC channel and Profile field names next to the existing ones.
+no mutation testing, the verdict first :: No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes before it, as under the lens "implementer's report".
 EOF
 LENS="$(section '### Lens: simplification')"
 sentences "$LENS" "lens simplification" <<'EOF'
@@ -771,7 +827,7 @@ EW_TEXT="$(cat "$EW_REF")"
 in_text "$EW_TEXT" 'Then the verifier checks the report by the lens "implementer'"'"'s report" of agent `worfy:reviewer`' \
     && ok "epic-wave: the verifier checks the report by the lens implementer's report" \
     || bad "epic-wave: the verifier does not use the lens implementer's report"
-in_text "$(cat "$AGENTS/reviewer.md")" 'Read `not_verified` first: it names what the implementer did not check.' \
+in_text "$(lens_file "$REPORT_FILE")" 'Read `not_verified` first: it names what the implementer did not check.' \
     && ok "reviewer, lens implementer's report: not_verified is what the implementer did not check" \
     || bad "reviewer: the lens implementer's report does not read not_verified as unchecked"
 in_text "$EW_TEXT" 'The line `e2e: deferred to gate full: <files>` in `not_verified` is not green: those e2e files did not run on the implementer'"'"'s side' \
@@ -884,13 +940,9 @@ An empty section is `[]`, and `not_verified` says why
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
 `test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`, `view`, `dependency`, `document`, `prototype`; the early reviewer's brief takes it from here
 EOF
-# The reviewer: the lens "tests and interface", inside "Lens descriptions".
-TI_LENS="### Lens: tests and interface"
-ti_at="$(line_of "$TI_LENS")"
-[ -n "$descriptions" ] && [ -n "$ti_at" ] && [ "$descriptions" -lt "$ti_at" ] && { [ -z "$next_h2" ] || [ "$ti_at" -lt "$next_h2" ]; } \
-    && ok "reviewer: 'Lens: tests and interface' is inside 'Lens descriptions'" \
-    || bad "reviewer: no '$TI_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$ti_at] [$next_h2])"
-sentences "$(section "$TI_LENS")" "lens tests and interface" <<'EOF'
+# The reviewer: the lens "tests and interface", in its file of skill ship-ticket, which "Lens
+# descriptions" names (section 9).
+sentences "$(lens_file "$TI_FILE")" "lens tests and interface" <<'EOF'
 before the implementation :: The early review, before the implementation exists (skill `epic-wave`, section 3).
 the question of the lens :: The question of the lens: do the branch's red tests and its interface fit the ticket.
 missing code is no finding :: The branch holds tests and the interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a finding.
@@ -929,14 +981,10 @@ done
 # The rule travels with the agent, not with a skill: a session without skill epic-wave that starts a
 # reviewer with this lens still gets a verdict line first. The skill points at the lens and keeps
 # only what belongs to a wave (where the verdict is recorded, the review mark).
-REPORT_LENS="### Lens: implementer's report"
-report_at="$(line_of "$REPORT_LENS")"
-[ -n "$descriptions" ] && [ -n "$report_at" ] && [ "$descriptions" -lt "$report_at" ] && { [ -z "$next_h2" ] || [ "$report_at" -lt "$next_h2" ]; } \
-    && ok "reviewer: 'Lens: implementer's report' is inside 'Lens descriptions'" \
-    || bad "reviewer: no '$REPORT_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$report_at] [$next_h2])"
-# The whole section, sentence by sentence: a rule that drops out, or a sentence added against it
+# The lens lives in its file of skill ship-ticket, which "Lens descriptions" names (section 9).
+# The whole file, sentence by sentence: a rule that drops out, or a sentence added against it
 # (a summary before the verdict, say), fails the check.
-sentences "$(section "$REPORT_LENS")" "lens implementer's report" whole <<'EOF'
+sentences "$(lens_file "$REPORT_FILE")" "lens implementer's report" whole <<'EOF'
 the question of the lens :: The question of the lens: which claims of the implementer's report do not hold.
 the report is a claim :: The report is the JSON the implementer (`worfy:implementer`) returns with its change; every sentence in it is a claim to check, not a fact.
 not_verified first :: Read `not_verified` first: it names what the implementer did not check. Then:
@@ -975,11 +1023,11 @@ EOF
 # The verdict rule opens a paragraph of its own (at the end of a long paragraph the model of an eval
 # run wrote `**REJECTED — …**`; in others the verdict came last, or after a remark on the last tool
 # result), and the examples stand on lines of their own after it.
-verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
-[ -n "$verdict_at" ] && [ "$verdict_at" -gt 1 ] && [ -z "$(sed -n "$((verdict_at - 1))p" "$AGENTS/reviewer.md")" ] \
-    && grep -q '^Right: `REJECTED: ' "$AGENTS/reviewer.md" && grep -q '^Wrong: `\*\*REJECTED — ' "$AGENTS/reviewer.md" \
-    && grep -q '^Wrong: a first paragraph about what you ran' "$AGENTS/reviewer.md" \
-    && grep -q '^Wrong: `This confirms a clear discrepancy\.`' "$AGENTS/reviewer.md" \
+verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text' "$REPORT_FILE" | head -n 1 | cut -d: -f1)"
+[ -n "$verdict_at" ] && [ "$verdict_at" -gt 1 ] && [ -z "$(sed -n "$((verdict_at - 1))p" "$REPORT_FILE")" ] \
+    && grep -q '^Right: `REJECTED: ' "$REPORT_FILE" && grep -q '^Wrong: `\*\*REJECTED — ' "$REPORT_FILE" \
+    && grep -q '^Wrong: a first paragraph about what you ran' "$REPORT_FILE" \
+    && grep -q '^Wrong: `This confirms a clear discrepancy\.`' "$REPORT_FILE" \
     && ok "reviewer: the verdict rule opens its own paragraph, the right and the wrong first line on lines of their own" \
     || bad "reviewer: the verdict rule is not a paragraph of its own with a Right: and a Wrong: line (line [$verdict_at])"
 rv "a failed profile line comes second under the lens implementer's report" \

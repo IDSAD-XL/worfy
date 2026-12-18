@@ -1,7 +1,8 @@
 # 02: Reviewer — ядро и специализации, часть 1: линзы «implementer's report» и «tests and interface»
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T00:49Z
+Branch: worfy-adaptive-rules/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Таблица решений», C1; «Решено при нарезке» (файлы специализаций Reviewer; C1 до
 merge)
