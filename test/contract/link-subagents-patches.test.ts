@@ -207,6 +207,138 @@ describe('a Linked machine subscribed to the Subagents of a Session', () => {
   })
 })
 
+describe('a Linked machine whose connection could carry an update neither as a patch nor whole', () => {
+  it('is told the answer is too large, and its next update goes whole: a patch against the update it never got would make the wrong Subagents', async () => {
+    const session = longSession()
+    const { handlers, push, reads } = handlersOf(session)
+    const input = { projectRoot: session.projectRoot, sessionId: session.sessionId }
+    let tooLarge = false
+    // Over LINK_MAX_PAYLOAD: the patch and the answer whole are refused; the short error of the scheduler goes.
+    const { client, delivered } = linkedClient(true, (payload) => tooLarge && (payload.patch !== undefined || (payload.result as { ok: boolean } | undefined)?.ok === true))
+    await handlerOf(handlers, WATCH).handle(input, { event: { sender: client } as never })
+
+    tooLarge = true
+    const readsBefore = reads()
+    await appendToSubagent(session, session.running[0]!, 8)
+    touchSession(push, session.sessionId)
+    await waitFor(() => reads() > readsBefore && delivered.length > 0)
+    expect(delivered[0]).toMatchObject({ result: { ok: false, error: 'the answer is too large to send over the link' } })
+
+    tooLarge = false
+    const [readsAfter, sentAfter] = [reads(), delivered.length]
+    await appendToSubagent(session, session.running[1]!, 9)
+    touchSession(push, session.sessionId)
+    await waitFor(() => reads() > readsAfter && delivered.length > sentAfter)
+    const next = delivered[sentAfter]!
+    expect(next.since).toBeUndefined()
+    expect((next.result as { value: unknown }).value).toEqual(wire(await handlerOf(handlers, 'claudeHome.subagents').handle(input, { event: { sender: client } as never })))
+  })
+})
+
+/**
+ * Machine A shows the Session that Machine B runs, over two real link services: B shares its Projects with A, A calls B
+ * through its RemoteCalls, and what B sends A's windows is `heard`. `sent` is what B's push handed its client for A.
+ */
+async function linkedPair(session: LongSession, continueWithinMs?: number) {
+  const { handlers, push, reads } = handlersOf(session)
+  const sent: Record<string, unknown>[] = []
+  const bench = new LinkBench({
+    ipcModules: { './claude-home.ts': () => Promise.resolve(handlers) },
+    ...(continueWithinMs === undefined ? {} : { continueWithinMs }),
+    // B's client for A: what its push hands it is noted, then goes on as before.
+    addClient: (client) => {
+      const deliver = client.deliver?.bind(client)
+      if (deliver === undefined) return
+      client.deliver = (channel, payload, out) => {
+        sent.push(wire(payload))
+        return deliver(channel, payload, out)
+      }
+    },
+  })
+  closers.push(() => bench.close())
+  const a = await bench.machine('alpha')
+  const b = await bench.machine('beta')
+  await bench.link(a, b)
+  const [aId, bId] = [a.service.machine.id, b.service.machine.id]
+  b.service.settings.set({ projectsAccess: true, machines: { [aId]: 'all' } })
+  const calls = new RemoteCalls(a.service)
+  new RemoteCalls(b.service)
+  const heard: RemoteEvent[] = []
+  calls.on('event', (event) => heard.push(event))
+  const info = () => calls.machines().find((machine) => machine.id === bId)!
+  const connect = async (): Promise<void> => {
+    await a.service.connect(bId)
+    await waitFor(() => info().sharing === 'yes' && b.service.announced(aId) !== undefined)
+  }
+  await connect()
+  const input = { projectRoot: session.projectRoot, sessionId: session.sessionId }
+  const call = async (channel: string): Promise<unknown> => {
+    const answer = await calls.call(bId, channel, input)
+    if (!answer.ok) throw new Error(answer.error)
+    return answer.value
+  }
+  /** Cuts A's end of the connection, and waits until both sides know. */
+  const cut = async (): Promise<void> => {
+    a.service.connectionTo(bId)?.terminate()
+    await waitFor(() => !a.service.isConnected(bId) && !b.service.isConnected(aId))
+  }
+  const pushed = (): Record<string, unknown>[] => heard.filter((event) => event.channel === 'claudeHome.subagentsPushed').map((event) => event.payload as Record<string, unknown>)
+  return { push, reads, sent, info, connect, call, cut, pushed, input }
+}
+
+describe('a short drop of the link between the Machine with the Session and the one that shows it', () => {
+  it('a patch sent while the connection was down is kept and comes over the next one; the answer made of it is the one a call reads', async () => {
+    const session = longSession()
+    const pair = await linkedPair(session)
+    const first = (await pair.call(WATCH)) as { version: number; result: { ok: true; value: SubagentsAnswer } }
+    const { epoch } = pair.info()
+    await pair.cut()
+
+    const readsBefore = pair.reads()
+    await writeSecret(session, session.running[0]!, 10)
+    touchSession(pair.push, session.sessionId)
+    await waitFor(() => pair.reads() > readsBefore && pair.sent.length > 0)
+    // B sent it as a patch to the client it keeps for A while A is away, and nothing reached A.
+    expect(pair.sent[0]).toMatchObject({ since: first.version })
+    expect(pair.pushed()).toEqual([])
+
+    await pair.connect()
+    await waitFor(() => pair.pushed().length > 0)
+    expect(pair.info().epoch).toBe(epoch)
+    const replayed = pair.pushed()
+    expect(replayed).toHaveLength(1)
+    expect(replayed[0]).toMatchObject({ ...pair.input, since: first.version })
+    expect(JSON.stringify(replayed[0])).not.toContain(KEY)
+    expect(patchedSubagents(first.result.value, replayed[0]!.patch as SubagentsPatch)).toEqual(await pair.call('claudeHome.subagents'))
+  })
+
+  it('a drop too long to go on with: the patch kept for the old subscription never comes, and the subscription made again is answered whole', async () => {
+    const session = longSession()
+    // Longer than the push takes to read and send after the touch (about a second), so the patch is kept before B lets go.
+    const pair = await linkedPair(session, ms(2_000))
+    const first = (await pair.call(WATCH)) as { version: number; result: { ok: true; value: SubagentsAnswer } }
+    const { epoch } = pair.info()
+    await pair.cut()
+
+    const readsBefore = pair.reads()
+    await appendToSubagent(session, session.running[0]!, 11)
+    touchSession(pair.push, session.sessionId)
+    await waitFor(() => pair.reads() > readsBefore && pair.sent.length > 0)
+    expect(pair.sent[0]).toMatchObject({ since: first.version })
+    // B lets go of the client it kept for A (dropAway), and with it the subscription.
+    await waitFor(() => pair.push.size === 0)
+
+    await pair.connect()
+    await waitFor(() => pair.info().epoch !== epoch)
+    expect(pair.pushed()).toEqual([])
+    // A's window of the new epoch subscribes again: the answer whole, the one a call reads.
+    const again = (await pair.call(WATCH)) as { version: number; result: { ok: true; value: SubagentsAnswer } }
+    expect(again.version).toBeGreaterThan(first.version)
+    expect(wire(again.result.value)).toEqual(await pair.call('claudeHome.subagents'))
+    expect(pair.pushed().some((payload) => payload.since === first.version)).toBe(false)
+  })
+})
+
 describe('two real link services: the Machine with the Session and the one that shows it', () => {
   it('a Machine whose `hello` names the subscription in `patches` gets patches; after a `hello` without them (a build before) the answer whole, and the link stays', async () => {
     const session = longSession()
