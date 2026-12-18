@@ -36,7 +36,8 @@ scripts behind each profile are set per Project (see Gate full). `--help` and `-
 Other endings:
 
 - A run that was stopped (SIGHUP, SIGINT, SIGTERM, or Ctrl+Break on Windows) exits with 129, 130, 143 or 149, and the work
-  is not verified. It writes no marker, cache entry or verdict, and it removes the verdict of the run before. A signal in
+  is not verified. It writes no marker, cache entry or verdict, and it removes the verdict of the run before. Its start
+  marker stays, so `bin/verify` answers `interrupted`. A signal in
   the first tens of milliseconds of the process or during the wait for stdin ends the process with the same code, but
   an earlier verdict may stay in place.
 - An unknown profile, an option such as `--verbose` among them, prints the usage and exits with 2. It writes nothing.
@@ -124,8 +125,14 @@ lies. The entry with the longest `match` prefix wins. Each worktree has a tag, t
 **Two kinds of record.** Markers hold a state across runs: `red-<key>-<tag>` and `unverified-<key>-<tag>`, read by the hook `Stop`
 and by worfy, and `nokey-<kind>-<tag>-<session>`, read by the hook. The verdict file `verdict-<tag>.json` is the outcome of the last
 run, a machine contract for worfy whose fields do not depend on the wording of the verdict lines: outcome, profile, worktree, key,
-head, exit code, time, reason (one line in English for `unverified` and `none`), timings. A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
-stays only when another process holds it open on Windows, or when a run ended before that point. One more marker is about the
+head, exit code, time, reason (one line in English for `unverified` and `none`), timings, the run id `run`, and `tree`. `tree` is
+a fingerprint of what the worktree held as the run started: HEAD, uncommitted changes and untracked files git does not ignore.
+It is `null` with no commit yet, or when an untracked entry cannot be read as a file (a nested git repository, a file without
+read permission): such a verdict is never current. An untracked symbolic link counts by its target, as git records a link, and
+is never followed, so a broken one does not keep the worktree from a current verdict.
+A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
+stays only when another process holds it open on Windows, when a run was killed with SIGKILL, or when a run ended before that
+point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. One more marker is about the
 main branch of a repository, not a worktree: `main-red-<key>.json`. The gate does not write it. The Harness script `land` writes it
 each time it reads the CI push runs of the main branch and finds the branch red: the commit, the PR that broke it (or `null`), since
 when, the run's URL, the line it prints for the Orchestrator, and when the file was written. worfy can read it by the Project's root (`readMainRed` in `src/main/gate/state.ts`), under
@@ -134,11 +141,23 @@ Ticket and stops the run with `main-red` while it is there ([Autopilot faults](a
 `land` removes it the next time it finds the branch not red. While the red run is rerun, or when `gh` cannot read the runs, the
 file stays as it is: until a verdict the branch counts as red. Only `land` removes it, so it can be older than the branch's state.
 
+**One answer about the worktree now.** `bin/verify [--json] [-C <path>] [--profile <profile>]` reads the verdict file and the
+start marker of the worktree and counts its fingerprint again. It starts no gate and writes nothing. Its outcome is the
+verdict's `green`, `red`, `unverified` or `none` only when that verdict is about the worktree as it is now. Otherwise it is one of these:
+
+- `interrupted`: a run began after the verdict and wrote none. Its start marker has another `run` and is not older than the verdict, or there is a marker and no verdict file.
+- `stale`: the verdict's `tree` is not the worktree's now, the verdict has no `tree`, it names another worktree, or it is of another profile than `--profile`.
+- `missing`: there is no verdict file and no start marker.
+
+So an older green after a stopped or killed run, or after an edit, is never green. `--json` prints
+`{outcome, current, run, at, head, steps, cached, reason, profile}`. `current` is true only when the worktree, the `tree` and the
+start marker's `run` all match. The exit code is 0 for a current green, 2 for red and 3 for anything else.
+
 **The launcher.** A hook command that named `node` would fail with 127 where node is not on the PATH, and the verdict of an earlier
 run would stay. So the hooks call `gate.sh`, which looks on the PATH, then in `/opt/homebrew/bin` and `/usr/local/bin`, then in
 the versions of nvm, newest first: the places a hook with a bare PATH misses.
 
-**A stopped run writes nothing.** The Gate looks for a signal to itself after each child process and before it writes down an
+**A stopped run writes nothing but its start marker.** The Gate looks for a signal to itself after each child process and before it writes down an
 outcome. An empty answer from a killed `git diff` is not a clean tree, and a script killed along with the Gate does not make the
 run red. A git or resolver that a signal ended alone, or whose output passed the limit, ends the run as not verified.
 
@@ -149,7 +168,8 @@ run red. A git or resolver that a signal ended alone, or whose output passed the
 | The Gate: scope, cache, scripts, outcomes, markers, verdict file | `harness/hooks/gate.mjs` |
 | The launcher that finds node | `harness/hooks/gate.sh` |
 | Registry reader: which project, which packages and scripts | `harness/hooks/gate-resolve.mjs` |
-| Folders of the state and the registry, the worktree tag | `harness/hooks/gate-paths.mjs` |
+| Folders of the state and the registry, the worktree tag, the worktree fingerprint | `harness/hooks/gate-paths.mjs` |
+| One answer about the check of the worktree now | `harness/bin/verify` |
 | Logs, timings, Playwright failure blocks | `harness/hooks/gate-log.mjs` |
 | The hook that holds a turn | `harness/hooks/stop.mjs` |
 | Which hook runs what | `harness/hooks/hooks.json` |
@@ -168,6 +188,7 @@ verdict line.
 
 - `harness/hooks/tests/gate-verdict.test.sh`, `harness/hooks/tests/gate-verdict-signals.test.sh`,
   `harness/hooks/tests/gate-verdict-inside.test.sh`: the verdict file, also when a signal comes.
+- `harness/bin/tests/verify.test.sh`: `bin/verify` after green, red, stale, stopped and killed runs.
 - `harness/hooks/tests/gate-notverified.test.sh`, `harness/hooks/tests/gate-unregistered.test.sh`: code 3 and the hook `Stop`.
 - `harness/hooks/tests/gate-scope.test.sh`, `harness/hooks/tests/gate-file-size.test.sh`: the scope and the size warning.
 - `harness/hooks/tests/gate-log.test.sh`, `harness/hooks/tests/gate-timings.test.sh`, `harness/hooks/tests/gate-shim.test.sh`,

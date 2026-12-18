@@ -177,6 +177,7 @@
     "bin/qmd-install": "Installs qmd for a person without the app, only with that person's answer, by hand and in the CI job harness-standalone: no skill and no case runs it.",
     "bin/qmd-mcp": "The qmd index: the eval runner starts no qmd server, and the demo project has no qmd collections.",
     "bin/start-context": "Counts the starting context of the agents for a maintainer, by hand: no skill and no case runs it.",
+    "bin/verify": "Reads the gate's verdict file and start marker for a worktree; no skill names it yet, so no case runs it.",
     "hooks/calls.mjs": "Writes the call log only: nothing of it reaches the agent, and no grader reads the log.",
     "hooks/gate-failures.d.mts": "The TypeScript declarations of hooks/gate-failures.mjs for the tests: nothing runs them.",
     "hooks/gate.sh": "Runs the gate on TaskCompleted and TeammateIdle of agent teams: no case starts a team.",

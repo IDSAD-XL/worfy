@@ -196,8 +196,9 @@ const r = spawnSync(process.execPath, [process.env.REAL_RESOLVE, ...process.argv
 process.exit(r.status ?? 1)
 EOF
 
-    # The names and the content of every file in the state folder but the verdict files.
-    statesum() { (cd "$STATE" && find . -type f ! -name 'verdict-*.json' | LC_ALL=C sort | while IFS= read -r f; do echo "$f"; cat "$f"; done) | cksum; }
+    # The names and the content of every file in the state folder but the verdict files and the start
+    # markers: a stopped run leaves its start marker by design (bin/verify reads it, verify.test.sh).
+    statesum() { (cd "$STATE" && find . -type f ! -name 'verdict-*.json' ! -name 'started-*.json' | LC_ALL=C sort | while IFS= read -r f; do echo "$f"; cat "$f"; done) | cksum; }
     # at <what> <action> <worktree> <node | hook> [VAR=value...]: starts the gate in a process
     # group of its own — `node gate.mjs fast` with stdin from /dev/null, or the hook command
     # `gate.sh fast` with a hook JSON line on stdin — with the git and the resolver of the test.
@@ -310,6 +311,12 @@ EOF
     at "diff HEAD --" gate:TERM "$R" node GATE_SCOPE=all
     untouched "SIGTERM to the gate alone in git diff HEAD" 143 "$R" "$before"
     started "SIGTERM to the gate alone in git diff HEAD" ""
+    # The git diff of the worktree fingerprint (`tree` of the verdict file), right after the start marker.
+    at "diff --binary" group:TERM "$R" node GATE_SCOPE=all
+    untouched "SIGTERM to the group in git diff of the worktree fingerprint" 143 "$R" "$before"
+    at "diff --binary" child "$R" node GATE_SCOPE=all
+    couldnt "git diff of the worktree fingerprint ended by a signal the gate did not get" "$R" "$before" \
+        "git diff --binary --no-ext-diff --no-textconv --no-color HEAD -- was ended by the signal SIGTERM"
     # The script ran and failed; the gate gets the signal while it reads HEAD for the verdict file.
     at "rev-parse -q --verify HEAD" gate:TERM "$R" node GATE_SCOPE=all
     untouched "SIGTERM to the gate alone in git rev-parse HEAD of a red verdict" 143 "$R" "$before"

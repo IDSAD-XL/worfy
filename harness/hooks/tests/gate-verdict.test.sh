@@ -37,6 +37,28 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "
 else bad "an edit of a tracked file: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
 git -C "$R" checkout -q -- package.json
 
+# --- 1b. The run id, the fingerprint of the worktree and the start marker ---------------------
+# Two fields came later under version 1: `run`, the id of the run, the one of the start marker
+# started-<tag>.json the run wrote as it began, and `tree`, the fingerprint of the worktree as it
+# began. Every field of before is still there. The same content gives the same `tree` in another
+# run; an edit gives another one. bin/verify reads all this (harness/bin/tests/verify.test.sh).
+mode ok; touched
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+verdict "green run -> the fields of before, plus run and tree" "$R" \
+    '(["version", "outcome", "profile", "worktree", "key", "head", "exit", "at", "reason", "total_ms", "steps", "cached"] - keys == [])
+     and (.run | test("^[0-9]+-[0-9a-f]{8}$")) and (.tree | test("^[0-9a-f]{40}$"))
+     and .outcome == "green" and .exit == 0 and .profile == "fast" and .key == "t" and .head == $head' --arg head "$HEAD_R"
+SR="$STATE/started-$(tag "$R").json"
+run1="$(jqr .run "$STATE/verdict-$(tag "$R").json")" tree1="$(jqr .tree "$STATE/verdict-$(tag "$R").json")"
+if [ "$(jqr .run "$SR" 2>/dev/null)" = "$run1" ] && jq -e '(.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and (keys == ["at", "run"])' "$SR" >/dev/null 2>&1; then
+    ok "the start marker holds {run, at}, with the run id of the verdict file"
+else bad "the start marker: $(head -c 200 "$SR" 2>/dev/null) (verdict run $run1)"; fi
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+verdict "the same content again -> the same tree, another run" "$R" '.tree == $tree and .run != $run' --arg tree "$tree1" --arg run "$run1"
+touched
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+verdict "an untracked file changed -> another tree" "$R" '.tree != $tree and (.tree | test("^[0-9a-f]{40}$"))' --arg tree "$tree1"
+
 # --- 1a. No commit yet: no fingerprint, so never a cache hit -----------------------------
 # A project right after `git init` has no HEAD: its fingerprint is empty, there is no cache file,
 # and an empty fingerprint must not equal the empty "nothing cached". The script fails, so the gate
@@ -47,7 +69,7 @@ for i in 1 2; do
     if [ "$rc" -eq 2 ] && [[ "$out" == *"[gate] red (fast): e/.:check"* ]] && [[ "$out" != *"(cache)"* ]] && [[ "$out" != *"[gate] green"* ]]; then
         ok "no commit, run $i: a failing script is red, not green from the cache"
     else bad "no commit, run $i: exit 2 and «[gate] red» expected (rc=$rc, out: ${out:0:300})"; fi
-    verdict "no commit, run $i -> outcome red, exit 2, no head" "$E" '.outcome == "red" and .exit == 2 and .key == "e" and .head == null'
+    verdict "no commit, run $i -> outcome red, exit 2, no head, no tree" "$E" '.outcome == "red" and .exit == 2 and .key == "e" and .head == null and .tree == null'
 done
 mode ok
 

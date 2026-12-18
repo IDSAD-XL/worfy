@@ -315,9 +315,11 @@ if [ -z "$NONODE" ]; then echo "skip the checks of the launcher without node on 
     # The launcher without node and `node gate.mjs` (with a registry resolver that crashes, so
     # that it leaves the same kind of marker) run in the same worktree, each with a Harness home
     # of its own. Both must leave the two files of that worktree and session, under gate/state of
-    # their home; the tag in the names is counted here by node from the path git prints.
+    # their home; the tag in the names is counted here by node from the path git prints. gate.mjs
+    # also leaves the start marker of its run (started-<tag>.json), which the launcher without node
+    # does not write: it is left out of the comparison.
     printf '#!/usr/bin/env node\nthrow new Error("boom")\n' >"$T/crash.mjs"
-    names() { (cd "$1" 2>/dev/null && find . -maxdepth 1 -type f | sort | tr '\n' ' '); }
+    names() { (cd "$1" 2>/dev/null && find . -maxdepth 1 -type f ! -name 'started-*.json' | sort | tr '\n' ' '); }
     # agree <description> <folder to run in> <a name for the folders of this case> <harness | home>:
     # the home of the Harness is named by HARNESS_HOME, or left to the home folder of the user.
     agree() {

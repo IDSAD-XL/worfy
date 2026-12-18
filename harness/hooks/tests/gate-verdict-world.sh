@@ -193,9 +193,10 @@ fi
 cachesum() { (cd "$STATE/cache" && ls && cat ./* 2>/dev/null) | cksum; }
 
 # The end of each file: no temporary files of the gate are left in the state folder, then the count.
+# The start marker of a worktree's run (started-<tag>.json) stays by design, as the verdict file does.
 finish() {
     local left
-    left="$(find "$STATE" -maxdepth 1 -type f ! -name 'verdict-*.json' ! -name 'red-*' ! -name 'unverified-*' ! -name 'nokey-*')"
+    left="$(find "$STATE" -maxdepth 1 -type f ! -name 'verdict-*.json' ! -name 'started-*.json' ! -name 'red-*' ! -name 'unverified-*' ! -name 'nokey-*')"
     if [ -z "$left" ]; then ok "no temporary files in the state folder"; else bad "left in the state folder: $left"; fi
     echo "passed $pass, failed $fail"
     [ "$fail" -eq 0 ]
