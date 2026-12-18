@@ -1,7 +1,8 @@
 # 15: Приложение даёт факты блока статуса и ставит `WORFY_STATUS_BY_APP=1` только запуску Orchestrator-а
 
 Type: task
-Status: claimed 2026-12-18T01:19Z
+Status: done 2026-12-18T13:44Z
+PR: #3150
 Blocked by: 14
 Source: [spec.md](../spec.md), «Решения владельца», 2; «Решено при нарезке» (как Harness знает, что он в приложении);
 «Claude Code и Codex»; критик, возражение 2
@@ -66,6 +67,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
 - [ ] `docs/features/sessions.md` называет, откуда строки блока и где блок по-прежнему пишет модель.
   - evidence: commit pass · worfy-adaptive-rules/15: the app gives the status block its facts; WORFY_STATUS_BY_APP=1 only on the Orchestrator launch (docs/features/sessions.md) · - - · 1cda639cca7de8cfa9096b164345da748ef6da2b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok, lint-typecheck, macos-e2e and windows-e2e 1-8 success on head 12a76e5 of #3150 · linux - · 12a76e5f65db2c239e8ad3fe1215dd9bdbaa55ed
 - [ ] (вручную) На Mac владельца: Orchestrator Wave показывает Stage Epic-а и `Waiting` с открытым вопросом до
       ответа модели.
 
