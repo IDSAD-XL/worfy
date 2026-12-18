@@ -14,13 +14,14 @@ lines there.
 Every line of the closed list is true item by item and false in aggregate: twenty "single-file
 edits with a known path" in a row is a phase that ate the context. Two counters, both checkable:
 
-- **Before a phase**, name its slices and who runs each. A slice that is not on the closed list
-  gets an agent assigned right there, not "later if it grows".
-- **Inside a phase**, count the files you edited yourself. At the fifth, stop and re-slice what is
-  left: keep the coupled chain, hand out the rest.
+- **Before a phase** that has independent slices, name them and who runs each. A slice that is not
+  on the closed list gets an agent assigned right there, not "later if it grows". A phase that is
+  one coupled chain needs no list.
+- **Inside a phase**, count the files you edited yourself. At the fifth, re-slice what is left:
+  hand out what is not tied to the chain in hand; the coupled chain goes on in your hands.
 
-Hitting a counter and staying solo is a decision you say out loud, with the reason, in the same
-turn.
+Going on alone past a counter takes one line in the turn's report, with the reason — not an
+announcement of its own.
 
 ## Long output: filter first, delegate second
 
