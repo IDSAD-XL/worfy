@@ -882,16 +882,20 @@ the verdict on the first line :: The first line of the answer is the verdict, `E
 EOF
 
 # --- 12. implementer, reviewer: deletes and -c scripts by the common rules -------------------
-# The full rule lives once, in hooks/rules/common.md, which every session and subagent gets. The
-# agents point at its section by name and keep no second copy of it.
-COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/common.md}"
-SHELL_REF='Deleting files and multi-line `sh -c` scripts follow the common rules, section "Shell commands without a confirmation"'
+# The full rule lives once, in hooks/rules/shell-claude.md, which the hook of the common rules hands every
+# Claude Code session and subagent right after common.md. The agents point at its section by name and keep no
+# second copy of it. The same bodies become the Codex agents as they are, and Codex does not get that section, so
+# the pointer names Claude Code and promises no section anywhere else.
+COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/shell-claude.md}"
+SHELL_REF='On Claude Code they also follow the common rules, section "Shell commands without a confirmation".'
 if grep -qx '## Shell commands without a confirmation' "$COMMON" 2>/dev/null; then
-    ok "common.md has the section the agents point at"
-else bad "common.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
+    ok "shell-claude.md has the section the agents point at"
+else bad "shell-claude.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
 for a in implementer reviewer; do
-    if flat "$a" | grep -qF -- "$SHELL_REF"; then ok "$a: points at the common rule on deletes and -c scripts"
+    if flat "$a" | grep -qF -- "$SHELL_REF"; then ok "$a: points at the common rule on deletes and -c scripts, on Claude Code"
     else bad "$a: no reference '$SHELL_REF'"; fi
+    if flat "$a" | grep -qF -- 'scripts follow the common rules, section'; then bad "$a: promises the section on every vendor"
+    else ok "$a: no pointer that promises the section on every vendor"; fi
     # The one line the agent keeps: a clean folder is a new one, not an old one cleaned.
     if flat "$a" | grep -qF -- 'make a new one with `mktemp -d`, do not clean an old one.'; then ok "$a: a new mktemp -d instead of cleaning"
     else bad "$a: no line 'make a new one with \`mktemp -d\`, do not clean an old one.'"; fi

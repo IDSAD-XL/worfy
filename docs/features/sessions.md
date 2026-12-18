@@ -481,7 +481,7 @@ from a Subagent's window it shows the tab it was left on, until the window is re
 blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
 are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
 the rules.md of the Profile and the rules of the Harness plugin Sessions load — the copy this build carries, with the
-plugin installed or no Harness at all: its rules for every agent, its writing rules for every agent but an implementer
+plugin installed or no Harness at all: its rules for every agent, its shell rules for Claude Code, its writing rules for every agent but an implementer
 and a scout, its rules for the Orchestrator and the user's own
 Harness rules; with the old Harness Sessions load no plugin, and these rows are not there. Each row says where the file comes from and its size; Open opens it in the app the system
 assigns to Markdown, and a file that turns out not to be Markdown, or is gone, is refused with the reason under the

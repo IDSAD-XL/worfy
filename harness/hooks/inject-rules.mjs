@@ -20,6 +20,13 @@
 // model call. A Codex input gets both parts: its SubagentStart carries an agent_type of its own ("default" in the
 // recorded input), and Codex names the Harness agents worfy-implementer and worfy-scout, neither of them on this list.
 // A missing "writing" costs one line on stderr, never "common".
+// Between "common" and "writing" goes the part "shell-claude" (the shell commands Claude Code asks a person to confirm
+// even in bypassPermissions, its question refused in a Session without a person, the git of an isolation worktree),
+// for a Claude Code input only: the text is about Claude Code, and Codex, which runs the same hooks.json, would pay for
+// it on every model call. What holds on any vendor — what to decide in a run without a person, quoting a glob for
+// zsh — stays in "common". Every Claude Code recipient gets the part, an implementer and a scout too, since they run
+// the shell. A Codex input (isCodexInput) goes without it, and a missing "shell-claude" costs one line on stderr,
+// never "common".
 // The part "common" also carries the user's own rules file, $HARNESS_HOME/user/rules.md, when it exists.
 // Before that file it names the language of reports for the session's folder as a value, not only as the
 // setting `language.reports`: a session that saw only the setting's name answered in the language of the
@@ -66,6 +73,8 @@ const KIND_VARIABLE = "WORFY_SESSION_KIND"
 const KINDS = ["product", "assistant"]
 // The form of the part orchestrator for a folder no project profile covers.
 const NO_PROFILE_PART = "orchestrator-no-profile"
+// The part that follows "common" for a Claude Code input only.
+const SHELL_PART = "shell-claude"
 // The part that follows "common", and the Subagents (`agent_type` of SubagentStart) that go without it.
 const WRITING_PART = "writing"
 const WITHOUT_WRITING = ["worfy:implementer", "worfy:scout"]
@@ -118,7 +127,8 @@ function main() {
     const event = { name: hook?.hook_event_name, cwd: hook?.cwd }
     if (typeof event.name !== "string" || !event.name) fail(`no hook_event_name on stdin; rules part '${part}' not injected`)
     if (part === "orchestrator" && event.name !== PRE_COMPACT && noProfileCovers(event.cwd, here)) text = readPart(here, NO_PROFILE_PART)
-    if (part === "common" && !WITHOUT_WRITING.includes(hook?.agent_type)) text = withWriting(text, here)
+    if (part === "common" && !isCodexInput(hook)) text = withPart(text, here, SHELL_PART)
+    if (part === "common" && !WITHOUT_WRITING.includes(hook?.agent_type)) text = withPart(text, here, WRITING_PART)
 
     // split/join replaces the placeholder literally: no regex, no replacement patterns ($&) in the path.
     let additionalContext = text.replace(/\n+$/, "").split(TOKEN).join(root)
@@ -140,14 +150,14 @@ function readPart(here, part) {
     }
 }
 
-// `base` (the part common) followed by the part writing after one blank line; without it, and one line on stderr,
-// when writing cannot be read: the common rules still go.
-function withWriting(base, here) {
-    const file = path.join(here, "rules", `${WRITING_PART}.md`)
+// `base` (the part common, with any part already added to it) followed by the part `name` (shell-claude or writing)
+// after one blank line; without it, and one line on stderr, when that part cannot be read: the common rules still go.
+function withPart(base, here, name) {
+    const file = path.join(here, "rules", `${name}.md`)
     try {
         return `${base.replace(/\n+$/, "")}\n\n${fs.readFileSync(file, "utf8")}`
     } catch (e) {
-        process.stderr.write(`inject-rules: rules part '${WRITING_PART}' not injected (${e.code || e.message})\n`)
+        process.stderr.write(`inject-rules: rules part '${name}' not injected (${e.code || e.message})\n`)
         return base
     }
 }

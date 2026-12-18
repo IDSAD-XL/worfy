@@ -119,9 +119,9 @@ hours. Test runners — single run only, no watch mode (vitest — `vitest run`)
 not run checks in a tree where another agent is working: its test run will catch your mutant and
 show a false red.
 
-Deleting files and multi-line `sh -c` scripts follow the common rules, section "Shell commands
-without a confirmation": need a clean directory for a mutant — make a new one with `mktemp -d`, do
-not clean an old one.
+Deleting files and multi-line `sh -c` scripts: need a clean directory for a mutant — make a new one
+with `mktemp -d`, do not clean an old one. On Claude Code they also follow the common rules, section
+"Shell commands without a confirmation".
 
 **UI ticket — screenshots in both themes.** A UI ticket is one whose diff changes what is visible on
 screen: markup, styles, components, interface text. Its reviewer takes screenshots of a test build
