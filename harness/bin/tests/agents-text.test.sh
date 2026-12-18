@@ -699,6 +699,12 @@ for f in implementer-gate-codes.md step-6-gate-codes.md; do
     [ -z "$stopped" ] && ok "$f: no exit code of a stopped gate" || bad "$f: lists the exit code of a stopped gate: $stopped"
     grep -qF '[gate] green' "$STS/$f" 2>/dev/null && bad "$f: still reads the line [gate] green" || ok "$f: reads no [gate] line"
 done
+pin "step 6: a run that is not green is not done" "$STS/step-6-gate-codes.md" 'On any other `outcome` do not merge and do not call the ticket done: the work is not verified, and its `outcome` and `reason` go into the report as "not verified".'
+pin "gate codes: a run that is not green goes into not_verified" "$STS/implementer-gate-codes.md" 'Any other answer is not green, and the work is never called green on it: `red` (exit `2`) — fix it; any other `outcome` — put it into `not_verified` with its `reason`.'
+# The pointers open the file of the gate's verdict on the answer of bin/verify, not on the gate's own line: the two differ
+# on a stale or an interrupted run.
+pin "implementer: the gate file opens on a verify answer that is not green and current" "$ROOT/agents/implementer.md" 'implementer-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: each answer'
+pin "ship-ticket: the step-6 gate file opens on a verify answer that is not green and current" "$STS/SKILL.md" 'step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: what each answer means'
 pin "step 6: commands.verify where the gate does not cover the project" "$STS/step-6-gate-codes.md" 'Where the gate does not cover the project (`"outcome": "none"`), the verdict is `commands.verify` with its exit code, and the report says the gate did not run.'
 pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
 grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \

@@ -34,9 +34,9 @@ The rest of plain language is the rules part `writing`.
   `<check> > <f> 2>&1; echo "EXIT=$?"; tail -n 40 <f>`.
 - The verdict is `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`, then
   `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`, not the diff: green only with
-  `"outcome": "green"` and `"current": true`; else not green, report its `outcome` and `reason`.
-  Exit `127`: node is not on PATH; neither gate nor verify ran. `"outcome": "none"`: the gate does not
-  cover the project; `commands.verify` and its exit code decide.
+  `"outcome": "green"` and `"current": true`; else not green and not done: report its `outcome` and
+  `reason`. Exit `127`: node is not on PATH; neither gate nor verify ran. `"outcome": "none"`:
+  nothing ran there; `commands.verify` and its exit code decide.
 - Nothing is "deployed" until the live endpoint has been hit and its answer pasted.
 - A subagent's `file:line` is a claim, not a fact. Re-read the line before repeating it.
 

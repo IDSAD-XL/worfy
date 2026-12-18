@@ -127,7 +127,7 @@ Steps 5–6 are mandatory in both cases, with exactly these commands, even if th
    after a green one — again only after fixing a red gate. Filter only under `set -o pipefail`.
    Environment requirements — `commands.requires`. A red check is your work, not an obstacle: do not get around it.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-temporary-home.md` when the brief says `Temporary HOME: yes`: the recipe of this step.
-   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-gate-codes.md` when the gate gives anything but exit code 0 with `[gate] green (…)`: each exit code, and the check where the gate does not cover the project.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: each answer, and the check where the gate does not cover the project.
 
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-e2e.md` when the profile sets `commands.e2e`: it says which e2e files are yours to run and that you wait for the e2e lock 2 min at most.
 6. The finish, by `workflow.finish` of the profile.
