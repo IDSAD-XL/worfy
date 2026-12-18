@@ -1,7 +1,8 @@
 # 247 — Обновление Subagent-ов Session не держит main thread
 
 Type: task
-Status: claimed 2026-12-17T23:22Z
+Status: done 2026-12-18T02:00Z
+PR: #3136
 Branch: worfy-polish/247
 Blocked by: —
 Source: сообщение владельца 2026-12-18 («юайка подлагивает», скролл memory во вкладке Context и периодические фризы)
