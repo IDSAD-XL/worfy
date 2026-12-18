@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { closeForGood } from '../../src/main/chokidar-close'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLOSE_SLICE_MS, closeForGood } from '../../src/main/chokidar-close'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -58,5 +58,59 @@ describe('closeForGood keeps a chokidar watch closed', () => {
     await closeForGood(watcher)
     // chokidar's close() removes every listener; an 'error' event with no listener throws.
     expect(() => watcher.emit('error', new Error('EPERM: operation not permitted, realpath'))).not.toThrow()
+  })
+})
+
+describe('closeForGood gives the event loop back while it closes (worfy-polish ticket 250)', () => {
+  // The handles an earlier test closed are given back on a later turn: none left before a test counts its own.
+  beforeEach(() => vi.waitFor(() => expect(fsWatches()).toBe(0), { timeout: ms(2000), interval: 10 }))
+
+  /** A closer of a handle that takes `took` ms, as closing a folder's handle does on macOS with many folders watched. */
+  const slowCloser = (log: string[], name: string, took: number) => () => {
+    const until = performance.now() + took
+    while (performance.now() < until) {
+      // busy, like the wait for FSEvents
+    }
+    log.push(name)
+  }
+
+  it('closes every handle, with turns of the event loop between runs of at most CLOSE_SLICE_MS', async () => {
+    const { watcher, before } = await watched()
+    const log: string[] = []
+    const count = 12
+    for (let n = 0; n < count; n++) watcher._addPathCloser(`/slow-${n}`, slowCloser(log, `close-${n}`, CLOSE_SLICE_MS / 2))
+    setImmediate(() => log.push('turn'))
+    await closeForGood(watcher)
+    expect(log.filter((entry) => entry.startsWith('close-'))).toHaveLength(count)
+    // Two closers fill a slice: the event loop gets its turn before the last of them, not after all.
+    expect(log.indexOf('turn')).toBeGreaterThan(0)
+    expect(log.indexOf('turn')).toBeLessThan(log.length - 1)
+    expect(watcher._closers.size).toBe(0)
+    await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
+  })
+
+  it('a second call while the first still closes resolves only once every handle is closed', async () => {
+    const { watcher, before } = await watched()
+    const log: string[] = []
+    const count = 6
+    for (let n = 0; n < count; n++) watcher._addPathCloser(`/slow-${n}`, slowCloser(log, `close-${n}`, CLOSE_SLICE_MS / 2))
+    const first = closeForGood(watcher)
+    // As src/main/workflow/watch.ts does: a watcher still closing is closed again by the close of its whole watch.
+    await closeForGood(watcher)
+    expect(log).toHaveLength(count)
+    await first
+    await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
+  })
+
+  it('runs every closer when one fails, and rejects with that failure', async () => {
+    const { watcher, before } = await watched()
+    const log: string[] = []
+    watcher._addPathCloser('/fails', () => {
+      throw new Error('close failed')
+    })
+    watcher._addPathCloser('/after', slowCloser(log, 'after', 0))
+    await expect(closeForGood(watcher)).rejects.toThrow('close failed')
+    expect(log).toEqual(['after'])
+    await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
   })
 })
