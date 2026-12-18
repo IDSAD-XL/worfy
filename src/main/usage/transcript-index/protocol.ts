@@ -1,5 +1,6 @@
 // The messages between the main process and the worker thread of the transcript index (worker.ts, client.ts): a
-// question with its id, its answer or its error with the same id. Plain data only: they are cloned across the thread.
+// question with its id, its answer or its error with the same id. Plain data only: they are cloned across the thread,
+// but for an answer, which goes serialized, in pieces when it is big, its bytes moved rather than cloned (pack.ts).
 // The ledger's questions (ledger-view.ts) carry what the main process read and get the finished view back, so the
 // records of the transcripts stay in the worker, a Run's too (RunReads, worfy-perf ticket 09); Work track's gets the facts with no records.
 // The Flight Recorder's questions (run-timelines.ts, worfy-perf ticket 10) get the timeline of a Run, or what changed of it.
@@ -21,6 +22,7 @@ import type { OtherProjectsInput } from '../other-projects'
 import { RunReads, type RunFs } from '../run-reads'
 import { AgentFiles, plainAgentFs, type SessionSignals, type Versioned, type VersionedTree } from './agents'
 import { TranscriptIndex, type OtherProjectsAnswer } from './index'
+import { pack, type Packed } from './pack'
 import { SavedIndex } from './store'
 import { readAgentTurn } from './turns'
 
@@ -55,7 +57,11 @@ export type IndexMethod = keyof IndexQuestions
 
 export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: IndexQuestions[M]['args'] } }[IndexMethod] | { id: number; method: 'flush'; done: SharedArrayBuffer } | { id: number; method: 'refresh'; path: string }
 
-export type IndexReply = { id: number; ok: true; answer: unknown } | { id: number; ok: false; error: { message: string; code?: string } }
+/**
+ * The reply to a question: its answer packed (pack.ts, worfy-polish ticket 249), as the worker posts every answer; its
+ * answer as it is, as a test's stand-in for the worker may post one; or its error.
+ */
+export type IndexReply = { id: number; ok: true; packed: Packed } | { id: number; ok: true; answer: unknown } | { id: number; ok: false; error: { message: string; code?: string } }
 
 /** What answers the questions of the files: the index itself (TranscriptIndex, or the saving one of store.ts). */
 export interface IndexAnswers {
@@ -160,8 +166,11 @@ export function errorFrom(error: { message: string; code?: string }): Error {
   return Object.assign(new Error(error.message), error.code === undefined ? {} : { code: error.code })
 }
 
-/** Answers the questions that come through `port` with `index`, each reply with its question's id. */
-export function serve(port: { on(event: 'message', listener: (request: IndexRequest) => void): unknown; postMessage(reply: IndexReply): void }, index: IndexAnswers): void {
+/**
+ * Answers the questions that come through `port` with `index`, each reply with its question's id; an answer packed,
+ * its buffers moved to the main process rather than copied (pack.ts).
+ */
+export function serve(port: { on(event: 'message', listener: (request: IndexRequest) => void): unknown; postMessage(reply: IndexReply, transfer: ArrayBuffer[]): void }, index: IndexAnswers): void {
   const answers = answersOf(index)
   port.on('message', (request) => {
     if (request.method === 'flush') {
@@ -176,10 +185,12 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
     }
     if (request.method === 'refresh') return refresh(index, request.path)
     const answer = ask(answers, request)
-    answer.then(
-      (value) => port.postMessage({ id: request.id, ok: true, answer: value }),
-      (error: unknown) => port.postMessage({ id: request.id, ok: false, error: errorOf(error) }),
-    )
+    answer
+      .then((value) => {
+        const { packed, transfer } = pack(value)
+        port.postMessage({ id: request.id, ok: true, packed }, transfer)
+      })
+      .catch((error: unknown) => port.postMessage({ id: request.id, ok: false, error: errorOf(error) }, []))
   })
 }
 

@@ -3,7 +3,12 @@
 // first question; one that stopped (an error, an exit) fails the questions it had, and the next question starts it again.
 // A question not answered within QUESTION_DEADLINE_MS fails, and its worker is stopped: one that hangs would otherwise
 // hold every later read of the same scope, which waits for the read going on.
+// An answer comes packed (pack.ts, worfy-polish ticket 249) and is taken a piece at a time under the label of its
+// question (answerLabel): a clone of it would hold the thread in one piece, before any callback, so the main-thread
+// watchdog could only write it as `unknown`.
 import type { Worker } from 'node:worker_threads'
+import { runLabelled } from '../../perf/watchdog'
+import { unpacking, type Packed } from './pack'
 import { answersOf, errorFrom, type IndexAnswers, type IndexMethod, type IndexQuestions, type IndexReply, type IndexRequest, type PortAnswers } from './protocol'
 
 /** How long a question waits for its answer before its worker is stopped: a bound of the app, not of a test. */
@@ -14,6 +19,33 @@ const STOPPED = Symbol('worker stopped')
 
 /** Whether the question failed because the worker stopped, not on a file. */
 export const workerStopped = (error: unknown): boolean => typeof error === 'object' && error !== null && STOPPED in error
+
+/**
+ * The label under which the main-thread watchdog (src/main/perf/watchdog.ts) writes the time the main process spends
+ * taking an answer to `method` (worfy-polish ticket 249).
+ */
+export const answerLabel = (method: IndexMethod): string => `transcriptIndex.${method}`
+
+/**
+ * Takes a packed answer (pack.ts) a piece at a time, each piece in a task of its own under `label`, the thread given
+ * back between them; then gives the answer to `resolve`. An answer of one piece is given at once.
+ */
+function take(packed: Packed, label: string, resolve: (answer: unknown) => void, reject: (error: Error) => void): void {
+  const steps = unpacking(packed)
+  const step = (): void =>
+    runLabelled(label, () => {
+      let next: IteratorResult<void, unknown>
+      try {
+        next = steps.next()
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)))
+        return
+      }
+      if (next.done === true) resolve(next.value)
+      else setImmediate(step)
+    })
+  step()
+}
 
 /** What the Limits ledger, Work track, the Flight Recorder, the readers of Subagents and Bindings and the Sequence view (an old turn) ask the transcript index. */
 export type TranscriptIndexPort = PortAnswers
@@ -29,7 +61,7 @@ function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['
 export class WorkerIndex {
   private worker: Worker | null = null
   private next = 0
-  private readonly waiting = new Map<number, { worker: Worker; resolve: (answer: unknown) => void; reject: (error: Error) => void }>()
+  private readonly waiting = new Map<number, { worker: Worker; method: IndexMethod; timer: NodeJS.Timeout; resolve: (answer: unknown) => void; reject: (error: Error) => void }>()
   /** Its questions as a port. */
   readonly port: TranscriptIndexPort = portOf((method, args) => this.ask(method, args))
 
@@ -73,11 +105,7 @@ export class WorkerIndex {
         void worker.terminate()
       }, this.deadlineMs)
       timer.unref()
-      const done = <T>(settle: (value: T) => void) => (value: T): void => {
-        clearTimeout(timer)
-        settle(value)
-      }
-      this.waiting.set(id, { worker, resolve: done(resolve as (answer: unknown) => void), reject: done(reject) })
+      this.waiting.set(id, { worker, method, timer, resolve: resolve as (answer: unknown) => void, reject })
       worker.postMessage({ id, method, args } as IndexRequest)
     })
   }
@@ -87,8 +115,23 @@ export class WorkerIndex {
     for (const [id, asked] of this.waiting) {
       if (asked.worker !== worker) continue
       this.waiting.delete(id)
+      clearTimeout(asked.timer)
       asked.reject(error)
     }
+  }
+
+  /**
+   * The reply to a question: the question is answered, so its deadline ends here, and a worker that stops while its
+   * answer is still being taken fails it no more. A packed answer is taken a piece at a time (take).
+   */
+  private settle(reply: IndexReply): void {
+    const asked = this.waiting.get(reply.id)
+    if (asked === undefined) return
+    this.waiting.delete(reply.id)
+    clearTimeout(asked.timer)
+    if (!reply.ok) asked.reject(errorFrom(reply.error))
+    else if ('packed' in reply) take(reply.packed, answerLabel(asked.method), asked.resolve, asked.reject)
+    else asked.resolve(reply.answer)
   }
 
   private running(): Worker {
@@ -96,13 +139,7 @@ export class WorkerIndex {
     const worker = this.start()
     // The worker never keeps the app running: it quits when the app does.
     worker.unref()
-    worker.on('message', (reply: IndexReply) => {
-      const asked = this.waiting.get(reply.id)
-      if (asked === undefined) return
-      this.waiting.delete(reply.id)
-      if (reply.ok) asked.resolve(reply.answer)
-      else asked.reject(errorFrom(reply.error))
-    })
+    worker.on('message', (reply: IndexReply) => this.settle(reply))
     const stopped = (cause: Error): void => {
       if (this.worker === worker) this.worker = null
       this.fail(worker, Object.assign(cause, { [STOPPED]: true }))
