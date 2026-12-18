@@ -392,4 +392,18 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     await new Promise((done) => setImmediate(done))
     expect(sharedOrchestrators().view(nodeId)?.statusBlock).not.toContain('— Next:')
   })
+
+  it("takes as Next the lowest of the Epic's ready Tickets, never a ready Ticket of another Epic", async () => {
+    const { projectStatusFacts } = await import('../../src/main/agent/app-orchestrators')
+    // 03 and 05 of `ep` are ready; 04 waits for 03, 02 is done; 01 of another Epic is ready with a lower number.
+    const tickets = [
+      { ...modelTicket(1, { title: 'Elsewhere' }), epic: 'other' },
+      modelTicket(2, { state: 'done' }),
+      modelTicket(3, { title: 'Parser' }),
+      modelTicket(4, { title: 'Cache cleanup', ...blockedBy(3) }),
+      modelTicket(5, { title: 'Report' }),
+    ]
+    const facts = projectStatusFacts({ snapshot: snapshotOf([staged(2, 'done'), staged(3, 'queued'), staged(4, 'queued'), staged(5, 'queued')]), waveEpic: 'ep', requests: [], tickets })
+    expect(facts.next).toBe('ticket 03: Parser')
+  })
 })
