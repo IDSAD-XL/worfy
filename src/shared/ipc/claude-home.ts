@@ -441,7 +441,8 @@ export function patchedSubagents(before: SubagentsAnswer, patch: SubagentsPatch)
 /**
  * The changes of a subscription of `claudeHome.watchSubagents`. A window of this Machine that has the answer before is
  * sent only what changed (pushPatchFields): with a long Session the whole answer is tens of MB (worfy-polish ticket 216).
- * A Linked machine is sent the answer whole.
+ * So is a Linked machine whose `hello` names `claudeHome.watchSubagents` in `patches` (worfy-polish ticket 248); one of a
+ * build before is sent the answer whole.
  */
 export const claudeHomeSubagentsPushed = eventChannel(
   'claudeHome.subagentsPushed',

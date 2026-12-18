@@ -1,7 +1,8 @@
 # 248 — Link шлёт Linked machine изменения Subagent-ов, а не весь ответ
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T00:12Z
+Branch: worfy-polish/248
 Blocked by: 247
 Source: worfy-polish 247 (#3136): замер и «Итог»; владелец 2026-12-18 подтвердил, что его PC был связан с Mac через
 Link 16–17 декабря, когда `main-thread.log` писал блоки `claudeHome.watchSubagents` по 1,2 s.

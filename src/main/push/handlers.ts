@@ -25,8 +25,9 @@ export interface PushChannel<I, T, P = never> {
   send(target: Pick<Client, 'send'>, input: I, update: PushUpdate<T>): void
   /**
    * For a channel whose answers are large: a window of this Machine that was given the answer before is sent only what
-   * changed since (worfy-polish ticket 216). `of` is what makes `before` into `after`; `send` sends it. A Linked machine
-   * is sent each answer whole, as its connection checks it (LINK_MAX_PAYLOAD).
+   * changed since (worfy-polish ticket 216). `of` is what makes `before` into `after`; `send` sends it. So is a Linked
+   * machine whose `hello` names this channel in `patches` (Client.takesPatches, worfy-polish ticket 248); one of a build
+   * before is sent each answer whole, and so is one whose connection cannot carry the patch (LINK_MAX_PAYLOAD).
    */
   patches?: PushPatches<I, T, P>
 }
@@ -49,14 +50,24 @@ export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, so
       const remote = isRemoteCall(event)
       const { allowed, ...read } = source(input, remote ? REMOTE : LOCAL)
       const to: PushSend<T> = (update, out, given) => {
+        // The subscriber has the answer of `given`, and a newer one is ok too: what changed is enough.
+        const patch = (): PushPatch<P> | null =>
+          patches === undefined || given?.result.ok !== true || !update.result.ok || given.version >= update.version ? null : { version: update.version, since: given.version, patch: patches.of(given.result.value, update.result.value) }
         if (client.deliver === undefined) {
-          // A window of this Machine has the answer of `given`, and a newer one is ok too: what changed is enough.
-          if (remote || patches === undefined || given?.result.ok !== true || !update.result.ok || given.version >= update.version) return send(client, input, update)
-          return patches.send(client, input, { version: update.version, since: given.version, patch: patches.of(given.result.value, update.result.value) })
+          const changed = remote ? null : patch()
+          return changed === null ? send(client, input, update) : patches?.send(client, input, changed)
         }
         // Over a connection: whether it fits, and when it is out (clients.ts).
         let fits = true
-        send({ send: (name, payload) => (fits = client.deliver?.(name, payload, out) ?? true) }, input, update)
+        const over = { send: (name: string, payload: unknown) => (fits = client.deliver?.(name, payload, out) ?? true) }
+        // A Linked machine whose `hello` says it takes them (worfy-polish ticket 248); a patch the connection cannot carry goes as the answer whole.
+        const changed = client.takesPatches?.(channel) === true ? patch() : null
+        if (changed !== null) {
+          patches?.send(over, input, changed)
+          if (fits) return true
+          fits = true
+        }
+        send(over, input, update)
         return fits
       }
       return push.open(client, keyOf(input, remote), { channel, ...read, ...(remote && allowed !== undefined ? { allowed } : {}) }, to)

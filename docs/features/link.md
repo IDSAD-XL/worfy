@@ -423,6 +423,12 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
   calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
   receiver drops the field.
+- **The Subagents of a Session go as changes.** A window that shows the Subagents of a Session on a Linked machine
+  gets the whole answer once, then only the Subagents that changed, the others by their place in the answer before, as
+  a window of the Machine that runs the Session does. This needs `hello` of the showing Machine to name
+  `claudeHome.watchSubagents` in its `patches` list (worfy-polish ticket 248). A build before sends no such list and
+  is sent the whole answer each time, so the protocol version stays 3. A change too large for the connection goes as
+  the whole answer, cut to fit. Either way the text is masked first.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
   channel's output schema (`src/main/link/remote-calls.ts`). When a newer build widens an answer, a window of an older
   build gets "answered outside the contract" for that call; the call itself has run. The protocol version stays: the

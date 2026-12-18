@@ -96,6 +96,8 @@ export class LinkSender extends EventEmitter implements Client {
     readonly readOnly = false,
     /** LinkPeerOptions.deliver. */
     private readonly deliverEvent?: NonNullable<LinkPeerOptions['deliver']>,
+    /** LinkPeerOptions.takesPatches. */
+    private readonly takes?: NonNullable<LinkPeerOptions['takesPatches']>,
   ) {
     super()
     this.id = `link:${machineId}/${nextClientNumber++}`
@@ -114,6 +116,11 @@ export class LinkSender extends EventEmitter implements Client {
     if (name !== null) this.push(name, payload)
     out()
     return true
+  }
+
+  /** Client.takesPatches: what the Linked machine said in its `hello` (worfy-polish ticket 248); false without a word of it. */
+  takesPatches(watch: string): boolean {
+    return this.takes?.(watch) ?? false
   }
 
   /** The name an event goes out under; null — it stays on this Machine. */
@@ -149,6 +156,8 @@ export interface LinkPeerOptions {
   push: (channel: string, payload: unknown) => void
   /** Sends one whose sender hears what becomes of it (LinkConnection.deliver); `push`, taken as out at once, without it. */
   deliver?: (channel: string, payload: unknown, out: () => void) => boolean
+  /** Whether the Machine takes the changes of the push subscription `watch` as patches (Client.takesPatches); never, without it. */
+  takesPatches?: (watch: string) => boolean
   local: () => LocalMachine
   /** Adds the `project` client to main's clients (src/main/broadcast.ts); none in tests that do not need broadcasts. */
   addClient?: (client: Client) => void
@@ -190,8 +199,8 @@ export class LinkPeer {
       if (this.project.readOnly === readOnly) return
       this.dropProject()
     }
-    const { machineId, push, local, deliver } = this.options
-    const client = new LinkSender(machineId, 'project', push, local, readOnly, deliver)
+    const { machineId, push, local, deliver, takesPatches } = this.options
+    const client = new LinkSender(machineId, 'project', push, local, readOnly, deliver, takesPatches)
     this.project = client
     try {
       this.options.addClient?.(client)

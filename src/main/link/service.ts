@@ -55,6 +55,7 @@ import {
   MAX_ACCEPTS,
   MessageRegistry,
   PAIR_PATH,
+  PATCHED_PUSHES,
   revokedMessage,
   type Frame,
   type LinkMessage,
@@ -270,6 +271,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private readonly announcedBy = new WeakMap<LinkConnection, Announced>()
   /** The name of the other side's stream over each connection, from its last `hello`; absent for a build before worfy-polish ticket 190. */
   private readonly theirStream = new WeakMap<LinkConnection, string>()
+  /** The push subscriptions each connection's Machine takes as patches, from its last `hello` (worfy-polish ticket 248); none for a build before it. */
+  private readonly patchesTaken = new WeakMap<LinkConnection, ReadonlySet<string>>()
   /** The number of the last event that came over each connection. */
   private readonly lastEvent = new WeakMap<LinkConnection, number>()
   /** The clients of every connection and their events; they follow the access switch. */
@@ -985,6 +988,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       describe: () => `${record.id} (${this.store.get(record.id)?.name ?? record.name})`,
       push: (channel, payload) => stream.event(channel, payload),
       deliver: (channel, payload, out) => stream.deliver(channel, payload, out),
+      // What the Machine said over the connection its events go over now: after a short drop, the next one.
+      takesPatches: (watch) => this.patchesTaken.get(stream.over)?.has(watch) === true,
       local: () => this.localMachine(),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       warn: this.warn,
@@ -1020,7 +1025,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
 
   /** `hello` of a connection: who this Machine is, the service messages it accepts (ADR-0079) and the stream of its events (event-stream.ts). Pairing's `hello` carries no list. */
   private sendHello(connection: LinkConnection): void {
-    const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), platform: this.options.platform ?? linkPlatform() }
+    const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), platform: this.options.platform ?? linkPlatform(), patches: [...PATCHED_PUSHES] }
     const side = this.sides.get(connection)
     if (side !== undefined) hello.stream = side.stream.id
     connection.send({ t: 'msg', name: helloMessage.name, payload: this.messages.outgoing(helloMessage, hello) })
@@ -1039,6 +1044,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
           const hello = helloMessage.schema.safeParse(frame.payload)
           if (hello.success) {
             this.accepted.set(connection, new Set(hello.data.accepts ?? []))
+            this.patchesTaken.set(connection, new Set(hello.data.patches ?? []))
             const { build, platform, stream } = hello.data
             if (stream === undefined) this.theirStream.delete(connection)
             else this.theirStream.set(connection, stream)
