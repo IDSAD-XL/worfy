@@ -41,11 +41,16 @@ Source: [spec.md](../spec.md), «Таблица решений», B2 («`worfy v
 
 - [ ] Shell test `rules-hooks.test.sh`: `common.md` велит `bin/verify --json` после gate и называет зелёным только
       `green` с `current: true`; правило «no green without the exit code» и пример с `pipefail` на месте.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
 - [ ] Shell test `agents-text.test.sh`: `implementer-gate-codes.md` и `step-6-gate-codes.md` — то же правило;
       `commands.verify` для проекта без gate на месте.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
 - [ ] Shell test: ни одно из трёх мест не перечисляет `129`, `130`, `143`, `149` как правило для модели.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 and `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
 - [ ] Mutant: убрать `current: true` из правила `common.md` — test красный.
+  - evidence: test-run pass · `bash rules-hooks.test.sh` on a copy of the Harness whose common.md lacks `current: true` exit 1 (3 checks red) · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
 - [ ] `common.md` короче прежнего не меньше чем на 500 знаков (`wc -c`).
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0: common.md 3803 bytes, 502 fewer than 4305 · mac - · 886cb12de3130caed3f87f133fe369120ea67b9f
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -62,3 +67,31 @@ Source: [spec.md](../spec.md), «Таблица решений», B2 («`worfy v
 - `harness/skills/ship-ticket/implementer-gate-codes.md`
 - `harness/hooks/tests/rules-hooks.test.sh`
 - `harness/bin/tests/agents-text.test.sh`
+
+## Итог
+
+- `common.md`, раздел «Evidence before "green"»: таблицы кодов gate нет. Правило: gate, затем
+  `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`; зелёный — только `"outcome": "green"` и
+  `"current": true`, иначе не зелёный, в отчёт идут `outcome` и `reason`. От кодов осталась одна строка про exit `127`
+  и строка про `"outcome": "none"` → `commands.verify` с его exit code. Правило про exit code и пример с `pipefail` —
+  слово в слово. Файл — 3 803 байта, на 502 меньше 4 305 (`wc -c`, main `cb61059b4`); запас к порогу 500 — 2 байта.
+- Ради запаса из `common.md` ушли фразы «A failing run means unfinished. "Could not verify" means unverified. Neither is
+  reported as done.» (их смысл — «else not green») и «the report says the gate did not run»: последняя осталась в
+  `step-6-gate-codes.md` и `implementer-gate-codes.md`. «not from reading the diff» стало «not the diff».
+- `step-6-gate-codes.md` и `implementer-gate-codes.md` — то же правило одной фразой. Про остановленный gate теперь
+  сказано, что отвечает `verify`: run начался — `interrupted`; остановлен раньше — остаётся прежний вердикт, зелёный
+  только пока он `current`. Фразы «this run wrote nothing» и номеров 129, 130, 143, 149 в трёх местах нет (по
+  `verify.test.sh` SIGKILL оставляет прежний файл вердикта, SIGINT его удаляет). Оба файла получили строку «Plugin root:»
+  (иначе `start-context.test.sh` красный: в них теперь есть `${CLAUDE_PLUGIN_ROOT}`).
+- Файл вне «Где в коде»: `harness/bin/tests/epic-wave-ship-ticket.test.sh` — его проверка цитировала старую строку
+  `step-6-gate-codes.md` («Gate exit codes: `0` — green…»); теперь она держит правило `bin/verify`, иначе test красный.
+- Не правил (вне «Где в коде»): «this run wrote nothing» и таблица кодов остались в
+  `harness/skills/epic-wave/step-3-verification-gate.md` (gate Wave — Ticket 08) и
+  `harness/skills/overnight-fix-loop/SKILL.md` (раздел 1e); комментарий `harness/hooks/gate.mjs:38-41` говорит «wrote no
+  verdict, marker or cache entry». Строки-указатели `harness/agents/implementer.md:130` и
+  `harness/skills/ship-ticket/SKILL.md:192` по-прежнему открывают файлы кодов, когда gate дал не `[gate] green (…)`;
+  правило `bin/verify` после gate каждый получает из `common.md`. Условие указателей можно перевести на ответ `verify`
+  отдельным Ticket-ом.
+- Экономия Implementer-а из Ticket-а 10 выросла: его правила — 5 249 знаков, на 1 490 меньше 6 739 (было 1 002).
+- Gate не запускал (бриф: на этом Mac зависает); проверки — shell test-ы и vitest с exit code ниже, в PR.
+- Tokens: не знаю.
