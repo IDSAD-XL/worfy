@@ -6,10 +6,11 @@ Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one tha
 with the plan line `early review: yes`, section 1) gets no verifier, no review mark and no round: the
 orchestrator starts one agent `worfy:reviewer`, name `early-<NN>`, depth `low`, lens "tests and
 interface", in its own tree at that head (`F worktree.reviewer`); the brief names the ticket file,
-the branch and the sha. Is each item of `F tickets.done_section` covered by a test of the kind the
-implementer names (`test strategy: <kind>`, `/worfy:ship-ticket`, step 4): `red-first` — a test that
-is red now for the right reason; `refactoring` — green tests that hold the old behaviour? Is the
-interface the one the spec and the neighbouring code ask for? Its first line is the verdict,
+the branch and the sha, and carries the line `Test strategy: <kind>` with the report's field
+`test_strategy` (`red-first` when the report has none). Is each item of `F tickets.done_section`
+covered by a test of the kind the brief names (`/worfy:ship-ticket`, step 4): `red-first` — a test
+that is red now for the right reason; `refactoring` — green tests that hold the old behaviour? Is
+the interface the one the spec and the neighbouring code ask for? Its first line is the verdict,
 `EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
 as it is to the same implementer through `SendMessage` when its report came less than 1 h before (the
 rule of the rework round below); older — a new `worfy:implementer` whose brief starts with

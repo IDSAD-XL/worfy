@@ -16,13 +16,13 @@ rewrite after the PR.
   fields — whatever the code of other modules will call. A body that throws `not implemented` (or the
   language's equivalent) keeps lint and typecheck green while the tests stay red.
 - Commit both on your branch, run the test files of the touched modules once (their exit codes go into
-  `commands`; they are red, and that is expected here), and push the branch **without a PR**:
+  `commands`; red tests are red, and that is expected here), and push the branch **without a PR**:
   `git push -u origin HEAD:<branch>`. A branch push starts no CI where CI runs on PRs and on the main
   branch only; do not open a PR, and do not run gate fast now — it is red by design. Without `origin`
   (`git remote get-url origin` fails: `local-green`, Silent mode) there is no push: the commit on the
   local branch is what the reviewer reads, and `<sha>` below is its head.
 - Report and end your turn: the usual JSON report with `pr` `null`, the field
-  `"early_review": "<branch> <sha>"` (the pushed head), and in `claims` one claim per red test, with
+  `"early_review": "<branch> <sha>"` (the pushed head), the field `test_strategy`, and in `claims` one claim per red test, with
   the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
 
 **The verdict comes back to you.** The orchestrator has one reviewer read the branch (lens "tests and

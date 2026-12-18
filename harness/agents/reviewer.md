@@ -287,7 +287,9 @@ finding. Check:
 - **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now
   for the right reason: run the module's tests at the given head and read each failure line. A test
   red on a syntax error, a missing import or a wrong path checks nothing; a test green already does
-  not test the new behaviour.
+  not test the new behaviour. The exception is the brief line `Test strategy: refactoring` (skill
+  `ship-ticket`, step 4): there each item is covered by tests that hold the old behaviour, and they
+  are green now; a red test is not asked for.
 - **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:**
   names, argument order, return type, the form of an error, IPC channel and Profile field names next
   to the existing ones.

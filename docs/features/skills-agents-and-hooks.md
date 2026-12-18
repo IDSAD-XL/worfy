@@ -224,7 +224,8 @@ lenses have written rules:
   in the app); an answer without such a line has no verdict. The eval grader stays strict: it passes only a bare line.
   It repeats one mutant of the report's `self_check` in its own copy.
 - **Tests and interface**: the early review, before the implementation exists. Is each done item covered by a test
-  that is red for the right reason, and is the interface the one the spec asks for? The answer starts with `EARLY: OK`
+  that is red for the right reason (for a refactoring, by green tests of the old behaviour), and is the interface the
+  one the spec asks for? The answer starts with `EARLY: OK`
   or `EARLY: REWORK: <items>`.
 - **Simplification**: what can be deleted, reused or made simpler. A suggestion with nothing to point at is not
   reported.

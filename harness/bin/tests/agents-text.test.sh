@@ -862,6 +862,7 @@ done <<'EOF'
 `{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...", "test": "file"}], "minutes": N}`
 An empty section is `[]`, and `not_verified` says why
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
+`test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`, `view`, `dependency`, `document`, `prototype`; the early reviewer's brief takes it from here
 EOF
 # The reviewer: the lens "tests and interface", inside "Lens descriptions".
 TI_LENS="### Lens: tests and interface"
@@ -874,6 +875,7 @@ before the implementation :: The early review, before the implementation exists 
 the question of the lens :: The question of the lens: do the branch's red tests and its interface fit the ticket.
 missing code is no finding :: The branch holds tests and the interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a finding.
 each item has a test red for the right reason :: - **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now for the right reason: run the module's tests at the given head and read each failure line.
+a refactoring is covered by green tests :: The exception is the brief line `Test strategy: refactoring` (skill `ship-ticket`, step 4): there each item is covered by tests that hold the old behaviour, and they are green now; a red test is not asked for.
 the interface the spec asks for :: - **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:**
 no mutation testing :: No mutation testing: there is no code to break.
 the verdict on the first line :: The first line of the answer is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes before it

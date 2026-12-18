@@ -14,6 +14,7 @@ ST="${SHIP_TICKET_FILE:-$HARNESS/skills/ship-ticket/SKILL.md}"
 . "$HARNESS/bin/tests/skill-text.sh"
 STT="$(mktemp -d)"; trap 'rm -rf "$STT"' EXIT
 EW_SRC="$EW" # the SKILL.md itself, for the checks of its step files (section 0)
+ST_SRC="$ST" # the same for ship-ticket (step 4 and its pointer line)
 [ -f "$EW" ] && { skill_text "$EW" "$STT/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$STT/epic-wave.md"; }
 [ -f "$ST" ] && { skill_text "$ST" "$STT/ship-ticket.md" || { echo "FAIL cannot assemble $ST"; exit 1; }; ST="$STT/ship-ticket.md"; }
 pass=0 fail=0
@@ -158,7 +159,12 @@ check "ship-ticket step 8 holds the gh run watch block (agents cite it)" bash -c
 # 6a. ship-ticket step 5: the smallest complete change. Step 4 — the test first, by the kind of change
 # (worfy-adaptive-rules 09): red before the fix only where red means something — a bug, a contract, a
 # business rule; other kinds of change get their own check. Word for word; step 5 keeps its first paragraph.
+# The list of kinds lives in step-4-test-strategy.md (the implementer's start context, bin/start-context);
+# SKILL.md keeps the pointer to it inside step 4.
 check "ship-ticket step 4 heading: the test first, by the kind of change" grep -qxF '## 4. Test first, by the kind of change' "$ST"
+check "ship-ticket SKILL.md step 4 points at step-4-test-strategy.md" bash -c \
+    'awk "/^## 4\\./{p=1; next} /^## /{p=0} p" "$1" | grep -qxF "$2"' _ "$ST_SRC" \
+    'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-4-test-strategy.md` before the first test: red first only for a bug, a contract or a business rule.'
 st4="$(awk '/^## 4\./{p=1; next} /^## /{p=0} p' "$ST")"
 want4='
 ```bash
@@ -167,7 +173,8 @@ want4='
 
 The kind of change decides what the test step proves. A kind the ticket names itself wins; otherwise
 choose it by the ticket. A change of several kinds goes by the strictest of its parts, the first of
-them in this list. Name the kind in your report in one line: `test strategy: <kind>`.
+them in this list. Name the kind in your report in one line, `test strategy: <kind>`; an implementer
+agent puts it into the field `test_strategy` of its JSON report.
 - `red-first` — a reproducible bug, a new contract, a changed business rule: make sure the test is
   red for the right reason, and only then fix; after the fix it is green.
 - `refactoring` — first the green tests that hold the old behaviour, written where they are missing;
@@ -1450,7 +1457,8 @@ for p in \
     'A report with `early_review: <branch> <sha>`' \
     'gets no verifier, no review mark and no round' \
     'one agent `worfy:reviewer`, name `early-<NN>`, depth `low`, lens "tests and interface"' \
-    'covered by a test of the kind the implementer names (`test strategy: <kind>`, `/worfy:ship-ticket`, step 4)' \
+    'the brief names the ticket file, the branch and the sha, and carries the line `Test strategy: <kind>` with the report'"'"'s field `test_strategy` (`red-first` when the report has none).' \
+    'covered by a test of the kind the brief names (`/worfy:ship-ticket`, step 4)' \
     '`red-first` — a test that is red now for the right reason' \
     '`refactoring` — green tests that hold the old behaviour' \
     '`EARLY: OK` or `EARLY: REWORK: <items>`' \
@@ -1475,8 +1483,8 @@ done
 check "epic-wave, resume: the early-review line sits in 'How to resume a wave'" \
     grep -qF -- 'A branch the early review pushed without a PR' <<<"$(awk '/^## How to resume a wave/{s=1} s' "$EW")"
 # ship-ticket step 5: an implementer with the early review starts the implementation after the verdict.
-check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its red tests" \
-    in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.'
+check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its tests" \
+    in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its tests.'
 # The implementer's early review follows the test strategy of step 4 (worfy-adaptive-rules 09): it pushes after
 # the test step, and a refactoring shows green tests of the old behaviour instead of red ones.
 ER_FILE="$HARNESS/skills/ship-ticket/implementer-early-review.md"
