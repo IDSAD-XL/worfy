@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { launchApp } from './helpers'
+import { printScript, profileJsonScript } from '../harness-node'
+import { ms } from '../time-scale'
 
 // The Orchestrator Node against the built app, on the fake agent: the script
 // test/fixtures/agent-scripts/orchestrator.jsonl plays three turns. Turn 1 answers with a status
@@ -13,20 +16,24 @@ import { launchApp } from './helpers'
 // directly: the input field is ticket 33.
 //
 // Between the two runs the test writes the session's transcript into the Claude home, as Claude
-// Code would after the session went on in a terminal: the second run shows the transcript's model
-// and newest block, not anything worfy kept (ADR 0002, ADR 0005).
+// Code would after the session went on in a terminal: the second run shows the transcript's model,
+// not anything worfy kept (ADR 0002, ADR 0005).
+//
+// The status block on the Node is the one the app builds (worfy-adaptive-rules ticket 15,
+// src/shared/agent/app-status.ts), not the model's: the blocks of the script's answers and of the
+// transcript are never shown. The Project here has no Tickets, so the block names no Epic, no next
+// step and nothing to wait for; its Now line follows the Session's turns.
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 
 const PROJECT = 'alpha-0000000a'
 
-const BLOCK_1 = [
-  '— Этап: worfy-mvp · /implement · волна 5',
-  '— Сейчас: тикет 08 в работе, тесты пишутся',
-  '— Дальше: PR и зелёный CI',
-  '— Жду: ничего',
-].join('\n')
-const BLOCK_3 = ['- Этап: worfy-mvp · /implement · волна 6', '- Сейчас: PR #21 ждёт ревью', '- Дальше: мерж волны 5', '- Жду: решение владельца по ADR'].join('\n')
+/** The block the app builds for a Project with no Tickets, with the Session's Now line. */
+const builtBlock = (now: string): string => ['— Stage: no epic in play', `— Now: ${now}`, '— Waiting: nothing'].join('\n')
+/** Idle right after the Session's process started: since when is not known (orchestrator.ts, noteStatusEvent). */
+const BLOCK_STARTED = builtBlock('idle')
+const BLOCK_WORKING = new RegExp(`^${builtBlock('working since \\d{2}:\\d{2}')}$`, 'u')
+const BLOCK_IDLE_AFTER_TURN = new RegExp(`^${builtBlock('idle since \\d{2}:\\d{2}')}$`, 'u')
 const BLOCK_TERMINAL = ['— Этап: worfy-mvp · из терминала', '— Сейчас: продолжено через claude --resume', '— Дальше: вернуться в worfy', '— Жду: ничего'].join('\n')
 const BLOCK_NOT_OURS = ['— Этап: не оркестратор', '— Сейчас: subagent', '— Дальше: ничего', '— Жду: ничего'].join('\n')
 
@@ -148,7 +155,9 @@ test('the Orchestrator Node: locked, live on the fake agent with its state, cost
     await expect(node).toHaveCount(1)
     await expect(node).toContainText('Orchestrator')
     await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
-    await expect(node.getByTestId('orchestrator-status-block-empty')).toHaveText('No status block yet')
+    // The app builds the block as the Session starts, before any answer of the model.
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_STARTED, { useInnerText: true })
+    await expect(node.getByTestId('orchestrator-status-block-empty')).toHaveCount(0)
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.00 API-equivalent/u)
     const [created] = await orchestratorNodes(window)
     if (!created) throw new Error('no Orchestrator Node')
@@ -170,25 +179,28 @@ test('the Orchestrator Node: locked, live on the fake agent with its state, cost
     expect(opened.value?.nodeId).toBe(created.id)
     const sessionId = opened.value?.sessionId ?? ''
 
-    // Turn 1: busy with the status block on the Node, then idle with the turn's cost.
+    // Turn 1: busy with the built block's Now on the turn, then idle with the turn's cost. The block in the model's
+    // answer is not shown.
     await send(window, sessionId, 'прогони волну 5')
     await expect(node.getByTestId('orchestrator-state')).toHaveText('busy')
-    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_1, { useInnerText: true })
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_WORKING, { useInnerText: true })
     await release(window, sessionId)
     await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.0125 API-equivalent/u)
     await expect(node.getByTestId('orchestrator-model')).toHaveText('claude-opus-5-5')
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_IDLE_AFTER_TURN, { useInnerText: true })
 
-    // Turn 2: an answer without a block leaves the old one.
+    // Turn 2: an answer without a block; the built block stays.
     await send(window, sessionId, 'статус')
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.0200 API-equivalent/u)
-    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_1, { useInnerText: true })
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_IDLE_AFTER_TURN, { useInnerText: true })
 
-    // Turn 3: a new block replaces it; of two, the last.
+    // Turn 3: an answer with two blocks of the model; the Node still shows the built one.
     await send(window, sessionId, 'статус')
-    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_3, { useInnerText: true })
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.0300 API-equivalent/u)
     await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_IDLE_AFTER_TURN, { useInnerText: true })
+    await expect(node.getByTestId('orchestrator-status-block')).not.toContainText('Этап')
 
     // The events reached the window too: busy → idle for each turn.
     const states = (await recorded(window)).flatMap((e) => (e.event.type === 'state' && e.event.state ? [e.event.state] : []))
@@ -218,8 +230,9 @@ test('the Orchestrator Node: locked, live on the fake agent with its state, cost
     const { window } = second
     await record(window)
     const node = window.getByTestId('orchestrator-node')
-    // Before any turn: the model and the newest block of the transcript, and the kept cost.
-    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_TERMINAL, { useInnerText: true })
+    // Before any turn: the model of the transcript and the kept cost; the block is built as the Session starts, not
+    // read from the transcript.
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_STARTED, { useInnerText: true })
     await expect(node.getByTestId('orchestrator-model')).toHaveText('claude-sonnet-5')
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.0300 API-equivalent/u)
     await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
@@ -235,8 +248,8 @@ test('the Orchestrator Node: locked, live on the fake agent with its state, cost
     // A new Claude Code process counts from zero; the Node keeps the sum.
     await expect(node.getByTestId('orchestrator-cost')).toHaveAttribute('title', /\$0\.0425 API-equivalent/u)
     expect((await orchestratorNodes(window))[0]?.data.sessionId).toBe(savedSessionId)
-    // The live Session's answer replaces the transcript's block.
-    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_1, { useInnerText: true })
+    // After the turn: the built block, idle since the turn ended.
+    await expect(node.getByTestId('orchestrator-status-block')).toHaveText(BLOCK_IDLE_AFTER_TURN, { useInnerText: true })
   } finally {
     await second.close()
   }
@@ -246,21 +259,89 @@ test('the Orchestrator Node: locked, live on the fake agent with its state, cost
 
 // Ticket 27: a status block of four 90-character lines on the Node of the default size, 360×200.
 // Each line is cut to one line with an ellipsis; the whole line stays in its tooltip and in the
-// Session view. The fake agent answers with such a block from a script the test writes itself.
-const LONG_FILLER = ' тикет 11 ждёт ревью по линзе границ модулей, затем мерж волны 8 и новый HANDOFF у владельца'
-const longLine = (head: string): string => `${head}${LONG_FILLER}`.slice(0, 89).trimEnd().padEnd(89, '.') + '.'
-const LONG_BLOCK = [longLine('— Этап: worfy-daily · /epic-wave · волна 8'), longLine('— Сейчас:'), longLine('— Дальше:'), longLine('— Жду:')].join('\n')
+// Session view. The app builds the block (worfy-adaptive-rules ticket 15), so each long line comes
+// from a fact the app reads:
+// - Stage: the line of an Epic with a long name and one Ticket at work, from the Stages the window
+//   asks for (pipeline.get) over a Project in a temporary git repository; its bin/epic-status and
+//   bin/profile in the Claude home are stand-ins, as in test/e2e/pipeline.spec.ts;
+// - Now: a Subagent with a long description that the fake agent starts in a turn;
+// - Next: the Epic's ready Ticket, with a long title;
+// - Waiting: a long question the fake agent asks in that turn (AskUserQuestion), left open.
+const LONG_LINE = 90
+const LONG_FILLER = ' while the fourth line of the block stays inside the Node at its default size of 360 by 200'
+/** The value after `prefix` that makes the whole line LONG_LINE characters long, ending in a dot. */
+const longValue = (prefix: string, head: string): string => `${prefix}${head}${LONG_FILLER}`.slice(0, LONG_LINE - 1).trimEnd().padEnd(LONG_LINE - 1, '.').slice(prefix.length) + '.'
 
+const LONG_EPIC = 'orchestrator-node-layout-check-of-four-long-status-lines-ui'
+const SUBAGENT = longValue('— Now: subagents: ', 'Review the layout of the status block')
+const NEXT_TITLE = longValue('— Next: ticket 03: ', 'The status block keeps four lines')
+const QUESTION = longValue('— Waiting: question: ', 'Should the block cut each line with an ellipsis')
+const LONG_BLOCK = [
+  `— Stage: ${LONG_EPIC} 1/3 · 02 Implementing`,
+  `— Now: subagents: ${SUBAGENT}`,
+  `— Next: ticket 03: ${NEXT_TITLE}`,
+  `— Waiting: question: ${QUESTION}`,
+].join('\n')
+/** The block before the turn: the same Stage and Next, the Session idle since its start, nothing asked. */
+const LONG_BLOCK_BEFORE_TURN = [`— Stage: ${LONG_EPIC} 1/3 · 02 Implementing`, '— Now: idle', `— Next: ticket 03: ${NEXT_TITLE}`, '— Waiting: nothing'].join('\n')
+
+/** worfy's Pipeline (as in test/e2e/pipeline.spec.ts): a claimed Ticket with no PR stands in Implementing. */
+const LONG_PIPELINE = [{ kind: 'queued' }, { kind: 'implementing' }, { kind: 'ci' }, { kind: 'agent-review' }, { kind: 'check', name: 'windows' }, { kind: 'gate-merge' }, { kind: 'deploy' }, { kind: 'closing' }, { kind: 'done' }]
+
+function git(cwd: string, ...args: string[]): string {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env, encoding: 'utf8' }).trim()
+}
+
+/**
+ * The Project of the long block, in place of the test's empty one: a git repository with the Epic LONG_EPIC, whose
+ * Ticket 01 is done, 02 claimed and 03 open with no blockers, and the Claude home's stand-ins that answer them.
+ */
+function longBlockProject(): string {
+  const repo = join(scratch, 'long')
+  const issues = join(repo, '.scratch', LONG_EPIC, 'issues')
+  mkdirSync(issues, { recursive: true })
+  writeFileSync(join(repo, '.scratch', LONG_EPIC, 'spec.md'), '# Long status block\n')
+  const tickets = [
+    { num: 1, slug: 'first', title: 'The first Ticket', status: 'done 2026-12-17T12:00Z', state: 'done' },
+    { num: 2, slug: 'second', title: 'The second Ticket', status: 'claimed 2026-12-18T09:00Z', state: 'work' },
+    { num: 3, slug: 'third', title: NEXT_TITLE, status: 'open', state: 'open' },
+  ]
+  for (const ticket of tickets) {
+    const text = [`# ${ticket.title}`, '', 'Type: task', `Status: ${ticket.status}`, 'Blocked by: —', '', '## Что делаем', '', 'text', ''].join('\n')
+    writeFileSync(join(issues, `${String(ticket.num).padStart(2, '0')}-${ticket.slug}.md`), text)
+  }
+  git(repo, 'init', '-q')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-q', '-m', 'init')
+
+  mkdirSync(join(claudeHome, 'bin'), { recursive: true })
+  const answer = {
+    ref: 'main',
+    epics: [{ epic: LONG_EPIC, hasSpec: true, hasMap: false }],
+    tickets: tickets.map((ticket) => ({ epic: LONG_EPIC, num: ticket.num, slug: ticket.slug, title: ticket.title, statusRaw: ticket.status, state: ticket.state, blockedRaw: '—', blockedNums: [], blockedParsed: true })),
+  }
+  writeFileSync(join(claudeHome, 'bin', 'epic-status'), printScript(JSON.stringify(answer)))
+  chmodSync(join(claudeHome, 'bin', 'epic-status'), 0o755)
+  const profile = { name: 'long', _resolved: { name: 'long', mode: 'full', workflow_folder: repo, workspace: null, repos: [{ name: 'long', path: repo }], pipeline: LONG_PIPELINE }, workflow: { e2e_lock: null } }
+  writeFileSync(join(claudeHome, 'bin', 'profile'), profileJsonScript(JSON.stringify(profile)))
+  chmodSync(join(claudeHome, 'bin', 'profile'), 0o755)
+  writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'long', path: repo }], activeId: PROJECT }))
+  return repo
+}
+
+/** A turn that starts a Subagent and asks a question, then waits for the answer that never comes. */
 function longBlockScript(): string {
-  const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash'], mcp_servers: [], model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: '00000000-0000-4000-8000-000000000101' }
-  const text = `Волна 8 идёт.\n\n${LONG_BLOCK}\n`
-  const assistant = { type: 'assistant', message: { id: 'msg_long_1', model: 'claude-opus-5-5', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000102' }
-  const result = { type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.01, duration_ms: 1500, duration_api_ms: 1100, num_turns: 1, usage: { input_tokens: 20, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000103' }
-  return `${[{ fake: 'wait_message' }, init, assistant, result].map((line) => JSON.stringify(line)).join('\n')}\n`
+  const init = { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['AskUserQuestion', 'Bash'], mcp_servers: [], model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: '00000000-0000-4000-8000-000000000101' }
+  const agent = { type: 'assistant', message: { id: 'msg_long_1', model: 'claude-opus-5-5', type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_long_subagent', name: 'Agent', input: { description: SUBAGENT, subagent_type: 'reviewer', prompt: 'Review the layout' } }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000103' }
+  const subagent = { type: 'system', subtype: 'task_started', task_id: 'aaafake00000long1', tool_use_id: 'toolu_long_subagent', description: SUBAGENT, subagent_type: 'reviewer', is_backgrounded: false, task_type: 'local_agent', session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000102' }
+  const question = { fake: 'question', toolUseId: 'toolu_fake_long_question', questions: [{ question: QUESTION, header: 'Layout', multiSelect: false, options: [{ label: 'Cut', description: 'One line each' }, { label: 'Wrap', description: 'As long as it is' }] }] }
+  return `${[{ fake: 'wait_message' }, init, agent, subagent, question].map((line) => JSON.stringify(line)).join('\n')}\n`
 }
 
 test('a status block of four 90-character lines fits the Orchestrator Node: the old fourth label (Waiting) is seen without scrolling', async () => {
-  for (const line of LONG_BLOCK.split('\n')) expect(line).toHaveLength(90)
+  for (const line of LONG_BLOCK.split('\n')) expect(line).toHaveLength(LONG_LINE)
+  const repo = longBlockProject()
   const scripts = join(scratch, 'scripts')
   mkdirSync(scripts)
   writeFileSync(join(scripts, 'long-block.jsonl'), longBlockScript())
@@ -271,11 +352,15 @@ test('a status block of four 90-character lines fits the Orchestrator Node: the 
     await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
     const [created] = await orchestratorNodes(window)
     expect(created).toMatchObject({ w: 360, h: 200 })
+    // The window asks for the Stages of the Project: the block names its Epic and the next Ticket.
+    const stages = await invoke(window, 'pipeline.get', { root: repo })
+    expect(stages.error).toBeUndefined()
+    const block = node.getByTestId('orchestrator-status-block')
+    await expect(block).toHaveText(LONG_BLOCK_BEFORE_TURN, { useInnerText: true, timeout: ms(15_000) })
+    // The turn starts the Subagent and asks the question: Now and Waiting name them.
     const opened = await invoke<{ sessionId: string }>(window, 'orchestrator.open', { projectId: PROJECT })
     await send(window, opened.value?.sessionId ?? '', 'статус')
-    const block = node.getByTestId('orchestrator-status-block')
     await expect(block).toHaveText(LONG_BLOCK, { useInnerText: true })
-    await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
 
     const fit = await block.evaluate((found) => {
       // Where the text of the old fourth label (Waiting) is drawn, against the block's box and the Node's. The e2e
@@ -297,11 +382,11 @@ test('a status block of four 90-character lines fits the Orchestrator Node: the 
       const walker = element.ownerDocument.createTreeWalker(element, SHOW_TEXT)
       let waiting: Box | null = null
       for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
-        const at = text.textContent?.indexOf('— Жду:') ?? -1
+        const at = text.textContent?.indexOf('— Waiting:') ?? -1
         if (at < 0) continue
         const range = element.ownerDocument.createRange()
         range.setStart(text, at)
-        range.setEnd(text, at + '— Жду:'.length)
+        range.setEnd(text, at + '— Waiting:'.length)
         waiting = range.getBoundingClientRect()
       }
       const box = element.getBoundingClientRect()

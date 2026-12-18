@@ -154,4 +154,8 @@ Source: [spec.md](../spec.md), «Решения владельца», 2; «Ре�
   - review round 2: новый test `projectStatusFacts` (в Epic-е готовы 03 и 05, 04 ждёт 03, 02 сделан; готовый 01 другого
     Epic-а) — Next `ticket 03`. Мутант `ready.at(-1)` — `app-orchestrators.test.ts` exit 1 (получен `ticket 05`);
     `readyWave` без Epic-а — exit 1 (получен `ticket 01`).
+- e2e после красного windows-e2e: `test/e2e/orchestrator.spec.ts` ждёт построенный блок (Stage `no epic in play`, Now по
+  ходу turn-ов, Waiting `nothing`) вместо блока модели и transcript-а; test длинного блока даёт четыре строки по 90
+  символов через факты приложения (Epic и Ticket-ы Project-а через `pipeline.get`, Subagent и открытый вопрос fake
+  agent-а). `card-api.spec.ts` ждёт `busy` вместо появления блока. Локально e2e не запускались (бриф запрещает).
 - Токены: не известны.

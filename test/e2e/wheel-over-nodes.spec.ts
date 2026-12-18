@@ -111,7 +111,8 @@ async function start(): Promise<Page> {
   const { window } = launched
   await expect(window.getByTestId('terminal-node')).toHaveAttribute('data-state', 'running')
   await expect(window.frameLocator('[data-card-id="c1"] iframe').locator('body[data-ready="yes"]')).toHaveCount(1)
-  // The status block comes from the Orchestrator's answer (test/fixtures/agent-scripts/orchestrator.jsonl).
+  // The app builds the status block as the Orchestrator's Session starts (worfy-adaptive-rules ticket 15); a turn
+  // (test/fixtures/agent-scripts/orchestrator.jsonl) builds it again.
   const opened = await invoke<{ sessionId: string }>(window, 'orchestrator.open', { projectId: PROJECT })
   const sessionId = opened.value?.sessionId ?? ''
   expect((await invoke(window, 'agent.send', { sessionId, text: 'статус' })).error).toBeUndefined()
@@ -124,7 +125,7 @@ async function start(): Promise<Page> {
   await expect.poll(() => outputEnded(window), { timeout: ms(10_000) }).toBe(true)
   expect(await terminalTop(window)).toMatch(/^\d+$/)
   await canvasReady(launched, { size: { width: 1600, height: 1000 }, visible: NODES.map((node) => nodeElement(window, node.id)) })
-  // The block holds four short lines: nothing to scroll.
+  // The block holds short lines only: nothing to scroll.
   const block = await statusBlock(window).evaluate((element) => {
     const { scrollHeight, clientHeight, scrollWidth, clientWidth } = element as unknown as Record<'scrollHeight' | 'clientHeight' | 'scrollWidth' | 'clientWidth', number>
     return { scrollHeight, clientHeight, scrollWidth, clientWidth }
