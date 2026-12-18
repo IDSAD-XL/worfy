@@ -32,6 +32,7 @@ Source: worfy-polish 247 (#3136), «Итог», пункт 5; `diagnostics/main-
 
 - [ ] Test: блок main во время приёма ответа worker-а помечен меткой вопроса, не `unknown` (красный до правки).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-answer-label.test.ts test/unit/transcript-index-pack.test.ts` exit 0; red before the change (no block under transcriptIndex.otherProjects) · mac - · eea17a27426ff70866897c112ae240a7c3e684b0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-answer-label.test.ts test/unit/transcript-index-pack.test.ts` exit 0 after review round 1: routing, packing error, worker exit and deadline cases, each red on its mutant · mac - · 8d8beb910b408bd14eb2558a2eea11bdf4bd5287
 - [ ] Замер: самый долгий блок main на приём ответа каждого метода индекса на fixture — меньше 50 ms; до и после — в
   «Итог»; команда замера в репозитории (по образцу `test/contract/subagents-update-cost.test.ts`, по запросу через
   переменную окружения).
@@ -39,8 +40,10 @@ Source: worfy-polish 247 (#3136), «Итог», пункт 5; `diagnostics/main-
 - [ ] Все существующие test-ы `src/main/usage/transcript-index/*`, Limits ledger и Work track, которые читают индекс,
   зелёные; ни один не ослаблен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 22 test files that import src/main/usage/transcript-index/client, protocol, worker, app-index or src/main/perf/watchdog, and main-thread-budget.test.ts, exit 0 · mac - · eea17a27426ff70866897c112ae240a7c3e684b0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 23 test files that import the index client, protocol, pack or worker, or src/main/perf/watchdog, and test-timeout-scale.test.ts, exit 0 after the rebase on main · mac - · 8d8beb910b408bd14eb2558a2eea11bdf4bd5287
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · eea17a27426ff70866897c112ae240a7c3e684b0
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 after review round 1 · mac - · 8d8beb910b408bd14eb2558a2eea11bdf4bd5287
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: на Mac владельца за сутки в `main-thread.log` нет блоков `unknown` от 200 ms с прежней частотой; те,
   что остались, несут метку.
@@ -104,9 +107,9 @@ main приложения сам не спрашивает (их читает le
 ответы — значит менять протокол каждого метода и то, что получает вызывающий. Поэтому изменён общий путь всех ответов:
 - `src/main/usage/transcript-index/pack.ts`: worker сам сериализует ответ (`v8.serialize`, формат клона) и отправляет
   байты, передавая их `ArrayBuffer` (transferable) — сообщение main почти ничего не стоит. Ответ больше `PIECE_BYTES`
-  (1 MiB, `pack.ts:21`) режется по массивам и обычным объектам на куски не больше 1 MiB: подряд идущие элементы или поля —
+  (1 MiB, `pack.ts:25`) режется по массивам и обычным объектам на куски не больше 1 MiB: подряд идущие элементы или поля —
   один кусок, элемент больше лимита режется так же; строку, `Map`, `Date` резать нельзя — они идут целиком. `unpacking`
-  (`pack.ts:108`) разбирает по одному куску за шаг.
+  (`pack.ts:112`) разбирает по одному куску за шаг.
 - `src/main/usage/transcript-index/protocol.ts:190`: `serve` отправляет каждый ответ упакованным; ошибка упаковки
   становится ошибкой вопроса, а не повисшим вопросом.
 - `src/main/usage/transcript-index/client.ts:33–48` (`take`): main берёт куски по одному, каждый под меткой
@@ -117,8 +120,11 @@ main приложения сам не спрашивает (их читает le
 
 Цена: worker сериализует большой ответ несколько раз (целиком, по элементам, по кускам; на каждом разрезаемом уровне
 заново) — это время worker-а, не main.
-Значение, на которое ответ ссылается из двух мест, после кусков — две равные копии (клон сохранял одну); ответы индекса —
-простые данные. Ответ из многих кусков может прийти к вызывающему позже маленького ответа, заданного после него; readers
+Чем ответ отличается от клона (комментарий в начале `pack.ts`): значение, на которое разрезанный ответ ссылается из двух
+мест, — две равные копии (клон сохранял одну); дырка разрезанного массива становится `undefined`, а свойство массива, не
+являющееся индексом, теряется (кусок — срез массива); `Buffer` в любом ответе приходит как `Buffer` (клон давал
+`Uint8Array`). Ответы индекса сегодня — простые объекты и плотные массивы простых данных, без `Buffer`, так что ни одно
+из этих отличий их не задевает. Ответ из многих кусков может прийти к вызывающему позже маленького ответа, заданного после него; readers
 Subagent-ов и Binding-ов сверяют версии (`KnownTrees`, `KnownAnswers` в `agents.ts`), так что порядок им не важен.
 
 `docs/features/storage-and-diagnostics.md`: метка `transcriptIndex.<method>` и приём по кускам. Метки в
@@ -131,5 +137,16 @@ Subagent-ов и Binding-ов сверяют версии (`KnownTrees`, `KnownA
 `__proto__` остаётся полем, цикл не зацикливает. Мутанты: без `runLabelled` в `take` — красный contract test; без
 разрезания (`limit` → `Infinity`) — красные два unit test-а; присваивание вместо `defineProperty` — красный test
 `__proto__`.
+
+Review, раунд 1 (тот же contract test-файл, новые случаи):
+- два вопроса сразу: большой ответ (100 000 записей, кусками) и маленький, заданный после и пришедший раньше, —
+  каждый вызывающий получает своё, маленький первым. Мутант «ответ — первому ждущему вопросу» (`client.ts:128`) — красный;
+- ответ, который нельзя сериализовать (в нём функция), — ошибка этого вопроса («could not be cloned»), не остановка
+  worker-а: тот же worker отвечает дальше. Мутант `then(ок, ошибка)` вместо `.catch` (`protocol.ts:188-193`) — красный:
+  ошибка упаковки роняла worker;
+- worker, который вышел сразу после большого ответа, не роняет вопрос, пока ответ разбирается. Мутант без
+  `this.waiting.delete` при приходе ответа (`client.ts:130`) — красный;
+- срок вопроса кончается при приходе ответа: после ответа и тройного срока worker не остановлен. Мутант без
+  `clearTimeout` (`client.ts:131`) — красный.
 
 Токены на ticket не подсчитаны.
