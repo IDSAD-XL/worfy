@@ -18,7 +18,7 @@ import { hardHint, HINTS } from '../../src/main/agent/auto-approve/policy'
 import { openRunApproval, type LaunchApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
-import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import { SessionRegistry, STATUS_BY_APP_VARIABLE, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
 import { Autopilot } from '../../src/main/autopilot/run'
@@ -46,6 +46,8 @@ const BASELINE = join(testDir, 'fixtures', 'auto-approve', 'off-baseline.json')
 const PROJECT = 'demo-000000a4'
 const EPIC = 'demo'
 const WAVE = '/epic-wave Ticket-ы 01, 02 эпика demo'
+/** The Orchestrator's own variable (worfy-adaptive-rules ticket 15): each of its processes starts with it, in a run or not. */
+const ORCHESTRATOR_ENV = { [STATUS_BY_APP_VARIABLE]: '1' }
 
 let scratch: string
 let repo: string
@@ -419,7 +421,7 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
   it('In Off the Run\'s Session starts as before: no TMPDIR and no git environment of the run', async () => {
     const h = harness({ mode: { value: 'off' } })
     await h.runToEnd()
-    expect(h.requests.map((request) => request.environment)).toEqual([undefined])
+    expect(h.requests.map((request) => request.environment)).toEqual([ORCHESTRATOR_ENV])
   })
 
   it('the Run\'s Session gets the Run\'s TMPDIR and git environment in Shadow; the folder is gone after run-stopped', async () => {
@@ -429,7 +431,7 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
     const folder = join(h.env.WORFY_DATA_DIR, 'autopilot-tmp', run)
     // The repository has no hooks and no program in its config: no GIT_NO_LAZY_FETCH.
     expect(h.requests.map((request) => request.environment)).toEqual([
-      { TMPDIR: folder, GIT_CONFIG_PARAMETERS: "'safe.bareRepository'='explicit' 'log.showSignature'='false' 'format.pretty'='medium'" },
+      { TMPDIR: folder, GIT_CONFIG_PARAMETERS: "'safe.bareRepository'='explicit' 'log.showSignature'='false' 'format.pretty'='medium'", ...ORCHESTRATOR_ENV },
     ])
     expect(existsSync(folder)).toBe(false)
     expect(existsSync(join(h.env.WORFY_DATA_DIR, 'autopilot-tmp'))).toBe(true)
@@ -459,7 +461,7 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
     mode.value = 'on'
     off.releases.release('next')
     await until(() => off.answers().length === 1, 'the git request')
-    expect(off.requests.map((request) => request.environment)).toEqual([undefined])
+    expect(off.requests.map((request) => request.environment)).toEqual([ORCHESTRATOR_ENV])
     expect(off.answers()).toEqual([{ behavior: 'deny', message: DENIED_MESSAGE }])
     expect(off.parked.map((request) => request.parked?.rule)).toEqual(['git-without-run-environment'])
     await until(() => off.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
@@ -474,7 +476,7 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
     await h.runToEnd()
     const journal = await h.journal()
     expect(journal[0]).toMatchObject({ kind: 'run-started', autoApproval: 'off' })
-    expect(h.requests.map((request) => request.environment)).toEqual([undefined])
+    expect(h.requests.map((request) => request.environment)).toEqual([ORCHESTRATOR_ENV])
     expect(journal.filter((event) => event.kind === 'auto-approval')).toEqual([])
     expect(h.answers().every((answer) => answer.behavior === 'deny' && answer.message.startsWith(UNATTENDED_DENIED_MESSAGE) && !answer.message.includes(HINTS.notJudged))).toBe(true)
     expect(existsSync(join(h.env.WORFY_DATA_DIR, 'autopilot-tmp')) ? readdirSync(join(h.env.WORFY_DATA_DIR, 'autopilot-tmp')) : []).toEqual([])
@@ -506,7 +508,7 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
   it('a run given no policy (no Auto-approval wired) starts its Session as before: no environment of its own', async () => {
     const h = harness()
     await h.runToEnd()
-    expect(h.requests.map((request) => request.environment)).toEqual([undefined])
+    expect(h.requests.map((request) => request.environment)).toEqual([ORCHESTRATOR_ENV])
     expect(observed(h)).toEqual(JSON.parse(readFileSync(BASELINE, 'utf8')))
   })
 })

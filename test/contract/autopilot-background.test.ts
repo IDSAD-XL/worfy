@@ -16,7 +16,7 @@ import { ActionLauncher } from '../../src/main/actions/launch'
 import type { LaunchApproval, RunApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
-import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import { SessionRegistry, STATUS_BY_APP_VARIABLE, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
 import { LayoutStore } from '../../src/main/layout/store'
@@ -1309,7 +1309,8 @@ describe('the folder for temporary files of a run with a policy (worfy-auto-appr
     await pickMode(h, 'default')
     await h.autopilot.start(PROJECT, EPIC)
     await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
-    expect(h.requests.at(-1)?.environment).toEqual({ TMPDIR: join(scratch, 'run-temp', h.approvals[0]!.run) })
+    // Beside the Orchestrator's own variable (worfy-adaptive-rules ticket 15).
+    expect(h.requests.at(-1)?.environment).toEqual({ TMPDIR: join(scratch, 'run-temp', h.approvals[0]!.run), [STATUS_BY_APP_VARIABLE]: '1' })
     await new Promise((done) => setTimeout(done, 50))
     expect(h.approvals.map((approval) => approval.closed)).toEqual([false])
     h.releases.release('tasks')

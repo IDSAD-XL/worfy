@@ -608,7 +608,21 @@ through a hook, and to Codex as the thread's `compact_prompt`, which replaces a 
 config for the threads worfy starts.
 
 **Orchestrator.** The Project's main Session. The Node shows its state, model, its share of the week (`≈15%`, the summed
-cost in its tooltip as `API-equivalent`) and the last status block of its answers.
+cost in its tooltip as `API-equivalent`) and its status block.
+
+- worfy builds the Orchestrator's status block itself, on Claude Code and on Codex alike, and builds it again after each
+  event of the Session and whenever a Ticket's Stage moves, without waiting for an answer of the model:
+  - `Stage` — the Epic of the Autopilot run that holds the Orchestrator, else the one Epic whose Tickets are in work: its
+    name, how many of its Tickets are done of all, and the Stage of each Ticket in work (`ep 1/4 · 02 Implementing, 03 CI`),
+    as the [Pipeline](workflow.md#pipeline) shows them. With no run and Tickets of several Epics in work, `no epic in play`.
+  - `Now` — the Subagents and background tasks at work by name, else since when the Session works or idles.
+  - `Waiting` — the open question or permission request of the Orchestrator's Session, else the first Ticket of the
+    Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
+  - There is no `Next` line: the Stages do not tell the next step.
+  The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. Until the
+  first block is built, a resumed Orchestrator shows the last block of its transcript.
+- A regular Session, a scheduled run, a Session outside worfy and an old transcript keep the block the model writes at the
+  end of its answer: worfy builds none for them, and their processes start without `WORFY_STATUS_BY_APP`.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
@@ -622,8 +636,8 @@ cost in its tooltip as `API-equivalent`) and the last status block of its answer
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
   resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
   account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
-  Codex Orchestrator shows its model and status block from its first answer after a start,
-  not from its transcript.
+  Codex Orchestrator shows its model from its first answer after a start, not from its transcript; its status block is
+  the one worfy builds from the start.
 - The Orchestrator modes — Eco mode, Auto-approval and Auto-continue — sit in one button under the Orchestrator's input
   field, "Modes". With Auto-continue on, worfy continues a turn of the Orchestrator that ended with a temporary API error
   or a refusal by the Limits, and a line over the input field counts down to the continuation. Both are on the

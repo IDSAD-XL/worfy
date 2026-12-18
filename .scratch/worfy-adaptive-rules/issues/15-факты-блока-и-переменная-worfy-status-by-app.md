@@ -1,7 +1,7 @@
 # 15: Приложение даёт факты блока статуса и ставит `WORFY_STATUS_BY_APP=1` только запуску Orchestrator-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-18T01:19Z
 Blocked by: 14
 Source: [spec.md](../spec.md), «Решения владельца», 2; «Решено при нарезке» (как Harness знает, что он в приложении);
 «Claude Code и Codex»; критик, возражение 2
