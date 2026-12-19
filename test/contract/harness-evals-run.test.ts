@@ -443,13 +443,19 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
   // worfy-polish 251: claude plugin eval keeps no trace in its results. Each call keeps its run folders, and after it
   // a run that failed a regex grader of the trace leaves trace-excerpts.json next to aggregate-result.json; the kept
   // folders go. scripts/eval-trace-excerpt.mjs and harness-evals-trace-excerpt.test.ts hold the scrub and the caps.
-  it('keeps the runs of each call, writes the trace excerpt of a run that failed a trace grader and removes the kept folders', () => {
+  /**
+   * A kept run right inside the temporary folder, as claude plugin eval --keep-temp leaves it (the folder 0500), and a
+   * report whose one run failed the trace grader mutation-ran; `run` gets the root and the report, and the root goes
+   * after it.
+   */
+  function withKeptRun(run: (root: string, aggregate: string) => void): void {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'e-')))
     try {
       mkdirSync(join(root, 'out'))
       const trace = join(root, 'out', 'trace.jsonl')
       const command = `cd ${join(root, 'home', 'work')} && sed -i '' 's/a/b/' src/sum.mjs && node --test`
       writeFileSync(trace, JSON.stringify({ type: 'assistant', parent_tool_use_id: 'toolu_agent', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command } }] } }))
+      chmodSync(root, 0o500)
       const graders = [{ name: 'mutation-ran', type: 'regex', weight: 1, config: { target: 'trace', pattern: 'x' } }]
       const aggregate = JSON.stringify({
         claudeVersion: '2.1.289',
@@ -458,8 +464,17 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
         cases: [{ name: 'implementer-self-check', graders, arms: { with: [{ score: 0, passed: false, tracePath: trace, graders: [{ name: 'mutation-ran', passed: false }] }] } }],
         aggregates: { casesTotal: 1, casesPassed: 0, overallScore: 0 },
       })
-      // The kept folder lies right inside the temporary folder of this process; the script finds it by the same variables.
-      const temp = { TMPDIR: tmpdir(), TEMP: tmpdir(), TMP: tmpdir() }
+      run(root, aggregate)
+    } finally {
+      if (existsSync(root)) chmodSync(root, 0o700)
+      removeTestTree(root)
+    }
+  }
+  // The kept folder lies right inside the temporary folder of this process; the script finds it by the same variables.
+  const temp = { TMPDIR: tmpdir(), TEMP: tmpdir(), TMP: tmpdir() }
+
+  it('keeps the runs of each call, writes the trace excerpt of a run that failed a trace grader and removes the kept folders', () => {
+    withKeptRun((root, aggregate) => {
       const { run, calls } = evalHarness('2.1.289', '0', ['--case', 'implementer-self-check'], undefined, { STUB_AGGREGATE: aggregate, ...temp })
       expect(run.status, run.stderr).toBe(0)
       expect(calls).toHaveLength(1)
@@ -471,10 +486,22 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
       expect(excerpt.runs.map((one) => [one.case, one.failed, one.steps.map((step) => step.command)])).toEqual([
         ['implementer-self-check', ['mutation-ran'], [`cd ${join('~', 'work')} && sed -i '' 's/a/b/' src/sum.mjs && node --test`]],
       ])
+      expect(run.stdout).not.toMatch(/kept run/)
       expect(existsSync(root)).toBe(false)
-    } finally {
-      removeTestTree(root)
-    }
+    })
+  })
+
+  // Round 2: the user's --keep-temp (to look into the runs) keeps every run folder; the call names the option once.
+  it('keeps the run folders when the user passes --keep-temp, and still writes the trace excerpt', () => {
+    withKeptRun((root, aggregate) => {
+      const { run, calls } = evalHarness('2.1.289', '0', ['--', '--case', 'implementer-self-check', '--keep-temp'], undefined, { STUB_AGGREGATE: aggregate, ...temp })
+      expect(run.status, run.stderr).toBe(0)
+      const args = calls[0]?.args ?? []
+      expect(args.filter((arg) => arg === '--keep-temp')).toHaveLength(1)
+      expect(existsSync(join(listAfter(args, '--output-dir')[0] ?? '<none>', 'trace-excerpts.json'))).toBe(true)
+      expect(run.stdout).toContain('eval:harness: main-implementer-self-check — the run folders stay: --keep-temp was given\n')
+      expect(existsSync(join(root, 'out', 'trace.jsonl'))).toBe(true)
+    })
   })
 
   // Only a `.mjs` CLAUDE_BIN on Windows starts through this process's executable. Here CLAUDE_BIN is

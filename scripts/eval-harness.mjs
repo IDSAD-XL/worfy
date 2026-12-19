@@ -84,7 +84,7 @@
 // <output dir>/trace-excerpts.json — the Bash commands and the edited paths of the agent and its subagents, home
 // folders as ~, personal values masked by harness/lib/privacy.cjs, capped in size (scripts/eval-trace-excerpt.mjs).
 // Then the kept folders of all runs of the call are removed; one that is not right inside a temporary folder is
-// left in place and named.
+// left in place and named. A --keep-temp of the user keeps them all, and the call names the --keep-temp once.
 // The record of the run (epic worfy-harness-eval, ticket 03): a full run — no --case, --tag or --changed —
 // that got at least one report writes <time>-<commit>.json and .md into evals-history/ next to the
 // Harness under test (the root of this repository without HARNESS_DIR), by scripts/eval-history.mjs:
@@ -347,6 +347,10 @@ const passThrough = process.argv.slice(2).filter((arg) => arg !== '--')
 // `--dry-run=<anything>` is no dry run, and as an unknown option it would reach a paid call.
 if (passThrough.some((arg) => arg.startsWith('--dry-run='))) fail('--dry-run takes no value: --dry-run')
 const dryRun = passThrough.includes('--dry-run')
+// --keep-temp of the user (to look into the runs) keeps the run folders after the excerpts; without it this script
+// removes them. Either way each call gets --keep-temp once, from COMMON.
+const userKeepsRuns = passThrough.includes('--keep-temp')
+if (userKeepsRuns) passThrough.splice(0, passThrough.length, ...passThrough.filter((arg) => arg !== '--keep-temp'))
 if (dryRun) passThrough.splice(0, passThrough.length, ...passThrough.filter((arg) => arg !== '--dry-run'))
 if (hasOption(passThrough, '--output-dir')) fail('--output-dir is this script\'s own: each call writes its report into <evals>/results/<time>-<call>')
 
@@ -519,7 +523,8 @@ try {
     } catch (error) {
       process.stdout.write(`eval:harness: ${call.name} — no trace excerpt: ${error instanceof Error ? error.message : String(error)}\n`)
     }
-    for (const line of removeKeptRuns(outputDir)) process.stdout.write(`eval:harness: ${call.name} — ${line}\n`)
+    if (userKeepsRuns) process.stdout.write(`eval:harness: ${call.name} — the run folders stay: --keep-temp was given\n`)
+    else for (const line of removeKeptRuns(outputDir)) process.stdout.write(`eval:harness: ${call.name} — ${line}\n`)
   }
   await signalsHandled()
   if (stopped) worst = Math.max(worst, 128 + (constants.signals[stopped] ?? constants.signals.SIGTERM))

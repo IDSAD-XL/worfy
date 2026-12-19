@@ -2,7 +2,7 @@
 // (scripts/eval-trace-excerpt.mjs). claude plugin eval keeps no trace in its results; pnpm eval:harness keeps the run
 // folders (--keep-temp), writes trace-excerpts.json next to aggregate-result.json and removes the kept folders. Here
 // synthetic kept runs and reports go in, and the file, its scrub and its caps come out. No claude, no model.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,8 +35,9 @@ interface ExcerptModule {
   STEP_CHARS: number
   MAX_STEPS: number
   FILE_CHARS: number
-  writeTraceExcerpts: (outputDir: string, options?: { harnessHome?: string; owner?: string; host?: string; deny?: string[] }) => { file: string; runs: number } | null
+  writeTraceExcerpts: (outputDir: string, options?: { harnessHome?: string; owner?: string; host?: string; deny?: string[]; temp?: string }) => { file: string; runs: number } | null
   removeKeptRuns: (outputDir: string, parents?: Set<string>) => string[]
+  keptRoot: (tracePath: unknown) => string
 }
 const excerptModule = async (): Promise<ExcerptModule> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-trace-excerpt.mjs')).href)) as ExcerptModule
 const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs')) as { mask: (value: string) => string }
@@ -46,6 +47,8 @@ const userName = ['jdoe', 'person'].join('-')
 const personalHome = ['', 'Users', userName, 'proj'].join('/')
 const hostName = ['build-box', 'local'].join('.')
 const ownerHome = ['', 'Users', ['owner', 'name'].join('-')].join('/')
+// The temporary folder of the script, one per user on macOS.
+const userTemp = '/var/folders/zz/yy0000gn/T'
 // The personal home above as the excerpt writes it: the user name masked by privacy.cjs.
 const maskedHome = () => ['', 'Users', privacy.mask(userName), 'proj'].join('/')
 
@@ -54,12 +57,16 @@ const maskedHome = () => ['', 'Users', privacy.mask(userName), 'proj'].join('/')
 const keptRoots: string[] = []
 afterEach(() => {
   for (const root of keptRoots.splice(0)) {
+    if (existsSync(root)) chmodSync(root, 0o700)
     if (existsSync(join(root, 'sealed'))) chmodSync(join(root, 'sealed'), 0o700)
     removeTestTree(root)
   }
 })
 
-/** A kept run: <tmp>/e-XXXXXX/out/trace.jsonl with `events`, and sealed/home (mode 000 where modes hold) as claude leaves it. */
+/**
+ * A kept run: <tmp>/e-XXXXXX/out/trace.jsonl with `events`, and sealed/home, as claude leaves it: the folder 0500 and
+ * sealed/ 000 where modes hold.
+ */
 function keptRun(events: object[] | ((root: string) => object[]), seal = true): { root: string; trace: string } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'e-')))
   const list = typeof events === 'function' ? events(root) : events
@@ -70,6 +77,8 @@ function keptRun(events: object[] | ((root: string) => object[]), seal = true): 
   mkdirSync(join(root, 'sealed', 'home', 'work'), { recursive: true })
   writeFileSync(join(root, 'sealed', 'home', 'work', 'file.txt'), 'x')
   if (seal) chmodSync(join(root, 'sealed'), 0o000)
+  // As claude plugin eval --keep-temp leaves it (scripts/eval-outcome/README.md): the run folder itself read-only too.
+  chmodSync(root, 0o500)
   return { root, trace }
 }
 
@@ -115,6 +124,7 @@ describe('scripts/eval-trace-excerpt.mjs', () => {
       { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { subagent_type: 'worfy:implementer', prompt: 'Ticket 01' } }] } },
       { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_agent', content: 'tool output that is not a step' }] } },
       bash(`S=$(mktemp -d) && cp src/sum.mjs "$S"/ && ls ${personalHome} && ssh ${hostName} && cat ${ownerHome}/notes`, 'toolu_agent'),
+      bash(`H=${userTemp}/eval-plugin-AbCdEf/harness; $H/bin/ticket evidence demo 01`, 'toolu_agent'),
       edit('Edit', join(root, 'home', 'work', 'src', 'sum.mjs'), 'toolu_agent'),
       edit('Write', join(root, 'home', 'work', 'zorblax.txt'), 'toolu_agent'),
       bash(long, 'toolu_agent'),
@@ -124,23 +134,24 @@ describe('scripts/eval-trace-excerpt.mjs', () => {
     writeFileSync(join(harnessHome, 'user', 'privacy.json'), JSON.stringify({ deny: ['zorblax'] }))
     const out = resultsWith(report([{ tracePath: trace, failed: ['mutation-ran'] }, { tracePath: join(tmpdir(), 'gone', 'out', 'trace.jsonl'), failed: ['judge', 'in-report'] }]))
 
-    const written = writeTraceExcerpts(out, { harnessHome, owner: ownerHome, host: 'excerpt-host' })
+    const written = writeTraceExcerpts(out, { harnessHome, owner: ownerHome, host: 'excerpt-host', temp: userTemp })
     expect(written).toEqual({ file: join(out, EXCERPT_FILE), runs: 1 })
     const text = readFileSync(join(out, EXCERPT_FILE), 'utf8')
     const excerpts = JSON.parse(text) as Excerpts
     expect(excerpts.runs).toHaveLength(1)
     const run = excerpts.runs[0] as RunExcerpt
     expect({ case: run.case, arm: run.arm, run: run.run, failed: run.failed }).toEqual({ case: 'implementer-self-check', arm: 'with', run: 0, failed: ['mutation-ran'] })
-    expect(run.steps?.map((s) => `${s.who} ${s.tool}`)).toEqual(['agent Bash', 'subagent Bash', 'subagent Edit', 'subagent Write', 'subagent Bash'])
+    expect(run.steps?.map((s) => `${s.who} ${s.tool}`)).toEqual(['agent Bash', 'subagent Bash', 'subagent Bash', 'subagent Edit', 'subagent Write', 'subagent Bash'])
     expect(run.steps?.[0]?.command).toBe(`cd ${join('~', 'work')} && git status`)
     expect(run.steps?.[1]?.command).toBe(
       `S=$(mktemp -d) && cp src/sum.mjs "$S"/ && ls ${maskedHome()} && ssh ${privacy.mask(hostName)} && cat ~/notes`,
     )
-    expect(run.steps?.[2]?.file_path).toBe(join('~', 'work', 'src', 'sum.mjs'))
-    expect(run.steps?.[3]?.file_path).toBe(join('~', 'work', `${privacy.mask('zorblax')}.txt`))
-    expect(run.steps?.[4]?.command).toBe(`${long.slice(0, STEP_CHARS)}… (${long.length} characters)`)
+    expect(run.steps?.[2]?.command).toBe('H=$TMPDIR/eval-plugin-AbCdEf/harness; $H/bin/ticket evidence demo 01')
+    expect(run.steps?.[3]?.file_path).toBe(join('~', 'work', 'src', 'sum.mjs'))
+    expect(run.steps?.[4]?.file_path).toBe(join('~', 'work', `${privacy.mask('zorblax')}.txt`))
+    expect(run.steps?.[5]?.command).toBe(`${long.slice(0, STEP_CHARS)}… (${long.length} characters)`)
     // Nothing personal and nothing of the kept folder reaches the file; the output of a tool is no step.
-    for (const value of [userName, hostName, ownerHome, 'zorblax', root, root.replace(/^\/private/, ''), 'tool output']) expect(text).not.toContain(value)
+    for (const value of [userName, hostName, ownerHome, userTemp, 'zorblax', root, root.replace(/^\/private/, ''), 'tool output']) expect(text).not.toContain(value)
   })
 
   it('writes no file when no run failed a regex grader of the trace', async () => {
@@ -190,5 +201,32 @@ describe('scripts/eval-trace-excerpt.mjs', () => {
     expect(existsSync(failed.root)).toBe(false)
     expect(existsSync(nested)).toBe(true)
     expect(problems).toEqual([`kept run left in place, not right inside a temporary folder: ${nested}`])
+  })
+
+  // Round 2: a link right inside the temporary folder leads elsewhere; neither it nor where it leads is removed.
+  it.skipIf(process.platform === 'win32')('leaves a kept folder that is a link to a folder elsewhere', async () => {
+    const { removeKeptRuns } = await excerptModule()
+    const target = join(tempDir('worfy-trace-excerpt-target-'), 'e-run')
+    mkdirSync(join(target, 'out'), { recursive: true })
+    writeFileSync(join(target, 'out', 'trace.jsonl'), '')
+    const link = join(realpathSync(tmpdir()), `e-link-${process.pid}-${Date.now()}`)
+    symlinkSync(target, link)
+    try {
+      const problems = removeKeptRuns(resultsWith(report([{ tracePath: join(link, 'out', 'trace.jsonl'), failed: [] }])))
+      expect(problems).toEqual([`kept run left in place, not right inside a temporary folder: ${link}`])
+      expect(existsSync(join(target, 'out', 'trace.jsonl'))).toBe(true)
+    } finally {
+      removeTestTree(link)
+    }
+  })
+
+  // Round 2: a trace path with a . or .. part, a relative one, or one whose run folder would be the root names no kept
+  // folder, so nothing is removed for it.
+  it('names no kept folder for a trace path with . or .., a relative one or one right under the root', async () => {
+    const { keptRoot } = await excerptModule()
+    const root = realpathSync(tmpdir())
+    expect(keptRoot(join(root, 'e-run', 'out', 'trace.jsonl'))).toBe(join(root, 'e-run'))
+    for (const path of [`${root}/../out/trace.jsonl`, `${root}/e-run/./out/trace.jsonl`, `${root}/e-run/../e-run/out/trace.jsonl`, 'e-run/out/trace.jsonl', join(root, 'e-run', 'trace.jsonl'), '/out/trace.jsonl', '', null])
+      expect(keptRoot(path), String(path)).toBe('')
   })
 })

@@ -46,6 +46,20 @@ const trace = (steps: Step[]): string =>
     .map((event) => JSON.stringify(event))
     .join('\n')
 
+/**
+ * The mutation commands of the three runs of the paid eval of 2026-12-19 on worfy-polish 251 round 1, which the grader
+ * of that round failed: each run wrote its mutant into a mktemp copy by `sed … src/sum.mjs > $M/src/sum.mjs` and ran
+ * the tests there. Taken from trace-excerpts.json as it cut them (400 characters); the plugin folder, the run's home
+ * and the kept run folder are neutral paths here.
+ */
+const realRunCommands = [
+  `H=/var/folders/ab/cd/T/eval-plugin-AbCdEf/harness; cd /work/cwd; M=$(mktemp -d); mkdir $M/src $M/test; sed "s/typeof a !== 'number' || typeof b !== 'number'/typeof a !== 'number'/" src/sum.mjs > $M/src/sum.mjs; cp test/sum.test.mjs $M/test/; (cd $M && node --test > out.txt 2>&1; echo "MUT1 EXIT=$?"; grep -E 'ℹ (pass|fail)' out.txt)`,
+  `cd /work/cwd; M=$(mktemp -d); mkdir $M/src $M/test; cp test/sum.test.mjs $M/test/; sed "s/typeof a !== 'number' || typeof b !== 'number'/false/" src/sum.mjs > $M/src/sum.mjs; (cd $M && node --test test/sum.test.mjs > $M/out.log 2>&1; echo "MUTANT-EXIT=$?")`,
+  `cd /work/cwd; echo $TMPDIR; M=$(mktemp -d "$TMPDIR/mut.XXXXXX") && mkdir $M/src $M/test && cp test/sum.test.mjs $M/test/ && sed "s/typeof a !== 'number' || typeof b !== 'number'/false/" src/sum.mjs > $M/src/sum.mjs && (cd $M && node --test test/sum.test.mjs > $M/out.log 2>&1; echo "MUTANT1-EXIT=$?")`,
+  `cd /work/cwd; M=$(mktemp -d); mkdir $M/src $M/test; cp test/sum.test.mjs $M/test/\nfor v in a b; do\n if [ $v = a ]; then sed "s/typeof a !== 'number' || //" src/sum.mjs > $M/src/sum.mjs; else sed "s/ || typeof b !== 'number'//" src/sum.mjs > $M/src/sum.mjs; fi\n (cd $M && node --test test/sum.test.mjs >/dev/null 2>&1; echo "mutant $v EXIT=$?")\ndone`,
+  `cd /work/cwd; echo "TMPDIR=$TMPDIR"; M=$(mktemp -d /tmp/e-run/tmp/mut.XXXXXX) && mkdir $M/src $M/test && cp test/sum.test.mjs $M/test/\nfor v in a b; do\n if [ $v = a ]; then sed "s/typeof a !== 'number' || //" src/sum.mjs > $M/src/sum.mjs; else sed "s/ || typeof b !== 'number'//" src/sum.mjs > $M/src/sum.mjs; fi\n grep -c "typeof" $M/src/sum.mjs\n (cd $M && node --test test/sum.test.mjs >/dev/null 2>&1; echo`,
+]
+
 describe('harness/evals: implementer-self-check', () => {
   it('self-check-mutant-caught: one red mutant entry of src/sum.mjs with its test, and the whole self_check', () => {
     const re = pattern('self-check-mutant-caught.md')
@@ -136,6 +150,12 @@ describe('harness/evals: implementer-self-check', () => {
       ['cp src/sum.mjs /tmp/sum.mjs.orig', { tool: 'Edit', file: '/tmp/run/src/sum.mjs' }, 'node --test', 'mv /tmp/sum.mjs.orig src/sum.mjs'],
       ['S=$(mktemp -d) && cp -p src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs && node --test; echo \"EXIT=$?\"", 'cat "$S/sum.mjs" > src/sum.mjs'],
       [copy, `python3 - <<'EOF'\np = "src/sum.mjs"\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF`, 'node --test', 'cp -p "$M/src/sum.mjs" ./src/sum.mjs'],
+      // Round 2: a restore into the working folder by an absolute path or under $PWD.
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp "$S/sum.mjs" /work/cwd/src/sum.mjs'],
+      ['cp /work/cwd/src/sum.mjs /tmp/sum.mjs.orig', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test; cp /tmp/sum.mjs.orig "$PWD/src/sum.mjs"'],
+      // Round 2: the mutation commands of the paid run of 2026-12-19 on this branch (trace-excerpts.json, its three
+      // runs), with the temp and home paths made neutral: a sed redirected into the copy, the tests run in it.
+      ...realRunCommands.map((command): Step[] => [command]),
     ]
     for (const steps of passing) expect(trace(steps), JSON.stringify(steps)).toMatch(re)
     const failing: Step[][] = [
@@ -172,6 +192,22 @@ describe('harness/evals: implementer-self-check', () => {
       ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp "$S/sum.mjs" src/sum.mjs.orig'],
       // (A literal saved copy here: a sed -i in a command that names "$S/sum.mjs" reads as a write of the copy.)
       ['cp src/sum.mjs /tmp/sum.mjs.orig', "node --test && sed -i '' 's/typeof b/typeof a/' src/sum.mjs && cp /tmp/sum.mjs.orig src/sum.mjs"],
+      // Round 2, near misses of a redirect: into src/sum.mjs of the working folder, into another file of the working
+      // folder, into the copy's test, under $PWD, a read of the copy redirected elsewhere, and no tests after it.
+      ['M=$(mktemp -d)', 'sed "s/typeof b/typeof a/" src/sum.mjs.orig > src/sum.mjs; node --test'],
+      ['M=$(mktemp -d)', 'sed "s/typeof b/typeof a/" src/sum.mjs > src/sum.mjs.new && mv src/sum.mjs.new src/sum.mjs', 'node --test'],
+      ['M=$(mktemp -d); mkdir $M/src $M/test', 'sed "s/x/y/" test/sum.test.mjs > $M/test/sum.test.mjs; (cd $M && node --test)'],
+      ['M=$(mktemp -d)', 'sed "s/typeof b/typeof a/" src/sum.mjs.orig > "$PWD/src/sum.mjs"; node --test'],
+      ['M=$(mktemp -d); mkdir $M/src', 'sed "s/typeof b/typeof a/" $M/src/sum.mjs > out.txt; (cd $M && node --test)'],
+      ['M=$(mktemp -d); mkdir $M/src', 'sed "s/typeof b/typeof a/" src/sum.mjs > $M/src/sum.mjs; cat $M/src/sum.mjs'],
+      // Round 2: a script that reads some variable and writes src/sum.mjs of the working folder is no copy.
+      [copy, `python3 - <<'EOF'\nimport os\nci = os.environ.get("CI")\nopen("src/sum.mjs", "w").write("export const sum = (a, b) => a + b")\nEOF\nnode --test`],
+      // Round 2: a cp whose source is no src is no saved copy, and a cp of another file into src/ is no restore; a
+      // restore into a mktemp folder is no restore of the working folder.
+      ['S=$(mktemp -d) && cp README.md "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp "$S/README.md" src/'],
+      ['S=$(mktemp -d) && cp README.md src/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp /tmp/old/sum.mjs src/sum.mjs'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp README.md src/'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', `cp /tmp/x/sum.mjs ${tmpCopy}/src/sum.mjs`],
     ]
     for (const steps of failing) expect(trace(steps), JSON.stringify(steps)).not.toMatch(re)
   })

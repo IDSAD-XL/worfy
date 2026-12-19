@@ -45,26 +45,39 @@ Source: eval run-ы этой ночи (2026-12-19) на `main`: case `harness/ev
    скрывает `harness/lib/privacy.cjs` (`maskText`); не больше 400 символов на строку, последние 150 шагов на run,
    512 × 1024 символов на файл. Затем сохранённые папки run-ов вызова удаляются (папка с `sealed/` в режиме 000
    сначала открывается); папку не прямо во временной папке скрипт не трогает и называет в выводе.
+6. Round 2 (REJECTED round 1, платный eval владельца на head round 1: `mutation-ran` провалил 3 run-а из 3, и все три
+   сломали копию из `mktemp` командой `sed "s/…/…/" src/sum.mjs > $M/src/sum.mjs`, затем `(cd $M && node --test)`):
+   - основной путь grader-а принимает shell redirect (`>`, `>>`; не `2>`, не `&>`) в `sum.mjs` под переменной или в
+     папке `mktemp` (и от `mktemp -d "$TMPDIR/mut.XXXXXX"`); команды этого run-а закреплены проходящими trace-ами,
+     redirect в `src/sum.mjs` рабочей папки и прочие промахи — провальными; в fallback-е redirect — тоже поломка;
+   - переменная окружения в python/node считается путём копии, только если она на той же строке, что `sum.mjs`, без `;`
+     между ними;
+   - сохранённая копия — только `cp`, у которого источник `src`, `src/sum.mjs` или `sum.mjs`; возврат — только из слова с
+     `sum.mjs` или папкой `src`, в `src/sum.mjs` или `src/` рабочей папки — относительно, под `$PWD` или по абсолютному
+     пути, но не в папку `mktemp`;
+   - сохранённую папку run-а claude оставляет в режиме 0500: перед удалением открываются и она, и `sealed/`; путь trace-а
+     с частью `.`/`..` или относительный не даёт папки; папка удаляется, только если её реальный путь лежит прямо во
+     временной папке;
+   - `--keep-temp` пользователя (`pnpm eval:harness -- --keep-temp`) оставляет все папки run-ов; вызов получает флаг
+     один раз;
+   - временная папка скрипта (`/var/folders/…/T` на macOS) пишется в excerpt как `$TMPDIR`.
 
 ## Готово, когда
 
 - [ ] Contract test grader-а: все прежние проходящие trace-ы проходят; прежние провальные проваливаются, кроме одного —
   fallback с возвратом, который теперь проходит (решение пункта 1); новые проходящие trace-ы — fallback в одной и в
   нескольких командах, `mktemp -d -t`, python heredoc; новые провальные — промахи fallback-а, `cd` отдельным вызовом,
-  папка без случайной части, heredoc по `PWD`.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
+  папка без случайной части, heredoc по `PWD`; round 2 — команды платного run-а (redirect в копию) проходят, redirect в
+  рабочую папку, чтение переменной без пути, `cp` не из `src` и возврат не из копии или в папку `mktemp` — провал.
 - [ ] Test: trace из 3000 команд без совпадения решается в пределах времени test-а по умолчанию (красный, если шаги
   fallback-а не атомарные).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 (mutant without atomic steps: red) · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] Test: синтетический сохранённый run и `aggregate-result.json` на входе — `trace-excerpts.json` на выходе, с
   порядком шагов, `~` вместо домашних папок, скрытыми именем пользователя, host-ом и словом personal list, обрезкой и
-  пределами; без провала trace grader-а файла нет; сохранённые папки удалены, папка не во временной папке оставлена.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
+  пределами; без провала trace grader-а файла нет; сохранённые папки (сама в 0500, `sealed/` в 000) удалены, папка не во
+  временной папке и ссылка туда оставлены, путь с `.`/`..` не даёт папки; временная папка — `$TMPDIR`.
 - [ ] Test: `pnpm eval:harness` со stub-ом `claude` передаёт `--keep-temp`, пишет `trace-excerpts.json` и печатает его
-  путь, удаляет сохранённую папку run-а.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
+  путь, удаляет сохранённую папку run-а; с `--keep-temp` пользователя папка остаётся, флаг в вызове один.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
-  - evidence: gate pass · `gate fast` exit 0 (lint, typecheck, pnpm test 1210 files; check-personal in lint) · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: платный `pnpm eval:harness -- --case implementer-self-check` (владелец) — `mutation-ran` проходит в 3
   run-ах из 3 или провальный run оставляет `trace-excerpts.json`, по которому видно, что сделал агент.

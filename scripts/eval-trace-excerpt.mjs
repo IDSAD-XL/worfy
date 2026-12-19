@@ -9,14 +9,15 @@
 // aggregate-result.json. Then removeKeptRuns removes the kept folders of all runs of the call.
 //
 // Every string of the excerpt is scrubbed (scrubber below) before it is written: the run's home folder and the
-// owner's home folder become `~`, the rest of the kept folder `<run>`, and what harness/lib/privacy.cjs finds (a user
+// owner's home folder become `~`, the rest of the kept folder `<run>`, the temporary folder of this process
+// (/var/folders/…/T on macOS) `$TMPDIR`, and what harness/lib/privacy.cjs finds (a user
 // name in a home path, a host name, a UUID, an e-mail, a token, a word of the personal list) is masked by maskText.
 // The excerpt is capped: STEP_CHARS characters per string, the last MAX_STEPS steps per run, FILE_CHARS characters
 // per file — a run past the cap is listed with its failed graders and no steps.
 import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, hostname, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { removeTree } from './remove-tree.mjs'
 
@@ -105,13 +106,16 @@ function spellings(path) {
 }
 
 /**
- * The scrub of one string: `homes` (the run's home folder, the owner's) become `~` and `roots` (the kept folder of the
- * run) `<run>`, the longest spelling first, then privacy.maskText with `hostname` and the words of `deny`.
+ * The scrub of one string: `homes` (the run's home folder, the owner's) become `~`, `roots` (the kept folder of the
+ * run) `<run>` and `temps` (the temporary folder of this process, on macOS one per user) `$TMPDIR`, the longest
+ * spelling first, then privacy.maskText with `hostname` and the words of `deny`.
  */
-export function scrubber({ homes = [], roots = [], hostname: host = '', deny = [] } = {}) {
-  const swaps = [...homes.flatMap((h) => spellings(h).map((s) => [s, '~'])), ...roots.flatMap((r) => spellings(r).map((s) => [s, '<run>']))].sort(
-    (a, b) => b[0].length - a[0].length,
-  )
+export function scrubber({ homes = [], roots = [], temps = [], hostname: host = '', deny = [] } = {}) {
+  const swaps = [
+    ...homes.flatMap((h) => spellings(h).map((s) => [s, '~'])),
+    ...roots.flatMap((r) => spellings(r).map((s) => [s, '<run>'])),
+    ...temps.flatMap((t) => spellings(t).map((s) => [s, '$TMPDIR'])),
+  ].sort((a, b) => b[0].length - a[0].length)
   return (text) => {
     let out = text
     for (const [from, to] of swaps) out = out.split(from).join(to)
@@ -121,21 +125,27 @@ export function scrubber({ homes = [], roots = [], hostname: host = '', deny = [
 
 const cut = (text) => (text.length > STEP_CHARS ? `${text.slice(0, STEP_CHARS)}… (${text.length} characters)` : text)
 
-/** The kept folder of a run: the folder above out/ of its trace.jsonl; '' when the path is not of that shape. */
+/**
+ * The kept folder of a run: the folder above out/ of its trace.jsonl; '' when the path is not absolute, has a `.` or
+ * `..` part (`/tmp/../out/trace.jsonl` would name the root folder) or is not of that shape.
+ */
 export function keptRoot(tracePath) {
-  if (!tracePath || basename(tracePath) !== 'trace.jsonl' || basename(dirname(tracePath)) !== 'out') return ''
-  return dirname(dirname(tracePath))
+  if (typeof tracePath !== 'string' || !isAbsolute(tracePath) || tracePath.split(/[\\/]+/).some((part) => part === '.' || part === '..')) return ''
+  if (basename(tracePath) !== 'trace.jsonl' || basename(dirname(tracePath)) !== 'out') return ''
+  const root = dirname(dirname(tracePath))
+  return root === dirname(root) ? '' : root
 }
 
 /**
  * The excerpt of one failed run (failedTraceRuns): its steps scrubbed and cut, or `error` when its trace cannot be
- * read. `owner` is the home folder to write as `~` besides the run's own, `host` and `deny` go to privacy.maskText.
+ * read. `owner` is the home folder to write as `~` besides the run's own, `temp` the temporary folder to write as
+ * `$TMPDIR`, `host` and `deny` go to privacy.maskText.
  */
-export function runExcerpt(failed, { owner = homedir(), host = hostname(), deny = [] } = {}) {
+export function runExcerpt(failed, { owner = homedir(), host = hostname(), deny = [], temp = tmpdir() } = {}) {
   const head = { case: failed.case, arm: failed.arm, run: failed.run, failed: failed.failed }
   if (!failed.tracePath || !existsSync(failed.tracePath)) return { ...head, error: 'no trace at its tracePath (was the call run without --keep-temp?)' }
   const root = keptRoot(failed.tracePath)
-  const scrub = scrubber({ homes: root ? [join(root, 'sealed', 'home'), join(root, 'home'), owner] : [owner], roots: root ? [root] : [], hostname: host, deny })
+  const scrub = scrubber({ homes: root ? [join(root, 'sealed', 'home'), join(root, 'home'), owner] : [owner], roots: root ? [root] : [], temps: [temp], hostname: host, deny })
   let steps
   try {
     steps = traceSteps(readEvents(failed.tracePath))
@@ -177,7 +187,7 @@ export function writeTraceExcerpts(outputDir, { harnessHome = process.env.HARNES
     runs.push(excerpt)
   }
   const file = join(outputDir, EXCERPT_FILE)
-  const note = 'The Bash commands and edited paths of each run that failed a regex grader of the trace (scripts/eval-trace-excerpt.mjs); home folders are ~, the kept run folder <run>, personal values masked.'
+  const note = 'The Bash commands and edited paths of each run that failed a regex grader of the trace (scripts/eval-trace-excerpt.mjs); home folders are ~, the kept run folder <run>, the temporary folder $TMPDIR, personal values masked.'
   writeFileSync(file, `${JSON.stringify({ note, runs }, null, 2)}\n`)
   return { file, runs: runs.length }
 }
@@ -197,8 +207,9 @@ function tempParents() {
 
 /**
  * Removes the kept folder of every run of the aggregate-result.json in `outputDir` (claude plugin eval --keep-temp):
- * only a folder of the shape <temp>/<name>/out/trace.jsonl right inside a temporary folder, with its sealed/ folder
- * (mode 000) opened first. Returns one line per folder it could not remove or left alone.
+ * only a folder of the shape <temp>/<name>/out/trace.jsonl (keptRoot) whose real path lies right inside a temporary
+ * folder (a link there to a folder elsewhere is left). claude leaves the folder itself 0500 and its sealed/ 000: both are opened first. Returns
+ * one line per folder it could not remove or left alone.
  */
 export function removeKeptRuns(outputDir, parents = tempParents()) {
   let report
@@ -213,20 +224,21 @@ export function removeKeptRuns(outputDir, parents = tempParents()) {
       for (const run of Array.isArray(runs) ? runs : []) {
         const root = keptRoot(run?.tracePath)
         if (!root || !existsSync(root)) continue
-        let parent = ''
+        let real = ''
         try {
-          parent = realpathSync(dirname(root))
+          real = realpathSync(root)
         } catch {
-          // Not there: nothing to remove.
+          // Gone meanwhile: nothing to remove.
         }
-        if (!parents.has(parent)) {
+        if (!real || !parents.has(dirname(real))) {
           problems.push(`kept run left in place, not right inside a temporary folder: ${root}`)
           continue
         }
         try {
-          const sealed = join(root, 'sealed')
+          chmodSync(real, 0o700)
+          const sealed = join(real, 'sealed')
           if (lstatSync(sealed, { throwIfNoEntry: false })?.isDirectory()) chmodSync(sealed, 0o700)
-          removeTree(root)
+          removeTree(real)
         } catch (error) {
           problems.push(`kept run not removed: ${root}: ${error instanceof Error ? error.message : String(error)}`)
         }
