@@ -133,8 +133,8 @@ for d in low medium high max; do
 done
 check "ship-ticket: the columns — agents, lenses, mutation testing, refute, cost" in_text "$st7" '| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens |'
 check "ship-ticket: low — one reviewer reads the diff and runs the tests" in_text "$st7" '| `low` | one reviewer | one: it reads the diff and runs the tests of the change'
-check "ship-ticket: medium — mutation testing of the changed lines, refute for high and med" in_text "$st7" 'changed lines only | one sceptic per `high` and `med` finding |'
-check "ship-ticket: high — every code line, refute for every finding" in_text "$st7" 'every code line of the change | one sceptic per finding |'
+check "ship-ticket: medium — mutation testing of the changed lines, refute for high and med in one pass" in_text "$st7" 'changed lines only, the lines in a class of `risk-classes.md` first | the `high` and `med` findings, one sceptic in one pass |'
+check "ship-ticket: high — every code line and every risk-class condition, refute for high and med in one pass" in_text "$st7" 'every code line of the change, and every condition of a class of `risk-classes.md` that the change touches | the `high` and `med` findings, one sceptic in one pass |'
 check "ship-ticket: high — a security lens" in_text "$st7" 'a `security` lens'
 check "ship-ticket: max is high, then /worfy:max-review" in_text "$st7" '`max` depth is `high` depth, then `/worfy:max-review` on the whole branch'
 check "ship-ticket: the measured cost of high" in_text "$st7" '5.3–6.4 million (measured 2026-10-12)'

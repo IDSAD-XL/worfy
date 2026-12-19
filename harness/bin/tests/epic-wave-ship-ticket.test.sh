@@ -1505,6 +1505,67 @@ check "implementer-early-review.md: a refactoring pushes green tests of the old 
     grep -qF -- 'With `test strategy: refactoring` (ticket skill, step 4) these are green tests that hold the old behaviour' \
     <<<"$(tr '\n' ' ' <"$ER_FILE" | tr -s ' ')"
 
+# 9g. One review depth scale for both skills, scale 2026-12 (worfy-adaptive-rules 06): the table of the minimum
+# lives only in ship-ticket step 7, epic-wave section 3 points at it and names only what a wave's gate adds;
+# both tables send mutation testing to risk-classes.md; the sceptics check the high and med findings in one
+# pass, with three exceptions; the report line and profiles/README.md name the scale.
+# depth_rows <text> — the rows of the depth table(s) in the text; cell <text> <depth> <n> — the n-th cell of a row.
+depth_rows() { grep -E '^\| `(low|medium|high|max)` \| ' <<<"$1"; }
+cell() { depth_rows "$1" | awk -F' [|] ' -v d="| \`$2\`" -v n="$3" '$1 == d { print $n; exit }'; }
+gt="$(section "$EW" 3)" # the gate as the agent reads it: section 3 with its step files in place
+check "ship-ticket step 7: the one table of the minimum, with the column of what a wave's gate adds" in_flat "$st7" \
+    '| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens | What a wave'"'"'s gate adds |'
+check "ship-ticket step 7: the table is the one scale of both skills, scale 2026-12" in_flat "$st7" \
+    'The table below is the one scale of both skills, `scale 2026-12`'
+check "ship-ticket step 7: the wave column — the verifier checks the implementer's report at every depth" \
+    bash -c '[[ "$1" == *"the verifier \`verify-<NN>\` with the lens \"implementer'"'"'s report\", at every depth"* ]]' _ "$(cell "$st7" low 7)"
+check "epic-wave section 3: points at the table of step 7 and names only what the wave adds" in_flat "$gt" \
+    'is the one table of `/worfy:ship-ticket`, step 7 (`scale 2026-12`); the gate does not repeat it and names only what the wave adds.'
+check "epic-wave section 3: the gate table has only the wave's columns" in_flat "$gt" \
+    '| Depth | Agents of the gate | Lenses | The verifier'"'"'s mutation testing |'
+check "epic-wave section 3: no copy of the minimum's columns (refute, cost)" lacks_re_text "$gt" '| Mutation testing | Refute (sceptic agents) |'
+for d in low medium high max; do
+    check "epic-wave section 3: one row for $d depth" test "$(depth_rows "$gt" | grep -c "^| \`$d\` | ")" -eq 1
+    check "ship-ticket step 7: one row for $d depth" test "$(depth_rows "$st7" | grep -c "^| \`$d\` | ")" -eq 1
+done
+for d in medium high; do
+    check "ship-ticket step 7: the mutation testing of $d depth names risk-classes.md" \
+        bash -c '[[ "$1" == *"\`risk-classes.md\`"* ]]' _ "$(cell "$st7" "$d" 4)"
+done
+check "epic-wave section 3: the verifier's mutation testing names risk-classes.md" \
+    bash -c '[[ "$1" == *"\`risk-classes.md\`"* ]]' _ "$(cell "$gt" low 4)"
+check "ship-ticket step 7: low depth keeps reading the diff and running the tests, no mutation testing of its own" \
+    bash -c '[[ "$1" == *"it reads the diff and runs the tests of the change"* ]] && [[ "$2" == "none of its own" ]]' _ "$(cell "$st7" low 3)" "$(cell "$st7" low 4)"
+check "epic-wave section 3: the verifier keeps its own choice of mutation" \
+    bash -c '[[ "$1" == "its own choice, on copies;"* ]]' _ "$(cell "$gt" low 4)"
+# C5: one sceptic, one pass; three exceptions, the reason in the report; no table keeps one sceptic per finding.
+check "ship-ticket step 7: the sceptics check the high and med findings in one pass" in_flat "$st7" \
+    'At `medium` and `high` depth all the `high` and `med` findings of the round go to one sceptic agent in one pass'
+check "ship-ticket step 7: the three exceptions" in_flat "$st7" \
+    'A finding gets a sceptic of its own only in three cases: the risks of the findings are independent and each is complex; the verdicts of the round'"'"'s agents disagree on it; or the blocking decision is expensive and no reproducible check (a command, a test, a mutant) settles it.'
+check "ship-ticket step 7: the reason of an own sceptic goes into the report" in_flat "$st7" \
+    'The report of the round names the reason of every such sceptic.'
+for d in medium high; do
+    check "ship-ticket step 7: $d depth refutes in one pass" test "$(cell "$st7" "$d" 5)" = 'the `high` and `med` findings, one sceptic in one pass'
+done
+check "ship-ticket step 7: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$st7")" 'sceptic per'
+check "epic-wave section 3: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$gt")" 'sceptic per'
+# The report line names the scale, in both skills.
+SCALE_LINE='Review depth: <depth> — <where it came from>, scale 2026-12'
+check "ship-ticket step 7: the depth line names the scale" in_flat "$st7" "$SCALE_LINE"
+check "epic-wave section 3: the depth line of the gate names the scale" in_flat "$gt" "$SCALE_LINE"
+# profiles/README.md: the three fields name the scale and point at the list of changes; the list is there.
+for fld in wave first_round later_rounds; do
+    check "README: review.depth.$fld names scale 2026-12 and the list of changes" bash -c 'grep -F "| \`review.depth.$1\` |" "$2" | grep -qF -- "$3"' _ "$fld" "$RD" \
+        'Scale 2026-12: the names of the depths and this field are as before, and no profile is rewritten; what each depth means now and what changed against the earlier scale — paragraph "Review depth, scale 2026-12" below this table'
+done
+check "README: the paragraph of scale 2026-12" grep -qF '**Review depth, scale 2026-12** — the meaning of `review.depth.wave`' "$RD"
+check "README: low keeps every check it had, by the paid run's stop: low" in_flat "$rd" \
+    'The paid run of 2026-12 that compared review variants printed `stop: low` (a cheaper `low` lost too many known defects), so `low` loses nothing.'
+check "README: the guarantees a depth lost are named" in_flat "$rd" \
+    'That, and at `high` depth no sceptic for a `low` finding, are the guarantees a depth lost.'
+check "README: the depth line names the scale" in_flat "$rd" "$SCALE_LINE"
+
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"
 
