@@ -32,7 +32,8 @@ name: CI
 #   by hand always run the whole suite. The Harness shell tests (test/contract/harness-scripts-<n>.test.ts)
 #   run after the shard, alone, part <shard> of them in each shard. Then a pull request runs the tests
 #   its diff adds or changes ten times each (outputs changed-tests and changed-test-names,
-#   worfy-dev-speed ticket 17): one green run does not show a test that races.
+#   worfy-dev-speed ticket 17): one green run does not show a test that races. The step fails when
+#   -t matched no test of a file it runs: a title read wrong would otherwise repeat nothing.
 # - macos-tests: pnpm test on macOS: the tests that run on macOS only are checked here. A push to main
 #   runs every file in 3 parts, "macos-tests (1/3)" to "(3/3)" (vitest --shard, as linux-tests; output
 #   macos-tests-shards): in one job the suite took 41-45 min of its 45 min, which stay as they are, and
@@ -41,7 +42,8 @@ name: CI
 #   macOS-only test or assertion, and a pull request that adds or changes a unit or contract test file
 #   runs that file (scripts/ci-scope.mjs, output macos-tests-files), in the one part 1/1: the push to
 #   main runs a changed test on all three systems, so the pull request does too (worfy-dev-speed
-#   ticket 17). Any other pull request skips the job.
+#   ticket 17). A changed Harness shell test file is not in that list: alone it would leave vitest no
+#   file, and it runs in its own steps on Linux and Windows. Any other pull request skips the job.
 # - macos-e2e: pnpm test:e2e on macOS, Electron with a window. A push to main runs every spec file in
 #   3 shards, "macos-e2e (1/3)" to "(3/3)": in 2 shards one took 35-37 min against the 40 min
 #   globalTimeout of playwright.config.ts, which stays as it is. scripts/e2e-shard.mjs gives each shard
@@ -376,6 +378,11 @@ jobs:
       # test that races: the install-wait test of PR #2317 passed once here and on Windows and hung in
       # the push run on every system; this step turns it red, 6 timeouts of 10 runs on a Mac
       # (worfy-dev-speed ticket 17). The Harness shell tests are left out: they run in the step above.
+      # The titles are read from the source line by line, and a title read wrong matches no test:
+      # vitest then skips the whole file and exits 0. So the run also writes vitest's JSON report, and
+      # `ci-scope.mjs --repeated` fails the step when -t matched no test of a file in it. The reporters
+      # named here replace those of vitest.config.ts for this run alone, so the timings file of the
+      # step above stays as it was.
       - name: Run the changed tests again, one shard
         if: needs.changes.outputs.changed-test-names != ''
         env:
@@ -383,7 +390,9 @@ jobs:
           WORFY_TEST_FILES: ${{ needs.changes.outputs.changed-tests }}
           WORFY_TEST_EXCLUDE: test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts
           NAMES: ${{ needs.changes.outputs.changed-test-names }}
-        run: pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES"
+        run: |
+          pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES" --reporter=default --reporter=github-actions --reporter=json "--outputFile.json=$RUNNER_TEMP/repeated.json"
+          node scripts/ci-scope.mjs --repeated "$RUNNER_TEMP/repeated.json" "$NAMES"
       # Tests must leave the source tree as they found it: no probe or other temporary file in src/.
       - name: src/ is unchanged after the tests
         run: |

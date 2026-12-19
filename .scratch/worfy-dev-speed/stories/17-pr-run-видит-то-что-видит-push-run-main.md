@@ -13,7 +13,7 @@ Windows, где шрифт уже; изменённый contract test с гон�
 
 ## 2. Одна точная версия Node из `.nvmrc`
 
-Code: `.github/workflows/ci.yml:241-244` · key lines: 243
+Code: `.github/workflows/ci.yml:243-246` · key lines: 245
 
 ```yaml
       - uses: actions/setup-node@v7
@@ -33,7 +33,7 @@ Code: `.github/workflows/ci.yml:241-244` · key lines: 243
 
 ## 3. Spec-и раскладки идут на macOS, когда их гонит Windows
 
-Code: `scripts/ci-scope.mjs:895-900` · key lines: 895, 900
+Code: `scripts/ci-scope.mjs:925-930` · key lines: 925, 930
 
 ```js
   const layout = lists.layout.filter((spec) => windows.includes(spec))
@@ -56,10 +56,12 @@ Code: `scripts/ci-scope.mjs:895-900` · key lines: 895, 900
 
 ## 4. Изменённый test-файл — и в `macos-tests`
 
-Code: `scripts/ci-scope.mjs:715-740` · key lines: 728, 736, 737, 740
+Code: `scripts/ci-scope.mjs:717-744` · key lines: 719, 732, 740, 741, 744
 
 ```js
   const changed = changedTestFiles(code)
+  const shell = code.filter((path) => HARNESS_SCRIPTS_FILE.test(path))
+  if (shell.length > 0) notes.push(`${shell.join(' ')}: Harness shell tests, which run in their own steps on Linux and Windows, not in macos-tests and not again`)
   if (darwin === null || darwin.length === 0) {
     // A test file the script cannot read or name plainly: when in doubt, the whole suite.
     notes.push('the macOS-only test files could not be listed, so macos-tests runs every file')
@@ -88,16 +90,18 @@ Code: `scripts/ci-scope.mjs:715-740` · key lines: 728, 736, 737, 740
 ```
 
 - Что делает: unit- и contract test-файлы, которые PR добавляет или меняет и которые есть в HEAD, идут в
-  `macos-tests-files`: без macOS пути — они одни, с ним — после macOS-only файлов, каждый один раз.
+  `macos-tests-files`: без macOS пути — они одни, с ним — после macOS-only файлов, каждый один раз. Файлы shell
+  test-ов Harness (`harness-scripts-<n>.test.ts`) сюда не идут, note говорит, где они идут.
 - Почему здесь: Ticket, п. 3 (а) называет выход `macos-tests-files` `ci-scope.mjs`.
 - Без него: изменённый test проверялся до merge только на Linux и Windows, а push run гоняет его и на macOS.
 - Требование: [Что сделать, п. 3](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#что-сделать)
 - Риски и пробелы test-ов: новый job `macos-tests (1/1)` у 68 % PR с кодом занимает macOS runner на 2–3 min (оценка
-  установки, не замер).
+  установки, не замер). Изменённый shell test Harness на macOS до merge не идёт: такой файл один в списке оставлял
+  vitest без файлов (`WORFY_TEST_EXCLUDE`) и валил job, а весь набор shell test-ов в одной части 1/1 — минуты.
 
 ## 5. Какие test-ы повторять: те, что тронул diff
 
-Code: `scripts/ci-scope.mjs:775-797` · key lines: 786, 789, 791, 792, 795
+Code: `scripts/ci-scope.mjs:786-808` · key lines: 797, 800, 802, 803, 806
 
 ```js
 export function changedTestNames(text, changed) {
@@ -132,11 +136,12 @@ export function changedTestNames(text, changed) {
 - Без него: пришлось бы повторять файлы целиком (минуты на PR) или повторять реже, и гонка #2317 проходила бы.
 - Требование: [Что сделать, п. 3](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#что-сделать)
 - Риски и пробелы test-ов: правка helper-а, hook-а или import-а не повторяет ни одного test-а (комментарий `shortcut:`);
-  название, собранное из выражения (`it(name, …)`), не распознаётся.
+  название, собранное из выражения (`it(name, …)`) или стоящее на строке после `it(`, не распознаётся — такой файл
+  называет note «the changed lines of … name no test» и в `changed-tests` не идёт.
 
 ## 6. Повтор в `linux-tests`
 
-Code: `.github/workflows/ci.yml:379-386` · key lines: 380, 386
+Code: `.github/workflows/ci.yml:386-395` · key lines: 387, 394, 395
 
 ```yaml
       - name: Run the changed tests again, one shard
@@ -146,26 +151,53 @@ Code: `.github/workflows/ci.yml:379-386` · key lines: 380, 386
           WORFY_TEST_FILES: ${{ needs.changes.outputs.changed-tests }}
           WORFY_TEST_EXCLUDE: test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts
           NAMES: ${{ needs.changes.outputs.changed-test-names }}
-        run: pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES"
+        run: |
+          pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES" --reporter=default --reporter=github-actions --reporter=json "--outputFile.json=$RUNNER_TEMP/repeated.json"
+          node scripts/ci-scope.mjs --repeated "$RUNNER_TEMP/repeated.json" "$NAMES"
 ```
 
-- Что делает: каждый shard `linux-tests` гонит свою часть изменённых файлов, только тронутые test-ы, по 10 раз.
+- Что делает: каждый shard `linux-tests` гонит свою часть изменённых файлов, только тронутые test-ы, по 10 раз, и
+  пишет JSON report vitest; вторая строка валит шаг, когда `-t` не нашёл ни одного test-а в файле из этого report-а.
 - Почему здесь: Linux — самый дешёвый runner и не critical path (`linux-tests` ≈ 4–5 min против ≈ 14.5 min Windows).
 - Без него: test с гонкой зелёный в одном прогоне PR и красный в push run-е.
 - Требование: [Что сделать, п. 3](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#что-сделать)
 - Риски и пробелы test-ов: повтор на Mac сделал старый test #2317 красным (6 timeout-ов из 10), на Linux runner-е не
-  проверен; Harness shell test-ы не повторяются.
+  проверен; Harness shell test-ы не повторяются. Reporter-ы из командной строки заменяют reporter-ы `vitest.config.ts`
+  только в этом шаге: timings первого шага остаются, строки FLAKY повтора не печатаются.
 
-## 7. Что сознательно не меняли
+## 7. Проверка, что `-t` что-то нашёл
+
+Code: `scripts/ci-scope.mjs:850-855` · key lines: 853
+
+```js
+export function unmatchedFiles(report, pattern) {
+  const matches = new RegExp(pattern)
+  return (report.testResults ?? [])
+    .filter((file) => !(file.assertionResults ?? []).some((test) => matches.test([...(test.ancestorTitles ?? []), test.title].join(' > '))))
+    .map((file) => file.name)
+}
+```
+
+- Что делает: по JSON report-у vitest находит файлы, ни один test которых не подходит под `-t`; названия describe-ов и
+  test-а соединены через ` > `, как их сравнивает vitest. Test, который `-t` нашёл, а `skipIf` пропустил, считается найденным.
+- Почему здесь: название читается из исходника построчно; прочитанное неверно не находит test, vitest пропускает весь
+  файл и выходит с 0 — шаг был бы зелёным без единого повтора (review PR, находка 3).
+- Без него: неверное название тихо отключает повтор.
+- Требование: [Что сделать, п. 3](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#что-сделать)
+- Риски и пробелы test-ов: проверка по файлу, не по названию — если из файла прочитаны два названия и одно верное,
+  второе может не повториться незамеченным.
+
+## 8. Что сознательно не меняли
 
 - Расписанный job, который открывает PR с новой Node: PR от `GITHUB_TOKEN` не запускает CI, нужен секрет.
 - Число shard-ов `macos-e2e` на PR: решение — за владельцем, вместе с ценой п. 2.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts`: на исходниках
   `origin/main` (новые test-ы) exit 1, 40 failed; после правки exit 0, 457 passed.
-- 17 мутантов (`ci-scope.mjs`, `ci.yml`, `windows-tests.yml`) — все убиты.
+- 17 мутантов (`ci-scope.mjs`, `ci.yml`, `windows-tests.yml`) — все убиты; после review ещё 13 — все убиты.
+- Шаг повтора локально с настоящим vitest: верные названия — exit 0, одно неверное — exit 1 с именем файла.
 - Старый test #2317 командой шага на дереве 6e602a77f — exit 1 (6 из 10 timeout-ов).
 - `pnpm lint`, `pnpm typecheck`, `node scripts/check-personal.mjs`, `evidence-check --changed` — exit 0.
 

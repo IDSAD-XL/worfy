@@ -63,7 +63,7 @@ pnpm test:e2e       # builds the app, then Playwright against it
 pnpm test:package   # packages the app and tests the packaged build
 ```
 
-Node.js 24 is required, and of that line 24.15 or newer. `engines.node` of `package.json` is `>=24`, and `.nvmrc` names the exact 24.x that every CI job installs; four dependencies in `pnpm-lock.yaml`, jsdom among them, accept nothing in that line below 24.15. `engineStrict` in `pnpm-workspace.yaml` holds pnpm to both: under a Node.js they do not accept, `pnpm install` stops before it installs anything, with `ERR_PNPM_UNSUPPORTED_ENGINE`. The tests always run under the Node of Electron, which is 24; the scripts (`pnpm install:stable`, `postinstall`) run under the Node.js of the system.
+Node.js 24 is required, and of that line 24.15 or newer. `engines.node` of `package.json` is `>=24`, and `.nvmrc` names the exact 24.x that every CI job of lint, tests and builds installs (the jobs `changes` and `ci-ok`, which only decide what runs and read the results, run their scripts on the Node of the runner image); four dependencies in `pnpm-lock.yaml`, jsdom among them, accept nothing in that line below 24.15. `engineStrict` in `pnpm-workspace.yaml` holds pnpm to both: under a Node.js they do not accept, `pnpm install` stops before it installs anything, with `ERR_PNPM_UNSUPPORTED_ENGINE`. The tests always run under the Node of Electron, which is 24; the scripts (`pnpm install:stable`, `postinstall`) run under the Node.js of the system.
 
 On macOS: Node.js 24 with nvm (`nvm install` in the repository reads `.nvmrc`) or the macOS installer of the newest 24.x from <https://nodejs.org/dist/latest-v24.x/>; pnpm with `corepack enable pnpm` or `npm install -g pnpm@<version>`.
 

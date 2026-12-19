@@ -113,7 +113,13 @@ again, one shard», `--repeats 9` (каждый test 10 раз), каждый sh
 `-t`), не весь файл: `harness-install.test.ts` идёт 136 s на Linux, весь файл ×10 — около 23 min. Linux — потому что
 дешевле macOS и Windows и не critical path (`linux-tests` ≈ 4–5 min против ≈ 14.5 min у `windows (harness-scripts 2/3)`).
 Правка helper-а, hook-а или import-а test-а не повторяется (только один прогон на трёх системах) — граница записана `shortcut:`-комментарием
-у `changedTestPattern` в `ci-scope.mjs`. **Проверка на старом test-е #2317:** дерево `git archive 6e602a77f` с `node_modules` этой ветки, команда
+у `changedTestPattern` в `ci-scope.mjs`; такой файл (и test, у которого название на строке после `it(`) называет note
+`ci-scope`: «the changed lines of … name no test». В `changed-tests` идут только файлы, из которых прочитано название, и
+шаг падает, когда `-t` не нашёл ни одного test-а в одном из них (`node scripts/ci-scope.mjs --repeated` по JSON report-у
+vitest; test, пропущенный на этой системе через `skipIf`, считается найденным): иначе название, прочитанное неверно,
+дало бы зелёный шаг без единого повтора. Файлы shell test-ов Harness (`harness-scripts-<n>.test.ts`) не идут ни в
+`macos-tests`, ни в повтор: в `macos-tests` такой файл один оставлял vitest без файлов (`WORFY_TEST_EXCLUDE`) и валил
+job; на Linux и Windows их гоняют свои шаги. **Проверка на старом test-е #2317:** дерево `git archive 6e602a77f` с `node_modules` этой ветки, команда
 шага: `WORFY_TEST_FILES=test/contract/harness-install.test.ts node scripts/vitest-electron.mjs --shard=1/1 --repeats 9 -t
 "<8 названий, которые changedTestNames даёт по diff 6e602a77f^..6e602a77f>"` — **exit 1**: «during an install it waits for
 the install…» — timeout 45 s в 6 из 10 повторов, 7 остальных новых test-ов зелёные; тот же test одним прогоном — exit 0.
