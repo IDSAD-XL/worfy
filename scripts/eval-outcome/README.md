@@ -29,7 +29,8 @@ and the arguments after `--`. `--max-cost-usd` is required; `--ablation`, `--eva
 `--output-dir`, `--model` and `--judge-model` are fixed and refused. With no task folder it says so
 and exits 1 without calling claude. The result goes to `scripts/eval-outcome/results/<time>/`
 (`EVAL_OUTCOME_RESULTS` names another folder). After the call it scores the result (`--no-score`
-skips that); to score again:
+skips that), then removes the folders claude kept for the runs (see "The kept runs"). The score reads
+those folders, so to score again later, give `--keep-temp` (or `--no-score`) and then:
 
 ```bash
 node scripts/eval-outcome-score.mjs scripts/eval-outcome/results/<time>
@@ -189,6 +190,16 @@ A run that `claude plugin eval` reports with an error, or without a trace, is li
 (`0o100`) while it copies `sealed/home`, then puts the mode back in a `finally`; every check runs on
 the copy. The copy is synchronous, so a signal is handled only after it: the handlers of the scorer
 and of `pnpm eval:outcome` just note the signal and defer the exit until the run in hand is done.
+
+`pnpm eval:outcome` removes the kept folders of its calls as it exits, on every path after a call: a
+scored result, a score with problems, a profile of `--compare-profiles` that did not reach the
+plugin, a signal. It opens the folder and `sealed/` first and removes only a folder whose real path
+lies right inside a temporary folder; any other is left in place and named in the output
+(`removeKeptRuns` of `scripts/eval-trace-excerpt.mjs`, shared with `pnpm eval:harness`). It finds the
+folders through `aggregate-result.json`: a call that ended without one (claude failed or was stopped
+mid-call) leaves its run folders, if any, in place, and the output says so and where they would be
+(`<tmpdir>/e-*`, `/tmp/e-*`); the script does not guess which folders there are its own.
+`--keep-temp` of the user and `--no-score` keep them all and say so.
 
 ## Free check against the reference solutions
 
