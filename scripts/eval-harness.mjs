@@ -79,6 +79,12 @@
 // `eval:harness <tag>: no aggregate-result.json`. A report with more cases than the call chose, or with
 // a case it did not choose, ends its line with `, cases mismatch: report <n>, chosen <m>` and makes
 // the exit code at least 1; otherwise the exit code does not depend on these lines.
+// The trace of a failed run (worfy-polish ticket 251): each call gets --keep-temp, and after it every run of its
+// report that failed a grader of `type: regex`, `target: trace` gets an excerpt of its trace in
+// <output dir>/trace-excerpts.json — the Bash commands and the edited paths of the agent and its subagents, home
+// folders as ~, personal values masked by harness/lib/privacy.cjs, capped in size (scripts/eval-trace-excerpt.mjs).
+// Then the kept folders of all runs of the call are removed; one that is not right inside a temporary folder is
+// left in place and named.
 // The record of the run (epic worfy-harness-eval, ticket 03): a full run — no --case, --tag or --changed —
 // that got at least one report writes <time>-<commit>.json and .md into evals-history/ next to the
 // Harness under test (the root of this repository without HARNESS_DIR), by scripts/eval-history.mjs:
@@ -98,6 +104,7 @@ import { fileURLToPath } from 'node:url'
 import { casesFor, coverageProblems, fixtureUsers, readCoverage } from './eval-harness-coverage.mjs'
 import { HISTORY_FOLDER, historyRecord, writeHistory } from './eval-history.mjs'
 import { billingFor, checkVersion, claudeBinary, cleanEnv, gitFolder, gitForRuns, JUDGE_MODEL, pluginCopy, REGULAR_MODEL, runClaude, takeBilling } from './eval-run-env.mjs'
+import { removeKeptRuns, writeTraceExcerpts } from './eval-trace-excerpt.mjs'
 import { removeTree } from './remove-tree.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -113,6 +120,8 @@ const COMMON = [
   '--ablation', 'none',
   '--threshold', '0.8',
   '--no-publish',
+  // The trace of each run stays until this script has read it: the excerpts of failed trace graders, below.
+  '--keep-temp',
   '--model', REGULAR_MODEL,
   '--judge-model', JUDGE_MODEL,
 ]
@@ -502,6 +511,15 @@ try {
     process.stdout.write(`eval:harness: ${call.name} exited ${code}\n`)
     worst = Math.max(worst, code)
     outputs.push({ ...call, outputDir, granted: left })
+    // Before the next call, so that the kept folders of one call are gone before the next one keeps its own; a
+    // failure here costs the excerpt, never the calls after it.
+    try {
+      const excerpt = writeTraceExcerpts(outputDir)
+      if (excerpt) process.stdout.write(`eval:harness: ${call.name} — the trace excerpt of ${excerpt.runs} run(s) that failed a trace grader: ${excerpt.file}\n`)
+    } catch (error) {
+      process.stdout.write(`eval:harness: ${call.name} — no trace excerpt: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
+    for (const line of removeKeptRuns(outputDir)) process.stdout.write(`eval:harness: ${call.name} — ${line}\n`)
   }
   await signalsHandled()
   if (stopped) worst = Math.max(worst, 128 + (constants.signals[stopped] ?? constants.signals.SIGTERM))

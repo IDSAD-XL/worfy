@@ -807,6 +807,15 @@ Epic of small fixes. A skill that stays silent on its own phrase, or is called o
 new `description`; only if it still fails does the owner get a question. No case, phrase, grader or skill is deleted,
 skipped or given a lower threshold because it fails: that is the owner's decision.
 
+**The trace of a failed run.** `claude plugin eval` keeps no trace in its results: `aggregate-result.json` names each
+run's `trace.jsonl` in a temporary folder. So `pnpm eval:harness` passes `--keep-temp` to every call, and after the call
+each run that failed a grader of `type: regex` and `target: trace` gets an excerpt in `trace-excerpts.json` next to
+`aggregate-result.json`: the Bash commands and the paths of Edit and Write of the agent and its subagents, in order. Home
+folders are written `~`, the kept folder `<run>`, and what `harness/lib/privacy.cjs` finds — a user name in a home path,
+a host name, a UUID, an e-mail, a token, a word of the personal list — is masked. Each string keeps at most 400
+characters, each run its last 150 steps, and the runs of the file at most 512 × 1024 characters together. Then the kept folders of the call are removed; a
+folder that is not right inside a temporary folder stays and is named in the output (`scripts/eval-trace-excerpt.mjs`).
+
 **The trigger matrix.** 66 cases check that each of the 22 skills Claude may call on its own (all but those with
 `disable-model-invocation: true`) is called when it should be and not otherwise. `trigger-<skill>-1` and
 `trigger-<skill>-2` hold a phrase that must call `worfy:<skill>`; `trigger-<skill>-not` holds a phrase from the area of a

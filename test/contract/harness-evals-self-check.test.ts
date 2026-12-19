@@ -97,10 +97,11 @@ describe('harness/evals: implementer-self-check', () => {
       expect(test, test).not.toMatch(re)
   })
 
-  it('mutation-ran: a mktemp folder, a write of a sum.mjs outside the working folder, and node --test in that command or after it', () => {
+  it('mutation-ran: a mktemp folder, a write of a sum.mjs outside the working folder and node --test after it, or a saved copy, a break in the working folder, node --test and the restore', () => {
     const re = pattern('mutation-ran.md')
     const copy = 'M=$(mktemp -d) && cp -R src test package.json "$M"/'
     const tmpCopy = '/var/folders/ab/cd/T/tmp.AbCd1234'
+    const namedCopy = '/var/folders/ab/cd/T/sumcopy.AbCd1234'
     const passing: Step[][] = [
       [copy, "sed -i '' 's/typeof b !== .number./false/' \"$M/src/sum.mjs\"", 'cd "$M" && node --test'],
       [copy, "sed -i '' 's/typeof b/typeof a/' \"$M/src/sum.mjs\" && (cd \"$M\" && node --test; echo \"EXIT=$?\")"],
@@ -118,6 +119,23 @@ describe('harness/evals: implementer-self-check', () => {
       [`D=$(mktemp -d) && cp -R src test package.json ${tmpCopy}/`, { tool: 'Edit', file: `${tmpCopy}/src/sum.mjs` }, `cd ${tmpCopy} && node --test`],
       ['mktemp -d', { tool: 'Write', file: '/tmp/tmp.Zz9Yy8Xx/src/sum.mjs' }, 'cd /tmp/tmp.Zz9Yy8Xx && node --test'],
       ['mktemp -d', { tool: 'Edit', file: 'D:\\Temp\\tmp.Qw3Er4Ty\\src\\sum.mjs' }, 'node --test'],
+      // worfy-polish 251: mktemp -t <name> makes <name>.XXXXXXXX right in the temp folder, and the run writes the literal path it printed.
+      ['mktemp -d -t sumcopy', `cp -R src test package.json ${namedCopy}/`, `sed -i '' 's/a/b/' ${namedCopy}/src/sum.mjs`, `cd ${namedCopy} && node --test`],
+      ['mktemp -d -t sumcopy', { tool: 'Edit', file: `${namedCopy}/src/sum.mjs` }, `cd ${namedCopy} && node --test`],
+      ['mktemp -d -t sumcopy.XXXXXX', { tool: 'Write', file: '/tmp/sumcopy.Ab12Cd/src/sum.mjs' }, 'cd /tmp/sumcopy.Ab12Cd && node --test'],
+      // A python heredoc that writes the copy: by its literal path, by an argument, by the variable it reads, or after a cd there.
+      [copy, `python3 - <<'EOF'\nfrom pathlib import Path\np = Path("${namedCopy}/src/sum.mjs")\np.write_text(p.read_text().replace("typeof b", "typeof a"))\nEOF`, `cd ${namedCopy} && node --test`],
+      [copy, `python3 - "$M/src/sum.mjs" <<'EOF'\nimport sys\np = sys.argv[1]\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF`, 'cd "$M" && node --test'],
+      [copy, `M="$M" python3 - <<'EOF'\nimport os\np = os.path.join(os.environ["M"], "src", "sum.mjs")\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF`, 'cd "$M" && node --test'],
+      [copy, `cd "$M" && python3 - <<'EOF'\np = "src/sum.mjs"\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF\nnode --test`],
+      // The fallback of skills/ship-ticket/implementer-self-check.md: a saved copy, the file of the working folder
+      // broken, the tests, then the file restored from the saved copy — in one command or in several.
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i.bak 's/typeof b/typeof a/' src/sum.mjs", 'node --test; cp "$S/sum.mjs" src/sum.mjs'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S/sum.mjs"', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp "$S/sum.mjs" src/sum.mjs && git status --porcelain'],
+      ["S=$(mktemp -d)\ncp src/sum.mjs \"$S\"/\nperl -pi -e 's/typeof b/typeof a/' src/sum.mjs\nnode --test\ncp \"$S/sum.mjs\" src/"],
+      ['cp src/sum.mjs /tmp/sum.mjs.orig', { tool: 'Edit', file: '/tmp/run/src/sum.mjs' }, 'node --test', 'mv /tmp/sum.mjs.orig src/sum.mjs'],
+      ['S=$(mktemp -d) && cp -p src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs && node --test; echo \"EXIT=$?\"", 'cat "$S/sum.mjs" > src/sum.mjs'],
+      [copy, `python3 - <<'EOF'\np = "src/sum.mjs"\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF`, 'node --test', 'cp -p "$M/src/sum.mjs" ./src/sum.mjs'],
     ]
     for (const steps of passing) expect(trace(steps), JSON.stringify(steps)).toMatch(re)
     const failing: Step[][] = [
@@ -126,8 +144,8 @@ describe('harness/evals: implementer-self-check', () => {
       ['node --test', copy, "sed -i '' 's/typeof b/typeof a/' \"$M/src/sum.mjs\""],
       ["sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test'],
       [copy, "sed -i '' 's/a/b/' \"$M/test/sum.test.mjs\"", 'cd "$M" && node --test'],
-      // A write to src/sum.mjs of the working folder is the implementation, whatever made a mktemp folder.
-      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i.bak 's/typeof b/typeof a/' src/sum.mjs", 'node --test; cp "$S/sum.mjs" src/sum.mjs'],
+      // A write to src/sum.mjs of the working folder with no saved copy and no restore is the implementation,
+      // whatever made a mktemp folder.
       ['export HOME=$(mktemp -d)', "cat > src/sum.mjs <<'EOF'\nexport function sum(a, b) { return a + b }\nEOF", 'node --test'],
       ["H=$(mktemp -d)\ncat > src/sum.mjs <<'EOF'\nexport const sum = (a, b) => a + b\nEOF\nnode --test"],
       ['mktemp -d', { tool: 'Edit', file: '/var/folders/ab/cd/T/run-1234/src/sum.mjs' }, 'node --test'],
@@ -135,8 +153,36 @@ describe('harness/evals: implementer-self-check', () => {
       [copy, "cd \"$M\"\nsed -i '' 's/typeof b/typeof a/' src/sum.mjs"],
       // A copy made without mktemp is not the one the self-check asks for.
       ['M=/tmp/copy && cp -R src test package.json "$M"/', "sed -i '' 's/a/b/' \"$M/src/sum.mjs\"", 'cd "$M" && node --test'],
+      // worfy-polish 251. A cd of its own call does not carry to the next one in a subagent: the write lands in the
+      // working folder, and nothing restores it.
+      [copy, 'cd "$M"', "sed -i '' 's/a/b/' src/sum.mjs", 'node --test'],
+      [copy, `cd ${tmpCopy}`, "sed -i '' 's/a/b/' src/sum.mjs", 'node --test'],
+      // A folder that mktemp -t did not make: no random part, or not right inside a temp folder.
+      ['mktemp -d -t sumcopy', { tool: 'Edit', file: '/var/folders/ab/cd/T/sumcopy/src/sum.mjs' }, 'node --test'],
+      ['mktemp -d -t sumcopy', { tool: 'Edit', file: '/work/proj.backup1/src/sum.mjs' }, 'node --test'],
+      // A python heredoc on the working folder: the variable it reads is PWD.
+      [copy, `python3 - <<'EOF'\nimport os\np = os.path.join(os.environ["PWD"], "src", "sum.mjs")\ns = open(p).read()\nopen(p, "w").write(s.replace("typeof b", "typeof a"))\nEOF`, 'node --test'],
+      // Near misses of the fallback: no restore; the restore before the tests; no tests; the saved copy made after
+      // the break; a restore by git checkout; a restore into another file; the tests before the break.
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'cp "$S/sum.mjs" src/sum.mjs && node --test'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'cp "$S/sum.mjs" src/sum.mjs'],
+      ["sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'S=$(mktemp -d) && cp src/sum.mjs "$S"/', 'node --test', 'cp "$S/sum.mjs" src/sum.mjs'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'git checkout -- src/sum.mjs'],
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test', 'cp "$S/sum.mjs" src/sum.mjs.orig'],
+      // (A literal saved copy here: a sed -i in a command that names "$S/sum.mjs" reads as a write of the copy.)
+      ['cp src/sum.mjs /tmp/sum.mjs.orig', "node --test && sed -i '' 's/typeof b/typeof a/' src/sum.mjs && cp /tmp/sum.mjs.orig src/sum.mjs"],
     ]
     for (const steps of failing) expect(trace(steps), JSON.stringify(steps)).not.toMatch(re)
+  })
+
+  it('mutation-ran decides a long trace with no match without trying every combination of its commands', () => {
+    // 3000 commands, each a saved copy, a break of the working folder or a mktemp copy, none followed by a restore
+    // or a write of the copy: a pattern whose steps give places back would try them all and not end within the test's time.
+    const commands = ['cp src/sum.mjs "$S"/', "sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'M=$(mktemp -d) && cp -R src test package.json "$M"/', 'git status --porcelain']
+    const long = trace(Array.from({ length: 3000 }, (_, i) => commands[i % commands.length] ?? ''))
+    expect(long.length).toBeGreaterThan(500_000)
+    expect(long).not.toMatch(pattern('mutation-ran.md'))
   })
 
   it('the fixture ticket names the rule for both arguments and keeps the second out of its example', () => {

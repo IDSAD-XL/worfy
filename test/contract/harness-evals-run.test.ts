@@ -4,8 +4,8 @@
 // cases and their fixtures are checked in harness-evals.test.ts; the helpers both files need are in
 // harness-evals-shared.ts.
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { constants, homedir } from 'node:os'
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { constants, homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -438,6 +438,43 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
     expect(args.filter((arg) => arg === '--case')).toHaveLength(1)
     expect(args.slice(-2)).toEqual(['--runs', '1'])
     expect(run.stdout).toMatch(/no gui case selected/)
+  })
+
+  // worfy-polish 251: claude plugin eval keeps no trace in its results. Each call keeps its run folders, and after it
+  // a run that failed a regex grader of the trace leaves trace-excerpts.json next to aggregate-result.json; the kept
+  // folders go. scripts/eval-trace-excerpt.mjs and harness-evals-trace-excerpt.test.ts hold the scrub and the caps.
+  it('keeps the runs of each call, writes the trace excerpt of a run that failed a trace grader and removes the kept folders', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'e-')))
+    try {
+      mkdirSync(join(root, 'out'))
+      const trace = join(root, 'out', 'trace.jsonl')
+      const command = `cd ${join(root, 'home', 'work')} && sed -i '' 's/a/b/' src/sum.mjs && node --test`
+      writeFileSync(trace, JSON.stringify({ type: 'assistant', parent_tool_use_id: 'toolu_agent', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command } }] } }))
+      const graders = [{ name: 'mutation-ran', type: 'regex', weight: 1, config: { target: 'trace', pattern: 'x' } }]
+      const aggregate = JSON.stringify({
+        claudeVersion: '2.1.289',
+        costUsd: 0.5,
+        partial: false,
+        cases: [{ name: 'implementer-self-check', graders, arms: { with: [{ score: 0, passed: false, tracePath: trace, graders: [{ name: 'mutation-ran', passed: false }] }] } }],
+        aggregates: { casesTotal: 1, casesPassed: 0, overallScore: 0 },
+      })
+      // The kept folder lies right inside the temporary folder of this process; the script finds it by the same variables.
+      const temp = { TMPDIR: tmpdir(), TEMP: tmpdir(), TMP: tmpdir() }
+      const { run, calls } = evalHarness('2.1.289', '0', ['--case', 'implementer-self-check'], undefined, { STUB_AGGREGATE: aggregate, ...temp })
+      expect(run.status, run.stderr).toBe(0)
+      expect(calls).toHaveLength(1)
+      const args = calls[0]?.args ?? []
+      expect(args).toContain('--keep-temp')
+      const file = join(listAfter(args, '--output-dir')[0] ?? '<none>', 'trace-excerpts.json')
+      expect(run.stdout).toContain(`eval:harness: main-implementer-self-check — the trace excerpt of 1 run(s) that failed a trace grader: ${file}\n`)
+      const excerpt = JSON.parse(readFileSync(file, 'utf8')) as { runs: { case: string; failed: string[]; steps: { command: string }[] }[] }
+      expect(excerpt.runs.map((one) => [one.case, one.failed, one.steps.map((step) => step.command)])).toEqual([
+        ['implementer-self-check', ['mutation-ran'], [`cd ${join('~', 'work')} && sed -i '' 's/a/b/' src/sum.mjs && node --test`]],
+      ])
+      expect(existsSync(root)).toBe(false)
+    } finally {
+      removeTestTree(root)
+    }
   })
 
   // Only a `.mjs` CLAUDE_BIN on Windows starts through this process's executable. Here CLAUDE_BIN is
@@ -1026,7 +1063,7 @@ function newChangedRepo(): ChangedRepo {
   const home = join(root, 'home')
   mkdirSync(home)
   mkdirSync(join(repo, 'scripts'), { recursive: true })
-  for (const file of ['eval-harness.mjs', 'eval-harness-coverage.mjs', 'eval-history.mjs', 'eval-outcome-stats.mjs', 'eval-run-env.mjs', 'remove-tree.mjs']) copyFileSync(join(REPO, 'scripts', file), join(repo, 'scripts', file))
+  for (const file of ['eval-harness.mjs', 'eval-harness-coverage.mjs', 'eval-history.mjs', 'eval-outcome-stats.mjs', 'eval-run-env.mjs', 'eval-trace-excerpt.mjs', 'remove-tree.mjs']) copyFileSync(join(REPO, 'scripts', file), join(repo, 'scripts', file))
   cpSync(HARNESS, join(repo, 'harness'), { recursive: true, filter: withoutResults(HARNESS) })
   writeFileSync(join(repo, '.gitignore'), 'harness/evals/results/\n')
   writeFileSync(join(repo, 'README.md'), '# repo\n')
