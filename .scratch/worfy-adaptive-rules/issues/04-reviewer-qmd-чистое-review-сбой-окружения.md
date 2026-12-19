@@ -60,13 +60,17 @@ Source: [spec.md](../spec.md), «Таблица решений», A4 (сторо
       в `harness/agents/reviewer.md:46-52` и его проверки в `agents-text.test.sh` остаются прежними.
 - [ ] Shell test: `reviewer.md` называет чистое review исходом и требует список опровергнутых утверждений с exit code
       или `path:line`; все шесть сохранённых проверок пункта 2 на месте (по фразе на каждую).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 532d566713c71628c72af30810c40e7234311722
 - [ ] Shell test: формат ответа `reviewer.md` (`:198-210`) знает строки `no evidence:` и `environment:`; абзац UI
       (`:126-140`) больше не называет недоступный Playwright находкой `[med]`; обязательные снимки дают
       `REJECTED: no evidence:`.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 532d566713c71628c72af30810c40e7234311722
 - [ ] Shell test: пункт Code story — в разделе `### Lens: documentation` файла `reviewer.md`; раздел
       `### Lens: implementer's report` ссылается на него и велит Verifier-у Wave проверять её самому.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 532d566713c71628c72af30810c40e7234311722
 - [ ] Mutant: вернуть «[med] finding» для недоступного Playwright — test красный; убрать строку про Verifier — test
       красный.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 on the change, exit 1 on each of 25 mutants in a copy of harness/ · mac - · 532d566713c71628c72af30810c40e7234311722
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
