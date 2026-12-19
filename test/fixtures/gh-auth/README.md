@@ -17,3 +17,14 @@ is masked (`gho_****…`), the request and client ids are zeros, no organization
 | `auth-status-gh-token-invalid-no-login` | a `GH_TOKEN` that does not work and no stored account |
 | `auth-status-no-login` | no token and no stored account |
 | `auth-token-user-no-login` | `gh auth token -u carol`, an account gh has no login for |
+
+The SSO cases of ticket 06 are not recorded: the tester's answer of ticket 02 (`sso-probe.sh` on an organization with
+SAML single sign-on) has not come yet. They are written from GitHub's documentation of the `X-GitHub-SSO` header
+(REST API, "Authenticating with SAML single sign-on") and from what gh's `api` command prints for it; the organization
+is `acme`, the authorization request id is zeros, the organization ids are invented. When ticket 02's fixtures come,
+they replace these.
+
+| Case | What ran |
+|---|---|
+| `api-sso-required` | `gh api -i repos/acme/web` with a token not authorized for acme's SAML SSO: 403, `X-Github-Sso: required; url=…` |
+| `search-sso-partial-results` | `gh api graphql -i` search with such a token: 200, `X-Github-Sso: partial-results; organizations=…` |

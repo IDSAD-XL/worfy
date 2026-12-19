@@ -584,8 +584,9 @@ async function ghAuth(deps: CheckDeps, machine: Machine, timeoutMs: number): Pro
 // repository, with the same gh and environment. It names the token's source — the account's keyring,
 // GH_TOKEN or GITHUB_TOKEN of the environment, gh's active account — and never a token. Without an
 // account, "Use <login>" is offered when exactly one login gh has on github.com may push to every
-// repository; the click writes `github.account` (src/main/first-run/actions.ts). Nothing here writes,
-// signs in or changes an environment variable.
+// repository; the click writes `github.account` (src/main/first-run/actions.ts). A 403 of an organization's SAML
+// SSO (ticket 06) names the organization and offers Open link with the page of the `X-GitHub-SSO` header, which
+// auth-diagnosis has checked is GitHub's own. Nothing here writes, signs in or changes an environment variable.
 
 /** A Project of this Machine with its origin on github.com. */
 export interface GithubProject {
@@ -662,6 +663,9 @@ function signInAs(login: string, variable: string | null, platform: NodeJS.Platf
 /** Who a repository answered: the account, the variable, or gh's active account. */
 const whoOf = (source: TokenSource): string => (source.kind === 'account' ? source.login : source.kind === 'environment' ? `the token of ${source.variable}` : "gh's active account")
 
+/** Where the token comes from, after "the token from": the variable, the account's keyring, or gh's active account. */
+const tokenFrom = (source: TokenSource): string => (source.kind === 'account' ? `gh's keyring for ${source.login}` : source.kind === 'environment' ? source.variable : "gh's active account")
+
 /** The row of a Project, without its id, group and level. */
 async function githubAccess(project: GithubProject, deps: GithubAccessDeps, platform: NodeJS.Platform): Promise<{ found: Row; environmentTokenOnly: boolean }> {
   const result = (found: Row, environmentTokenOnly = false): { found: Row; environmentTokenOnly: boolean } => ({ found, environmentTokenOnly })
@@ -701,6 +705,14 @@ async function githubAccess(project: GithubProject, deps: GithubAccessDeps, plat
     const who = source.kind === 'account' ? source.login : "gh's active account"
     if (variable !== null) return result(row('fail', detail, `Sign in again as ${who}: gh auth login refuses while ${variable} is set, so run it without the variable`, signInWithoutVariables(platform)))
     return result(row('fail', detail, `Sign in again with gh auth login as ${who}`, 'gh auth login', [action('gh-login', 'Sign in…')]))
+  }
+  const sso = answers.flatMap(({ slug, access }) => (access.kind === 'sso' ? [{ organization: access.organization ?? slug.split('/')[0] ?? slug, url: access.url }] : []))
+  if (sso.length > 0) {
+    // An organization's SAML SSO (ticket 06): only the person authorizes the token, on GitHub's page the header names.
+    const organizations = [...new Set(sso.map((each) => each.organization))].join(', ')
+    const link = sso.find((each) => each.url !== null)?.url ?? null
+    const hint = link === null ? `Authorize the token for ${organizations}: Configure SSO of the token on GitHub` : `Authorize the token for ${organizations}`
+    return result(row('fail', `GitHub refused: the token from ${tokenFrom(source)} is not authorized for ${organizations}`, hint, null, link === null ? [] : [{ id: 'open-link', label: 'Open link', url: link }]))
   }
   const denied = answers.filter((each) => each.access.kind === 'no-access' || each.access.kind === 'refused')
   if (denied.length > 0) {

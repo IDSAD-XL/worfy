@@ -2,8 +2,9 @@
 // ticket 05), on the gh stand-in (test/fixtures/gh/gh-stub.mjs, as WORFY_GH names it): no account and one login
 // with push → fixable with "Use <login>"; two logins with push → needs-user; an account gh has no login for →
 // critical with Sign in…; 401; 404; no network and 5xx → unknown. "Use <login>" writes github.account through
-// bin/profile-set (a recording stand-in here) and the row is ok after it. A known token never reaches a row, a
-// log line or an error. Nothing reaches GitHub, the machine's gh or the real Profile.
+// bin/profile-set (a recording stand-in here) and the row is ok after it. An organization's SAML SSO (ticket 06)
+// → needs-user with Open link. A known token never reaches a row, a log line or an error, the SSO link never a log
+// line. Nothing reaches GitHub, the machine's gh or the real Profile.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
@@ -60,6 +61,8 @@ interface Setup {
   hang?: boolean
   /** The origin of each folder of the Project, by its name; acme/app for any other. */
   origins?: Readonly<Record<string, string>>
+  /** The X-GitHub-SSO header of `api -i repos/<owner>/<repo>`, by repository (sso.json of the stand-in). */
+  sso?: Readonly<Record<string, string>>
 }
 
 /**
@@ -77,6 +80,7 @@ function world(setup: Setup): { deps: GithubAccessDeps; dir: string; profile: { 
   const stub = ghWorld(join(root, `world-${Math.random().toString(36).slice(2)}`), { accounts: setup.accounts, repos: setup.repos ?? {} })
   if (setup.offline === true) writeFileSync(join(stub.dir, 'offline'), '')
   if (setup.hang === true) writeFileSync(join(stub.dir, 'hang-leak'), `http://worfy:${PROXY_PASSWORD}@proxy.invalid:3128`)
+  if (setup.sso !== undefined) writeFileSync(join(stub.dir, 'sso.json'), JSON.stringify(setup.sso))
   const env = { ...process.env, GH_TOKEN: setup.token, GITHUB_TOKEN: undefined, GH_ENTERPRISE_TOKEN: undefined, GITHUB_ENTERPRISE_TOKEN: undefined, ...stub.env }
   const profile = { account: setup.account ?? null }
   const deps: GithubAccessDeps = {
@@ -226,6 +230,52 @@ describe('GitHub access of a Project', () => {
     expect(status?.extra).toMatchObject({ GH_TOKEN: '', GITHUB_TOKEN: '' })
     const push = asked.filter((each) => each.args[0] === 'api')
     expect(push.map((each) => each.extra?.GH_TOKEN)).toEqual(expect.arrayContaining([ALICE.token, BOB.token]))
+  })
+})
+
+/** The SSO page the stand-in's X-GitHub-SSO names: an invented organization, a zeroed request id. */
+const SSO_LINK = 'https://github.com/orgs/acme/sso?authorization_request=0000000000000000'
+
+// An organization's SAML single sign-on (worfy-auth-check ticket 06). ticket 02's spike has not confirmed
+// `partial-results` on the PR inbox's search, so the row reads the REST answer of each repository alone (spec, risks).
+describe('GitHub access with SAML SSO', () => {
+  it('SSO 403 as the account: critical, needs-user, the organization named, Open link with the page of X-GitHub-SSO', async () => {
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, account: 'alice', sso: { 'acme/app': `required; url=${SSO_LINK}` } })
+    expect(checked).toMatchObject({ status: 'fail', severity: 'critical', command: null })
+    expect(checked.detail).toBe("GitHub refused: the token from gh's keyring for alice is not authorized for acme")
+    expect(checked.hint).toBe('Authorize the token for acme')
+    expect(checked.actions).toEqual([{ id: 'open-link', label: 'Open link', url: SSO_LINK }])
+    expect(checkState(checked)).toBe('needs-user')
+    // The row goes through the report's IPC contract as it is.
+    expect(firstRunReportSchema.safeParse({ checkedAt: new Date(0).toISOString(), checks: [checked] }).success).toBe(true)
+  })
+
+  it('SSO 403 to GH_TOKEN of the environment: the variable named as the source, never its value', async () => {
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, token: ALICE.token, sso: { 'acme/app': `required; url=${SSO_LINK}` } })
+    expect(checked).toMatchObject({ status: 'fail', severity: 'critical', actions: [{ id: 'open-link', url: SSO_LINK }] })
+    expect(checked.detail).toBe('GitHub refused: the token from GH_TOKEN is not authorized for acme')
+  })
+
+  it('a link of the header that is not GitHub\'s own https page is not offered: the row names the organization of the repository, no button', async () => {
+    for (const url of ['http://github.com/orgs/acme/sso', 'https://github.com.evil.example/orgs/acme/sso', 'https://evil.example/orgs/acme/sso']) {
+      const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, account: 'alice', sso: { 'acme/app': `required; url=${url}` } })
+      expect(checked).toMatchObject({ status: 'fail', severity: 'critical', actions: [] })
+      expect(checked.detail).toBe("GitHub refused: the token from gh's keyring for alice is not authorized for acme")
+      expect(checked.hint).toBe('Authorize the token for acme: Configure SSO of the token on GitHub')
+      expect(JSON.stringify(checked)).not.toContain('evil.example')
+      expect(checkState(checked)).toBe('needs-user')
+    }
+  })
+
+  it('`partial-results` on the answer of a repository the token reaches: ok, as without the header', async () => {
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, account: 'alice', sso: { 'acme/app': 'partial-results; organizations=1001,1002' } })
+    expect(checked).toMatchObject({ status: 'ok', severity: 'critical', actions: [] })
+  })
+
+  it('a 401 stays a token that does not work, though the repository has SSO', async () => {
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, token: BAD, sso: { 'acme/app': `required; url=${SSO_LINK}` } })
+    expect(checked).toMatchObject({ status: 'fail', severity: 'critical' })
+    expect(checked.detail).toBe('GH_TOKEN from the environment does not work (HTTP 401)')
   })
 })
 
@@ -401,6 +451,9 @@ describe('no token reaches a row, a log line or an error', () => {
       // gh that never ends: its time limit rejects with the first line of its stderr (ghRunner), GH_TOKEN and a proxy password in it.
       { accounts: [ALICE], account: 'alice', hang: true },
       { accounts: [ALICE], repos: { 'acme/app': { alice: true } }, hang: true },
+      // SSO (ticket 06): the stand-in prints the token in the body and the link on gh's stderr.
+      { accounts: [ALICE], repos: { 'acme/app': { alice: true } }, account: 'alice', sso: { 'acme/app': `required; url=${SSO_LINK}` } },
+      { accounts: [ALICE], repos: { 'acme/app': { alice: true } }, token: ALICE.token, sso: { 'acme/app': `required; url=${SSO_LINK}` } },
     ]
     const seen: unknown[] = []
     for (const setup of cases) {
@@ -436,5 +489,12 @@ describe('no token reaches a row, a log line or an error', () => {
     expect(hungRow).toMatchObject({ status: 'unknown', severity: 'non-critical' })
     expect(hungRow?.detail).toContain('proxyconnect tcp')
     for (const secret of SECRETS) expect(JSON.stringify([everything, hungRow])).not.toContain(secret)
+    // The SSO link is no secret: the row's button carries it. It never goes to a log line (spec, risks).
+    expect(JSON.stringify(seen)).toContain(SSO_LINK)
+    const sso = world({ accounts: [ALICE], account: 'alice', sso: { 'acme/app': `required; url=${SSO_LINK}` } }).deps
+    const refused = await sso.gh(['api', '-i', 'repos/acme/app'], project.root, { GH_TOKEN: ALICE.token }, 'all').catch((error: unknown) => (error as { output?: string }).output ?? '')
+    expect(refused).toContain(`Authorize in your web browser:  ${SSO_LINK}`)
+    expect(refused).toContain(ALICE.token)
+    expect(JSON.stringify(printed)).not.toContain('authorization_request')
   })
 })

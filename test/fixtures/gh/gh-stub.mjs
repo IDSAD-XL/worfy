@@ -108,7 +108,11 @@
 //     (5xx too). A GH_TOKEN that tokens.json does not name is 401 "Bad credentials"; without GH_TOKEN the active
 //     account of auth-status.json answers, and with none gh's "gh auth login" text, exit 4. Above 299 gh's line on
 //     stderr and exit 1. The body carries GH_TOKEN as `stub_token` and the token of every login as `stub_tokens`,
-//     so a test can tell that worfy never shows what gh printed.
+//     so a test can tell that worfy never shows what gh printed. sso.json (worfy-auth-check ticket 06),
+//     `{"<owner>/<repo>": "<value of X-GitHub-SSO>"}`, adds that header for a token gh has: `required; url=…` answers
+//     403 with GitHub's message of SAML enforcement and gh's "Authorize in your web browser:" line on stderr, whatever
+//     repos.json says; another value (`partial-results; organizations=…`) only adds the header. The PR inbox's search
+//     that names such a repository (`repo:<owner>/<repo>`) is refused the same way: 403, the header, the message.
 //   - rest.json: REST reads of a pull request's diff (worfy-pr-review ticket 06), `{"<path with its query>": <body>}`:
 //     `api repos/<o>/<r>/pulls/<n>/files?per_page=100&page=<k>`, `…/pulls/<n>/commits?…`, `…/commits/<sha>?…` and
 //     `…/compare/<a>...<b>` with exactly one argument after `api`, answered with the body named by that path, as JSON.
@@ -283,6 +287,14 @@ function graphql() {
     return
   }
   if (query.includes('search(')) {
+    // An organization's SAML SSO (worfy-auth-check ticket 06): a search that names a repository whose sso.json value is
+    // `required…` is refused with 403 and that X-GitHub-SSO header.
+    const searched = Object.values(vars).flatMap((text) => (typeof text === 'string' ? text.split(/\s+/u) : []))
+    const sso = Object.entries(read('sso.json', {})).find(([slug, value]) => /^required\b/u.test(String(value)) && searched.includes(`repo:${slug}`))
+    if (sso !== undefined) {
+      graphqlAnswer({ message: 'Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization.' }, rateLimit, 403, { 'X-Github-Sso': sso[1] })
+      return
+    }
     const data = { viewer: { login: world.viewer }, rateLimit }
     for (const [name, text] of Object.entries(vars)) {
       if (name === 'query') continue
@@ -632,13 +644,22 @@ function repoWithHeaders(slug) {
     if (login === undefined) fail('To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.', 4)
   }
   const answers = read('repos.json', {})[slug] ?? {}
-  const answer = login === undefined ? 401 : !Object.hasOwn(answers, login) ? 404 : answers[login]
+  // An organization's SAML SSO (worfy-auth-check ticket 06): `required…` refuses a token that works, whatever repos.json says.
+  const sso = login === undefined ? undefined : read('sso.json', {})[slug]
+  const required = typeof sso === 'string' && /^required\b/u.test(sso)
+  const answer = login === undefined ? 401 : required ? 403 : !Object.hasOwn(answers, login) ? 404 : answers[login]
   const status = typeof answer === 'number' ? answer : 200
   const leak = { stub_token: fromEnv?.token ?? null, stub_tokens: Object.values(tokens) }
-  const message = status === 401 ? 'Bad credentials' : status === 404 ? 'Not Found' : status >= 500 ? 'Server Error' : 'Forbidden'
+  // GitHub's message of a token not authorized for an organization's SAML SSO.
+  const saml = 'Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization.'
+  const message = status === 401 ? 'Bad credentials' : status === 404 ? 'Not Found' : status >= 500 ? 'Server Error' : required ? saml : 'Forbidden'
   const body = status === 200 ? { full_name: slug, permissions: { push: answer === true, pull: true }, ...leak } : { message, documentation_url: 'https://docs.github.com/rest', status: String(status), ...leak }
-  process.stdout.write(`HTTP/2.0 ${status} ${reasons[status] ?? 'Unknown'}\nContent-Type: application/json; charset=utf-8\r\nX-Github-Request-Id: 0000:0000\r\n\r\n${JSON.stringify(body)}`)
+  const ssoHeader = typeof sso === 'string' ? `X-Github-Sso: ${sso}\r\n` : ''
+  process.stdout.write(`HTTP/2.0 ${status} ${reasons[status] ?? 'Unknown'}\nContent-Type: application/json; charset=utf-8\r\nX-Github-Request-Id: 0000:0000\r\n${ssoHeader}\r\n${JSON.stringify(body)}`)
   if (status === 200) return
   process.stderr.write(`gh: ${message} (HTTP ${status})\n`)
+  // gh's api command names the SSO link of the header on its own line.
+  const link = required ? /\burl=(\S+)/u.exec(sso)?.[1] : undefined
+  if (link !== undefined) process.stderr.write(`Authorize in your web browser:  ${link}\n`)
   process.exitCode = 1
 }
