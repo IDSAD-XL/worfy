@@ -511,6 +511,53 @@ describe('the Chat tab with a scroll that returns a value (worfy-polish ticket 1
   })
 })
 
+describe('the box to write and the Journal filters (mutation-2026-12-13-r14 ticket 05)', () => {
+  const box = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Message to Assistant' })
+  const sends = () => ipc.invoke.mock.calls.filter(([channel]) => channel === 'assistant.send')
+  const row = (id: string, by: 'assistant' | 'you', text: string) => ({
+    id,
+    at: NOW - 60_000,
+    by,
+    text,
+    outcome: 'done' as const,
+    cause: { itemId: 'item-1', text: 'Teammate A asks you to look at the rate-limit change', open: false },
+    duty: null,
+    rating: null,
+  })
+
+  it('a message main did not take stays in the box, and the panel stays on its tab', async () => {
+    ipc.invoke.mockImplementation(async (channel: string) => (channel === 'assistant.send' ? { ok: false, error: 'busy' } : { ok: true, value: {} }))
+    render(<AssistantPanel view={view()} />)
+    fireEvent.change(box(), { target: { value: 'hello' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(sends()).toEqual([['assistant.send', { text: 'hello' }]]))
+    await act(async () => undefined)
+    expect(box().value).toBe('hello')
+    expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('Shift+Enter starts a new line and sends nothing; Enter sends the message once', async () => {
+    render(<AssistantPanel view={view()} />)
+    fireEvent.change(box(), { target: { value: 'a' } })
+    fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })
+    await act(async () => undefined)
+    expect(sends()).toEqual([])
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(sends()).toEqual([['assistant.send', { text: 'a' }]]))
+  })
+
+  it('«Done on its own» shows only what the Assistant did, «Your actions» only what the user did', () => {
+    render(<AssistantPanel view={view({ journal: [row('j1', 'assistant', 'Muted CI'), row('j2', 'you', 'Dismissed X')] })} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done on its own' }))
+    expect(screen.queryByText('Muted CI')).not.toBeNull()
+    expect(screen.queryByText('Dismissed X')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Your actions' }))
+    expect(screen.queryByText('Dismissed X')).not.toBeNull()
+    expect(screen.queryByText('Muted CI')).toBeNull()
+  })
+})
+
 describe('the time of each message in Chat (worfy-polish ticket 171)', () => {
   // Local times, so the expected clock does not depend on the time zone the tests run in.
   const TODAY = new Date(2026, 10, 25, 18, 0).getTime()

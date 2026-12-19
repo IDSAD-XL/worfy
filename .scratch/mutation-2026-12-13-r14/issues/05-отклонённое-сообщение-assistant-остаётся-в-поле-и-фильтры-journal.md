@@ -1,7 +1,8 @@
 # 05 — сообщение, которое Assistant не принял, остаётся в поле; Shift+Enter — новая строка; фильтры Journal
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:49Z
+Branch: mutation-2026-12-13-r14/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S25-M5, S25-M6 и S25-M4
 
@@ -48,10 +49,13 @@ Main подменён через `ipc.invoke` (`:13`); панель рисует
       отдельно в своём worktree, запускает test-ы (`node scripts/vitest-electron.mjs test/unit/assistant-panel.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/assistant/AssistantPanel.tsx`) и записывает exit code с mutant-ом и
       без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-panel.test.tsx` exit 1 with each mutant (S25-M5, S25-M6, S25-M4, one at a time), exit 0 without · mac - · 6505fa7f56207fc9849d5594ecd817c184cede5c
 - [ ] Test-ы проходят через то, что видит и нажимает человек (роли и текст Testing Library), не через внутренности
       компонента; ни один существующий test не изменён; остальные test-ы файла и `test/unit/error-boundary.test.tsx`
       зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-offer.test.tsx test/unit/assistant-panel.test.tsx test/unit/assistant-speech-card.test.tsx test/unit/error-boundary.test.tsx` exit 0 · mac - · 6505fa7f56207fc9849d5594ecd817c184cede5c
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 6505fa7f56207fc9849d5594ecd817c184cede5c
 
 ## Тесты
 
@@ -63,3 +67,18 @@ Main подменён через `ipc.invoke` (`:13`); панель рисует
 - `src/renderer/assistant/AssistantPanel.tsx` — фильтры Journal (`:306`–`:307`), `Journal` (`:311`, отбор `:313`), `Composer` (`:452`, `taken` `:458`, Enter `:464`, поле `:473`).
 - `src/renderer/assistant/useAssistant.ts` — `sendMessage` (`:189`, `assistant.send` `:190`).
 - `test/unit/assistant-panel.test.tsx` — `ipc` (`:13`), `view` (`:61`), вкладка Journal (`:501`), блок Chat (`:485`).
+
+## Итог
+
+- Новый блок «the box to write and the Journal filters» в `test/unit/assistant-panel.test.tsx` (`:514`), сразу после
+  блока вкладки Chat, — три test-а: сообщение, которое main не принял (`assistant.send` → `{ ok: false, error: 'busy' }`),
+  остаётся в поле, и вкладка Chat не выбирается (`:528`); Shift+Enter ничего не отправляет, простой Enter отправляет
+  `{ text: 'a' }` один раз (`:539`); «Done on its own» показывает только запись Assistant, «Your actions» — только
+  запись человека (`:549`).
+- Код верен и сейчас: правки в `src/renderer/assistant/AssistantPanel.tsx` нет. Существующие test-ы не тронуты; файл —
+  39 passed.
+- Каждый mutant ставился отдельно, команда `node scripts/vitest-electron.mjs test/unit/assistant-panel.test.tsx`:
+  S25-M5 (`if (!taken) return` удалено, `:458`) — exit 1, красный только первый test (поле пусто вместо «hello»);
+  S25-M6 (`!event.shiftKey &&` удалено, `:464`) — exit 1, красный только второй (вызов уже после Shift+Enter);
+  S25-M4 (`row.by !== 'you'` → `true`, `:313`) — exit 1, красный только третий («Dismissed X» виден в «Done on its
+  own»). Без mutant-а — exit 0.
