@@ -1,7 +1,7 @@
 # 14 — Browser layer: `<webview>` только для страниц этого окна, адрес до `dom-ready` не теряется, iframe не пишет адрес Node
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:57Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S27-M3, S27-M4 и S27-M5
 
@@ -50,8 +50,11 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       mutant отдельно в своём worktree, запускает test-ы (`node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/canvas/overlays/BrowserLayer.tsx`) и записывает exit code с mutant-ом и
       без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx` exit 0 without mutants; exit 1 with S27-M3 (test :309 red), exit 1 with S27-M4 (test :443 red), exit 1 with S27-M5 (test :455 red), each applied alone · mac - · 226b00fde250d2f3249c6b8cf2c311e1a99fe764
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/unit/browser-viewport.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx test/unit/browser-viewport.test.tsx test/unit/browser-layer-pages.test.tsx test/unit/canvas-zoom.test.tsx` exit 0 (70 tests); diff only adds tests · mac - · 226b00fde250d2f3249c6b8cf2c311e1a99fe764
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0; ci-ok not awaited · mac - · 226b00fde250d2f3249c6b8cf2c311e1a99fe764
 
 ## Тесты
 
@@ -63,3 +66,29 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 - `src/renderer/canvas/overlays/BrowserLayer.tsx` — `waiting` (`:146`), `dom-ready` (`:181`), `navigate` (`:188`–`:190`), переход в странице (`:245`, `patchData` `:249`), отбор страниц (`:403`).
 - `src/renderer/canvas/nodes/browser-frame.ts` — `navigateBrowserPage` (`:205`).
 - `test/unit/browser-layer.test.tsx` — `main` (`:31`, `away` `:35`), `canvasTree` (`:81`), `drawCanvas` (`:96`), test `:296`.
+
+## Итог
+
+Код не менялся: три новых test-а зелёные на нынешнем коде `src/renderer/canvas/overlays/BrowserLayer.tsx`.
+
+Новые test-ы в `test/unit/browser-layer.test.tsx`, существующие не тронуты:
+
+- `:309` — Browser Live, но его страницу рисует другое окно: в этом окне нет ни одного `<webview>`. Test сначала ждёт
+  профили, иначе у страницы нет partition и `<webview>` нет и с mutant-ом.
+- `:443` — адрес, присланный `navigateBrowserPage` до `dom-ready`, уходит в `loadURL` ровно один раз после `dom-ready`
+  (у `<webview>` подменены `loadURL`, `canGoBack`, `canGoForward`).
+- `:455` — переход внутри iframe не пишет `patchData`; следующий переход самой страницы пишет, и это доказывает, что
+  слушатель уже стоял.
+
+Mutant-ы (каждый ставился отдельно в своём worktree и снимался `git checkout`), команда
+`node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx`:
+
+- без mutant-ов — exit 0, 18 passed;
+- S27-M3 (удалено `&& live.has(each.page.id)`) — exit 1, красный только test `:309`;
+- S27-M4 (удалено `else waiting = url`) — exit 1, красный только test `:443`;
+- S27-M5 (удалено `isMainFrame === false ||`) — exit 1, красный только test `:455`.
+
+Все test-ы, что импортируют `BrowserLayer.tsx` (`browser-layer`, `browser-viewport`, `browser-layer-pages`,
+`canvas-zoom`) — exit 0, 70 passed. `pnpm typecheck` и `pnpm lint` — exit 0.
+
+Не проверено: `ci-ok` на head PR — его ждёт Orchestrator. Gate fast не запускался: по брифу он на этом Mac зависает.
