@@ -290,6 +290,20 @@ describe('a question about lines of a Code story', () => {
     expect(code).toBeTruthy()
   })
 
+  it('lists an answer about lines above the first line of the fragment after the code, marked as asked about an earlier text', async () => {
+    // The fragment of the first code step shows lines 10–15; lines 5–6 lie above it, and no shown line can carry the answer.
+    kept = {
+      digest: DIGEST,
+      answers: [{ ...ANSWER, question: 'About a line above the fragment', about: { ...ANSWER.about, from: 5, to: 6 } }],
+    }
+    await atCodeStep()
+    const inCode = await screen.findByTestId('story-code-answers')
+    expect(within(inCode).getAllByTestId('line-answer').map((one) => [one.querySelector('.w-line-answer__question')?.textContent, one.dataset.earlier])).toEqual([
+      ['About a line above the fragment', 'true'],
+    ])
+    expect(within(inCode).getByText('Вопрос задан к прежнему тексту story')).toBeTruthy()
+  })
+
   it('says so when an answer that rests on the code could not link its lines', () => {
     render(<LineAnswer answer={{ ...ANSWER, lines: [] }} language="en" />)
     expect(screen.getByTestId('line-answer').textContent).toContain('The quoted lines are not linked: git named no commit of the checkout.')
