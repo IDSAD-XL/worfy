@@ -1,7 +1,8 @@
 # 04: Reviewer — чистое review как исход, дефект против сбоя окружения
 
 Type: task
-Status: claimed 2026-12-19T03:51Z
+Status: done 2026-12-19T05:44Z
+PR: #3170
 Branch: worfy-adaptive-rules/04
 Blocked by: 18
 Source: [spec.md](../spec.md), «Таблица решений», A4 (сторона Reviewer), C2, C6; «Решения владельца», 3
@@ -72,6 +73,7 @@ Source: [spec.md](../spec.md), «Таблица решений», A4 (сторо
       красный.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 on the change, exit 1 on each of 33 mutants in copies of harness/ · mac - · 998e47f452136791f8f4f3781129e4731edc66a0
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 13bfdf3 of #3170 · linux - · 13bfdf33eb2a1d773fa3d7dd7ee72d9fee29c4ad
 
 ## Тесты
 
