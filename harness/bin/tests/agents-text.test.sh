@@ -964,10 +964,7 @@ how to list them :: `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN>` pr
 what to check in each :: For each line: its `ref` exists (run the command it names and compare the exit code, open the file it names), its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the item's `needs` line, if there is one.
 a line that does not hold :: A line that does not hold is an unconfirmed claim.
 the reviewer writes none :: You write no Evidence lines yourself.
-the Code story is a claim :: - **The Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too.
-where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
-what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
-a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
+the Code story is checked by the lens documentation, or by the verifier itself :: - **The Code story** is checked by the lens documentation, its paragraph Code story; when no reviewer of the round has the lens documentation (the gate of a wave at `low` depth), check it by that paragraph yourself.
 one red mutant of a risk class repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
 what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 a risk-class rule without a risk-class entry is unconfirmed :: With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in `not_verified`, has nothing to repeat, and neither has a diff outside every class.
@@ -1077,7 +1074,7 @@ doc_at="$(line_of "$DOC_LENS")"
     || bad "reviewer: no '$DOC_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$doc_at] [$next_h2])"
 sentences "$(section "$DOC_LENS")" "lens documentation" whole <<'EOF'
 the question of the lens :: The question of the lens: does the diff change behaviour that a page from `docs.feature_pages` of the profile describes, without editing that page.
-no field, nothing to check :: With the field absent or `null` the project keeps no such pages: answer "clean" and say why.
+no field, no pages to check :: With the field absent or `null` the project keeps no such pages: the pages are clean, say why.
 how to look :: Otherwise take each behaviour the diff changes and search that folder for what the pages say about it.
 what a finding names :: A finding points at the changed line; its scenario names the page with `path:line`, the sentence that no longer holds and what the code does now.
 an edited page still counts :: A page the diff edits still counts when such a sentence stays in it.
@@ -1086,10 +1083,64 @@ the list of what is not a finding :: Not a finding:
 no change in behaviour :: - **No change in behaviour.** Refactoring and tests that leave the behaviour as it was.
 behaviour no page describes :: - **Behaviour no page describes.** This lens checks the pages that exist; it does not ask for new ones.
 an old mismatch :: - **A sentence that was already wrong before the diff.** It goes on the "outside the diff: …" line.
+the Code story is a claim :: **Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too.
+where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
+what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
+a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
 EOF
 section "$DOC_LENS" | grep -qiE 'worfy|english|russian|translat' \
     && bad "reviewer, lens documentation: names a project or a language" \
     || ok "reviewer, lens documentation: names no project and no language"
+
+# --- reviewer: a clean review is an outcome; a defect, no evidence, a broken environment ---------
+# worfy-adaptive-rules/04. The qmd rule stays as it was: item A4 was rejected by the paid run of worfy-adaptive-rules/18.
+rv "qmd before a finding, unchanged" 'Before you call something a finding, ask `qmd` whether it has already been decided'
+# C2: a clean review counts when it names the claims it tried to refute and with what; it sits next to the task.
+rv "a clean review is a full outcome" '**A clean review is a full outcome**, not a failure to find something.'
+rv "a clean review names the refuted claims with an exit code or a path:line" \
+    'It counts when the answer names the important claims of the change you tried to refute and what you tried each with: a command with its exit code or a `path:line` (the `tried:` lines of the answer format).'
+rv "a finding: scenario, consequence and evidence" 'A finding names the scenario, its consequence and the evidence, as the answer format below asks.'
+rv "a clean review keeps the six checks" \
+    'A clean review keeps every check below: what the change removed, both sides of a call, the local build and feature flags, the intent of the ticket, the scope of the diff, the narrow repeat round.'
+task_at="$(grep -n 'Your job is to refute the claim "everything is fine"' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+clean_at="$(grep -n '^\*\*A clean review is a full outcome\*\*' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+qmd_at="$(grep -n '^Before you call something a finding, ask `qmd`' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+[ -n "$task_at" ] && [ -n "$clean_at" ] && [ -n "$qmd_at" ] && [ "$task_at" -lt "$clean_at" ] && [ "$clean_at" -lt "$qmd_at" ] \
+    && ok "reviewer: the clean-review paragraph follows the task, before the qmd paragraph" \
+    || bad "reviewer: the clean-review paragraph is not between the task and qmd (lines [$task_at] [$clean_at] [$qmd_at])"
+# The six checks the clean review keeps, one phrase each.
+rv "kept: what the change removed" '**A separate lens that is rarely assigned but must always be asked: what did the change remove.**'
+rv "kept: both sides of a call" 'When the other side is readable — it is in the repository or in the dependencies on disk — read it before you conclude'
+rv "kept: the local build" '- **A broken local build or run.**'
+rv "kept: feature flags" '- **A leak from behind a feature flag.**'
+rv "kept: the intent of the ticket" '**Intended breakage is not a finding.** When the ticket says the change removes a check'
+rv "kept: the scope of the diff" '**Scope — the change, not the code around it.**'
+rv "kept: the narrow repeat round" '**A repeat round.** If the brief says this is a review after a rework round'
+# C6: the answer format knows three kinds of lines.
+FORMAT="$(awk '/^Answer format — /{s=1} s && /^## /{exit} s' "$AGENTS/reviewer.md")"
+fmt() { if in_text "$FORMAT" "$2"; then ok "reviewer, answer format: $1"; else bad "reviewer, answer format: $1 — no '$2'"; fi; }
+fmt "a defect is a finding" '- `path:line: [high|med|low] <defect>; scenario:'
+fmt "the no-evidence line" '- `no evidence: <what> — <why>`: evidence you needed is missing or could not be got.'
+fmt "required evidence missing is a refusal" \
+    'When the brief, the ticket or the profile requires it (screenshots, a log, Evidence lines), it is a refusal: `REJECTED: no evidence: <what> — <why>`, under the lens implementer'"'"'s report as the verdict line;'
+fmt "the environment line is no code defect" '- `environment: <what failed> — <the error line>`: a broken environment, on its own not a defect of the code;'
+fmt "gate 3 and 127 stay a refusal" 'a gate exit 3 or 127 stays `REJECTED: gate 3 — …` (lens implementer'"'"'s report);'
+fmt "a clean answer lists what it tried" '- for a clean answer, a line per important claim you tried to refute: `tried: <claim> — <command and exit code | path:line>`;'
+# The UI paragraph: a build or Playwright that does not come up is an environment line, never a severity.
+UI="$(awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{s=1} s && /^$/{exit} s' "$AGENTS/reviewer.md")"
+[ -n "$UI" ] && ! printf '%s\n' "$UI" | grep -qE '\[(high|med|low)\]' \
+    && ok "reviewer, UI paragraph: a missing screenshot gets no severity" \
+    || bad "reviewer, UI paragraph: names a severity for screenshots that could not be taken (or is missing)"
+for p in 'If you could not take them: the build fails or Playwright does not install — an `environment:` line with the error line, not a defect of the code;' \
+    'you do not know the address — a `no evidence: screenshots — <why>` line.' \
+    'When the brief, the ticket or the profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots — <why>`.' \
+    'Neither is a "could not verify" line: screenshots can be automated'; do
+    if in_text "$UI" "$p"; then ok "reviewer, UI paragraph: '$p'"; else bad "reviewer, UI paragraph: no '$p'"; fi
+done
+# The Code story lives in the lens documentation and nowhere in the lens implementer's report but its pointer.
+section "$REPORT_LENS" | grep -qF 'story-check' \
+    && bad "reviewer, lens implementer's report: still carries the Code story checks" \
+    || ok "reviewer, lens implementer's report: the Code story checks moved out"
 
 # --- implementer: a feature page is not outside the trail ---------------------------------------
 # The whole bullet, as the lens above: a sentence moved out of it or added to it fails. The definition

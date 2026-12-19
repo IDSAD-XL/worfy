@@ -1,7 +1,8 @@
 # 04: Reviewer — чистое review как исход, дефект против сбоя окружения
 
 Type: task
-Status: open
+Status: claimed 2026-12-19T03:51Z
+Branch: worfy-adaptive-rules/04
 Blocked by: 18
 Source: [spec.md](../spec.md), «Таблица решений», A4 (сторона Reviewer), C2, C6; «Решения владельца», 3
 
