@@ -1,7 +1,8 @@
 # 18: Платный прогон вариантов Reviewer на 40 PR и отчёт
 
 Type: research
-Status: claimed 2026-12-19T01:48Z
+Status: done 2026-12-19T02:16Z
+PR: #3164
 Blocked by: 01, 02, 03
 Source: [spec.md](../spec.md), «Решения владельца», 3 (первый эксперимент, бюджет, условие остановки); «Решено при
 нарезке» (контроль эксперимента, отчёты экспериментов, C1 до merge)
@@ -59,6 +60,7 @@ Source: [spec.md](../spec.md), «Решения владельца», 3 (пер�
       (`node scripts/check-personal.mjs` exit 0).
   - evidence: test-run pass · node scripts/check-personal.mjs exit 0 · mac - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head b4e809d of #3164 · linux - · b4e809d88a7bda19836fa1a3f2b6f3cdf2cc527c
 
 ## Тесты
 
