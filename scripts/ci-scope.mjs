@@ -18,19 +18,24 @@
 //   waited 26 to 67 minutes in that queue. macos-package runs when it changes a build input
 //   (isBuildInput) or a path whose packaged branch only the @packaged tests run (isPackagedPath,
 //   PACKAGED_PATHS), macos-e2e when it changes the app (isAppPath, the Harness the app carries too),
-//   macos-tests only when it touches a macOS path (isMacosPath: a macOS-only test file, a path named
-//   for macOS, a path of MACOS_PATHS), and then with the macOS-only test files alone (darwinTestFiles,
-//   the second output `macos-tests-files`; empty means every file), in one part; every file runs in
-//   three (MACOS_TESTS_SHARDS, output `macos-tests-shards`). A diff that cannot be read, a
+//   macos-tests when it touches a macOS path (isMacosPath: a macOS-only test file, a path named
+//   for macOS, a path of MACOS_PATHS) or adds or changes a unit or contract test file
+//   (changedTestFiles), with the macOS-only test files of a macOS path (darwinTestFiles) and the
+//   changed test files (the second output `macos-tests-files`; empty means every file), in one part;
+//   every file runs in three (MACOS_TESTS_SHARDS, output `macos-tests-shards`). The changed test files
+//   are also the output `changed-tests`: linux-tests runs them again and again (worfy-dev-speed
+//   ticket 17). A diff that cannot be read, a
 //   BASE of zeros (a new branch) and an empty diff run every job, the whole suite in each: when in
 //   doubt, test. windows-e2e runs whenever macos-e2e does. windows-e2e runs only the spec files the
 //   diff asks for (e2eSpecs: a changed spec file, the spec files scripts/e2e-specs.table.json gives a
 //   path of src/ or harness/, every spec file for anything else), the output `e2e-files` (empty means
 //   every spec file). macos-e2e runs the smoke list of that table and, beside it, the changed spec
 //   files, the chosen spec files whose every test skips on Windows (0 s in its column of
-//   test/e2e/timings.json) and the spec files the same rules give the macOS paths of the diff
-//   (macosE2e, the output `macos-e2e-files`; a macOS path that asks for every spec file runs them
-//   all): every other spec file runs on macOS on the push to main (worfy-dev-speed ticket 01). When
+//   test/e2e/timings.json), the chosen spec files of the layout list of that table (readLayoutSpecs:
+//   tests that measure text on the font of the system, worfy-dev-speed ticket 17) and the spec files
+//   the same rules give the macOS paths of the diff (macosE2e, the output `macos-e2e-files`; a macOS
+//   path that asks for every spec file runs them all): every other spec file runs on macOS on the push
+//   to main (worfy-dev-speed ticket 01). When
 //   every chosen spec file skips on Windows, windows-e2e does not run. The outputs `macos-e2e-shards` / `windows-e2e-shards`: fewer
 //   shards for fewer files. A push, a run by hand and a pull request that asks for every spec file
 //   get the full shards.
@@ -51,7 +56,7 @@
 // image ships.
 
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -294,18 +299,29 @@ export function readSpecTable(root) {
   })
 }
 
+/** The list `key` of the table in `root` (its `<key>.specs`), sorted. Throws an Error with a reason when it cannot be read. */
+function readSpecList(root, key) {
+  const specs = JSON.parse(readFileSync(resolve(root, SPEC_TABLE), 'utf8'))?.[key]?.specs
+  if (!Array.isArray(specs) || specs.length === 0 || !specs.every((spec) => typeof spec === 'string')) throw new Error(`no "${key}" list`)
+  const odd = specs.find((spec) => !SPEC_FILE.test(spec))
+  if (odd !== undefined) throw new Error(`${key}: ${odd} is not a spec file under test/e2e`)
+  return [...specs].sort()
+}
+
 /**
  * The smoke list of the table in `root` (its `smoke.specs`): the spec files macos-e2e runs on every
  * pull request that changes the app. Throws an Error with a reason when it cannot be read.
  */
-export function readSmokeSpecs(root) {
-  const smoke = JSON.parse(readFileSync(resolve(root, SPEC_TABLE), 'utf8'))?.smoke
-  const specs = smoke?.specs
-  if (!Array.isArray(specs) || specs.length === 0 || !specs.every((spec) => typeof spec === 'string')) throw new Error('no "smoke" list')
-  const odd = specs.find((spec) => !SPEC_FILE.test(spec))
-  if (odd !== undefined) throw new Error(`smoke: ${odd} is not a spec file under test/e2e`)
-  return [...specs].sort()
-}
+export const readSmokeSpecs = (root) => readSpecList(root, 'smoke')
+
+/**
+ * The layout list of the table in `root` (its `layout.specs`): the spec files whose tests measure
+ * text on the font of the system (a heading on one line, a label cut with «…», a chip that gives way
+ * in a narrow column). Such a spec passes on Windows, whose font is narrower, and fails on macOS:
+ * product-session.spec.ts did on PR #2615 (worfy-dev-speed ticket 17). When a pull request runs one
+ * of them in windows-e2e, macos-e2e runs it too. Throws an Error with a reason when it cannot be read.
+ */
+export const readLayoutSpecs = (root) => readSpecList(root, 'layout')
 
 /**
  * The e2e spec files for the changed `paths` (only app paths count), given every spec file of the
@@ -371,6 +387,8 @@ export function e2eShards(files, specs, seconds, full) {
 // worfy-throughput 61): one of those files, a path named for macOS (MACOS_NAME) or a path of
 // MACOS_PATHS. A change of the app, scripts/ or harness/ elsewhere is checked on Linux and Windows
 // before the merge; the push to main runs the whole suite on macOS, and catches what only macOS finds.
+// A test file the pull request adds or changes runs there too, alone when no macOS path asks for
+// the macOS-only files (changedTestFiles, worfy-dev-speed ticket 17).
 //
 // The paths besides those two, globs as in SPEC_TABLE, each row with the reason it is here. A glob
 // without `*` is a file of this repository (test/contract/ci-workflow.test.ts checks it). The modules
@@ -649,7 +667,9 @@ function decide(env) {
   }
   const testsBase = commitOf(env.BASE)
   const tests = testsBase ? `linux-tests and windows run the test files the diff touches since ${testsBase}` : 'the base commit could not be named, so linux-tests and windows run every test file'
-  return { expect: decided.expect, files: decided.files, e2e: decided.e2e, testsBase, tests, why: [why, ...decided.notes].join('; ') }
+  const changed = decided.changed
+  const names = changed.length > 0 ? changedTestPattern(env.BASE, changed) : ''
+  return { expect: decided.expect, files: decided.files, changed, names, e2e: decided.e2e, testsBase, tests, why: [why, ...decided.notes].join('; ') }
 }
 
 /**
@@ -692,20 +712,116 @@ function pullRequest(all, ci, base) {
       notes.push('every spec file windows-e2e would run skips every test on Windows, so no windows-e2e')
     }
   }
+  const changed = changedTestFiles(code)
   if (darwin === null || darwin.length === 0) {
     // A test file the script cannot read or name plainly: when in doubt, the whole suite.
     notes.push('the macOS-only test files could not be listed, so macos-tests runs every file')
-    return { expect, files: [], e2e, notes }
+    return { expect, files: [], changed: changed ?? [], e2e, notes }
+  }
+  if (changed === null) {
+    // A name the shell would split: macos-tests hands the list to pnpm test unquoted.
+    notes.push('a test file the pull request changes has a name the shell would split, so macos-tests runs every file')
+    return { expect, files: [], changed: [], e2e, notes }
   }
   // The job macos-tests of ci.yml changed: ci.yml stays in `code` only when it packages the app.
   const asked = ci?.macosTests ? CI_WORKFLOW : code.find((path) => isMacosPath(path, darwin))
+  const own = changed.filter((file) => !darwin.includes(file))
+  const also = own.length === 0 ? '' : ` and the ${own.length} test files the pull request changes`
   if (asked === undefined) {
-    expect['macos-tests'] = false
-    notes.push('no macOS path, so no macos-tests')
-    return { expect, files: [], e2e, notes }
+    if (own.length === 0) {
+      expect['macos-tests'] = false
+      notes.push('no macOS path, so no macos-tests')
+      return { expect, files: [], changed, e2e, notes }
+    }
+    notes.push(`no macOS path, so macos-tests runs only the ${own.length} test files the pull request changes`)
+    return { expect, files: own, changed, e2e, notes }
   }
-  notes.push(`${asked} is a macOS path, so macos-tests runs the ${darwin.length} macOS-only test files`)
-  return { expect, files: darwin, e2e, notes }
+  notes.push(`${asked} is a macOS path, so macos-tests runs the ${darwin.length} macOS-only test files${also}`)
+  return { expect, files: [...darwin, ...own], changed, e2e, notes }
+}
+
+// The unit and contract test files a pull request adds or changes: the push to main runs them on
+// macOS, Linux and Windows, so the pull request does too, macos-tests beside the macOS-only files
+// (worfy-dev-speed ticket 17). PR #2317 changed test/contract/harness-install.test.ts with a test that
+// raced: green on Linux and Windows, it hung on every system of the push run. The output
+// `changed-tests` names these files, and `changed-test-names` the tests in them that the diff adds or
+// changes (changedTestNames): linux-tests runs those tests again and again.
+const CHANGED_TEST = /^test\/(?:unit|contract)\/.+\.test\.tsx?$/
+
+/** The test files of vitest among the changed `code` that HEAD has, sorted; null when one has a name the shell would split. */
+function changedTestFiles(code) {
+  const files = code.filter((path) => CHANGED_TEST.test(path) && existsSync(path)).sort()
+  return files.every((file) => PLAIN_NAME.test(file)) ? files : null
+}
+
+// A test with its title on the line, `it('…'`, `test.skipIf(x)("…"`, `it.each([…])(`…``, or the line
+// that closes the table of a multi-line `it.each([` and gives the title: `])('…'`. Group 1 is the
+// indent, 2 to 4 the title in single quotes, double quotes or backticks.
+const TEST_TITLE = /^(\s*)(?:(?:it|test)\b[\w.]*(?:\([^()]*\))*|[\])]+)\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/
+const TEST_OPENING = /^\s*(?:it|test)\b/
+/** A piece of a title as the source of a regular expression that matches it as it is. */
+const escapeTitle = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+// What a title fills in when it runs: the arguments of it.each (%s, %d, $name, $0) and the
+// expressions of a template literal (${…}). Each matches any text in the pattern.
+const TITLE_HOLE = /%[sdifjoOpc#]|\$\{[^}]*\}|\$\w+/g
+
+/**
+ * The titles of the tests of a test file (`text`) that hold one of the lines `changed` (numbers from 1),
+ * each as the source of a regular expression for vitest's -t. A test runs from the line of `it(` (of
+ * `it.each([` when its title closes the table) to the first line after it that is indented no deeper,
+ * which counts when it closes the call (`})` as deep as `it(`). A changed line outside every test (an
+ * import, a helper, a hook of a describe) names none.
+ */
+export function changedTestNames(text, changed) {
+  const lines = text.split(/\r?\n/)
+  const indent = (line) => line.length - line.trimStart().length
+  const names = new Set()
+  for (const [at, line] of lines.entries()) {
+    const test = TEST_TITLE.exec(line)
+    if (test === null) continue
+    const depth = test[1].length
+    let start = at
+    // `])('title'`: the test starts at the `it.each([` above it, as deep as this line.
+    if (!TEST_OPENING.test(line)) {
+      start = lines.findLastIndex((above, row) => row < at && indent(above) === depth && above.trim() !== '' && TEST_OPENING.test(above))
+      if (start < 0) continue
+    }
+    let end = lines.findIndex((below, row) => row > at && below.trim() !== '' && indent(below) <= depth)
+    if (end < 0) end = lines.length - 1
+    // The line that closes the call stands as deep as the test; a shallower one closes its describe.
+    else if (indent(lines[end]) < depth || !/^[})]/.test(lines[end].trimStart())) end -= 1
+    if (!changed.some((number) => number - 1 >= start && number - 1 <= end)) continue
+    const title = (test[2] ?? test[3] ?? test[4]).replace(/\\(.)/g, '$1')
+    names.add(title.split(TITLE_HOLE).map(escapeTitle).join('.*'))
+  }
+  return [...names]
+}
+
+/** The numbers of the lines of `file` at HEAD that the diff since `base` adds or changes; null when git cannot tell. */
+function changedLines(base, file) {
+  const diff = spawnSync('git', ['diff', '-U0', '--no-color', '--no-ext-diff', base, 'HEAD', '--', file], { encoding: 'utf8' })
+  if (diff.status !== 0) return null
+  const numbers = []
+  for (const [, from, count = '1'] of diff.stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
+    for (let at = 0; at < Number(count); at += 1) numbers.push(Number(from) + at)
+  }
+  return numbers
+}
+
+/**
+ * The pattern of vitest's -t for the tests the diff since `base` adds or changes in `files`: the titles
+ * of changedTestNames, one alternative each.
+ * shortcut: a change of a helper, a hook or an import of a test file repeats no test (it still runs
+ * once on all three systems), redo when a race brought in that way turns a push run of main red.
+ */
+function changedTestPattern(base, files) {
+  const names = new Set()
+  for (const file of files) {
+    const lines = changedLines(base, file)
+    if (lines === null || lines.length === 0) continue
+    for (const name of changedTestNames(readFileSync(file, 'utf8'), lines)) names.add(name)
+  }
+  return [...names].sort().join('|')
 }
 
 const fullShards = (job) => e2eShards(null, [], {}, E2E_SHARDS[job])
@@ -748,7 +864,7 @@ function pullRequestE2e(code, base, darwin) {
   // its smoke list, so no spec the diff asks for goes untested on the pull request.
   const skipsOnWindows = (file) => seconds['windows-e2e'][file] === 0
   const besides = [...(chosen.files ?? specs).filter(skipsOnWindows), ...code.filter((path) => SPEC_FILE.test(path) && specs.includes(path))]
-  const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'], besides)
+  const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'], besides, chosen.files ?? specs)
   // windows-e2e is left out only when every chosen spec file skips on Windows and none is changed: the
   // 0 s comes from runs of main before the diff, which may have just removed a Windows skip.
   const windowsNone = chosen.files !== null && chosen.files.every((file) => skipsOnWindows(file) && !code.includes(file))
@@ -757,29 +873,37 @@ function pullRequestE2e(code, base, darwin) {
 
 /**
  * The spec files and shards of macos-e2e on a pull request that changes the app: the smoke list of
- * the table, the spec files `besides` (changed, or skipping every test on Windows) and the spec files
- * e2eSpecs gives the macOS paths of the diff (isMacosPath, given the macOS-only test files `darwin`).
- * A macOS path that asks for every spec file, a smoke list that cannot be read or names a spec file
- * that does not exist, run every spec file.
+ * the table, the spec files `besides` (changed, or skipping every test on Windows), the spec files of
+ * the layout list among those windows-e2e runs (`windows`) and the spec files e2eSpecs gives the
+ * macOS paths of the diff (isMacosPath, given the macOS-only test files `darwin`). A macOS path that
+ * asks for every spec file, and a smoke or layout list that cannot be read or names a spec file that
+ * does not exist, run every spec file.
  */
-function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides) {
+function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides, windows) {
   const full = (why) => ({ files: [], shards: FULL_E2E.shards['macos-e2e'], note: `${why}, so macos-e2e runs every e2e spec file` })
-  let smoke
-  try {
-    smoke = readSmokeSpecs(process.cwd())
-  } catch (error) {
-    return full(`the smoke list of ${SPEC_TABLE} cannot be read (${reason(error)})`)
+  const lists = {}
+  for (const [name, read] of [['smoke', readSmokeSpecs], ['layout', readLayoutSpecs]]) {
+    try {
+      lists[name] = read(process.cwd())
+    } catch (error) {
+      return full(`the ${name} list of ${SPEC_TABLE} cannot be read (${reason(error)})`)
+    }
+    const missing = lists[name].find((spec) => !specs.includes(spec))
+    if (missing !== undefined) return full(`the ${name} list of ${SPEC_TABLE} names ${missing}, which does not exist`)
   }
-  const missing = smoke.find((spec) => !specs.includes(spec))
-  if (missing !== undefined) return full(`the smoke list of ${SPEC_TABLE} names ${missing}, which does not exist`)
+  const { smoke } = lists
+  const layout = lists.layout.filter((spec) => windows.includes(spec))
   const macosPaths = code.filter((path) => isMacosPath(path, darwin))
   const named = macosPaths.length === 1 ? `the macOS path ${macosPaths[0]}` : `the macOS paths ${macosPaths.join(' ')}`
   const asked = e2eSpecs(macosPaths, specs, rules, quarantined)
   if (asked.files === null) return full(`${named}: ${asked.why}`)
-  const files = [...new Set([...smoke, ...besides, ...asked.files])].sort()
+  const files = [...new Set([...smoke, ...besides, ...layout, ...asked.files])].sort()
   const extra = besides.some((spec) => !smoke.includes(spec)) ? ', the changed spec files and those that skip every test on Windows,' : ''
+  // Named only for what it adds: a spec of the layout list that runs anyway goes unsaid.
+  const added = layout.filter((spec) => !smoke.includes(spec) && !besides.includes(spec) && !asked.files.includes(spec))
+  const measured = added.length > 0 ? ` the ${added.length} spec files of its layout list that windows-e2e runs,` : ''
   const what = asked.files.length === 0 ? 'and no spec file for a macOS path' : `and the spec files of ${named}`
-  return { files, shards: e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e']), note: `macos-e2e runs the smoke list of ${SPEC_TABLE}${extra} ${what}: ${files.join(' ')}` }
+  return { files, shards: e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e']), note: `macos-e2e runs the smoke list of ${SPEC_TABLE}${extra}${measured} ${what}: ${files.join(' ')}` }
 }
 
 // `node scripts/ci-scope.mjs --darwin-tests` prints the macOS-only test files of the working tree,
@@ -819,6 +943,10 @@ function main() {
     `windows-e2e-shards=${JSON.stringify(e2e.shards['windows-e2e'])}`,
     // The base linux-tests and windows hand to scripts/affected-tests.mjs; empty: every test file.
     `tests-base=${answer.testsBase ?? ''}`,
+    // The test files a pull request adds or changes, and the -t pattern of the tests the diff adds or
+    // changes in them, which linux-tests runs again and again; empty: none.
+    `changed-tests=${(answer.changed ?? []).join(' ')}`,
+    `changed-test-names=${answer.names ?? ''}`,
   ].join('\n')
   // The e2e note of a pull request that changes the app, and the note on its unit and contract tests,
   // go on lines of their own.

@@ -100,3 +100,11 @@ PR с меткой `needs-mac-gate` — по одному); ADR-0068, пункт
   `main` покраснел. Деления пополам нет: весь набор идёт на каждом push-е в `main`. Пока `main` красный, PR с кодом не
   вливаются; PR только с документами — можно. Так же написано в skill `epic-wave` (`harness/skills/epic-wave/SKILL.md`,
   «A red push run on the main branch»).
+- **2026-12-19, PR run видит то, что видит push run `main`** ([`worfy-dev-speed` 17](../../.scratch/worfy-dev-speed/issues/17-pr-run-видит-то-что-видит-push-run-main.md)).
+  К пункту 2 (test-ы по diff): изменённый или новый unit- или contract test-файл PR идёт и в `macos-tests`, не только на
+  Linux и Windows (выход `macos-tests-files` `scripts/ci-scope.mjs`; без macOS пути — он один в части 1/1). Test-ы,
+  которые diff добавляет или меняет в этих файлах (по строкам diff, `changedTestNames`), `linux-tests` гоняет ещё 9 раз
+  (`--repeats 9 -t <их названия>`): только их, не весь файл — `harness-install.test.ts` идёт 136 s на Linux, весь файл
+  десять раз — около 23 min. Старый test #2317 в таком прогоне красный. К пункту 3 (e2e по путям): spec-и списка
+  `layout` таблицы `scripts/e2e-specs.table.json` (test-ы, которые меряют текст на шрифте системы) идут в `macos-e2e`,
+  когда PR выбирает их для `windows-e2e`. Цена в минутах — «Итог» Ticket-а 17.

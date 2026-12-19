@@ -1,7 +1,8 @@
 # 17: PR run видит то, что видит push run `main`
 
 Type: task
-Status: open
+Status: claimed 2026-12-19T03:51Z
+Branch: worfy-dev-speed/17
 Blocked by: —
 Source: аудит flaky test-ов 2026-12-13 (Orchestrator; 25 красных push run-ов `main` 2026-11-18 … 2026-12-12, код
 прочитан на `origin/main` d9356bf99): 10 из 25 — детерминированные поломки, которых PR run не видел; [Ticket
@@ -73,3 +74,62 @@ e2e test-а бюджета времени на macOS runner-е (отдельны
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
 
 ## Итог
+
+**2026-12-19, ветка `worfy-dev-speed/17`.**
+
+**1. Node.** `.nvmrc` — `24.24.0`: на ней зелёный весь набор push run-а 50430518276 (db7f7e32a, после worfy-polish 237) —
+шаг «Setup Node» в `linux-tests (1/3)`, `macos-tests (1/3)` и `windows (1/3)` напечатал `Found in cache @ …/node/24.24.0` и
+`node: v24.24.0`. Все 11 шагов `actions/setup-node` (7 в `ci.yml`, 4 в `windows-tests.yml`) — `node-version-file: .nvmrc`,
+`node-version: 24` нет ни в одном. Точную версию setup-node берёт из tool cache образа или скачивает; другую не берёт, лог
+шага печатает её. Новая версия — **ручной PR**, который меняет `.nvmrc`: Dependabot `.nvmrc` не обновляет (такой экосистемы
+у него нет), а PR, открытый расписанным job-ом с `GITHUB_TOKEN`, не запускает CI (GitHub не стартует workflow от событий
+этого token-а) — нужен PAT или GitHub App, то есть секрет в репозитории ради события раз в несколько недель. Записано в
+шапке `ci.yml` («The Node») и `.github/dependabot.yml`; README (строка о `.nvmrc`) поправлен. Test —
+`ci-workflow.test.ts` «every setup-node step installs the one exact Node of .nvmrc»: на файлах `origin/main` красный, после
+правки exit 0.
+
+**2. Spec-и раскладки на macOS.** Поле `layout` таблицы `scripts/e2e-specs.table.json`, 12 spec-ов (секунды macOS по
+`test/e2e/timings.json`): product-session 72.1, session-controls 134.8, first-run 41, checks-badges 23.9, session-view 22.1,
+sidebar-rail 21.9, orchestrator 11.3, limits-vendors 10.8, limits 8.5, session-picker 8.1, toolbar 7.8, memory 4.7 — всего
+367 s. Правило отбора: test, чья проверка меряет текст на шрифте системы — заголовок, подпись или строка на одной строке,
+обрезана «…», переносится или помещается в ширину, chip уступает место в узкой колонке. Отбор — grep заголовков и
+комментариев spec-ов по «one line», «cut», «…», «wrap», «fits», «narrow» и чтение каждого найденного test-а. Не вошли
+spec-и, которые меряют только позиции и размеры без текста: `boundingBox` для клика (95 из 200 spec-ов), размер рамки
+Browser (browser-viewport), breakpoint (code-story), ширина sidebar (sidebar-resize), px line height (epic-frame).
+`macosE2e` добавляет spec-и списка, которые PR выбирает для `windows-e2e`; список не читается или называет несуществующий
+spec — `macos-e2e` гоняет всё. Test — `ci-scope-e2e.test.ts` «a pull request that changes src/renderer/session/session.css
+and no spec file runs product-session.spec.ts in macos-e2e…» (настоящая таблица и timings, путь из PR #2615): на
+`origin/main` красный, после правки exit 0.
+
+**3. Изменённые test-ы.** (а) Изменённый или новый файл `test/unit|contract/**/*.test.ts(x)`, который есть в HEAD, идёт в
+`macos-tests-files` (`changedTestFiles`): без macOS пути — он один, часть 1/1; с macOS путём — после macOS-only файлов.
+Имя, которое shell разрежет, — весь набор в трёх частях. (б) **Где и сколько:** в `linux-tests`, шаг «Run the changed tests
+again, one shard», `--repeats 9` (каждый test 10 раз), каждый shard — свою часть изменённых файлов (`--shard`). Повторяются
+только test-ы, которые diff добавляет или меняет (`changedTestNames`: строка diff внутри `it(…)` … `})`, название — в
+`-t`), не весь файл: `harness-install.test.ts` идёт 136 s на Linux, весь файл ×10 — около 23 min. Linux — потому что
+дешевле macOS и Windows и не critical path (`linux-tests` ≈ 4–5 min против ≈ 14.5 min у `windows (harness-scripts 2/3)`).
+Правка helper-а, hook-а или import-а test-а не повторяется (только один прогон на трёх системах) — граница записана `shortcut:`-комментарием
+у `changedTestPattern` в `ci-scope.mjs`. **Проверка на старом test-е #2317:** дерево `git archive 6e602a77f` с `node_modules` этой ветки, команда
+шага: `WORFY_TEST_FILES=test/contract/harness-install.test.ts node scripts/vitest-electron.mjs --shard=1/1 --repeats 9 -t
+"<8 названий, которые changedTestNames даёт по diff 6e602a77f^..6e602a77f>"` — **exit 1**: «during an install it waits for
+the install…» — timeout 45 s в 6 из 10 повторов, 7 остальных новых test-ов зелёные; тот же test одним прогоном — exit 0.
+Запуск на Mac, не на Linux runner-е.
+
+**4. Цена.** Окно Ticket-а 10: merge-и `main` 2026-11-30 … 12-07 (`git log --first-parent`), 183 с кодом. Правила, таблица и
+список macOS-only файлов — этой ветки; время test-файлов — логи push run-а 50430518276 (3 части `linux-tests`, 3 части
+`macos-tests`); e2e — `test/e2e/timings.json`. Скрипт — в scratchpad, только чтение git.
+
+| Что добавляет PR run | PR с кодом | Минуты |
+| --- | --- | --- |
+| п. 3а: новый job `macos-tests (1/1)` (раньше job-а не было) | 125 из 183 (68 %) | test-ы: медиана 3.6 s, max 123 s; плюс установка job-а ≈ 2–3 min (оценка) |
+| п. 3б: повтор изменённых test-ов в `linux-tests` | 159 (87 %) | медиана 9 s, max 412 s (1 PR дольше 5 min) |
+| п. 2: spec-и `layout` в `macos-e2e` | 139 (76 %) | +367 s (все 12: `windows-e2e` этих PR гонит все spec-и); shard-ов не больше — 1; `macos-e2e (1/1)` ≈ 6.0 → 12.1 min (установка 133 s, test-ы 225 → 592 s) |
+
+Медиана code run-а PR сейчас — **15.0 min** (206 зелёных PR run-ов дольше 4 min, 2026-12-13 … 12-19, `gh run list`);
+critical path медианных run-ов (49082706427 и соседи) — `windows (harness-scripts 2/3)`, конец на 14.5 min, e2e в них не
+было. пп. 3а и 3б в critical path не выходят. п. 2: у PR, который меняет app, `macos-e2e (1/1)` кончается на ≈ 12.1 min плюс
+ожидание macOS runner-а — рядом с 14.5 min; оценка медианы после правки — **15–16 min**, то есть за целью 15 min.
+**Вопрос владельцу (до merge):** (а) оставить как есть — +6 min macOS e2e у 76 % PR с кодом, медиана ≈ 15–16 min;
+(б) spec-и `layout` на macOS только у PR, которые меняют `src/renderer/` (#2615 менял `src/renderer/session/session.css`) —
+дешевле, но правка main process, которая меняет текст, пройдёт без них; (в) делить `macos-e2e` PR на 2 shard-а, когда
+test-ов больше 7 min, — ≈ 6–7 min на job, цена — второй macOS runner на PR из 5 одновременных.
