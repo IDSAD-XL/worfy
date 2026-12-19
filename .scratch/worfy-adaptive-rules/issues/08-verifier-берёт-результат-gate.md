@@ -1,7 +1,8 @@
 # 08: Verifier не повторяет команду, которую gate уже подтвердил для того же дерева
 
 Type: task
-Status: open
+Status: claimed 2026-12-19T04:43Z
+Branch: worfy-adaptive-rules/08
 Blocked by: 12, 18
 Source: [spec.md](../spec.md), «Таблица решений», C3 («повторные запуски одной команды убрать через кэш gate; Verifier
 не ослаблять»)

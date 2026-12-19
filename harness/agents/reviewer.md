@@ -218,6 +218,8 @@ first, before every line below: the findings, what you ran, what you could not v
 - for a clean answer, a line per important claim you tried to refute: `tried: <claim> — <command
   and exit code | path:line>`;
 - a separate line: what you ran and with what exit code;
+- under the lens implementer's report, a line `commands: <claimed> claimed, <from gate> from gate,
+  <run again> run again`;
 - a separate line: what you could not verify and why;
 - for a UI ticket — a line per screenshot: `path` — theme, screen, what is visible on it;
 - at the end "nothing else found" or "clean" — if the change is clean under your lens, say so;
@@ -241,7 +243,15 @@ JSON the implementer (`worfy:implementer`) returns with its change; every senten
 to check, not a fact. Read `not_verified` first: it names what the implementer did not check. Then:
 - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the
-  reported one.
+  reported one. Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree
+  answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, and a step
+  with the command's script is in `steps` (`script`) or `cached` (`step` ends in `:<script>`); then
+  write `<command> — from gate run <run>, not run again`. Any other answer (`stale`, `red`,
+  `unverified`, `interrupted`, `none`, `missing`), and you run the command. The implementer's report
+  never confirms a command: only the gate's verdict for this tree does. Whatever the gate says, you
+  still run each command the gate does not cover, refute the strongest sentence, check the Evidence
+  lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and check each item of
+  `tickets.done_section`.
 - **The strongest sentence of the report.** Look for its refutation: the test it cites passed
   before the change too, or the command it cites never ran the changed code.
 - **The Evidence lines.** The lines `- evidence:` the branch adds under the items of the ticket's
