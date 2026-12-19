@@ -1,7 +1,8 @@
 # 15: Documents PR — правки документов Orchestrator-а идут через очередь `land`, сброс не на каждый Ticket
 
 Type: task
-Status: claimed 2026-12-19T03:51Z
+Status: blocked 2026-12-19T06:20Z
+Blocked reason: merged in #3172 (3b959ab); item 3 waits for the 7-day dev-speed measurement after 2026-12-26
 Branch: worfy-dev-speed/15
 Blocked by: —
 Source: [Ticket 10](10-повторный-замер.md), «Итог», метрика «Доля documents PR среди merged PR» (49.7 % при цели ≤ 20 %;
@@ -48,6 +49,7 @@ Session. Очередь сбрасывается в конце каждой Wave
       ≤ 20 %).
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 4547a40 of #3172; windows harness-scripts 1-3/3 passed · linux - · 4547a406f107bb3ff199a888e38cd08e6cd0b210
 
 ## Итог
 
