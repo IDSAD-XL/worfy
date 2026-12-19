@@ -1,7 +1,7 @@
 # 18: Платный прогон вариантов Reviewer на 40 PR и отчёт
 
 Type: research
-Status: open
+Status: claimed 2026-12-19T01:48Z
 Blocked by: 01, 02, 03
 Source: [spec.md](../spec.md), «Решения владельца», 3 (первый эксперимент, бюджет, условие остановки); «Решено при
 нарезке» (контроль эксперимента, отчёты экспериментов, C1 до merge)
@@ -46,12 +46,18 @@ Source: [spec.md](../spec.md), «Решения владельца», 3 (пер�
 ## Готово, когда
 
 - [ ] `--dry-run` показан в «Итог»: 160 запусков, предел 300 USD.
+  - evidence: test-run pass · eval-review --dry-run exit 0: 160 runs, limit 300 USD, 3 USD per run · mac - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] Прогон закончен или остановлен по условию; потрачено не больше предела (сумма из `results.json`).
+  - evidence: test-run pass · paid run 160 of 160 counted, 217.95 USD of 300 (spent_usd in results.json) · mac - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] Отчёт называет для `c1`, `a4`, `low` найденное, потерянное, новые находки с долей ложных, токены, цену, время.
+  - evidence: commit pass · report Results table: found, lost, new real/false, tokens, cost, time per variant · - - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] Отчёт даёт решение для Ticket-ов 02 и 03 (вместе), 04 и 06 одной строкой каждое.
+  - evidence: commit pass · report Decisions: 02 and 03 close, 04 do not change, 06 do not change · - - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] PR 02 и 03 влиты (нет `stop: c1`) или закрыты без merge, и Ticket-ы 07, 04, 08 нарезаны заново (есть `stop: c1`).
+  - evidence: commit pass · PR 3146 and 3148 closed without merge; tickets 07, 04, 08 and the spec Waves re-cut to harness/agents/reviewer.md · - - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] В отчёте и `results.json` нет путей вне репозитория, имён аккаунтов и текста verdict-ов
       (`node scripts/check-personal.mjs` exit 0).
+  - evidence: test-run pass · node scripts/check-personal.mjs exit 0 · mac - · fb7ebdb805f2ce5f98a186acd90a9adc371d071f
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -62,3 +68,25 @@ Source: [spec.md](../spec.md), «Решения владельца», 3 (пер�
 
 - `evals-history/review-variants-2026-12/report.md` (новый)
 - `evals-history/review-variants-2026-12/results.json` (новый)
+
+## Итог
+
+Отчёт — `evals-history/review-variants-2026-12/report.md`, выход стенда — `results.json` рядом. Все три варианта
+отклонены условием остановки: стенд напечатал `stop: c1`, `stop: a4`, `stop: low`.
+
+- `--dry-run`: 160 запусков, предел 300 USD, 3 USD на запуск, потолок 300 USD; exit 0.
+- Прогон закончен: 160 из 160 засчитаны, сбоев окружения нет, потрачено 217.95 USD из 300 (`spent_usd` в
+  `results.json`). Seed 18, модель `claude-opus-5-5`, снимок — голова PR.
+- Контроль нашёл 8 известных ошибок. `c1`: 9 найдено, 2 из 8 потеряно (0.75); `a4`: 8 найдено, 4 потеряно (0.50);
+  `low`: 4 найдено, 5 потеряно (0.38). Новые находки (настоящие / ложные): контроль 21 (19 / 2), `c1` 18 (17 / 1),
+  `a4` 12 (11 / 1), `low` 10 (7 / 3); разметка — Orchestrator по коду снимков, 61 находка, файлы разметки вне
+  репозитория.
+- Первый `stop:` пришёл до конца прогона; варианты не остановлены: запуски всех вариантов идут вперемешку в одном
+  процессе, перезапуск повторил бы около 47 готовых запусков (около 66 USD), а доделать оставшееся стоило около 33 USD.
+- Ветка `a4` (`2aae1c456`) не публиковалась; её правка целиком приведена в отчёте.
+- Решения: Ticket-ы 02 и 03 — PR #3146 и #3148 закрыты без merge 2026-12-19; Ticket 04 — A4 не менять, пункт 1 не
+  делается; Ticket 06 — глубину `low` не менять. Ticket-ы 07, 04 и 08 нарезаны заново: их правки — в
+  `harness/agents/reviewer.md`.
+- Неопределённость: один запуск на PR и вариант, у контроля 8 найденных ошибок, одна ошибка — 12.5 % базы правила.
+  `c1` по сумме не хуже контроля (нашёл #2247, #2418, #2610, которых контроль не нашёл); правило его отклонило по
+  потерянным #1880 и #2626.
