@@ -53,6 +53,7 @@
 - Решение владельца не принято (`worfy-terminal-ai` 09, «Итог»): ответ Terminal AI появляется через ~0,6 s после готовности, потому что `attempt()` в `src/main/terminal-ai/assist.ts` ждёт выхода процесса `claude`, а не сообщения `result`.
 - [low] `worfy-flight-recorder` — «Долг» в «Итог» 11–16, 21–23: `spans.ts:335`, `:613-620`, `:742`; helper `transcripts.ts`, account `githubFacts` — в 17.
 - [low] `worfy-windows` — «Долг» в «Итог» 119, 120: test-ы порядка папок, `UCRT64` и skip под `WIN=1`.
+- [med] Transcript Orchestrator-а бывает по сотни MB: в main не читать целиком (урок в `docs/lessons/agents.md`, PR #3153).
 - Долги low — в «Итог» Ticket-ов (абзацы «Долг» и подраздел «Долги из HANDOFF (2026-10-08)»), разбор — шаг документов при закрытии Epic-а.
 
 ## Дальше

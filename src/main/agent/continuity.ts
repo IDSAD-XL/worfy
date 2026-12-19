@@ -888,25 +888,69 @@ export async function processListing(platform: NodeJS.Platform, run: RunProgram,
 export type ListNames = (dir: string) => Promise<string[]>
 /** The lines of a file, a torn last line left out. */
 export type ReadLines = (file: string) => Promise<string[]>
+/**
+ * The last lines of a file, read back from its end window by window until `enough` says a window (its lines, oldest
+ * first) holds what is needed, or the file's start; a bound may stop keeping the lines before (`whole` false), the
+ * search for the window going on. `found` — that window's lines, null when none held it; null — the file could not
+ * be read (src/main/claude-home/tail.ts, lastLinesOf).
+ */
+export type ReadLastLines = (
+  file: string,
+  enough: (window: readonly string[]) => boolean,
+) => Promise<{ lines: string[]; whole: boolean; found: readonly string[] | null } | null>
+/** When a file was last written, in ms; null when it is not there. */
+export type ModifiedAt = (file: string) => Promise<number | null>
 
 const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
 
 /**
+ * How much earlier than the start of the cut-off turn a Subagent's file may have been last written and still be read:
+ * the time a record carries is taken before its line is written, and the file's time is the disk's.
+ */
+export const SUBAGENT_WRITTEN_MARGIN_MS = 60_000
+
+/**
  * A Claude Code Session's transcript and the transcripts of its Subagents, read only: `<session>.jsonl` (found by
  * `transcriptPath`, as Resume finds it) and `<session>/subagents/agent-<id>.jsonl` next to it.
+ *
+ * With `read.last` only the end of the Session's transcript is kept, back to the start of the turn the restart cut
+ * off (cutOffTurn); with `read.modifiedAt` a Subagent whose file was last written before that turn is not read: it
+ * cannot be one the restart cut off (interruptedSubagents); one whose records carry no time is left out then too, which
+ * a whole read would count. Without the turn's start (none in the file) every Subagent is read. A long Session —
+ * hundreds of MB and thousands of Subagents — read whole held more than the main process's heap, and worfy crashed at
+ * every start that checked it. A turn longer than the bound of `read.last` keeps only its end, its start still found.
  */
 export async function claudeTranscript(
   transcriptPath: () => Promise<string | null>,
-  read: { lines: ReadLines; names: ListNames; parse: (lines: readonly string[]) => TranscriptEntry[] },
+  read: { lines: ReadLines; names: ListNames; parse: (lines: readonly string[]) => TranscriptEntry[]; last?: ReadLastLines; modifiedAt?: ModifiedAt },
 ): Promise<SessionTranscript | null> {
   const path = await transcriptPath()
   if (path === null) return null
-  const entries = read.parse(await read.lines(path))
+  let entries: TranscriptEntry[]
+  let since: number | null
+  if (read.last === undefined) {
+    entries = read.parse(await read.lines(path))
+    since = cutOffTurn(entries).since
+  } else {
+    const holdsTurnStart = (lines: readonly string[]): boolean => read.parse(lines).some((entry) => !entry.sidechain && startsTurn(entry.event))
+    const last = await read.last(path, holdsTurnStart)
+    if (last === null) return null
+    entries = read.parse(last.lines)
+    // The turn's start from the window that held it: past the bound it is not among the lines kept.
+    since = last.found === null ? null : cutOffTurn(read.parse(last.found)).since
+  }
   const folder = join(dirname(path), basename(path, '.jsonl'), 'subagents')
   const subagents: SubagentLines[] = []
   for (const name of (await read.names(folder)).sort()) {
     const match = AGENT_FILE.exec(name)
-    if (match !== null) subagents.push({ agentId: match[1] as string, lines: await read.lines(join(folder, name)) })
+    if (match === null) continue
+    const file = join(folder, name)
+    if (since !== null && read.modifiedAt !== undefined) {
+      const modified = await read.modifiedAt(file)
+      if (modified !== null && modified < since - SUBAGENT_WRITTEN_MARGIN_MS) continue
+    }
+    subagents.push({ agentId: match[1] as string, lines: await read.lines(file) })
   }
   return { entries, subagents }
 }
+
