@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-19T06:49Z
+PR: #3176
 Branch: worfy-polish/251
 Blocked by: —
 Source: eval run-ы этой ночи (2026-12-19) на `main`: case `harness/evals/implementer-self-check/` падает на grader-е
