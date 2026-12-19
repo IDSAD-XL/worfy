@@ -244,14 +244,16 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
 - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the
   reported one. Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree
-  answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, and a step
-  with the command's script is in `steps` (`script`) or `cached` (`step` ends in `:<script>`); then
-  write `<command> — from gate run <run>, not run again`. Any other answer (`stale`, `red`,
-  `unverified`, `interrupted`, `none`, `missing`), and you run the command. The implementer's report
-  never confirms a command: only the gate's verdict for this tree does. Whatever the gate says, you
-  still run each command the gate does not cover, refute the strongest sentence, check the Evidence
-  lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and check each item of
-  `tickets.done_section`.
+  answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review,
+  `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of
+  `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and
+  the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is
+  not that step. Then write `<command> — from gate run <run>, not run again`. Any other answer
+  (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`), and you run the command. The
+  implementer's report never confirms a command: only the gate's verdict for this tree does.
+  Whatever the gate says, you still run each command the gate does not cover, refute the strongest
+  sentence, check the Evidence lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and
+  check each item of `tickets.done_section`.
 - **The strongest sentence of the report.** Look for its refutation: the test it cites passed
   before the change too, or the command it cites never ran the changed code.
 - **The Evidence lines.** The lines `- evidence:` the branch adds under the items of the ticket's

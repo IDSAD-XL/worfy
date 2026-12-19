@@ -957,7 +957,8 @@ the report is a claim :: The report is the JSON the implementer (`worfy:implemen
 not_verified first :: Read `not_verified` first: it names what the implementer did not check. Then:
 every file:line in claims :: - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 every exit_code in commands :: - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the reported one.
-a run is skipped only on a green, current gate answer for this head with the same script :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, and a step with the command's script is in `steps` (`script`) or `cached` (`step` ends in `:<script>`); then write `<command> — from gate run <run>, not run again`.
+a run is skipped only on a green, current gate answer for this clean head with the same package, script and exit code :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is not that step.
+the line for a command taken from the gate :: Then write `<command> — from gate run <run>, not run again`.
 any other gate answer means a run :: Any other answer (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`), and you run the command.
 the implementer's report never confirms a command :: The implementer's report never confirms a command: only the gate's verdict for this tree does.
 what the verifier always checks, whatever the gate says :: Whatever the gate says, you still run each command the gate does not cover, refute the strongest sentence, check the Evidence lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and check each item of `tickets.done_section`.
@@ -1009,8 +1010,9 @@ verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text'
 lens_sentence() { section "$REPORT_LENS" | tr '\n' ' ' | tr -s ' ' | START="$1" perl -ne 'print $1 if /(\Q$ENV{START}\E.*?\.)(?: |$)/'; }
 SKIP="$(lens_sentence 'Skip the run only when')"
 for p in '`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree' '`"outcome": "green"`' '`"current": true`' \
-    'its `head` is the commit you review' 'a step with the command'"'"'s script is in `steps` (`script`) or `cached` (`step` ends in `:<script>`)' \
-    'then write `<command> — from gate run <run>, not run again`'; do
+    'its `head` is the commit you review' '`git status --porcelain` prints nothing (`current` covers uncommitted files too)' \
+    'a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`)' 'has the command'"'"'s package and script' \
+    'and the reported exit code (`exit`; `0` in `cached`)' 'a command with other arguments or environment is not that step'; do
     if in_text "$SKIP" "$p"; then ok "reviewer, gate result instead of a run: '$p'"; else bad "reviewer, gate result instead of a run: no '$p' in [$SKIP]"; fi
 done
 OTHER="$(lens_sentence 'Any other answer (')"

@@ -314,19 +314,23 @@ check "epic-wave: the verifier runs bin/verify --json after the gate" \
     'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?" # then:' \
     '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?" # the gate'"'"'s answer: see below'
 check "epic-wave: the paragraph on the gate's answer is in section 3" test -n "$EW_GATE"
-for p in \
-    'the gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).' \
-    '`red` (exit `2`) — red.' \
-    '`interrupted`, `stale`, `unverified`, `missing` — not green: no verdict rests on them and the ticket is not merged on them' \
-    'their `outcome` and `reason` go into the verifier'"'"'s answer.' \
-    '`unverified` whose `reason` names a project that is not registered, the registry or the resolver, and exit `127` (node is not on PATH; neither gate nor verify ran) are a broken environment, not broken code: the verdict is `REJECTED: gate 3 — <reason>`.' \
-    'It does not go back to the implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that reason, and a human fixes it.' \
-    '`none` — the gate does not cover the project: `commands.verify` and its exit code decide.' \
-    'Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output' \
-    'exit code 0 without it means `[gate] nothing ran (…)` or an environment that is unavailable, and that is not a check' \
-    '`3` and `127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.'; do
+# The whole paragraph, sentence by sentence and in this order: a condition that drops out, or a
+# sentence added against the rule ("a stale green counts when head matches"), fails the check.
+gate_all=""
+while IFS= read -r p; do
     check "epic-wave: the gate's answer — '$p'" bash -c '[[ "$1" == *"$2"* ]]' _ "$EW_GATE" "$p"
-done
+    gate_all="${gate_all:+$gate_all }$p"
+done <<'EOF'
+The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).
+`red` (exit `2`) — red.
+A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify` answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code: the verdict is `REJECTED: gate 3 — <the gate's reason line>`.
+It does not go back to the implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that reason, and a human fixes it.
+Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer.
+`none` — the gate does not cover the project: `commands.verify` and its exit code decide.
+Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate] nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and `127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
+EOF
+check "epic-wave: the gate's answer is these sentences and nothing else, in this order" \
+    bash -c '[ "$(printf "%s" "$1" | sed "s/^ //; s/ $//")" = "$2" ]' _ "$EW_GATE" "$gate_all"
 check "epic-wave: both verdicts of the other platform take the green line of a gate of the release before" \
     bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "prints the same line with a Russian word in place of \`green\`" | wc -l)" -eq 2 ]' _ "$EW"
 check "ship-ticket: the gate is green only when bin/verify answers green and current" \
