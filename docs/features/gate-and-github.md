@@ -300,9 +300,18 @@ documents fail, such as an Epic story that differs from the one on the main bran
 `evidence-check` in one of its files, is held back with its reason
 (`docs of #N (<epic> NN) held: …`) and the others are flushed without it; every flush tries it again, a run of `land` on
 its state file rebuilds it once the state file is put right, and `land --docs-drop <N> -C <repo>` takes it out of the
-queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is an hour old, and
-the Orchestrator flushes at the end of each Wave and before it computes the next one, so `Blocked by` reads `done`; a
-single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. A `land --watch`
+queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is four hours old
+(`LAND_DOCS_AGE_S`; on the merges of one week a one-hour flush would still have made 35 % of the merged PRs documents
+PRs, four hours 20–24 %). At the end of a Wave and before it computes the next one the Orchestrator runs
+`land --docs-flush -C <repo> --watch --due`, which opens a documents PR only when the queue is that old and otherwise
+prints `docs queue: not due — …`; the last Wave of an Epic flushes without `--due`. The Orchestrator's own edits of the
+tickets root (a result section, a block) go into the same queue with
+`land --docs-add <path>… --reason <text> -C <repo>`: the file's bytes are queued, the checkout's copy goes back to
+`HEAD`, and the next flush writes the edit, merged with any later change on the main branch, into the same documents PR.
+A file outside the tickets root is refused, and so is a second edit of a file a queued edit holds. A new file (a new
+Ticket) goes only with `--docs now`: queued, its number would look free to the next Ticket. An edit that does not merge is held (`docs edit a<k> … held: …`) until
+`land --docs-drop a<k>` takes it out, and an edit the next merge needs takes `--docs now`, which flushes the queue in
+the same run. A single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. A `land --watch`
 runs as a background command: in the foreground of the main Session the guard refuses it, since it would hold the turn
 ([Hooks](skills-agents-and-hooks.md#hooks)). `land --docs now` keeps the old way for one run, for a main fix or an urgent
 Ticket; a checkout the gate registry has no key for keeps it too, and Silent mode has no documents PR at all. Between

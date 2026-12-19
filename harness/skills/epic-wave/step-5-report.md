@@ -2,12 +2,16 @@
 
 Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/epic-wave/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
 
-**Flush the docs queue first** (Merge with land, section 4). Before the table, the orchestrator flushes
-the queue of done marks that `land` filled during the wave, with `run_in_background: true` and
-`timeout: 3500000`, and waits for its notification: `LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"`.
-The exit codes are those of section 1. Its documents PR goes into the table's notes as `#<N> merged
-<sha>`, or its line word for word when it waits; then fast-forward the main branch, so that the
-`— Stage:` line below reads `done`, not `merged (done pending #N)`.
+**Flush the docs queue first, when it is due** (Merge with land, section 4). Before the table, the
+orchestrator flushes the queue of done marks and queued edits that `land` filled during the wave, with
+`run_in_background: true` and `timeout: 3500000`, and waits for its notification:
+`LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due; echo "EXIT=$?"`.
+`--due` opens a documents PR only when an entry is `LAND_DOCS_AGE_S` (4 h) old; the **last wave of the
+epic** runs it without `--due`, so the epic ends `done` on the main branch. The exit codes are those of
+section 1. Its documents PR goes into the table's notes as `#<N> merged <sha>`, its line word for word
+when it waits, or `docs queue: not due — …` when it opened none; after a merge fast-forward the main
+branch, so that the `— Stage:` line below reads `done`, not `merged (done pending #N)` (a queue not due
+leaves the second: the tickets are merged).
 
 A table for the wave, then the four groups of findings of every ticket whose gate gave any
 (section 3: Act on, Consider, Noted, Dismissed, an empty group as "none"), then the four-line

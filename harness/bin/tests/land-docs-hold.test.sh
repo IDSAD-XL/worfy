@@ -54,11 +54,11 @@ S="$W/a.json"; edit "s.prs[0].files=[{path:'e/story.md',from:$(node -p 'JSON.str
     && [ "$(q "$Q" 's.prs.map((p) => p.number + ":" + p.held.kind).join(",")')" = "1:red" ] && [ "$(q "$Q" 's.docs.length')" = 0 ] \
     && ok "hold: one entry red -> held back with its reason, the other ticket's documents PR merged, LAND=red" || bad "hold: exit $rc: $(cat "$W/out") queue $(head -c 400 "$Q")"
 # a held entry alone does not make --watch flush, however old
-set_age "$(ago 90)"
+set_age "$(ago 300)"
 : >"$GHD/log"
 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q 'held:' "$W/out" && grep -qx 'docs queued: #2 (e 02); pending 1 (1 held), oldest 90 min' "$W/out" \
-    && ok "hold: a held entry 90 min old -> --watch does not flush for it, the line counts it held" || bad "hold watch: exit $rc: $(cat "$W/out")"
+[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q 'held:' "$W/out" && grep -qx 'docs queued: #2 (e 02); pending 1 (1 held), oldest 0 min' "$W/out" \
+    && ok "hold: a held entry 300 min old -> --watch does not flush for it, the line counts it held and not in its age" || bad "hold watch: exit $rc: $(cat "$W/out")"
 # every flush tries it again
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: e/story.md of #1 differs' "$W/out" && [ "$(creates)" = 0 ] && [ "$(q "$Q" 's.prs.length')" = 1 ] \
@@ -98,10 +98,10 @@ mv "$Q" "$Q.away"
 mv "$Q.away" "$Q"
 [ "$rc" = 1 ] && grep -qxF "land: --docs-drop: #2 is not in the docs queue $(nat "$Q")" "$W/out" \
     && ok "drop: no queue at all -> exit 1, the same line" || bad "drop no queue: exit $rc: $(cat "$W/out")"
-for bad_args in "--docs-drop" "--docs-drop x" "--docs-drop 0" "--docs-drop 2 --watch"; do
+for bad_args in "--docs-drop" "--docs-drop x" "--docs-drop 0" "--docs-drop a0" "--docs-drop 2 --watch"; do
     # shellcheck disable=SC2086
     "$LAND" $bad_args -C "$W/repo" >"$W/out" 2>&1; rc=$?
-    [ "$rc" = 1 ] && grep -q 'usage: land --docs-drop <N> \[-C <dir>\]' "$W/out" || { bad "drop usage '$bad_args': exit $rc: $(cat "$W/out")"; continue; }
+    [ "$rc" = 1 ] && grep -qF 'usage: land --docs-drop <N>|a<k> [-C <dir>]' "$W/out" || { bad "drop usage '$bad_args': exit $rc: $(cat "$W/out")"; continue; }
 done
 [ "$(q "$Q" 's.prs.length')" = 1 ] && ok "drop: a missing, non-numeric or zero number, or another flag -> usage, exit 1, the queue untouched" || bad "drop usage: queue $(cat "$Q")"
 (cd "$W/repo" && "$LAND" --docs-drop 2) >"$W/out" 2>&1; rc=$?
@@ -242,7 +242,7 @@ node -e 'const fs=require("fs"),[f,c]=process.argv.slice(1),q=JSON.parse(fs.read
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^docs of #169 (e 0169) held: evidence-check found 1 findings' "$W/out" && ! grep -q '^docs of #16 ' "$W/out" \
     && ok "leak: a finding in the file of ticket 0169 -> #169 held, not #16 of ticket 016" || bad "leak num: exit $rc: $(cat "$W/out")"
-# --watch drives on the documents PR its flush opened while the old entry that made the flush due is held: #1 (90 min old)
+# --watch drives on the documents PR its flush opened while the old entry that made the flush due is held: #1 (300 min old)
 # has a finding in its extra file, #2 is queued by this run; the flush holds #1 and opens #900 for #2, which waits for
 # GitHub (8 answers UNKNOWN); the next pass merges #900 though no entry not held is due
 gate_state watch-held
@@ -251,7 +251,7 @@ two_states
 printf '%s\n' "ran: cd /""Users/qzuser/w" >"$W/x-1.md"
 S="$W/a.json"; edit "s.prs[0].files=[{path:'e/x-1.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/x-1.md")")}]"
 "$LAND" "$W/a.json" >/dev/null 2>&1
-set_age "$(ago 90)"
+set_age "$(ago 300)"
 { for _ in 1 2 3 4 5 6 7 8; do echo UNKNOWN; done; echo MERGEABLE; } >"$GHD/mergeable-900"
 LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found 1 findings' "$W/out" && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" \
@@ -260,7 +260,7 @@ LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
     && ok "watch: the old entry held, the documents PR of the other waits for GitHub -> the next pass merges it, one poll" \
     || bad "watch held: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 # --watch ends once nothing waits, though another run merged the documents PR its flush opened: the flush opens #900 for
-# #1 (90 min old) and #900 waits for CI (its head moves after the first view); during the poll another land run merges
+# #1 (300 min old) and #900 waits for CI (its head moves after the first view); during the poll another land run merges
 # #900 and empties the queue (the gate state is $GHD here, so the stub sleep's on-sleep/ files replace the queue and
 # PR 900); the next pass has no flush due and no documents PR open, so nothing waits: one poll, LAND=green, exit 0 —
 # not a poll after poll until LAND_WATCH_S on the first pass's wait for CI
@@ -268,7 +268,7 @@ new_world watch-gone 1
 GATE_STATE="$GHD"; export CLAUDE_GATE_STATE="$(tn "$GHD")"; Q="$GHD/docs-queue-land-test.json"
 S="$W/a.json"; state 1
 "$LAND" "$S" >/dev/null 2>&1
-set_age "$(ago 90)"
+set_age "$(ago 300)"
 git -C "$W/origin.git" rev-parse refs/heads/main >"$GHD/moved-900"
 mkdir -p "$GHD/on-sleep"
 node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.prs=[];q.docs=[];fs.writeFileSync(t,JSON.stringify(q))' "$Q" "$GHD/on-sleep/docs-queue-land-test.json"
@@ -279,7 +279,7 @@ LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$S" --watch >"$W/out" 2>&1; rc=$?
     && ok "watch: the documents PR of its flush merged by another run during the poll -> the next pass ends the run, one poll, LAND=green" \
     || bad "watch gone: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 # --watch keeps what an earlier pass's flush found when a later pass has nothing to flush: b.json holds documents PR #900
-# of an earlier --docs now run, which waits for CI (its run in progress until the poll); the queue holds #1 (90 min old,
+# of an earlier --docs now run, which waits for CI (its run in progress until the poll); the queue holds #1 (300 min old,
 # a finding in its extra file) and #3. Pass 1: the flush holds #1 (red) and merges #901 for #3; #900 keeps the loop going.
 # Pass 2: #900 merges, no flush is due (a held entry does not count) and none is open. The held red and the lines of
 # #901 stay in the result: LAND=red, exit 2 — not green because the second pass flushed nothing
@@ -291,7 +291,7 @@ edit "s.prs[0].files=[{path:'e/x-1.md',from:$(node -p 'JSON.stringify(process.ar
 "$LAND" "$S" >/dev/null 2>&1
 S="$W/c.json"; state 3
 "$LAND" "$S" >/dev/null 2>&1
-set_age "$(ago 90)"
+set_age "$(ago 300)"
 S="$W/b.json"; state 2
 touch "$GHD/merge-fail-900"
 "$LAND" "$S" --docs now >"$W/out" 2>&1
@@ -306,13 +306,13 @@ LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$S" --watch >"$W/out" 2>&1; rc=$?
     && ok "watch: the second pass flushes nothing -> the held red and the merge of the first pass's flush stay, LAND=red, exit 2" \
     || bad "watch kept: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 # only a wait for CI of the documents PR is dropped when a later pass flushes nothing, never a red: b.json holds #900 as
-# above; the flush of #1 (90 min old) fails its documents check (red, nothing pushed); during the poll another run
+# above; the flush of #1 (300 min old) fails its documents check (red, nothing pushed); during the poll another run
 # empties the queue (gate state $GHD, the stub sleep's on-sleep/ file). Pass 2 flushes nothing: the red stays, LAND=red
 new_world watch-red 1 2
 GATE_STATE="$GHD"; export CLAUDE_GATE_STATE="$(tn "$GHD")"; Q="$GHD/docs-queue-land-test.json"
 S="$W/a.json"; state 1
 "$LAND" "$S" >/dev/null 2>&1
-set_age "$(ago 90)"
+set_age "$(ago 300)"
 mkdir -p "$GHD/on-sleep"
 node -e 'const fs=require("fs"),[f,t]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.prs=[];q.docs=[];fs.writeFileSync(t,JSON.stringify(q))' "$Q" "$GHD/on-sleep/docs-queue-land-test.json"
 S="$W/b.json"; state 2
