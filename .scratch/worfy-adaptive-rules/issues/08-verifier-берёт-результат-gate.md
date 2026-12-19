@@ -44,6 +44,7 @@ Source: [spec.md](../spec.md), «Таблица решений», C3 («повт
 - [ ] Shell test `agents-text.test.sh`: линза «implementer's report» в `harness/agents/reviewer.md` разрешает не повторять команду только при `outcome: "green"`,
       `current: true` и шаге с тем же скриптом; самоотчёт подтверждением не назван.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · a6e2ce50a9de27480fa1ddd360ece41bfcbaa4b7
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · a2a261b021e8a0232a4be91fd869d45a1cd2c1b7
 - [ ] Shell test: список «всегда» (пункт 2) — по фразе на каждую проверку.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · a6e2ce50a9de27480fa1ddd360ece41bfcbaa4b7
 - [ ] Shell test: формат ответа Verifier-а несёт строку `commands: … claimed, … from gate, … run again`.
@@ -51,8 +52,10 @@ Source: [spec.md](../spec.md), «Таблица решений», C3 («повт
 - [ ] Shell test `epic-wave-ship-ticket.test.sh`: gate Wave читает `bin/verify --json`; `interrupted` и `stale` —
       не зелёный.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · a6e2ce50a9de27480fa1ddd360ece41bfcbaa4b7
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · a2a261b021e8a0232a4be91fd869d45a1cd2c1b7
 - [ ] Mutant: убрать условие `current: true` — test красный.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 1 on a harness copy without the current true condition · mac - · a6e2ce50a9de27480fa1ddd360ece41bfcbaa4b7
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` and `epic-wave-ship-ticket.test.sh` exit 1 on harness copies without the current true condition · mac - · a2a261b021e8a0232a4be91fd869d45a1cd2c1b7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
