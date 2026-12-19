@@ -155,7 +155,7 @@ agent of the depth. A profile written before keeps its value, and the value keep
 
 ## 7. Contract test держит одну шкалу
 
-Code: `harness/bin/tests/epic-wave-ship-ticket.test.sh:1560-1572` · key lines: 1567, 1568, 1569, 1570
+Code: `harness/bin/tests/epic-wave-ship-ticket.test.sh:1564-1576` · key lines: 1571, 1572, 1573, 1574
 
 ```bash
 # C5: one sceptic, one pass; three exceptions, the reason in the report; no table keeps one sceptic per finding.
@@ -188,12 +188,15 @@ SCALE_LINE='Review depth: <depth> — <where it came from>, scale 2026-12'
 - Порядок «Which depth», правило `eco`, правило sceptic-ов узкого круга, `max-review` (кроме строки глубины) — по
   Ticket-у.
 - `harness/agents/reviewer.md`, `implementer-self-check.md`, `implementer-report.md` — их правит Ticket 07.
+  Бриф круга rework (`step-3-findings-and-rework.md`) по просьбе Orchestrator-а согласован с
+  `implementer-rework-round.md` Ticket-а 07: test на каждое новое поведение, mutant — для правила из класса
+  `risk-classes.md`; test держит условие класса.
 
 ## 9. Как проверено
 
-- `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` — exit 0, 815 из 815; `review-depth` — exit 0, 110 из 110;
+- `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` — exit 0, 816 из 816; `review-depth` — exit 0, 110 из 110;
   `agents-text`, `skill-blocks`, `plugin-neutral` (`harness/bin/tests/*.test.sh`) — exit 0.
-- Mutant-ы в копиях всего `harness/`: 12 первого круга и 15 круга переделки, каждый красный; среди них «one sceptic
+- Mutant-ы в копиях всего `harness/`: 12 первого круга и 18 круга переделки, каждый красный; среди них «one sceptic
   per finding» в строке `high`.
 - `test/contract/harness-plugin.test.ts`, `test/contract/workflow-profile.test.ts` — exit 0.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не запускался: бриф.

@@ -117,5 +117,8 @@ Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Ре
 - **Test-ы.** Раздел 9g `harness/bin/tests/epic-wave-ship-ticket.test.sh`; проверки
   `harness/bin/tests/review-depth.test.sh:136-137` держат новые ячейки `medium` и `high` вместо прежних «one sceptic
   per …», `LINE_DEPTH` там требует суффикс шкалы, отдельная проверка — каждую строку глубины трёх skill-ов.
-  Mutant-ы в копиях всего `harness/`: 12 первого круга и 15 круга переделки, все красные; среди них «one sceptic per
+  Mutant-ы в копиях всего `harness/`: 12 первого круга и 18 круга переделки, все красные; среди них «one sceptic per
   finding» в строке `high`.
+- **Бриф круга rework.** По просьбе Orchestrator-а фраза брифа в `step-3-findings-and-rework.md` согласована с
+  `implementer-rework-round.md` Ticket-а 07: test на каждое новое поведение, mutant — для правила из класса
+  `risk-classes.md`, правило вне классов может обойтись без него. Test держит условие класса.

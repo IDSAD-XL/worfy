@@ -631,7 +631,11 @@ check "epic-wave section 3: Head is from before the rebase, which the implemente
     bash -c 'grep -q "^Head: <sha> .*# the branch HEAD before the rework; the implementer rebases it first$" <<<"$1"' _ "$rework_brief"
 check "epic-wave section 3: the rework brief reminds of a test per new behaviour" \
     bash -c '[[ "$(tr "\n" " " <<<"$1" | tr -s " ")" == *"$2"* ]]' _ "$rework_brief" \
-    'Cover every new behaviour of the rework with a test that turns red on a mutant of that change'
+    'Cover every new behaviour of the rework with a test.'
+# A rule in a class of risk-classes.md gets a mutant its test kills, as implementer-rework-round.md says (worfy-adaptive-rules 07).
+check "epic-wave section 3: the rework brief asks a mutant for a rule of a risk class" \
+    bash -c '[[ "$(tr "\n" " " <<<"$1" | tr -s " ")" == *"$2"* ]]' _ "$rework_brief" \
+    'A rule of the rework in a class of `risk-classes.md` also gets a mutant of that change, and its test goes red on it; a rule outside every class may go without one.'
 check "epic-wave section 3: the rework brief's Worktree is the launch tree, where the branch is fetched first" \
     bash -c 'grep -qx "Worktree: your launch tree (isolation \"worktree\") — git fetch origin <branch>" <<<"$1"' _ "$rework_brief"
 check "epic-wave section 3: the rework brief's Worktree, then the checkout from origin" \
