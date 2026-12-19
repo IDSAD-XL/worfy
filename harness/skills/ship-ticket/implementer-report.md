@@ -20,9 +20,11 @@ prints it, the item you wrote its Evidence line under (step 6); `null` for a cla
 `{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}],
 "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...",
 "test": "file"}], "minutes": N}`. An empty section is `[]`, and
-`not_verified` says why; a surviving mutant stays with `"red": false` and its reason there too. The
-verifier repeats one mutant of the list in its own copy, so an entry it cannot reproduce is a rejected
-claim.
+`not_verified` says why; a surviving mutant stays with `"red": false` and its reason there too. A rule
+outside every class of `risk-classes.md` that has no mutant is `{"where": "path:line", "skipped":
+"<class or reason>"}`: a justified skip, neither a surviving mutant nor an unconfirmed claim, and
+`"red": false` still means only that the mutant survived. The verifier repeats one `"red": true`
+mutant of a risk class in its own copy, so an entry it cannot reproduce is a rejected claim.
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`):
 `"<branch> <sha>"`, the pushed head of the tests and the interface; absent in every other report.
 `test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`,
