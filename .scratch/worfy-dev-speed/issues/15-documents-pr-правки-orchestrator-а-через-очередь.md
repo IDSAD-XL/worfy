@@ -39,9 +39,10 @@ Session. Очередь сбрасывается в конце каждой Wave
 - [ ] `land-docs-queue.test.sh`: файлы `--docs-add` уходят в очередь и в один documents PR со следующим сбросом; файл вне
       корня тикетов — отказ с причиной; сброс в конце Wave без старой записи не открывает PR — красный до правки, exit 0
       после.
-  - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 6f90276d98adec59228f3d1646abe6320b9f94d0
+  - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 19672e723d268d64a831802223c0edcb8ae0e61d
+  - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · ff186b774c304820deb22187ef8809300c7ac2af
 - [ ] Замер порога п. 2 по merge-ам окна Ticket-а 10 — таблица в «Итог».
-  - evidence: commit pass · worfy-dev-speed/15: threshold table of 1, 2, 4 h in the result section · - - · 6f90276d98adec59228f3d1646abe6320b9f94d0
+  - evidence: commit pass · worfy-dev-speed/15: threshold table of 1, 2, 4 h in the result section · - - · 19672e723d268d64a831802223c0edcb8ae0e61d
 - [ ] Через 7 дней после merge `node scripts/dev-speed.mjs` за неделю: доля documents PR среди merged PR — число (цель
       ≤ 20 %).
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
