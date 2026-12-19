@@ -1,7 +1,8 @@
 # 08: Verifier не повторяет команду, которую gate уже подтвердил для того же дерева
 
 Type: task
-Status: claimed 2026-12-19T04:43Z
+Status: done 2026-12-19T05:44Z
+PR: #3173
 Branch: worfy-adaptive-rules/08
 Blocked by: 12, 18
 Source: [spec.md](../spec.md), «Таблица решений», C3 («повторные запуски одной команды убрать через кэш gate; Verifier
@@ -57,6 +58,7 @@ Source: [spec.md](../spec.md), «Таблица решений», C3 («повт
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 1 on a harness copy without the current true condition · mac - · a6e2ce50a9de27480fa1ddd360ece41bfcbaa4b7
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` and `epic-wave-ship-ticket.test.sh` exit 1 on harness copies without the current true condition · mac - · a2a261b021e8a0232a4be91fd869d45a1cd2c1b7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head dbe6dc2 of #3173 · linux - · dbe6dc2e25f73263cce387952a27a272903bf944
 
 ## Тесты
 
