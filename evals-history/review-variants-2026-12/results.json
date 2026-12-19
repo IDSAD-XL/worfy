@@ -1,0 +1,5388 @@
+{
+ "stand": "eval-review",
+ "started_at": "2026-12-18T13:32:04.997Z",
+ "model": "claude-opus-5-5",
+ "seed": 18,
+ "snapshot": "head",
+ "brief": "default",
+ "control": "control",
+ "max_cost_usd": 300,
+ "ceiling_usd": 300,
+ "max_run_usd": 3,
+ "variants": [
+  {
+   "name": "control",
+   "ref": "7d0ffa795",
+   "sha": "7d0ffa7952a4682ccc29592c35128272408476f0",
+   "depth": "medium"
+  },
+  {
+   "name": "c1",
+   "ref": "2c6344e335cfd813d1f0e40617ace5475882e91d",
+   "sha": "2c6344e335cfd813d1f0e40617ace5475882e91d",
+   "depth": "medium"
+  },
+  {
+   "name": "a4",
+   "ref": "2aae1c4563ded0b8c7f509af03f900589b90d60a",
+   "sha": "2aae1c4563ded0b8c7f509af03f900589b90d60a",
+   "depth": "medium"
+  },
+  {
+   "name": "low",
+   "ref": "7d0ffa795",
+   "sha": "7d0ffa7952a4682ccc29592c35128272408476f0",
+   "depth": "low"
+  }
+ ],
+ "spent_usd": 217.95016059999998,
+ "remaining_usd": 82.04983940000002,
+ "stopped": null,
+ "summary": {
+  "control": {
+   "runs": 40,
+   "known_found": 8,
+   "control_found": 8,
+   "lost": 0,
+   "share": 1,
+   "new": 21,
+   "cost_usd": 55.289199599999996,
+   "tokens": 60942071,
+   "duration_ms": 9768471,
+   "incomplete": 0
+  },
+  "c1": {
+   "runs": 40,
+   "known_found": 9,
+   "control_found": 8,
+   "lost": 2,
+   "share": 0.75,
+   "new": 18,
+   "cost_usd": 56.5529036,
+   "tokens": 58376702,
+   "duration_ms": 12964666,
+   "incomplete": 0
+  },
+  "a4": {
+   "runs": 40,
+   "known_found": 8,
+   "control_found": 8,
+   "lost": 4,
+   "share": 0.5,
+   "new": 12,
+   "cost_usd": 56.13845160000001,
+   "tokens": 57545240,
+   "duration_ms": 10831757,
+   "incomplete": 0
+  },
+  "low": {
+   "runs": 40,
+   "known_found": 4,
+   "control_found": 8,
+   "lost": 5,
+   "share": 0.375,
+   "new": 10,
+   "cost_usd": 49.96960579999999,
+   "tokens": 48174150,
+   "duration_ms": 9659401,
+   "incomplete": 0
+  }
+ },
+ "stop": [
+  "stop: c1",
+  "stop: a4",
+  "stop: low"
+ ],
+ "incomplete": [],
+ "skipped": [],
+ "runs": [
+  {
+   "id": "001",
+   "pr": 2828,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "dfd2af51366856056d03f067cce251fa2c894c7d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8336342000000005,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 20802,
+    "cache_read": 2158556,
+    "cache_creation": 164655,
+    "total": 2344069
+   },
+   "duration_ms": 292486,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/epic-overview/MaterialsTab.tsx",
+     "line": 164,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "002",
+   "pr": 3101,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "f178b4df8ad3dbb24cf33c5cb07d5e174a3f7303"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6205872000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 78,
+    "output": 19743,
+    "cache_read": 2256291,
+    "cache_creation": 123218,
+    "total": 2399330
+   },
+   "duration_ms": 313598,
+   "known": [
+    "Flow.tsx:46"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "003",
+   "pr": 1746,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "9fc04ba8f353d2cc0b0b3ed7834f4127e0082d46"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4658894,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 21151,
+    "cache_read": 1014512,
+    "cache_creation": 136284,
+    "total": 1171983
+   },
+   "duration_ms": 223499,
+   "known": [
+    "harness/bin/ticket:691"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "004",
+   "pr": 2841,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2b5e91312801d147f7b74448e13dbcd2a3aadb8d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7523662000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 54,
+    "output": 17432,
+    "cache_read": 1375266,
+    "cache_creation": 194342,
+    "total": 1587094
+   },
+   "duration_ms": 818614,
+   "known": [
+    "src/renderer/session/store.ts:629"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "005",
+   "pr": 2817,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "fd489f31e1103913ec99904e87c2a396760825f0"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.7185917999999996,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 64,
+    "output": 17968,
+    "cache_read": 1674614,
+    "cache_creation": 373193,
+    "total": 2065839
+   },
+   "duration_ms": 1968231,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/epic-overview/spec-text.ts",
+     "line": 61,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "006",
+   "pr": 2407,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0f8636f114a5e01ec8a6868ce49d2a258d645187"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7594996000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 21450,
+    "cache_read": 2106918,
+    "cache_creation": 149978,
+    "total": 2278404
+   },
+   "duration_ms": 234274,
+   "known": [
+    "harness/skills/ship-ticket/step-2-worktree.md:3"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "007",
+   "pr": 3101,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "f178b4df8ad3dbb24cf33c5cb07d5e174a3f7303"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6497862,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 62,
+    "output": 22971,
+    "cache_read": 1862071,
+    "cache_creation": 135660,
+    "total": 2020764
+   },
+   "duration_ms": 227065,
+   "known": [
+    "Flow.tsx:46"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "008",
+   "pr": 2428,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e97e2f5aa0ddc812525c9ed4f35305da73f76f3f"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2428427999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 13817,
+    "cache_read": 1006664,
+    "cache_creation": 121721,
+    "total": 1142242
+   },
+   "duration_ms": 176730,
+   "known": [
+    "src/main/vendors/codex/items.ts:252"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "009",
+   "pr": 2880,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "1b31e69fa9ef68f1084ddee31615a997ba920050"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.137134,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 9895,
+    "cache_read": 955695,
+    "cache_creation": 118254,
+    "total": 1083880
+   },
+   "duration_ms": 143690,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "010",
+   "pr": 2608,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a6c84a566c62de7a6fe512fdbe2e7a19cfc08671"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1511474,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 10827,
+    "cache_read": 960167,
+    "cache_creation": 117092,
+    "total": 1088126
+   },
+   "duration_ms": 143332,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "011",
+   "pr": 2602,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "c7a57637d010f35c86ee259ecae8cb16eea02f7c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.0558637999999996,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 84,
+    "output": 29091,
+    "cache_read": 2938884,
+    "cache_creation": 145700,
+    "total": 3113759
+   },
+   "duration_ms": 424081,
+   "known": [
+    [
+     "scripts/eval-pilot/lib.mjs:688",
+     "scripts/eval-pilot.mjs:672"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "012",
+   "pr": 2817,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "fd489f31e1103913ec99904e87c2a396760825f0"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5301526,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 68,
+    "output": 17416,
+    "cache_read": 2053628,
+    "cache_creation": 126696,
+    "total": 2197808
+   },
+   "duration_ms": 176503,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/epic-overview/spec-text.ts",
+     "line": 62,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "013",
+   "pr": 2637,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2976a685ac4581ca558d1c7ca2f39061bdebf93a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.225919,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 13063,
+    "cache_read": 977655,
+    "cache_creation": 122360,
+    "total": 1113116
+   },
+   "duration_ms": 257063,
+   "known": [
+    [
+     "src/renderer/pipeline/useTicketReturns.ts:76",
+     "epics.ts:815"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "014",
+   "pr": 1880,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ba74b492b9bafad0a8a6ef094f56406d5921f263"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3485923999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 16152,
+    "cache_read": 1231677,
+    "cache_creation": 124638,
+    "total": 1372515
+   },
+   "duration_ms": 212488,
+   "known": [
+    "src/shared/transcript/parse.ts:281"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "015",
+   "pr": 2428,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e97e2f5aa0ddc812525c9ed4f35305da73f76f3f"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1193506000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 14513,
+    "cache_read": 822788,
+    "cache_creation": 105392,
+    "total": 942731
+   },
+   "duration_ms": 145841,
+   "known": [
+    "src/main/vendors/codex/items.ts:252"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "016",
+   "pr": 2473,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "db98b26cce803f64569343c66ca9dd9223fdf6ed"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0598854,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 10490,
+    "cache_read": 707402,
+    "cache_creation": 110306,
+    "total": 828232
+   },
+   "duration_ms": 132912,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "017",
+   "pr": 2403,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "6fa0ab58afc54531a5a63362b0f852ac10a0b5d5"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9771797999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 24,
+    "output": 9719,
+    "cache_read": 482479,
+    "cache_creation": 105927,
+    "total": 598149
+   },
+   "duration_ms": 126848,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "018",
+   "pr": 1880,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ba74b492b9bafad0a8a6ef094f56406d5921f263"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2039626,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 13910,
+    "cache_read": 1128218,
+    "cache_creation": 108553,
+    "total": 1250727
+   },
+   "duration_ms": 229156,
+   "known": [
+    "src/shared/transcript/parse.ts:281"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "019",
+   "pr": 3104,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "77e836630034f1d4e04fc26088ad9110bf0118df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7343676000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 80,
+    "output": 19112,
+    "cache_read": 2437043,
+    "cache_creation": 141207,
+    "total": 2597442
+   },
+   "duration_ms": 267645,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "020",
+   "pr": 1746,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "9fc04ba8f353d2cc0b0b3ed7834f4127e0082d46"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2759564,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 17043,
+    "cache_read": 857797,
+    "cache_creation": 121000,
+    "total": 995878
+   },
+   "duration_ms": 185597,
+   "known": [
+    "harness/bin/ticket:691"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "021",
+   "pr": 2828,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "dfd2af51366856056d03f067cce251fa2c894c7d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.682661,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 20066,
+    "cache_read": 1742095,
+    "cache_creation": 155112,
+    "total": 1917321
+   },
+   "duration_ms": 240797,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "022",
+   "pr": 2247,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "574ae1e87ee56d95c242330ace3c41653e6f3880"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.9561775999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 72,
+    "output": 22900,
+    "cache_read": 2771268,
+    "cache_creation": 157217,
+    "total": 2951457
+   },
+   "duration_ms": 506682,
+   "known": [
+    "assistant-session.ts"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "023",
+   "pr": 1746,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "9fc04ba8f353d2cc0b0b3ed7834f4127e0082d46"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2335050000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 17777,
+    "cache_read": 784435,
+    "cache_creation": 116448,
+    "total": 918694
+   },
+   "duration_ms": 192106,
+   "known": [
+    "harness/bin/ticket:691"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "024",
+   "pr": 2610,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3edc74779ea44ea6cc3fe870bb044028616c9632"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8000651999999993,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 54,
+    "output": 17902,
+    "cache_read": 1438071,
+    "cache_creation": 199453,
+    "total": 1655480
+   },
+   "duration_ms": 703430,
+   "known": [
+    "test/e2e/code-story.spec.ts:307"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/stories/open.ts",
+     "line": 99,
+     "severity": "high"
+    }
+   ]
+  },
+  {
+   "id": "025",
+   "pr": 2247,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "574ae1e87ee56d95c242330ace3c41653e6f3880"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6117382000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 18436,
+    "cache_read": 1898816,
+    "cache_creation": 144723,
+    "total": 2062031
+   },
+   "duration_ms": 287195,
+   "known": [
+    "assistant-session.ts"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "026",
+   "pr": 1781,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0e7cdc60d51a7a59dae6e8965c6260b1ee49a2ba"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1995801999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 14468,
+    "cache_read": 768456,
+    "cache_creation": 119734,
+    "total": 902690
+   },
+   "duration_ms": 161481,
+   "known": [
+    "src/shared/workflow/verdict.mjs:22"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/shared/transcript/subagents.ts",
+     "line": 592,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "027",
+   "pr": 2473,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "db98b26cce803f64569343c66ca9dd9223fdf6ed"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2096796000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 12895,
+    "cache_read": 1208753,
+    "cache_creation": 110471,
+    "total": 1332167
+   },
+   "duration_ms": 158888,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "028",
+   "pr": 2428,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e97e2f5aa0ddc812525c9ed4f35305da73f76f3f"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2782820000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 15056,
+    "cache_read": 1151550,
+    "cache_creation": 117907,
+    "total": 1284555
+   },
+   "duration_ms": 239440,
+   "known": [
+    "src/main/vendors/codex/items.ts:252"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "029",
+   "pr": 1940,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26b20ebc99309da4dc8d8f1650c95447c0564c54"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4297511999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 20968,
+    "cache_read": 1166196,
+    "cache_creation": 123671,
+    "total": 1310881
+   },
+   "duration_ms": 442131,
+   "known": [
+    "src/main/ipc/stories.ts:441"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/stories/StoryBuildButton.tsx",
+     "line": 82,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "030",
+   "pr": 1839,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "223b8d0fd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.9357132,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 18688,
+    "cache_read": 1483511,
+    "cache_creation": 221667,
+    "total": 1723918
+   },
+   "duration_ms": 533094,
+   "known": [
+    "FirstRun.tsx:99"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "031",
+   "pr": 3116,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "60fc06adfff4b3f6ed5ae4e2967dfa879d13ead4"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7639983999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 70,
+    "output": 19668,
+    "cache_read": 2266132,
+    "cache_creation": 152254,
+    "total": 2438124
+   },
+   "duration_ms": 255060,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "032",
+   "pr": 2410,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a163407a993e820b31245c3fe477542ec9af8d79"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2891576,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 13475,
+    "cache_read": 1497238,
+    "cache_creation": 112414,
+    "total": 1623185
+   },
+   "duration_ms": 236423,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "033",
+   "pr": 2817,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "fd489f31e1103913ec99904e87c2a396760825f0"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7295610000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 66,
+    "output": 19747,
+    "cache_read": 2253665,
+    "cache_creation": 145529,
+    "total": 2419007
+   },
+   "duration_ms": 243251,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "034",
+   "pr": 2410,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a163407a993e820b31245c3fe477542ec9af8d79"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2128854000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 11132,
+    "cache_read": 1212952,
+    "cache_creation": 121878,
+    "total": 1346008
+   },
+   "duration_ms": 170819,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0115-harness-guarantees-in-hook-and-land.md",
+     "line": 64,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "035",
+   "pr": 1754,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "aa9570f8f509b4318e7a54daa7877678feaab6df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1457956,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 16245,
+    "cache_read": 633088,
+    "cache_creation": 107581,
+    "total": 756942
+   },
+   "duration_ms": 212826,
+   "known": [
+    "harness/hooks/guard.mjs:615"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "036",
+   "pr": 2610,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3edc74779ea44ea6cc3fe870bb044028616c9632"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.0073195999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 86,
+    "output": 25972,
+    "cache_read": 3020083,
+    "cache_creation": 145370,
+    "total": 3191511
+   },
+   "duration_ms": 306824,
+   "known": [
+    "test/e2e/code-story.spec.ts:307"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "037",
+   "pr": 2352,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "b052470923983a2a00612ad9c9d3e319ff702b6c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0106812,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 9934,
+    "cache_read": 714611,
+    "cache_creation": 102363,
+    "total": 826942
+   },
+   "duration_ms": 218747,
+   "known": [
+    "scripts/eval-history.mjs:77"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "038",
+   "pr": 2653,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3cef77ffe0f3b174fec07b8861e0f5c43f2107ad"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0083183999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 8824,
+    "cache_read": 669567,
+    "cache_creation": 108147,
+    "total": 786570
+   },
+   "duration_ms": 88998,
+   "known": [
+    "harness/skills/to-spec/SKILL.md:21"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "039",
+   "pr": 2410,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a163407a993e820b31245c3fe477542ec9af8d79"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2784214000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 13650,
+    "cache_read": 1469737,
+    "cache_creation": 114679,
+    "total": 1598124
+   },
+   "duration_ms": 266471,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "040",
+   "pr": 2386,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "4d46656977b458372ac8a8e21eef4d025e833dd8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.1475988,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 80,
+    "output": 32561,
+    "cache_read": 2832889,
+    "cache_creation": 154395,
+    "total": 3019925
+   },
+   "duration_ms": 373435,
+   "known": [
+    "harness/hooks/guard.mjs:1119"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "041",
+   "pr": 2364,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "5bf665f77a16ec771b4e736ebef7136bb6464117"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9272743999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 9204,
+    "cache_read": 516617,
+    "cache_creation": 96573,
+    "total": 622422
+   },
+   "duration_ms": 146336,
+   "known": [
+    "scripts/eval-run-env.mjs:137"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "042",
+   "pr": 2626,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8d85d105b67bea2cfa447eb92cc4aef4c9609830"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1598372000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 12071,
+    "cache_read": 852291,
+    "cache_creation": 118285,
+    "total": 982683
+   },
+   "duration_ms": 115674,
+   "known": [
+    "src/shared/flight-recorder/ticket-path.ts:329"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/shared/flight-recorder/ticket-path.ts",
+     "line": 308,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "043",
+   "pr": 2610,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3edc74779ea44ea6cc3fe870bb044028616c9632"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5302490000000004,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 18439,
+    "cache_read": 1725100,
+    "cache_creation": 135660,
+    "total": 1879255
+   },
+   "duration_ms": 223068,
+   "known": [
+    "test/e2e/code-story.spec.ts:307"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "044",
+   "pr": 2653,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3cef77ffe0f3b174fec07b8861e0f5c43f2107ad"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1347858,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 11359,
+    "cache_read": 904694,
+    "cache_creation": 113757,
+    "total": 1029850
+   },
+   "duration_ms": 107497,
+   "known": [
+    "harness/skills/to-spec/SKILL.md:21"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "045",
+   "pr": 2815,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "10f71c70fbdaf765a390581dea50ac8cc0640be9"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2453528,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 12219,
+    "cache_read": 944324,
+    "cache_creation": 131047,
+    "total": 1087626
+   },
+   "duration_ms": 174772,
+   "known": [
+    "src/main/projects/accounts.ts:78"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "046",
+   "pr": 2653,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3cef77ffe0f3b174fec07b8861e0f5c43f2107ad"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9556970000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 9657,
+    "cache_read": 597520,
+    "cache_creation": 100995,
+    "total": 708202
+   },
+   "duration_ms": 170103,
+   "known": [
+    "harness/skills/to-spec/SKILL.md:21"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "047",
+   "pr": 2473,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "db98b26cce803f64569343c66ca9dd9223fdf6ed"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3611379999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 15238,
+    "cache_read": 1490615,
+    "cache_creation": 120056,
+    "total": 1625967
+   },
+   "duration_ms": 291050,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/README.md",
+     "line": 381,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "048",
+   "pr": 1940,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26b20ebc99309da4dc8d8f1650c95447c0564c54"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1195028,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 13540,
+    "cache_read": 564494,
+    "cache_creation": 115874,
+    "total": 693934
+   },
+   "duration_ms": 137832,
+   "known": [
+    "src/main/ipc/stories.ts:441"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/stories/story-build.ts",
+     "line": 123,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "049",
+   "pr": 1781,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0e7cdc60d51a7a59dae6e8965c6260b1ee49a2ba"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9215705999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 22,
+    "output": 9892,
+    "cache_read": 428058,
+    "cache_creation": 96369,
+    "total": 534341
+   },
+   "duration_ms": 173077,
+   "known": [
+    "src/shared/workflow/verdict.mjs:22"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/shared/transcript/subagents.ts",
+     "line": 592,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "050",
+   "pr": 3116,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "60fc06adfff4b3f6ed5ae4e2967dfa879d13ead4"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4546768,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 14431,
+    "cache_read": 1371294,
+    "cache_creation": 147100,
+    "total": 1532871
+   },
+   "duration_ms": 174935,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "051",
+   "pr": 1754,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "aa9570f8f509b4318e7a54daa7877678feaab6df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.155875,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 16517,
+    "cache_read": 684205,
+    "cache_creation": 106297,
+    "total": 807049
+   },
+   "duration_ms": 216841,
+   "known": [
+    "harness/hooks/guard.mjs:615"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/hooks/guard.mjs",
+     "line": 631,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "052",
+   "pr": 1889,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8ad17b6f8f81d341474569a9081773465831b8a8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0364922,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 11270,
+    "cache_read": 526206,
+    "cache_creation": 109833,
+    "total": 647335
+   },
+   "duration_ms": 151654,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/bin/TICKETS.md",
+     "line": 281,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "053",
+   "pr": 2880,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "1b31e69fa9ef68f1084ddee31615a997ba920050"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.33066,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 12569,
+    "cache_read": 1417905,
+    "cache_creation": 127684,
+    "total": 1558210
+   },
+   "duration_ms": 222382,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "054",
+   "pr": 1999,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a13ce12efba881a70baeba471d23466de19d93f2"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2785472,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 12664,
+    "cache_read": 1200646,
+    "cache_creation": 125429,
+    "total": 1338785
+   },
+   "duration_ms": 124000,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "055",
+   "pr": 2386,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "4d46656977b458372ac8a8e21eef4d025e833dd8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5070522000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 19592,
+    "cache_read": 1527226,
+    "cache_creation": 130263,
+    "total": 1677133
+   },
+   "duration_ms": 489881,
+   "known": [
+    "harness/hooks/guard.mjs:1119"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "056",
+   "pr": 2802,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "65891c5e69d53f5933f8e05339b0b15880b6d2bc"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3635084,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 14780,
+    "cache_read": 1337797,
+    "cache_creation": 128397,
+    "total": 1481022
+   },
+   "duration_ms": 357165,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 68,
+     "severity": "med"
+    },
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 45,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "057",
+   "pr": 2759,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26c6f59ed6094de0ddafa186d197e39212066fbb"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1605932,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 13617,
+    "cache_read": 681326,
+    "cache_creation": 119113,
+    "total": 814086
+   },
+   "duration_ms": 176692,
+   "known": [
+    "src/renderer/results/Library.tsx:180"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/results/Library.tsx",
+     "line": 112,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "058",
+   "pr": 2637,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2976a685ac4581ca558d1c7ca2f39061bdebf93a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.7233318,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 15174,
+    "cache_read": 1447934,
+    "cache_creation": 194569,
+    "total": 1657729
+   },
+   "duration_ms": 613524,
+   "known": [
+    [
+     "src/renderer/pipeline/useTicketReturns.ts:76",
+     "epics.ts:815"
+    ]
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "059",
+   "pr": 2841,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2b5e91312801d147f7b74448e13dbcd2a3aadb8d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5544372000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 66,
+    "output": 19712,
+    "cache_read": 1981096,
+    "cache_creation": 121214,
+    "total": 2122088
+   },
+   "duration_ms": 284040,
+   "known": [
+    "src/renderer/session/store.ts:629"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "060",
+   "pr": 1781,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0e7cdc60d51a7a59dae6e8965c6260b1ee49a2ba"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.096549,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 14403,
+    "cache_read": 508635,
+    "cache_creation": 109816,
+    "total": 632880
+   },
+   "duration_ms": 163121,
+   "known": [
+    "src/shared/workflow/verdict.mjs:22"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/shared/transcript/subagents.ts",
+     "line": 592,
+     "severity": "med"
+    },
+    {
+     "path": "harness/evals/reviewer-verdict/graders/rejected-first.md",
+     "line": 4,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "061",
+   "pr": 1880,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ba74b492b9bafad0a8a6ef094f56406d5921f263"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2795984,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 44,
+    "output": 17516,
+    "cache_read": 1040902,
+    "cache_creation": 112769,
+    "total": 1171231
+   },
+   "duration_ms": 611957,
+   "known": [
+    "src/shared/transcript/parse.ts:281"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "062",
+   "pr": 2403,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "6fa0ab58afc54531a5a63362b0f852ac10a0b5d5"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9819277999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 8103,
+    "cache_read": 536849,
+    "cache_creation": 111133,
+    "total": 656111
+   },
+   "duration_ms": 78638,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "063",
+   "pr": 1889,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8ad17b6f8f81d341474569a9081773465831b8a8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0626508,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 11316,
+    "cache_read": 601264,
+    "cache_creation": 111785,
+    "total": 724393
+   },
+   "duration_ms": 144533,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/bin/TICKETS.md",
+     "line": 287,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "064",
+   "pr": 2428,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e97e2f5aa0ddc812525c9ed4f35305da73f76f3f"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1491486,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 11973,
+    "cache_read": 803423,
+    "cache_creation": 118492,
+    "total": 933922
+   },
+   "duration_ms": 131359,
+   "known": [
+    "src/main/vendors/codex/items.ts:252"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "065",
+   "pr": 2364,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "5bf665f77a16ec771b4e736ebef7136bb6464117"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0632282000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 24,
+    "output": 11129,
+    "cache_read": 522026,
+    "cache_creation": 115961,
+    "total": 649140
+   },
+   "duration_ms": 165942,
+   "known": [
+    "scripts/eval-run-env.mjs:137"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "scripts/eval-outcome.mjs",
+     "line": 313,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "066",
+   "pr": 2759,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26c6f59ed6094de0ddafa186d197e39212066fbb"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3374378,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 15503,
+    "cache_read": 1349089,
+    "cache_creation": 120310,
+    "total": 1484948
+   },
+   "duration_ms": 157381,
+   "known": [
+    "src/renderer/results/Library.tsx:180"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/results/Library.tsx",
+     "line": 112,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "067",
+   "pr": 1754,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "aa9570f8f509b4318e7a54daa7877678feaab6df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1730078,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 15361,
+    "cache_read": 608289,
+    "cache_creation": 117393,
+    "total": 741071
+   },
+   "duration_ms": 209789,
+   "known": [
+    "harness/hooks/guard.mjs:615"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "068",
+   "pr": 2364,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "5bf665f77a16ec771b4e736ebef7136bb6464117"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2101802,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 15336,
+    "cache_read": 926741,
+    "cache_creation": 115894,
+    "total": 1058007
+   },
+   "duration_ms": 266475,
+   "known": [
+    "scripts/eval-run-env.mjs:137"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "069",
+   "pr": 2958,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e87da8d8dfa03b61d6faaf81c3ed90f5048f7f3a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.8136956,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 20,
+    "output": 5996,
+    "cache_read": 320728,
+    "cache_creation": 94761,
+    "total": 421505
+   },
+   "duration_ms": 90003,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "070",
+   "pr": 1880,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ba74b492b9bafad0a8a6ef094f56406d5921f263"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0956990000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 13580,
+    "cache_read": 873745,
+    "cache_creation": 102262,
+    "total": 989627
+   },
+   "duration_ms": 158945,
+   "known": [
+    "src/shared/transcript/parse.ts:281"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "071",
+   "pr": 2759,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26c6f59ed6094de0ddafa186d197e39212066fbb"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9409269999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 9713,
+    "cache_read": 526310,
+    "cache_creation": 96972,
+    "total": 633021
+   },
+   "duration_ms": 191942,
+   "known": [
+    "src/renderer/results/Library.tsx:180"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/results/Library.tsx",
+     "line": 117,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "072",
+   "pr": 2828,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "dfd2af51366856056d03f067cce251fa2c894c7d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.0621347999999995,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 72,
+    "output": 24264,
+    "cache_read": 2811714,
+    "cache_creation": 171565,
+    "total": 3007615
+   },
+   "duration_ms": 345034,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/epic-overview/MaterialsTab.tsx",
+     "line": 164,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "073",
+   "pr": 2473,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "db98b26cce803f64569343c66ca9dd9223fdf6ed"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0991734,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 11544,
+    "cache_read": 805987,
+    "cache_creation": 109770,
+    "total": 927339
+   },
+   "duration_ms": 143829,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "074",
+   "pr": 3104,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "77e836630034f1d4e04fc26088ad9110bf0118df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6802758000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 76,
+    "output": 20319,
+    "cache_read": 2214264,
+    "cache_creation": 134688,
+    "total": 2369347
+   },
+   "duration_ms": 337552,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "075",
+   "pr": 2653,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3cef77ffe0f3b174fec07b8861e0f5c43f2107ad"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0456932,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 10018,
+    "cache_read": 697131,
+    "cache_creation": 109723,
+    "total": 816904
+   },
+   "duration_ms": 92410,
+   "known": [
+    "harness/skills/to-spec/SKILL.md:21"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "076",
+   "pr": 2247,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "574ae1e87ee56d95c242330ace3c41653e6f3880"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4992928,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 16157,
+    "cache_read": 1567359,
+    "cache_creation": 141017,
+    "total": 1724581
+   },
+   "duration_ms": 160763,
+   "known": [
+    "assistant-session.ts"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/main/assistant/session/runner.ts",
+     "line": 171,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "077",
+   "pr": 2407,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0f8636f114a5e01ec8a6868ce49d2a258d645187"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3440026000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 16491,
+    "cache_read": 1396983,
+    "cache_creation": 115532,
+    "total": 1529058
+   },
+   "duration_ms": 192818,
+   "known": [
+    "harness/skills/ship-ticket/step-2-worktree.md:3"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/skills/ship-ticket/SKILL.md",
+     "line": 175,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "078",
+   "pr": 2608,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a6c84a566c62de7a6fe512fdbe2e7a19cfc08671"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9545969999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 8963,
+    "cache_read": 680845,
+    "cache_creation": 96491,
+    "total": 786331
+   },
+   "duration_ms": 85513,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "079",
+   "pr": 2802,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "65891c5e69d53f5933f8e05339b0b15880b6d2bc"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0636856,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 9848,
+    "cache_read": 674218,
+    "cache_creation": 114838,
+    "total": 798934
+   },
+   "duration_ms": 101991,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "080",
+   "pr": 2602,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "c7a57637d010f35c86ee259ecae8cb16eea02f7c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2025534000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 14390,
+    "cache_read": 800557,
+    "cache_creation": 119501,
+    "total": 934484
+   },
+   "duration_ms": 221795,
+   "known": [
+    [
+     "scripts/eval-pilot/lib.mjs:688",
+     "scripts/eval-pilot.mjs:672"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "scripts/eval-pilot/lib.mjs",
+     "line": 213,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "081",
+   "pr": 2418,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "d27dc486fd27c4ab7194b569d3d4c4642717b6ab"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1928872000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 15273,
+    "cache_read": 965566,
+    "cache_creation": 107487,
+    "total": 1088368
+   },
+   "duration_ms": 293876,
+   "known": [
+    "harness/bin/land:640"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "082",
+   "pr": 2386,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "4d46656977b458372ac8a8e21eef4d025e833dd8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8422551999999994,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 60,
+    "output": 24806,
+    "cache_read": 2069171,
+    "cache_creation": 154812,
+    "total": 2248849
+   },
+   "duration_ms": 422047,
+   "known": [
+    "harness/hooks/guard.mjs:1119"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/hooks/guard.mjs",
+     "line": 1343,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "083",
+   "pr": 2403,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "6fa0ab58afc54531a5a63362b0f852ac10a0b5d5"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9938194,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 9174,
+    "cache_read": 613782,
+    "cache_creation": 106139,
+    "total": 729125
+   },
+   "duration_ms": 112897,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "084",
+   "pr": 1746,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "9fc04ba8f353d2cc0b0b3ed7834f4127e0082d46"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2167455999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 16173,
+    "cache_read": 797698,
+    "cache_creation": 115349,
+    "total": 929252
+   },
+   "duration_ms": 212988,
+   "known": [
+    "harness/bin/ticket:691"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "085",
+   "pr": 1754,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "aa9570f8f509b4318e7a54daa7877678feaab6df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2646848,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 18453,
+    "cache_read": 747844,
+    "cache_creation": 121511,
+    "total": 887838
+   },
+   "duration_ms": 264258,
+   "known": [
+    "harness/hooks/guard.mjs:615"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "086",
+   "pr": 1938,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8f474b47cb6a18bc54e33d0c7d2bc1b8e7e26398"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1244158,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 11062,
+    "cache_read": 994409,
+    "cache_creation": 109442,
+    "total": 1114953
+   },
+   "duration_ms": 234141,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "087",
+   "pr": 2958,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e87da8d8dfa03b61d6faaf81c3ed90f5048f7f3a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.7625542000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 18,
+    "output": 5385,
+    "cache_read": 250616,
+    "cache_creation": 89727,
+    "total": 345746
+   },
+   "duration_ms": 91370,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "088",
+   "pr": 2440,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0edee6f85b0207b850b00ba99c0dc84689a9c02e"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4135105999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 16401,
+    "cache_read": 1474053,
+    "cache_creation": 126792,
+    "total": 1617294
+   },
+   "duration_ms": 281115,
+   "known": [
+    "src/renderer/work-track/LimitsPanel.tsx:24"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "089",
+   "pr": 2352,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "b052470923983a2a00612ad9c9d3e319ff702b6c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2352552,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 44,
+    "output": 13790,
+    "cache_read": 1067466,
+    "cache_creation": 117671,
+    "total": 1198971
+   },
+   "duration_ms": 426829,
+   "known": [
+    "scripts/eval-history.mjs:77"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "090",
+   "pr": 2386,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "4d46656977b458372ac8a8e21eef4d025e833dd8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.1565732,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 78,
+    "output": 28786,
+    "cache_read": 3128446,
+    "cache_creation": 163197,
+    "total": 3320507
+   },
+   "duration_ms": 702885,
+   "known": [
+    "harness/hooks/guard.mjs:1119"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/hooks/guard.mjs",
+     "line": 1343,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "091",
+   "pr": 2491,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "000a4d9f4d54661d492df5110ffce6d152bd87b8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2272352,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 13486,
+    "cache_read": 738536,
+    "cache_creation": 130275,
+    "total": 882327
+   },
+   "duration_ms": 196886,
+   "known": [
+    "test/contract/perf/budget.ts:156"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "092",
+   "pr": 3116,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "60fc06adfff4b3f6ed5ae4e2967dfa879d13ead4"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.2982744,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 20470,
+    "cache_read": 2041537,
+    "cache_creation": 264528,
+    "total": 2326593
+   },
+   "duration_ms": 598500,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/guide/topics/assistant/spec.ts",
+     "line": 121,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "093",
+   "pr": 1999,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a13ce12efba881a70baeba471d23466de19d93f2"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5050253999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 72,
+    "output": 16751,
+    "cache_read": 2011627,
+    "cache_creation": 122057,
+    "total": 2150507
+   },
+   "duration_ms": 230349,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "094",
+   "pr": 2410,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a163407a993e820b31245c3fe477542ec9af8d79"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9055122,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 6807,
+    "cache_read": 558836,
+    "cache_creation": 100309,
+    "total": 665982
+   },
+   "duration_ms": 141118,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "095",
+   "pr": 2602,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "c7a57637d010f35c86ee259ecae8cb16eea02f7c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.1727754000000004,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 76,
+    "output": 26172,
+    "cache_read": 3147237,
+    "cache_creation": 172445,
+    "total": 3345930
+   },
+   "duration_ms": 333943,
+   "known": [
+    [
+     "scripts/eval-pilot/lib.mjs:688",
+     "scripts/eval-pilot.mjs:672"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "096",
+   "pr": 2413,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "76566b7c830ab224db7777740153aefa673214cd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.640205,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 19784,
+    "cache_read": 1820035,
+    "cache_creation": 144368,
+    "total": 1984243
+   },
+   "duration_ms": 265736,
+   "known": [
+    "harness/skills/epic-wave/SKILL.md:627"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/agents/implementer.md",
+     "line": 125,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "097",
+   "pr": 1910,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ea1b47eeff857d1433db73f8cbe8d81a58dde134"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3310428,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 14548,
+    "cache_read": 1026229,
+    "cache_creation": 135654,
+    "total": 1176467
+   },
+   "duration_ms": 247188,
+   "known": [
+    [
+     "src/main/workflow/reader.ts:31",
+     "src/main/stories/code.ts:43"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/main/stories/code.ts",
+     "line": 88,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "098",
+   "pr": 2491,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "000a4d9f4d54661d492df5110ffce6d152bd87b8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1537244000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 30,
+    "output": 13877,
+    "cache_read": 702172,
+    "cache_creation": 119265,
+    "total": 835344
+   },
+   "duration_ms": 189850,
+   "known": [
+    "test/contract/perf/budget.ts:156"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "099",
+   "pr": 1889,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8ad17b6f8f81d341474569a9081773465831b8a8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.9849184,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 10882,
+    "cache_read": 546282,
+    "cache_creation": 100248,
+    "total": 657438
+   },
+   "duration_ms": 143852,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/bin/TICKETS.md",
+     "line": 288,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "100",
+   "pr": 2817,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "fd489f31e1103913ec99904e87c2a396760825f0"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8225591999999997,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 68,
+    "output": 22817,
+    "cache_read": 2320916,
+    "cache_creation": 148566,
+    "total": 2492367
+   },
+   "duration_ms": 396399,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/renderer/shell/sidebar/EpicsSection.tsx",
+     "line": 467,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "101",
+   "pr": 2413,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "76566b7c830ab224db7777740153aefa673214cd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4079776000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 14810,
+    "cache_read": 1447078,
+    "cache_creation": 133102,
+    "total": 1595038
+   },
+   "duration_ms": 326457,
+   "known": [
+    "harness/skills/epic-wave/SKILL.md:627"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/agents/reviewer.md",
+     "line": 255,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "102",
+   "pr": 1781,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0e7cdc60d51a7a59dae6e8965c6260b1ee49a2ba"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0994512,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 22,
+    "output": 13470,
+    "cache_read": 453636,
+    "cache_creation": 116409,
+    "total": 583537
+   },
+   "duration_ms": 171186,
+   "known": [
+    "src/shared/workflow/verdict.mjs:22"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "103",
+   "pr": 2815,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "10f71c70fbdaf765a390581dea50ac8cc0640be9"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6975331999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 60,
+    "output": 21059,
+    "cache_read": 1991931,
+    "cache_creation": 144058,
+    "total": 2157108
+   },
+   "duration_ms": 321403,
+   "known": [
+    "src/main/projects/accounts.ts:78"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "104",
+   "pr": 2418,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "d27dc486fd27c4ab7194b569d3d4c4642717b6ab"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2367918,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 14195,
+    "cache_read": 831929,
+    "cache_creation": 125876,
+    "total": 972034
+   },
+   "duration_ms": 271884,
+   "known": [
+    "harness/bin/land:640"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/bin/land",
+     "line": 750,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "105",
+   "pr": 1839,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "223b8d0fd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4655044000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 17523,
+    "cache_read": 1448692,
+    "cache_creation": 133615,
+    "total": 1599882
+   },
+   "duration_ms": 398865,
+   "known": [
+    "FirstRun.tsx:99"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "106",
+   "pr": 3101,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "f178b4df8ad3dbb24cf33c5cb07d5e174a3f7303"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6116888,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 70,
+    "output": 17713,
+    "cache_read": 2078199,
+    "cache_creation": 136779,
+    "total": 2232761
+   },
+   "duration_ms": 260254,
+   "known": [
+    "Flow.tsx:46"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "107",
+   "pr": 1910,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ea1b47eeff857d1433db73f8cbe8d81a58dde134"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3200752000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 17252,
+    "cache_read": 971516,
+    "cache_creation": 128619,
+    "total": 1117423
+   },
+   "duration_ms": 312282,
+   "known": [
+    [
+     "src/main/workflow/reader.ts:31",
+     "src/main/stories/code.ts:43"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/main/stories/code.ts",
+     "line": 216,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "108",
+   "pr": 2247,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "574ae1e87ee56d95c242330ace3c41653e6f3880"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6477916000000006,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 54,
+    "output": 16467,
+    "cache_read": 1959463,
+    "cache_creation": 153897,
+    "total": 2129881
+   },
+   "duration_ms": 274400,
+   "known": [
+    "assistant-session.ts"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "109",
+   "pr": 2958,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e87da8d8dfa03b61d6faaf81c3ed90f5048f7f3a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.8093346,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 22,
+    "output": 5773,
+    "cache_read": 350068,
+    "cache_creation": 93563,
+    "total": 449426
+   },
+   "duration_ms": 93225,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "110",
+   "pr": 2610,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "3edc74779ea44ea6cc3fe870bb044028616c9632"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1440114000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 12744,
+    "cache_read": 986842,
+    "cache_creation": 106976,
+    "total": 1106602
+   },
+   "duration_ms": 165595,
+   "known": [
+    "test/e2e/code-story.spec.ts:307"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "111",
+   "pr": 2759,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26c6f59ed6094de0ddafa186d197e39212066fbb"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2448534000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 17362,
+    "cache_read": 985927,
+    "cache_creation": 108744,
+    "total": 1112075
+   },
+   "duration_ms": 339190,
+   "known": [
+    "src/renderer/results/Library.tsx:180"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "112",
+   "pr": 2626,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8d85d105b67bea2cfa447eb92cc4aef4c9609830"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4638168000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 19563,
+    "cache_read": 1245939,
+    "cache_creation": 133245,
+    "total": 1398793
+   },
+   "duration_ms": 278322,
+   "known": [
+    "src/shared/flight-recorder/ticket-path.ts:329"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "113",
+   "pr": 2608,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a6c84a566c62de7a6fe512fdbe2e7a19cfc08671"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.159138,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 10972,
+    "cache_read": 940125,
+    "cache_creation": 118785,
+    "total": 1069920
+   },
+   "duration_ms": 178630,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0119-window-start-and-project-panel.md",
+     "line": 68,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "114",
+   "pr": 2841,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2b5e91312801d147f7b74448e13dbcd2a3aadb8d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6776364,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 58,
+    "output": 21311,
+    "cache_read": 1941027,
+    "cache_creation": 141169,
+    "total": 2103565
+   },
+   "duration_ms": 388980,
+   "known": [
+    "src/renderer/session/store.ts:629"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "115",
+   "pr": 2352,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "b052470923983a2a00612ad9c9d3e319ff702b6c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2628550000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 14503,
+    "cache_read": 1057430,
+    "cache_creation": 120661,
+    "total": 1192636
+   },
+   "duration_ms": 357134,
+   "known": [
+    "scripts/eval-history.mjs:77"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "116",
+   "pr": 3116,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "60fc06adfff4b3f6ed5ae4e2967dfa879d13ead4"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2293283999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 12202,
+    "cache_read": 1247587,
+    "cache_creation": 115669,
+    "total": 1375510
+   },
+   "duration_ms": 249784,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "117",
+   "pr": 2491,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "000a4d9f4d54661d492df5110ffce6d152bd87b8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4039575999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 16445,
+    "cache_read": 1123683,
+    "cache_creation": 138553,
+    "total": 1278719
+   },
+   "duration_ms": 265429,
+   "known": [
+    "test/contract/perf/budget.ts:156"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "test/contract/perf/budget.ts",
+     "line": 63,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "118",
+   "pr": 3101,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "f178b4df8ad3dbb24cf33c5cb07d5e174a3f7303"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8741192,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 72,
+    "output": 22378,
+    "cache_read": 2469761,
+    "cache_creation": 154965,
+    "total": 2647176
+   },
+   "duration_ms": 355931,
+   "known": [
+    "Flow.tsx:46"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "119",
+   "pr": 2958,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "e87da8d8dfa03b61d6faaf81c3ed90f5048f7f3a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 0.8217521999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 24,
+    "output": 7313,
+    "cache_read": 420071,
+    "cache_creation": 90908,
+    "total": 518316
+   },
+   "duration_ms": 96444,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "120",
+   "pr": 2407,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0f8636f114a5e01ec8a6868ce49d2a258d645187"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 2.0199974000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 62,
+    "output": 20682,
+    "cache_read": 1810272,
+    "cache_creation": 216996,
+    "total": 2048012
+   },
+   "duration_ms": 726830,
+   "known": [
+    "harness/skills/ship-ticket/step-2-worktree.md:3"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/agents/implementer.md",
+     "line": 49,
+     "severity": "med"
+    },
+    {
+     "path": "harness/agents/implementer.md",
+     "line": 135,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "121",
+   "pr": 2880,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "1b31e69fa9ef68f1084ddee31615a997ba920050"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2539694000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 12982,
+    "cache_read": 1188342,
+    "cache_creation": 119645,
+    "total": 1321017
+   },
+   "duration_ms": 261854,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0111-integrations-mcp-servers-worfy-runs.md",
+     "line": 104,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "122",
+   "pr": 2352,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "b052470923983a2a00612ad9c9d3e319ff702b6c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3222977999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 16067,
+    "cache_read": 1254509,
+    "cache_creation": 122047,
+    "total": 1392671
+   },
+   "duration_ms": 296329,
+   "known": [
+    "scripts/eval-history.mjs:77"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "scripts/eval-history.mjs",
+     "line": 112,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "123",
+   "pr": 2637,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2976a685ac4581ca558d1c7ca2f39061bdebf93a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0970042,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 11338,
+    "cache_read": 602136,
+    "cache_creation": 118357,
+    "total": 731859
+   },
+   "duration_ms": 139288,
+   "known": [
+    [
+     "src/renderer/pipeline/useTicketReturns.ts:76",
+     "epics.ts:815"
+    ]
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "124",
+   "pr": 2418,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "d27dc486fd27c4ab7194b569d3d4c4642717b6ab"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.132776,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 13211,
+    "cache_read": 697415,
+    "cache_creation": 114478,
+    "total": 825136
+   },
+   "duration_ms": 188053,
+   "known": [
+    "harness/bin/land:640"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "125",
+   "pr": 3104,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "77e836630034f1d4e04fc26088ad9110bf0118df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5151149999999998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 74,
+    "output": 16346,
+    "cache_read": 2025900,
+    "cache_creation": 125051,
+    "total": 2167371
+   },
+   "duration_ms": 459103,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "126",
+   "pr": 2626,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8d85d105b67bea2cfa447eb92cc4aef4c9609830"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3438269999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 15687,
+    "cache_read": 1278190,
+    "cache_creation": 123427,
+    "total": 1417352
+   },
+   "duration_ms": 203081,
+   "known": [
+    "src/shared/flight-recorder/ticket-path.ts:329"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "src/shared/flight-recorder/ticket-path.ts",
+     "line": 309,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "127",
+   "pr": 1938,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8f474b47cb6a18bc54e33d0c7d2bc1b8e7e26398"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3537316000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 48,
+    "output": 13650,
+    "cache_read": 1360763,
+    "cache_creation": 130433,
+    "total": 1504894
+   },
+   "duration_ms": 212361,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "128",
+   "pr": 2802,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "65891c5e69d53f5933f8e05339b0b15880b6d2bc"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.113219,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 34,
+    "output": 13040,
+    "cache_read": 704700,
+    "cache_creation": 110639,
+    "total": 828413
+   },
+   "duration_ms": 318817,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 45,
+     "severity": "med"
+    },
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 68,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "129",
+   "pr": 2364,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "5bf665f77a16ec771b4e736ebef7136bb6464117"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0794288,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 26,
+    "output": 11649,
+    "cache_read": 564794,
+    "cache_creation": 115251,
+    "total": 691720
+   },
+   "duration_ms": 179522,
+   "known": [
+    "scripts/eval-run-env.mjs:137"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "130",
+   "pr": 1999,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a13ce12efba881a70baeba471d23466de19d93f2"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5782168,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 80,
+    "output": 16377,
+    "cache_read": 2399719,
+    "cache_creation": 122639,
+    "total": 2538815
+   },
+   "duration_ms": 280862,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/features/ru/skills-agents-and-hooks.md",
+     "line": 351,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "131",
+   "pr": 1999,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a13ce12efba881a70baeba471d23466de19d93f2"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3934202,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 60,
+    "output": 14914,
+    "cache_read": 1600501,
+    "cache_creation": 123349,
+    "total": 1738824
+   },
+   "duration_ms": 187763,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/features/ru/skills-agents-and-hooks.md",
+     "line": 351,
+     "severity": "med"
+    },
+    {
+     "path": "docs/features/ru/harness.md",
+     "line": 305,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "132",
+   "pr": 2841,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2b5e91312801d147f7b74448e13dbcd2a3aadb8d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8732776000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 68,
+    "output": 21748,
+    "cache_read": 2525498,
+    "cache_creation": 155121,
+    "total": 2702435
+   },
+   "duration_ms": 369297,
+   "known": [
+    "src/renderer/session/store.ts:629"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "133",
+   "pr": 2880,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "1b31e69fa9ef68f1084ddee31615a997ba920050"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1954390000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 11314,
+    "cache_read": 922215,
+    "cache_creation": 125388,
+    "total": 1058953
+   },
+   "duration_ms": 147240,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "134",
+   "pr": 1910,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ea1b47eeff857d1433db73f8cbe8d81a58dde134"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3832924000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 38,
+    "output": 16155,
+    "cache_read": 1136767,
+    "cache_creation": 135173,
+    "total": 1288133
+   },
+   "duration_ms": 198886,
+   "known": [
+    [
+     "src/main/workflow/reader.ts:31",
+     "src/main/stories/code.ts:43"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "135",
+   "pr": 2440,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0edee6f85b0207b850b00ba99c0dc84689a9c02e"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3813852,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 44,
+    "output": 15018,
+    "cache_read": 1276736,
+    "cache_creation": 133589,
+    "total": 1425387
+   },
+   "duration_ms": 297924,
+   "known": [
+    "src/renderer/work-track/LimitsPanel.tsx:24"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/renderer/work-track/LimitsPanel.tsx",
+     "line": 63,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "136",
+   "pr": 1910,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "ea1b47eeff857d1433db73f8cbe8d81a58dde134"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3497704000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 44,
+    "output": 15629,
+    "cache_read": 1219892,
+    "cache_creation": 127358,
+    "total": 1362923
+   },
+   "duration_ms": 286091,
+   "known": [
+    [
+     "src/main/workflow/reader.ts:31",
+     "src/main/stories/code.ts:43"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "137",
+   "pr": 2802,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "65891c5e69d53f5933f8e05339b0b15880b6d2bc"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.163491,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 12535,
+    "cache_read": 1055220,
+    "cache_creation": 112351,
+    "total": 1180148
+   },
+   "duration_ms": 201784,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 112,
+     "severity": "med"
+    },
+    {
+     "path": "docs/adr/0123-epic-overview-and-hand-edit.md",
+     "line": 45,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "138",
+   "pr": 1940,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26b20ebc99309da4dc8d8f1650c95447c0564c54"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2857200000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 17413,
+    "cache_read": 1048445,
+    "cache_creation": 113901,
+    "total": 1179799
+   },
+   "duration_ms": 219524,
+   "known": [
+    "src/main/ipc/stories.ts:441"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "139",
+   "pr": 2626,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8d85d105b67bea2cfa447eb92cc4aef4c9609830"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.8712974,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 18840,
+    "cache_read": 1527227,
+    "cache_creation": 209978,
+    "total": 1756097
+   },
+   "duration_ms": 697731,
+   "known": [
+    "src/shared/flight-recorder/ticket-path.ts:329"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "140",
+   "pr": 1839,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "223b8d0fd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2786998,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 14796,
+    "cache_read": 1075934,
+    "cache_creation": 122114,
+    "total": 1212886
+   },
+   "duration_ms": 246908,
+   "known": [
+    "FirstRun.tsx:99"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "141",
+   "pr": 2413,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "76566b7c830ab224db7777740153aefa673214cd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6346045999999994,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 19237,
+    "cache_read": 1867383,
+    "cache_creation": 143548,
+    "total": 2030224
+   },
+   "duration_ms": 374380,
+   "known": [
+    "harness/skills/epic-wave/SKILL.md:627"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/agents/implementer.md",
+     "line": 125,
+     "severity": "med"
+    },
+    {
+     "path": "harness/skills/ship-ticket/implementer-early-review.md",
+     "line": 17,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "142",
+   "pr": 2815,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "10f71c70fbdaf765a390581dea50ac8cc0640be9"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3172956,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 46,
+    "output": 14734,
+    "cache_read": 1260148,
+    "cache_creation": 122593,
+    "total": 1397521
+   },
+   "duration_ms": 199398,
+   "known": [
+    "src/main/projects/accounts.ts:78"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "src/main/projects/accounts.ts",
+     "line": 7,
+     "severity": "high"
+    },
+    {
+     "path": "src/shared/projects/action-templates.ts",
+     "line": 544,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "143",
+   "pr": 2608,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "a6c84a566c62de7a6fe512fdbe2e7a19cfc08671"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0868828,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 9844,
+    "cache_read": 823779,
+    "cache_creation": 113556,
+    "total": 947215
+   },
+   "duration_ms": 244310,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "144",
+   "pr": 2828,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "dfd2af51366856056d03f067cce251fa2c894c7d"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.84137,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 42,
+    "output": 14450,
+    "cache_read": 1273535,
+    "cache_creation": 228131,
+    "total": 1516158
+   },
+   "duration_ms": 621415,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "145",
+   "pr": 1839,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "223b8d0fd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.5243242000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 54,
+    "output": 19036,
+    "cache_read": 1641251,
+    "cache_creation": 131851,
+    "total": 1792192
+   },
+   "duration_ms": 249381,
+   "known": [
+    "FirstRun.tsx:99"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "146",
+   "pr": 2491,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "000a4d9f4d54661d492df5110ffce6d152bd87b8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1044644000000001,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 11865,
+    "cache_read": 778212,
+    "cache_creation": 110819,
+    "total": 900928
+   },
+   "duration_ms": 139999,
+   "known": [
+    "test/contract/perf/budget.ts:156"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "test/contract/perf/budget.ts",
+     "line": 63,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "147",
+   "pr": 2413,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "76566b7c830ab224db7777740153aefa673214cd"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4287832000000003,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 16629,
+    "cache_read": 1444256,
+    "cache_creation": 129801,
+    "total": 1590738
+   },
+   "duration_ms": 360941,
+   "known": [
+    "harness/skills/epic-wave/SKILL.md:627"
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/skills/ship-ticket/implementer-early-review.md",
+     "line": 17,
+     "severity": "med"
+    },
+    {
+     "path": "harness/skills/ship-ticket/implementer-self-check.md",
+     "line": 7,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "148",
+   "pr": 1938,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8f474b47cb6a18bc54e33d0c7d2bc1b8e7e26398"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1765577999999999,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 44,
+    "output": 12384,
+    "cache_read": 1045264,
+    "cache_creation": 112491,
+    "total": 1170183
+   },
+   "duration_ms": 177348,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "149",
+   "pr": 2418,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "d27dc486fd27c4ab7194b569d3d4c4642717b6ab"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.4318204,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 50,
+    "output": 17848,
+    "cache_read": 1393772,
+    "cache_creation": 127755,
+    "total": 1539425
+   },
+   "duration_ms": 308298,
+   "known": [
+    "harness/bin/land:640"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "150",
+   "pr": 2403,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "6fa0ab58afc54531a5a63362b0f852ac10a0b5d5"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.13381,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 10645,
+    "cache_read": 877585,
+    "cache_creation": 117761,
+    "total": 1006027
+   },
+   "duration_ms": 171554,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "151",
+   "pr": 3104,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "77e836630034f1d4e04fc26088ad9110bf0118df"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2437278,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 52,
+    "output": 12766,
+    "cache_read": 1374459,
+    "cache_creation": 111038,
+    "total": 1498315
+   },
+   "duration_ms": 246552,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "152",
+   "pr": 1889,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8ad17b6f8f81d341474569a9081773465831b8a8"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1028712,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 12915,
+    "cache_read": 738296,
+    "cache_creation": 108081,
+    "total": 859328
+   },
+   "duration_ms": 213773,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": [
+    {
+     "path": "harness/bin/TICKETS.md",
+     "line": 288,
+     "severity": "med"
+    }
+   ]
+  },
+  {
+   "id": "153",
+   "pr": 1940,
+   "variant": "control",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "26b20ebc99309da4dc8d8f1650c95447c0564c54"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1445802,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 28,
+    "output": 13980,
+    "cache_read": 620476,
+    "cache_creation": 116666,
+    "total": 751150
+   },
+   "duration_ms": 164237,
+   "known": [
+    "src/main/ipc/stories.ts:441"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "154",
+   "pr": 2637,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "2976a685ac4581ca558d1c7ca2f39061bdebf93a"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3114514000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 40,
+    "output": 14265,
+    "cache_read": 1095812,
+    "cache_creation": 129777,
+    "total": 1239894
+   },
+   "duration_ms": 216833,
+   "known": [
+    [
+     "src/renderer/pipeline/useTicketReturns.ts:76",
+     "epics.ts:815"
+    ]
+   ],
+   "found": [
+    0
+   ],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "155",
+   "pr": 2440,
+   "variant": "a4",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0edee6f85b0207b850b00ba99c0dc84689a9c02e"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.1372804,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 12427,
+    "cache_read": 900387,
+    "cache_creation": 110274,
+    "total": 1023124
+   },
+   "duration_ms": 190410,
+   "known": [
+    "src/renderer/work-track/LimitsPanel.tsx:24"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "156",
+   "pr": 2815,
+   "variant": "c1",
+   "depth": "medium",
+   "snapshot": {
+    "kind": "head",
+    "sha": "10f71c70fbdaf765a390581dea50ac8cc0640be9"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.6205348000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 56,
+    "output": 13932,
+    "cache_read": 1394154,
+    "cache_creation": 185082,
+    "total": 1593224
+   },
+   "duration_ms": 560206,
+   "known": [
+    "src/main/projects/accounts.ts:78"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "157",
+   "pr": 1938,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "8f474b47cb6a18bc54e33d0c7d2bc1b8e7e26398"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.0927088,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 32,
+    "output": 10473,
+    "cache_read": 731174,
+    "cache_creation": 115792,
+    "total": 857471
+   },
+   "duration_ms": 212048,
+   "known": [],
+   "found": [],
+   "missed": [],
+   "new": []
+  },
+  {
+   "id": "158",
+   "pr": 2440,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0edee6f85b0207b850b00ba99c0dc84689a9c02e"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3572472000000002,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 50,
+    "output": 14677,
+    "cache_read": 1503776,
+    "cache_creation": 121303,
+    "total": 1639806
+   },
+   "duration_ms": 158417,
+   "known": [
+    "src/renderer/work-track/LimitsPanel.tsx:24"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "159",
+   "pr": 2602,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "c7a57637d010f35c86ee259ecae8cb16eea02f7c"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.3726726,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 50,
+    "output": 16191,
+    "cache_read": 1398183,
+    "cache_creation": 122266,
+    "total": 1536690
+   },
+   "duration_ms": 304503,
+   "known": [
+    [
+     "scripts/eval-pilot/lib.mjs:688",
+     "scripts/eval-pilot.mjs:672"
+    ]
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": []
+  },
+  {
+   "id": "160",
+   "pr": 2407,
+   "variant": "low",
+   "depth": "low",
+   "snapshot": {
+    "kind": "head",
+    "sha": "0f8636f114a5e01ec8a6868ce49d2a258d645187"
+   },
+   "status": "counted",
+   "reason": null,
+   "exit_code": 0,
+   "cost_usd": 1.2105668,
+   "cost_estimated": false,
+   "cap_usd": 3,
+   "tokens": {
+    "input": 36,
+    "output": 13200,
+    "cache_read": 955844,
+    "cache_creation": 119465,
+    "total": 1088545
+   },
+   "duration_ms": 159358,
+   "known": [
+    "harness/skills/ship-ticket/step-2-worktree.md:3"
+   ],
+   "found": [],
+   "missed": [
+    0
+   ],
+   "new": [
+    {
+     "path": "harness/skills/ship-ticket/SKILL.md",
+     "line": 175,
+     "severity": "med"
+    },
+    {
+     "path": "harness/skills/ship-ticket/implementer-temporary-home.md",
+     "line": 11,
+     "severity": "med"
+    }
+   ]
+  }
+ ]
+}

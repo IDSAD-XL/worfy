@@ -170,12 +170,12 @@ Orchestrator, 2026-12-18, в автономии владельца на ночь
    файлах. PR вливается после отчёта 18. Blocked by: —.
 3. **Reviewer: специализации, часть 2** (C1): линзы «documentation», «simplification» и проверка UI в своих файлах.
    Stacked на PR 02, вливается после отчёта 18. Blocked by: 02 (PR `VERIFIED`).
-4. **Reviewer: `qmd` перед `high` и `med`, чистое review, дефект против сбоя окружения** (A4, C2, C6). Blocked by: 03,
+4. **Reviewer: чистое review, дефект против сбоя окружения** (C2, C6; A4 отклонён отчётом 18). Blocked by:
    18.
 5. **Правила основной Session** (A1, A2 — Quota, A3, A4, A5) и файл классов риска. Blocked by: —.
 6. **Шкала глубин review для ship-ticket и epic-wave; sceptic-и одним проходом** (C4, C5). Blocked by: 05, 18.
-7. **Мутации по классу риска** (D2). Blocked by: 02, 05.
-8. **Verifier не повторяет команду, которую gate уже подтвердил** (C3). Blocked by: 02, 12.
+7. **Мутации по классу риска** (D2). Blocked by: 05, 18.
+8. **Verifier не повторяет команду, которую gate уже подтвердил** (C3). Blocked by: 12, 18.
 9. **Стратегия test-ов по типу задачи** (D1). Blocked by: —.
 10. **Правила по получателю: редакторская часть отдельно** (B1). Blocked by: —.
 11. **Правила по окружению: раздел shell только для Claude Code** (B1). Blocked by: 10.
@@ -205,13 +205,13 @@ Orchestrator, 2026-12-18, в автономии владельца на ночь
 | 19 | `evals-history/independent-acceptance-2026-12/report.md` | no | 2 |
 | 11 | `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/inject-rules.mjs`, `harness/hooks/tests/rules-hooks.test.sh` | no | 3 |
 | 18 | `evals-history/review-variants-2026-12/report.md`, `evals-history/review-variants-2026-12/results.json` | no | 3 |
-| 07 | `harness/skills/ship-ticket/implementer-self-check.md`, `harness/skills/ship-ticket/implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/bin/tests/agents-text.test.sh` | no | 4 |
+| 07 | `harness/skills/ship-ticket/implementer-self-check.md`, `harness/skills/ship-ticket/implementer-report.md`, `harness/agents/reviewer.md`, `harness/bin/tests/agents-text.test.sh` | no | 4 |
 | 06 | `harness/skills/ship-ticket/step-7-review.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/profiles/README.md`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 4 |
 | 16 | `harness/hooks/inject-rules.mjs`, `harness/hooks/rules/orchestrator.md`, `harness/hooks/rules/orchestrator-no-profile.md`, `harness/hooks/tests/rules-hooks.test.sh`, `docs/features/skills-agents-and-hooks.md` | no | 4 |
-| 04 | `harness/agents/reviewer.md`, `harness/skills/ship-ticket/reviewer-ui-checks.md`, `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/ship-ticket/reviewer-lens-documentation.md`, `harness/bin/tests/agents-text.test.sh` | no | 5 |
+| 04 | `harness/agents/reviewer.md`, `harness/bin/tests/agents-text.test.sh` | no | 5 |
 | 17 | `harness/hooks/stage-lines.mjs`, `harness/hooks/tests/session-hooks.test.sh`, `docs/features/skills-agents-and-hooks.md` | no | 5 |
 | 13 | `harness/hooks/rules/common.md`, `harness/skills/ship-ticket/step-6-gate-codes.md`, `harness/skills/ship-ticket/implementer-gate-codes.md`, `harness/hooks/tests/rules-hooks.test.sh`, `harness/bin/tests/agents-text.test.sh` | no | 6 |
-| 08 | `harness/skills/ship-ticket/reviewer-lens-implementer-report.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 7 |
+| 08 | `harness/agents/reviewer.md`, `harness/skills/epic-wave/step-3-verification-gate.md`, `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/epic-wave-ship-ticket.test.sh` | no | 7 |
 
 Миграций в проекте нет. Ticket-ы одной Волны общих путей не имеют.
 
@@ -219,6 +219,13 @@ Orchestrator, 2026-12-18, в автономии владельца на ночь
 `VERIFIED` и ждут. Ticket 18 (Волна 3) гоняет `c1` с головы PR 03; `Blocked by: 01, 02, 03` у него значит «01 влит,
 PR 02 и 03 `VERIFIED`». Между Волнами 3 и 4 Orchestrator по отчёту 18 вливает PR 02 и 03 или закрывает их (`stop:
 c1`, Ticket-ы 07, 04, 08 нарезаются заново). С Волны 4 Ticket-ы 07, 04, 08 работают поверх влитых 02 и 03.
+
+**2026-12-19: C1 отклонён, нарезка заново сделана.** Отчёт Ticket-а 18 (`evals-history/review-variants-2026-12/report.md`)
+напечатал `stop: c1`, `stop: a4` и `stop: low`. PR 02 и 03 закрыты без merge. Правки Ticket-ов 07, 04 и 08 идут в
+`harness/agents/reviewer.md` вместо файлов линз; в их `Blocked by` нет 02 и 03, есть 18. Пункт A4 Ticket-а 04 не
+делается. 07 (Волна 4), 04 (Волна 5) и 08 (Волна 7) делят `reviewer.md` и `agents-text.test.sh`, 06 (Волна 4) и 08
+делят `step-3-verification-gate.md` и `epic-wave-ship-ticket.test.sh`: все они в разных Волнах. Список «Ticket-ы» выше
+исправлен так же.
 
 Длинные цепочки — это общие файлы test-ов: `harness/hooks/tests/rules-hooks.test.sh` (05 → 10 → 11 → 16 → 13) и
 `harness/bin/tests/agents-text.test.sh` (02 → 03 → 07 → 04 → 13 → 08); по `agents-text.test.sh` до merge PR 02 и 03
