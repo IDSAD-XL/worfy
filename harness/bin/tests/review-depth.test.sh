@@ -48,7 +48,7 @@ ew5="$(section "$EW" '5\.' | flat)"
 
 # The sentences both skills carry word for word: the blocking rule and the two report lines.
 BLOCK='What blocks a merge, at every depth: a `high` or `med` finding in the code, or a gap in the tests that guard a destructive action (a delete, stopping a process, replacing a copy). The other gaps go as a list into a follow-up ticket.'
-LINE_DEPTH='Review depth: <depth> — <where it came from>'
+LINE_DEPTH='Review depth: <depth> — <where it came from>, scale 2026-12' # the depth line names its scale (worfy-adaptive-rules 06)
 LINE_TOKENS='Review tokens: <subagent tokens of the round> | not measured'
 NOT_FIRST='never the first line, and neither starts with `REJECTED` or `gate:`'
 NOT_ESTIMATE='an agent whose result shows no count makes the line `Review tokens: not measured`, never an estimate'
@@ -134,7 +134,7 @@ done
 check "ship-ticket: the columns — agents, lenses, mutation testing, refute, cost" in_text "$st7" '| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens |'
 check "ship-ticket: low — one reviewer reads the diff and runs the tests" in_text "$st7" '| `low` | one reviewer | one: it reads the diff and runs the tests of the change'
 check "ship-ticket: medium — mutation testing of the changed lines, refute for high and med in one pass" in_text "$st7" 'changed lines only, the lines in a class of `risk-classes.md` first | the `high` and `med` findings, one sceptic in one pass |'
-check "ship-ticket: high — every code line and every risk-class condition, refute for high and med in one pass" in_text "$st7" 'every code line of the change, and every condition of a class of `risk-classes.md` that the change touches | the `high` and `med` findings, one sceptic in one pass |'
+check "ship-ticket: high — every code line and every risk-class condition, refute for every finding in one pass" in_text "$st7" 'every code line of the change, and every condition of a class of `risk-classes.md` that the change touches | every finding, `high`, `med` and `low`, one sceptic in one pass |'
 check "ship-ticket: high — a security lens" in_text "$st7" 'a `security` lens'
 check "ship-ticket: max is high, then /worfy:max-review" in_text "$st7" '`max` depth is `high` depth, then `/worfy:max-review` on the whole branch'
 check "ship-ticket: the measured cost of high" in_text "$st7" '5.3–6.4 million (measured 2026-10-12)'
@@ -202,6 +202,14 @@ check "epic-wave report: the depth and token lines of every ticket" in_text "$ew
 # --- 6. max-review: max depth and the token line ---------------------------------------------------------
 check "max-review: max depth is high, then this mode" in_text "$mr" '`max` depth of skill `/worfy:ship-ticket`, step 7, and of a wave (`/worfy:epic-wave`, section 3) is `high` depth first, then this mode'
 check "max-review: the report names the depth and the tokens" in_text "$mr" "$LINE_TOKENS"
+check "max-review: the depth line names the scale" in_text "$mr" 'Review depth: max — <where it came from>, scale 2026-12'
+check "epic-wave report: the example depth line names the scale" in_text "$ew5" \
+    '07: Review depth: low — default: the profile has no review.depth.wave, scale 2026-12'
+# Every line a skill writes as a depth line names the scale; only a round without a depth (ticket lenses) does not.
+for f in "$ST" "$EW" "$MR"; do
+    left="$(grep -E '^([0-9]+: )?Review depth: ' "$f" | grep -vF ', scale 2026-12' | grep -vF 'Review depth: ticket lenses' | head -n 2 | tr '\n' ' ')"
+    check "$(basename "$f" .md | sed 's/^SKILL$/max-review/'): every depth line names scale 2026-12${left:+ — first: $left}" test -z "$left"
+done
 
 # --- 7. The recorded verdict with the report lines is still one round ----------------------------------
 # The example block of epic-wave section 3: the first line is the verdict, no other line starts with

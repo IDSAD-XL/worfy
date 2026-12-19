@@ -1538,16 +1538,34 @@ check "ship-ticket step 7: low depth keeps reading the diff and running the test
     bash -c '[[ "$1" == *"it reads the diff and runs the tests of the change"* ]] && [[ "$2" == "none of its own" ]]' _ "$(cell "$st7" low 3)" "$(cell "$st7" low 4)"
 check "epic-wave section 3: the verifier keeps its own choice of mutation" \
     bash -c '[[ "$1" == "its own choice, on copies;"* ]]' _ "$(cell "$gt" low 4)"
+# The risk-class checks of low depth, the medium specialisation and who takes them in a wave's gate; the gate's
+# agent count per depth stays as before the scale (the verifier takes the place of one agent of the minimum).
+check "ship-ticket step 7: low depth checks the acceptance items and the main risks by risk-classes.md" \
+    bash -c '[[ "$1" == *"checks the acceptance items of the ticket (\`F tickets.done_section\`) and the main risks of the change by the classes of \`risk-classes.md\`"* ]]' _ "$(cell "$st7" low 3)"
+check "epic-wave section 3: the low verifier carries the acceptance items and the main risks by risk-classes.md" \
+    bash -c '[[ "$1" == *"the acceptance items and the main risks by \`risk-classes.md\`"* ]]' _ "$(cell "$gt" low 3)"
+check "ship-ticket step 7: medium depth adds the specialisation by risk class" \
+    bash -c '[[ "$1" == *"plus one specialisation: when the change is in a class of \`risk-classes.md\`, one of the two also reviews it by that class"* ]]' _ "$(cell "$st7" medium 3)"
+check "ship-ticket step 7: in a wave the verifier takes the place of one of the two medium reviewers" \
+    bash -c '[[ "$1" == "the verifier, which takes the place of one of the two reviewers and keeps the checks of \`low\` depth; the other reviewer takes the specialisation by risk class"* ]]' _ "$(cell "$st7" medium 7)"
+check "epic-wave section 3: at medium depth the reviewer takes the risk-class specialisation" \
+    bash -c '[[ "$1" == *"the reviewer — "*"and the specialisation of the minimum: the class of \`risk-classes.md\` the change is in"* ]]' _ "$(cell "$gt" medium 3)"
+for d in medium high; do
+    check "epic-wave section 3: at $d depth the verifier keeps the checks of low depth" \
+        bash -c '[[ "$1" == "the implementer'"'"'s report, with the checks of \`low\` depth; "* ]]' _ "$(cell "$gt" "$d" 3)"
+done
+check "epic-wave section 3: the gate's agents at low depth" test "$(cell "$gt" low 2)" = 'the verifier `verify-<NN>`'
+check "epic-wave section 3: the gate's agents at medium depth" test "$(cell "$gt" medium 2)" = 'the verifier and one reviewer'
+check "epic-wave section 3: the gate's agents at high depth" test "$(cell "$gt" high 2)" = 'the verifier and two or three reviewers'
 # C5: one sceptic, one pass; three exceptions, the reason in the report; no table keeps one sceptic per finding.
-check "ship-ticket step 7: the sceptics check the high and med findings in one pass" in_flat "$st7" \
-    'At `medium` and `high` depth all the `high` and `med` findings of the round go to one sceptic agent in one pass'
+check "ship-ticket step 7: the sceptics check the high and med findings in one pass, at high the low ones too" in_flat "$st7" \
+    'At `medium` and `high` depth all the `high` and `med` findings of the round go to one sceptic agent in one pass, at `high` depth its `low` findings too'
 check "ship-ticket step 7: the three exceptions" in_flat "$st7" \
     'A finding gets a sceptic of its own only in three cases: the risks of the findings are independent and each is complex; the verdicts of the round'"'"'s agents disagree on it; or the blocking decision is expensive and no reproducible check (a command, a test, a mutant) settles it.'
 check "ship-ticket step 7: the reason of an own sceptic goes into the report" in_flat "$st7" \
     'The report of the round names the reason of every such sceptic.'
-for d in medium high; do
-    check "ship-ticket step 7: $d depth refutes in one pass" test "$(cell "$st7" "$d" 5)" = 'the `high` and `med` findings, one sceptic in one pass'
-done
+check "ship-ticket step 7: medium depth refutes in one pass" test "$(cell "$st7" medium 5)" = 'the `high` and `med` findings, one sceptic in one pass'
+check "ship-ticket step 7: high depth refutes every finding in one pass" test "$(cell "$st7" high 5)" = 'every finding, `high`, `med` and `low`, one sceptic in one pass'
 check "ship-ticket step 7: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$st7")" 'sceptic per'
 check "epic-wave section 3: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$gt")" 'sceptic per'
 # The report line names the scale, in both skills.
@@ -1557,13 +1575,15 @@ check "epic-wave section 3: the depth line of the gate names the scale" in_flat 
 # profiles/README.md: the three fields name the scale and point at the list of changes; the list is there.
 for fld in wave first_round later_rounds; do
     check "README: review.depth.$fld names scale 2026-12 and the list of changes" bash -c 'grep -F "| \`review.depth.$1\` |" "$2" | grep -qF -- "$3"' _ "$fld" "$RD" \
-        'Scale 2026-12: the names of the depths and this field are as before, and no profile is rewritten; what each depth means now and what changed against the earlier scale — paragraph "Review depth, scale 2026-12" below this table'
+        '. Scale 2026-12: the names of the depths and this field are as before, and no profile is rewritten; what each depth means now and what changed against the earlier scale — paragraph "Review depth, scale 2026-12" below this table'
 done
 check "README: the paragraph of scale 2026-12" grep -qF '**Review depth, scale 2026-12** — the meaning of `review.depth.wave`' "$RD"
 check "README: low keeps every check it had, by the paid run's stop: low" in_flat "$rd" \
     'The paid run of 2026-12 that compared review variants printed `stop: low` (a cheaper `low` lost too many known defects), so `low` loses nothing.'
-check "README: the guarantees a depth lost are named" in_flat "$rd" \
-    'That, and at `high` depth no sceptic for a `low` finding, are the guarantees a depth lost.'
+check "README: the guarantee a depth lost is named" in_flat "$rd" \
+    'at `medium` depth the `high` and `med` findings of a round, at `high` depth all its findings, `low` ones too, go to one sceptic in one pass, where before each got a sceptic of its own. That is the one guarantee a depth lost.'
+check "README: in a wave's gate the verifier keeps the checks of low depth" in_flat "$rd" \
+    'the verifier, which at every depth checks the implementer'"'"'s report, keeps the checks of `low` depth and takes the place of one agent of the depth.'
 check "README: the depth line names the scale" in_flat "$rd" "$SCALE_LINE"
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"

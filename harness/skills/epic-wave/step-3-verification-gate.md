@@ -126,15 +126,13 @@ the wave adds. At every depth that is the verifier: it checks the implementer's 
 place of one agent of the minimum. Above `low` depth the gate of every ticket gets more agents next
 to the verifier; they work like it, each in its own worktree (`F worktree.reviewer`), and answer the
 orchestrator. The sceptics of the minimum run before the verdict; at `low` depth there are none in
-the gate, sceptics only in the narrow round. The depth line of the gate's recorded verdict names the
-scale as step 7 of `/worfy:ship-ticket` writes it: `Review depth: <depth> — <where it came from>,
-scale 2026-12`.
+the gate, sceptics only in the narrow round.
 
 | Depth | Agents of the gate | Lenses | The verifier's mutation testing |
 |---|---|---|---|
 | `low` | the verifier `verify-<NN>` | the implementer's report, with the checks of the one agent of the minimum: the acceptance items and the main risks by `risk-classes.md` | its own choice, on copies; a mutation of the implementer's report whose condition is in a class of `risk-classes.md` (skill `/worfy:ship-ticket`) first |
-| `medium` | the verifier and one reviewer | the implementer's report; the reviewer — the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`) | as at `low` depth, next to the mutation testing of the minimum |
-| `high` | the verifier and two or three reviewers | the implementer's report; the reviewers — the lenses of the minimum | as at `low` depth, next to the mutation testing of the minimum |
+| `medium` | the verifier and one reviewer | the implementer's report, with the checks of `low` depth; the reviewer — the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`), and the specialisation of the minimum: the class of `risk-classes.md` the change is in | as at `low` depth, next to the mutation testing of the minimum |
+| `high` | the verifier and two or three reviewers | the implementer's report, with the checks of `low` depth; the reviewers — the lenses of the minimum | as at `low` depth, next to the mutation testing of the minimum |
 | `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then those of max-review | as at `high` depth |
 
 `max` depth is `high` depth, then `/worfy:max-review` on the ticket's branch before its merge

@@ -87,9 +87,10 @@ Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Ре
 
 - **Одна таблица.** Минимум ступеней — одна таблица `scale 2026-12` в `harness/skills/ship-ticket/step-7-review.md:36-41`
   с последней колонкой «What a wave's gate adds»: Verifier проверяет отчёт Implementer-а на каждой ступени и занимает
-  место одного агента минимума. `harness/skills/epic-wave/step-3-verification-gate.md:123-138` ссылается на неё и
-  называет только добавку Wave: агентов gate, линзу Verifier-а и его мутацию. Число агентов gate на каждой ступени
-  прежнее (Verifier; Verifier и один Reviewer; Verifier и два-три Reviewer-а).
+  место одного агента минимума. `harness/skills/epic-wave/step-3-verification-gate.md:123-136` ссылается на неё и
+  называет только добавку Wave: агентов gate, линзы и мутацию Verifier-а. Число агентов gate на каждой ступени
+  прежнее (Verifier; Verifier и один Reviewer; Verifier и два-три Reviewer-а). На `medium` и `high` Verifier
+  сохраняет проверки `low`, а специализацию `medium` по классу риска берёт Reviewer рядом с ним.
 - **`low` не теряет ни одной проверки.** Отчёт Ticket-а 18 (`evals-history/review-variants-2026-12/report.md`, раздел
   «Decisions»: «Ticket 06 (depth `low`): **do not change** — `stop: low`, kept share 0.38») отклонил более дешёвый
   `low`. Поэтому `low` по-прежнему: один Reviewer читает diff и гоняет test-ы, своих мутаций нет, sceptic-ов нет;
@@ -98,13 +99,17 @@ Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Ре
 - **Мутации.** `medium` — по-прежнему изменённые строки, строки классов риска первыми; `high` — по-прежнему каждая
   строка кода и, кроме того, каждое условие класса риска, которого касается правка. Отчёт 18 не проверял сужение
   мутаций, поэтому ни одна ступень их не теряет.
-- **C5.** На `medium` и `high` находки `high` и `med` получают одного sceptic-а за один проход
-  (`step-7-review.md:43-49`); свой sceptic у находки — в трёх случаях, причина в отчёте круга. Это и отсутствие
-  sceptic-а у находки `low` на `high` — единственные гарантии, которых ступень лишилась; они перечислены в
-  `harness/profiles/README.md:239-262`. Узкий круг и `max-review` не тронуты.
+- **C5.** На `medium` находки `high` и `med`, на `high` все находки, `low` тоже, получают одного sceptic-а за один
+  проход (`step-7-review.md:43-49`); свой sceptic у находки — в трёх случаях, причина в отчёте круга. Свой sceptic у
+  каждой находки — единственная гарантия, которой ступень лишилась; она названа в
+  `harness/profiles/README.md:239-263`. Правило sceptic-ов узкого круга не тронуто.
 - **Старые Profile-и.** Поля и имена ступеней прежние; три строки `review.depth.*` в README называют `Scale 2026-12` и
-  ссылаются на абзац с изменениями. Строка отчёта: `Review depth: <depth> — <where it came from>, scale 2026-12`.
-- **Test-ы.** Раздел 9g `harness/bin/tests/epic-wave-ship-ticket.test.sh`; две проверки
+  ссылаются на абзац с изменениями. Строка отчёта: `Review depth: <depth> — <where it came from>, scale 2026-12` — в
+  шаблонах `step-7-review.md`, `review-of-another-pr.md`, общем шаблоне verdict-а gate
+  (`step-3-findings-and-rework.md:66`), `max-review` и примере `step-5-report.md`; вне следа Ticket-а, по замечанию
+  review круга 1.
+- **Test-ы.** Раздел 9g `harness/bin/tests/epic-wave-ship-ticket.test.sh`; проверки
   `harness/bin/tests/review-depth.test.sh:136-137` держат новые ячейки `medium` и `high` вместо прежних «one sceptic
-  per …». Mutant-ы в копиях всего `harness/` (12 штук, все красные), среди них «one sceptic per finding» в строке
-  `high`.
+  per …», `LINE_DEPTH` там требует суффикс шкалы, отдельная проверка — каждую строку глубины трёх skill-ов.
+  Mutant-ы в копиях всего `harness/`: 12 первого круга и 15 круга переделки, все красные; среди них «one sceptic per
+  finding» в строке `high`.
