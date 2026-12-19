@@ -41,6 +41,7 @@ Session. Очередь сбрасывается в конце каждой Wave
       после.
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 19672e723d268d64a831802223c0edcb8ae0e61d
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · ff186b774c304820deb22187ef8809300c7ac2af
+  - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 7288fbd37fa3444946baedc8da142cbd23198e47
 - [ ] Замер порога п. 2 по merge-ам окна Ticket-а 10 — таблица в «Итог».
   - evidence: commit pass · worfy-dev-speed/15: threshold table of 1, 2, 4 h in the result section · - - · 19672e723d268d64a831802223c0edcb8ae0e61d
 - [ ] Через 7 дней после merge `node scripts/dev-speed.mjs` за неделю: доля documents PR среди merged PR — число (цель
