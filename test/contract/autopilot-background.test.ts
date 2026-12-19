@@ -1038,6 +1038,39 @@ describe("a stop of the run's own gives the Orchestrator back as it runs: no new
     expect(second.queued().items).toEqual([])
   })
 
+  it("the message Start now kept aside comes back once only when the run gives the Session back by starting it again: with no turn and no tasks left (mutation-2026-12-13-r4 ticket 13)", async () => {
+    writeFileSync(join(scriptsDir, 'autopilot-wait-person.jsonl'), readFileSync(join(fixtures, 'autopilot-wait-person.jsonl'), 'utf8'))
+    // The Wave turn starts no task and ends with a server error: the run stops with nothing left to wait for.
+    const script = turnErrorScript('turn-error-no-tasks', (lines) => [lines[0]!, lines[1]!, lines[6]!, lines[7]!, { fake: 'wait_release', name: 'never' }])
+    const h = harness({ script, attendedScript: 'autopilot-wait-person' })
+    await pickMode(h, 'default')
+    const person = await h.session()
+    person.send('how is it going?')
+    await until(() => person.state === 'busy', "the person's turn")
+    expect(person.send('look at the logs later')).toBe('queued')
+    await expect(h.autopilot.start(PROJECT, EPIC)).resolves.toMatchObject({ status: 'waiting', waitingFor: 'orchestrator' })
+    await expect(h.autopilot.startNow(PROJECT)).resolves.toMatchObject({ status: 'running' })
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ reason: 'turn-error' })
+    // Nothing runs on: the Session goes back to the person as a new process.
+    await until(() => h.requests.length === 3, 'the attended Session to start again')
+    expect(h.requests.map((request) => request.unattended)).toEqual([false, true, false])
+    const session = await h.session()
+    expect(session.unattended).toBe(false)
+    expect(session.queued()).toMatchObject({ items: [{ text: 'look at the logs later' }], paused: true })
+
+    // The person drops it; the next run and its give-back bring nothing back.
+    expect(session.removeQueued(session.queued().items[0]!.id)).toBe(true)
+    await until(() => !h.autopilot.anyRunning(), 'the first run to be done')
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.requests.length === 5 && h.autopilot.state(PROJECT).status === 'stopped', 'the second run to stop and give the Session back')
+    expect(h.requests.map((request) => request.unattended)).toEqual([false, true, false, true, false])
+    const second = await h.session()
+    expect(second.unattended).toBe(false)
+    expect(second.queued().items).toEqual([])
+    expect(h.calls.filter((call) => call.kind === 'message').map((call) => (call.kind === 'message' ? call.text : ''))).not.toContain('look at the logs later')
+  })
+
   it("while the run Start now began goes on, the message it kept aside is not in the queue of the run's Session; Force stop gives it back to the person's Session, held (mutation-2026-12-13-r3 ticket 07)", async () => {
     writeFileSync(join(scriptsDir, 'autopilot-wait-person.jsonl'), readFileSync(join(fixtures, 'autopilot-wait-person.jsonl'), 'utf8'))
     const h = harness({ attendedScript: 'autopilot-wait-person' })
