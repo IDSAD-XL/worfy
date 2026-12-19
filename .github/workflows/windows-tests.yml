@@ -125,17 +125,17 @@ jobs:
       # on the runner, most of it unpacking.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install pnpm with corepack
         shell: bash
         run: |
           corepack enable pnpm
           corepack install
-      # Node 24 again, now with the pnpm store cache: the cache asks pnpm where its store is, so it
-      # works only once pnpm is installed. The Node is already on the machine and is not downloaded.
+      # The Node of .nvmrc again, now with the pnpm store cache: the cache asks pnpm where its store
+      # is, so it works only once pnpm is installed. The Node is already on the machine and is not downloaded.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The Electron binary, from actions/cache when it is warm: the same four steps as in every job of
@@ -204,7 +204,7 @@ jobs:
       # of the list, for the same reasons.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
       - name: Install pnpm with corepack
         shell: bash
         run: |
@@ -212,7 +212,7 @@ jobs:
           corepack install
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The Electron binary, from actions/cache when it is warm: the same four steps as in the job of

@@ -252,9 +252,9 @@ describe('.github/workflows/windows-tests.yml', () => {
     // first, a request that can hang the same way.
     for (const name of [FILES_JOB, FULL_JOB]) {
       const [, , node, pnpm, nodeWithCache] = steps(name)
-      expect(node, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version: 24'] })
+      expect(node, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version-file: .nvmrc'] })
       expect(pnpm, name).toEqual({ name: 'Install pnpm with corepack', shell: 'bash', run: PNPM })
-      expect(nodeWithCache, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version: 24', 'cache: pnpm'] })
+      expect(nodeWithCache, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version-file: .nvmrc', 'cache: pnpm'] })
     }
     expect(code().join('\n')).not.toContain('pnpm/action-setup')
     const manifest = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { packageManager?: string }

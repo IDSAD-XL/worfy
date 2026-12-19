@@ -21,8 +21,11 @@ const REPO = join(__dirname, '..', '..')
 const WORKFLOW = join(REPO, '.github', 'workflows', 'ci.yml')
 const SCOPE = join(REPO, 'scripts', 'ci-scope.mjs')
 const OK = join(REPO, 'scripts', 'ci-ok.mjs')
-const { workflowParts, E2E_SHARDS, MACOS_TESTS_SHARDS, MACOS_PATHS, MACOS_TESTS_CHECKED_OTHERWISE, MACOS_NAME, PACKAGED_PATHS, globRegExp, isAppPath, isMacosPath, isPackagedPath } = (await import(pathToFileURL(SCOPE).href)) as {
+const { workflowParts, E2E_SHARDS, MACOS_TESTS_SHARDS, MACOS_PATHS, MACOS_TESTS_CHECKED_OTHERWISE, MACOS_NAME, PACKAGED_PATHS, HARNESS_SCRIPTS_FILE, changedTestNames, globRegExp, isAppPath, isMacosPath, isPackagedPath, unmatchedFiles } = (await import(pathToFileURL(SCOPE).href)) as {
   workflowParts: (text: string) => { parts: Map<string, string[]>; anchored: boolean }
+  changedTestNames: (text: string, changed: number[]) => string[]
+  HARNESS_SCRIPTS_FILE: RegExp
+  unmatchedFiles: (report: { testResults?: Array<{ name: string; assertionResults?: Array<{ ancestorTitles?: string[]; title: string; status?: string }> }> }, pattern: string) => string[]
   E2E_SHARDS: Record<'macos-e2e' | 'windows-e2e', number>
   MACOS_TESTS_SHARDS: number
   MACOS_PATHS: Array<{ paths: string[]; why: string }>
@@ -1165,6 +1168,8 @@ describe('scripts/ci-scope.mjs', () => {
     const parts = /^macos-tests-shards=(.*)$/m.exec(text)?.[1]
     return {
       testsBase: /^tests-base=(.*)$/m.exec(text)?.[1],
+      changed: /^changed-tests=(.*)$/m.exec(text)?.[1],
+      names: /^changed-test-names=(.*)$/m.exec(text)?.[1],
       status: result.status,
       stdout: result.stdout,
       stderr: result.stderr,
@@ -1352,7 +1357,8 @@ describe('scripts/ci-scope.mjs', () => {
 
   it.each([
     ['the app', ['src/main/index.ts', 'src/renderer/App.tsx']],
-    ['tests the package does not use', ['test/e2e/canvas.spec.ts', 'test/contract/plain.test.ts']],
+    // A changed unit or contract test file asks for macos-tests (worfy-dev-speed ticket 17): a helper of them here.
+    ['tests the package does not use', ['test/e2e/canvas.spec.ts', 'test/contract/plain-helper.ts']],
     ['look-alikes of build inputs', ['src/build/x.ts', 'buildx/a.ts', 'test/package.json', 'scripts/statusline-bridge.test.mjs']],
     // Words that only start like mac: no path named for macOS.
     ['look-alikes of names for macOS', ['src/main/machine.ts', 'src/renderer/macro/a.ts', 'src/main/stomach-darwinia.ts']],
@@ -1378,8 +1384,11 @@ describe('scripts/ci-scope.mjs', () => {
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect(result.expect).toEqual(NO_PACKAGE)
-    expect(result.files).toEqual(DARWIN_FILES)
-    expect(result.stdout).toContain('no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files; no path of harness/, package.json or ci.yml, so no harness-standalone\n')
+    // The changed test file after the macOS-only ones (worfy-dev-speed ticket 17).
+    expect(result.files).toEqual([...DARWIN_FILES, 'test/contract/ci-workflow.test.ts'])
+    expect(result.stdout).toContain(
+      'no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files and the 1 test files the pull request changes; no path of harness/, package.json or ci.yml, so no harness-standalone; the changed lines of test/contract/ci-workflow.test.ts name no test, so linux-tests repeats none of it\n',
+    )
   })
 
   // Each build input with whether it is a macOS path too: the dependencies and the packaging of the
@@ -1741,7 +1750,6 @@ describe('scripts/ci-scope.mjs', () => {
   })
 
   it.each([
-    ['unit and contract tests', ['test/unit/plain.test.ts', 'test/contract/ci-workflow.test.ts', 'test/unit/windows-only.test.ts']],
     ['a test helper neither the e2e tests nor MACOS_PATHS name', ['test/harness-shell-tests.ts']],
     ['a helper next to a macOS-only test file', ['test/unit/platform-helper.ts']],
     // Scripts and parts of the Harness the app does not carry, that no macOS-only test checks on macOS.
@@ -1757,6 +1765,104 @@ describe('scripts/ci-scope.mjs', () => {
     const push = scope({ EVENT: 'push', BASE: base })
     expect(push.expect).toEqual(ALL)
     expect(push.files).toEqual([])
+  })
+
+  // worfy-dev-speed ticket 17: the push to main runs a changed test on macOS, Linux and Windows, so its
+  // pull request does too. PR #2317 changed a test that passed on Linux and Windows and hung in the
+  // push run on every system.
+  it('a pull request that changes unit and contract test files and no macOS path runs macos-tests with those files alone, and names in changed-tests those whose changed lines hold a test', () => {
+    const changed = ['test/contract/ci-workflow.test.ts', 'test/unit/plain.test.ts', 'test/unit/windows-only.test.ts']
+    commitOnBase(['test/unit/windows-only.test.ts', 'test/unit/plain.test.ts', 'test/contract/ci-workflow.test.ts'], { 'test/unit/plain.test.ts': "it('is new', () => {})\n" })
+    const pr = scope({ EVENT: 'pull_request', BASE: base })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.expect).toEqual(TESTS_ONLY)
+    expect(pr.files).toEqual(changed)
+    expect(pr.parts).toEqual(['1/1'])
+    expect([pr.changed, pr.names]).toEqual(['test/unit/plain.test.ts', 'is new'])
+    expect(pr.stdout).toContain('no app path, so no macos-e2e and no windows-e2e; no macOS path, so macos-tests runs only the 3 test files the pull request changes')
+    // The other two hold no test: the note says so, as it does for a title on the line after `it(`.
+    expect(pr.stdout).toContain('the changed lines of test/contract/ci-workflow.test.ts test/unit/windows-only.test.ts name no test, so linux-tests repeats none of it')
+    // The same change pushed to main runs every file everywhere, and repeats nothing.
+    const push = scope({ EVENT: 'push', BASE: base })
+    expect(push.expect).toEqual(ALL)
+    expect([push.files, push.changed, push.names]).toEqual([[], '', ''])
+  })
+
+  it('a pull request that changes a macOS path and a test file runs the macOS-only files and the changed one, each once', () => {
+    commitOnBase(['src/main/menu.ts', 'test/unit/plain.test.ts', 'test/unit/mac-only.test.ts'], { 'test/unit/mac-only.test.ts': `${MAC_ONLY}it('on macOS', () => {})\n`, 'test/unit/plain.test.ts': "it('plain', () => {})\n" })
+    const pr = scope({ EVENT: 'pull_request', BASE: base })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.files).toEqual([...DARWIN_FILES, 'test/unit/plain.test.ts'])
+    expect([pr.changed, pr.names]).toEqual(['test/unit/mac-only.test.ts test/unit/plain.test.ts', 'on macOS|plain'])
+    expect(pr.stdout).toContain('src/main/menu.ts is a macOS path, so macos-tests runs the 2 macOS-only test files and the 1 test files the pull request changes')
+  })
+
+  it.each([
+    ['a deleted test file', { 'test/unit/plain.test.ts': null }],
+    ['a helper beside the test files', { 'test/unit/platform-helper.ts': 'export const x = 1\n' }],
+    ['a file under test/unit that only ends like a test', { 'test/unit/notes.test.ts.md': 'x\n' }],
+    ['a test of the Harness, which vitest does not run', { 'harness/hooks/tests/gate.test.mjs': 'x\n' }],
+    ['an e2e spec file', { 'test/e2e/x.test.ts': 'x\n' }],
+  ])('%s is no changed test file: no macos-tests, nothing to repeat', (_name, texts) => {
+    commitTexts(texts)
+    const pr = scope({ EVENT: 'pull_request', BASE: base })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.expect?.['macos-tests']).toBe(false)
+    expect([pr.files, pr.changed, pr.names]).toEqual([[], '', ''])
+  })
+
+  it('a changed test file whose name the shell would split: macos-tests runs every file, and nothing is repeated', () => {
+    const odd = 'test/unit/two words.test.ts'
+    commitOnBase([odd])
+    const pr = scope({ EVENT: 'pull_request', BASE: base })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.expect?.['macos-tests']).toBe(true)
+    expect(pr.files).toEqual([])
+    expect(pr.parts).toEqual(['1/3', '2/3', '3/3'])
+    expect([pr.changed, pr.names]).toEqual(['', ''])
+    expect(pr.stdout).toContain('a test file the pull request changes has a name the shell would split, so macos-tests runs every file')
+  })
+
+  it('names in changed-test-names the tests the diff adds or changes, as a pattern of vitest -t, and none of the tests it leaves alone', () => {
+    const before = ["it('stays as it was', () => {", '  expect(1).toBe(1)', '})', '', "it('changes (a body) of 1.5 * 2', () => {", '  expect(2).toBe(2)', '})', ''].join('\n')
+    const first = commitTexts({ 'test/unit/plain.test.ts': before })
+    const after = before.replace('expect(2).toBe(2)', 'expect(3).toBe(3)') + ["it('is new', () => {})", ''].join('\n')
+    commitTexts({ 'test/unit/plain.test.ts': after }, first)
+    const pr = scope({ EVENT: 'pull_request', BASE: first })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.changed).toBe('test/unit/plain.test.ts')
+    expect(pr.names).toBe('changes \\(a body\\) of 1\\.5 \\* 2|is new')
+    const pattern = new RegExp(pr.names ?? '')
+    expect(['changes (a body) of 1.5 * 2', 'is new'].every((title) => pattern.test(title))).toBe(true)
+    expect(pattern.test('stays as it was')).toBe(false)
+    expect(pr.stdout).not.toContain('name no test')
+    // A change outside every test names none, and nothing is repeated; the note says so.
+    commitTexts({ 'test/unit/plain.test.ts': `import { it } from 'vitest'\n${before}` }, first)
+    const outside = scope({ EVENT: 'pull_request', BASE: first })
+    expect([outside.changed, outside.names]).toEqual(['', ''])
+    expect(outside.stdout).toContain('the changed lines of test/unit/plain.test.ts name no test, so linux-tests repeats none of it')
+  })
+
+  // The Harness shell test files run in steps of their own, which leave them out of a list
+  // (WORFY_TEST_EXCLUDE): in macos-tests a list of one of them alone left vitest no file, and the job
+  // failed with "No test files found".
+  it('a changed Harness shell test file goes neither into macos-tests nor into the repeat, and the note says where it runs', () => {
+    commitOnBase(['test/contract/harness-scripts-2.test.ts'], { 'test/contract/harness-scripts-2.test.ts': "it('is new', () => {})\n" })
+    const pr = scope({ EVENT: 'pull_request', BASE: base })
+    expect(pr.status, pr.stderr).toBe(0)
+    expect(pr.expect?.['macos-tests']).toBe(false)
+    expect([pr.files, pr.changed, pr.names]).toEqual([[], '', ''])
+    expect(pr.stdout).toContain('test/contract/harness-scripts-2.test.ts: Harness shell tests, which run in their own steps on Linux and Windows, not in macos-tests and not again')
+    // With a macOS path: the macOS-only files alone.
+    commitOnBase(['src/main/menu.ts', 'test/contract/harness-scripts-2.test.ts'])
+    const mac = scope({ EVENT: 'pull_request', BASE: base })
+    expect(mac.status, mac.stderr).toBe(0)
+    expect(mac.files).toEqual(DARWIN_FILES)
+  })
+
+  it('HARNESS_SCRIPTS_FILE names the Harness shell test files the jobs leave out of a list, and no other test file', () => {
+    for (const file of HARNESS_SCRIPTS_FILES) expect(HARNESS_SCRIPTS_FILE.test(file), file).toBe(true)
+    for (const file of ['test/contract/harness-scripts.test.ts', 'test/unit/harness-scripts-1.test.ts', 'test/contract/harness-scripts-1.test.ts.md', 'test/contract/harness-scripts-x.test.ts']) expect(HARNESS_SCRIPTS_FILE.test(file), file).toBe(false)
   })
 
   it('a pull request that changes a macOS-only test file runs macos-tests with the macOS-only files, and no e2e', () => {
@@ -2618,5 +2724,192 @@ describe('pnpm lint', () => {
   it('ends with the privacy check of what the change adds to the tickets root', () => {
     const lint = (JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { scripts: { lint: string } }).scripts.lint
     expect(lint.endsWith(' && node harness/bin/evidence-check --changed --root .scratch'), lint).toBe(true)
+  })
+})
+
+// worfy-dev-speed ticket 17: which tests of a changed test file linux-tests runs again (changedTestNames
+// of scripts/ci-scope.mjs). A test holds the lines from its `it(` to the line that closes it.
+describe('scripts/ci-scope.mjs: changedTestNames, the tests a diff adds or changes', () => {
+  const FILE = [
+    "import { describe, expect, it } from 'vitest'", // 1
+    '', // 2
+    'function helper(): number {', // 3
+    '  return 1', // 4
+    '}', // 5
+    '', // 6
+    "describe('a group', () => {", // 7
+    '  beforeEach(() => {})', // 8
+    "  it('first (one) of 2.5 * x | y', () => {", // 9
+    '    expect(helper()).toBe(1)', // 10
+    '  })', // 11
+    '', // 12
+    '  const between = 2', // 13
+    '', // 14
+    '  it.each([', // 15
+    "    ['a', 1],", // 16
+    "    ['b', 2],", // 17
+    "  ])('row %s gives %d', (name, n) => {", // 18
+    '    expect(name).toBeTruthy()', // 19
+    '  })', // 20
+    "  it.skipIf(process.platform === 'win32')(\"it's double\", () => {})", // 21
+    '  it(`a template ${between} with $name`, () => {', // 22
+    '    expect(between).toBe(2)', // 23
+    '  })', // 24
+    "  test('escaped \\'quote\\'', () => {})", // 25
+    '})', // 26
+    '', // 27
+  ].join('\n')
+
+  it.each([
+    ['a line of the body', [10], ['first \\(one\\) of 2\\.5 \\* x \\| y']],
+    ['the line that closes the test', [11], ['first \\(one\\) of 2\\.5 \\* x \\| y']],
+    ['the line of its title', [9], ['first \\(one\\) of 2\\.5 \\* x \\| y']],
+    ['a row of the table of it.each', [16], ['row .* gives .*']],
+    ['the opening of it.each', [15], ['row .* gives .*']],
+    ['a test on one line, in double quotes, with skipIf', [21], ["it's double"]],
+    ['a template literal with an expression and a $ name', [23], ['a template .* with .*']],
+    ['a title with escaped quotes', [25], ["escaped 'quote'"]],
+    ['two tests', [19, 10], ['first \\(one\\) of 2\\.5 \\* x \\| y', 'row .* gives .*']],
+    ['an import', [1], []],
+    ['a helper above the tests', [4], []],
+    ['a hook of the describe', [8], []],
+    ['a line between two tests', [13], []],
+    ['the end of the describe', [26], []],
+    ['a blank line after a test', [12], []],
+  ])('%s', (_name, lines, names) => {
+    expect(changedTestNames(FILE, lines)).toEqual(names)
+  })
+
+  it('a new file names every test, and each pattern matches its title as vitest fills it in', () => {
+    const lines = FILE.split('\n').map((_line, at) => at + 1)
+    const names = changedTestNames(FILE, lines)
+    expect(names).toHaveLength(5)
+    const titles = ['first (one) of 2.5 * x | y', 'row a gives 1', "it's double", 'a template 2 with x', "escaped 'quote'"]
+    for (const [at, title] of titles.entries()) expect(new RegExp(names[at] ?? '').test(title), title).toBe(true)
+    // `.` and `*` are themselves, not any character.
+    expect(new RegExp(names[0] ?? '').test('first (one) of 2x5  x | y')).toBe(false)
+  })
+
+  it('a template literal whose expression holds braces one level deep is one hole', () => {
+    const names = changedTestNames('it(`calls ${run({ times: 2 })} in ${where}`, () => {})', [1])
+    expect(names).toEqual(['calls .* in .*'])
+    expect(new RegExp(names[0] ?? '').test('calls 2 in a row')).toBe(true)
+  })
+
+  it('a title on the line after `it(` is not read: the file names no test, and the note of ci-scope says so', () => {
+    expect(changedTestNames(['it(', "  'a long title',", '  () => {},', ')'].join('\n'), [1, 2, 3, 4])).toEqual([])
+  })
+})
+
+// The repeat step of linux-tests reads vitest's JSON report: a title read wrong matches no test, vitest
+// skips the file and exits 0, and the step would pass having repeated nothing.
+describe('scripts/ci-scope.mjs --repeated: the step that repeats the changed tests fails when -t matched no test of a file', () => {
+  const test = (title: string, ancestorTitles: string[] = [], status = 'skipped') => ({ ancestorTitles, title, status })
+  const REPORT = {
+    testResults: [
+      { name: '/r/test/unit/a.test.ts', assertionResults: [test('first', ['a group'], 'passed'), test('other')] },
+      // Matched, but skipped on this system (skipIf): -t still matched it.
+      { name: '/r/test/unit/b.test.ts', assertionResults: [test('only on Windows', ['b'])] },
+      { name: '/r/test/unit/c.test.ts', assertionResults: [test('a title of c'), test('another')] },
+    ],
+  }
+
+  it.each([
+    ['every file has a test -t matches', '^a group > first$|only on Windows|a title of c', []],
+    ['the titles of the describes and the test joined by " > ", as vitest matches them', 'a group > first|on Windows|of c', []],
+    ['a file none of whose tests -t matches', 'a group > first|only on Windows|a title read wrong', ['/r/test/unit/c.test.ts']],
+    ['the describe and the test joined by a space, which vitest does not match', 'a group first|only on Windows|of c', ['/r/test/unit/a.test.ts']],
+  ])('%s', (_name, pattern, unmatched) => {
+    expect(unmatchedFiles(REPORT, pattern)).toEqual(unmatched)
+  })
+
+  it('a shard that got no file has nothing to match', () => {
+    expect(unmatchedFiles({ testResults: [] }, 'x')).toEqual([])
+  })
+
+  it('exits 1 and names the file when -t matched no test of it, 0 when it matched one of each, 1 when the report cannot be read', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-scope-repeated-'))
+    try {
+      const report = join(dir, 'repeated.json')
+      writeFileSync(report, JSON.stringify(REPORT))
+      const run = (...args: string[]) => spawnSync(scriptNode(), [SCOPE, '--repeated', ...args], { encoding: 'utf8' })
+      const red = run(report, 'a group > first|only on Windows')
+      expect(red.status, red.stderr).toBe(1)
+      expect(red.stderr).toContain('ci-scope: -t matched no test of /r/test/unit/c.test.ts, so none of it was repeated')
+      const green = run(report, 'first|Windows|of c')
+      expect([green.status, green.stderr]).toEqual([0, ''])
+      const missing = run(join(dir, 'none.json'), 'x')
+      expect(missing.status).toBe(1)
+      expect(missing.stderr).toContain('ci-scope: the report of the repeated tests could not be read')
+    } finally {
+      removeTestTree(dir)
+    }
+  })
+})
+
+describe('ci.yml: linux-tests runs the tests a pull request adds or changes ten times (worfy-dev-speed ticket 17)', () => {
+  const REPEAT = 'Run the changed tests again, one shard'
+  const RUN = [
+    'pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES" --reporter=default --reporter=github-actions --reporter=json "--outputFile.json=$RUNNER_TEMP/repeated.json"',
+    'node scripts/ci-scope.mjs --repeated "$RUNNER_TEMP/repeated.json" "$NAMES"',
+  ]
+
+  it('runs after the shard and the Harness shell tests, only when the diff changes a test, with the files and the -t pattern of the job changes', () => {
+    const lines = job('linux-tests')
+    expect(stepOf(lines, REPEAT)).toEqual([
+      `name: ${REPEAT}`,
+      "if: needs.changes.outputs.changed-test-names != ''",
+      'env:',
+      'SHARD: ${{ matrix.shard }}',
+      'WORFY_TEST_FILES: ${{ needs.changes.outputs.changed-tests }}',
+      `WORFY_TEST_EXCLUDE: ${HARNESS_SCRIPTS_FILES.join(' ')}`,
+      'NAMES: ${{ needs.changes.outputs.changed-test-names }}',
+      'run: |',
+      ...RUN,
+    ])
+    const order = ['- name: Run unit and contract tests, one shard', '- name: Run the Harness shell tests, one part', `- name: ${REPEAT}`].map((line) => lines.findIndex((l) => l.trim() === line))
+    expect(order.every((at, i) => at > -1 && (i === 0 || at > (order[i - 1] ?? 0))), order.join(' ')).toBe(true)
+    for (const name of ['changed-tests', 'changed-test-names']) expect(value(under(job('changes'), '    outputs:'), name), name).toBe(`\${{ steps.scope.outputs.${name} }}`)
+  })
+
+  it('hands the pattern to vitest and to the check as one argument, backticks, $ and spaces as they are, and checks only after a green run', () => {
+    const stub = (name: string, code: number) => `${name}() { printf "${name}"; printf " <%s>" "$@"; printf "\\n"; return ${code}; }`
+    const names = 'a `plugin enable` of $HOME \\(x\\)|two words'
+    const env = { ...process.env, SHARD: '2/3', NAMES: names, RUNNER_TEMP: '/t' }
+    const result = spawnSync(gitBash(), ['-e', '-c', [stub('pnpm', 0), stub('node', 0), ...RUN].join('\n')], { encoding: 'utf8', env })
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout.trim().split('\n')).toEqual([
+      `pnpm <test> <--shard=2/3> <--repeats> <9> <-t> <${names}> <--reporter=default> <--reporter=github-actions> <--reporter=json> <--outputFile.json=/t/repeated.json>`,
+      `node <scripts/ci-scope.mjs> <--repeated> </t/repeated.json> <${names}>`,
+    ])
+    // A red run stops the step before the check (GitHub runs the step with `bash -e`), and a red check fails it.
+    const red = spawnSync(gitBash(), ['-e', '-c', [stub('pnpm', 1), stub('node', 0), ...RUN].join('\n')], { encoding: 'utf8', env })
+    expect([red.status, red.stdout.includes('node <')]).toEqual([1, false])
+    const unmatched = spawnSync(gitBash(), ['-e', '-c', [stub('pnpm', 0), stub('node', 1), ...RUN].join('\n')], { encoding: 'utf8', env })
+    expect(unmatched.status).toBe(1)
+  })
+})
+
+// worfy-dev-speed ticket 17: with `node-version: 24` the runner image chose the patch, and Node 24.23.0
+// came with an image, not a pull request: three code pushes to main in a row failed on a test their
+// pull requests had passed (worfy-polish 237).
+describe('ci.yml and windows-tests.yml: every setup-node step installs the one exact Node of .nvmrc', () => {
+  it('.nvmrc names one exact version, and every setup-node step reads it and names no version of its own', () => {
+    expect(readFileSync(join(REPO, '.nvmrc'), 'utf8')).toMatch(/^\d+\.\d+\.\d+\n$/)
+    for (const file of [WORKFLOW, WINDOWS_TESTS]) {
+      const lines = codeOf(file)
+      const steps = lines.flatMap((line, at) => (/^\s*- uses: actions\/setup-node@/.test(line) ? [at] : []))
+      expect(steps.length, file).toBeGreaterThan(0)
+      for (const at of steps) {
+        const step = lines[at] ?? ''
+        const body: string[] = []
+        for (const line of lines.slice(at + 1)) {
+          if (indent(line) <= indent(step)) break
+          body.push(line.trim())
+        }
+        expect(body, `${file}:${step}`).toContain('node-version-file: .nvmrc')
+        expect(body.filter((line) => /^node-version\s*:/.test(line)), `${file}:${step}`).toEqual([])
+      }
+    }
   })
 })

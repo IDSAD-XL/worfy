@@ -11,6 +11,9 @@
 # secrets). Its ci-ok stays red until the SDK messages are captured again for the new version
 # (test/contract/sdk-compat.test.ts, test/fixtures/sdk-messages/README.md): that capture is a paid
 # run on the owner's word, pushed to the same branch.
+#
+# Not Node: Dependabot does not update .nvmrc, which names the exact Node of every setup-node step of
+# CI. A new Node comes with a pull request that changes .nvmrc, opened by hand (ci.yml, "The Node").
 version: 2
 updates:
   - package-ecosystem: npm
