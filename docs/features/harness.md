@@ -818,7 +818,8 @@ characters, each run its last 150 steps, and the runs of the file at most 512 ×
 folder that is not right inside a temporary folder stays and is named in the output (`scripts/eval-trace-excerpt.mjs`).
 With `pnpm eval:harness -- --keep-temp` all kept folders stay, to look into the runs. `pnpm eval:outcome` also keeps the
 run folders, because its score reads them, and removes them the same way as it exits; its `--keep-temp` or `--no-score`
-keeps them, to score again later.
+keeps them, to score again later. A call that wrote no `aggregate-result.json` names no folders, so its run folders, if
+any, stay, and the output says where they would be.
 
 **The trigger matrix.** 66 cases check that each of the 22 skills Claude may call on its own (all but those with
 `disable-model-invocation: true`) is called when it should be and not otherwise. `trigger-<skill>-1` and

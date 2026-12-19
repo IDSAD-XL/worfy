@@ -192,11 +192,14 @@ the copy. The copy is synchronous, so a signal is handled only after it: the han
 and of `pnpm eval:outcome` just note the signal and defer the exit until the run in hand is done.
 
 `pnpm eval:outcome` removes the kept folders of its calls as it exits, on every path after a call: a
-scored result, a score with problems, a call without `aggregate-result.json`, a profile of
-`--compare-profiles` that did not reach the plugin, a signal. It opens the folder and `sealed/`
-first and removes only a folder whose real path lies right inside a temporary folder; any other is
-left in place and named in the output (`removeKeptRuns` of `scripts/eval-trace-excerpt.mjs`, shared
-with `pnpm eval:harness`). `--keep-temp` of the user and `--no-score` keep them all and say so.
+scored result, a score with problems, a profile of `--compare-profiles` that did not reach the
+plugin, a signal. It opens the folder and `sealed/` first and removes only a folder whose real path
+lies right inside a temporary folder; any other is left in place and named in the output
+(`removeKeptRuns` of `scripts/eval-trace-excerpt.mjs`, shared with `pnpm eval:harness`). It finds the
+folders through `aggregate-result.json`: a call that ended without one (claude failed or was stopped
+mid-call) leaves its run folders, if any, in place, and the output says so and where they would be
+(`<tmpdir>/e-*`, `/tmp/e-*`); the script does not guess which folders there are its own.
+`--keep-temp` of the user and `--no-score` keep them all and say so.
 
 ## Free check against the reference solutions
 

@@ -43,11 +43,14 @@
 // The kept runs (worfy-polish ticket 252): the score, the profile check and compare.json read each
 // run's working folder and trace from the folder claude kept (<temp>/e-XXXXXX, itself 0500 with a
 // sealed/ of mode 000 in it). This process removes the kept folders of every call it made as it
-// exits, whatever the path — scored, a score with problems, no aggregate-result.json, a profile that
-// did not reach the plugin, a signal — by removeKeptRuns of scripts/eval-trace-excerpt.mjs, which
-// `pnpm eval:harness` uses too: a folder not right inside a temporary folder is left in place and
-// named, and the exit code stays. A --keep-temp of the user keeps them all (the call gets the flag
-// once), and so does --no-score: scripts/eval-outcome-score.mjs scores from them later.
+// exits, whatever the path — scored, a score with problems, a profile that did not reach the plugin,
+// a signal — by removeKeptRuns of scripts/eval-trace-excerpt.mjs, which `pnpm eval:harness` uses
+// too: a folder not right inside a temporary folder is left in place and named, and the exit code
+// stays. removeKeptRuns finds the folders through the tracePath of each run in aggregate-result.json:
+// a call that ended without one (claude failed or was stopped mid-call) has its folders, if any, left
+// in place, and the output says where they would be (<tmpdir>/e-*, /tmp/e-*); this script does not
+// guess which folders there are its own. A --keep-temp of the user keeps them all (the call gets the
+// flag once), and so does --no-score: scripts/eval-outcome-score.mjs scores from them later.
 //
 // --max-cost-usd is required: every call is paid; a plain decimal above 0 and at most 1000, passed on
 // as a number. --ablation, --eval-dir, --output-dir, --model and
@@ -63,7 +66,7 @@
 // second one. Exit code: the worse of the calls' and the scores'; 1 — no task folder, no claude, a
 // claude without `plugin eval`, no git, a call without aggregate-result.json, a profile that did
 // not reach the plugin, or a score with problems; 2 — usage; 128 + the signal number — stopped by a signal.
-import { constants } from 'node:os'
+import { constants, tmpdir } from 'node:os'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
@@ -394,11 +397,19 @@ const aggregateOf = (run) => join(run.outputDir, 'aggregate-result.json')
 // The calls made: their kept run folders go as this process exits, on every path from here on, after the score
 // and compare.json have read them (see the top of this file). removeKeptRuns is synchronous, as an exit handler must be.
 const called = []
+// Where claude keeps a run folder: right inside the temporary folder of this process or /tmp, as removeKeptRuns looks.
+const keptPlaces = [...new Set([tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp'])])].map((dir) => join(dir, 'e-*')).join(' or ')
 process.on('exit', () => {
   if (called.length === 0) return
   if (userKeepsRuns) say('the run folders stay: --keep-temp was given')
   else if (!score) say('the run folders stay: --no-score was given, and the score reads them')
-  else for (const run of called) for (const line of removeKeptRuns(run.outputDir)) say(line)
+  else {
+    for (const run of called) {
+      // Without the report nothing tells which folders in the temporary folder are this call's.
+      if (!existsSync(aggregateOf(run))) say(`${run.name ? `profile ${run.name}: ` : ''}the call wrote no aggregate-result.json, so its run folders, if any, stay in ${keptPlaces}`)
+      for (const line of removeKeptRuns(run.outputDir)) say(line)
+    }
+  }
 })
 
 const gitDir = gitFolder(RESULTS, stamp)

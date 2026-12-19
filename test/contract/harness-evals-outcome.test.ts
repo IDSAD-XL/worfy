@@ -2044,6 +2044,24 @@ describe('pnpm eval:outcome (scripts/eval-outcome.mjs, claude replaced by a stub
     }
   })
 
+  // Round 2: without aggregate-result.json nothing names the run folders of the call; the script does not guess them,
+  // and says where they stay.
+  it('a call that fails mid-way and writes no aggregate-result.json says where its run folders stay, and keeps its exit code', () => {
+    const temp = keptInTemp()
+    // The scaffold of the first run leaves a mark and passes; that of the second finds it and fails: the stub exits 9.
+    const mark = join(tempDir('outcome-mark-'), 'first').replace(/\\/g, '/')
+    const { run } = stubRun(['--max-cost-usd', '5'], true, temp.env, HARNESS, (text) => {
+      const [first, ...rest] = text.split('\n')
+      return [first, `if [ -e '${mark}' ]; then exit 1; fi; : > '${mark}'`, ...rest].join('\n')
+    })
+    expect(run.status).toBe(9)
+    expect(run.stderr).toMatch(/aggregate-result\.json: nothing to score/)
+    const places = [join(temp.dir, 'e-*'), ...(process.platform === 'win32' ? [] : [join('/tmp', 'e-*')])].join(' or ')
+    expect(run.stdout).toContain(`eval:outcome: the call wrote no aggregate-result.json, so its run folders, if any, stay in ${places}\n`)
+    // Both runs had started: the sealed first one and the unsealed second one stay.
+    expect(readdirSync(temp.dir).filter((name) => name.startsWith('e-'))).toHaveLength(2)
+  }, RUN_TIMEOUT)
+
   it('a --keep-temp of the user keeps the run folders and reaches claude once; --keep-temp=<value> is refused', () => {
     const temp = keptInTemp()
     const { results, run, calls } = stubRun(['--', '--max-cost-usd', '5', '--keep-temp'], true, temp.env)

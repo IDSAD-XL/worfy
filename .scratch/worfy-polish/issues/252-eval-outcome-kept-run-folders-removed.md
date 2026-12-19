@@ -27,8 +27,7 @@ Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после 
 
 1. `pnpm eval:outcome` удаляет сохранённые папки run-ов каждого сделанного вызова, когда они больше не нужны: при
    выходе процесса, то есть после score и `compare.json`, на каждом пути после вызова — обычный конец, score с
-   проблемами, вызов без `aggregate-result.json`, профиль `--compare-profiles` не дошёл до plugin-а, сигнал во время
-   вызова или score. Удаляет `removeKeptRuns` из `scripts/eval-trace-excerpt.mjs`, без копии кода. Папку не прямо во
+   проблемами, профиль `--compare-profiles` не дошёл до plugin-а, сигнал во время вызова или score. Удаляет `removeKeptRuns` из `scripts/eval-trace-excerpt.mjs`, без копии кода. Папку не прямо во
    временной папке скрипт не трогает и называет в выводе; exit code от этого не меняется.
 2. `--keep-temp` пользователя (`pnpm eval:outcome -- --keep-temp …`) оставляет все папки и говорит об этом; вызов
    получает флаг один раз. `--keep-temp=<что-то>` — usage, exit 2.
@@ -36,6 +35,12 @@ Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после 
    читает именно их.
 4. README `scripts/eval-outcome/README.md`: повторный score — только с `--keep-temp`; feature page
    `docs/features/harness.md` — то же для `pnpm eval:outcome`.
+5. Round 2 (REJECTED round 1): `removeKeptRuns` находит папки только по `tracePath` в `aggregate-result.json`. Вызов,
+   который его не записал (claude упал или остановлен посреди вызова), оставляет свои папки, если они есть, и скрипт
+   не угадывает, какие папки во временной папке его. На этом пути вывод прямо говорит: папки run-ов этого вызова, если
+   есть, остаются в `<tmpdir>/e-*` (вне Windows — или `/tmp/e-*`). README, комментарий в начале скрипта и feature page
+   говорят то же. Русский перевод `docs/features/ru/harness.md` не правится: по ADR-0088 он может отставать и
+   обновляется пачкой, `scripts/check-feature-docs.mjs` его не читает.
 
 ## Готово, когда
 
@@ -50,6 +55,8 @@ Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после 
 - [ ] Test: папки удалены и на путях выхода без score — сигнал во время score (exit 143) и профиль `--compare-profiles`,
   не дошедший до plugin-а (exit 1).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · a1277638700de5c780640c2884a6819a7c8535b0
+- [ ] Test: stub `claude` падает посреди вызова (scaffold второго run-а — exit 1), `aggregate-result.json` нет — вывод
+  называет `<tmpdir>/e-*`, где остались папки run-ов вызова, папка первого run-а на месте, exit code вызова.
 - [ ] Свои mutant-ы (без вызова удаления, без chmod в `removeKeptRuns`, без проверки `--keep-temp`, удаление до score)
   — каждый делает test красным.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts -t "claude replaced by a stub"` exit 1 on each of 7 mutants · mac - · a1277638700de5c780640c2884a6819a7c8535b0
