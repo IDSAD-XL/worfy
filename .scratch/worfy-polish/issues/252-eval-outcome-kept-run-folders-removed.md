@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-19T08:03Z
+PR: #3178
 Branch: worfy-polish/252
 Blocked by: —
 Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после #3176 удаляет сохранённые папки run-ов,
