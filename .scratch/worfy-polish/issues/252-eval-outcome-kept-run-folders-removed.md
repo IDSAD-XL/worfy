@@ -40,14 +40,20 @@ Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после 
 
 - [ ] Test со stub-ом `claude`: run-ы во временной папке скрипта (сама папка 0500, `sealed/` 000) после обычного
   вызова со score удалены, `outcome.json` при этом записан; во временной папке ничего не осталось.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] Test: сохранённая папка не прямо во временной папке остаётся на месте и названа в выводе, exit code 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] Test: с `--keep-temp` пользователя папки остаются, вывод говорит об этом, в вызове `claude` флаг один; с
   `--no-score` папки остаются, вывод говорит об этом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] Test: папки удалены и на путях выхода без score — сигнал во время score (exit 143) и профиль `--compare-profiles`,
   не дошедший до plugin-а (exit 1).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] Свои mutant-ы (без вызова удаления, без chmod в `removeKeptRuns`, без проверки `--keep-temp`, удаление до score)
   — каждый делает test красным.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts -t "claude replaced by a stub"` exit 1 on each of 7 mutants · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test) · mac - · a1277638700de5c780640c2884a6819a7c8535b0
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Test-ы
