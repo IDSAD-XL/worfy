@@ -49,15 +49,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Проблема», пунк�
       organizations=…` → часть скрыта; ответ без заголовка — прежний разбор.
 - [ ] Contract test (`test/contract/health-github-access.test.ts`) на stand-in gh (`WORFY_GH`): SSO 403 → needs-user со
       ссылкой и кнопкой Open link; `partial-results` → строка по решению пункта 3.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 0 · mac - · e0efe76508bd66709b63383e838080900b0a135b
 - [ ] e2e test (`test/e2e/pr-inbox.spec.ts`), если Ticket 07 уже влит: его test отказа PR inbox с ответом SSO 403
       stand-in gh — иконка красная, щелчок открывает Settings → Health со строкой Project-а и ссылкой. Без реальной
       сети.
 - [ ] Test, что ни одна строка, log и текст ошибки не содержат значение токена, а log — ссылку SSO: stand-in gh
       печатает известный токен, test ищет его во всём выводе.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-github-access.test.ts` exit 0 · mac - · e0efe76508bd66709b63383e838080900b0a135b
 - [ ] Все unit и contract test-ы модуля зелёные: `test/unit/auth-diagnosis.test.ts`, `test/unit/gh-auth-text.test.ts`,
       `test/contract/health-github-access.test.ts`, `test/contract/first-run-checks.test.ts`,
       `test/contract/github-prs.test.ts`, `test/contract/pr-inbox.test.ts`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auth-diagnosis.test.ts test/unit/gh-auth-text.test.ts test/contract/health-github-access.test.ts test/contract/first-run-checks.test.ts test/contract/github-prs.test.ts test/contract/pr-inbox.test.ts test/unit/github-health.test.ts` exit 0 · mac - · e0efe76508bd66709b63383e838080900b0a135b
 - [ ] Английская страница `gate-and-github.md` описывает SSO.
+  - evidence: commit pass · worfy-auth-check/06: GitHub SSO — X-GitHub-SSO and partial-results, Open link in the Project's GitHub access row · - - · e0efe76508bd66709b63383e838080900b0a135b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде
