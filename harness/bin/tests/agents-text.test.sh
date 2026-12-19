@@ -964,7 +964,8 @@ how to list them :: `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN>` pr
 what to check in each :: For each line: its `ref` exists (run the command it names and compare the exit code, open the file it names), its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the item's `needs` line, if there is one.
 a line that does not hold :: A line that does not hold is an unconfirmed claim.
 the reviewer writes none :: You write no Evidence lines yourself.
-the Code story is checked by the lens documentation, or by the verifier itself :: - **The Code story** is checked by the lens documentation, its paragraph Code story; when no reviewer of the round has the lens documentation (the gate of a wave at `low` depth), check it by that paragraph yourself.
+the Code story is checked by the lens documentation :: - **The Code story** is checked by the paragraph Code story of the lens documentation.
+the verifier checks it unless its brief names a documentation reviewer :: Check it by that paragraph yourself, unless your brief names a reviewer of the round with the lens documentation.
 one red mutant of a risk class repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
 what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 a risk-class rule without a risk-class entry is unconfirmed :: With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in `not_verified`, has nothing to repeat, and neither has a diff outside every class.
@@ -1131,7 +1132,8 @@ UI="$(awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{s=1} s && /^$/{
 [ -n "$UI" ] && ! printf '%s\n' "$UI" | grep -qE '\[(high|med|low)\]' \
     && ok "reviewer, UI paragraph: a missing screenshot gets no severity" \
     || bad "reviewer, UI paragraph: names a severity for screenshots that could not be taken (or is missing)"
-for p in 'If you could not take them: the build fails or Playwright does not install — an `environment:` line with the error line, not a defect of the code;' \
+for p in 'If you could not take them: Playwright does not install, or the build fails on the base branch too — an `environment:` line with the error line, not a defect of the code;' \
+    'a build that fails only with the diff is a defect of the diff, a finding;' \
     'you do not know the address — a `no evidence: screenshots — <why>` line.' \
     'When the brief, the ticket or the profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots — <why>`.' \
     'Neither is a "could not verify" line: screenshots can be automated'; do

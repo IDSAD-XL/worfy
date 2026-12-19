@@ -34,7 +34,7 @@ feature flags, the intent of the ticket, the scope of the diff, the narrow repea
 
 ## 3. Формат ответа: строки `no evidence:` и `environment:`
 
-Code: `harness/agents/reviewer.md:212-218` · key lines: 212, 214, 215, 216
+Code: `harness/agents/reviewer.md:213-219` · key lines: 213, 215, 216, 217
 
 ```md
 - `no evidence: <what> — <why>`: evidence you needed is missing or could not be got. When the brief,
@@ -56,66 +56,93 @@ Code: `harness/agents/reviewer.md:212-218` · key lines: 212, 214, 215, 216
 
 ## 4. Абзац UI: недоступный Playwright — не находка
 
-Code: `harness/agents/reviewer.md:144-150` · key lines: 144, 145, 146, 147
+Code: `harness/agents/reviewer.md:144-151` · key lines: 144, 145, 146, 148
 
 ```md
-screenshot and to the code `path:line`. If you could not take them: the build fails or Playwright
-does not install — an `environment:` line with the error line, not a defect of the code; you do not
-know the address — a `no evidence: screenshots — <why>` line. When the brief, the ticket or the
+screenshot and to the code `path:line`. If you could not take them: Playwright does not install, or
+the build fails on the base branch too — an `environment:` line with the error line, not a defect of
+the code; a build that fails only with the diff is a defect of the diff, a finding; you do not know
+the address — a `no evidence: screenshots — <why>` line. When the brief, the ticket or the
 profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots
 — <why>`. Neither is a "could not verify" line: screenshots can be automated, and the rule about
 manual checks below does not apply to them. If the brief assigned screenshots to another reviewer —
 do not take them.
 ```
 
-- Что делает: сборка или Playwright не встали — строка `environment:`; неизвестен адрес — `no evidence:`; при
-  обязательных снимках ответ несёт `REJECTED: no evidence: screenshots — …`.
+- Что делает: Playwright не встал или сборка падает и на base-ветке — строка `environment:`; сборка, которую сломал
+  diff, — находка; неизвестен адрес — `no evidence:`; при обязательных снимках ответ несёт
+  `REJECTED: no evidence: screenshots — …`.
 - Почему здесь: тикет называет абзац `:126-140`.
 - Без него: отсутствие снимка оставалось бы находкой `[med]`, хотя UI не дефектен.
 - Требование: [Что делаем, пункт 3](../issues/04-reviewer-qmd-чистое-review-сбой-окружения.md#что-делаем)
-- Риски и пробелы test-ов: not recorded.
+- Риски и пробелы test-ов: чтобы отличить сбой окружения от дефекта, Reviewer собирает base-ветку; test держит
+  только слова правила. Ревью круга 1 попросило это различие.
 
 ## 5. Code story — в линзе documentation, указатель — в линзе отчёта
 
-Code: `harness/agents/reviewer.md:255-257` · key lines: 255, 256, 257
+Code: `harness/agents/reviewer.md:256-258` · key lines: 256, 257, 258
 
 ```md
-- **The Code story** is checked by the lens documentation, its paragraph Code story; when no
-  reviewer of the round has the lens documentation (the gate of a wave at `low` depth), check it by
-  that paragraph yourself.
+- **The Code story** is checked by the paragraph Code story of the lens documentation. Check it by
+  that paragraph yourself, unless your brief names a reviewer of the round with the lens
+  documentation.
 ```
 
 - Что делает: линза «implementer's report» больше не держит проверку story, а отсылает к абзацу Code story линзы
-  documentation (`harness/agents/reviewer.md:333-342`, перенесён слово в слово); если в круге нет reviewer-а с этой линзой (gate Wave на
-  глубине `low`), Verifier проверяет story сам.
+  documentation (`harness/agents/reviewer.md:334-343`, перенесён слово в слово). Verifier проверяет story сам, если его бриф не называет
+  reviewer-а круга с этой линзой.
 - Почему здесь: тикет просит этот перенос и эту строку («Что делаем», пункт 4).
-- Без него: при переносе без указателя Verifier на глубине `low` перестал бы проверять story.
+- Без него: на глубине `medium` и `high` reviewer-ы Wave берут `review.ticket_lenses`, где линзы documentation нет, а
+  бриф Verifier-а не называет линзы круга — story не проверял бы никто (review, круг 1).
 - Требование: [Что делаем, пункт 4](../issues/04-reviewer-qmd-чистое-review-сбой-окружения.md#что-делаем)
-- Риски и пробелы test-ов: знает ли Verifier, есть ли в круге линза documentation, решает бриф Orchestrator-а.
+- Риски и пробелы test-ов: если бриф назовёт reviewer-а с линзой documentation, а тот не проверит story, Verifier
+  её тоже не проверит.
 
-## 6. Что сознательно не меняли
+## 6. Skill epic-wave знает `REJECTED: no evidence:`
+
+Code: `harness/skills/epic-wave/step-3-findings-and-rework.md:40-43` · key lines: 41, 42
+
+```md
+rework round. `REJECTED: gate 3 …` is not a disagreement and has no findings to sort: it keeps its
+own rule above. `REJECTED: no evidence: …` is not a disagreement either: it goes to Act on, and its
+rework round produces the missing evidence (takes the screenshots, saves the log) rather than argues
+with the verifier. The verifier's brief does not change: the verifier does not sort, it answers in its
+```
+
+- Что делает: отказ за отсутствие доказательства — не спор с Verifier-ом: он идёт в Act on, и круг rework добывает
+  доказательство (снимает экран, сохраняет log). Абзац UI того же раздела
+  (`harness/skills/epic-wave/step-3-verification-gate.md:161-163`) называет UI ticket без снимков
+  `REJECTED: no evidence: screenshots — <why>` вместо находки средней тяжести.
+- Почему здесь: ревью круга 1 нашло, что skill знал только правило `REJECTED: gate 3` и противоречил новому абзацу UI
+  Reviewer-а.
+- Без него: Orchestrator сортировал бы такой отказ как спорную находку, а абзац UI skill-а оставался бы находкой `med`.
+- Требование: [Что делаем, пункт 3](../issues/04-reviewer-qmd-чистое-review-сбой-окружения.md#что-делаем)
+- Риски и пробелы test-ов: `epic-wave-ship-ticket.test.sh` держит слова правила; как его исполняет Orchestrator,
+  test не проверяет.
+
+## 7. Что сознательно не меняли
 
 - Абзац `qmd` (`harness/agents/reviewer.md:53-59`): пункт A4 отклонён отчётом Ticket-а 18 (`stop: a4`); новая проверка в
   `agents-text.test.sh` держит его фразу.
 - Пункт «The `self_check` field» линзы «implementer's report» (Ticket 07).
 - На странице `docs/features/code-stories.md` поправлены только фразы о том, кто проверяет story.
 
-## 7. Как проверено
+## 8. Как проверено
 
-- `bash harness/bin/tests/agents-text.test.sh` — exit 0, 727 проверок.
-- 25 mutant-ов в копии всей папки `harness/`, по одному на каждую закреплённую фразу: каждый — exit 1; среди них
-  возврат «`[med]` finding» в абзац UI и удаление строки про Verifier.
-- `epic-wave-ship-ticket`, `start-context`, `hook-cost`, `skill-blocks`, `plugin-neutral` — exit 0.
+- `bash harness/bin/tests/agents-text.test.sh` — exit 0, 729 проверок; `epic-wave-ship-ticket.test.sh` — exit 0, 819.
+- 25 mutant-ов круга 1 и 8 mutant-ов круга rework в копиях всей папки `harness/`, по одному на каждую закреплённую
+  фразу: каждый — exit 1; среди них возврат «`[med]` finding» в абзац UI и удаление строки про Verifier.
+- `review-depth`, `start-context`, `hook-cost`, `skill-blocks`, `plugin-neutral` — exit 0.
 - `pnpm typecheck`, `pnpm lint`, `node scripts/check-personal.mjs` — exit 0.
 
 ## Проверить себя
 
 1. Reviewer не смог снять экран: Playwright не установился. Снимки ни бриф, ни тикет не требуют. Что он пишет?
    Ответ: строку `environment:` со строкой ошибки; это не находка и не отказ.
-   Строки: `harness/agents/reviewer.md:144-147`
-2. Wave на глубине `low`: кто проверяет Code story?
+   Строки: `harness/agents/reviewer.md:144-146`
+2. Wave на глубине `high`, бриф Verifier-а не называет линз круга. Кто проверяет Code story?
    Ответ: Verifier сам, по абзацу Code story линзы documentation.
-   Строки: `harness/agents/reviewer.md:255-257`
+   Строки: `harness/agents/reviewer.md:256-258`
 3. Когда чистое review засчитывается как исход?
    Ответ: когда ответ называет утверждения, которые пытались опровергнуть, и чем — команда с exit code или `path:line`.
    Строки: `harness/agents/reviewer.md:46-48`

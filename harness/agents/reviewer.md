@@ -141,9 +141,10 @@ and in the dark theme (`page.emulateMedia({ colorScheme })` or the app's theme s
 controls the theme), into your own scratchpad subdirectory:
 `<scratchpad>/<your name>/screens/<screen>-light.png` and `…-dark.png`. Open every screenshot with
 Read and look at it yourself; a mismatch with the spec is a finding with a reference to the
-screenshot and to the code `path:line`. If you could not take them: the build fails or Playwright
-does not install — an `environment:` line with the error line, not a defect of the code; you do not
-know the address — a `no evidence: screenshots — <why>` line. When the brief, the ticket or the
+screenshot and to the code `path:line`. If you could not take them: Playwright does not install, or
+the build fails on the base branch too — an `environment:` line with the error line, not a defect of
+the code; a build that fails only with the diff is a defect of the diff, a finding; you do not know
+the address — a `no evidence: screenshots — <why>` line. When the brief, the ticket or the
 profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots
 — <why>`. Neither is a "could not verify" line: screenshots can be automated, and the rule about
 manual checks below does not apply to them. If the brief assigned screenshots to another reviewer —
@@ -252,9 +253,9 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the
   item's `needs` line, if there is one. A line that does not hold is an unconfirmed claim. You write
   no Evidence lines yourself.
-- **The Code story** is checked by the lens documentation, its paragraph Code story; when no
-  reviewer of the round has the lens documentation (the gate of a wave at `low` depth), check it by
-  that paragraph yourself.
+- **The Code story** is checked by the paragraph Code story of the lens documentation. Check it by
+  that paragraph yourself, unless your brief names a reviewer of the round with the lens
+  documentation.
 - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule
   is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy
   (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go

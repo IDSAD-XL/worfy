@@ -158,9 +158,9 @@ the brief gives the path to the project's design spec if there is one. The verif
 worktree (`F commands.build`), captures every affected screen with Playwright `page.screenshot()`
 in the light and the dark theme, puts the screenshots in `<scratchpad>/verify-<NN>/screens/`,
 looks at each one itself and compares it with the spec; the answer gives the paths and what each
-shows. Details — agent `worfy:reviewer`. A UI ticket without screenshots is a medium-severity
-finding, not "not verified": a screenshot can be automated, and the exception for manual GUI checks
-does not cover it.
+shows. Details — agent `worfy:reviewer`. The brief requires these screenshots, so a UI ticket
+without them is `REJECTED: no evidence: screenshots — <why>`, not "not verified": a screenshot can
+be automated, and the exception for manual GUI checks does not cover it.
 
 The verifier's answer starts with its verdict, in the form that lens gives it. Save the answer to
 `<scratchpad>/verify-<N>-answer.md` (`<N>` the PR number; each round overwrites it, and the review step

@@ -136,8 +136,8 @@ The exceptions are in the table.
 The story is read from the head of the PR, never from the working tree of the checkout; in Silent mode, from the
 folder `ticket root` prints. In Full mode a story green at a head is not checked again for that head.
 
-**The verifier.** The reviewer's lens documentation treats the story as a claim, and the verifier checks it by the same
-rules when no reviewer of the round has that lens (the gate of a wave at `low` depth): every statement of
+**The verifier.** The verifier checks the story as a claim, by the paragraph Code story of the reviewer's lens
+documentation, unless its brief names a reviewer of the round with that lens, who checks it instead: every statement of
 it holds in the code, `story-check --repo <the PR's worktree> --head <head>` exits 0, and no field gives a reason in place of `not recorded` that
 the Ticket, the spec, the diff and the report do not hold. A false statement is a finding of the same weight as a
 defect in the code.
@@ -202,7 +202,7 @@ the path, is never overwritten: the documents PR waits red.
 | The eval of the implementer's story | `harness/evals/implementer-story/` |
 
 **Data flow.** The implementer writes the story, runs `story-check` and commits it in its PR; step 8 links it from the
-PR's description. The reviewer with the lens documentation, or the verifier, checks it with the code. `land` checks it again before the merge, appends the review
+PR's description. The verifier, or a reviewer of the round with the lens documentation that its brief names, checks it with the code. `land` checks it again before the merge, appends the review
 step in the documents PR and, for the Epic's last PR with code, copies the Epic story there. worfy reads the files
 from the main branch, or from the Workflow folder in Silent mode.
 
