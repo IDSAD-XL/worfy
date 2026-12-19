@@ -1,7 +1,7 @@
 # 252 — Eval outcome: сохранённые папки run-ов `claude --keep-temp` удаляются после вызова
 
 Type: task
-Status: claimed 2026-12-19T08:03Z
+Status: done 2026-12-19T09:02Z
 PR: #3178
 Branch: worfy-polish/252
 Blocked by: —
@@ -70,6 +70,7 @@ Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после 
   - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test) · mac - · a1277638700de5c780640c2884a6819a7c8535b0
   - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test) · mac - · 738d8ca24f31de5fcb8dce739a5cbb20d5f837f3
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head eed1486 of #3178 · linux - · eed1486adfb215a3c83a0a6f8f79eae071e5fe6c
 
 ## Test-ы
 
