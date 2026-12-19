@@ -51,14 +51,19 @@ Source: eval run-ы этой ночи (2026-12-19) на `main`: case `harness/ev
   fallback с возвратом, который теперь проходит (решение пункта 1); новые проходящие trace-ы — fallback в одной и в
   нескольких командах, `mktemp -d -t`, python heredoc; новые провальные — промахи fallback-а, `cd` отдельным вызовом,
   папка без случайной части, heredoc по `PWD`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] Test: trace из 3000 команд без совпадения решается в пределах времени test-а по умолчанию (красный, если шаги
   fallback-а не атомарные).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 (mutant without atomic steps: red) · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] Test: синтетический сохранённый run и `aggregate-result.json` на входе — `trace-excerpts.json` на выходе, с
   порядком шагов, `~` вместо домашних папок, скрытыми именем пользователя, host-ом и словом personal list, обрезкой и
   пределами; без провала trace grader-а файла нет; сохранённые папки удалены, папка не во временной папке оставлена.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] Test: `pnpm eval:harness` со stub-ом `claude` передаёт `--keep-temp`, пишет `trace-excerpts.json` и печатает его
   путь, удаляет сохранённую папку run-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 (lint, typecheck, pnpm test 1210 files; check-personal in lint) · mac - · 1846d81fde5f84e9a2de13ccb530fb2713586ee4
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: платный `pnpm eval:harness -- --case implementer-self-check` (владелец) — `mutation-ran` проходит в 3
   run-ах из 3 или провальный run оставляет `trace-excerpts.json`, по которому видно, что сделал агент.
