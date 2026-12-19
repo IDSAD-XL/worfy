@@ -79,6 +79,12 @@
 // `eval:harness <tag>: no aggregate-result.json`. A report with more cases than the call chose, or with
 // a case it did not choose, ends its line with `, cases mismatch: report <n>, chosen <m>` and makes
 // the exit code at least 1; otherwise the exit code does not depend on these lines.
+// The trace of a failed run (worfy-polish ticket 251): each call gets --keep-temp, and after it every run of its
+// report that failed a grader of `type: regex`, `target: trace` gets an excerpt of its trace in
+// <output dir>/trace-excerpts.json — the Bash commands and the edited paths of the agent and its subagents, home
+// folders as ~, personal values masked by harness/lib/privacy.cjs, capped in size (scripts/eval-trace-excerpt.mjs).
+// Then the kept folders of all runs of the call are removed; one that is not right inside a temporary folder is
+// left in place and named. A --keep-temp of the user keeps them all, and the call names the --keep-temp once.
 // The record of the run (epic worfy-harness-eval, ticket 03): a full run — no --case, --tag or --changed —
 // that got at least one report writes <time>-<commit>.json and .md into evals-history/ next to the
 // Harness under test (the root of this repository without HARNESS_DIR), by scripts/eval-history.mjs:
@@ -98,6 +104,7 @@ import { fileURLToPath } from 'node:url'
 import { casesFor, coverageProblems, fixtureUsers, readCoverage } from './eval-harness-coverage.mjs'
 import { HISTORY_FOLDER, historyRecord, writeHistory } from './eval-history.mjs'
 import { billingFor, checkVersion, claudeBinary, cleanEnv, gitFolder, gitForRuns, JUDGE_MODEL, pluginCopy, REGULAR_MODEL, runClaude, takeBilling } from './eval-run-env.mjs'
+import { removeKeptRuns, writeTraceExcerpts } from './eval-trace-excerpt.mjs'
 import { removeTree } from './remove-tree.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -113,6 +120,8 @@ const COMMON = [
   '--ablation', 'none',
   '--threshold', '0.8',
   '--no-publish',
+  // The trace of each run stays until this script has read it: the excerpts of failed trace graders, below.
+  '--keep-temp',
   '--model', REGULAR_MODEL,
   '--judge-model', JUDGE_MODEL,
 ]
@@ -338,6 +347,10 @@ const passThrough = process.argv.slice(2).filter((arg) => arg !== '--')
 // `--dry-run=<anything>` is no dry run, and as an unknown option it would reach a paid call.
 if (passThrough.some((arg) => arg.startsWith('--dry-run='))) fail('--dry-run takes no value: --dry-run')
 const dryRun = passThrough.includes('--dry-run')
+// --keep-temp of the user (to look into the runs) keeps the run folders after the excerpts; without it this script
+// removes them. Either way each call gets --keep-temp once, from COMMON.
+const userKeepsRuns = passThrough.includes('--keep-temp')
+if (userKeepsRuns) passThrough.splice(0, passThrough.length, ...passThrough.filter((arg) => arg !== '--keep-temp'))
 if (dryRun) passThrough.splice(0, passThrough.length, ...passThrough.filter((arg) => arg !== '--dry-run'))
 if (hasOption(passThrough, '--output-dir')) fail('--output-dir is this script\'s own: each call writes its report into <evals>/results/<time>-<call>')
 
@@ -502,6 +515,16 @@ try {
     process.stdout.write(`eval:harness: ${call.name} exited ${code}\n`)
     worst = Math.max(worst, code)
     outputs.push({ ...call, outputDir, granted: left })
+    // Before the next call, so that the kept folders of one call are gone before the next one keeps its own; a
+    // failure here costs the excerpt, never the calls after it.
+    try {
+      const excerpt = writeTraceExcerpts(outputDir)
+      if (excerpt) process.stdout.write(`eval:harness: ${call.name} — the trace excerpt of ${excerpt.runs} run(s) that failed a trace grader: ${excerpt.file}\n`)
+    } catch (error) {
+      process.stdout.write(`eval:harness: ${call.name} — no trace excerpt: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
+    if (userKeepsRuns) process.stdout.write(`eval:harness: ${call.name} — the run folders stay: --keep-temp was given\n`)
+    else for (const line of removeKeptRuns(outputDir)) process.stdout.write(`eval:harness: ${call.name} — ${line}\n`)
   }
   await signalsHandled()
   if (stopped) worst = Math.max(worst, 128 + (constants.signals[stopped] ?? constants.signals.SIGTERM))
