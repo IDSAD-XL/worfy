@@ -105,6 +105,9 @@ PR с меткой `needs-mac-gate` — по одному); ADR-0068, пункт
   Linux и Windows (выход `macos-tests-files` `scripts/ci-scope.mjs`; без macOS пути — он один в части 1/1). Test-ы,
   которые diff добавляет или меняет в этих файлах (по строкам diff, `changedTestNames`), `linux-tests` гоняет ещё 9 раз
   (`--repeats 9 -t <их названия>`): только их, не весь файл — `harness-install.test.ts` идёт 136 s на Linux, весь файл
-  десять раз — около 23 min. Старый test #2317 в таком прогоне красный. К пункту 3 (e2e по путям): spec-и списка
+  десять раз — около 23 min. Старый test #2317 в таком прогоне красный. Шаг падает, когда `-t` не нашёл ни одного
+  test-а в файле, который он гонит (`ci-scope.mjs --repeated` по JSON report-у vitest): название, прочитанное неверно,
+  иначе ничего бы не повторило. Файлы shell test-ов Harness (`harness-scripts-<n>.test.ts`) в этот список и в
+  `macos-tests` не идут: у них свои шаги на Linux и Windows. К пункту 3 (e2e по путям): spec-и списка
   `layout` таблицы `scripts/e2e-specs.table.json` (test-ы, которые меряют текст на шрифте системы) идут в `macos-e2e`,
   когда PR выбирает их для `windows-e2e`. Цена в минутах — «Итог» Ticket-а 17.

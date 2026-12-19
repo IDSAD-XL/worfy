@@ -23,8 +23,10 @@
 //   (changedTestFiles), with the macOS-only test files of a macOS path (darwinTestFiles) and the
 //   changed test files (the second output `macos-tests-files`; empty means every file), in one part;
 //   every file runs in three (MACOS_TESTS_SHARDS, output `macos-tests-shards`). The changed test files
-//   are also the output `changed-tests`: linux-tests runs them again and again (worfy-dev-speed
-//   ticket 17). A diff that cannot be read, a
+//   whose changed lines name a test are also the output `changed-tests`: linux-tests runs those tests
+//   again and again, and `--repeated` fails the step when -t matched no test of one of them
+//   (worfy-dev-speed ticket 17). The Harness shell test files run in steps of their own and are no
+//   changed test file here. A diff that cannot be read, a
 //   BASE of zeros (a new branch) and an empty diff run every job, the whole suite in each: when in
 //   doubt, test. windows-e2e runs whenever macos-e2e does. windows-e2e runs only the spec files the
 //   diff asks for (e2eSpecs: a changed spec file, the spec files scripts/e2e-specs.table.json gives a
@@ -667,9 +669,9 @@ function decide(env) {
   }
   const testsBase = commitOf(env.BASE)
   const tests = testsBase ? `linux-tests and windows run the test files the diff touches since ${testsBase}` : 'the base commit could not be named, so linux-tests and windows run every test file'
-  const changed = decided.changed
-  const names = changed.length > 0 ? changedTestPattern(env.BASE, changed) : ''
-  return { expect: decided.expect, files: decided.files, changed, names, e2e: decided.e2e, testsBase, tests, why: [why, ...decided.notes].join('; ') }
+  const { names, named, unnamed } = changedTestPattern(env.BASE, decided.changed)
+  if (unnamed.length > 0) decided.notes.push(`the changed lines of ${unnamed.join(' ')} name no test, so linux-tests repeats none of it`)
+  return { expect: decided.expect, files: decided.files, changed: named, names, e2e: decided.e2e, testsBase, tests, why: [why, ...decided.notes].join('; ') }
 }
 
 /**
@@ -713,6 +715,8 @@ function pullRequest(all, ci, base) {
     }
   }
   const changed = changedTestFiles(code)
+  const shell = code.filter((path) => HARNESS_SCRIPTS_FILE.test(path))
+  if (shell.length > 0) notes.push(`${shell.join(' ')}: Harness shell tests, which run in their own steps on Linux and Windows, not in macos-tests and not again`)
   if (darwin === null || darwin.length === 0) {
     // A test file the script cannot read or name plainly: when in doubt, the whole suite.
     notes.push('the macOS-only test files could not be listed, so macos-tests runs every file')
@@ -747,10 +751,15 @@ function pullRequest(all, ci, base) {
 // `changed-tests` names these files, and `changed-test-names` the tests in them that the diff adds or
 // changes (changedTestNames): linux-tests runs those tests again and again.
 const CHANGED_TEST = /^test\/(?:unit|contract)\/.+\.test\.tsx?$/
+// The files of the Harness shell tests (test/harness-shell-tests.ts: HARNESS_SCRIPTS_FILES). The jobs
+// leave them out of a list (WORFY_TEST_EXCLUDE) and run them in a step of their own, in parts; in
+// macos-tests a list of one of them alone would leave vitest no file and fail the job. Linux and
+// Windows run a changed one in those steps.
+export const HARNESS_SCRIPTS_FILE = /^test\/contract\/harness-scripts-\d+\.test\.ts$/
 
 /** The test files of vitest among the changed `code` that HEAD has, sorted; null when one has a name the shell would split. */
 function changedTestFiles(code) {
-  const files = code.filter((path) => CHANGED_TEST.test(path) && existsSync(path)).sort()
+  const files = code.filter((path) => CHANGED_TEST.test(path) && !HARNESS_SCRIPTS_FILE.test(path) && existsSync(path)).sort()
   return files.every((file) => PLAIN_NAME.test(file)) ? files : null
 }
 
@@ -762,8 +771,10 @@ const TEST_OPENING = /^\s*(?:it|test)\b/
 /** A piece of a title as the source of a regular expression that matches it as it is. */
 const escapeTitle = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 // What a title fills in when it runs: the arguments of it.each (%s, %d, $name, $0) and the
-// expressions of a template literal (${…}). Each matches any text in the pattern.
-const TITLE_HOLE = /%[sdifjoOpc#]|\$\{[^}]*\}|\$\w+/g
+// expressions of a template literal (${…}, with braces one level deep inside: ${f({ a })}). Each
+// matches any text in the pattern. A deeper expression leaves a piece of itself in the pattern, which
+// then matches no test: the step fails (--repeated), it does not pass on nothing.
+const TITLE_HOLE = /%[sdifjoOpc#]|\$\{(?:[^{}]|\{[^{}]*\})*\}|\$\w+/g
 
 /**
  * The titles of the tests of a test file (`text`) that hold one of the lines `changed` (numbers from 1),
@@ -809,19 +820,38 @@ function changedLines(base, file) {
 }
 
 /**
- * The pattern of vitest's -t for the tests the diff since `base` adds or changes in `files`: the titles
- * of changedTestNames, one alternative each.
+ * The tests the diff since `base` adds or changes in `files`: `names`, the pattern of vitest's -t (the
+ * titles of changedTestNames, one alternative each); `named`, the files those titles come from; and
+ * `unnamed`, the files whose changed lines name no test.
  * shortcut: a change of a helper, a hook or an import of a test file repeats no test (it still runs
- * once on all three systems), redo when a race brought in that way turns a push run of main red.
+ * once on all three systems), and neither does a test whose title starts on the line after `it(`;
+ * the note names such a file. Redo when a race brought in that way turns a push run of main red.
  */
 function changedTestPattern(base, files) {
   const names = new Set()
+  const named = []
+  const unnamed = []
   for (const file of files) {
     const lines = changedLines(base, file)
-    if (lines === null || lines.length === 0) continue
-    for (const name of changedTestNames(readFileSync(file, 'utf8'), lines)) names.add(name)
+    const found = lines === null ? [] : changedTestNames(readFileSync(file, 'utf8'), lines)
+    for (const name of found) names.add(name)
+    if (found.length > 0) named.push(file)
+    else unnamed.push(file)
   }
-  return [...names].sort().join('|')
+  return { names: [...names].sort().join('|'), named, unnamed }
+}
+
+/**
+ * The test files of a vitest JSON report (`report`, its `testResults`) none of whose tests the -t
+ * `pattern` matches, by path. vitest matches -t against the titles of the describes and the test
+ * joined by ' > ', and the report lists the tests -t left out as skipped, so a test that skips on
+ * this system still counts as matched.
+ */
+export function unmatchedFiles(report, pattern) {
+  const matches = new RegExp(pattern)
+  return (report.testResults ?? [])
+    .filter((file) => !(file.assertionResults ?? []).some((test) => matches.test([...(test.ancestorTitles ?? []), test.title].join(' > '))))
+    .map((file) => file.name)
 }
 
 const fullShards = (job) => e2eShards(null, [], {}, E2E_SHARDS[job])
@@ -915,6 +945,21 @@ function main() {
   if (process.argv[2] === '--documents') {
     const paths = readFileSync(0, 'utf8').split(/\r?\n/).filter((line) => line !== '')
     process.exitCode = paths.length > 0 && paths.every(isDocument) ? 0 : 1
+    return
+  }
+  if (process.argv[2] === '--repeated') {
+    // node scripts/ci-scope.mjs --repeated <vitest JSON report> <-t pattern>: the step of linux-tests
+    // that repeats the changed tests fails when -t matched no test of a file it ran.
+    let unmatched
+    try {
+      unmatched = unmatchedFiles(JSON.parse(readFileSync(process.argv[3] ?? '', 'utf8')), process.argv[4] ?? '')
+    } catch (error) {
+      process.stderr.write(`ci-scope: the report of the repeated tests could not be read: ${reason(error)}\n`)
+      process.exitCode = 1
+      return
+    }
+    for (const file of unmatched) process.stderr.write(`ci-scope: -t matched no test of ${file}, so none of it was repeated: changedTestNames read a title vitest does not run\n`)
+    if (unmatched.length > 0) process.exitCode = 1
     return
   }
   const answer = process.argv[2] === '--darwin-tests' ? { darwin: darwinTestFiles() } : decide(process.env)
