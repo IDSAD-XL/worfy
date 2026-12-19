@@ -38,7 +38,9 @@ on, whatever its level. The verdict you record is the one the verifier's answer 
 own: `VERIFIED` only when the verifier itself says so. A `REJECTED` that stands therefore has at
 least one finding in Act on, and the implementer never gets an empty list. That exchange is not a
 rework round. `REJECTED: gate 3 …` is not a disagreement and has no findings to sort: it keeps its
-own rule above. The verifier's brief does not change: the verifier does not sort, it answers in its
+own rule above. `REJECTED: no evidence: …` is not a disagreement either: it goes to Act on, and its
+rework round produces the missing evidence (takes the screenshots, saves the log) rather than argues
+with the verifier. The verifier's brief does not change: the verifier does not sort, it answers in its
 own format.
 
 **The recorded verdict carries the groups**, so they survive a session break. The first line of a

@@ -513,6 +513,9 @@ for pair in "$ST:7" "$EW:3"; do
     check "$n section $num: that exchange is not a rework round" in_rule 'That exchange is not a rework round.'
     check "$n section $num: REJECTED: gate 3 is not a disagreement" \
         in_rule '`REJECTED: gate 3 …` is not a disagreement and has no findings to sort: it keeps its own rule above.'
+    # worfy-adaptive-rules/04: missing required evidence is reworked by producing it, not by arguing.
+    check "$n section $num: REJECTED: no evidence goes to Act on, its rework produces the evidence" \
+        in_rule '`REJECTED: no evidence: …` is not a disagreement either: it goes to Act on, and its rework round produces the missing evidence (takes the screenshots, saves the log) rather than argues with the verifier.'
     check "$n section $num: the verifier's brief does not change" in_rule "The verifier's brief does not change: the verifier does not sort"
     # The recorded verdict carries the groups, and the counts of rounds still see verdicts only.
     check "$n section $num: the recorded REJECTED holds Act on first, then a line per group" \
@@ -542,6 +545,13 @@ Dismissed: <findings, each with its reason>'
     check "$n section $num: a finding set aside in the first round is not ground (a)" \
         in_sec "Only the items of that list count for (a): what the first round put into Consider, Noted or Dismissed — a \`high\` or \`med\` finding only with the verifier's agreement — is not ground (a)."
 done
+# worfy-adaptive-rules/04: a UI ticket without screenshots is the verifier's REJECTED: no evidence (agents/reviewer.md,
+# its UI paragraph), never a severity of its own.
+ui3="$(section "$EW" 3 | awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{p=1} p && /^$/{exit} p' | tr '\n' ' ' | tr -s ' ')"
+check "epic-wave section 3, UI ticket: no screenshots is REJECTED: no evidence" \
+    eval '[[ "$ui3" == *"The brief requires these screenshots, so a UI ticket without them is \`REJECTED: no evidence: screenshots — <why>\`, not \"not verified\""* ]]'
+check "epic-wave section 3, UI ticket: no severity for missing screenshots" \
+    eval '[ -n "$ui3" ] && ! printf "%s" "$ui3" | grep -qiE "medium-severity|\[(high|med|low)\]|(high|medium|low) finding"'
 # 7e. A rework round goes through SendMessage to the same implementer while its prompt cache lives (its last
 # report less than 1 h old, cacheTtl: 1h), else to a fresh implementer with a short brief.
 rw3="$(section "$EW" 3 | tr '\n' ' ' | tr -s ' ')"

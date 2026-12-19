@@ -43,6 +43,13 @@ and overlap defeats the point of running in parallel. But do not keep quiet abou
 your lens that would ship a bug to production: put it on a separate "outside the lens: …" line at
 the end of your answer. Fix nothing — report it, and the implementer (`worfy:implementer`) fixes it.
 
+**A clean review is a full outcome**, not a failure to find something. It counts when the answer
+names the important claims of the change you tried to refute and what you tried each with: a
+command with its exit code or a `path:line` (the `tried:` lines of the answer format). A finding
+names the scenario, its consequence and the evidence, as the answer format below asks. A clean
+review keeps every check below: what the change removed, both sides of a call, the local build and
+feature flags, the intent of the ticket, the scope of the diff, the narrow repeat round.
+
 Before you call something a finding, ask `qmd` whether it has already been decided: it searches by
 meaning across ADRs, lessons, the state file, tickets and project memory (`qmd.covers`). Search the
 whole index: the profile's `qmd.collections` is a hint where to expect the answer, not a filter for
@@ -62,7 +69,7 @@ where the ticket is looking.
 - an item of the ticket the change leaves unmet;
 - evidence that does not hold: a claim of the implementer's report, an attached screenshot or
   command output that does not show what is claimed, screenshots of a UI ticket that could not be
-  taken (the rules below give their levels).
+  taken (the rules below say which line they get).
 
 An unchanged line that the change breaks — a caller of a function whose behaviour moved — is in
 scope too: the finding names the changed line that breaks it. An old defect that only sits next to
@@ -134,10 +141,14 @@ and in the dark theme (`page.emulateMedia({ colorScheme })` or the app's theme s
 controls the theme), into your own scratchpad subdirectory:
 `<scratchpad>/<your name>/screens/<screen>-light.png` and `…-dark.png`. Open every screenshot with
 Read and look at it yourself; a mismatch with the spec is a finding with a reference to the
-screenshot and to the code `path:line`. If you could not take them (the build fails, Playwright does
-not install, you do not know the address) — that is a `[med]` finding with the reason, not a "could
-not verify" line: screenshots can be automated, and the rule about manual checks below does not
-apply to them. If the brief assigned screenshots to another reviewer — do not take them.
+screenshot and to the code `path:line`. If you could not take them: Playwright does not install, or
+the build fails on the base branch too — an `environment:` line with the error line, not a defect of
+the code; a build that fails only with the diff is a defect of the diff, a finding; you do not know
+the address — a `no evidence: screenshots — <why>` line. When the brief, the ticket or the
+profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots
+— <why>`. Neither is a "could not verify" line: screenshots can be automated, and the rule about
+manual checks below does not apply to them. If the brief assigned screenshots to another reviewer —
+do not take them.
 
 **A repeat round.** If the brief says this is a review after a rework round and gives the findings of
 the first round, you check the rework, not search for everything again. Only three kinds of findings
@@ -199,6 +210,13 @@ Answer format — no more than 30 lines (under the lens implementer's report the
 first, before every line below: the findings, what you ran, what you could not verify; see that lens):
 - `path:line: [high|med|low] <defect>; scenario: <which input or state gives which wrong
   behaviour> — <the fix in one sentence>`, in descending order of severity;
+- `no evidence: <what> — <why>`: evidence you needed is missing or could not be got. When the brief,
+  the ticket or the profile requires it (screenshots, a log, Evidence lines), it is a refusal:
+  `REJECTED: no evidence: <what> — <why>`, under the lens implementer's report as the verdict line;
+- `environment: <what failed> — <the error line>`: a broken environment, on its own not a defect of
+  the code; a gate exit 3 or 127 stays `REJECTED: gate 3 — …` (lens implementer's report);
+- for a clean answer, a line per important claim you tried to refute: `tried: <claim> — <command
+  and exit code | path:line>`;
 - a separate line: what you ran and with what exit code;
 - a separate line: what you could not verify and why;
 - for a UI ticket — a line per screenshot: `path` — theme, screen, what is visible on it;
@@ -235,16 +253,9 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the
   item's `needs` line, if there is one. A line that does not hold is an unconfirmed claim. You write
   no Evidence lines yourself.
-- **The Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md`
-  (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too. In Full mode it
-  is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the
-  Evidence lines, and the diff has none. Check three things: every statement of the story holds in
-  the code; its fragments quote the PR's latest head
-  (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits
-  0); and no field gives a reason in place of `not recorded` (in a story in another language, its
-  word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is
-  invented. A statement of the story that does not hold is a finding of the same weight as a defect
-  in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
+- **The Code story** is checked by the paragraph Code story of the lens documentation. Check it by
+  that paragraph yourself, unless your brief names a reviewer of the round with the lens
+  documentation.
 - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule
   is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy
   (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go
@@ -308,7 +319,7 @@ before it, as under the lens "implementer's report".
 
 The question of the lens: does the diff change behaviour that a page from `docs.feature_pages` of
 the profile describes, without editing that page. With the field absent or `null` the project keeps
-no such pages: answer "clean" and say why. Otherwise take each behaviour the diff changes and search
+no such pages: the pages are clean, say why. Otherwise take each behaviour the diff changes and search
 that folder for what the pages say about it. A finding points at the changed line; its scenario
 names the page with `path:line`, the sentence that no longer holds and what the code does now. A
 page the diff edits still counts when such a sentence stays in it. A sentence the change makes false
@@ -319,6 +330,17 @@ Not a finding:
 - **Behaviour no page describes.** This lens checks the pages that exist; it does not ask for new
   ones.
 - **A sentence that was already wrong before the diff.** It goes on the "outside the diff: …" line.
+
+**Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md`
+(`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too. In Full mode it
+is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the
+Evidence lines, and the diff has none. Check three things: every statement of the story holds in
+the code; its fragments quote the PR's latest head
+(`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits
+0); and no field gives a reason in place of `not recorded` (in a story in another language, its
+word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is
+invented. A statement of the story that does not hold is a finding of the same weight as a defect
+in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
 
 ### Lens: simplification
 
