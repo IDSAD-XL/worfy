@@ -25,16 +25,28 @@ decides, and the report names the reason. The report names them for every agent 
 `<where it came from>` is `argument`, `owner's word`, `agents.<role>` or `frontmatter`.
 
 **Review depth.** A scale, like effort: `low`, `medium`, `high`, `max`. It sets how many agents
-review a round, with which lenses, how much mutation testing they do and which findings get a
-sceptic (one `worfy:reviewer` agent per finding, tasked with refuting it, as in the narrow round of
-`/worfy:epic-wave`, section 3). Every round has one depth.
+review a round, with which lenses, how much mutation testing they do and which findings a sceptic
+checks (a `worfy:reviewer` agent tasked with refuting findings, paragraph "Sceptics in one pass"
+below). Every round has one depth. The table below is the one scale of both skills, `scale 2026-12`:
+the minimum of each depth for a review of a ticket's diff here, and in its last column what a
+wave's gate (`/worfy:epic-wave`, section 3) adds to that minimum. The risk classes the table names
+are those of `risk-classes.md`, next to this file. What changed against the earlier scale is listed
+in `profiles/README.md`, at the fields `review.depth.*`.
 
-| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens |
-|---|---|---|---|---|---|
-| `low` | one reviewer | one: it reads the diff and runs the tests of the change (the first of `F review.ticket_lenses`) | none | none | under 0.5 million (estimate) |
-| `medium` | two reviewers | the items of the previous round's report, and the tables already made (cases with inputs and expected results, from an earlier round or from the implementer) checked against the code; in a first round, which has no previous report, the first two of `F review.ticket_lenses` | changed lines only | one sceptic per `high` and `med` finding | 1–2 million (estimate); a round without `high` or `med` findings measured 0.47 million |
-| `high` | three or four reviewers | `F review.ticket_lenses` (no field — two or three of `F review.lenses`, by what the change is about); one of them builds its own table of cases on the real code and compares the tests of the change with the main branch on this machine's OS (the change may have been written on another OS); a `security` lens | every code line of the change | one sceptic per finding | 5.3–6.4 million (measured 2026-10-12) |
-| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then the two lenses of max-review on two models | as at `high` depth | as at `high` depth, then the sceptics of max-review | about 10 million (estimate) |
+| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens | What a wave's gate adds |
+|---|---|---|---|---|---|---|
+| `low` | one reviewer | one: it reads the diff and runs the tests of the change (the first of `F review.ticket_lenses`), and checks the acceptance items of the ticket (`F tickets.done_section`) and the main risks of the change by the classes of `risk-classes.md` | none of its own | none | under 0.5 million (estimate) | the verifier `verify-<NN>` with the lens "implementer's report", at every depth; at `low` depth it is the one agent of the minimum, and the minimum's checks go into its brief |
+| `medium` | two reviewers | the items of the previous round's report, and the tables already made (cases with inputs and expected results, from an earlier round or from the implementer) checked against the code; in a first round, which has no previous report, the first two of `F review.ticket_lenses`; plus one specialisation: when the change is in a class of `risk-classes.md`, one of the two also reviews it by that class | changed lines only, the lines in a class of `risk-classes.md` first | the `high` and `med` findings, one sceptic in one pass | 1–2 million (estimate); a round without `high` or `med` findings measured 0.47 million | the verifier, which takes the place of one of the two reviewers and keeps the checks of `low` depth; the other reviewer takes the specialisation by risk class |
+| `high` | three or four reviewers, each in its own direction | `F review.ticket_lenses` (no field — two or three of `F review.lenses`, by what the change is about); one of them builds its own table of cases on the real code and compares the tests of the change with the main branch on this machine's OS (the change may have been written on another OS); a `security` lens; every class of `risk-classes.md` the change is in | every code line of the change, and every condition of a class of `risk-classes.md` that the change touches | every finding, `high`, `med` and `low`, one sceptic in one pass | 5.3–6.4 million (measured 2026-10-12) | the verifier, which takes the place of one of the reviewers and keeps the checks of `low` depth |
+| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then the two lenses of max-review on two models | as at `high` depth | as at `high` depth, then the sceptics of max-review | about 10 million (estimate) | as at `high` depth |
+
+**Sceptics in one pass.** At `medium` and `high` depth all the `high` and `med` findings of the round
+go to one sceptic agent in one pass, at `high` depth its `low` findings too: one brief lists them
+all, and the sceptic answers for each one whether it stands. A finding gets a sceptic of its own only in three cases: the risks of the
+findings are independent and each is complex; the verdicts of the round's agents disagree on it; or
+the blocking decision is expensive and no reproducible check (a command, a test, a mutant) settles
+it. The report of the round names the reason of every such sceptic. The narrow round of
+`/worfy:epic-wave` (section 3) and the sceptics of `/worfy:max-review` keep their own rule.
 
 `max` depth is `high` depth, then `/worfy:max-review` on the whole branch: the round at `high` depth
 first, then that skill with its own verdict. `max` depth runs only when the owner asks for it, by an
@@ -84,9 +96,12 @@ whatever its level; the other test gaps go to Consider or Noted.
 **Two report lines.** The report of every review round names its depth and what its agents spent:
 
 ```
-Review depth: <depth> — <where it came from>
+Review depth: <depth> — <where it came from>, scale 2026-12
 Review tokens: <subagent tokens of the round> | not measured
 ```
+
+`scale 2026-12` names the scale of the table above, so a depth of this scale is not read by the
+meaning it had before; a round without a depth (`Review depth: ticket lenses — …`) names no scale.
 
 `<where it came from>` is `argument`, `owner's word`, `workflow.agents: eco`, `review.depth.<field>`
 or `default: the profile has no review.depth.<field>`. The tokens are the sum of the token counts the

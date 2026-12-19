@@ -60,7 +60,7 @@ depth and where it came from, and the subagent tokens of each of its rounds with
 `not measured`:
 
 ```
-07: Review depth: low — default: the profile has no review.depth.wave
+07: Review depth: low — default: the profile has no review.depth.wave, scale 2026-12
 07: Review tokens: 410000 + 380000 = 790000
 ```
 

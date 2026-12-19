@@ -63,7 +63,7 @@ depth and what the agents of that round spent. They follow the verdict and its g
 ```
 REJECTED: <Act on: the rework list>
 Consider: <findings>
-Review depth: <depth> — <where it came from>
+Review depth: <depth> — <where it came from>, scale 2026-12
 Review tokens: <subagent tokens of the round> | not measured
 ```
 
@@ -145,8 +145,10 @@ Findings: <the Act on group of the recorded `REJECTED` | the failing tests of th
                           # red CI: the failing job, the names of its failing tests,
                           #   at most 40 lines of its log
 Verifier report: <the recorded verdict: PR comment URL, gate: commit or ticket file | the run log>
-Cover every new behaviour of the rework with a test that turns red on a mutant of that change,
-and think through races in async code — rework rounds have introduced defects themselves.
+Cover every new behaviour of the rework with a test. A rule of the rework in a class of
+`risk-classes.md` also gets a mutant of that change, and its test goes red on it; a rule outside
+every class may go without one. Think through races in async code — rework rounds have
+introduced defects themselves.
         # plus the Files, Wave neighbours' files, Scratchpad, Write to ~/.claude, Temporary HOME,
         # GUI checks and Browser roles lines of the first brief (section 2)
 ```

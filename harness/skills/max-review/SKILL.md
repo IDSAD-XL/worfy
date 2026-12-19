@@ -190,7 +190,7 @@ the mode costs. The report ends with the two report lines of skill `/worfy:ship-
 the depth is `max`:
 
 ```
-Review depth: max — <where it came from>
+Review depth: max — <where it came from>, scale 2026-12
 Review tokens: <subagent tokens of the round> | not measured
 ```
 

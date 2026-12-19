@@ -118,16 +118,22 @@ wave's gate is `F review.depth.wave`. An argument overrides it:
 (`wave depth medium`, in any language) is the same argument. No field (exit 4 or `null`) — `low` depth, the gate as described above, and the report says so:
 "depth low: the profile has no review.depth.wave". The agents mode does not change the gate: in
 `eco` the verifier stays, for a ticket the orchestrator did itself too, and the rework round and the
-narrow round go as described here. Above `low` depth the gate of every ticket gets
-more agents next to the verifier; they work like it, each in its own worktree
-(`F worktree.reviewer`), and answer the orchestrator:
+narrow round go as described here.
 
-| Depth | Agents of the gate | Lenses | Mutation testing | Refute (sceptic agents) |
-|---|---|---|---|---|
-| `low` | the verifier `verify-<NN>` | the implementer's report | the verifier's own choice, on copies | none in the gate; sceptics only in the narrow round |
-| `medium` | the verifier and one reviewer | the implementer's report; the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`) | changed lines only | one sceptic per `high` and `med` finding, before the verdict |
-| `high` | the verifier and two or three reviewers | the implementer's report, `F review.ticket_lenses`, its own table of cases on the real code compared with the main branch on this machine's OS, a `security` lens | every code line of the ticket | one sceptic per finding, before the verdict |
-| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then those of max-review | as at `high` depth | as at `high` depth, then the sceptics of max-review |
+The minimum of every depth — its agents, lenses, mutation testing and sceptics — is the one table
+of `/worfy:ship-ticket`, step 7 (`scale 2026-12`); the gate does not repeat it and names only what
+the wave adds. At every depth that is the verifier: it checks the implementer's report and takes the
+place of one agent of the minimum. Above `low` depth the gate of every ticket gets more agents next
+to the verifier; they work like it, each in its own worktree (`F worktree.reviewer`), and answer the
+orchestrator. The sceptics of the minimum run before the verdict; at `low` depth there are none in
+the gate, sceptics only in the narrow round.
+
+| Depth | Agents of the gate | Lenses | The verifier's mutation testing |
+|---|---|---|---|
+| `low` | the verifier `verify-<NN>` | the implementer's report, with the checks of the one agent of the minimum: the acceptance items and the main risks by `risk-classes.md` | its own choice, on copies; a mutation of the implementer's report whose condition is in a class of `risk-classes.md` (skill `/worfy:ship-ticket`) first |
+| `medium` | the verifier and one reviewer | the implementer's report, with the checks of `low` depth; the reviewer — the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`), and the specialisation of the minimum: the class of `risk-classes.md` the change is in | as at `low` depth, next to the mutation testing of the minimum |
+| `high` | the verifier and two or three reviewers | the implementer's report, with the checks of `low` depth; the reviewers — the lenses of the minimum | as at `low` depth, next to the mutation testing of the minimum |
+| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then those of max-review | as at `high` depth |
 
 `max` depth is `high` depth, then `/worfy:max-review` on the ticket's branch before its merge
 (section 4), for every ticket of the wave, not only for one marked `Risk: high`.

@@ -50,7 +50,7 @@ of step 7:
 ```
 REJECTED: <Act on: the rework list>
 Consider: <findings>
-Review depth: <depth> — <where it came from>
+Review depth: <depth> — <where it came from>, scale 2026-12
 Review tokens: <subagent tokens of the round> | not measured
 ```
 
