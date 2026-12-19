@@ -29,6 +29,8 @@ creates() { { grep '^pr create' "$GHD/log" 2>/dev/null || true; } | wc -l | tr -
 two_states() { S="$W/a.json"; state 1; S="$W/b.json"; state 2; }
 FIX="$HERE/fixtures/code-story"
 show_at() { node -e 'process.stdout.write(require("child_process").execFileSync("git", ["-C", process.argv[1], "show", `${process.argv[2]}:${process.argv[3]}`], { encoding: "utf8" }))' "$W/origin.git" "$1" "$2"; }
+# blob_hex <ref> <path>: the bytes of <path> at <ref> in the origin, as hex (empty when it has none)
+blob_hex() { node -e 'try { process.stdout.write(require("child_process").execFileSync("git", ["-C", process.argv[1], "cat-file", "blob", `${process.argv[2]}:${process.argv[3]}`], { stdio: ["ignore", "pipe", "ignore"] }).toString("hex")) } catch {}' "$W/origin.git" "$1" "$2"; }
 STEP='## 6. What review found and what remains'
 # on_main <path> <text>…: a commit on the origin's main branch adds <path> with the lines <text>… (as in land-epic-story.test.sh)
 on_main() {
@@ -415,16 +417,27 @@ echo 1 >"$GHD/docs-check-rc"
 "$LAND" --docs-flush -C "$W/repo" >/dev/null 2>&1
 rm -f "$GHD/docs-check-rc"
 [ "$(q "$Q" 's.docs.map((d) => d.prs.join(",") + ":" + d.pr).join(" ")')" = "1:null" ] || bad "add now: no unopened documents PR before the edit: $(head -c 400 "$Q")"
-mkdir -p "$W/repo/.scratch/e/issues" "$W/repo/.scratch/e/evidence" && printf 'PNG\0\1\2' >"$W/repo/.scratch/e/evidence/08-a.png"
+# the picture's bytes come from node, not printf, and are compared as hex: no shell's NUL handling stands between them
+mkdir -p "$W/repo/.scratch/e/issues" "$W/repo/.scratch/e/evidence"
+node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("504e47000102", "hex"))' "$W/repo/.scratch/e/evidence/08-a.png"
 printf '# 08\n\n- evidence: screenshot pass · `../evidence/08-a.png` · mac dev · abc1234 · scrub: 2026-12-19\n' >"$W/repo/.scratch/e/issues/08-w.md"
 git -C "$W/repo" add .scratch/e/issues/08-w.md
 "$LAND" --docs-add .scratch/e/issues/08-w.md .scratch/e/evidence/08-a.png --reason "new ticket e 08" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && grep -q '^docs queued: a1 e/issues/08-w.md, e/evidence/08-a.png (new ticket e 08)' "$W/out" && grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" \
-    && tail -n 1 "$W/out" | grep -qx 'LAND=green' && grep -q '^pr create .*--title docs: mark the tickets of #1 done; queued edits a1 ' "$GHD/log" \
-    && git -C "$W/origin.git" cat-file blob refs/pull/900/head:.scratch/e/evidence/08-a.png | cmp -s - <(printf 'PNG\0\1\2') \
-    && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] && [ ! -e "$W/repo/.scratch/e/issues/08-w.md" ] \
-    && ok "add: --docs now -> two new files queued and flushed in one run, the picture as it is, the checkout clean (the staged file out of the index too)" \
-    || bad "add now: exit $rc: $(one) status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
+# each condition names itself when it fails
+why=""
+[ "$rc" = 0 ] || why="$why exit $rc;"
+[ "$(creates)" = 1 ] || why="$why $(creates) documents PRs, not 1;"
+grep -q '^docs queued: a1 e/issues/08-w.md, e/evidence/08-a.png (new ticket e 08)' "$W/out" || why="$why no queued line;"
+grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" || why="$why no flushed line;"
+tail -n 1 "$W/out" | grep -qx 'LAND=green' || why="$why not LAND=green;"
+grep -q '^pr create .*--title docs: mark the tickets of #1 done; queued edits a1 ' "$GHD/log" || why="$why title: $(grep '^pr create' "$GHD/log" | cut -c 1-160 | tr '\n' '|');"
+pic="$(blob_hex refs/pull/900/head .scratch/e/evidence/08-a.png)"
+[ "$pic" = 504e47000102 ] || why="$why the picture at the documents PR is ${pic:-missing}, not 504e47000102;"
+[ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] || why="$why checkout status $(git -C "$W/repo" status --porcelain | tr '\n' '|');"
+[ ! -e "$W/repo/.scratch/e/issues/08-w.md" ] || why="$why 08-w.md still in the checkout;"
+[ ! -e "$W/repo/.scratch/e/evidence/08-a.png" ] || why="$why 08-a.png still in the checkout;"
+[ -z "$why" ] && ok "add: --docs now -> two new files queued and flushed in one run, the picture as it is, the checkout clean (the staged file out of the index too)" \
+    || bad "add now:$why output $(one)"
 # an edit alone: the documents PR is named by its reason
 printf '# 09\n' >"$W/repo/.scratch/e/issues/09-v.md"
 "$LAND" --docs-add .scratch/e/issues/09-v.md --reason "new ticket e 09" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
@@ -453,7 +466,8 @@ on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 L5
 git -C "$W/repo" pull -q --ff-only origin main
 git -C "$W/repo" config core.autocrlf true
 rm -f "$W/repo/.scratch/e/issues/05-x.md" && git -C "$W/repo" checkout -q -- .scratch/e/issues/05-x.md
-grep -q $'\r' "$W/repo/.scratch/e/issues/05-x.md" || bad "add crlf: the checkout did not turn LF into CRLF: $(od -c "$W/repo/.scratch/e/issues/05-x.md" | head -n 2)"
+# the CR counted by tr, not grep: Git Bash's grep drops the CR of a CRLF line before it matches
+[ "$(tr -dc '\r' <"$W/repo/.scratch/e/issues/05-x.md" | wc -c | tr -d ' ')" = 5 ] || bad "add crlf: the checkout did not turn LF into CRLF: $(od -c "$W/repo/.scratch/e/issues/05-x.md" | head -n 2)"
 S="$W/a.json"; state 1
 "$LAND" "$S" >/dev/null 2>&1
 printf 'L1\r\nL2 edited\r\nL3\r\nL4\r\nL5\r\n' >"$W/repo/.scratch/e/issues/05-x.md"
