@@ -1,7 +1,8 @@
 # 06: Одна шкала глубин review для ship-ticket и epic-wave; sceptic-и одним проходом
 
 Type: task
-Status: claimed 2026-12-19T02:18Z
+Status: done 2026-12-19T03:49Z
+PR: #3167
 Branch: worfy-adaptive-rules/06
 Blocked by: 05, 18
 Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Решения владельца», 3; «Решено при нарезке» (классы риска)
@@ -79,6 +80,7 @@ Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Ре
   - evidence: test-run pass · mutant in a copy of harness/ (high row refutes with one sceptic per finding): `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 1 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
   - evidence: test-run pass · mutant in a copy of harness/ (high row refutes with one sceptic per finding): `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 1 · mac - · 8e06d3d0f7bac3bde60c050120e176c9745869e8
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head fb1c5e1 of #3167 · linux - · fb1c5e15e3dbe1853576680c6e284fcb9809eb5e
 
 ## Тесты
 
