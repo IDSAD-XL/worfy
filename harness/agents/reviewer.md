@@ -245,10 +245,16 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is
   invented. A statement of the story that does not hold is a finding of the same weight as a defect
   in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
-- **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy
-  (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red. A
-  green run, a `where` that does not hold the rule, a report of `worfy:implementer` without
-  `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
+- **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule
+  is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy
+  (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go
+  red. A green run, a `where` that does not hold the rule, a report of `worfy:implementer`
+  without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
+  With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds
+  or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in
+  `not_verified`, has nothing to repeat, and neither has a diff outside every class. An entry with
+  `"skipped"` for a rule outside every class is a justified skip, not a refusal; `"skipped"` on a
+  rule in a class is an unconfirmed claim.
 
 The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or
 `REJECTED:` and the unconfirmed claims. Your last message is the answer and nothing else: a remark

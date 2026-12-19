@@ -194,7 +194,9 @@ lines), it first commits red tests (green tests of the old behaviour for a refac
 the branch without a PR and ends its turn with `early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
 Before the PR it checks itself in four ways:
 
-- it mutates each new rule the done items name, at most 8, in a copy;
+- it mutates each new rule the done items name, at most 8, in a copy, the rules in a class of
+  `harness/skills/ship-ticket/risk-classes.md` first; a rule outside every class may be reported as skipped with its
+  kind or reason, and plain display, texts and styles need no mutant;
 - it checks the documents it changed against the code;
 - it reads its diff for paths that break on Windows;
 - for each piece of state the change keeps between calls, at most 5, it walks one scenario where that state goes
@@ -208,8 +210,8 @@ Its report holds:
 - `claims`, each with evidence, which another agent checks
 - `removed`, what the change removed from existing behaviour
 - `not_verified`, `out_of_scope` and `sign_in_needed`
-- `self_check`: the mutants with the test that caught each, the document claims checked, the Windows places, the
-  scenarios with the test that walks each, and the minutes it took
+- `self_check`: the mutants with the test that caught each and the skipped rules outside every risk class, the
+  document claims checked, the Windows places, the scenarios with the test that walks each, and the minutes it took
 
 **The reviewer.** It gets a diff and one lens, and it tries to refute "everything is fine". A finding is about a line of
 the diff, an unmet item of the Ticket, or evidence that does not hold, and each carries a severity, a scenario and a
@@ -222,7 +224,8 @@ lenses have written rules:
   Whoever reads, saves or posts a verdict still takes the first line that starts with `VERIFIED` or `REJECTED`, with or
   without bold or a heading mark in front, and drops a sentence above it and that markup (`bin/verdict`, and the same rule
   in the app); an answer without such a line has no verdict. The eval grader stays strict: it passes only a bare line.
-  It repeats one mutant of the report's `self_check` in its own copy.
+  It repeats one caught mutant of a risk class from the report's `self_check` in its own copy; a diff that adds or
+  changes a rule of a risk class with no such mutant is an unconfirmed claim, and a skip outside every class is not.
 - **Tests and interface**: the early review, before the implementation exists. Is each done item covered by a test
   that is red for the right reason (for a refactoring, by green tests of the old behaviour), and is the interface the
   one the spec asks for? The answer starts with `EARLY: OK`

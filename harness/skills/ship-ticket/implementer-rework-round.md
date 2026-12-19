@@ -2,8 +2,10 @@
 
 **A rework round** (a brief that starts with `Rework:` and carries `Findings:` — after a `REJECTED`, a red check, or a small ticket handed over) is new code just
 like the first round: rework rounds have introduced defects themselves. Fix exactly what is on the
-list. Cover every new behaviour of the rework with a test and make sure it goes red on a mutant of
-that change (the mutant lives in your own tree; restore from a copy, not with `git checkout`). In
+list. Cover every new behaviour of the rework with a test. A rule of the rework in a class of
+`risk-classes.md` also gets a mutant of that change, and its test goes red on it (the mutant lives in
+your own tree; restore from a copy, not with `git checkout`); a rule outside every class may go
+without one, as in the self-check (`implementer-self-check.md`). In
 asynchronous code (watcher, debounce, timers, IPC) think through the races before the report: an
 event between two `await`s, a file deleted while it is read, a reply after close. Every race is a
 test or a line in `not_verified`. **The same round in a live agent:** a rework brief that reaches

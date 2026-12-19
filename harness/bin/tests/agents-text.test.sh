@@ -843,6 +843,12 @@ an empty section is `[]` plus a line in `not_verified` that says why
 when code other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no second gate run after a green one.
 restore it from the saved copy, never with `git checkout`; `git status --porcelain` shows the file unchanged before you go on.
 A mutant you could not kill stays with `"red": false`, and `not_verified` names it with the reason.
+the rules in a class of `risk-classes.md` (next to this file) first, then the refusals and the branches that decide a result.
+A rule in a class needs its mutant; in the class of state and concurrency, by what a mistake costs:
+a rule whose mistake loses or overwrites shared state, or lets two runs do the same work, needs one, a rule whose mistake only shows a stale view until the next refresh does not.
+A rule outside every class may go without one. Plain display, texts and styles need no mutant.
+A rule outside every class that you did not mutate is `{"where": "path:line", "skipped": "<class or reason>"}`
+a justified skip, not a surviving mutant, and it needs no line in `not_verified`.
 A `file:line` points at the line that says it, not at its neighbour; a number is the one the code uses.
 (`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
 look for the four findings reviews most often send back
@@ -858,6 +864,13 @@ EOF
 in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'Before that push run the self-check again (`implementer-self-check.md`) on what the round changed: the report of every round carries its own `self_check`.' \
     && ok "implementer-rework-round.md: every round runs the self-check and reports self_check" \
     || bad "implementer-rework-round.md: no self-check in the rework round"
+# The rework round mutates by risk class, as the self-check does (worfy-adaptive-rules 07).
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'A rule of the rework in a class of `risk-classes.md` also gets a mutant of that change, and its test goes red on it' \
+    && ok "implementer-rework-round.md: a rule of a risk class gets a mutant" || bad "implementer-rework-round.md: no mutant for a rule of a risk class"
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'a rule outside every class may go without one, as in the self-check (`implementer-self-check.md`).' \
+    && ok "implementer-rework-round.md: a rule outside every class may go without a mutant" || bad "implementer-rework-round.md: no class rule for rework mutants"
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'make sure it goes red on a mutant of that change' \
+    && bad "implementer-rework-round.md: still asks a mutant of every new behaviour" || ok "implementer-rework-round.md: no mutant of every new behaviour"
 # ship-ticket step 6 names the second gate run of the self-check.
 in_text "$(cat "$ROOT/skills/ship-ticket/SKILL.md")" 'An implementer agent runs only its own step 5: one gate fast. Its self-check follows, and may run it once more.' \
     && ok "ship-ticket step 6: the self-check may run gate fast once more" || bad "ship-ticket step 6: no second gate run of the self-check"
@@ -881,6 +894,8 @@ done <<'EOF'
 `self_check` — the self-check before the PR (`implementer-self-check.md`)
 `{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...", "test": "file"}], "minutes": N}`
 An empty section is `[]`, and `not_verified` says why
+A rule outside every class of `risk-classes.md` that has no mutant is an entry of `mutations` too, `{"where": "path:line", "skipped": "<class or reason>"}`: a justified skip, neither a surviving mutant nor an unconfirmed claim, and `"red": false` still means only that the mutant survived.
+The verifier repeats one `"red": true` mutant of a risk class in its own copy
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
 `test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`, `view`, `dependency`, `document`, `prototype`; the early reviewer's brief takes it from here
 EOF
@@ -953,8 +968,10 @@ the Code story is a claim :: - **The Code story.** The story of the PR, `<ticket
 where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
 what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
 a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
-one mutant of self_check repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
+one red mutant of a risk class repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
 what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
+a risk-class rule without a risk-class entry is unconfirmed :: With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in `not_verified`, has nothing to repeat, and neither has a diff outside every class.
+a skip outside every class is no refusal :: An entry with `"skipped"` for a rule outside every class is a justified skip, not a refusal; `"skipped"` on a rule in a class is an unconfirmed claim.
 the verdict line, literally :: The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or `REJECTED:` and the unconfirmed claims.
 the last message is the answer :: Your last message is the answer and nothing else: a remark on what the last command or read showed goes into a message before your last tool call, or nowhere, and never in front of the verdict.
 a right first line :: Right: `REJECTED: node --test exits 1, the report says 0`.
