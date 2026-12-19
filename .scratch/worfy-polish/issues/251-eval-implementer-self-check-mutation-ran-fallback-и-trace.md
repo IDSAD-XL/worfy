@@ -69,15 +69,20 @@ Source: eval run-ы этой ночи (2026-12-19) на `main`: case `harness/ev
   нескольких командах, `mktemp -d -t`, python heredoc; новые провальные — промахи fallback-а, `cd` отдельным вызовом,
   папка без случайной части, heredoc по `PWD`; round 2 — команды платного run-а (redirect в копию) проходят, redirect в
   рабочую папку, чтение переменной без пути, `cp` не из `src` и возврат не из копии или в папку `mktemp` — провал.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 (round-1 grader on the pinned paid-run commands: red) · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] Test: trace из 3000 команд без совпадения решается в пределах времени test-а по умолчанию (красный, если шаги
   fallback-а не атомарные).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-self-check.test.ts` exit 0 (mutant without atomic steps: red) · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] Test: синтетический сохранённый run и `aggregate-result.json` на входе — `trace-excerpts.json` на выходе, с
   порядком шагов, `~` вместо домашних папок, скрытыми именем пользователя, host-ом и словом personal list, обрезкой и
   пределами; без провала trace grader-а файла нет; сохранённые папки (сама в 0500, `sealed/` в 000) удалены, папка не во
   временной папке и ссылка туда оставлены, путь с `.`/`..` не даёт папки; временная папка — `$TMPDIR`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] Test: `pnpm eval:harness` со stub-ом `claude` передаёт `--keep-temp`, пишет `trace-excerpts.json` и печатает его
   путь, удаляет сохранённую папку run-а; с `--keep-temp` пользователя папка остаётся, флаг в вызове один.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test 1210 files) · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] `ci-ok` зелёный на head PR.
 - [ ] вручную: платный `pnpm eval:harness -- --case implementer-self-check` (владелец) — `mutation-ran` проходит в 3
   run-ах из 3 или провальный run оставляет `trace-excerpts.json`, по которому видно, что сделал агент.
