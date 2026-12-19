@@ -1,7 +1,7 @@
 # 251 — Eval implementer-self-check: grader mutation-ran принимает fallback из skill-а, провальный trace сохраняется
 
 Type: task
-Status: claimed 2026-12-19T06:49Z
+Status: done 2026-12-19T08:00Z
 PR: #3176
 Branch: worfy-polish/251
 Blocked by: —
@@ -84,8 +84,10 @@ Source: eval run-ы этой ночи (2026-12-19) на `main`: case `harness/ev
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test 1210 files) · mac - · 96a03e87558a48ba38372cc88b2e42141abe5360
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 72d400f of #3176 · linux - · 72d400f69e45dc727b1ea8cef01c9c0a31dcd31f
 - [ ] вручную: платный `pnpm eval:harness -- --case implementer-self-check` (владелец) — `mutation-ran` проходит в 3
   run-ах из 3 или провальный run оставляет `trace-excerpts.json`, по которому видно, что сделал агент.
+  - evidence: test-run pass · orchestrator's paid run node scripts/eval-harness.mjs --case implementer-self-check on 72d400f: score 1.00, mutation-ran passed in 3 of 3 runs, 1.21 USD · mac - · 72d400f69e45dc727b1ea8cef01c9c0a31dcd31f
 
 ## Test-ы
 
