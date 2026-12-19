@@ -957,6 +957,11 @@ the report is a claim :: The report is the JSON the implementer (`worfy:implemen
 not_verified first :: Read `not_verified` first: it names what the implementer did not check. Then:
 every file:line in claims :: - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 every exit_code in commands :: - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the reported one.
+a run is skipped only on a green, current gate answer for this clean head with the same package, script and exit code :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is not that step.
+the line for a command taken from the gate :: Then write `<command> — from gate run <run>, not run again`.
+any other gate answer means a run :: Any other answer (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`), and you run the command.
+the implementer's report never confirms a command :: The implementer's report never confirms a command: only the gate's verdict for this tree does.
+what the verifier always checks, whatever the gate says :: Whatever the gate says, you still run each command the gate does not cover, refute the strongest sentence, check the Evidence lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and check each item of `tickets.done_section`.
 a refutation of the strongest sentence :: - **The strongest sentence of the report.** Look for its refutation: the test it cites passed before the change too, or the command it cites never ran the changed code.
 the Evidence lines are claims :: - **The Evidence lines.** The lines `- evidence:` the branch adds under the items of the ticket's section `tickets.done_section` are claims too.
 where they are, by mode :: In Full mode they are in the PR diff; in Silent mode they are in the ticket file in the Workflow folder, under the tickets root `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints, and the diff has none.
@@ -997,6 +1002,30 @@ verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text'
     && grep -q '^Wrong: `This confirms a clear discrepancy\.`' "$AGENTS/reviewer.md" \
     && ok "reviewer: the verdict rule opens its own paragraph, the right and the wrong first line on lines of their own" \
     || bad "reviewer: the verdict rule is not a paragraph of its own with a Right: and a Wrong: line (line [$verdict_at])"
+# The verifier takes a command's result from the gate instead of running it again only on a gate
+# answer that is green and current for the commit it reviews, with a step of the same script; every
+# other answer means a run, the implementer's report never stands in for one, and the checks that are
+# not a command of the report stay whatever the gate says. One phrase per condition and per check, each
+# looked up in its own sentence of the lens, so a condition dropped from that sentence fails here.
+lens_sentence() { section "$REPORT_LENS" | tr '\n' ' ' | tr -s ' ' | START="$1" perl -ne 'print $1 if /(\Q$ENV{START}\E.*?\.)(?: |$)/'; }
+SKIP="$(lens_sentence 'Skip the run only when')"
+for p in '`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree' '`"outcome": "green"`' '`"current": true`' \
+    'its `head` is the commit you review' '`git status --porcelain` prints nothing (`current` covers uncommitted files too)' \
+    'a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`)' 'has the command'"'"'s package and script' \
+    'and the reported exit code (`exit`; `0` in `cached`)' 'a command with other arguments or environment is not that step'; do
+    if in_text "$SKIP" "$p"; then ok "reviewer, gate result instead of a run: '$p'"; else bad "reviewer, gate result instead of a run: no '$p' in [$SKIP]"; fi
+done
+OTHER="$(lens_sentence 'Any other answer (')"
+for p in '`stale`' '`red`' '`unverified`' '`interrupted`' '`none`' '`missing`' 'and you run the command'; do
+    if in_text "$OTHER" "$p"; then ok "reviewer, a gate answer that means a run: '$p'"; else bad "reviewer, a gate answer that means a run: no '$p' in [$OTHER]"; fi
+done
+rv "the implementer's own report never confirms a command" \
+    'The implementer'"'"'s report never confirms a command: only the gate'"'"'s verdict for this tree does.'
+ALWAYS="$(lens_sentence 'Whatever the gate says, you still')"
+for p in 'run each command the gate does not cover' 'refute the strongest sentence' 'check the Evidence lines (`ref`, `sha`, `needs`)' \
+    'repeat a mutant of `self_check`' 'check each item of `tickets.done_section`'; do
+    if in_text "$ALWAYS" "$p"; then ok "reviewer, kept whatever the gate says: '$p'"; else bad "reviewer, kept whatever the gate says: no '$p' in [$ALWAYS]"; fi
+done
 rv "a failed profile line comes second under the lens implementer's report" \
     'as the first line of your answer (the second under the lens "implementer'"'"'s report", whose first line is the verdict)'
 EPIC_WAVE="$EW_REF"
@@ -1126,6 +1155,8 @@ fmt "required evidence missing is a refusal" \
     'When the brief, the ticket or the profile requires it (screenshots, a log, Evidence lines), it is a refusal: `REJECTED: no evidence: <what> — <why>`, under the lens implementer'"'"'s report as the verdict line;'
 fmt "the environment line is no code defect" '- `environment: <what failed> — <the error line>`: a broken environment, on its own not a defect of the code;'
 fmt "gate 3 and 127 stay a refusal" 'a gate exit 3 or 127 stays `REJECTED: gate 3 — …` (lens implementer'"'"'s report);'
+fmt "the verifier counts the commands it took from the gate" \
+    '- under the lens implementer'"'"'s report, a line `commands: <claimed> claimed, <from gate> from gate, <run again> run again`;'
 fmt "a clean answer lists what it tried" '- for a clean answer, a line per important claim you tried to refute: `tried: <claim> — <command and exit code | path:line>`;'
 # The UI paragraph: a build or Playwright that does not come up is an environment line, never a severity.
 UI="$(awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{s=1} s && /^$/{exit} s' "$AGENTS/reviewer.md")"

@@ -41,7 +41,8 @@ gathers the evidence itself:
 ```bash
 cd <implementer worktree>                                     # the tree with <branch> checked out (git worktree list) or <repo>
 git diff --name-only <base>...HEAD                            # compare with files_changed
-node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # green: see below
+node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # then:
+"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"     # the gate's answer: see below
 gh pr view <N> --json mergeStateStatus,headRefOid             # pr-green-ci only
 ```
 
@@ -91,17 +92,21 @@ sha=$(git -C <implementer worktree> rev-parse HEAD)          # pr-green-ci: the 
 A mark that fails (`EXIT=1`: no network, `gh` refused) changes no verdict: say it in the wave report
 and set it again later on the same SHA.
 
-The gate is green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output:
-exit code 0 without it means `[gate] nothing ran (…)` or `[gate] not verified — environment
-unavailable:`, and that is not a check. `EXIT=2` — red. `EXIT=3` — not verified,
-neither green nor red: the line `[gate] not verified: …` names the reason (project not
-registered, registry unreadable, resolver crashed). On exit code 3 the ticket is not
-merged: the verdict is `REJECTED: gate 3 — <line>`. It does not go back to the implementer and
-does not use up a round — it is a broken environment, not broken code: the ticket leaves the wave
-as a `blocked` row with that reason, and a human fixes it. `EXIT=127` — node is not on PATH and
-the gate never started: the same as exit code 3, with the reason "node not found". 128 + the signal
-number — `EXIT=129`, `130`, `143`, `149` (SIGHUP, SIGINT, SIGTERM, Ctrl+Break of Windows) — the gate itself was stopped and this run wrote nothing: that is no
-verdict, and the ticket is not merged on it.
+The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is
+green only with `"outcome": "green"` and `"current": true` (exit `0`). `red` (exit `2`) — red.
+A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify`
+answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code:
+the verdict is `REJECTED: gate 3 — <the gate's reason line>`. It does not go back to the
+implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that
+reason, and a human fixes it.
+Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and
+the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer. `none` —
+the gate does not cover the project: `commands.verify` and its exit code decide.
+Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0`
+**and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate]
+nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and
+`127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
+
 Then the verifier checks the report by the lens "implementer's report" of agent `worfy:reviewer`
 (section "Lens descriptions" of the agent). The line `e2e: deferred to gate full: <files>` in `not_verified` is not green: those e2e
 files did not run on the implementer's side, and they count only when the PR's final CI check or `gate full` runs them;
