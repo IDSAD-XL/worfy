@@ -54,13 +54,19 @@ Source: [spec.md](../spec.md), «Таблица решений», C4, C5; «Ре
 
 - [ ] Shell test `epic-wave-ship-ticket.test.sh`: таблица минимума одна (в `step-7-review.md`), а
       `step-3-verification-gate.md` ссылается на неё и называет только добавку Wave.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] Shell test: обе таблицы ссылаются на `risk-classes.md` в колонке мутаций.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] Shell test: правило sceptic-ов называет один проход и три исключения; фраза «one sceptic per finding» как
       правило по умолчанию исчезла из обеих таблиц.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] Shell test: `profiles/README.md` у трёх полей `review.depth.*` называет `scale 2026-12` и список изменений;
       прежние проверки «eco overrides it» (`:1070-1075`) зелёные.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] Shell test: порядок «Which depth» (`:1116-1130`) не изменился.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] Mutant: вернуть «one sceptic per finding» в таблицу `high` — test красный.
+  - evidence: test-run pass · mutant in a copy of harness/ (high row refutes with one sceptic per finding): `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 1 · mac - · 73211d84c55fafac19c54bbee450e95e6ded75a7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
