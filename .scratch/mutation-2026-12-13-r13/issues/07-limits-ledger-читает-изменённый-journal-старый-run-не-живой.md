@@ -1,7 +1,7 @@
 # 07 — Limits ledger читает изменённый Journal заново; старый Run без `run-stopped` не живой
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:39Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S21-M4 и S21-M5
 
@@ -55,7 +55,9 @@ Test-ы `test/contract/usage-service.test.ts` каждый раз строят �
       mutant отдельно в своём worktree, запускает test-ы
       (`node scripts/vitest-electron.mjs test/contract/usage-service.test.ts`), снимает mutant
       (`git checkout -- src/main/usage/service.ts`) и записывает exit code с mutant-ом и без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/usage-service.test.ts` exit 1 with mutant S21-M4 (kept returned without size/mtime check), exit 1 with mutant S21-M5 (live without newest), exit 0 without · mac - · e0a75aef1aade81b9aa3fcc0c2de3bcb0492036d
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/contract/ledger-live-run.test.ts` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/usage-service.test.ts test/contract/ledger-live-run.test.ts` exit 0, existing tests unchanged · mac - · e0a75aef1aade81b9aa3fcc0c2de3bcb0492036d
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -67,3 +69,18 @@ Test-ы `test/contract/usage-service.test.ts` каждый раз строят �
 
 - `src/main/usage/service.ts` — выбор Run-ов (`:312`–`:324`, `newest` на `:314` и `:322`), `journalOf` (`:404`, память на `:408`, `live` на `:414`, конец на `:415`).
 - `test/contract/usage-service.test.ts` — `NOW` (`:68`), `midnight` (`:70`), `journal` (`:101`), `service` (`:155`), `read` (`:173`), блоки `:291` и `:625`.
+
+## Итог
+
+- Два новых test-а в `test/contract/usage-service.test.ts`: «a Run read once is read again when its Journal grows…»
+  (`:304`, один сервис читает Run дважды, между чтениями Journal дописан до `run-stopped` с `actual`) и «reads no
+  transcript of an older Run with no run-stopped while a newer Run of its Epic goes on» (`:659`, Run-ы 5 и 6 марта без
+  `run-stopped`, `running` — `true`, период — 6 марта).
+- Код верен и сейчас: правки в `src/main/usage/service.ts` нет. Существующие test-ы не тронуты; файл — 39 passed,
+  вместе с `test/contract/ledger-live-run.test.ts` — 53 passed.
+- Mutant S21-M4 (`if (kept !== undefined) return kept`, `service.ts:408`) — exit 1, красный только первый новый test.
+- Mutant S21-M5 (`live` без `newest === summary.run &&`, `service.ts:414`) — exit 1, красный только второй новый test.
+- `pnpm typecheck` и `pnpm lint` — exit 0. Gate не запускался (бриф: на этом Mac он зависает).
+- `test/contract/transcript-index.test.ts` (тоже импортирует `usage/service`) на этом Mac красный в test-е file watcher
+  (`fs.watch`, timeout 30 s): `fseventsd` держит 137 % CPU и 10 GB памяти. Test-ы этого PR его не касаются; повторно
+  не запускался.
