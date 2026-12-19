@@ -302,7 +302,7 @@ documents fail, such as an Epic story that differs from the one on the main bran
 its state file rebuilds it once the state file is put right, and `land --docs-drop <N> -C <repo>` takes it out of the
 queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is four hours old
 (`LAND_DOCS_AGE_S`; on the merges of one week a one-hour flush would still have made 35 % of the merged PRs documents
-PRs, four hours about 20 %). At the end of a Wave and before it computes the next one the Orchestrator runs
+PRs, four hours 20–24 %). At the end of a Wave and before it computes the next one the Orchestrator runs
 `land --docs-flush -C <repo> --watch --due`, which opens a documents PR only when the queue is that old and otherwise
 prints `docs queue: not due — …`; the last Wave of an Epic flushes without `--due`. The Orchestrator's own edits of the
 tickets root (a result section, a new Ticket, a block) go into the same queue with

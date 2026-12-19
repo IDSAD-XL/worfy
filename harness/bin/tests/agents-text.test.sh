@@ -734,19 +734,22 @@ in_text "$(cat "$EWF")" 'an implementer subagent edits only in a tree it entered
 
 # worfy-dev-speed 04: land queues the done marks; the orchestrator flushes the queue at the end of the wave (section 5) and
 # before it computes the next one (section 1, before the preflight that reads epic-status), and section 4 says both.
-FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch'
+# worfy-dev-speed 15: both flushes are --due (a documents PR only for an entry LAND_DOCS_AGE_S old), the last wave of an
+# epic flushes without it, and section 4 sends the orchestrator's own edits of the tickets root to --docs-add.
+FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due'
 EW1="$(awk '/^## 1\. /{s=1} s && /^## 2\. /{exit} s' "$EW_REF")"
 EW4="$(awk '/^## 4\. /{s=1} s && /^## 5\. /{exit} s' "$EW_REF")"
 EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$EW_REF")"
-in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'Flush it before the preflight, so that the `Blocked by` of the next wave reads `done`' \
+in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'before the preflight the queue is flushed only when it is due' \
     && ok "epic-wave section 1: the docs queue is flushed before the next wave is computed" || bad "epic-wave section 1: no flush of the docs queue before the wave"
 flush_at="$(printf '%s\n' "$EW1" | grep -nF -- '--docs-flush' | head -n 1 | cut -d: -f1)"
 preflight_at="$(printf '%s\n' "$EW1" | grep -nF 'bin/preflight" --epic <epic>; echo' | head -n 1 | cut -d: -f1)"
 [ -n "$flush_at" ] && [ -n "$preflight_at" ] && [ "$flush_at" -lt "$preflight_at" ] \
     && ok "epic-wave section 1: the flush comes before the preflight" || bad "epic-wave section 1: the flush [$flush_at] is not before the preflight [$preflight_at]"
-in_text "$EW5" '**Flush the docs queue first**' && in_text "$EW5" "$FLUSH; echo \"EXIT=\$?\"" \
+in_text "$EW5" '**Flush the docs queue first, when it is due**' && in_text "$EW5" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW5" 'the **last wave of the epic** runs it without `--due`' \
     && ok "epic-wave section 5: the docs queue is flushed at the end of the wave, before the report" || bad "epic-wave section 5: no flush of the docs queue at the end of the wave"
-in_text "$EW4" '**the orchestrator flushes at the end of the wave** (section 5) **and before it computes the next wave** (section 1)' && in_text "$EW4" '--docs now' \
+in_text "$EW4" "**the orchestrator's flush at the end of the wave** (section 5) **and before it computes the next wave** (section 1) is \`--due\`" && in_text "$EW4" '--docs now' \
+    && in_text "$EW4" '**Your own edits of the tickets root go into the same queue**' && in_text "$EW4" '--docs-add <path>… --reason' \
     && ok "epic-wave section 4: Merge with land names the queue, both flushes and --docs now" || bad "epic-wave section 4: Merge with land does not describe the docs queue"
 in_text "$EW4" '`docs of #N (<epic> NN) held: <reason>`' && in_text "$EW4" '"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop <N> -C <repo>' \
     && in_text "$EW4" 'its ticket is then not marked done' \
@@ -759,7 +762,7 @@ in_text "$EW4" 'take it out of `files` of the state file and run `land` on that 
 # ship-ticket step 9: a single ticket merged by land outside a wave gets its own flush, right after land
 S9="$(cat "$ROOT/skills/ship-ticket/step-9-merge.md")"
 land_at="$(printf '%s\n' "$S9" | grep -nF 'The orchestrator merges through `bin/land`' | head -n 1 | cut -d: -f1)"
-flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "$FLUSH" | head -n 1 | cut -d: -f1)"
+flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "${FLUSH% --due}" | head -n 1 | cut -d: -f1)"
 [ -n "$land_at" ] && [ -n "$flush9_at" ] && [ "$land_at" -lt "$flush9_at" ] && in_text "$S9" 'right after `land`, run' \
     && ok "ship-ticket step 9: a single ticket's land is followed by land --docs-flush -C <repo> --watch" || bad "ship-ticket step 9: no flush after land [$land_at/$flush9_at]"
 
