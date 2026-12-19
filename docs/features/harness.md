@@ -816,7 +816,9 @@ folders are written `~`, the kept folder `<run>`, the temporary folder of the sc
 a host name, a UUID, an e-mail, a token, a word of the personal list — is masked. Each string keeps at most 400
 characters, each run its last 150 steps, and the runs of the file at most 512 × 1024 characters together. Then the kept folders of the call are removed; a
 folder that is not right inside a temporary folder stays and is named in the output (`scripts/eval-trace-excerpt.mjs`).
-With `pnpm eval:harness -- --keep-temp` all kept folders stay, to look into the runs.
+With `pnpm eval:harness -- --keep-temp` all kept folders stay, to look into the runs. `pnpm eval:outcome` also keeps the
+run folders, because its score reads them, and removes them the same way as it exits; its `--keep-temp` or `--no-score`
+keeps them, to score again later.
 
 **The trigger matrix.** 66 cases check that each of the 22 skills Claude may call on its own (all but those with
 `disable-model-invocation: true`) is called when it should be and not otherwise. `trigger-<skill>-1` and

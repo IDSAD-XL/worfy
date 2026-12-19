@@ -8,7 +8,7 @@
 //
 // The call: a temporary copy of harness/ without `dependencies` in its manifest is the target;
 // `--eval-dir evals-outcome` picks the tasks; `--keep-temp` keeps each run's working folder for the
-// score; `--scaffold --trust-plugin`, the pinned agent and judge models, `--threshold 0` (a low
+// score (see "The kept runs" below); `--scaffold --trust-plugin`, the pinned agent and judge models, `--threshold 0` (a low
 // score is a result here, not a failure), `--no-publish`, Bash, Write and Edit granted, and the
 // arguments given. The runs get the environment `pnpm eval:harness` gives its runs (both take it from
 // scripts/eval-run-env.mjs): no variables of the Claude Code session this is started from, no other
@@ -40,6 +40,15 @@
 // The judge calls of the score run in the same environment as the plugin eval call, so they bill
 // what --billing chose too.
 //
+// The kept runs (worfy-polish ticket 252): the score, the profile check and compare.json read each
+// run's working folder and trace from the folder claude kept (<temp>/e-XXXXXX, itself 0500 with a
+// sealed/ of mode 000 in it). This process removes the kept folders of every call it made as it
+// exits, whatever the path — scored, a score with problems, no aggregate-result.json, a profile that
+// did not reach the plugin, a signal — by removeKeptRuns of scripts/eval-trace-excerpt.mjs, which
+// `pnpm eval:harness` uses too: a folder not right inside a temporary folder is left in place and
+// named, and the exit code stays. A --keep-temp of the user keeps them all (the call gets the flag
+// once), and so does --no-score: scripts/eval-outcome-score.mjs scores from them later.
+//
 // --max-cost-usd is required: every call is paid; a plain decimal above 0 and at most 1000, passed on
 // as a number. --ablation, --eval-dir, --output-dir, --model and
 // --judge-model are fixed and refused. With no task folder in harness/evals-outcome/ it says so and
@@ -63,6 +72,7 @@ import { fileURLToPath } from 'node:url'
 import { copyKeptRun, judgeCommand, readTrace, scoreResults, taskFolders } from './eval-outcome-lib.mjs'
 import { fisherExact, newcombe } from './eval-outcome-stats.mjs'
 import { billingFor, checkVersion, claudeBinary, cleanEnv, gitFolder, gitForRuns, JUDGE_MODEL, pluginCopy, REGULAR_MODEL, runClaude, takeBilling } from './eval-run-env.mjs'
+import { removeKeptRuns } from './eval-trace-excerpt.mjs'
 import { removeTree } from './remove-tree.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -271,7 +281,8 @@ function summaryLines(summary) {
 
 // --- the run -------------------------------------------------------------------------------------
 
-const OWN_FLAGS = ['--no-score', '--compare-profiles', '--dry-run']
+// --keep-temp is claude's, and every call gets it once from argsOf; given by the user, it keeps the run folders.
+const OWN_FLAGS = ['--no-score', '--compare-profiles', '--dry-run', '--keep-temp']
 /** The highest --max-cost-usd this script passes on: a typo of a few zeros must not reach a paid call. */
 const COST_CEILING_USD = 1000
 const given = process.argv.slice(2)
@@ -279,6 +290,7 @@ if (given[0] === '--') given.shift()
 const score = !given.includes('--no-score')
 const compare = given.includes('--compare-profiles')
 const dryRun = given.includes('--dry-run')
+const userKeepsRuns = given.includes('--keep-temp')
 const passThrough = given.filter((arg) => !OWN_FLAGS.includes(arg))
 // --billing: who pays for the call (scripts/eval-run-env.mjs, BILLINGS); it does not reach claude.
 const billingName = takeBilling(passThrough, (message) => stop(2, `${message}; ${usage}`))
@@ -379,6 +391,16 @@ const exitStopped = () => {
 }
 const aggregateOf = (run) => join(run.outputDir, 'aggregate-result.json')
 
+// The calls made: their kept run folders go as this process exits, on every path from here on, after the score
+// and compare.json have read them (see the top of this file). removeKeptRuns is synchronous, as an exit handler must be.
+const called = []
+process.on('exit', () => {
+  if (called.length === 0) return
+  if (userKeepsRuns) say('the run folders stay: --keep-temp was given')
+  else if (!score) say('the run folders stay: --no-score was given, and the score reads them')
+  else for (const run of called) for (const line of removeKeptRuns(run.outputDir)) say(line)
+})
+
 const gitDir = gitFolder(RESULTS, stamp)
 const evalGit = gitForRuns(gitDir, childEnv, fail)
 let worst = 0
@@ -392,6 +414,7 @@ try {
       say(`plugin under test — ${harness} (a copy of ${SOURCE} without dependencies${run.name ? `, profile ${run.name}: ${JSON.stringify(run.fields)}` : ''}); git for the runs — ${evalGit}`)
       const args = argsOf(run, harness)
       say(`claude ${args.join(' ')}`)
+      called.push(run)
       const call = runClaude(claude, args, { stdio: 'inherit', cwd: REPO, env: { ...childEnv, ...billing.vars } })
       // A claude that did not start (call.error, no status and no signal) is exit 1, not a signal.
       const code = call.status ?? (call.signal ? 128 + (constants.signals[call.signal] ?? constants.signals.SIGTERM) : 1)

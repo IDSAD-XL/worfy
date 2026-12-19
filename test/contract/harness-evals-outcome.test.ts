@@ -1811,6 +1811,22 @@ describe('pnpm eval:outcome (scripts/eval-outcome.mjs, claude replaced by a stub
     return { run, calls, profiles, harness, root, results, log }
   }
   const scored = (results: string): string[] => (existsSync(results) ? readdirSync(results).filter((d) => existsSync(join(results, d, 'outcome.json'))) : [])
+  // worfy-polish 252: the folders claude kept for the runs go as eval-outcome.mjs exits. removeKeptRuns removes only a
+  // folder right inside a temporary folder of the script: `keptInTemp` makes one folder both the script's TMPDIR and
+  // the place the stub keeps its runs (0500, with a sealed/ of 000, as claude leaves them). Without it the stub keeps
+  // them in <root>/keep, which is not a temporary folder of the script.
+  const keptInTemp = (): { dir: string; env: NodeJS.ProcessEnv } => {
+    const dir = tempDir('outcome-kept-')
+    return { dir, env: { STUB_KEEP: dir, TMPDIR: dir, TEMP: dir, TMP: dir } }
+  }
+  /** The kept run folders of every aggregate-result.json under `results`: the folder above out/ of each tracePath. */
+  const keptRoots = (results: string): string[] =>
+    readdirSync(results, { recursive: true, encoding: 'utf8' })
+      .filter((name) => basename(name) === 'aggregate-result.json')
+      .flatMap((name) => {
+        const report = JSON.parse(readFileSync(join(results, name), 'utf8')) as { cases: { arms: Record<string, { tracePath: string }[]> }[] }
+        return report.cases.flatMap((one) => Object.values(one.arms).flatMap((runs) => runs.map((r) => dirname(dirname(r.tracePath)))))
+      })
 
   it('with no task folder it says so, exits 1 and calls no claude', () => {
     const { run, calls } = stubRun(['--max-cost-usd', '5'], false)
@@ -1978,19 +1994,71 @@ describe('pnpm eval:outcome (scripts/eval-outcome.mjs, claude replaced by a stub
     expect(existsSync(join(harness, 'evals-outcome', 'results'))).toBe(false)
   })
 
-  it('--no-score leaves the result unscored', () => {
-    const { results, run } = stubRun(['--max-cost-usd', '5', '--no-score'], true)
+  it('--no-score leaves the result unscored, and keeps the run folders the score reads', () => {
+    const temp = keptInTemp()
+    const { results, run } = stubRun(['--max-cost-usd', '5', '--no-score'], true, temp.env)
     expect(run.status).toBe(0)
     expect(scored(results)).toEqual([])
+    const roots = keptRoots(results)
+    expect(roots).toHaveLength(2)
+    for (const root of roots) expect(existsSync(join(root, 'out', 'trace.jsonl'))).toBe(true)
+    expect(run.stdout).toContain('eval:outcome: the run folders stay: --no-score was given, and the score reads them\n')
   }, RUN_TIMEOUT)
 
-  it('stopped by SIGTERM while it scores: no outcome.json, exit 143', (context) => {
+  it('stopped by SIGTERM while it scores: no outcome.json, exit 143, and the kept run folders are gone', (context) => {
     context.skip(process.platform === 'win32', NO_SIGNALS_ON_WINDOWS)
-    const { results, run } = stubRun(['--max-cost-usd', '5'], true, { JUDGE_MODE: 'kill-parent' })
+    const temp = keptInTemp()
+    const { results, run } = stubRun(['--max-cost-usd', '5'], true, { JUDGE_MODE: 'kill-parent', ...temp.env })
     expect(run.signal).toBeNull()
     expect(run.status).toBe(143)
     expect(run.stdout + run.stderr).toMatch(/stopped by SIGTERM/)
     expect(scored(results)).toEqual([])
+    expect(keptRoots(results)).toHaveLength(2)
+    expect(readdirSync(temp.dir)).toEqual([])
+  }, RUN_TIMEOUT)
+
+  it('removes the kept run folders after the score: each 0500 with a sealed/ of 000, right inside its temporary folder', () => {
+    const temp = keptInTemp()
+    const { results, run } = stubRun(['--max-cost-usd', '5'], true, temp.env)
+    expect(run.status, run.stderr).toBe(0)
+    // The score read them before they went.
+    expect(scored(results)).toHaveLength(1)
+    const roots = keptRoots(results)
+    expect(roots).toHaveLength(2)
+    for (const root of roots) {
+      expect(dirname(root)).toBe(temp.dir)
+      expect(existsSync(root)).toBe(false)
+    }
+    expect(readdirSync(temp.dir)).toEqual([])
+    expect(run.stdout).not.toMatch(/kept run|run folders stay/)
+  }, RUN_TIMEOUT)
+
+  it('leaves a kept run folder that is not right inside a temporary folder in place, names it, and still exits 0', () => {
+    const { results, run } = full()
+    expect(run.status).toBe(0)
+    const roots = keptRoots(results)
+    expect(roots).toHaveLength(2)
+    for (const root of roots) {
+      expect(existsSync(join(root, 'out', 'trace.jsonl'))).toBe(true)
+      expect(run.stdout).toContain(`eval:outcome: kept run left in place, not right inside a temporary folder: ${root}\n`)
+    }
+  })
+
+  it('a --keep-temp of the user keeps the run folders and reaches claude once; --keep-temp=<value> is refused', () => {
+    const temp = keptInTemp()
+    const { results, run, calls } = stubRun(['--', '--max-cost-usd', '5', '--keep-temp'], true, temp.env)
+    expect(run.status, run.stderr).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.args.filter((arg) => arg === '--keep-temp')).toHaveLength(1)
+    expect(scored(results)).toHaveLength(1)
+    const roots = keptRoots(results)
+    expect(roots).toHaveLength(2)
+    for (const root of roots) expect(existsSync(join(root, 'out', 'trace.jsonl'))).toBe(true)
+    expect(run.stdout).toContain('eval:outcome: the run folders stay: --keep-temp was given\n')
+    const refused = stubRun(['--max-cost-usd', '5', '--keep-temp=yes'], true)
+    expect(refused.run.status).toBe(2)
+    expect(refused.run.stderr).toContain('--keep-temp takes no value')
+    expect(refused.calls).toEqual([])
   }, RUN_TIMEOUT)
 
   // --compare-profiles: the same tasks and the same plugin, one run with the profile `full` and one
@@ -2114,7 +2182,8 @@ describe('pnpm eval:outcome (scripts/eval-outcome.mjs, claude replaced by a stub
 
   it('--compare-profiles: a scaffold that does not run plugin-state/*.sh leaves the profile unset, and the comparison fails after the first call, unscored', () => {
     const glob = 'for state in "$lib"/plugin-state/*.sh; do [ ! -e "$state" ] || bash "$state"; done\n'
-    const { run, calls, results } = stubRun(['--compare-profiles', '--max-cost-usd', '5'], true, {}, HARNESS, (text) => {
+    const temp = keptInTemp()
+    const { run, calls, results } = stubRun(['--compare-profiles', '--max-cost-usd', '5'], true, temp.env, HARNESS, (text) => {
       expect(text).toContain(glob)
       return text.replace(glob, '')
     })
@@ -2124,6 +2193,9 @@ describe('pnpm eval:outcome (scripts/eval-outcome.mjs, claude replaced by a stub
     expect(calls).toHaveLength(1)
     expect(scored(join(results, readdirSync(results)[0]!))).toEqual([])
     expect(readdirSync(join(results, readdirSync(results)[0]!))).not.toContain('compare.json')
+    // The kept run folders of the first call are gone on this exit path too.
+    expect(keptRoots(results)).toHaveLength(1)
+    expect(readdirSync(temp.dir)).toEqual([])
   }, RUN_TIMEOUT)
 
   it('--compare-profiles: a run whose profile is set back to full after the profile script fails the eco side, unscored', () => {

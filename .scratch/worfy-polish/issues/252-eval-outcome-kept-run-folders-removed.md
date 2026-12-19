@@ -1,0 +1,66 @@
+# 252 — Eval outcome: сохранённые папки run-ов `claude --keep-temp` удаляются после вызова
+
+Type: task
+Status: claimed 2026-12-19T08:03Z
+Branch: worfy-polish/252
+Blocked by: —
+Source: ticket 251 «out of scope» и PR #3176: `pnpm eval:harness` после #3176 удаляет сохранённые папки run-ов,
+`pnpm eval:outcome` — нет.
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит
+
+- `scripts/eval-outcome.mjs` (`argsOf`, около :337) передаёт `claude plugin eval` флаг `--keep-temp`: score
+  (`scoreResults` → `copyKeptRun` в `scripts/eval-outcome-lib.mjs`), проверка профиля `--compare-profiles`
+  (`profileProblems`) и `compare.json` (`sideOf` → `traceAgents`, trace каждого run-а) читают рабочую папку и trace
+  run-а из сохранённой папки. После этого скрипт папки не удаляет.
+- Каждый вызов оставляет во временной папке системы по папке на run (`<temp>/e-XXXXXX` в режиме 0500, внутри `sealed/`
+  в режиме 000). Обычный `rm -rf` такую папку не удаляет, и они копятся.
+- #3176 (ticket 251) добавил `removeKeptRuns` в `scripts/eval-trace-excerpt.mjs`: только папка вида
+  `<temp>/<name>/out/trace.jsonl` (`keptRoot`), реальный путь которой лежит прямо во временной папке; сама папка и
+  `sealed/` сначала открываются. `scripts/eval-harness.mjs` вызывает её после каждого вызова.
+- `--keep-temp` пользователя `pnpm eval:outcome` сейчас уходит в `claude` вторым флагом.
+
+## Что делаем
+
+1. `pnpm eval:outcome` удаляет сохранённые папки run-ов каждого сделанного вызова, когда они больше не нужны: при
+   выходе процесса, то есть после score и `compare.json`, на каждом пути после вызова — обычный конец, score с
+   проблемами, вызов без `aggregate-result.json`, профиль `--compare-profiles` не дошёл до plugin-а, сигнал во время
+   вызова или score. Удаляет `removeKeptRuns` из `scripts/eval-trace-excerpt.mjs`, без копии кода. Папку не прямо во
+   временной папке скрипт не трогает и называет в выводе; exit code от этого не меняется.
+2. `--keep-temp` пользователя (`pnpm eval:outcome -- --keep-temp …`) оставляет все папки и говорит об этом; вызов
+   получает флаг один раз. `--keep-temp=<что-то>` — usage, exit 2.
+3. `--no-score` тоже оставляет папки и говорит об этом: score потом (`node scripts/eval-outcome-score.mjs <results>`)
+   читает именно их.
+4. README `scripts/eval-outcome/README.md`: повторный score — только с `--keep-temp`; feature page
+   `docs/features/harness.md` — то же для `pnpm eval:outcome`.
+
+## Готово, когда
+
+- [ ] Test со stub-ом `claude`: run-ы во временной папке скрипта (сама папка 0500, `sealed/` 000) после обычного
+  вызова со score удалены, `outcome.json` при этом записан; во временной папке ничего не осталось.
+- [ ] Test: сохранённая папка не прямо во временной папке остаётся на месте и названа в выводе, exit code 0.
+- [ ] Test: с `--keep-temp` пользователя папки остаются, вывод говорит об этом, в вызове `claude` флаг один; с
+  `--no-score` папки остаются, вывод говорит об этом.
+- [ ] Test: папки удалены и на путях выхода без score — сигнал во время score (exit 143) и профиль `--compare-profiles`,
+  не дошедший до plugin-а (exit 1).
+- [ ] Свои mutant-ы (без вызова удаления, без chmod в `removeKeptRuns`, без проверки `--keep-temp`, удаление до score)
+  — каждый делает test красным.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
+- [ ] `ci-ok` зелёный на head PR.
+
+## Test-ы
+
+- `test/contract/harness-evals-outcome.test.ts` — блок `pnpm eval:outcome` со stub-ом `claude`.
+
+## Где в коде
+
+- `scripts/eval-outcome.mjs` — `--keep-temp` пользователя, удаление сохранённых папок при выходе
+- `scripts/eval-outcome/README.md` — повторный score и сохранённые run-ы
+- `docs/features/harness.md` — раздел о trace провального run-а
+- `test/contract/harness-evals-outcome.test.ts`
+
+## Итог
+
+Заполняется при закрытии.
