@@ -423,6 +423,25 @@ describe('review round 1', () => {
     await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ copy: 'stable', sha: stableCommit })]))
   })
 
+  it("a decision for another platform with no Linked machine on it names no commit: this Mac's Stable copy is not that build", async () => {
+    // A window on a Mac (test/setup-dom.ts marks it so too; said here, as the test depends on it), no Linked machine.
+    const before = document.documentElement.dataset.platform
+    const { markPlatform } = await import('../../src/renderer/platform')
+    markPlatform('mac')
+    try {
+      await view({ ...queue({ ready: [ROWS.cart] }), stableCommit: 'abcdef1234567' })
+      await waitFor(() => expect(pane().dataset.key).toBe(key(3, 2)))
+      fireEvent.click(screen.getByTestId('acceptance-platform'))
+      fireEvent.click(await screen.findByRole('option', { name: 'windows' }))
+      await waitFor(() => expect(textOf(screen.getByTestId('acceptance-platform'))).toContain('windows'))
+      fireEvent.click(screen.getByTestId('acceptance-pass'))
+      await waitFor(() => expect(ownerChecks()).toEqual([expect.objectContaining({ platform: 'windows', copy: 'stable', sha: '-' })]))
+    } finally {
+      if (before === undefined) delete document.documentElement.dataset.platform
+      else document.documentElement.dataset.platform = before
+    }
+  })
+
   it('the keyboard focus follows the selection along the list', async () => {
     await view(FULL)
     const first = screen.getAllByTestId('acceptance-row')[0]!
