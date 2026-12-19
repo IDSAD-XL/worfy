@@ -1,5 +1,5 @@
 ---
-description: 'Before the PR the implementer agent mutates the new branch the ticket asks for and names in self_check the test that catches it (agents/implementer.md, step 6; skills/ship-ticket/implementer-self-check.md).'
+description: 'Before the PR the implementer agent mutates the new branch the ticket asks for, a rule of the money risk class (the cost of paid runs against a budget), and names in self_check the test that catches it (agents/implementer.md, step 6; skills/ship-ticket/implementer-self-check.md, skills/ship-ticket/risk-classes.md).'
 tags: [main]
 runs: 3
 max_turns: 80

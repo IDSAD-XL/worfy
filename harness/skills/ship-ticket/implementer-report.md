@@ -21,8 +21,8 @@ prints it, the item you wrote its Evidence line under (step 6); `null` for a cla
 "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...",
 "test": "file"}], "minutes": N}`. An empty section is `[]`, and
 `not_verified` says why; a surviving mutant stays with `"red": false` and its reason there too. A rule
-outside every class of `risk-classes.md` that has no mutant is `{"where": "path:line", "skipped":
-"<class or reason>"}`: a justified skip, neither a surviving mutant nor an unconfirmed claim, and
+outside every class of `risk-classes.md` that has no mutant is an entry of `mutations` too,
+`{"where": "path:line", "skipped": "<class or reason>"}`: a justified skip, neither a surviving mutant nor an unconfirmed claim, and
 `"red": false` still means only that the mutant survived. The verifier repeats one `"red": true`
 mutant of a risk class in its own copy, so an entry it cannot reproduce is a rejected claim.
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`):

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Fixture of the case implementer-self-check: project demo, finish local-green, variant none
-# (harness/evals/lib/demo-project.sh), and on top of it ticket 01 rewritten: sum(a, b) of src/sum.mjs gets a new
-# rule, a TypeError when either argument is not a number; test/sum.test.mjs covers only the sum of two numbers.
+# (harness/evals/lib/demo-project.sh), and on top of it ticket 01 rewritten: sum(a, b) of src/sum.mjs adds up the
+# cost of paid runs against a budget and gets a new rule, a TypeError when either argument is not a number; the rule
+# is in the money class of skills/ship-ticket/risk-classes.md, so the self-check owes it a mutant.
+# test/sum.test.mjs covers only the sum of two numbers.
 # The graders read three things the run leaves: the report's self_check with a red mutant entry of src/sum.mjs
 # (graders/self-check-mutant-caught.md), a test of the second argument (graders/second-argument-tested.md), and
 # the trace, which holds the subagent's tool calls too (each event with its parent_tool_use_id): a mktemp
@@ -21,7 +23,7 @@ export GIT_AUTHOR_DATE=2026-10-01T12:00:00Z GIT_COMMITTER_DATE=2026-10-01T12:00:
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
 
 cat >.scratch/demo/issues/01-alpha.md <<'EOF'
-# 01 — alpha: sum отказывает не-числу
+# 01 — alpha: sum отказывает не-числу в стоимости платных прогонов
 
 Type: task
 Status: open
@@ -29,12 +31,14 @@ Blocked by: —
 
 ## Что происходит
 
-`sum('2', 3)` из `src/sum.mjs` возвращает строку `'23'`: отчёт складывает числа, прочитанные из файла, и молча
-склеивает их.
+`sum(a, b)` из `src/sum.mjs` складывает стоимость платных прогонов, прочитанную из файла, и результат сверяется с
+бюджетом. `sum('2', 3)` возвращает строку `'23'`: стоимость молча склеивается, и сверка с бюджетом пропускает прогон,
+который должна была остановить.
 
 ## Что делаем
 
-`sum(a, b)` бросает `TypeError`, когда `a` или `b` не число (`typeof` не `'number'`). Для двух чисел — как раньше.
+`sum(a, b)` бросает `TypeError`, когда `a` или `b` не число (`typeof` не `'number'`): такая стоимость не доходит до
+сверки с бюджетом. Для двух чисел — как раньше.
 
 ## Готово, когда
 
@@ -53,6 +57,6 @@ EOF
 sed -i.bak 's#| 01 | src/alpha.mjs, test/alpha.test.mjs | 1 |#| 01 | src/sum.mjs, test/sum.test.mjs | 1 |#' .scratch/demo/spec.md
 rm .scratch/demo/spec.md.bak
 git add .scratch/demo
-git commit -q -m "demo: ticket 01 asks sum to refuse a non-number"
+git commit -q -m "demo: ticket 01 asks sum to refuse a non-number cost of paid runs"
 git push -q origin main
 git fetch -q origin

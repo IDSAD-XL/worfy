@@ -250,8 +250,9 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go
   red. A green run, a `where` that does not hold the rule, a report of `worfy:implementer`
   without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
-  With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed; a diff
-  outside every class has nothing to repeat. An entry with `"skipped"` for a rule outside every class
+  With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds
+  or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in
+  `not_verified`, has nothing to repeat, and neither has a diff outside every class. An entry with `"skipped"` for a rule outside every class
   is a justified skip, not a refusal; `"skipped"` on a rule in a class is an unconfirmed claim.
 
 The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or
