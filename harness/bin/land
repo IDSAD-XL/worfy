@@ -124,7 +124,8 @@
 // orchestrator's own edit of files of the tickets root (a result section, a new ticket, a block) as one edit a<k> with
 // the files' bytes and their base at the checkout's HEAD, puts the checkout's copies back to HEAD, and prints `docs
 // queued: a<k> <paths> (<reason>); the checkout's copies are back to HEAD; pending …`; a path outside the tickets root, a
-// file that cannot be read or a queue no run of land has written yet — exit 1, nothing queued. The flush writes the
+// file that cannot be read, a new file without --docs now, a file a queued edit already holds or a queue no run of land
+// has written yet — exit 1, nothing queued. The flush writes the
 // edits before the done marks, each file merged with the main branch's by `git merge-file` (applyEdit), and names them in
 // the documents PR: `flushed #N, a<k>; …`, the title `docs: mark the tickets of #N done; queued edits a<k>` (`docs:
 // <reason>` for one edit alone). With `--docs now` the queue is flushed in the same run (an edit the next merge needs). An
@@ -1817,7 +1818,11 @@ const countOf = (q) => {
     const held = allOf(q).filter((p) => p.held).length
     return `${allOf(q).length}${held ? ` (${held} held)` : ""}`
 }
-const pendingOf = (q) => `pending ${countOf(q)}, oldest ${allOf(q).length ? minutes(oldest(allOf(q))) : 0} min`
+// the age is that of the oldest entry or edit not held back: a held one never makes the queue due
+const pendingOf = (q) => {
+    const free = allOf(q).filter((p) => !p.held)
+    return `pending ${countOf(q)}, oldest ${free.length ? minutes(oldest(free)) : 0} min`
+}
 // The entry of a merged PR p: what the documents PR needs of it, the files the flush cannot count on read now. A Wait when
 // it cannot be queued yet: its extra files wait for another PR of its epic in the state file (putFiles), or a file is gone.
 function queueEntry(file, st, p) {
@@ -1900,7 +1905,7 @@ async function queueDocs(file, st, qf) {
     const queued = st.prs.filter((x) => x.queued).map((p) => `docs queued: #${p.number} (${p.epic} ${p.ticket}); ${pending}`)
     return { lines: [...queued, ...rebuilt.map((n) => `docs of #${n} built again from the state file, no longer held`), ...lines], results }
 }
-// Whether the oldest entry of the queue qf that is not held back is LAND_DOCS_AGE_S old (60 min): --watch flushes it then.
+// Whether the oldest entry of the queue qf that is not held back is LAND_DOCS_AGE_S old (4 h): --watch flushes it then.
 function flushDue(qf) {
     try {
         const q = readQueue(qf)
@@ -2049,8 +2054,14 @@ async function flushLoop(qf, watch, due, before) {
     for (;;) {
         try {
             const q = due ? readQueue(qf) : null
-            if (q && allOf(q).length && !flushDue(qf) && !docsPrOpen(qf)) res = { lines: [`docs queue: not due — ${pendingOf(q)}; the flush is due at ${T.docsAge / 60} min`], results: [] }
-            else res = await flushDocs(qf)
+            if (q && allOf(q).length && !flushDue(qf) && !docsPrOpen(qf)) {
+                // not due: no documents PR; an entry or edit held back is still a wait of its kind, with its line
+                const held = allOf(q).filter((p) => p.held)
+                res = {
+                    lines: [`docs queue: not due — ${pendingOf(q)}; the flush is due at ${T.docsAge / 60} min`, ...held.map((p) => `${p.id ? `docs edit ${p.id} (${p.reason})` : `docs of #${p.number} (${p.epic} ${p.ticket})`} held: ${p.held.reason}`)],
+                    results: held.map((p) => ({ status: "waits", kind: p.held.kind })),
+                }
+            } else res = await flushDocs(qf)
         } catch (e) {
             if (!(e instanceof Wait)) throw e
             res = { lines: [`docs queue waits: ${e.message}`], results: [{ status: "waits", kind: e.kind }] }
@@ -2075,7 +2086,8 @@ async function flushLoop(qf, watch, due, before) {
 function applyEdit(st, a, tree, root) {
     for (const f of a.files) {
         const target = plainTarget(tree, [...root.split("/"), ...f.path.split("/")], `${f.path} of the edit ${a.id}`)
-        const cur = fs.existsSync(target) ? fs.readFileSync(target) : null
+        // the main branch's bytes as git keeps them (a checkout may have turned LF into CRLF: core.autocrlf)
+        const cur = catBlob(tree, `HEAD:${root}/${f.path}`)
         const base = f.base === null ? null : Buffer.from(f.base, "base64")
         let bytes = Buffer.from(f.bytes, "base64")
         if (cur === null ? base !== null : base === null || !cur.equals(base)) {
@@ -2097,17 +2109,19 @@ function applyEdit(st, a, tree, root) {
         fs.writeFileSync(target, bytes)
     }
 }
-// The bytes of <rev>:<file> in the checkout repo, or null when it has none.
-function blobAt(repo, rev, file) {
-    const r = spawnSync(GIT, ["cat-file", "blob", `${rev}:${file}`], { cwd: repo, windowsHide: true, maxBuffer: 64 << 20 })
+// The bytes of the blob <spec> (`<rev>:<file>` or a blob id) in the repository repo, or null when it has none.
+function catBlob(repo, spec) {
+    const r = spawnSync(GIT, ["cat-file", "blob", spec], { cwd: repo, windowsHide: true, maxBuffer: 64 << 20 })
     return r.status === 0 ? r.stdout : null
 }
 
 // land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]]: puts the orchestrator's own edit of files of the
 // tickets root (a result section, a new ticket, a `ticket block`, a trail) into the docs queue of the checkout <dir> (the
 // working directory by default), so the next flush carries it in the documents PR of the done marks. A path is relative
-// to <dir>; one outside the tickets root (after symbolic links), one that cannot be read, a checkout the gate registry has
-// no key for, or a queue no run of land has written yet (it holds the CI settings a flush needs) — exit 1, nothing queued.
+// to <dir>; one outside the tickets root (after symbolic links), one that cannot be read, a new file without --docs now
+// (queued, its name would look free to whatever counts the files: the next ticket number), a file a queued edit already
+// holds (the second edit would start from HEAD and its merge could undo the first), a checkout the gate registry has no
+// key for, or a queue no run of land has written yet (it holds the CI settings a flush needs) — exit 1, nothing queued.
 // Under the main-branch lock the files' bytes and their base (the file at the checkout's HEAD) go into the queue as one
 // edit a<k>; then the checkout's copies are put back to HEAD (a new file removed, from the index too), so the fast-forward
 // after the flush is not refused. `--docs now` flushes the queue in the same run, as --docs-flush does (the edit the next
@@ -2150,15 +2164,25 @@ async function addOne(argv) {
         const rel = path.relative(path.join(top, root), abs)
         if (rel.startsWith("..") || path.isAbsolute(rel)) fail(`--docs-add: ${p} is outside the tickets root ${root}: only the files of the tickets root go through the docs queue; commit it by a PR of its own`)
         const file = path.relative(top, abs).split(path.sep).join("/")
-        const base = blobAt(top, "HEAD", file)
+        const base = catBlob(top, `HEAD:${file}`)
+        // a new file is in neither the checkout nor the main branch until the flush: whatever counts the files there (the
+        // next free ticket number) would take its name again, so it goes only with --docs now
+        if (base === null && !docsNow) fail(`--docs-add: ${p} is a new file: add it with --docs now, so it reaches the main branch in this run (queued, it would be in neither the checkout nor the main branch until the flush)`)
+        // the bytes as git would keep them (its clean filters: CRLF of core.autocrlf back to LF), so they compare with the base
+        bytes = catBlob(top, git(["hash-object", "-w", "--", file], top)) || bytes
         files.push({ path: rel.split(path.sep).join("/"), bytes: bytes.toString("base64"), base: base === null ? null : base.toString("base64"), file, abs })
     }
     fs.mkdirSync(path.dirname(qf), { recursive: true })
     logFile = qf.replace(/\.json$/, "") + ".log"
     log(`land --docs-add ${files.map((f) => f.file).join(" ")} -C ${dir}`)
     let line
+    let refused = null
     await underLock(peek, async () => {
         const q = readQueue(qf)
+        // one pending edit per file: a second one would start from HEAD again, and the merge could undo the first
+        const taken = files.map((f) => [f, editsOf(q).find((a) => a.files.some((x) => x.path === f.path))]).find(([, a]) => a)
+        if (taken)
+            return (refused = `--docs-add: ${taken[0].path} is in the queued edit ${taken[1].id} (${taken[1].reason}) already: flush the queue first (land --docs-flush), or take that edit out (land --docs-drop ${taken[1].id})`)
         q.edits_made = (q.edits_made || 0) + 1
         const a = { id: `a${q.edits_made}`, reason, files: files.map(({ path, bytes, base }) => ({ path, bytes, base })), queued: now() }
         q.edits = [...editsOf(q), a]
@@ -2166,6 +2190,7 @@ async function addOne(argv) {
         line = `docs queued: ${a.id} ${a.files.map((f) => f.path).join(", ")} (${reason}); the checkout's copies are back to HEAD; ${pendingOf(q)}`
         log(line)
     })
+    if (refused) fail(refused)
     // the bytes are in the queue: the checkout's copies go back to HEAD
     for (const f of files)
         if (f.base === null) {
@@ -2399,7 +2424,7 @@ async function main() {
                 // a documents PR a run with --docs now (or before the docs queue) left in the state file goes on as it was
                 await driveDocs(file, st)
                 queued = await queueDocs(file, st, qf)
-                // --watch flushes the queue once its oldest entry not held is an hour old, and on every pass while the queue
+                // --watch flushes the queue once its oldest entry not held is LAND_DOCS_AGE_S (4 h) old, and on every pass while the queue
                 // holds an open documents PR: the entry that made the flush due may be held now, and the PR opened for
                 // the others still waits for CI
                 if (watch && (flushDue(qf) || docsPrOpen(qf))) {

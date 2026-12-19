@@ -76,8 +76,8 @@ of `land`. For each PR, in the order of the state file, `land`:
   The last wave of an epic flushes without `--due`, so the epic closes on the main branch.
   `land <state file> --watch --docs now`, in the background too, keeps the old way for one run — its documents PR opens and
   merges in that run: a main fix, or a ticket another one waits for right now.
-- **Your own edits of the tickets root go into the same queue** — a result section, a new ticket or spec,
-  a `ticket block` or a trail written in your checkout, rather than a documents PR of their own:
+- **Your own edits of the tickets root go into the same queue** — a result section, a `ticket block` or a
+  trail written in your checkout, rather than a documents PR of their own:
   `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-add <path>… --reason "<what and why, in the team language>" -C <repo>`
   (paths relative to `<repo>`). It prints `docs queued: a<k> <paths> (<reason>); the checkout's copies are
   back to HEAD; pending …`: the bytes are in the queue, and the checkout's files go back to HEAD (a new
@@ -85,9 +85,13 @@ of `land`. For each PR, in the order of the state file, `land`:
   done marks, merged with what the main branch has there by then, in the same documents PR. A file
   outside the tickets root (an ADR, `docs/`, the state file) is refused with exit 1 — it goes by a PR of
   its own. **An edit the next merge or dispatch needs on the main branch** — the trail of a ticket before
-  its claim, a `ticket block` that `epic-status` must show, a new ticket of the next wave — takes
-  `--docs now` (with `--watch`, in the background as above): queued and flushed in the same run, with
-  whatever else the queue holds. An edit that does not merge with a later change of the main branch is
+  its claim, a `ticket block` that `epic-status` must show — takes `--docs now` (with `--watch`, in the
+  background as above): queued and flushed in the same run, with whatever else the queue holds. **A new
+  file** (a new ticket or spec, a picture) takes `--docs now` too, and without it is refused with exit 1:
+  queued, it would be in neither the checkout nor the main branch, and whatever picks the next free
+  number from the files there (a new ticket, `/worfy:owner-check`'s rework ticket) would take its number
+  again. **One queued edit per file**: a path a queued edit already holds is refused with exit 1 and that
+  edit's id — flush the queue first (`land --docs-flush`), or take the edit out and add both changes again. An edit that does not merge with a later change of the main branch is
   held, `docs edit a<k> (<reason>) held: …` and `LAND=red`: take it out with
   `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop a<k> -C <repo>` (its files stay in
   `<queue>.dropped/a<k>/`), edit the file again on the fresh main branch and add it again.

@@ -284,111 +284,127 @@ set_age "$(ago 0)"
 [ "$rc" = 0 ] && [ "$(cat "$W/out")" = "$(printf 'docs queue: empty\nLAND=green')" ] && ok "due: an empty queue -> 'docs queue: empty'" || bad "due empty: exit $rc: $(cat "$W/out")"
 
 # --- --docs-add: the orchestrator's own edits of the tickets root go into the queue and the next documents PR ------------
-# The checkout $W/repo has e/issues/05-x.md from the main branch; the orchestrator changes it, writes the new ticket file 06-y.md
-# and a picture (bytes with a NUL), and queues the three with one reason.
+# The checkout $W/repo has e/issues/05-x.md and 06-y.md from the main branch; the orchestrator changes both and queues them
+# with one reason. one: the output on one line, so the FAIL line the suite shows carries all of it.
+one() { tr '\n' '|' <"$W/out"; }
 gate_state add
 new_world add 1
 on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 L5 L6 L7 L8 L9 L10
+on_main .scratch/e/issues/06-y.md "# 06: y" "" "Status: open"
 git -C "$W/repo" pull -q --ff-only origin main
 S="$W/a.json"; state 1
 "$LAND" --docs-add .scratch/e/issues/05-x.md --reason "trail of e 05" -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 1 ] && grep -q 'has no settings yet' "$W/out" && [ ! -e "$Q" ] \
-    && ok "add: a queue no run of land has written -> --docs-add exits 1 and says why" || bad "add no queue: exit $rc: $(cat "$W/out")"
+    && ok "add: a queue no run of land has written -> --docs-add exits 1 and says why" || bad "add no queue: exit $rc: $(one)"
 "$LAND" "$S" >/dev/null 2>&1
 printf 'L1\nL2 edited\nL3\nL4\nL5\nL6\nL7\nL8\nL9\nL10\n' >"$W/repo/.scratch/e/issues/05-x.md"
-printf '# 06: y\n\nStatus: open\n\n- evidence: screenshot pass · `../evidence/06-a.png` · mac dev · abc1234 · scrub: 2026-12-19\n' >"$W/repo/.scratch/e/issues/06-y.md"
-mkdir -p "$W/repo/.scratch/e/evidence" && printf 'PNG\0\1\2' >"$W/repo/.scratch/e/evidence/06-a.png"
-git -C "$W/repo" add .scratch/e/issues/06-y.md
-cp "$W/repo/.scratch/e/issues/05-x.md" "$W/edited-05"
+printf '# 06: y\n\nStatus: blocked\n' >"$W/repo/.scratch/e/issues/06-y.md"
 echo "keep" >>"$W/repo/base.txt"
 "$LAND" --docs-add .scratch/../base.txt --reason "not a ticket" -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 1 ] && grep -q 'base.txt is outside the tickets root .scratch: only the files of the tickets root go through the docs queue' "$W/out" \
     && [ "$(q "$Q" '(s.edits || []).length')" = 0 ] && grep -qx keep <(tail -n 1 "$W/repo/base.txt") \
-    && ok "add: a file outside the tickets root -> exit 1 with the reason, nothing queued, the file left as it is" || bad "add outside: exit $rc: $(cat "$W/out")"
+    && ok "add: a file outside the tickets root -> exit 1 with the reason, nothing queued, the file left as it is" || bad "add outside: exit $rc: $(one)"
 "$LAND" --docs-add .scratch/e/issues/05-x.md -C "$W/repo" >"$W/out" 2>&1; rc=$?
-[ "$rc" = 1 ] && grep -q 'usage: land' "$W/out" && ok "add: no --reason -> a usage error, exit 1" || bad "add no reason: exit $rc: $(cat "$W/out")"
-"$LAND" --docs-add .scratch/e/issues/05-x.md .scratch/e/issues/06-y.md .scratch/e/evidence/06-a.png --reason "trail of e 05, new ticket e 06" -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && grep -q 'usage: land' "$W/out" && ok "add: no --reason -> a usage error, exit 1" || bad "add no reason: exit $rc: $(one)"
+# a new file goes only with --docs now: queued, it would be in neither the checkout nor the main branch
+printf '# 07\n' >"$W/repo/.scratch/e/issues/07-n.md"
+"$LAND" --docs-add .scratch/e/issues/07-n.md --reason "new ticket e 07" -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && grep -q '07-n.md is a new file: add it with --docs now' "$W/out" && [ -e "$W/repo/.scratch/e/issues/07-n.md" ] && [ "$(q "$Q" '(s.edits || []).length')" = 0 ] \
+    && ok "add: a new file without --docs now -> exit 1 with the reason, nothing queued, the file left in the checkout" || bad "add new: exit $rc: $(one)"
+rm -f "$W/repo/.scratch/e/issues/07-n.md"
+cp "$W/repo/.scratch/e/issues/05-x.md" "$W/edited-05"
+"$LAND" --docs-add .scratch/e/issues/05-x.md .scratch/e/issues/06-y.md --reason "trail of e 05, block of e 06" -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(creates)" = 0 ] \
-    && [ "$(cat "$W/out")" = "docs queued: a1 e/issues/05-x.md, e/issues/06-y.md, e/evidence/06-a.png (trail of e 05, new ticket e 06); the checkout's copies are back to HEAD; pending 2, oldest 0 min" ] \
-    && [ "$(q "$Q" 's.edits.map((e) => e.id + ":" + e.reason + ":" + e.files.length).join(",")')" = "a1:trail of e 05, new ticket e 06:3" ] \
-    && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] && [ ! -e "$W/repo/.scratch/e/issues/06-y.md" ] \
-    && ok "add: three files of the tickets root -> one queue entry a1 with its reason, no documents PR, the checkout clean again" \
-    || bad "add: exit $rc: $(cat "$W/out") status $(git -C "$W/repo" status --porcelain) queue $(head -c 400 "$Q")"
+    && [ "$(cat "$W/out")" = "docs queued: a1 e/issues/05-x.md, e/issues/06-y.md (trail of e 05, block of e 06); the checkout's copies are back to HEAD; pending 2, oldest 0 min" ] \
+    && [ "$(q "$Q" 's.edits.map((e) => e.id + ":" + e.reason + ":" + e.files.length).join(",")')" = "a1:trail of e 05, block of e 06:2" ] \
+    && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
+    && ok "add: two files of the tickets root -> one queue entry a1 with its reason, no documents PR, the checkout clean again" \
+    || bad "add: exit $rc: $(one) status $(git -C "$W/repo" status --porcelain | tr '\n' '|') queue $(head -c 400 "$Q")"
+# a second edit of a file a queued edit holds is refused: it would start from HEAD again, and the merge could undo the first
+printf 'L1 again\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9\nL10\n' >"$W/repo/.scratch/e/issues/05-x.md"
+"$LAND" --docs-add .scratch/e/issues/05-x.md --reason "line 1 of e 05" -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && grep -q 'e/issues/05-x.md is in the queued edit a1 (trail of e 05, block of e 06) already: flush the queue first' "$W/out" \
+    && [ "$(q "$Q" 's.edits.length + ":" + s.edits_made')" = "1:1" ] && grep -qx 'L1 again' <(head -n 1 "$W/repo/.scratch/e/issues/05-x.md") \
+    && ok "add: a file a queued edit holds -> exit 1 with the reason, nothing queued, the checkout's file left as it is" || bad "add twice: exit $rc: $(one)"
+git -C "$W/repo" checkout -q -- .scratch/e/issues/05-x.md
 # the main branch changes 05-x.md elsewhere (line 9) before the flush: the edit is merged with it, not written over it
 on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 L5 L6 L7 L8 "L9 main" L10
 : >"$GHD/log"
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 files="$(git -C "$W/origin.git" show --name-only --format= refs/pull/900/head | sort | tr '\n' ' ')"
 [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" && grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" \
-    && [ "$files" = ".scratch/e/evidence/06-a.png .scratch/e/issues/01.md .scratch/e/issues/05-x.md .scratch/e/issues/06-y.md " ] \
+    && [ "$files" = ".scratch/e/issues/01.md .scratch/e/issues/05-x.md .scratch/e/issues/06-y.md " ] \
     && [ "$(show_at refs/pull/900/head .scratch/e/issues/05-x.md | tr '\n' ' ')" = "L1 L2 edited L3 L4 L5 L6 L7 L8 L9 main L10 " ] \
-    && [ "$(show_at refs/pull/900/head .scratch/e/issues/06-y.md | head -n 1)" = "# 06: y" ] \
-    && git -C "$W/origin.git" cat-file blob refs/pull/900/head:.scratch/e/evidence/06-a.png | cmp -s - <(printf 'PNG\0\1\2') \
+    && [ "$(show_at refs/pull/900/head .scratch/e/issues/06-y.md | sed -n 3p)" = "Status: blocked" ] \
     && grep -q '^pr create .*--title docs: mark the tickets of #1 done; queued edits a1 --body ' "$GHD/log" \
-    && grep -qxF -- '- a1: trail of e 05, new ticket e 06 (e/issues/05-x.md, e/issues/06-y.md, e/evidence/06-a.png)' "$GHD/log" \
+    && grep -qxF -- '- a1: trail of e 05, block of e 06 (e/issues/05-x.md, e/issues/06-y.md)' "$GHD/log" \
     && [ "$(q "$Q" 's.edits.length')" = 0 ] \
-    && ok "add: the next flush -> one documents PR with the done mark and the three files, the edit merged with the main branch's change" \
-    || bad "add flush: exit $rc: $(cat "$W/out") files $files 05 $(show_at refs/pull/900/head .scratch/e/issues/05-x.md | tr '\n' ' ') log $(grep '^pr create' "$GHD/log")"
+    && ok "add: the next flush -> one documents PR with the done mark and both files, the edit merged with the main branch's change" \
+    || bad "add flush: exit $rc: $(one) files $files 05 $(show_at refs/pull/900/head .scratch/e/issues/05-x.md | tr '\n' ' ') log $(grep '^pr create' "$GHD/log")"
 # an edit of the same line the main branch changed does not merge: held red with the reason, no documents PR
 printf 'L1\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9 mine\nL10\n' >"$W/repo/.scratch/e/issues/05-x.md"
 "$LAND" --docs-add .scratch/e/issues/05-x.md --reason "line 9 of e 05" -C "$W/repo" >/dev/null 2>&1
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(creates)" = 1 ] && grep -q '^docs edit a2 (line 9 of e 05) held: e/issues/05-x.md changed on main since it was queued, and the two do not merge' "$W/out" \
     && tail -n 1 "$W/out" | grep -qx 'LAND=red' && [ "$(q "$Q" 's.edits.map((e) => e.id + ":" + e.held.kind).join(",")')" = "a2:red" ] && [ "$(q "$Q" 's.docs.length')" = 0 ] \
-    && ok "add: an edit that does not merge with the main branch -> held red with its reason, nothing pushed, LAND=red" || bad "add conflict: exit $rc: $(cat "$W/out") queue $(head -c 600 "$Q")"
+    && ok "add: an edit that does not merge with the main branch -> held red with its reason, nothing pushed, LAND=red" || bad "add conflict: exit $rc: $(one) queue $(head -c 600 "$Q")"
 # the main branch puts line 9 back: the next flush merges the held edit, and in a documents PR it is no longer held
 on_main .scratch/e/issues/05-x.md L1 "L2 edited" L3 L4 L5 L6 L7 L8 L9 L10
 touch "$GHD/merge-fail-901"
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && grep -q '^#901 waits: gh pr merge failed' "$W/out" && [ "$(q "$Q" 's.docs[0].edits.join(",") + ":" + ("held" in s.edits[0])')" = "a2:false" ] \
-    && ok "add: a held edit that merges now -> in the documents PR, no longer held" || bad "add unheld: exit $rc: $(cat "$W/out") queue $(head -c 600 "$Q")"
+    && ok "add: a held edit that merges now -> in the documents PR, no longer held" || bad "add unheld: exit $rc: $(one) queue $(head -c 600 "$Q")"
 rm -f "$GHD/merge-fail-901"
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && grep -qx 'docs queue: flushed a2; pending 0' "$W/out" && [ "$(show_at refs/pull/901/head .scratch/e/issues/05-x.md | tr '\n' ' ')" = "L1 L2 edited L3 L4 L5 L6 L7 L8 L9 mine L10 " ] \
-    && ok "add: ... and merged with the main branch's lines" || bad "add unheld merge: exit $rc: $(cat "$W/out")"
-# a new file the main branch got too, with other bytes, and a file the main branch deleted: neither is written over, both held
-printf '# 13 mine\n' >"$W/repo/.scratch/e/issues/13-t.md"
-"$LAND" --docs-add .scratch/e/issues/13-t.md --reason "new ticket e 13" -C "$W/repo" >/dev/null 2>&1
+    && ok "add: ... and merged with the main branch's lines" || bad "add unheld merge: exit $rc: $(one)"
+# the checkout is behind: the main branch deleted 05-x.md and has a 13-t.md the checkout lacks. An edit of 05-x.md (queued)
+# and a new 13-t.md (--docs now, which flushes both) -> neither is written over the main branch's, both held
 printf 'L1\nL2 again\nL3\nL4\nL5\nL6\nL7\nL8\nL9\nL10\n' >"$W/repo/.scratch/e/issues/05-x.md"
 "$LAND" --docs-add .scratch/e/issues/05-x.md --reason "line 2 of e 05" -C "$W/repo" >/dev/null 2>&1
 on_main .scratch/e/issues/13-t.md "# 13 main"
 git -C "$W/seed" rm -q .scratch/e/issues/05-x.md && git -C "$W/seed" commit -q -m "drop 05" && git -C "$W/seed" push -q origin main
-"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
-[ "$rc" = 2 ] && [ "$(creates)" = 2 ] && grep -q '^docs edit a3 (new ticket e 13) held: e/issues/13-t.md changed on main since it was queued' "$W/out" \
-    && grep -q '^docs edit a4 (line 2 of e 05) held: e/issues/05-x.md changed on main since it was queued' "$W/out" \
-    && ok "add: a file added on the main branch too, or deleted there -> the edit held, nothing written over" || bad "add both: exit $rc: $(cat "$W/out")"
+printf '# 13 mine\n' >"$W/repo/.scratch/e/issues/13-t.md"
+"$LAND" --docs-add .scratch/e/issues/13-t.md --reason "new ticket e 13" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && [ "$(creates)" = 2 ] && grep -q '^docs edit a3 (line 2 of e 05) held: e/issues/05-x.md changed on main since it was queued' "$W/out" \
+    && grep -q '^docs edit a4 (new ticket e 13) held: e/issues/13-t.md changed on main since it was queued' "$W/out" \
+    && ok "add: a file deleted on the main branch, or new there too -> the edit held, nothing written over" || bad "add both: exit $rc: $(one)"
 # --docs-drop takes a held edit out; its files are kept beside the queue
-"$LAND" --docs-drop a3 -C "$W/repo" >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && grep -qx "docs queue: dropped a3 (new ticket e 13): not written into the tickets, its files are in $(nat "$GATE_STATE/docs-queue-land-test.dropped/a3") (it was held: .*); pending 1" "$W/out" \
-    && [ "$(cat "$GATE_STATE/docs-queue-land-test.dropped/a3/e/issues/13-t.md")" = "# 13 mine" ] && [ "$(q "$Q" 's.edits.map((e) => e.id).join(",")')" = a4 ] \
-    && ok "add: --docs-drop a3 -> the edit leaves the queue, its file kept beside the queue" || bad "add drop: exit $rc: $(cat "$W/out")"
+"$LAND" --docs-drop a4 -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && grep -qF "docs queue: dropped a4 (new ticket e 13): not written into the tickets, its files are in $(nat "$GATE_STATE/docs-queue-land-test.dropped/a4") (it was held: " "$W/out" \
+    && grep -q '); pending 1$' "$W/out" && [ "$(cat "$GATE_STATE/docs-queue-land-test.dropped/a4/e/issues/13-t.md")" = "# 13 mine" ] && [ "$(q "$Q" 's.edits.map((e) => e.id).join(",")')" = a3 ] \
+    && ok "add: --docs-drop a4 -> the edit leaves the queue, its file kept beside the queue" || bad "add drop: exit $rc: $(one)"
+# --due with a held edit alone: no documents PR, the held line, and not green; a held edit is not the oldest, however old
+node -e 'const fs=require("fs"),f=process.argv[1],q=JSON.parse(fs.readFileSync(f));q.edits[0].queued=process.argv[2];fs.writeFileSync(f,JSON.stringify(q))' "$Q" "$(ago 300)"
+"$LAND" --docs-flush --due -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && [ "$(creates)" = 2 ] && grep -qx 'docs queue: not due — pending 1 (1 held), oldest 0 min; the flush is due at 240 min' "$W/out" \
+    && grep -q '^docs edit a3 (line 2 of e 05) held: e/issues/05-x.md changed on main' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=red' \
+    && ok "add: --due with a held edit alone -> no documents PR, its held line, LAND=red, oldest counts no held edit" || bad "add due held: exit $rc: $(one)"
 # a finding of the privacy check in an edit's file holds that edit; the done mark of a PR goes on without it
 new_world add-leak 1
 gate_state add-leak
 S="$W/a.json"; state 1
 "$LAND" "$S" >/dev/null 2>&1
 mkdir -p "$W/repo/.scratch/e/issues" && printf '%s\n' '# 07' "ran: cd /""Users/qzuser/w && pnpm test" >"$W/repo/.scratch/e/issues/07-z.md"
-"$LAND" --docs-add .scratch/e/issues/07-z.md --reason "new ticket e 07" -C "$W/repo" >/dev/null 2>&1
-"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+"$LAND" --docs-add .scratch/e/issues/07-z.md --reason "new ticket e 07" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^docs edit a1 (new ticket e 07) held: evidence-check found 1 findings' "$W/out" && grep -qx 'docs queue: flushed #1; pending 1 (1 held)' "$W/out" \
     && [ "$(git -C "$W/origin.git" show --name-only --format= refs/pull/900/head | sort | tr '\n' ' ')" = ".scratch/e/issues/01.md " ] && ! grep -q qzuser "$W/out" \
-    && ok "add: a privacy finding in an edit's file -> that edit held, the done mark merged without it" || bad "add leak: exit $rc: $(cat "$W/out")"
-# a symbolic link the main branch got at an edit's path after it was queued (here one pointing out of the repository):
-# nothing is written through it, the edit is held red
-printf '# 12\n' >"$W/repo/.scratch/e/issues/12-s.md"
-"$LAND" --docs-add .scratch/e/issues/12-s.md --reason "new ticket e 12" -C "$W/repo" >/dev/null 2>&1
+    && ok "add: a privacy finding in an edit's file -> that edit held, the done mark merged without it" || bad "add leak: exit $rc: $(one)"
+# a symbolic link the main branch has at a new file's path (here one pointing out of the repository): nothing is written
+# through it, the edit is held red
 git -C "$W/seed" pull -q --ff-only origin main 2>/dev/null
 mkdir -p "$W/seed/.scratch/e/issues" && ln -s "$W/outside/12-s.md" "$W/seed/.scratch/e/issues/12-s.md" 2>/dev/null
 if [ -L "$W/seed/.scratch/e/issues/12-s.md" ]; then
     git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m link && git -C "$W/seed" push -q origin main
     mkdir -p "$W/outside"
-    "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+    printf '# 12\n' >"$W/repo/.scratch/e/issues/12-s.md"
+    "$LAND" --docs-add .scratch/e/issues/12-s.md --reason "new ticket e 12" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
     [ "$rc" = 2 ] && grep -q '^docs edit a2 (new ticket e 12) held: e/issues/12-s.md of the edit a2: .scratch/e/issues/12-s.md is a symbolic link, nothing is written through it' "$W/out" \
-        && [ ! -e "$W/outside/12-s.md" ] && ok "add: a symbolic link at an edit's path -> nothing written through it, the edit held red" || bad "add link: exit $rc: $(cat "$W/out") outside $(ls "$W/outside")"
+        && [ ! -e "$W/outside/12-s.md" ] && ok "add: a symbolic link at an edit's path -> nothing written through it, the edit held red" || bad "add link: exit $rc: $(one) outside $(ls "$W/outside")"
 else
     ok "add: a symbolic link at an edit's path -> skipped: this system makes no symbolic link to a missing file"
 fi
-# --docs now: queued and flushed in the same run
+# --docs now: queued and flushed in the same run; two new files, one of them a picture (bytes with a NUL), staged
 new_world add-now 1
 gate_state add-now
 S="$W/a.json"; state 1
@@ -399,25 +415,55 @@ echo 1 >"$GHD/docs-check-rc"
 "$LAND" --docs-flush -C "$W/repo" >/dev/null 2>&1
 rm -f "$GHD/docs-check-rc"
 [ "$(q "$Q" 's.docs.map((d) => d.prs.join(",") + ":" + d.pr).join(" ")')" = "1:null" ] || bad "add now: no unopened documents PR before the edit: $(head -c 400 "$Q")"
-mkdir -p "$W/repo/.scratch/e/issues" && printf '# 08\n' >"$W/repo/.scratch/e/issues/08-w.md"
-"$LAND" --docs-add .scratch/e/issues/08-w.md --reason "new ticket e 08" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && grep -q '^docs queued: a1 e/issues/08-w.md (new ticket e 08)' "$W/out" && grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" \
+mkdir -p "$W/repo/.scratch/e/issues" "$W/repo/.scratch/e/evidence" && printf 'PNG\0\1\2' >"$W/repo/.scratch/e/evidence/08-a.png"
+printf '# 08\n\n- evidence: screenshot pass · `../evidence/08-a.png` · mac dev · abc1234 · scrub: 2026-12-19\n' >"$W/repo/.scratch/e/issues/08-w.md"
+git -C "$W/repo" add .scratch/e/issues/08-w.md
+"$LAND" --docs-add .scratch/e/issues/08-w.md .scratch/e/evidence/08-a.png --reason "new ticket e 08" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && grep -q '^docs queued: a1 e/issues/08-w.md, e/evidence/08-a.png (new ticket e 08)' "$W/out" && grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" \
     && tail -n 1 "$W/out" | grep -qx 'LAND=green' && grep -q '^pr create .*--title docs: mark the tickets of #1 done; queued edits a1 ' "$GHD/log" \
-    && ok "add: --docs now -> queued and flushed in one run, one documents PR" || bad "add now: exit $rc: $(cat "$W/out")"
+    && git -C "$W/origin.git" cat-file blob refs/pull/900/head:.scratch/e/evidence/08-a.png | cmp -s - <(printf 'PNG\0\1\2') \
+    && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] && [ ! -e "$W/repo/.scratch/e/issues/08-w.md" ] \
+    && ok "add: --docs now -> two new files queued and flushed in one run, the picture as it is, the checkout clean (the staged file out of the index too)" \
+    || bad "add now: exit $rc: $(one) status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
 # an edit alone: the documents PR is named by its reason
-mkdir -p "$W/repo/.scratch/e/issues" && printf '# 09\n' >"$W/repo/.scratch/e/issues/09-v.md"
+printf '# 09\n' >"$W/repo/.scratch/e/issues/09-v.md"
 "$LAND" --docs-add .scratch/e/issues/09-v.md --reason "new ticket e 09" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(creates)" = 2 ] && grep -q '^pr create .*--title docs: new ticket e 09 --body ' "$GHD/log" \
-    && ok "add: a documents PR of one edit alone takes the edit's reason as its title" || bad "add alone: exit $rc: $(cat "$W/out") $(grep '^pr create' "$GHD/log")"
+    && ok "add: a documents PR of one edit alone takes the edit's reason as its title" || bad "add alone: exit $rc: $(one) $(grep '^pr create' "$GHD/log")"
 # a queue of edits alone is due by the age of its oldest edit
-printf '# 10\n' >"$W/repo/.scratch/e/issues/10-u.md"
-"$LAND" --docs-add .scratch/e/issues/10-u.md --reason "new ticket e 10" -C "$W/repo" >/dev/null 2>&1
+git -C "$W/repo" pull -q --ff-only origin main
+printf '# 09\n\nStatus: open\n' >"$W/repo/.scratch/e/issues/09-v.md"
+"$LAND" --docs-add .scratch/e/issues/09-v.md --reason "status of e 09" -C "$W/repo" >/dev/null 2>&1
 "$LAND" --docs-flush --due -C "$W/repo" >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && grep -q '^docs queue: not due — pending 1, oldest 0 min' "$W/out" || bad "add due young: exit $rc: $(cat "$W/out")"
+[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && grep -q '^docs queue: not due — pending 1, oldest 0 min' "$W/out" || bad "add due young: exit $rc: $(one)"
+node -e 'const fs=require("fs"),f=process.argv[1],q=JSON.parse(fs.readFileSync(f));q.edits[0].queued=process.argv[2];fs.writeFileSync(f,JSON.stringify(q))' "$Q" "$(ago 100)"
+"$LAND" --docs-flush --due -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(creates)" = 2 ] && grep -qx 'docs queue: not due — pending 1, oldest 100 min; the flush is due at 240 min' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=green' \
+    || bad "add due 100: exit $rc: $(one)"
 node -e 'const fs=require("fs"),f=process.argv[1],q=JSON.parse(fs.readFileSync(f));q.edits[0].queued=process.argv[2];fs.writeFileSync(f,JSON.stringify(q))' "$Q" "$(ago 241)"
 "$LAND" --docs-flush --due -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(creates)" = 3 ] && grep -qx 'docs queue: flushed a3; pending 0' "$W/out" \
-    && ok "add: a queue of edits alone -> --due waits for its oldest edit, then flushes" || bad "add due: exit $rc: $(cat "$W/out")"
+    && ok "add: a queue of edits alone -> --due waits for its oldest edit, then flushes" || bad "add due: exit $rc: $(one)"
+
+# a checkout that turns LF into CRLF (core.autocrlf, as Windows git does by default): the edit is compared and merged as
+# git keeps the files, so a CRLF copy is no change of every line, and the main branch's LF lines merge with it
+new_world add-crlf 1
+gate_state add-crlf
+on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 L5
+git -C "$W/repo" pull -q --ff-only origin main
+git -C "$W/repo" config core.autocrlf true
+rm -f "$W/repo/.scratch/e/issues/05-x.md" && git -C "$W/repo" checkout -q -- .scratch/e/issues/05-x.md
+grep -q $'\r' "$W/repo/.scratch/e/issues/05-x.md" || bad "add crlf: the checkout did not turn LF into CRLF: $(od -c "$W/repo/.scratch/e/issues/05-x.md" | head -n 2)"
+S="$W/a.json"; state 1
+"$LAND" "$S" >/dev/null 2>&1
+printf 'L1\r\nL2 edited\r\nL3\r\nL4\r\nL5\r\n' >"$W/repo/.scratch/e/issues/05-x.md"
+"$LAND" --docs-add .scratch/e/issues/05-x.md --reason "line 2 of e 05" -C "$W/repo" >/dev/null 2>&1
+on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 "L5 main"
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && grep -qx 'docs queue: flushed #1, a1; pending 0' "$W/out" \
+    && [ "$(show_at refs/pull/900/head .scratch/e/issues/05-x.md | tr '\n' ' ')" = "L1 L2 edited L3 L4 L5 main " ] \
+    && ok "add: a CRLF checkout (core.autocrlf) -> the edit merged with the main branch's LF lines, kept as LF" \
+    || bad "add crlf: exit $rc: $(one) 05 $(show_at refs/pull/900/head .scratch/e/issues/05-x.md | od -c | head -n 3 | tr '\n' ' ')"
 
 home_after="$(real_home_snapshot "$HOME" "$T")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || { bad "the real home changed"; real_home_diff "$home_before" "$home_after"; }

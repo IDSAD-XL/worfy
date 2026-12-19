@@ -78,5 +78,20 @@ documents PR из 363 (47,4 %).
 | 8 h (для сравнения) | 34 из 225 — 15,1 % | 48 из 239 — 20,1 % |
 
 Выбран 4 h: ближе всего к цели ≤ 20 % из трёх порогов Ticket-а. Сброс последней Wave Epic-а в модель не входит — он
-добавит по documents PR на закрытый Epic. Пункт 3 «Готово, когда» (замер `scripts/dev-speed.mjs` через 7 дней после
+добавит по documents PR на закрытый Epic. Не входит и сброс одиночного Ticket-а вне Wave: `ship-ticket`, шаг 9
+(`step-9-merge.md`), сразу после его `land` запускает `land --docs-flush --watch` без `--due` — по documents PR на такой
+Ticket; оценка 20 % его не учитывает.
+
+**Rework, раунд 1 (после REJECTED #3172).**
+
+- Windows CI: `grep -qx` брал путь `D:\a\_temp\…` как regex — теперь `grep -qF`; при `core.autocrlf` правка
+  сравнивалась с CRLF-файлом worktree-а и вся становилась конфликтом — теперь `land` сравнивает и сливает байты так, как
+  их хранит git (`HEAD:<path>` для `main`, `git hash-object` для правки). Тест с `core.autocrlf true` — в
+  `land-docs-queue.test.sh`. Сообщение `bad` в новых проверках печатает весь вывод `land` одной строкой.
+- Новый файл (Ticket, spec, картинка) — только с `--docs now`, иначе exit 1: в очереди его нет ни в checkout-е, ни на
+  `main`, и следующий свободный номер (новый Ticket, rework Ticket `/worfy:owner-check`) занял бы его номер снова.
+- Файл, который уже держит правка в очереди, — exit 1 с id этой правки: вторая правка начиналась бы с `HEAD`, и слияние
+  могло бы отменить первую. Сначала сброс (`land --docs-flush`) или `--docs-drop`.
+- `held` записи не считаются в «oldest»; `--docs-flush --due` при одних `held` записях печатает их строки и не даёт
+  `LAND=green`. Пункт 3 «Готово, когда» (замер `scripts/dev-speed.mjs` через 7 дней после
 merge) — после merge, не отмечен.

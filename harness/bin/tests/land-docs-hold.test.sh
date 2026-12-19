@@ -57,8 +57,8 @@ S="$W/a.json"; edit "s.prs[0].files=[{path:'e/story.md',from:$(node -p 'JSON.str
 set_age "$(ago 300)"
 : >"$GHD/log"
 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q 'held:' "$W/out" && grep -qx 'docs queued: #2 (e 02); pending 1 (1 held), oldest 300 min' "$W/out" \
-    && ok "hold: a held entry 300 min old -> --watch does not flush for it, the line counts it held" || bad "hold watch: exit $rc: $(cat "$W/out")"
+[ "$rc" = 0 ] && [ "$(creates)" = 0 ] && ! grep -q 'held:' "$W/out" && grep -qx 'docs queued: #2 (e 02); pending 1 (1 held), oldest 0 min' "$W/out" \
+    && ok "hold: a held entry 300 min old -> --watch does not flush for it, the line counts it held and not in its age" || bad "hold watch: exit $rc: $(cat "$W/out")"
 # every flush tries it again
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: e/story.md of #1 differs' "$W/out" && [ "$(creates)" = 0 ] && [ "$(q "$Q" 's.prs.length')" = 1 ] \

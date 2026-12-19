@@ -305,10 +305,11 @@ queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself
 PRs, four hours 20–24 %). At the end of a Wave and before it computes the next one the Orchestrator runs
 `land --docs-flush -C <repo> --watch --due`, which opens a documents PR only when the queue is that old and otherwise
 prints `docs queue: not due — …`; the last Wave of an Epic flushes without `--due`. The Orchestrator's own edits of the
-tickets root (a result section, a new Ticket, a block) go into the same queue with
+tickets root (a result section, a block) go into the same queue with
 `land --docs-add <path>… --reason <text> -C <repo>`: the file's bytes are queued, the checkout's copy goes back to
 `HEAD`, and the next flush writes the edit, merged with any later change on the main branch, into the same documents PR.
-A file outside the tickets root is refused. An edit that does not merge is held (`docs edit a<k> … held: …`) until
+A file outside the tickets root is refused, and so is a second edit of a file a queued edit holds. A new file (a new
+Ticket) goes only with `--docs now`: queued, its number would look free to the next Ticket. An edit that does not merge is held (`docs edit a<k> … held: …`) until
 `land --docs-drop a<k>` takes it out, and an edit the next merge needs takes `--docs now`, which flushes the queue in
 the same run. A single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. A `land --watch`
 runs as a background command: in the foreground of the main Session the guard refuses it, since it would hold the turn
