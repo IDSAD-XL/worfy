@@ -1,7 +1,8 @@
 # 06 — GitHub SSO: разбор `X-GitHub-SSO` и `partial-results`, ссылка авторизации в строке Project-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-19T03:51Z
+Branch: worfy-auth-check/06
 Blocked by: 02, 05
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Проблема», пункт «PR inbox»; «Починка», строка SSO; «Решения по
 реализации», 3; «Решения по test-ам»; «Риски», «Гипотеза о GraphQL не подтвердится» и «Токен в выводе»; «Волны»,

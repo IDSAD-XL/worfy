@@ -1,6 +1,6 @@
 // What stands between gh and a Project's repositories (worfy-auth-check ticket 05; spec, implementation
-// decisions, 3): whose token gh takes, and what GitHub answered to it. No SSO here: the X-GitHub-SSO
-// header and `partial-results` are ticket 06. No imports beyond the text of `gh auth status`, nothing run:
+// decisions, 3): whose token gh takes, and what GitHub answered to it, with an organization's SAML SSO
+// (the X-GitHub-SSO header, ticket 06). No imports beyond the text of `gh auth status`, nothing run:
 // the Health check rows (src/main/first-run/checks.ts) run gh and hand its output here.
 //
 // Whose token gh takes (`gh help environment`; spike of ticket 01, "who wins"):
@@ -85,7 +85,12 @@ export type RepoAccess =
   | { kind: 'no-access' }
   /** gh has no token at all (exit 4, "gh auth login"). */
   | { kind: 'no-token' }
-  /** Another 4xx, a 403 that is not the rate limit's; a 403 of SSO is read by ticket 06. */
+  /**
+   * 403 of SAML single sign-on: the token is not authorized for the organization (ticket 06). `organization` and `url`
+   * come from a link that passed ssoLink(); null when the header has none, or one worfy does not open.
+   */
+  | { kind: 'sso'; organization: string | null; url: string | null }
+  /** Another 4xx, a 403 that is neither the rate limit's nor SSO's. */
   | { kind: 'refused'; status: number }
   /** It could not be checked: no network, a timeout, GitHub 5xx or its rate limit (429, or a 403 of it). */
   | { kind: 'unknown'; reason: string }
@@ -153,7 +158,69 @@ export function repoAccess(answer: { output: string } | { failure: string }): Re
   if (code === 404) return { kind: 'no-access' }
   if (code >= 500 || code === 429) return { kind: 'unknown', reason: `GitHub answered HTTP ${code}` }
   if (code === 403 && rateLimited(answer.output, headersOf(answer.output, status.index))) return { kind: 'unknown', reason: "GitHub's rate limit (HTTP 403)" }
+  if (code === 403) {
+    const sso = ssoOf(answer.output)
+    if (sso?.kind === 'required') return { kind: 'sso', organization: sso.organization, url: sso.url }
+    if (SAML.test(answer.output)) return { kind: 'sso', organization: null, url: null }
+  }
   return { kind: 'refused', status: code }
+}
+
+// ── SAML single sign-on (worfy-auth-check ticket 06) ──────────────────────────
+//
+// GitHub's REST answers a token that is not authorized for an organization with SAML SSO with 403 and
+// `X-GitHub-SSO: required; url=<the page that authorizes it>`, and a list that leaves such organizations out
+// with `X-GitHub-SSO: partial-results; organizations=<their ids>` (GitHub's REST documentation, "Authenticating
+// with SAML single sign-on"). gh prints the headers with `-i`, and "Resource protected by organization SAML
+// enforcement" as its own line. Read from the header, as `gh api -i` prints it; without the header, gh's words
+// alone make an SSO refusal without a link.
+// shortcut: written from GitHub's documentation, not from a recorded answer; when ticket 02's tester answer comes,
+// check these against its fixtures.
+
+/** What the `X-GitHub-SSO` header of an answer says. */
+export type Sso =
+  /** The token is not authorized for an organization's SSO: the organization and the link that authorizes it, when both pass ssoLink(). */
+  | { kind: 'required'; organization: string | null; url: string | null }
+  /** The answer leaves out what organizations the token is not authorized for hold: their ids, as GitHub gives them. */
+  | { kind: 'partial-results'; organizations: string[] }
+
+/** gh's and GitHub's words of an organization's SAML enforcement. */
+const SAML = /\bSAML\b/u
+/** The value of `X-GitHub-SSO: required; url=…`. */
+const SSO_REQUIRED = /^required\b(?:\s*;\s*url=(\S+))?/iu
+/** The value of `X-GitHub-SSO: partial-results; organizations=…`. */
+const SSO_PARTIAL = /^partial-results\b(?:\s*;\s*organizations=([\d,\s]*))?/iu
+/** The SSO page of an organization or an enterprise on github.com, and its name (GitHub's login rule). */
+const SSO_PAGE = /^\/(?:orgs|enterprises)\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/sso\/?$/u
+/** The longest link the report takes (`url` of a row's button, src/shared/ipc/first-run.ts). */
+const LINK_MAX = 2000
+
+/**
+ * The link of `X-GitHub-SSO: required` when worfy may show it and open it in the browser, with the organization it
+ * names; null otherwise. The header comes from the network through gh: only GitHub's own https page of an
+ * organization's or an enterprise's SSO passes — no other scheme, host, port or credentials.
+ */
+function ssoLink(raw: string): { organization: string; url: string } | null {
+  if (!URL.canParse(raw)) return null
+  const link = new URL(raw)
+  if (link.protocol !== 'https:' || link.hostname !== 'github.com' || link.port !== '' || link.username !== '' || link.password !== '') return null
+  const page = SSO_PAGE.exec(link.pathname)
+  if (page?.[1] === undefined || link.href.length > LINK_MAX) return null
+  return { organization: page[1], url: link.href }
+}
+
+/** The `X-GitHub-SSO` header of a `gh api -i` answer, or null when it has none (the header, never the body). */
+export function ssoOf(output: string): Sso | null {
+  const status = STATUS_LINE.exec(output)
+  if (status === null) return null
+  const value = headersOf(output, status.index).get('x-github-sso')
+  if (value === undefined) return null
+  const partial = SSO_PARTIAL.exec(value)
+  if (partial !== null) return { kind: 'partial-results', organizations: (partial[1] ?? '').split(',').map((each) => each.trim()).filter((each) => each !== '') }
+  const required = SSO_REQUIRED.exec(value)
+  if (required === null) return null
+  const link = required[1] === undefined ? null : ssoLink(required[1])
+  return { kind: 'required', organization: link?.organization ?? null, url: link?.url ?? null }
 }
 
 /**

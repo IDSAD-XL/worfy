@@ -891,7 +891,8 @@ than five minutes. It reads the Profile's `github.account`, takes that account's
 | `github.account` is empty, gh works with its own token | warn: `github.account is not set` and the source | non-critical | `Use <login>` when exactly one login gh has on github.com may push to every repository |
 | gh has no login for the account | fail: `no gh login for <login>` | critical | `Sign in…`; with `GH_TOKEN` set, a command that runs `gh auth login` without it, as gh refuses to sign in while the variable is set |
 | The token does not work (HTTP 401) | fail: whose token it is | critical | With `GH_TOKEN` of the environment: the command that removes it, and `Use <login>` when it applies; the account's own token with `GH_TOKEN` set: a command that runs `gh auth login` without it |
-| No access (HTTP 404, another 4xx but a 403 of the rate limit) | fail: `no access to <repo> as <login>` | critical | `Use <login>` when another login may push |
+| An organization's SAML single sign-on: HTTP 403 with `X-GitHub-SSO: required`, or gh's words of SAML enforcement | fail: `GitHub refused: the token from <source> is not authorized for <org>`, the step `Authorize the token for <org>` | critical | `Open link`: the page of the header that authorizes the token, in the system's browser; none when the header has no link worfy opens |
+| No access (HTTP 404, another 4xx but a 403 of the rate limit or of SSO) | fail: `no access to <repo> as <login>` | critical | `Use <login>` when another login may push |
 | No network, a timeout, GitHub 5xx or its rate limit (429, or a 403 with `Retry-After`, under 10 % of the limit left, or a message that names a rate limit, as the PR inbox reads it) | unknown: `Couldn't check: <reason>` | non-critical | — |
 
 **A feature's failure.** The PR inbox, the PR badges, the gate queue, Flight recorder, the probe of the review offer and Send of
@@ -921,6 +922,16 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 - **The answer.** `gh api -i` prints the status line, so 401 and 404 are read from it, not from gh's message. gh's own text
   "gh auth login" with exit code 4 means gh has no token at all. The body is never shown; a reason without a status is gh's last
   line, with anything shaped as a token taken out.
+- **SAML single sign-on.** GitHub refuses a token that is not authorized for an organization with SAML SSO with 403 and
+  `X-GitHub-SSO: required; url=<page>`; the row reads the header, never the body. The link comes from the network, so it is
+  offered only when it is an `https://github.com/orgs/<org>/sso` or `https://github.com/enterprises/<name>/sso` page —
+  no other scheme, host, port or credentials, at most 2,000 characters; the organization is named from it, else from the
+  repository's owner. Without the header, gh's words of SAML enforcement make the same row without the button. The link is
+  no secret, but it goes to no log line. A list GitHub answers with `X-GitHub-SSO: partial-results; organizations=<ids>`
+  leaves those organizations out. The PR inbox's search could be such a list, but until the recorded answer of an
+  organization with SAML (worfy-auth-check ticket 02) confirms it, only each repository's REST answer is read: an answer
+  of 200 with `partial-results` stays `ok`, and a search that fails with SAML enforcement is a refused sign-in of the
+  PR inbox, so the row is checked again and the inbox shows its reason.
 - **Use \<login\> asks the stored accounts.** The one login that may push is found as the account step of Add project finds it,
   with `GH_TOKEN` and `GITHUB_TOKEN` set empty for those calls (gh reads an empty one as unset), each account's push asked with its
   own token.
@@ -930,7 +941,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 
 | What | Where |
 |---|---|
-| Whose token gh takes, the answer of `gh api -i`, the commands to copy | `src/main/github/auth-diagnosis.ts` |
+| Whose token gh takes, the answer of `gh api -i`, `X-GitHub-SSO` and its link, the commands to copy | `src/main/github/auth-diagnosis.ts` |
 | The entries of `gh auth status` with their source | `src/main/github/auth-text.ts` |
 | The rows `GitHub accounts` and `GitHub access`, the one login with push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
@@ -940,7 +951,10 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 
 **Main tests.** `test/contract/health-github-access.test.ts`: the cases of the table on the gh stand-in, `Use <login>` through a
 recording `bin/profile-set`, `GitHub accounts` with `GH_TOKEN`, and a known token looked for in every row, message and log line.
-`test/unit/auth-diagnosis.test.ts` and `test/unit/gh-auth-text.test.ts`: the answers gh 2.97 printed, in `test/fixtures/gh-auth/`.
+`test/unit/auth-diagnosis.test.ts` and `test/unit/gh-auth-text.test.ts`: the answers gh 2.97 printed, in `test/fixtures/gh-auth/`;
+the SSO answers there are written from GitHub's documentation until ticket 02's recorded ones come, and every link the row
+must not offer is listed in the unit test. `test/e2e/pr-inbox.spec.ts`: an SSO refusal of the PR inbox turns the Health
+check dot red and the row offers `Open link`.
 `test/unit/github-health.test.ts`: which reasons are a refused sign-in. A feature's message: `test/contract/pr-inbox.test.ts`,
 `test/contract/gate-queue.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/pr-inbox-send.test.ts`,
 `test/contract/review-offer.test.ts`, `test/unit/read-checks.test.ts`.

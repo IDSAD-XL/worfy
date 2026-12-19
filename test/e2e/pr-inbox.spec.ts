@@ -28,6 +28,9 @@ import { ms } from '../time-scale'
 //   over a temporary Harness home, through stand-ins in the temporary Claude home);
 // - Fix checks in the strip of a red PR (worfy-pr-follow ticket 04): a new Session Node whose first message is the
 //   Project's template with the head the stub gives, on the fake agent; a screenshot of the strip in both themes.
+// - an organization's SAML SSO (worfy-auth-check ticket 06): the stub's search and repository answer 403 with
+//   X-GitHub-SSO; the Health check dot turns red and the Project's GitHub access row names the organization with
+//   Open link, which is never clicked (it would open the system's browser).
 // Every name, login and text is invented.
 
 const PROFILE = join(import.meta.dirname, '..', '..', 'harness', 'bin', 'profile')
@@ -891,6 +894,46 @@ test('a sign-in GitHub refused in the PR inbox: the line names it with «Open He
     await expect(row).toBeVisible({ timeout: ms(30_000) })
     await expect(row).not.toHaveAttribute('data-status', 'ok')
     await expect(row).toContainText(ME)
+    expectNoWrite()
+  } finally {
+    await launched.close()
+  }
+})
+
+test("an organization's SAML SSO refuses the PR inbox: the dot turns red, the line and the GitHub access row name the organization, the row offers Open link (worfy-auth-check ticket 06)", async () => {
+  test.setTimeout(ms(180_000))
+  settings(WEB, true)
+  settings(OPS, false)
+  harnessForWeb()
+  // The token of dev-me works, but example-org enforces SAML SSO it is not authorized for: the search and the
+  // repository both answer 403 with X-GitHub-SSO. The link is never clicked here: it would open the system's browser.
+  const link = 'https://github.com/orgs/example-org/sso?authorization_request=0000000000000000'
+  writeFileSync(join(ghDir, 'sso.json'), JSON.stringify({ [WEB_REPO]: `required; url=${link}` }))
+  const launched = await launch()
+  try {
+    const { window } = launched
+    const nav = window.getByRole('navigation', { name: 'Sidebar' })
+    const button = nav.getByRole('button', { name: 'Health check', exact: true })
+
+    await showSidebarSection(window, 'Pull requests')
+    await viewButton(window, 'pull-requests').click()
+    const error = view(window).getByTestId('pr-inbox-error')
+    await expect(error).toHaveAttribute('data-sign-in', 'true', { timeout: ms(30_000) })
+    await expect(button).toHaveAttribute('data-health', 'critical')
+    await expect(button.getByTestId('health-rail-dot')).toHaveAttribute('data-tone', 'critical')
+    // After the re-check the line is the reason of the GitHub access row.
+    await expect(error).toContainText('is not authorized for example-org', { timeout: ms(30_000) })
+
+    await error.getByRole('button', { name: 'Open Health check' }).click()
+    const settingsWindow = window.getByRole('dialog', { name: 'Settings' })
+    await expect(settingsWindow.getByRole('heading', { level: 2 })).toHaveText('Health')
+    const row = settingsWindow.getByTestId('settings-health').locator('[data-check="github-access"][aria-label="GitHub access, web"]')
+    await expect(row).toBeVisible({ timeout: ms(30_000) })
+    await expect(row).toHaveAttribute('data-status', 'fail')
+    await expect(row).toContainText(`the token from gh's keyring for ${ME} is not authorized for example-org`)
+    await expect(row).toContainText('Authorize the token for example-org')
+    await expect(row.getByRole('button', { name: 'Open link' })).toBeVisible()
+    expect(ghCalls().some((args) => args[0] === 'api' && args.includes(`repos/${WEB_REPO}`))).toBe(true)
     expectNoWrite()
   } finally {
     await launched.close()

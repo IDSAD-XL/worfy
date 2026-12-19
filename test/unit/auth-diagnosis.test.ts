@@ -9,6 +9,7 @@ import {
   removeVariableCommand,
   repoAccess,
   signInWithoutVariables,
+  ssoOf,
   sourceText,
   tokenSource,
 } from '../../src/main/github/auth-diagnosis'
@@ -114,8 +115,73 @@ describe('what GitHub answered to gh api -i repos/<owner>/<repo>', () => {
     expect(repoAccess({ failure: '' })).toEqual({ kind: 'unknown', reason: 'gh did not answer' })
   })
 
+  it('the 401 and 404 of the fixtures name X-GitHub-SSO only in Access-Control-Expose-Headers: no SSO is read from them', () => {
+    expect(ssoOf(printed('api-401'))).toBeNull()
+    expect(ssoOf(printed('api-404'))).toBeNull()
+  })
+
   it('a token-shaped word in what gh printed does not reach the reason', () => {
     const answer = repoAccess({ output: `something went wrong with ${SHAPED}` })
     expect(JSON.stringify(answer)).not.toContain(SHAPED.slice(0, 8))
+  })
+})
+
+// SAML single sign-on (worfy-auth-check ticket 06), on the fixtures written from GitHub's documentation until ticket 02's
+// recorded answers come (test/fixtures/gh-auth/README.md).
+describe('X-GitHub-SSO', () => {
+  const LINK = 'https://github.com/orgs/acme/sso?authorization_request=0000000000000000000000000000000000000000'
+  /** A 403 of `gh api -i repos/acme/web` whose X-GitHub-SSO header is `value`. */
+  const refusedWith = (value: string): string => `HTTP/2.0 403 Forbidden\r\nX-Github-Sso: ${value}\r\n\r\n{"message":"Resource protected by organization SAML enforcement."}`
+
+  it('`required; url=…` of the fixture: SSO with the organization and the link to authorize the token', () => {
+    expect(exitOf('api-sso-required')).toBe(1)
+    expect(ssoOf(printed('api-sso-required'))).toEqual({ kind: 'required', organization: 'acme', url: LINK })
+    expect(repoAccess({ output: printed('api-sso-required') })).toEqual({ kind: 'sso', organization: 'acme', url: LINK })
+  })
+
+  it('`partial-results; organizations=…` of the fixture: part of the organizations is hidden, the answer itself is 200', () => {
+    expect(exitOf('search-sso-partial-results')).toBe(0)
+    expect(ssoOf(printed('search-sso-partial-results'))).toEqual({ kind: 'partial-results', organizations: ['1001', '1002'] })
+    // A repository that answers 200 is reached, whatever else is hidden.
+    expect(repoAccess({ output: printed('search-sso-partial-results') })).toEqual({ kind: 'ok' })
+  })
+
+  it('an answer without the header: the reading of ticket 05 unchanged', () => {
+    expect(ssoOf('HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{}')).toBeNull()
+    expect(repoAccess({ output: 'HTTP/2.0 403 Forbidden\r\n\r\n{}' })).toEqual({ kind: 'refused', status: 403 })
+    // A header-shaped line in the body is not a header.
+    expect(repoAccess({ output: `HTTP/2.0 403 Forbidden\r\n\r\nX-Github-Sso: required; url=${LINK}` })).toEqual({ kind: 'refused', status: 403 })
+  })
+
+  it("a 403 with gh's words of SAML enforcement but no header: SSO without a link", () => {
+    expect(repoAccess({ output: 'HTTP/2.0 403 Forbidden\r\n\r\n{}\ngh: Resource protected by organization SAML enforcement. (HTTP 403)' })).toEqual({ kind: 'sso', organization: null, url: null })
+  })
+
+  it('`required` without a url, or with one of an enterprise: SSO, the organization from the link when there is one', () => {
+    expect(repoAccess({ output: refusedWith('required') })).toEqual({ kind: 'sso', organization: null, url: null })
+    const enterprise = 'https://github.com/enterprises/acme-corp/sso?authorization_request=0000'
+    expect(repoAccess({ output: refusedWith(`required; url=${enterprise}`) })).toEqual({ kind: 'sso', organization: 'acme-corp', url: enterprise })
+  })
+
+  // The link is shown to the user and opened in the browser: only GitHub's own https page of an organization's SSO.
+  it.each([
+    ['http, not https', 'http://github.com/orgs/acme/sso?authorization_request=0000'],
+    ['another host', 'https://evil.example/orgs/acme/sso?authorization_request=0000'],
+    ['a host that only starts with github.com', 'https://github.com.evil.example/orgs/acme/sso'],
+    ['a subdomain of github.com', 'https://gist.github.com/orgs/acme/sso'],
+    // Joined here so that no address-shaped text sits in the source (scripts/check-personal.mjs).
+    ['credentials before the host', ['https://github.com', 'evil.example/orgs/acme/sso'].join('@')],
+    ['a user name on github.com', ['https://user', 'github.com/orgs/acme/sso'].join('@')],
+    ['a port', 'https://github.com:8443/orgs/acme/sso'],
+    ['another page of github.com', 'https://github.com/login/oauth/authorize?client_id=0000'],
+    ['another scheme', 'javascript:alert(1)'],
+    ['not an address', 'not-a-url'],
+    ['more than the report takes', `https://github.com/orgs/acme/sso?authorization_request=${'0'.repeat(2000)}`],
+  ])('a link with %s is not offered: SSO without a link', (_, url) => {
+    expect(repoAccess({ output: refusedWith(`required; url=${url}`) })).toEqual({ kind: 'sso', organization: null, url: null })
+  })
+
+  it('the header name compares without case, as HTTP has it', () => {
+    expect(ssoOf(`HTTP/2.0 403 Forbidden\r\nx-github-sso: required; url=${LINK}\r\n\r\n{}`)).toEqual({ kind: 'required', organization: 'acme', url: LINK })
   })
 })
