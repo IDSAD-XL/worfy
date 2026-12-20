@@ -300,7 +300,8 @@ labelled `codex`. Resume of such a Node, or of its history row, continues the sa
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
 **Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
-The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md).
+The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). Right after them, the chip «Habits · N» manages the
+owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's

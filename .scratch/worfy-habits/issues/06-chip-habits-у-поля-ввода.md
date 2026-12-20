@@ -1,7 +1,8 @@
 # 06: Chip «Habits · N» у поля ввода и команда «Add habit…»
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T16:48Z
+Branch: worfy-habits/06
 Blocked by: 02
 Source: [spec.md](../spec.md), «Что делаем», 4; «Решения владельца», 3
 

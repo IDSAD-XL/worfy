@@ -61,6 +61,9 @@
 // the Epic overview over the whole main area (epic-overview/open.ts). A read, so a read-only screen keeps it.
 // "Library" (worfy-results ticket 06) opens Library over any view, the Canvas too, on the Results of the open Project
 // (results/library-store.ts). A read, so a read-only screen keeps it.
+// "Add habit…" (worfy-habits ticket 06) shows the Session view and opens the popover of its chip «Habits · N» with the
+// focus in the new Habit's field (session/composer/Habits.tsx, habits-asks.ts); without a running Session of the Project there is no
+// chip, and the row says so. A window of a Linked machine has no such command: the Habit channels are local.
 import type { AdrEntry } from '../../shared/ipc/docs'
 import type { ProjectView } from '../../shared/ipc/projects'
 import type { HistorySession } from '../../shared/ipc/claude-home'
@@ -94,6 +97,7 @@ import { linkStateNow, reconnectMachine } from '../machines/useMachines'
 import { openProject } from '../projects/useProjects'
 import { openLibrary } from '../results/library-store'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
+import { openAddHabit } from '../session/composer/habits-asks'
 import { openOrchestrator, openSession, setView } from '../session/navigation'
 import { openHealthCheck, openSettings } from '../settings/settings-window'
 import { openFirstRun } from '../shell/first-run-store'
@@ -304,6 +308,23 @@ function actionCommands({ project, createItems, readOnly, gateQueue, now }: Comm
       run: async () => {
         const result = await invoke('actions.gateQueue', { projectId })
         return result.ok ? undefined : failureReason('actions.gateQueue', result.error)
+      },
+    })
+  }
+  // «Add habit…» (worfy-habits ticket 06): the popover of the chip «Habits · N» under the input field of the Session view,
+  // with the focus in the new Habit's field (session/composer/Habits.tsx). The chip is there only for a running Session
+  // of a Project; a window of a Linked machine has none (the Habit channels are local), so it has no command either.
+  if (windowMachine() === null) {
+    commands.push({
+      id: 'add-habit',
+      group: 'Action',
+      title: 'Add habit…',
+      detail: 'A phrase worfy adds to each of your messages',
+      keys: ['habit', 'habits', 'add habit', 'always do'],
+      run: () => {
+        if (!openAddHabit()) return Promise.resolve('Open a running Session of this Project first: its Habits are under the input field.')
+        setView('session')
+        return undefined
       },
     })
   }

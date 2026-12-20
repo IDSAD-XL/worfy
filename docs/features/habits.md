@@ -2,8 +2,8 @@
 
 A **Habit** is one short phrase of the owner, an instruction such as "If the port you need is taken, kill the process
 on it and go on without asking." A Habit is meant to be appended to the owner's messages of a Session, so that the model
-takes it as the owner's own words. This page covers how Habits are stored and what limits they have; the store does
-not yet feed any message. New to the terms: start with [Concepts](concepts.md).
+takes it as the owner's own words. This page covers how Habits are stored, what limits they have and where the owner
+manages them; the store does not yet feed any message. New to the terms: start with [Concepts](concepts.md).
 
 ## Habit
 
@@ -63,3 +63,37 @@ list.
 - Tests: `test/contract/habits-store.test.ts`, which also checks that no other channel, Card API operation or canvas
   tool names a Habit, that nothing outside the IPC handlers calls the store's writes and that no module outside the
   store names `habits.json`.
+
+## The Habits chip
+
+### Behaviour
+
+**The chip.** Under the input field of a Session, right after the Model, Effort and Permissions pickers, a chip reads
+«Habits · N»: N counts the enabled Habits the Session's Project sees, its own and those of every Project. The chip is
+not there while no Session runs, for a Session without a Project, nor in a window of a Linked machine.
+
+**The popover.** A press on the chip opens a popover over it with every Habit the Project sees, in the order above.
+Each row has:
+
+- a switch that turns the Habit on or off;
+- its text in a one-line field: Enter saves the edit, and the field goes back to the saved text when it loses the
+  focus;
+- the scope, **This Project** or **All Projects**: a press moves the Habit;
+- **Remove** (×).
+
+Below the list, the field **+ New habit** adds a Habit of this Project with Enter; an empty field adds nothing. A
+counter beside it shows the characters typed out of 120, and neither this field nor a Habit's text takes a 121st
+character (an emoji counts as one). When the store refuses a change, such as a text that is too short or an eleventh
+enabled Habit, its reason shows as text at the bottom of the popover and the field keeps what was typed. Esc closes
+the popover.
+
+**Add habit….** The Command palette command «Add habit…» shows the Session view and opens the same popover with the
+focus in the **+ New habit** field. Without a running Session of the Project in the Session view, the command says so
+instead. A window of a Linked machine has no such command.
+
+### Implementation
+
+- `src/renderer/session/composer/Habits.tsx`: the chip and its popover, an item of the input field's bar (order 11, on
+  the controls line). `src/renderer/session/composer/habits-asks.ts`: `openAddHabit()`, what the palette calls. Styles: `src/renderer/session/composer/habits.css`.
+- `src/renderer/palette/commands.ts`: the command «Add habit…».
+- Tests: `test/unit/habits-chip.test.tsx`.
