@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { ModelOption, SettingsChange } from '../../../shared/agent/settings'
 import { invoke } from '../../ipc'
 import { useReadOnly } from '../../projects/useProjects'
+import { Habits } from '../HabitsChip'
 import { Popover } from '../../theme/kit/Popover'
 import { Select, SelectChevron, type SelectOption } from '../../theme/Select'
 import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../cache-lines'
@@ -32,6 +33,9 @@ import type { ComposerItemProps } from './index'
 // Each model of the list other than the Session's says, on its right and in its tooltip, what a switch to it re-reads
 // (worfy-limits-ledger ticket 11, cache-lines.ts): «Switching to Sonnet re-reads ≈180K tokens of this conversation
 // (≈0.7% of the week)». The switch itself asks nothing more.
+//
+// After Permissions stands the chip «Habits · N» of the Session's Project (../HabitsChip.tsx, worfy-habits ticket 06):
+// inside the pickers, so the bar counts it in their 420 px and breaks into lines where it did without it.
 
 export const order = 10
 
@@ -451,6 +455,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
         options={presetOptions}
         onChange={(mode) => configure({ permissionMode: mode })}
       />
+      <Habits projectId={projectId} />
       {error !== null ? (
         <span className="w-pickers__error" role="alert" title={error} data-testid="pickers-error">
           not applied

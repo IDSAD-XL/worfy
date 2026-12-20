@@ -1,0 +1,117 @@
+/* The chip «Habits · N» and its popover (HabitsChip.tsx, worfy-habits ticket 06). The chip is the shared Select's button
+   (theme/select.css), as the pickers it stands in, and never narrower than its text; the popover keeps the frame of the effort picker's (session.css,
+   .w-effort__popover), the scope is the shared segmented control (theme/primitives.css). Values come from tokens.css. */
+.w-habits {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* The chip stands inside the pickers (composer/Pickers.tsx), and its caption «Habits ·» goes with the permission
+   mode's, the last caption of the pickers to go (session.css): while they lay out the step without it (data-probe) and
+   once they show it (the button's --bare class). */
+.w-pickers[data-probe~='permissions'] .w-habits__caption,
+.w-pickers:not([data-probe]):has(.w-pickers__select--permissions.w-pickers__select--bare) .w-habits__caption {
+  display: none;
+}
+
+.w-kit-popover.w-habits__popover {
+  width: 420px;
+  max-height: min(420px, var(--available-height));
+  box-sizing: border-box;
+  padding: 10px var(--space-3) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  color: var(--text);
+}
+
+.w-habits__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 6px;
+  font-size: var(--text-12);
+}
+
+.w-habits__caption {
+  color: var(--text-muted);
+}
+
+.w-habits__summary {
+  font-weight: 600;
+}
+
+.w-habits__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.w-habits__row,
+.w-habits__new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.w-habits__row[data-enabled='false'] .w-habits__input,
+.w-habits__row[data-over] .w-habits__input {
+  color: var(--text-muted);
+}
+
+/* An enabled Habit past the limit of the message (HabitsChip.tsx): muted, with its note at the end of the row. */
+.w-habits__over {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  white-space: nowrap;
+}
+
+.w-habits__switch {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* One line of text, as tall as the Select's button. */
+.w-habits__input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-12);
+}
+
+.w-habits__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.w-habits__row .w-segmented {
+  font-size: var(--text-11);
+}
+
+.w-habits__count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-habits__error {
+  margin: var(--space-2) 0 0;
+  color: var(--blocked-text);
+  font-size: var(--text-11);
+}
