@@ -1,7 +1,7 @@
 # 01: Отчёт эксперимента «верит ли модель», ADR-0126 и термин Habit
 
 Type: task
-Status: claimed 2026-12-20T15:58Z
+Status: done 2026-12-20T16:05Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Эксперимент», «Решения владельца 2026-12-20»
 
@@ -27,8 +27,11 @@ Opus 5.5. Результаты и скрипт — в папке Orchestrator-а
 ## Готово, когда
 
 - [ ] `report.md` содержит таблицу по всем вариантам с числами из `results.jsonl` и стоимость прогона.
+  - evidence: commit pass · report.md: table of all 16 scenario × variant rows, numbers from results.jsonl (66 runs), recorded cost 4.99 USD · - - · 315271a66316585972bd6148cadd487558e1fb2d
 - [ ] ADR-0126 принят в `docs/adr/`, номер не занят открытыми PR.
+  - evidence: commit pass · docs/adr/0126-habits-in-the-users-message.md; no open PR touches docs/adr/0126 · - - · 315271a66316585972bd6148cadd487558e1fb2d
 - [ ] `CONTEXT.md` определяет Habit; `node scripts/check-personal.mjs` — exit 0; в `results.jsonl` нет путей машины.
+  - evidence: test-run pass · CONTEXT.md defines Habit; node scripts/check-personal.mjs exit 0; grep /Users|/var/folders in results.jsonl: 0 · mac - · 315271a66316585972bd6148cadd487558e1fb2d
 
 ## Test-ы
 
