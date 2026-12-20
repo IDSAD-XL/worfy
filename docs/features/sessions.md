@@ -314,8 +314,14 @@ The choice is saved per Node. A damaged saved field falls back to its default.
 **Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
 
 - Allow: this one call.
-- Always allow: this tool, for the rest of this Session. It also settles other open requests for the same tool. It survives
-  a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the user's settings.
+- Always allow: this operation, for the rest of this Session. The button says what it remembers. Bash and PowerShell:
+  "Always allow this command", the exact command string; another command of the same tool asks again. Edit, MultiEdit,
+  Write and NotebookEdit: "Always allow edits of this file", that tool on that file path. WebFetch: "Always allow this
+  host", the host of the URL. Any other tool (MCP tools, WebSearch, Task and the rest): "Always allow this tool", the tool
+  by its name, since its input names no one stable target. A shell or file call whose input has no command or path
+  offers no Always allow. It also settles other open requests of the same operation, not those of another command or
+  file. It survives a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the
+  user's settings. A remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then

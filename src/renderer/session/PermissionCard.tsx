@@ -15,8 +15,8 @@ import { useSessionLog } from './store'
 // the folder under it; one that lists file changes shows the files, one per line. The answer — the
 // option's id — goes to main with `agent.permission`; once the request is resolved (answered here,
 // or refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An
-// option of kind `allow_always` covers the subject until the end of this Session only
-// (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
+// option of kind `allow_always` covers what its label names (Claude: this command, file, host or tool;
+// Codex: the subject) until the end of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
 // the Project's list in Project settings, and the card says so.
 //
@@ -84,10 +84,14 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
   return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${request.productWrite.folder}` : RESOLVED[option.kind]
 }
 
-/** The tooltip of an `allow_always` button: until the Session ends, or for good in a Product Session's folder. */
+/**
+ * The tooltip of an `allow_always` button: until the Session ends, or for good in a Product Session's folder. What
+ * it remembers is the button's own label (Claude: this command, this file, this host or this tool, worfy-polish
+ * ticket 253), not the subject: the subject of a Claude request is the whole tool.
+ */
 function alwaysTooltip(request: PermissionRequestEvent): string {
   return request.productWrite === undefined
-    ? `Allow ${request.subject} until this Session ends`
+    ? 'Until this Session ends'
     : `Product Session may write in ${request.productWrite.folder} from now on; remove the folder in Project settings`
 }
 

@@ -98,14 +98,56 @@ export const unattendedDeniedMessage = (reason: string): string =>
 
 /**
  * The answers Claude offers to a permission request (ticket 21): this call; this call and every later
- * call of the same tool until the Session ends; no. Their ids are those `agent.permission` took before
- * worfy-multi-vendor ticket 14.
+ * call of the same operation until the Session ends (claudeAlwaysScope: the command, the file, the
+ * host or the tool, worfy-polish ticket 253); no. Their ids are those `agent.permission` took before
+ * worfy-multi-vendor ticket 14. The label of `always_allow` here is the generic one; a request carries
+ * the label of its own scope.
  */
 export const CLAUDE_PERMISSION_OPTIONS: readonly PermissionOption[] = [
   { id: 'allow', label: 'Allow', kind: 'allow' },
   { id: 'always_allow', label: 'Always allow', kind: 'allow_always' },
   { id: 'deny', label: 'Deny', kind: 'deny' },
 ]
+
+/** Claude Code's shell tools: "Always allow" remembers the tool and the exact command. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
+/** Claude Code's file tools and the input field that names the file: "Always allow" remembers the tool and the file. */
+const FILE_TOOLS: Readonly<Record<string, string>> = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' }
+
+/** What an "Always allow" of one call remembers, and what its button says; null: no "Always allow" for it. */
+export interface AlwaysScope {
+  /** The gate's key (PermissionAsk.remember): the tool, then the target after a NUL, which no tool name holds. */
+  key: string
+  label: string
+}
+
+const scopeKey = (toolName: string, target: string): string => `${toolName}\u0000${target}`
+
+/**
+ * What "Always allow" of a call of `toolName` with `input` remembers (worfy-polish ticket 253): a shell
+ * tool — its exact command; a file tool — its file; WebFetch — the URL's host (a URL with no host or an
+ * invalid one: the URL itself); any other tool (MCP, WebSearch, Task, Read…) — the tool, as its input has no one stable
+ * target. A shell or file tool whose input has no such string gets no "Always allow": a key without a
+ * target would cover calls nobody saw.
+ */
+export function claudeAlwaysScope(toolName: string, input: Record<string, unknown>): AlwaysScope | null {
+  if (SHELL_TOOLS.has(toolName)) {
+    const command = input['command']
+    return typeof command === 'string' && command !== '' ? { key: scopeKey(toolName, command), label: 'Always allow this command' } : null
+  }
+  const field = FILE_TOOLS[toolName]
+  if (field !== undefined) {
+    const path = input[field]
+    return typeof path === 'string' && path !== '' ? { key: scopeKey(toolName, path), label: 'Always allow edits of this file' } : null
+  }
+  if (toolName === 'WebFetch') {
+    const url = input['url']
+    if (typeof url !== 'string' || url === '') return null
+    const host = URL.canParse(url) ? new URL(url).host : ''
+    return { key: scopeKey(toolName, host !== '' ? host : url), label: 'Always allow this host' }
+  }
+  return { key: toolName, label: 'Always allow this tool' }
+}
 
 const CANCELLED: PermissionAnswer = { behavior: 'deny', message: CANCELLED_MESSAGE, interrupt: true }
 
@@ -124,8 +166,9 @@ function suggestionSummaries(suggestions: readonly unknown[] | undefined): { typ
 
 /**
  * canUseTool of an attended Session: each call becomes a neutral permission request of the Session's
- * gate `asker`, with the tool as its subject and Claude's options ("Always allow" left out when Claude
- * Code says it must not be offered); AskUserQuestion with questions worfy can read becomes questions.
+ * gate `asker`, with the tool as its subject and Claude's options; "Always allow" remembers the call's
+ * operation (claudeAlwaysScope) and is left out when Claude Code says it must not be offered or the
+ * call has no target to remember; AskUserQuestion with questions worfy can read becomes questions.
  * No answer passes `updatedPermissions`: the suggestions Claude Code offers write to settings files
  * or switch the mode, so worfy applies none of them and keeps its own list on the gate instead.
  */
@@ -138,9 +181,11 @@ export function claudeCanUseTool(asker: PermissionAsker): CanUseToolHandler {
       if (reply.outcome === 'answered') return { behavior: 'allow', updatedInput: { ...input, answers: reply.answers } }
       return reply.outcome === 'declined' ? { behavior: 'deny', message: QUESTION_DECLINED_MESSAGE } : CANCELLED
     }
-    const offered = options.suppressAlwaysAllowRule === true ? CLAUDE_PERMISSION_OPTIONS.filter((option) => option.kind !== 'allow_always') : CLAUDE_PERMISSION_OPTIONS
+    const scope = options.suppressAlwaysAllowRule === true ? null : claudeAlwaysScope(toolName, input)
+    const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
     const picked = await asker.ask({
       subject: toolName,
+      ...(scope === null ? {} : { remember: scope.key }),
       toolName,
       toolUseId: text(options.toolUseID),
       input,
@@ -148,7 +193,7 @@ export function claudeCanUseTool(asker: PermissionAsker): CanUseToolHandler {
       description: text(options.description),
       blockedPath: text(options.blockedPath),
       suggestions: suggestionSummaries(options.suggestions),
-      options: offered.map((option) => ({ ...option })),
+      options: offered,
       signal: options.signal,
     })
     if (picked === null) return CANCELLED

@@ -79,7 +79,8 @@ export type ContextUsage = z.output<typeof contextUsageSchema>
 
 /**
  * What an option of a permission request does: lets this one request through (`allow`), lets it and
- * every later request of the same subject in this Session through (`allow_always`), or refuses it
+ * every later request of the same operation in this Session through (`allow_always`: Claude — the same
+ * command, file, host or tool, worfy-polish ticket 253; Codex — the same subject), or refuses it
  * (`deny`). The transcript styles the option's button by it.
  */
 export const permissionOptionKindSchema = z.enum(['allow', 'allow_always', 'deny'])
@@ -88,7 +89,8 @@ export type PermissionOptionKind = z.infer<typeof permissionOptionKindSchema>
 /**
  * One answer a Vendor offers to a permission request, in its own words (ADR-0094 item 2): `id` goes
  * back to the Vendor through `agent.permission`, `label` is the button's text. Claude offers Allow,
- * Always allow and Deny (src/main/vendors/claude/session.ts).
+ * Always allow this command / edits of this file / this host / this tool, and Deny
+ * (src/main/vendors/claude/session.ts).
  */
 export const permissionOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1), kind: permissionOptionKindSchema })
 export type PermissionOption = z.output<typeof permissionOptionSchema>

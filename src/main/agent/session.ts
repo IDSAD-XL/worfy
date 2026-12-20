@@ -303,7 +303,7 @@ export class Session {
    */
   private readonly mcpOff = new Map<string, McpServerRow>()
   private readonly queue = new MessageQueue((snapshot) => this.emit({ type: 'queue', ...snapshot }))
-  /** The Session's permission requests and the subjects "Always allow" covers, across its processes. */
+  /** The Session's permission requests and what "Always allow" covers (the commands, files, hosts, tools), across its processes. */
   private readonly permissions = new PermissionGate(
     (event) => this.emit(event),
     (pending) => this.permissionsChanged(pending),

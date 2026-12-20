@@ -101,6 +101,15 @@ describe('the permission card', () => {
     expect(within(card).getByTestId('permission-deny').textContent).toBe('Deny')
   })
 
+  // worfy-polish ticket 253: the label says what "Always allow" remembers; the tooltip must not say the whole tool.
+  it('shows the label of the "Always allow" option as given, and its tooltip names no tool', async () => {
+    const options: Request['options'] = [{ id: 'allow', label: 'Allow', kind: 'allow' }, { id: 'always_allow', label: 'Always allow this command', kind: 'allow_always' }, { id: 'deny', label: 'Deny', kind: 'deny' }]
+    await renderTranscript([request({ options })])
+    const always = within(screen.getByTestId('permission-card')).getByTestId('permission-always-allow')
+    expect(always.textContent).toBe('Always allow this command')
+    expect(always.getAttribute('title')).toBe('Until this Session ends')
+  })
+
   it('draws Allow as the primary Button, Always allow as the secondary, Deny as the quiet danger one', async () => {
     await renderTranscript([request()])
     const card = screen.getByTestId('permission-card')

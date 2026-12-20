@@ -1,6 +1,7 @@
 // Permission requests of a Session through the `agent.*` IPC channels, on the fake agent (ticket 21):
 // canUseTool asks the renderer (`permission_request`), `agent.permission` answers it. "Allow" lets
-// one call through, "Always allow" the tool until the end of this Session only, "Deny" tells the
+// one call through, "Always allow" that command (file, host; worfy-polish ticket 253) until the end of
+// this Session only, "Deny" tells the
 // model the user refused; Interrupt, closing the Session and a crash of Claude Code refuse a request
 // nobody answered.
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
@@ -173,23 +174,29 @@ describe('a permission request', () => {
     expect(states.slice(states.indexOf('busy'))).toEqual(['busy', 'needs_permission', 'busy', 'needs_permission', 'busy', 'idle'])
   })
 
-  it('"Always allow" covers the tool for the rest of this Session only: not another Session, not after Resume', async () => {
+  it('"Always allow" covers that command for the rest of this Session only: not another command, not another Session, not after Resume', async () => {
     const h = await harness('permission')
     const id = await h.start()
     await h.ok('agent.send', { sessionId: id, text: 'build it' })
     await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(1))
     const first = h.ofType('permission_request')[0]
+    expect(first?.options.find((option) => option.id === 'always_allow')?.label).toBe('Always allow this command')
     await h.ok('agent.permission', { sessionId: id, requestId: first?.requestId, decision: 'always_allow' })
+    // The second Bash call, another command, asks.
+    await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(2))
+    const second = h.ofType('permission_request')[1]
+    expect(second).toMatchObject({ subject: 'Bash', input: { command: 'ls -la build' } })
+    expect(h.registry.get(id).state).toBe('needs_permission')
+    await h.ok('agent.permission', { sessionId: id, requestId: second?.requestId, decision: 'always_allow' })
     await vi.waitFor(() => expect(h.registry.get(id).state).toBe('idle'))
-    // The second Bash call, another command, went through without a request.
-    expect(h.ofType('permission_request')).toHaveLength(1)
     expect(h.permissions().map((each) => each.result.behavior)).toEqual(['allow', 'allow'])
     expect(h.permissions().every((each) => !('updatedPermissions' in each.result))).toBe(true)
 
-    // The next turn of the same Session asks for nothing either.
+    // The next turn of the same Session, the same two commands, asks for nothing.
     await h.ok('agent.send', { sessionId: id, text: 'again' })
     await vi.waitFor(() => expect(h.ofType('result')).toHaveLength(2))
-    expect(h.ofType('permission_request')).toHaveLength(1)
+    expect(h.ofType('permission_request')).toHaveLength(2)
+    expect(h.permissions().map((each) => each.result.behavior)).toEqual(['allow', 'allow', 'allow', 'allow'])
     const sdkId = h.registry.get(id).sdkId
     expect(sdkId).not.toBeNull()
 
@@ -223,6 +230,8 @@ describe('a permission request', () => {
     await h.ok('agent.send', { sessionId: id, text: 'build it' })
     await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(1))
     await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[0]?.requestId, decision: 'always_allow' })
+    await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(2))
+    await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[1]?.requestId, decision: 'always_allow' })
     await vi.waitFor(() => expect(h.registry.get(id).state).toBe('idle'))
 
     expect(await mtimes()).toEqual(before)
@@ -240,17 +249,22 @@ describe('a permission request', () => {
     expect(h.ofType('state').at(-1)?.state).toBe('closed')
   })
 
-  it('"Always allow" covers only the tool it was given: Write in the same Session still asks', async () => {
+  it('"Always allow" covers only the command it was given: another Bash command and Write in the same Session still ask', async () => {
     const h = await harness('permission-two-tools')
     const id = await h.start()
     await h.ok('agent.send', { sessionId: id, text: 'build and write notes' })
     await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(1))
     await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[0]?.requestId, decision: 'always_allow' })
 
-    // The second Bash call goes through; the Write call after it asks.
+    // The second Bash call, another command, asks; so does the Write call after it.
     await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(2))
-    const write = h.ofType('permission_request')[1]
+    const bash = h.ofType('permission_request')[1]
+    expect(bash).toMatchObject({ toolName: 'Bash', input: { command: 'ls -la build' } })
+    await h.ok('agent.permission', { sessionId: id, requestId: bash?.requestId, decision: 'allow' })
+    await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(3))
+    const write = h.ofType('permission_request')[2]
     expect(write).toMatchObject({ toolName: 'Write', input: { content: 'done' } })
+    expect(write?.options.find((option) => option.id === 'always_allow')?.label).toBe('Always allow edits of this file')
     expect(h.registry.get(id).state).toBe('needs_permission')
     expect(h.permissions().map((each) => [each.toolName, each.result.behavior])).toEqual([
       ['Bash', 'allow'],
@@ -378,19 +392,21 @@ describe('after Claude Code died and the Session was started again by the next s
   // Decided in this ticket (worfy-reliability 01): "Always allow" lasts until the Session ends, as the
   // permission card says; a crash does not end the Session, so the list stays (permissions.ts).
   // Closing the Session and resuming it starts with an empty list (the test of "Always allow" above).
-  it('"Always allow" given before the crash still covers the tool in the new process of the same Session, and no other tool', async () => {
+  it('"Always allow" given before the crash still covers its commands in the new process of the same Session, and nothing else', async () => {
     const scripts = await scriptsWithCrashAfterTurn()
     const h = await harness((request) => (request.resume === undefined ? 'permission-then-crash' : 'permission'), undefined, scripts)
     const id = await h.start()
     await h.ok('agent.send', { sessionId: id, text: 'build it' })
-    await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(1))
-    await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[0]?.requestId, decision: 'always_allow' })
+    for (const count of [1, 2]) {
+      await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(count))
+      await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[count - 1]?.requestId, decision: 'always_allow' })
+    }
     await vi.waitFor(() => expect(h.registry.get(id).state).toBe('error'))
 
     await h.ok('agent.send', { sessionId: id, text: 'build it again' })
     await vi.waitFor(() => expect(h.ofType('result')).toHaveLength(2))
     await vi.waitFor(() => expect(h.registry.get(id).state).toBe('idle'))
-    expect(h.ofType('permission_request')).toHaveLength(1)
+    expect(h.ofType('permission_request')).toHaveLength(2)
     expect(h.permissions().map((each) => [each.toolName, each.result.behavior])).toEqual([
       ['Bash', 'allow'],
       ['Bash', 'allow'],
@@ -398,9 +414,9 @@ describe('after Claude Code died and the Session was started again by the next s
       ['Bash', 'allow'],
     ])
     expect(messagesPerProcess(h.calls)).toEqual([['build it'], ['build it again']])
-    // The Session's own gate holds Bash alone: any other tool still asks.
+    // The Session's own gate holds the two commands alone: any other command or tool still asks.
     const session = h.registry.get(id) as unknown as { permissions: PermissionGate }
-    expect(session.permissions.alwaysAllowed()).toEqual(['Bash'])
+    expect(session.permissions.alwaysAllowed()).toEqual(['Bash\u0000mkdir -p build/one', 'Bash\u0000ls -la build'])
   })
 
   it('an unattended Session started again after a crash still refuses every call at once', async () => {
@@ -533,28 +549,31 @@ describe('PermissionGate', () => {
     expect(events.map((event) => event.type)).toEqual(['permission_request', 'permission_resolved'])
   })
 
-  it('"Always allow" also allows the requests for the same tool already open, and no other tool\'s', async () => {
+  it('"Always allow" also allows the requests for the same command already open, and no other command\'s or tool\'s', async () => {
     const events: AgentEvent[] = []
     const counts: number[] = []
     const gate = new PermissionGate((event) => events.push(event), (pending) => counts.push(pending))
     const first = claudeCanUseTool(gate)('Bash', { command: 'ls' }, options())
-    const second = claudeCanUseTool(gate)('Bash', { command: 'pwd' }, options())
+    const second = claudeCanUseTool(gate)('Bash', { command: 'ls', description: 'List again' }, options())
+    const other = claudeCanUseTool(gate)('Bash', { command: 'pwd' }, options())
     const write = claudeCanUseTool(gate)('Write', { file_path: '/tmp/x' }, options())
     const ids = events.flatMap((event) => (event.type === 'permission_request' ? [event.requestId] : []))
-    expect(gate.pending).toBe(3)
+    expect(gate.pending).toBe(4)
 
     expect(gate.answer(ids[0] ?? '', 'always_allow')).toBe(true)
     expect(await first).toEqual({ behavior: 'allow', updatedInput: { command: 'ls' } })
-    expect(await second).toEqual({ behavior: 'allow', updatedInput: { command: 'pwd' } })
-    expect(gate.pending).toBe(1)
+    expect(await second).toEqual({ behavior: 'allow', updatedInput: { command: 'ls', description: 'List again' } })
+    expect(gate.pending).toBe(2)
     expect(events.filter((event) => event.type === 'permission_resolved')).toEqual([
       { type: 'permission_resolved', requestId: ids[0], decision: 'always_allow' },
       { type: 'permission_resolved', requestId: ids[1], decision: 'always_allow' },
     ])
-    expect(counts.at(-1)).toBe(1)
-    // The Write request still waits for its own answer.
+    expect(counts.at(-1)).toBe(2)
+    // The other command and the Write request still wait for their own answers.
     expect(gate.answer(ids[1] ?? '', 'allow')).toBe(false)
-    expect(gate.answer(ids[2] ?? '', 'deny')).toBe(true)
+    expect(gate.answer(ids[2] ?? '', 'allow')).toBe(true)
+    expect(await other).toEqual({ behavior: 'allow', updatedInput: { command: 'pwd' } })
+    expect(gate.answer(ids[3] ?? '', 'deny')).toBe(true)
     expect(await write).toEqual({ behavior: 'deny', message: DENIED_MESSAGE })
   })
 
@@ -965,7 +984,7 @@ describe("the question about a Product Session's write outside its folder", () =
     // question settled by the gate's list.
     expect(gate.answer(opened(events)[1]?.requestId ?? '', 'always_allow_folder')).toBe(true)
     expect(await outside).toBe('always')
-    expect(gate.alwaysAllowed()).toEqual(['Write'])
+    expect(gate.alwaysAllowed()).toEqual(['Write\u0000/repo/docs/product/a.md'])
     const next = asker(question())
     expect(gate.pending).toBe(1)
     expect(gate.answer(opened(events)[2]?.requestId ?? '', 'deny')).toBe(true)

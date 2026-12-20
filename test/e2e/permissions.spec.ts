@@ -68,7 +68,7 @@ async function send(view: Locator, text: string): Promise<void> {
   await field.press('Enter')
 }
 
-test('a card asks before Bash: Allow lets the call run, Deny tells the model, Always allow covers Bash for the rest of the Session', async () => {
+test('a card asks before Bash: Allow lets the call run, Deny tells the model, Always allow covers that command for the rest of the Session', async () => {
   const app = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'permission', WORFY_AGENT_LOG: log } })
   try {
     const { window } = app
@@ -101,16 +101,21 @@ test('a card asks before Bash: Allow lets the call run, Deny tells the model, Al
       { behavior: 'deny', message: 'The user denied this tool call in worfy.' },
     ])
 
-    // "Always allow" on the next turn's first Bash call: its second call, another command, asks nothing.
+    // "Always allow this command" on the next turn's first Bash call: its second call, another command, still asks
+    // (worfy-polish ticket 253).
     await send(view, 'again')
     await expect(cards).toHaveCount(3)
+    await expect(cards.nth(2).getByTestId('permission-always-allow')).toHaveText('Always allow this command')
     await cards.nth(2).getByTestId('permission-always-allow').click()
+    await expect(cards).toHaveCount(4)
+    await expect(cards.nth(3).getByTestId('permission-input')).toHaveText('ls -la build')
+    await cards.nth(3).getByTestId('permission-always-allow').click()
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(2)
-    await expect(cards).toHaveCount(3)
-    // Nor does the turn after it.
+    await expect(cards).toHaveCount(4)
+    // The turn after it, the same two commands, asks nothing.
     await send(view, 'third')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(3)
-    await expect(cards).toHaveCount(3)
+    await expect(cards).toHaveCount(4)
     expect(answers().slice(2).map((answer) => answer?.behavior)).toEqual(['allow', 'allow', 'allow', 'allow'])
   } finally {
     await app.close()
