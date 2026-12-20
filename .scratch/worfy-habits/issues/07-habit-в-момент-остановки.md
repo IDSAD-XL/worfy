@@ -1,7 +1,8 @@
 # 07: «Больше не спрашивай такое»: Habit из вопроса агента
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T18:15Z
+Branch: worfy-habits/07
 Blocked by: 02, 06
 Source: [spec.md](../spec.md), «Что делаем», 5
 
@@ -27,10 +28,14 @@ Source: [spec.md](../spec.md), «Что делаем», 5
 
 - [ ] Contract test `habits-propose.test.ts`: поддельный one-shot возвращает фразу → черновик; длинный ответ →
       черновик из вопроса; ошибка вызова → черновик из вопроса, без падения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-propose.test.ts` exit 0 · mac - · da8f971e341027e9469807a8c6cf4a7b47451e7b
 - [ ] Test (renderer): действие есть на карточке вопроса и на последнем сообщении с вопросом; нет на сообщении без
       вопроса и не в последнем.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · da8f971e341027e9469807a8c6cf4a7b47451e7b
 - [ ] Test: черновик не сохраняется без нажатия владельца.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · da8f971e341027e9469807a8c6cf4a7b47451e7b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · da8f971e341027e9469807a8c6cf4a7b47451e7b
 
 ## Test-ы
 

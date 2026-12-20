@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit } from '../../src/shared/habits'
 import { HabitStore, habitsFile, type HabitPlaces } from '../../src/main/habits/store'
 import { habitsHandlers } from '../../src/main/ipc/habits'
-import { habitsAdd, habitsList, habitsRemove, habitsUpdate } from '../../src/shared/ipc/habits'
+import { habitsAdd, habitsList, habitsPropose, habitsRemove, habitsUpdate } from '../../src/shared/ipc/habits'
 import { CARD_OPS } from '../../src/shared/cards/bridge'
 import { CANVAS_TOOL_NAMES } from '../../src/shared/canvas/tools'
 import type { InvokeHandler } from '../../src/main/ipc/index'
@@ -50,6 +50,10 @@ function store(): HabitStore {
 }
 
 const texts = (habits: readonly Habit[]): string[] => habits.map((habit) => habit.text)
+/** habits.propose of the handlers (ticket 07, test/contract/habits-propose.test.ts): no draft is asked for here. */
+const noPropose = (): never => {
+  throw new Error('habits.propose is not asked for here')
+}
 
 describe('list, add, update, remove', () => {
   it('keeps a Project Habit in the Project data folder and an every-Project Habit in the app data folder', () => {
@@ -282,7 +286,7 @@ describe('a damaged file', () => {
 
 describe('the IPC handlers', () => {
   const handler = (channel: { name: string }): InvokeHandler => {
-    const found = habitsHandlers({ store: store() }).find((item) => item.channel.name === channel.name)
+    const found = habitsHandlers({ store: store(), propose: noPropose }).find((item) => item.channel.name === channel.name)
     if (found === undefined) throw new Error(`no handler for ${channel.name}`)
     return found
   }
@@ -290,7 +294,7 @@ describe('the IPC handlers', () => {
 
   it('list, add, update and remove go to the store', async () => {
     const habits = store()
-    const handlers = habitsHandlers({ store: habits })
+    const handlers = habitsHandlers({ store: habits, propose: noPropose })
     const byName = (name: string) => handlers.find((item) => item.channel.name === name)!
     const ctx = { event: {} as never }
 
@@ -318,11 +322,11 @@ function sources(dir: string): { path: string; text: string }[] {
 }
 
 describe('only the owner window writes a Habit', () => {
-  it('the habits channels are the four of this domain, all local: a Linked machine reaches none', () => {
-    const channels = [habitsList, habitsAdd, habitsUpdate, habitsRemove]
-    expect(channels.map((channel) => channel.name)).toEqual(['habits.list', 'habits.add', 'habits.update', 'habits.remove'])
+  it('the habits channels are the five of this domain, all local: a Linked machine reaches none', () => {
+    const channels = [habitsList, habitsAdd, habitsUpdate, habitsRemove, habitsPropose]
+    expect(channels.map((channel) => channel.name)).toEqual(['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose'])
     for (const channel of channels) expect(channel.access).toBe('local')
-    expect(habitsHandlers({ store: store() }).map((item) => item.channel.name).sort()).toEqual(['habits.add', 'habits.list', 'habits.remove', 'habits.update'])
+    expect(habitsHandlers({ store: store(), propose: noPropose }).map((item) => item.channel.name).sort()).toEqual(['habits.add', 'habits.list', 'habits.propose', 'habits.remove', 'habits.update'])
   })
 
   it('no other IPC channel, Card API operation or canvas tool names a Habit', () => {
@@ -331,7 +335,7 @@ describe('only the owner window writes a Habit', () => {
     )
     expect(declared.length).toBeGreaterThan(100)
     expect(declared.filter(({ name }) => /habit/i.test(name))).toEqual(
-      ['habits.list', 'habits.add', 'habits.update', 'habits.remove'].map((name) => ({ path: 'src/shared/ipc/habits.ts', name })),
+      ['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose'].map((name) => ({ path: 'src/shared/ipc/habits.ts', name })),
     )
     expect(CARD_OPS.filter((op) => /habit/i.test(op))).toEqual([])
     expect(CANVAS_TOOL_NAMES.filter((name) => /habit/i.test(name))).toEqual([])

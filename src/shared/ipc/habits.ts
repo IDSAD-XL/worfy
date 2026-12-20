@@ -1,8 +1,9 @@
 // The `habits` domain (worfy-habits ticket 02): the owner's Habits of a Project and of every Project (src/shared/habits.ts),
 // listed, added, changed and removed from worfy's window. Handled in src/main/ipc/habits.ts over src/main/habits/store.ts.
 //
-// These four channels are the only way to write a Habit: no agent tool, Card API operation, MCP server or canvas tool
-// has one (test/contract/habits-store.test.ts). All four are `local`: a Linked machine reaches none, so a Habit is
+// habits.add, habits.update and habits.remove are the only way to write a Habit: no agent tool, Card API operation, MCP
+// server or canvas tool has one (test/contract/habits-store.test.ts). habits.propose (ticket 07) writes nothing: it
+// drafts the text of a Habit from a question of the agent, for the field of the chip's popover. All five are `local`: a Linked machine reaches none, so a Habit is
 // written only at the screen of the Machine whose Sessions append it. The text is checked in the store, which answers
 // a refusal with its reason; the schemas here only bound the input.
 import { z } from 'zod'
@@ -36,11 +37,23 @@ export const habitsUpdate = invokeChannel(
 /** Removes a Habit the Project sees. */
 export const habitsRemove = invokeChannel('habits.remove', z.object({ projectId, id: habitId }), z.object({}), 'local')
 
+/**
+ * The draft of a Habit from a question of the agent (src/main/habits/propose.ts): the model's phrase, or the question
+ * itself when the model gives none that fits. Saves nothing: the draft only fills the chip's field.
+ */
+export const habitsPropose = invokeChannel(
+  'habits.propose',
+  z.object({ question: z.string().min(1).max(20_000), answer: z.string().max(20_000).nullable(), context: z.string().max(100_000).nullable().optional() }),
+  z.object({ text: z.string(), from: z.enum(['model', 'question']) }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'habits.list': typeof habitsList
     'habits.add': typeof habitsAdd
     'habits.update': typeof habitsUpdate
     'habits.remove': typeof habitsRemove
+    'habits.propose': typeof habitsPropose
   }
 }
