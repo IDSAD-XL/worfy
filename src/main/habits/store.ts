@@ -68,15 +68,24 @@ export class HabitStore {
     this.newId = options.newId ?? randomUUID
   }
 
-  /** The Habits a Session of Project `projectId` gets: every Project's first, then its own, each by creation. */
+  /**
+   * The Habits a Session of Project `projectId` gets: every Project's first, then its own, each by creation. An id found
+   * in both files (a change of scope whose second write failed) is listed once, as the file of every Project has it.
+   */
   list(projectId: string): Habit[] {
-    return [...this.read('all', projectId), ...this.read('project', projectId)]
+    const seen = new Set<string>()
+    return [...this.read('all', projectId), ...this.read('project', projectId)].filter((habit) => !seen.has(habit.id) && seen.add(habit.id))
   }
 
-  /** The texts appended to a message of a Session of Project `projectId`: list() without the disabled ones. */
+  /**
+   * The texts appended to a message of a Session of Project `projectId`: list() without the disabled ones, and at most
+   * MAX_ENABLED of them in that order. The writes refuse an eleventh, but they check only the Projects the Machine lists
+   * then: a Project removed and added back keeps its habits.json and its id, and may come back with more.
+   */
   enabledFor(projectId: string): string[] {
     return this.list(projectId)
       .filter((habit) => habit.enabled)
+      .slice(0, MAX_ENABLED)
       .map((habit) => habit.text)
   }
 
@@ -95,7 +104,11 @@ export class HabitStore {
     return added
   }
 
-  /** Changes the text, the switch or the scope of a Habit Project `projectId` sees; refused as addHabit is. */
+  /**
+   * Changes the text, the switch or the scope of a Habit Project `projectId` sees; refused as addHabit is. The file of
+   * the new scope is written first and the Habit leaves the other file after: a failed second write leaves the Habit
+   * in both files (list() shows it once), never in neither.
+   */
   updateHabit(projectId: string, id: string, change: HabitChange): Habit {
     const current = this.find(projectId, id)
     const updated: Habit = {
@@ -105,26 +118,31 @@ export class HabitStore {
       scope: change.scope ?? current.scope,
     }
     this.checkLimit(projectId, updated)
-    const others = (scope: HabitScope): Habit[] => this.read(scope, projectId).filter((habit) => habit.id !== id)
-    if (updated.scope !== current.scope) this.write(current.scope, projectId, others(current.scope))
-    this.write(updated.scope, projectId, [...others(updated.scope), updated])
+    this.write(updated.scope, projectId, [...this.without(updated.scope, projectId, id), updated])
+    this.drop(updated.scope === 'all' ? 'project' : 'all', projectId, id)
     return updated
   }
 
-  /** Removes a Habit Project `projectId` sees; an unknown id throws. */
+  /** Removes a Habit Project `projectId` sees, from both files; an unknown id throws. */
   removeHabit(projectId: string, id: string): void {
-    const current = this.find(projectId, id)
-    this.write(
-      current.scope,
-      projectId,
-      this.read(current.scope, projectId).filter((habit) => habit.id !== id),
-    )
+    this.find(projectId, id)
+    this.drop('all', projectId, id)
+    this.drop('project', projectId, id)
   }
 
   private find(projectId: string, id: string): Habit {
     const found = this.list(projectId).find((habit) => habit.id === id)
     if (found === undefined) throw new Error(`There is no Habit ${id} in this Project.`)
     return found
+  }
+
+  private without(scope: HabitScope, projectId: string, id: string): Habit[] {
+    return this.read(scope, projectId).filter((habit) => habit.id !== id)
+  }
+
+  /** Removes Habit `id` from the file of `scope`; a file that does not hold it is not written. */
+  private drop(scope: HabitScope, projectId: string, id: string): void {
+    if (this.read(scope, projectId).some((habit) => habit.id === id)) this.write(scope, projectId, this.without(scope, projectId, id))
   }
 
   /**

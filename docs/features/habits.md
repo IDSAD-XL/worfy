@@ -23,7 +23,9 @@ says why, and nothing is saved.
 **The limit.** A Session takes at most 10 enabled Habits: those of its Project and those of every Project together. A
 Habit that would make an eleventh, added enabled or turned on, is refused with the reason: turn one off or remove it
 first. A Habit of every Project counts against each Project, so it is refused when any Project already has 10. A
-disabled Habit is always accepted.
+disabled Habit is always accepted. A Project removed and added back keeps its Habits, and the check did not count it
+while it was away: when it comes back with more than 10 enabled, the read for a message gives only the first 10 in the
+order below, and the list shows them all.
 
 **The order.** The Habits of every Project come first, then those of the Project, each group in the order they were
 created.
@@ -41,7 +43,9 @@ whose Sessions would use it.
 A Habit is worfy's own state ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)), kept in worfy's data folder and
 never in a repository. The Habits of a Project lie in `habits.json` of the Project's data folder, next to its settings;
 the Habits of every Project lie in `habits.json` of worfy's data folder. A change of scope moves the Habit from one file
-to the other and keeps its id, source and creation time.
+to the other and keeps its id, source and creation time. The new file is written first and the Habit leaves the old one
+after, so a failed write leaves it in both files, never in neither; a Habit found in both is shown and appended once,
+as the file of every Project has it, and its next change or removal clears the other copy.
 
 Both files are written as the other settings files are: to a temporary file in the same folder, then renamed over the
 old one, so a crash leaves the old file or the new one. A file that cannot be read, or does not match its form, is set
@@ -51,10 +55,11 @@ list.
 ### Implementation
 
 - `src/shared/habits.ts`: the shape of a Habit, the rules of its text and the limit of 10 enabled.
-- `src/main/habits/store.ts`: the store over both files; its read for a message gives the enabled texts in order. Its
-  writes are called only by the IPC handlers below.
+- `src/main/habits/store.ts`: the store over both files; its read for a message gives the enabled texts in order, at
+  most 10. Its writes are called only by the IPC handlers below, and no other module names the files.
 - `src/shared/ipc/habits.ts` and `src/main/ipc/habits.ts`: the channels `habits.list`, `habits.add`, `habits.update`
   and `habits.remove`, all of them local to the Machine.
 - `src/main/storage/json-file.ts`: the atomic write and the set-aside of an unreadable file.
 - Tests: `test/contract/habits-store.test.ts`, which also checks that no other channel, Card API operation or canvas
-  tool names a Habit and that nothing outside the IPC handlers calls the store's writes.
+  tool names a Habit, that nothing outside the IPC handlers calls the store's writes and that no module outside the
+  store names `habits.json`.

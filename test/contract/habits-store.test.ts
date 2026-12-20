@@ -2,7 +2,7 @@
 // Project in habits.json of worfy's data folder; the limit of enabled Habits per Session, the rules of the text, a
 // damaged file, and the pin that only the owner's window writes a Habit. Real folders under the system's temporary
 // folder, made-up Projects; no Electron, no real Claude or Codex.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,8 +22,11 @@ const BETA = 'beta-project'
 let root = ''
 let places: HabitPlaces
 let tick = 0
+/** The Projects the Machine lists now; a test removes one and adds it back. */
+let listed: string[] = []
 
 beforeEach(() => {
+  listed = [ALPHA, BETA]
   root = mkdtempSync(join(tmpdir(), 'worfy-habits-store-'))
   places = {
     appDir: root,
@@ -31,7 +34,7 @@ beforeEach(() => {
       if (projectId !== ALPHA && projectId !== BETA) throw new Error(`no Project ${projectId}`)
       return join(root, projectId)
     },
-    projectIds: () => [ALPHA, BETA],
+    projectIds: () => listed,
   }
   tick = 0
 })
@@ -119,6 +122,59 @@ describe('enabledFor', () => {
 
   it('is empty for a Project with no Habits and no files', () => {
     expect(store().enabledFor(ALPHA)).toEqual([])
+  })
+
+  it(`gives at most ${MAX_ENABLED} to a Project removed and added back, every-Project Habits first`, () => {
+    const habits = store()
+    for (let n = 0; n < 6; n++) habits.addHabit(ALPHA, { text: `Alpha own ${n}.`, scope: 'project', source: 'typed' })
+    // ALPHA is removed: its data folder, habits.json included, stays, and adding the repository again gives the same id.
+    listed = [BETA]
+    for (let n = 0; n < MAX_ENABLED; n++) habits.addHabit(BETA, { text: `Shared ${n}.`, scope: 'all', source: 'typed' })
+    listed = [ALPHA, BETA]
+
+    expect(habits.list(ALPHA)).toHaveLength(MAX_ENABLED + 6)
+    expect(habits.enabledFor(ALPHA)).toEqual(Array.from({ length: MAX_ENABLED }, (_, n) => `Shared ${n}.`))
+  })
+})
+
+describe('a Habit in both files', () => {
+  /** Writes `habit` into habits.json of `dir` as it is, beside what the file holds. */
+  function plant(dir: string, habit: Habit): void {
+    mkdirSync(dir, { recursive: true })
+    const file = habitsFile(dir)
+    const saved = readdirSync(dir).includes('habits.json') ? (JSON.parse(readFileSync(file, 'utf8')) as { habits: Habit[] }).habits : []
+    writeFileSync(file, JSON.stringify({ version: 1, habits: [...saved, habit] }))
+  }
+
+  it('is listed and appended once, and a change or a removal clears both files', () => {
+    const habit: Habit = { id: 'twin', text: 'Twin habit text.', enabled: true, scope: 'all', source: 'typed', createdAt: '2026-12-20T12:00:00.000Z' }
+    plant(root, habit)
+    plant(join(root, ALPHA), { ...habit, scope: 'project', text: 'Twin habit, old copy.' })
+    const habits = store()
+
+    expect(habits.list(ALPHA)).toEqual([habit])
+    expect(habits.enabledFor(ALPHA)).toEqual(['Twin habit text.'])
+    habits.updateHabit(ALPHA, 'twin', { scope: 'project' })
+    expect(readFileSync(habitsFile(root), 'utf8')).not.toContain('twin')
+    expect(texts(habits.list(ALPHA))).toEqual(['Twin habit text.'])
+
+    plant(root, habit)
+    habits.removeHabit(ALPHA, 'twin')
+    expect(habits.list(ALPHA)).toEqual([])
+    expect(readFileSync(habitsFile(join(root, ALPHA)), 'utf8')).not.toContain('twin')
+  })
+
+  // A folder made read-only refuses the write on macOS and Linux; Windows ignores the mode of a folder.
+  it.skipIf(process.platform === 'win32')('a change of scope whose write fails keeps the Habit where it was', () => {
+    const habits = store()
+    const habit = habits.addHabit(ALPHA, { text: 'Moving habit text.', scope: 'project', source: 'typed' })
+    chmodSync(root, 0o500)
+    try {
+      expect(() => habits.updateHabit(ALPHA, habit.id, { scope: 'all' })).toThrow()
+    } finally {
+      chmodSync(root, 0o700)
+    }
+    expect(habits.list(ALPHA)).toEqual([habit])
   })
 })
 
@@ -289,5 +345,11 @@ describe('only the owner window writes a Habit', () => {
     // The agent side never imports the store: the canvas and the Card runtime, the MCP servers, the Vendors' drivers.
     const agentSide = [...sources('src/main/mcp'), ...sources('src/main/vendors'), ...sources('src/main/cards'), ...sources('src/card-runtime')]
     expect(agentSide.filter(({ text }) => /habits\/store|ipc\/habits/.test(text)).map(({ path }) => path)).toEqual([])
+    // Nor does any module reach the files past the store: their name and the helper that builds their path stay in it.
+    expect(
+      sources('src')
+        .filter(({ path, text }) => path !== 'src/main/habits/store.ts' && /habits\.json|\bhabitsFile\b/.test(text))
+        .map(({ path }) => path),
+    ).toEqual([])
   })
 })

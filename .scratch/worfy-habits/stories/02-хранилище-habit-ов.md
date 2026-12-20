@@ -35,7 +35,7 @@ export function habitTextProblem(text: string): string | null {
 
 ## 3. Лимит 10 включённых на Session
 
-Code: `src/main/habits/store.ts:134-143` · key lines: 135, 136, 138, 139
+Code: `src/main/habits/store.ts:152-161` · key lines: 153, 154, 156, 157
 
 ```ts
   private checkLimit(projectId: string, habit: Habit): void {
@@ -58,12 +58,54 @@ Code: `src/main/habits/store.ts:134-143` · key lines: 135, 136, 138, 139
   Project-а, дал бы 11-й другому.
 - Без него: 11-й включённый Habit сохранился бы, и сообщение росло бы без предела.
 - Требование: [Что делаем, п. 1–2](../issues/02-хранилище-habit-ов.md#что-делаем)
-- Риски и пробелы test-ов: два окна, пишущие одновременно, не проверены: запись синхронная в одном main process, гонки
-  внутри процесса нет.
+- Риски и пробелы test-ов: проверяются только Project-ы, которые машина знает сейчас: Project, удалённый и добавленный
+  снова, возвращается со своим `habits.json` и тем же id — этот случай закрывает шаг 4. Два окна, пишущие одновременно,
+  не проверены: запись синхронная в одном main process.
 
-## 4. Файлы, порядок и повреждённый файл
+## 4. Не больше 10 при чтении для сообщения
 
-Code: `src/main/habits/store.ts:149-157` · key lines: 150, 152, 156
+Code: `src/main/habits/store.ts:85-90` · key lines: 87, 88
+
+```ts
+  enabledFor(projectId: string): string[] {
+    return this.list(projectId)
+      .filter((habit) => habit.enabled)
+      .slice(0, MAX_ENABLED)
+      .map((habit) => habit.text)
+  }
+```
+
+- Что делает: отдаёт для сообщения не больше 10 включённых текстов в порядке списка: сначала Habit-ы всех Project-ов,
+  потом свои. Отказ при записи остаётся; это вторая линия.
+- Почему здесь: review раунда 1 (вердикт REJECTED в PR) нашёл обход: удалённый Project хранит `habits.json`
+  (`src/main/projects/store.ts`), при возврате получает тот же id, а проверка Habit-а всех Project-ов шла только по
+  Project-ам, известным тогда; probe-test дал 16.
+- Без него: Session такого Project-а получала бы больше 10 Habit-ов, вопреки п. 1 «Что делаем».
+- Требование: [Что делаем, п. 1–2](../issues/02-хранилище-habit-ов.md#что-делаем)
+- Риски и пробелы test-ов: список (`habits.list`) по-прежнему показывает все 16; окно (Ticket 06) должно само показать,
+  какие не уходят.
+
+## 5. Смена области: сначала новый файл
+
+Code: `src/main/habits/store.ts:121-122` · key lines: 121, 122
+
+```ts
+    this.write(updated.scope, projectId, [...this.without(updated.scope, projectId, id), updated])
+    this.drop(updated.scope === 'all' ? 'project' : 'all', projectId, id)
+```
+
+- Что делает: при смене области сначала пишет Habit в файл новой области, потом убирает его из старого. Если вторая
+  запись упала, Habit лежит в обоих файлах; `list` показывает его один раз (как в файле всех Project-ов), а следующая
+  правка или удаление убирает копию.
+- Почему здесь: review раунда 1, находка 2: прежний порядок терял Habit при сбое второй записи.
+- Без него: сбой записи посреди смены области удалял бы Habit владельца.
+- Требование: [Что делаем, п. 2](../issues/02-хранилище-habit-ов.md#что-делаем)
+- Риски и пробелы test-ов: сбой записи воспроизводится папкой только для чтения; на Windows этот test пропущен (режим
+  папки там не действует).
+
+## 6. Файлы, порядок и повреждённый файл
+
+Code: `src/main/habits/store.ts:167-175` · key lines: 168, 170, 174
 
 ```ts
   private read(scope: HabitScope, projectId: string): Habit[] {
@@ -87,9 +129,9 @@ Code: `src/main/habits/store.ts:149-157` · key lines: 150, 152, 156
 - Риски и пробелы test-ов: свой файл, а не поле в `settings.json` Project-а: схема настроек (`src/shared/projects/action-templates.ts`)
   не в следе Ticket-а. Каждый вызов читает файлы заново (комментарий `shortcut:` в начале модуля).
 
-## 5. Пути записи — только IPC окна владельца
+## 7. Пути записи — только IPC окна владельца
 
-Code: `test/contract/habits-store.test.ts:284-292` · key lines: 286, 288, 291
+Code: `test/contract/habits-store.test.ts:340-354` · key lines: 342, 344, 347, 351
 
 ```ts
   it('the store writes are called only by the IPC handlers of this domain', () => {
@@ -100,10 +142,17 @@ Code: `test/contract/habits-store.test.ts:284-292` · key lines: 286, 288, 291
     // The agent side never imports the store: the canvas and the Card runtime, the MCP servers, the Vendors' drivers.
     const agentSide = [...sources('src/main/mcp'), ...sources('src/main/vendors'), ...sources('src/main/cards'), ...sources('src/card-runtime')]
     expect(agentSide.filter(({ text }) => /habits\/store|ipc\/habits/.test(text)).map(({ path }) => path)).toEqual([])
+    // Nor does any module reach the files past the store: their name and the helper that builds their path stay in it.
+    expect(
+      sources('src')
+        .filter(({ path, text }) => path !== 'src/main/habits/store.ts' && /habits\.json|\bhabitsFile\b/.test(text))
+        .map(({ path }) => path),
+    ).toEqual([])
   })
 ```
 
-- Что делает: закрепляет, что методы записи вызывают только сам store и обработчики `src/main/ipc/habits.ts`; соседний
+- Что делает: закрепляет, что методы записи вызывают только сам store и обработчики `src/main/ipc/habits.ts`, а имя
+  `habits.json` и `habitsFile` нигде в `src` вне store не встречаются (находка 3 review раунда 1); соседний
   test требует, чтобы из всех каналов `src/shared/ipc` Habit называли только четыре канала этого домена, а в `CARD_OPS` и
   `CANVAS_TOOL_NAMES` его не было. Все четыре канала — `local`: Linked machine их не получает.
 - Почему здесь: п. 3 «Готово, когда» — grep-test по каналам; spec, «Риски»: текст из чужого репозитория не должен стать
@@ -111,19 +160,20 @@ Code: `test/contract/habits-store.test.ts:284-292` · key lines: 286, 288, 291
 - Без него: будущий инструмент агента или операция Card API могли бы завести Habit, и модель получала бы его как слова
   владельца.
 - Требование: [Готово, когда, п. 3](../issues/02-хранилище-habit-ов.md#готово-когда)
-- Риски и пробелы test-ов: grep-test ищет имена методов и каналов; запись в `habits.json` в обход store (прямой
-  `writeFileSync`) он не поймает. Выбор `local` вместо `project` — решение этого PR, в spec не записано.
+- Риски и пробелы test-ов: grep-test ищет имена; путь, собранный по частям (`'habits' + '.json'`), он не поймает.
+  Выбор `local` вместо `project` — решение этого PR, в spec не записано.
 
-## 6. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Русский перевод `docs/features/habits.md` не добавлен: spec велит перевод пачкой (ADR-0088), строку в
 `docs/features/README.md` добавляет Ticket 09. Окно (chip, Command palette) — Ticket 06; дописывание — Ticket 03.
 
-## 7. Как проверено
+## 9. Как проверено
 
-`pnpm test test/contract/habits-store.test.ts` — exit 0 (27 test-ов); `pnpm lint` — exit 0; `pnpm typecheck` — exit 0;
-`gate fast` — exit 0. Три mutant-а (убрать проверку длины, убрать лимит, `enabledFor` с выключенными) — каждый роняет
-test (4, 2 и 2 красных).
+`pnpm test test/contract/habits-store.test.ts` — exit 0 (30 test-ов); `pnpm lint` — exit 0; `pnpm typecheck` — exit 0;
+`gate fast` — exit 0. Mutant-ы раунда 1 (убрать проверку длины, убрать лимит, `enabledFor` с выключенными) и раунда 2
+(`enabledFor` без предела 10, прямая запись `habits.json` из `src/main/vendors`, прежний порядок смены области, `list`
+без снятия дублей) — каждый роняет test.
 
 ## Проверить себя
 
@@ -132,7 +182,7 @@ test (4, 2 и 2 красных).
 Ответ: он попадёт в каждую Session машины, и лимит проверяется против каждого Project-а; если у Project-а A уже 10
 включённых, A получил бы 11-й.
 
-Строки: `src/main/habits/store.ts:136-139`
+Строки: `src/main/habits/store.ts:154-157`
 
 ### 2. Почему текст «Kill the port and go on.» с переводом строки в конце отклоняется, хотя после trim он короткий и однострочный?
 
@@ -145,4 +195,4 @@ test (4, 2 и 2 красных).
 Ответ: пустой список Habit-ов этого Project-а; файл отложен как `habits.json.unreadable-<время>`, в log — строка, а
 следующая запись начинает файл заново.
 
-Строки: `src/main/habits/store.ts:149-152`
+Строки: `src/main/habits/store.ts:167-170`
