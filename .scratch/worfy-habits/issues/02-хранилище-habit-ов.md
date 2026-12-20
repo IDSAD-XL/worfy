@@ -30,9 +30,13 @@ Habit-ов нет. Настройки Project-а — `src/main/projects/settings
 
 - [ ] Contract test `habits-store.test.ts`: add/update/remove/list для Project-а и «всех»; `enabledFor` — сначала
       общие, выключенные не попадают; 11-й включённый — отказ с текстом причины.
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 2e9bae09c34cf85a2da500e3e8f7c2c47235c860
 - [ ] Test: текст с переводом строки, пустой, длиннее 120 — отказ; повреждённый файл — пустой список, без исключения.
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 2e9bae09c34cf85a2da500e3e8f7c2c47235c860
 - [ ] Test: в preload/IPC нет пути записи Habit-а, кроме обработчиков этого Ticket-а (grep-test по каналам).
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 2e9bae09c34cf85a2da500e3e8f7c2c47235c860
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 2e9bae09c34cf85a2da500e3e8f7c2c47235c860
 
 ## Test-ы
 
