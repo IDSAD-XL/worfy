@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-20T15:33Z
+PR: #3182
 Branch: worfy-polish/253
 Blocked by: —
 Source: решение владельца 2026-12-20 в обсуждении RFC #3180
