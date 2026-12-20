@@ -25,8 +25,11 @@ Source: [spec.md](../spec.md), «Что делаем», 4; «Решения вл
 
 - [ ] Unit test `habits-chip.test.tsx`: chip показывает число включённых; добавление, выключение, правка, удаление
       вызывают IPC с нужными аргументами; 121-й знак не принимается.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` exit 0 · mac - · 388913cd11a418d50546ddc939288f165494f1e4
 - [ ] Test: команда palette открывает popover.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` exit 0 · mac - · 388913cd11a418d50546ddc939288f165494f1e4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 388913cd11a418d50546ddc939288f165494f1e4
 - [ ] (вручную) Снимок экрана: chip и открытый popover в светлой и тёмной теме.
   - needs: mac dev
 
