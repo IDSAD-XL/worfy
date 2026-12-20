@@ -50,16 +50,25 @@ Source: решение владельца 2026-12-20 в обсуждении RFC
 
 - [ ] Test: после "Always allow" на `npm test` request `rm -rf build` снова спрашивает, а второй `npm test` проходит без
   вопроса.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Test: то же для двух путей Edit/Write: "Always allow" на один файл не пропускает запись в другой.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Test: WebFetch — тот же host проходит, другой host спрашивает; инструмент без цели (MCP) помнится по имени.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Test: открытые параллельные requests того же ключа закрываются ответом "Always allow", request того же инструмента
   с другой командой остаётся открытым.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Test: подпись кнопки по виду инструмента; shell без `command` — без "Always allow".
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/unit/permission-card.test.tsx` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Mutant: ключ снова = имя инструмента — test-ы выше красные.
+  - evidence: test-run pass · 8 mutants (key = tool in driver and gate, shell/file/WebFetch key = tool, no-target offers Always allow, open requests settled by tool, tooltip names tool): each red in `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts test/unit/permission-card.test.tsx` exit 1 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] Contract test-ы `test/contract/permissions.test.ts` проверяют новое поведение на fake agent: вторая команда того же
   Bash спрашивает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/permissions.test.ts` exit 0 · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] `docs/features/sessions.md` описывает, что помнит "Always allow".
+  - evidence: commit pass · worfy-polish/253: "Always allow" in a Session remembers the operation, not the whole tool · - - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test) · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Test-ы
