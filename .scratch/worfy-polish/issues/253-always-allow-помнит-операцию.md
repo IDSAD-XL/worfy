@@ -1,7 +1,7 @@
 # 253 — "Always allow" в Session помнит операцию, а не весь инструмент
 
 Type: task
-Status: claimed 2026-12-20T15:33Z
+Status: done 2026-12-20T16:11Z
 PR: #3182
 Branch: worfy-polish/253
 Blocked by: —
@@ -71,6 +71,7 @@ Source: решение владельца 2026-12-20 в обсуждении RFC
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 (lint with check-personal, typecheck, pnpm test) · mac - · ca57233f020ee213ae9dd44e89df7ad4a46889bd
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · ci-ok and lint-typecheck success on head 7081647 of #3182 · linux - · 70816470aa3700e6fbd6ebf80d485699b0be5b35
 
 ## Test-ы
 
