@@ -1,7 +1,8 @@
 # 02: Хранилище Habit-ов: Project и все Project-ы, только из UI владельца
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T15:48Z
+Branch: worfy-habits/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Что делаем», 1
 
@@ -29,9 +30,13 @@ Habit-ов нет. Настройки Project-а — `src/main/projects/settings
 
 - [ ] Contract test `habits-store.test.ts`: add/update/remove/list для Project-а и «всех»; `enabledFor` — сначала
       общие, выключенные не попадают; 11-й включённый — отказ с текстом причины.
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 65cf450dd433d8298e7eb6e036b66a8672f047ca
 - [ ] Test: текст с переводом строки, пустой, длиннее 120 — отказ; повреждённый файл — пустой список, без исключения.
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 65cf450dd
 - [ ] Test: в preload/IPC нет пути записи Habit-а, кроме обработчиков этого Ticket-а (grep-test по каналам).
+  - evidence: test-run pass · `pnpm test test/contract/habits-store.test.ts` exit 0 · mac - · 65cf450dd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 65cf450dd
 
 ## Test-ы
 

@@ -301,3 +301,6 @@ worfy ничего не пишет в репозитории Project-ов — н
     ADR-0047); других записей в папку аккаунта нет.
   - Удалить файлы аккаунта можно в любой момент: окна прочтутся заново при следующем ответе Vendor-а или запросе Limits.
     По сети и в репозитории Project-ов ничего не пишется.
+- 2026-12-20 — Epic `worfy-habits`, Ticket 02: Habit-ы владельца — `<папка данных Project-а>/habits.json` (Habit-ы
+  Project-а) и `<WORFY_DATA_DIR>/habits.json` (Habit-ы всех Project-ов), `src/main/habits/store.ts`; запись через
+  временный файл и rename, пишет только IPC `habits.*` окна (каналы `local`), в репозитории и `~/.claude` ничего не пишется.
