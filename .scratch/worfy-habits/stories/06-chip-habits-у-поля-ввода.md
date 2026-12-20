@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-habits · Ticket: 06 · PR: - · Language: ru
 
 ## 2. Chip только у Session с Project-ом и только на своей машине
 
-Code: `src/renderer/session/composer/Habits.tsx:221-225` · key lines: 223, 224
+Code: `src/renderer/session/composer/Habits.tsx:253-257` · key lines: 255, 256
 
 ```tsx
 export default function Habits({ sessionId }: ComposerItemProps) {
@@ -29,7 +29,7 @@ export default function Habits({ sessionId }: ComposerItemProps) {
   machine их не достаёт).
 - Без него: chip в окне Linked machine писал бы Habit-ы в хранилище этой машины под id чужого Project-а.
 - Требование: [Что делаем, п. 1](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
-- Риски и пробелы test-ов: случай окна Linked machine test не проходит (jsdom без параметра `machine`). `Pickers.tsx` из
+- Риски и пробелы test-ов: окно Linked machine проверено через mock `windowMachine()`, не настоящим окном. `Pickers.tsx` из
   «Где в коде» не менялся: элементы панели находятся сами (`import.meta.glob` в `composer/index.ts`).
 
 ## 3. 120 знаков: 121-й не принимается
@@ -37,7 +37,7 @@ export default function Habits({ sessionId }: ComposerItemProps) {
 Code: `src/renderer/session/composer/Habits.tsx:32-35` · key lines: 33, 35
 
 ```tsx
-/** Characters as the store counts them: code points, so an emoji is one. */
+/** Characters as the store counts them: Unicode code points, so most emoji count as one. */
 const length = (text: string): number => Array.from(text).length
 /** A change that would make a field longer than HABIT_TEXT_MAX is refused, not cut: the field keeps what it had. */
 const fits = (text: string): boolean => length(text) <= HABIT_TEXT_MAX
@@ -52,44 +52,81 @@ const fits = (text: string): boolean => length(text) <= HABIT_TEXT_MAX
 - Риски и пробелы test-ов: вставка длиннее 120 знаков отклоняется целиком, а не обрезается. Минимум 3 знака и
   управляющие знаки проверяет только хранилище; его отказ показывается текстом (шаг 4).
 
-## 4. Каждая запись — через IPC, отказ — текстом в popover
+## 4. Каждая запись — через IPC, одна за раз, отказ — текстом в popover
 
-Code: `src/renderer/session/composer/Habits.tsx:129-146` · key lines: 133, 134, 135, 140, 146
+Code: `src/renderer/session/composer/Habits.tsx:146-174` · key lines: 151, 152, 156, 157, 169
 
 ```tsx
-  /** One write of the store; a refusal is shown, and the list is read again either way. Resolves to whether it was done. */
-  const write = async (call: Promise<{ ok: true } | { ok: false; error: string }>, channel: string): Promise<boolean> => {
-    setError(null)
-    const result = await call
-    if (!result.ok) setError(failureReason(channel, result.error))
-    await reload()
-    return result.ok
+  /**
+   * One write of the store, unless another one is on its way; a refusal is shown, and the list is read again either way.
+   * Resolves to whether the store did it.
+   */
+  const write = async (call: () => Promise<{ ok: true } | { ok: false; error: string }>, channel: string): Promise<boolean> => {
+    if (writing.current) return false
+    writing.current = true
+    try {
+      setError(null)
+      const result = await call()
+      if (!result.ok) setError(failureReason(channel, result.error))
+      await reload()
+      return result.ok
+    } finally {
+      writing.current = false
+    }
   }
 
   const add = async (): Promise<void> => {
-    if (fresh.trim() === '') return
-    if (await write(invoke('habits.add', { projectId, text: fresh, scope: 'project', source: 'typed' }), 'habits.add')) setFresh('')
+    const text = fresh
+    if (text.trim() === '') return
+    const done = await write(() => invoke('habits.add', { projectId, text, scope: 'project', source: 'typed' }), 'habits.add')
+    // What was typed while the write was on its way stays.
+    if (done) setFresh((now) => (now === text ? '' : now))
   }
 
   const rowWrite =
     (habit: Habit): RowProps['write'] =>
-    (channel, change) => {
-      void write(channel === 'habits.remove' ? invoke('habits.remove', { projectId, id: habit.id }) : invoke('habits.update', { projectId, id: habit.id, ...change }), channel)
+    (channel, change) =>
 ```
 
 - Что делает: добавление, переключатель, правка текста, область и удаление идут в `habits.add`, `habits.update` и
-  `habits.remove`; после каждой записи список читается заново, и счётчик chip-а следует за хранилищем. Отказ хранилища
-  (лимит 10, плохой текст) становится текстом внизу popover-а; поле нового Habit-а очищается только после успеха.
+  `habits.remove`; после каждой записи список читается заново, и счётчик chip-а следует за хранилищем. Пока запись в
+  пути, флаг `writing` не пускает вторую: второй Enter или второй клик по переключателю ничего не шлёт. Вызов IPC
+  передаётся функцией, чтобы флаг проверялся до отправки. Отказ хранилища (лимит 10, плохой текст) становится текстом
+  внизу popover-а. Поле нового Habit-а очищается только после успеха и только если в нём всё ещё отправленный текст.
 - Почему здесь: п. 2 «Что делаем» — «Ошибка хранилища — текстом в popover»; ADR-0126 и Ticket 02 — писать Habit можно
-  только из окна владельца через эти каналы.
-- Без него: отказ на 11-м включённом Habit-е пропал бы молча, а набранный текст стёрся бы.
-- Требование: [Что делаем, п. 2](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
+  только из окна владельца через эти каналы. Флаг и условная очистка — находки 2 ревью PR #3187.
+- Без него: отказ на 11-м включённом Habit-е пропал бы молча; двойной Enter заводил бы два одинаковых Habit-а, а текст,
+  набранный во время записи, стирался бы.
+- Требование: [Что делаем, п. 2 и 4](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
 - Риски и пробелы test-ов: событий об изменении Habit-ов нет, поэтому chip читает список при монтировании, при открытии
-  и после своих записей; Habit, заведённый в другом месте, виден в счётчике со следующего открытия.
+  и после своих записей; Habit, заведённый в другом месте, виден в счётчике со следующего открытия. Действие, пришедшее
+  во время записи, отбрасывается, а не ставится в очередь: владелец повторяет его после ответа.
 
-## 5. «Add habit…»: тот же popover, фокус в поле
+## 5. Не больше 10: Habit-ы сверх лимита помечены
 
-Code: `src/renderer/session/composer/Habits.tsx:118-128` · key lines: 121, 122, 125
+Code: `src/renderer/session/composer/Habits.tsx:177-181` · key lines: 179, 180
+
+```tsx
+  // The store gives a message the first maxEnabled enabled Habits in the order of the list (store.ts, enabledFor); a
+  // Project added back may have more enabled, and those past the limit are marked.
+  const sent = new Set((habits ?? []).filter((habit) => habit.enabled).slice(0, maxEnabled).map((habit) => habit.id))
+  const enabled = sent.size
+  const overNote = `not sent: over ${maxEnabled}`
+```
+
+- Что делает: считает, какие включённые Habit-ы получит сообщение — первые `maxEnabled` в порядке списка, как
+  `enabledFor` хранилища. N chip-а и сводка «N/10 on» — их число; строки включённых сверх лимита приглушены и подписаны
+  «not sent: over 10».
+- Почему здесь: Code story Ticket-а 02, шаг 4 — Project, удалённый и добавленный снова, может вернуться с больше чем 10
+  включёнными, и окно должно показать, какие не уходят; находка 1 ревью PR #3187.
+- Без него: chip показывал бы «Habits · 12» и «12/10 on», хотя сообщение получает 10.
+- Требование: [Что делаем, п. 1](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
+- Риски и пробелы test-ов: порядок совпадает с хранилищем, пока `habits.list` отдаёт тот же порядок, что `enabledFor`;
+  отдельного contract test-а на это нет.
+
+## 6. «Add habit…»: тот же popover, фокус в поле
+
+Code: `src/renderer/session/composer/Habits.tsx:135-145` · key lines: 138, 139, 142
 
 ```tsx
   const asks = useHabitAsks((state) => state.asks)
@@ -115,7 +152,7 @@ Code: `src/renderer/session/composer/Habits.tsx:118-128` · key lines: 121, 122,
 - Риски и пробелы test-ов: порядок фокуса между закрытием palette и открытием popover проверен только в jsdom, в
   Electron — нет (ручной пункт 4 открыт).
 
-## 6. Команда palette и её отказ
+## 7. Команда palette и её отказ
 
 Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 
@@ -147,18 +184,18 @@ Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 - Риски и пробелы test-ов: на экране только для чтения команда не помечена подсказкой: она пишет Habit этой машины, а не
   Project машины-хозяина (`test/unit/palette-commands.test.tsx` закрепляет список таких команд).
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 `Pickers.tsx` не правился: chip — свой элемент панели. Область нового Habit-а — всегда «этот Project»; «All Projects»
-выбирается в его строке. Habit-ы сверх 10 включённых (Project удалён и добавлен снова, шаг 4 Code story Ticket-а 02)
-показываются все, без пометки, какие не уйдут в сообщение.
+выбирается в его строке.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` — exit 0, 16 test-ов.
+- `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` — exit 0, 21 test.
 - palette, composer, effort, pickers test-ы (10 файлов) — exit 0, 191 test.
-- Мутанты: chip считает выключенные — 4 test-а красные; без проверки 121-го — 1 красный; команда не зарегистрирована —
-  2 красных.
+- Мутанты, каждый red: chip считает выключенные; без проверки 121-го; команда не зарегистрирована; без предела 10;
+  без флага `writing`; очистка поля без условия; сравнение правки без trim; `text.length` вместо `Array.from`; без
+  проверки `windowMachine()`.
 - `gate fast` — exit 0, `[gate] green (fast)`.
 
 ## Проверить себя
@@ -172,5 +209,6 @@ Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 Строки: `src/renderer/palette/commands.ts:325-326`
 
 ### 3. Почему поле нового Habit-а не очищается при отказе хранилища?
-Ответ: `setFresh('')` вызывается только когда `write` вернул успех; при отказе текст остаётся, причина видна в popover.
-Строки: `src/renderer/session/composer/Habits.tsx:138-141`
+Ответ: поле очищается только когда `write` вернул успех и в поле всё ещё отправленный текст; при отказе текст
+остаётся, причина видна в popover.
+Строки: `src/renderer/session/composer/Habits.tsx:164-170`

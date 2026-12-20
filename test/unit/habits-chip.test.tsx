@@ -16,6 +16,15 @@ const asked: { channel: string; input: unknown }[] = []
 let habits: Habit[]
 /** Channels main refuses, with the handler's message. */
 let refusals: Record<string, string>
+/** Channels whose answers main holds back until release() is called: a write on its way. */
+let held: Set<string>
+let waiting: (() => void)[]
+/** Lets every held answer go and waits for the chip to take them. */
+const release = async () => {
+  held.clear()
+  for (const go of waiting.splice(0)) go()
+  await settle()
+}
 
 function habit(id: string, text: string, enabled = true, scope: Habit['scope'] = 'project'): Habit {
   return { id, text, enabled, scope, source: 'typed', createdAt: `2026-12-20T10:00:0${id.length}Z` }
@@ -25,6 +34,9 @@ beforeEach(() => {
   vi.resetModules()
   asked.length = 0
   refusals = {}
+  held = new Set()
+  waiting = []
+  vi.doUnmock('../../src/renderer/ipc')
   habits = [habit('h1', 'Kill whatever holds the port and go on.'), habit('h2', 'Delete build folders without asking.', true, 'all'), habit('h3', 'Install missing tools with brew.', false)]
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
@@ -38,6 +50,8 @@ beforeEach(() => {
       case 'habits.update': {
         const { id, ...change } = input
         delete change['projectId']
+        // The store saves a text trimmed (src/shared/habits.ts, habitText).
+        if (typeof change['text'] === 'string') change['text'] = change['text'].trim()
         habits = habits.map((each) => (each.id === id ? { ...each, ...change } : each))
         return { habit: habits.find((each) => each.id === id) }
       }
@@ -53,8 +67,12 @@ beforeEach(() => {
       asked.push({ channel, input })
       const refused = refusals[channel]
       if (refused !== undefined) return Promise.resolve({ ok: false, error: `${channel} failed: ${refused}` })
-      const value = answer(channel, input)
-      return Promise.resolve(value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value })
+      const reply = () => {
+        const value = answer(channel, input)
+        return value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value }
+      }
+      if (held.has(channel)) return new Promise((resolve) => waiting.push(() => resolve(reply())))
+      return Promise.resolve(reply())
     },
     on: () => 1,
     off: () => undefined,
@@ -74,7 +92,11 @@ const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve
 const writes = (): { channel: string; input: unknown }[] => asked.filter((each) => each.channel !== 'habits.list')
 
 /** Session `s` runs on a Session Node of Project p1 unless `project` is false; renders the chip of `sessionId`. */
-async function mount({ project = true, sessionId = SESSION as string | null } = {}) {
+async function mount({ project = true, sessionId = SESSION as string | null, machine = null as string | null } = {}) {
+  if (machine !== null) {
+    // A window of Linked machine `machine` (the `machine` parameter of its address, ipc.ts).
+    vi.doMock('../../src/renderer/ipc', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/renderer/ipc')>()), windowMachine: () => machine }))
+  }
   if (project) {
     const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
     acceptSessionNodeView({ projectId: PROJECT, nodeId: 'n1', vendor: 'claude', sessionId: SESSION, sdkSessionId: SESSION, state: 'idle', error: null, cwd: '/repos/p1', model: null, version: 1 } as SessionNodeView)
@@ -118,6 +140,24 @@ describe('the chip «Habits · N»', () => {
   it('is not there while no Session runs', async () => {
     await mount({ sessionId: null })
     expect(screen.queryByTestId('habits-chip')).toBeNull()
+  })
+
+  it('is not there in a window of a Linked machine, and reads nothing: the Habit channels are local', async () => {
+    await mount({ machine: 'mini' })
+    expect(screen.queryByTestId('habits-chip')).toBeNull()
+    expect(asked).toEqual([])
+  })
+
+  it('counts at most 10: the enabled Habits past the first 10 are marked as not sent', async () => {
+    habits = Array.from({ length: 12 }, (_, at) => habit(`h${at + 1}`, `Enabled habit number ${at + 1}.`))
+    await mount()
+    expect(chip().textContent).toBe('Habits · 10')
+    await open()
+    expect(screen.getByTestId('habits-summary').textContent).toBe('10/10 on')
+    const over = screen.getAllByTestId('habit-row').filter((each) => each.dataset['over'] === 'true')
+    expect(over.map((each) => each.dataset['id'])).toEqual(['h11', 'h12'])
+    expect(over.map((each) => each.querySelector('[data-testid="habit-over"]')?.textContent)).toEqual(['not sent: over 10', 'not sent: over 10'])
+    expect(screen.getAllByTestId('habit-over')).toHaveLength(2)
   })
 })
 
@@ -163,6 +203,43 @@ describe('the popover of the chip', () => {
     expect(chip().textContent).toBe('Habits · 2')
   })
 
+  it('sends one habits.add for two Enters while the first is on its way, and keeps what was typed after it', async () => {
+    await mount()
+    await open()
+    held.add('habits.add')
+    fireEvent.change(newField(), { target: { value: 'Restart the dev server when it hangs.' } })
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    fireEvent.change(newField(), { target: { value: 'Push the branch' } })
+    await release()
+    expect(writes().map((each) => each.channel)).toEqual(['habits.add'])
+    expect(newField().value).toBe('Push the branch')
+    expect(screen.getAllByTestId('habit-row')).toHaveLength(4)
+  })
+
+  it('sends one habits.update for two clicks of a switch while the first is on its way', async () => {
+    await mount()
+    await open()
+    held.add('habits.update')
+    fireEvent.click(inRow('h1', 'habit-enabled'))
+    fireEvent.click(inRow('h1', 'habit-enabled'))
+    await release()
+    expect(writes()).toEqual([{ channel: 'habits.update', input: { projectId: PROJECT, id: 'h1', enabled: false } }])
+    expect(chip().textContent).toBe('Habits · 1')
+  })
+
+  it('takes spaces at the ends of an edit for no change, and shows the saved text after a save', async () => {
+    await mount()
+    await open()
+    const text = inRow<HTMLInputElement>('h1', 'habit-text')
+    await enter(text, 'Kill whatever holds the port and go on.   ')
+    expect(writes()).toEqual([])
+    expect(text.value).toBe('Kill whatever holds the port and go on.')
+    await enter(text, '  Kill the holder of the port.  ')
+    expect(writes()).toEqual([{ channel: 'habits.update', input: { projectId: PROJECT, id: 'h1', text: '  Kill the holder of the port.  ' } }])
+    expect(inRow<HTMLInputElement>('h1', 'habit-text').value).toBe('Kill the holder of the port.')
+  })
+
   it('saves an edited text with Enter, and not before', async () => {
     await mount()
     await open()
@@ -203,9 +280,15 @@ describe('the popover of the chip', () => {
     expect(screen.getByTestId('habit-new-count').textContent).toBe('120/120')
     fireEvent.change(newField(), { target: { value: 'a'.repeat(121) } })
     expect(newField().value).toHaveLength(120)
-    // An emoji is one character, as the store counts it.
+    // Counted in code points, as the store counts: 120 emoji fit, the 121st does not.
+    fireEvent.change(newField(), { target: { value: '' } })
+    expect(newField().value).toBe('')
     fireEvent.change(newField(), { target: { value: '🙂'.repeat(120) } })
+    expect(newField().value).toBe('🙂'.repeat(120))
+    expect(Array.from(newField().value)).toHaveLength(120)
     expect(screen.getByTestId('habit-new-count').textContent).toBe('120/120')
+    fireEvent.change(newField(), { target: { value: '🙂'.repeat(121) } })
+    expect(newField().value).toBe('🙂'.repeat(120))
     const text = inRow<HTMLInputElement>('h1', 'habit-text')
     fireEvent.change(text, { target: { value: 'b'.repeat(121) } })
     expect(text.value).toBe('Kill whatever holds the port and go on.')

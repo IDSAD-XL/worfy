@@ -29,7 +29,7 @@ import './habits.css'
 /** Right after the pickers (order 10) and before the Modes button (15), on the controls line. */
 export const order = 11
 
-/** Characters as the store counts them: code points, so an emoji is one. */
+/** Characters as the store counts them: Unicode code points, so most emoji count as one. */
 const length = (text: string): number => Array.from(text).length
 /** A change that would make a field longer than HABIT_TEXT_MAX is refused, not cut: the field keeps what it had. */
 const fits = (text: string): boolean => length(text) <= HABIT_TEXT_MAX
@@ -41,23 +41,33 @@ const SCOPES: readonly SegmentOption<HabitScope>[] = [
 
 interface RowProps {
   habit: Habit
-  write: (channel: 'habits.update' | 'habits.remove', change: { text?: string; enabled?: boolean; scope?: HabitScope }) => void
+  /** Enabled, but past the first MAX_ENABLED enabled ones: the store leaves it out of the message (store.ts, enabledFor). */
+  over: string | null
+  /** Resolves to whether the store did it; false too when another write was still on its way and this one was not sent. */
+  write: (channel: 'habits.update' | 'habits.remove', change: { text?: string; enabled?: boolean; scope?: HabitScope }) => Promise<boolean>
 }
 
 /** One Habit: its switch, its text (saved with Enter, back to the saved one when the field loses the focus), its scope, Remove. */
-function HabitRow({ habit, write }: RowProps) {
-  // An edit holds while the saved text is the one it was made over: a saved edit gives way to the text main reports, a
-  // refused one stays for another try.
+function HabitRow({ habit, over, write }: RowProps) {
+  // An edit holds while the saved text is the one it was made over and until the store took it: a refused one stays for
+  // another try.
   const [edit, setEdit] = useState<{ over: string; text: string } | null>(null)
   const draft = edit !== null && edit.over === habit.text ? edit.text : habit.text
   const onKey = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key !== 'Enter') return
     event.preventDefault()
-    if (draft !== habit.text) write('habits.update', { text: draft })
+    // The store saves the text trimmed: spaces at the ends alone are no change.
+    if (draft.trim() === habit.text) {
+      setEdit(null)
+      return
+    }
+    void write('habits.update', { text: draft }).then((done) => {
+      if (done) setEdit(null)
+    })
   }
   return (
-    <li className="w-habits__row" data-testid="habit-row" data-id={habit.id} data-enabled={habit.enabled ? 'true' : 'false'}>
-      <input type="checkbox" className="w-habits__switch" checked={habit.enabled} aria-label={habit.enabled ? 'Turn off' : 'Turn on'} data-testid="habit-enabled" onChange={(event) => write('habits.update', { enabled: event.target.checked })} />
+    <li className="w-habits__row" data-testid="habit-row" data-id={habit.id} data-enabled={habit.enabled ? 'true' : 'false'} data-over={over === null ? undefined : 'true'} title={over ?? undefined}>
+      <input type="checkbox" className="w-habits__switch" checked={habit.enabled} aria-label={habit.enabled ? 'Turn off' : 'Turn on'} data-testid="habit-enabled" onChange={(event) => void write('habits.update', { enabled: event.target.checked })} />
       <input
         type="text"
         className="w-habits__input"
@@ -72,10 +82,15 @@ function HabitRow({ habit, write }: RowProps) {
         onBlur={() => setEdit(null)}
       />
       <SegmentedControl label="Scope" options={SCOPES} value={habit.scope} onChange={(scope) => {
-          if (scope !== habit.scope) write('habits.update', { scope })
+          if (scope !== habit.scope) void write('habits.update', { scope })
         }}
       />
-      <Button variant="icon" className="w-habits__remove" aria-label="Remove habit" title="Remove" data-testid="habit-remove" icon="×" onClick={() => write('habits.remove', {})} />
+      <Button variant="icon" className="w-habits__remove" aria-label="Remove habit" title="Remove" data-testid="habit-remove" icon="×" onClick={() => void write('habits.remove', {})} />
+      {over !== null ? (
+        <span className="w-habits__over" data-testid="habit-over">
+          {over}
+        </span>
+      ) : null}
     </li>
   )
 }
@@ -88,6 +103,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
   const [fresh, setFresh] = useState('')
   const [error, setError] = useState<string | null>(null)
   const freshRef = useRef<HTMLInputElement | null>(null)
+  /** A write is on its way: another press (a second Enter, a second click of a switch) sends nothing until it is answered. */
+  const writing = useRef(false)
 
   const reload = useCallback(
     (): Promise<void> =>
@@ -126,27 +143,42 @@ function HabitsChip({ projectId }: { projectId: string }) {
     return () => cancelAnimationFrame(frame)
   }, [asks])
 
-  /** One write of the store; a refusal is shown, and the list is read again either way. Resolves to whether it was done. */
-  const write = async (call: Promise<{ ok: true } | { ok: false; error: string }>, channel: string): Promise<boolean> => {
-    setError(null)
-    const result = await call
-    if (!result.ok) setError(failureReason(channel, result.error))
-    await reload()
-    return result.ok
+  /**
+   * One write of the store, unless another one is on its way; a refusal is shown, and the list is read again either way.
+   * Resolves to whether the store did it.
+   */
+  const write = async (call: () => Promise<{ ok: true } | { ok: false; error: string }>, channel: string): Promise<boolean> => {
+    if (writing.current) return false
+    writing.current = true
+    try {
+      setError(null)
+      const result = await call()
+      if (!result.ok) setError(failureReason(channel, result.error))
+      await reload()
+      return result.ok
+    } finally {
+      writing.current = false
+    }
   }
 
   const add = async (): Promise<void> => {
-    if (fresh.trim() === '') return
-    if (await write(invoke('habits.add', { projectId, text: fresh, scope: 'project', source: 'typed' }), 'habits.add')) setFresh('')
+    const text = fresh
+    if (text.trim() === '') return
+    const done = await write(() => invoke('habits.add', { projectId, text, scope: 'project', source: 'typed' }), 'habits.add')
+    // What was typed while the write was on its way stays.
+    if (done) setFresh((now) => (now === text ? '' : now))
   }
 
   const rowWrite =
     (habit: Habit): RowProps['write'] =>
-    (channel, change) => {
-      void write(channel === 'habits.remove' ? invoke('habits.remove', { projectId, id: habit.id }) : invoke('habits.update', { projectId, id: habit.id, ...change }), channel)
-    }
+    (channel, change) =>
+      write(() => (channel === 'habits.remove' ? invoke('habits.remove', { projectId, id: habit.id }) : invoke('habits.update', { projectId, id: habit.id, ...change })), channel)
 
-  const enabled = habits?.filter((habit) => habit.enabled).length ?? 0
+  // The store gives a message the first maxEnabled enabled Habits in the order of the list (store.ts, enabledFor); a
+  // Project added back may have more enabled, and those past the limit are marked.
+  const sent = new Set((habits ?? []).filter((habit) => habit.enabled).slice(0, maxEnabled).map((habit) => habit.id))
+  const enabled = sent.size
+  const overNote = `not sent: over ${maxEnabled}`
   return (
     <span className="w-habits">
       <Popover
@@ -182,7 +214,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
         {habits !== null && habits.length > 0 ? (
           <ul className="w-habits__list">
             {habits.map((habit) => (
-              <HabitRow key={habit.id} habit={habit} write={rowWrite(habit)} />
+              <HabitRow key={habit.id} habit={habit} over={habit.enabled && !sent.has(habit.id) ? overNote : null} write={rowWrite(habit)} />
             ))}
           </ul>
         ) : null}

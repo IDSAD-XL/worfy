@@ -52,8 +52,17 @@
   gap: 6px;
 }
 
-.w-habits__row[data-enabled='false'] .w-habits__input {
+.w-habits__row[data-enabled='false'] .w-habits__input,
+.w-habits__row[data-over] .w-habits__input {
   color: var(--text-muted);
+}
+
+/* An enabled Habit past the limit of the message (Habits.tsx): muted, with its note at the end of the row. */
+.w-habits__over {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  white-space: nowrap;
 }
 
 .w-habits__switch {
