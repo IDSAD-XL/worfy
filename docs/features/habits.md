@@ -131,7 +131,7 @@ and go on without asking." The situation comes from the question (and, for a mes
 from the owner's answer when there is one. A general permission ("local actions are safe") is what the request is told
 not to write: the experiment behind Habits found it does not work. When the model's phrase is longer than 120
 characters or more than one line, it is not cut: the draft is the question itself, on one line. So it is when the
-request fails or Claude Code is not there.
+request fails, takes more than a minute, or Claude Code is not there.
 
 **Saving.** The Session view shows, and the chip's popover opens with the draft in its **+ New habit** field and the
 focus in it. Nothing is saved until the owner presses Enter there; closing the popover saves nothing. Saved, the Habit

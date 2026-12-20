@@ -46,7 +46,8 @@ describe('proposeHabit', () => {
     expect(calls).toHaveLength(1)
     const [{ prompt, opts }] = calls as [(typeof calls)[number]]
     expect(prompt).toBe(proposePrompt({ question: QUESTION, answer: ANSWER }))
-    expect(opts).toEqual({ cwd: join(dir, 'run'), model: 'claude-haiku-5-5', ephemeral: true, readOnlyTools: [], outputSchema: PROPOSE_SCHEMA })
+    expect(opts).toEqual({ cwd: join(dir, 'run'), model: 'claude-haiku-5-5', ephemeral: true, readOnlyTools: [], outputSchema: PROPOSE_SCHEMA, signal: expect.any(AbortSignal) })
+    expect(opts.signal?.aborted).toBe(false)
   })
 
   it(`gives the question as the draft for a phrase longer than ${HABIT_TEXT_MAX} characters, and never cuts it`, async () => {
@@ -69,6 +70,19 @@ describe('proposeHabit', () => {
     const draft = await proposeHabit({ question: QUESTION, answer: null }, deps(fake({ error: new Error('Claude Code ended before the answer') }).oneShot, (line) => lines.push(line)))
     expect(draft).toEqual({ text: QUESTION, from: 'question' })
     expect(lines).toEqual(['habits: the draft of a Habit fell back to the question: Claude Code ended before the answer'])
+  })
+
+  it('stops a request that never answers after the time limit, and gives the question as the draft', async () => {
+    let signal: AbortSignal | undefined
+    const hanging: OneShot = (_prompt, opts) => {
+      signal = opts.signal
+      return new Promise(() => undefined)
+    }
+    const lines: string[] = []
+    const draft = await proposeHabit({ question: QUESTION }, { ...deps(hanging, (line) => lines.push(line)), timeoutMs: 20 })
+    expect(draft).toEqual({ text: QUESTION, from: 'question' })
+    expect(signal?.aborted).toBe(true)
+    expect(lines).toEqual(['habits: the draft of a Habit fell back to the question: the request took too long'])
   })
 
   it('gives the question as the draft without a one-shot (the fake agent, a Vendor with none), on one line', async () => {

@@ -42,7 +42,15 @@ export interface ProposeDeps {
   model: string
   /** Told why a request failed; the draft falls back to the question either way. */
   log?: ((line: string) => void) | undefined
+  /** How long the request may take before it is stopped and the draft is the question; PROPOSE_TIMEOUT_MS by default. */
+  timeoutMs?: number | undefined
 }
+
+/**
+ * How long the owner waits for a draft at most, ms: the button reads «Drafting…» meanwhile. Claude Code starts and Haiku
+ * answers in seconds; a request that hangs past this gives the question instead.
+ */
+export const PROPOSE_TIMEOUT_MS = 60_000
 
 /** The longest question and answer the request carries, in characters: a question is short, a pasted log is cut. */
 export const QUESTION_MAX = 2000
@@ -108,13 +116,27 @@ function modelDraft(structured: unknown): HabitDraft | null {
 export async function proposeHabit(input: ProposeInput, deps: ProposeDeps): Promise<HabitDraft> {
   const fallback = questionDraft(input.question)
   if (deps.oneShot === null) return fallback
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // A request that never answers is stopped, and not waited for: the owner gets the question.
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      stop.abort()
+      reject(new Error('the request took too long'))
+    }, deps.timeoutMs ?? PROPOSE_TIMEOUT_MS)
+  })
   try {
     const cwd = deps.runDir()
     mkdirSync(cwd, { recursive: true })
-    const answer = await deps.oneShot(proposePrompt(input), { cwd, model: deps.model, ephemeral: true, readOnlyTools: [], outputSchema: PROPOSE_SCHEMA })
+    const request = deps.oneShot(proposePrompt(input), { cwd, model: deps.model, ephemeral: true, readOnlyTools: [], outputSchema: PROPOSE_SCHEMA, signal: stop.signal })
+    // The request's own failure after the time limit has nobody to tell.
+    request.catch(() => undefined)
+    const answer = await Promise.race([request, late])
     return modelDraft(answer.structured) ?? fallback
   } catch (error) {
     deps.log?.(`habits: the draft of a Habit fell back to the question: ${error instanceof Error ? error.message : String(error)}`)
     return fallback
+  } finally {
+    clearTimeout(timer)
   }
 }
