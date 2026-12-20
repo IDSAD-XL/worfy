@@ -1,7 +1,7 @@
 # 01: Отчёт эксперимента «верит ли модель», ADR-0126 и термин Habit
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T15:58Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Эксперимент», «Решения владельца 2026-12-20»
 
