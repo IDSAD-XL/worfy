@@ -1,0 +1,16 @@
+/* «Don't ask this again» (DontAskAgain.tsx, worfy-habits ticket 07): a link button under the agent's last message, at
+   the end of an open question card's actions, and under an answered card's outcome. Values come from tokens.css. */
+.w-button.w-dont-ask {
+  align-self: flex-start;
+}
+
+/* Under a message: clear of the icons under it, which take the gap below the text (session.css, .w-tr__actions). */
+.w-tr__actions + .w-dont-ask,
+.w-permission__resolved + .w-dont-ask {
+  margin-top: var(--space-3);
+}
+
+/* At the end of an open card's actions: after Submit and Decline, at the far edge. */
+.w-permission__actions > .w-dont-ask {
+  margin-inline-start: auto;
+}

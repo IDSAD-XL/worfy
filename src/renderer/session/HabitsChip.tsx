@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
-import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope } from '../../shared/habits'
+import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope, type HabitSource } from '../../shared/habits'
 import { invoke, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Popover } from '../theme/kit/Popover'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { SelectChevron } from '../theme/Select'
-import { useHabitAsks } from './habits-asks'
+import { chipShown, useHabitAsks } from './habits-asks'
 import './habits-chip.css'
 
 // The chip «Habits · N» at the end of the pickers of the input field (worfy-habits ticket 06; the epic's spec, «What we do», 4,
@@ -22,7 +22,10 @@ import './habits-chip.css'
 // Project (none runs yet, or it is not on a Session Node or an Orchestrator) shows no chip either.
 //
 // «Add habit…» of the Command palette (palette/commands.ts) opens the same popover with the focus in the new Habit's
-// field, through openAddHabit() (habits-asks.ts).
+// field, through openAddHabit() (habits-asks.ts). «Don't ask this again» on a question of the agent (DontAskAgain.tsx,
+// ticket 07) opens it too, through openHabitDraft(), with the draft in that field: a Habit of this Project, from a
+// question. The draft is saved only by the owner's Enter, as anything typed there; a draft longer than HABIT_TEXT_MAX (the
+// question itself, when no phrase was drafted) takes edits that shorten it, and the store says why it is refused.
 //
 // The chip stands inside the pickers (composer/Pickers.tsx), after Permissions, not as an item of the bar of its own: the
 // bar counts the pickers as 420 px wherever it breaks into lines (session.css, `.w-composer__item[data-item='Pickers']`),
@@ -34,8 +37,11 @@ import './habits-chip.css'
 
 /** Characters as the store counts them: Unicode code points, so most emoji count as one. */
 const length = (text: string): number => Array.from(text).length
-/** A change that would make a field longer than HABIT_TEXT_MAX is refused, not cut: the field keeps what it had. */
-const fits = (text: string): boolean => length(text) <= HABIT_TEXT_MAX
+/**
+ * A change that would make a field longer than HABIT_TEXT_MAX is refused, not cut: the field keeps what it had. One that
+ * shortens a field already past it (a draft made of a long question) is taken.
+ */
+const fits = (text: string, was = ''): boolean => length(text) <= HABIT_TEXT_MAX || length(text) < length(was)
 
 const SCOPES: readonly SegmentOption<HabitScope>[] = [
   { value: 'project', label: 'This Project', testId: 'habit-scope-project' },
@@ -104,6 +110,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
   const [maxEnabled, setMaxEnabled] = useState(MAX_ENABLED)
   const [open, setOpen] = useState(false)
   const [fresh, setFresh] = useState('')
+  /** Where the text of the new Habit's field came from: typed, or a draft from a question until the field is emptied. */
+  const source = useRef<HabitSource>('typed')
   const [error, setError] = useState<string | null>(null)
   const freshRef = useRef<HTMLInputElement | null>(null)
   /** A write is on its way: another press (a second Enter, a second click of a switch) sends nothing until it is answered. */
@@ -125,9 +133,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
 
   // The palette finds the chip by this count; an ask made before this chip was drawn is not one for it.
   useEffect(() => {
-    useHabitAsks.setState((state) => ({ chips: state.chips + 1 }))
-    return () => useHabitAsks.setState((state) => ({ chips: state.chips - 1 }))
-  }, [])
+    return chipShown(projectId)
+  }, [projectId])
   const openChange = (next: boolean): void => {
     setOpen(next)
     if (!next) return
@@ -145,6 +152,22 @@ function HabitsChip({ projectId }: { projectId: string }) {
     const frame = requestAnimationFrame(() => openAsked())
     return () => cancelAnimationFrame(frame)
   }, [asks])
+
+  // A draft from a question of the agent (ticket 07) for this chip's Project: into the new Habit's field, not saved.
+  const draft = useHabitAsks((state) => state.draft)
+  const seenDraft = useRef(draft?.seq ?? 0)
+  const openDraft = useEffectEvent((text: string) => {
+    setFresh(text)
+    source.current = 'question'
+    openChange(true)
+  })
+  useEffect(() => {
+    if (draft === null || draft.seq === seenDraft.current) return
+    seenDraft.current = draft.seq
+    if (draft.projectId !== projectId) return
+    const frame = requestAnimationFrame(() => openDraft(draft.text))
+    return () => cancelAnimationFrame(frame)
+  }, [draft, projectId])
 
   /**
    * One write of the store, unless another one is on its way; a refusal is shown, and the list is read again either way.
@@ -167,9 +190,11 @@ function HabitsChip({ projectId }: { projectId: string }) {
   const add = async (): Promise<void> => {
     const text = fresh
     if (text.trim() === '') return
-    const done = await write(() => invoke('habits.add', { projectId, text, scope: 'project', source: 'typed' }), 'habits.add')
-    // What was typed while the write was on its way stays.
-    if (done) setFresh((now) => (now === text ? '' : now))
+    const done = await write(() => invoke('habits.add', { projectId, text, scope: 'project', source: source.current }), 'habits.add')
+    if (!done) return
+    // What was typed while the write was on its way stays, and so does where it came from.
+    if (freshRef.current === null || freshRef.current.value === text) source.current = 'typed'
+    setFresh((now) => (now === text ? '' : now))
   }
 
   const rowWrite =
@@ -231,7 +256,10 @@ function HabitsChip({ projectId }: { projectId: string }) {
             aria-label="New habit"
             data-testid="habit-new"
             onChange={(event) => {
-              if (fits(event.target.value)) setFresh(event.target.value)
+              const text = event.target.value
+              if (!fits(text, fresh)) return
+              setFresh(text)
+              if (text === '') source.current = 'typed'
             }}
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return

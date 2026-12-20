@@ -90,7 +90,8 @@ The head of the popover shows how many Habits a message gets out of 10.
 
 Below the list, the field **+ New habit** adds a Habit of this Project with Enter; an empty field adds nothing. A
 counter beside it shows the characters typed out of 120, and neither this field nor a Habit's text takes a 121st
-character (counted in Unicode code points, so most emoji count as one). When the store refuses a change, such as a text that is too short or an eleventh
+character (counted in Unicode code points, so most emoji count as one). A draft from a question (below) may be longer:
+the field then takes only edits that shorten it. When the store refuses a change, such as a text that is too short or an eleventh
 enabled Habit, its reason shows as text at the bottom of the popover and the field keeps what was typed. While a change
 is on its way to the store, another press (a second Enter, a second click of a switch) sends nothing; after an added
 Habit the field is cleared only if it still holds the text that was sent. Esc closes the popover.
@@ -108,3 +109,49 @@ instead. A window of a Linked machine has no such command.
   `src/renderer/session/habits-chip.css`.
 - `src/renderer/palette/commands.ts`: the command «Add habit…».
 - Tests: `test/unit/habits-chip.test.tsx`.
+
+## Don't ask this again
+
+### Behaviour
+
+**Where.** When the agent stops with a question, the owner can turn that stop into a Habit with **Don't ask this
+again**. The action is on:
+
+- a question card (the agent's AskUserQuestion) of a running Session, while it is open, and once it is answered, then
+  together with the answer; a declined or cancelled card has none;
+- the agent's last message, when its last paragraph ends with «?», its turn ended after it (not interrupted, not with an
+  error) and the Session waits for the owner. It goes as soon as the owner sends a message. No other message has it.
+
+It is there only where the Habits chip of the same Project is on the page, so never in a window of a Linked machine,
+nor for a Session without a Project. A Product Session's chat never shows it.
+
+**The draft.** A press reads «Drafting…» while worfy asks the model for one phrase: one line in the imperative, at most
+120 characters, that names the situation and the action, such as "If the port you need is busy, kill the process on it
+and go on without asking." The situation comes from the question (and, for a message, the text above it), the action
+from the owner's answer when there is one. A general permission ("local actions are safe") is what the request is told
+not to write: the experiment behind Habits found it does not work. When the model's phrase is longer than 120
+characters or more than one line, it is not cut: the draft is the question itself, on one line. So it is when the
+request fails or Claude Code is not there.
+
+**Saving.** The Session view shows, and the chip's popover opens with the draft in its **+ New habit** field and the
+focus in it. Nothing is saved until the owner presses Enter there; closing the popover saves nothing. Saved, the Habit
+belongs to this Project and its source is `question`; a Habit typed after it is `typed` again.
+
+### How it works
+
+The request is one one-shot request of Claude Code on Haiku (the cheapest model), whatever the Vendor of the Session:
+no tools, a structured answer, no transcript kept, in worfy's own folder outside every Project. It carries at most
+2,000 characters of the question, 1,000 of the answer and the last 1,500 of the message above the question. Under the
+fake agent of the e2e runs no request is made and the draft is the question.
+
+### Implementation
+
+- `src/main/habits/propose.ts`: the prompt, the request and the fallback to the question.
+- `src/shared/ipc/habits.ts` and `src/main/ipc/habits.ts`: the channel `habits.propose`, local to the Machine; it saves
+  nothing.
+- `src/main/vendors/one-shot.ts`: the request's `model` option; the Claude driver (`src/main/vendors/claude/one-shot.ts`)
+  runs it as the request's model.
+- `src/renderer/session/DontAskAgain.tsx`: the action; `src/renderer/session/asking.ts`: which message asks;
+  `src/renderer/session/QuestionCard.tsx` and `src/renderer/session/Transcript.tsx` draw it.
+  `src/renderer/session/habits-asks.ts`: `openHabitDraft()`, which opens the chip of the Project with the draft.
+- Tests: `test/contract/habits-propose.test.ts`, `test/unit/habits-dont-ask.test.tsx`.

@@ -1,7 +1,8 @@
 # 07: «Больше не спрашивай такое»: Habit из вопроса агента
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T18:15Z
+Branch: worfy-habits/07
 Blocked by: 02, 06
 Source: [spec.md](../spec.md), «Что делаем», 5
 

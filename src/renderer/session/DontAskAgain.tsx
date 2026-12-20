@@ -1,0 +1,61 @@
+import { useContext, useState } from 'react'
+import { invoke, windowMachine } from '../ipc'
+import { Button } from '../theme/Button'
+import { openHabitDraft, useHabitChipOf } from './habits-asks'
+import { setView } from './navigation'
+import { ProductSessionContext } from './product-session'
+import './dont-ask-again.css'
+
+// «Don't ask this again» (worfy-habits ticket 07; the epic's spec, «What we do», 5): on a question of the agent — its
+// question card (QuestionCard.tsx), or its last message when the turn ended with a question and the Session waits for
+// the owner (Transcript.tsx, askingKey) — the owner turns the stop into a Habit. A press asks main for a draft
+// (`habits.propose`, src/main/habits/propose.ts: one phrase of at most 120 characters naming the situation and the
+// action, or the question itself), then shows the Session view and opens the chip's popover (HabitsChip.tsx) with the
+// draft in its new Habit's field: a Habit of this Project, from a question. Nothing is saved until the owner presses
+// Enter there.
+//
+// It is shown only where that popover is: with a chip of the same Project on the page. So never in a window of a
+// Linked machine (the Habit channels are local) nor for a Session without a Project; and never in a Product Session's
+// chat, whose field has no chip, even while the Session view shows a chip of its Project.
+
+/** The question as one line: the draft when main gives none. */
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+export interface DontAskAgainProps {
+  projectId: string | null | undefined
+  /** The agent's question. */
+  question: string
+  /** The owner's answer, when there is one. */
+  answer?: string | null | undefined
+  /** What the agent's message said before the question, when it came as a message. */
+  context?: string | null | undefined
+}
+
+export function DontAskAgain({ projectId, question, answer = null, context = null }: DontAskAgainProps) {
+  const product = useContext(ProductSessionContext)
+  const chip = useHabitChipOf(projectId)
+  const [drafting, setDrafting] = useState(false)
+  if (product || !chip || projectId == null || windowMachine() !== null || question.trim() === '') return null
+  const draft = async (): Promise<void> => {
+    if (drafting) return
+    setDrafting(true)
+    try {
+      const result = await invoke('habits.propose', { question, answer: answer !== null && answer.trim() !== '' ? answer : null, ...(context !== null && context.trim() !== '' ? { context } : {}) })
+      if (openHabitDraft(projectId, result.ok ? result.value.text : oneLine(question))) setView('session')
+    } finally {
+      setDrafting(false)
+    }
+  }
+  return (
+    <Button
+      variant="link"
+      className="w-dont-ask"
+      data-testid="dont-ask-again"
+      title="Draft a Habit so the agent goes on without this question next time; you edit and save it"
+      disabled={drafting}
+      onClick={() => void draft()}
+    >
+      {drafting ? 'Drafting…' : "Don't ask this again"}
+    </Button>
+  )
+}

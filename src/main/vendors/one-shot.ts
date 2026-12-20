@@ -23,6 +23,11 @@ export interface OneShotOptions {
    * must not stay on disk after the answer. False or absent: as the Vendor does by default.
    */
   ephemeral?: boolean | undefined
+  /**
+   * The model the request runs on (a cheap one: the draft of a Habit, src/main/habits/propose.ts); the Vendor's default
+   * when absent. The Claude driver passes it as a Session's model; a Vendor without a oneShot ignores it.
+   */
+  model?: string | undefined
   /** The tools the request may use, all of them read-only; none when absent. */
   readOnlyTools?: readonly string[] | undefined
   /** The JSON Schema of a structured answer; a text answer when absent. */
