@@ -1,7 +1,8 @@
 # 02: Хранилище Habit-ов: Project и все Project-ы, только из UI владельца
 
 Type: task
-Status: open
+Status: claimed 2026-12-20T15:48Z
+Branch: worfy-habits/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Что делаем», 1
 
