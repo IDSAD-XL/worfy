@@ -1,5 +1,6 @@
-// The chip «Habits · N» under the input field (src/renderer/session/composer/Habits.tsx, worfy-habits ticket 06) and the
-// Command palette's «Add habit…» (src/renderer/palette/commands.ts). The chip counts the enabled Habits the Session's
+// The chip «Habits · N» at the end of the pickers under the input field (src/renderer/session/HabitsChip.tsx in
+// src/renderer/session/composer/Pickers.tsx, worfy-habits ticket 06) and the Command palette's «Add habit…»
+// (src/renderer/palette/commands.ts). The chip counts the enabled Habits the Session's
 // Project sees; its popover turns a Habit on and off, edits its text, moves it between this Project and every Project,
 // removes it, and adds a new one from a field that takes at most 120 characters. main is replaced by a bridge with an
 // in-memory list that records what it was asked; a refusal of the store comes back as main sends it.
@@ -64,7 +65,8 @@ beforeEach(() => {
   }
   const bridge = {
     invoke: (channel: string, input: Record<string, unknown>) => {
-      asked.push({ channel, input })
+      // The pickers around the chip ask main for their own things too: only the Habit channels are recorded.
+      if (channel.startsWith('habits.')) asked.push({ channel, input })
       const refused = refusals[channel]
       if (refused !== undefined) return Promise.resolve({ ok: false, error: `${channel} failed: ${refused}` })
       const reply = () => {
@@ -101,8 +103,11 @@ async function mount({ project = true, sessionId = SESSION as string | null, mac
     const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
     acceptSessionNodeView({ projectId: PROJECT, nodeId: 'n1', vendor: 'claude', sessionId: SESSION, sdkSessionId: SESSION, state: 'idle', error: null, cwd: '/repos/p1', model: null, version: 1 } as SessionNodeView)
   }
-  const { default: Habits } = await import('../../src/renderer/session/composer/Habits')
-  render(<Habits sessionId={sessionId} busy={false} text="" setText={() => undefined} />)
+  // The pickers log what main, replaced here, does not answer them (their settings, models, the cache ledger).
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const { default: Pickers } = await import('../../src/renderer/session/composer/Pickers')
+  render(<Pickers sessionId={sessionId} busy={false} text="" setText={() => undefined} />)
   await settle()
 }
 
@@ -129,6 +134,16 @@ describe('the chip «Habits · N»', () => {
     await mount()
     expect(asked[0]).toEqual({ channel: 'habits.list', input: { projectId: PROJECT } })
     expect(chip().textContent).toBe('Habits · 2')
+  })
+
+  it('stands inside the pickers, after Permissions: the bar counts it in their room and breaks into lines where it did', async () => {
+    await mount()
+    const pickers = screen.getByTestId('pickers')
+    expect(pickers.contains(chip())).toBe(true)
+    expect(screen.getByTestId('picker-permissions').compareDocumentPosition(chip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Not an item of the bar of its own (composer/index.ts collects every composer/*.tsx).
+    const { composerItems } = await import('../../src/renderer/session/composer/index')
+    expect(composerItems.map((item) => item.id)).not.toContain('Habits')
   })
 
   it('is not there for a Session without a Project, and reads nothing', async () => {

@@ -1,5 +1,5 @@
 // The asks of «Add habit…» of the Command palette (palette/commands.ts) to the chip «Habits · N» of the input field
-// (Habits.tsx, worfy-habits ticket 06). A file of its own, so that the palette does not load the chip.
+// (HabitsChip.tsx, worfy-habits ticket 06). A file of its own, so that the palette does not load the chip.
 import { create } from 'zustand'
 
 /** How many chips are on the page, and how many times the palette asked for the field of a new Habit. */

@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
-import { failureReason } from '../../../shared/ipc/channels'
-import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope } from '../../../shared/habits'
-import { invoke, windowMachine } from '../../ipc'
-import { Button } from '../../theme/Button'
-import { Popover } from '../../theme/kit/Popover'
-import { SegmentedControl, type SegmentOption } from '../../theme/primitives'
-import { SelectChevron } from '../../theme/Select'
-import { useSessionProject } from '../cache-lines'
+import { failureReason } from '../../shared/ipc/channels'
+import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope } from '../../shared/habits'
+import { invoke, windowMachine } from '../ipc'
+import { Button } from '../theme/Button'
+import { Popover } from '../theme/kit/Popover'
+import { SegmentedControl, type SegmentOption } from '../theme/primitives'
+import { SelectChevron } from '../theme/Select'
 import { useHabitAsks } from './habits-asks'
-import type { ComposerItemProps } from './index'
-import './habits.css'
+import './habits-chip.css'
 
-// The chip «Habits · N» next to the pickers of the input field (worfy-habits ticket 06; the epic's spec, «What we do», 4,
+// The chip «Habits · N» at the end of the pickers of the input field (worfy-habits ticket 06; the epic's spec, «What we do», 4,
 // and the owner's decision 3: Habits are made at the input field, not in the Project's settings). N counts the enabled
 // Habits the Session's Project sees: its own and those of every Project. A press opens a popover of the kit
 // (theme/kit/Popover.tsx) with every Habit — its switch, its text edited in one line (Enter saves it), its scope (this
@@ -25,9 +23,14 @@ import './habits.css'
 //
 // «Add habit…» of the Command palette (palette/commands.ts) opens the same popover with the focus in the new Habit's
 // field, through openAddHabit() (habits-asks.ts).
-
-/** Right after the pickers (order 10) and before the Modes button (15), on the controls line. */
-export const order = 11
+//
+// The chip stands inside the pickers (composer/Pickers.tsx), after Permissions, not as an item of the bar of its own: the
+// bar counts the pickers as 420 px wherever it breaks into lines (session.css, `.w-composer__item[data-item='Pickers']`),
+// so the chip takes no room the line had for Modes and Send, and a narrow line cuts the model's value first. Its
+// caption «Habits ·» goes with the permission mode's, the last of the pickers' captions (habits-chip.css): the number,
+// the tooltip and the name of the button stay. As an item
+// of its own it put Send on a line of its own in the 1280 px window on Windows (test/e2e/session-controls.spec.ts).
+// A Product Session's field shows no pickers, and so no chip either.
 
 /** Characters as the store counts them: Unicode code points, so most emoji count as one. */
 const length = (text: string): number => Array.from(text).length
@@ -200,7 +203,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
             data-testid="habits-chip"
             data-count={enabled}
           >
-            <span className="w-select__prefix">Habits ·</span> <span className="w-select__value">{habits === null ? '—' : enabled}</span>
+            <span className="w-select__prefix w-habits__caption">Habits ·</span> <span className="w-select__value">{habits === null ? '—' : enabled}</span>
             <SelectChevron />
           </button>
         }
@@ -250,8 +253,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
   )
 }
 
-export default function Habits({ sessionId }: ComposerItemProps) {
-  const { projectId } = useSessionProject(sessionId)
+/** The chip of Project `projectId`; nothing without a Project, or in a window of a Linked machine. */
+export function Habits({ projectId }: { projectId: string | null }) {
   if (projectId === null || windowMachine() !== null) return null
   return <HabitsChip key={projectId} projectId={projectId} />
 }

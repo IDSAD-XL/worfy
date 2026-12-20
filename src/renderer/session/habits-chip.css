@@ -1,10 +1,18 @@
-/* The chip «Habits · N» and its popover (Habits.tsx, worfy-habits ticket 06). The chip is the shared Select's button
-   (theme/select.css), as the pickers beside it; the popover keeps the frame of the effort picker's (session.css,
+/* The chip «Habits · N» and its popover (HabitsChip.tsx, worfy-habits ticket 06). The chip is the shared Select's button
+   (theme/select.css), as the pickers it stands in, and never narrower than its text; the popover keeps the frame of the effort picker's (session.css,
    .w-effort__popover), the scope is the shared segmented control (theme/primitives.css). Values come from tokens.css. */
 .w-habits {
   position: relative;
   display: inline-flex;
   flex: none;
+}
+
+/* The chip stands inside the pickers (composer/Pickers.tsx), and its caption «Habits ·» goes with the permission
+   mode's, the last caption of the pickers to go (session.css): while they lay out the step without it (data-probe) and
+   once they show it (the button's --bare class). */
+.w-pickers[data-probe~='permissions'] .w-habits__caption,
+.w-pickers:not([data-probe]):has(.w-pickers__select--permissions.w-pickers__select--bare) .w-habits__caption {
+  display: none;
 }
 
 .w-kit-popover.w-habits__popover {
@@ -57,7 +65,7 @@
   color: var(--text-muted);
 }
 
-/* An enabled Habit past the limit of the message (Habits.tsx): muted, with its note at the end of the row. */
+/* An enabled Habit past the limit of the message (HabitsChip.tsx): muted, with its note at the end of the row. */
 .w-habits__over {
   flex: none;
   color: var(--text-muted);

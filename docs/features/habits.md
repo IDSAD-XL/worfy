@@ -68,9 +68,12 @@ list.
 
 ### Behaviour
 
-**The chip.** Under the input field of a Session, right after the Model, Effort and Permissions pickers, a chip reads
+**The chip.** Under the input field of a Session, at the end of the Model, Effort and Permissions pickers, a chip reads
 «Habits · N»: N counts the enabled Habits the Session's Project sees, its own and those of every Project, and is at
-most 10, the Habits a message gets. The chip is not there while no Session runs, for a Session without a Project, nor in a window of a Linked machine.
+most 10, the Habits a message gets. Where the line is too narrow for the pickers' captions, the chip's caption
+«Habits ·» goes together with «Permissions», and the number stays; the tooltip and the button's name say what it
+counts. The chip is not there while no Session runs, for a Session without a Project, in a Product Session, whose
+field has no pickers, nor in a window of a Linked machine.
 
 **The popover.** A press on the chip opens a popover over it with every Habit the Project sees, in the order above.
 Each row has:
@@ -98,7 +101,10 @@ instead. A window of a Linked machine has no such command.
 
 ### Implementation
 
-- `src/renderer/session/composer/Habits.tsx`: the chip and its popover, an item of the input field's bar (order 11, on
-  the controls line). `src/renderer/session/composer/habits-asks.ts`: `openAddHabit()`, what the palette calls. Styles: `src/renderer/session/composer/habits.css`.
+- `src/renderer/session/HabitsChip.tsx`: the chip and its popover. `src/renderer/session/composer/Pickers.tsx` draws it
+  after Permissions, inside the pickers: the bar counts the pickers as 420 px wherever it breaks into lines, so the chip
+  takes no room from Modes and Send, and a narrow line cuts the model's value first. A Product Session shows no pickers,
+  and so no chip. `src/renderer/session/habits-asks.ts`: `openAddHabit()`, what the palette calls. Styles:
+  `src/renderer/session/habits-chip.css`.
 - `src/renderer/palette/commands.ts`: the command «Add habit…».
 - Tests: `test/unit/habits-chip.test.tsx`.

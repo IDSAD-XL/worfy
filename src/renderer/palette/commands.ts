@@ -62,7 +62,7 @@
 // "Library" (worfy-results ticket 06) opens Library over any view, the Canvas too, on the Results of the open Project
 // (results/library-store.ts). A read, so a read-only screen keeps it.
 // "Add habit…" (worfy-habits ticket 06) shows the Session view and opens the popover of its chip «Habits · N» with the
-// focus in the new Habit's field (session/composer/Habits.tsx, habits-asks.ts); without a running Session of the Project there is no
+// focus in the new Habit's field (session/HabitsChip.tsx, habits-asks.ts); without a running Session of the Project there is no
 // chip, and the row says so. A window of a Linked machine has no such command: the Habit channels are local.
 import type { AdrEntry } from '../../shared/ipc/docs'
 import type { ProjectView } from '../../shared/ipc/projects'
@@ -97,7 +97,7 @@ import { linkStateNow, reconnectMachine } from '../machines/useMachines'
 import { openProject } from '../projects/useProjects'
 import { openLibrary } from '../results/library-store'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
-import { openAddHabit } from '../session/composer/habits-asks'
+import { openAddHabit } from '../session/habits-asks'
 import { openOrchestrator, openSession, setView } from '../session/navigation'
 import { openHealthCheck, openSettings } from '../settings/settings-window'
 import { openFirstRun } from '../shell/first-run-store'
@@ -312,7 +312,7 @@ function actionCommands({ project, createItems, readOnly, gateQueue, now }: Comm
     })
   }
   // «Add habit…» (worfy-habits ticket 06): the popover of the chip «Habits · N» under the input field of the Session view,
-  // with the focus in the new Habit's field (session/composer/Habits.tsx). The chip is there only for a running Session
+  // with the focus in the new Habit's field (session/HabitsChip.tsx). The chip is there only for a running Session
   // of a Project; a window of a Linked machine has none (the Habit channels are local), so it has no command either.
   if (windowMachine() === null) {
     commands.push({

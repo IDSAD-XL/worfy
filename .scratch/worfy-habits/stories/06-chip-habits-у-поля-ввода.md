@@ -9,32 +9,63 @@ Kind: pr · Epic: worfy-habits · Ticket: 06 · PR: - · Language: ru
 
 - Требование: [Что происходит](../issues/06-chip-habits-у-поля-ввода.md#что-происходит)
 
-## 2. Chip только у Session с Project-ом и только на своей машине
+## 2. Chip стоит внутри pickers
 
-Code: `src/renderer/session/composer/Habits.tsx:253-257` · key lines: 255, 256
+Code: `src/renderer/session/composer/Pickers.tsx:446-458` · key lines: 458
 
 ```tsx
-export default function Habits({ sessionId }: ComposerItemProps) {
-  const { projectId } = useSessionProject(sessionId)
-  if (projectId === null || windowMachine() !== null) return null
-  return <HabitsChip key={projectId} projectId={projectId} />
-}
+      <EffortPicker key={sessionId ?? ''} effort={effort} efforts={efforts} order={effortOrder} disabled={disabled} configure={configure} />
+      <Select
+        className={`w-pickers__select w-pickers__select--permissions${captions.permissions ? '' : ' w-pickers__select--bare'}`}
+        aria-label="Permission mode"
+        data-testid="picker-permissions"
+        prefix="Permissions"
+        title={readOnly ?? permissionLabel}
+        disabled={disabled}
+        value={permissionMode}
+        options={presetOptions}
+        onChange={(mode) => configure({ permissionMode: mode })}
+      />
+      <Habits projectId={projectId} />
 ```
 
-- Что делает: chip — отдельный элемент панели поля ввода (`order = 11`: сразу после pickers с `order = 10`, до Modes с
-  15). Project берётся так же, как у pickers (`useSessionProject`). Без Project-а и в окне Linked machine chip не
-  рисуется; `key` пересоздаёт chip при смене Project-а, и список читается заново.
-- Почему здесь: Ticket называет `src/renderer/session/composer/Habits.tsx` в «Где в коде»; скрытие без Project-а —
-  п. 1 «Что делаем». Окно Linked machine — из `docs/features/habits.md` (каналы `habits.*` объявлены `local`, Linked
-  machine их не достаёт).
+- Что делает: pickers рисуют chip последним, после Permissions, внутри своего `<span>`. Панель поля ввода считает pickers
+  как 420 px, где бы она ни делила строку (`.w-composer__item[data-item='Pickers']` в `session.css`), поэтому chip не
+  отнимает места у Modes и Send. В узкой строке первым режется значение модели. Подпись chip-а «Habits ·» уходит вместе
+  с подписью «Permissions» (`habits-chip.css`). В Product Session pickers не рисуются, значит и chip тоже.
+- Почему здесь: Ticket называет `Pickers.tsx` в «Где в коде». Первый вариант был отдельным элементом панели
+  (`composer/Habits.tsx`, `order = 11`). В CI на Windows это переносило Send на отдельную строку в окне 1280 px и сужало
+  поле Product Session до 126 px и меньше (5 e2e: `session-controls`, `context-meter`, `auto-approve`, `layers-popover`,
+  `product-session`).
+- Без него: chip занимал бы свои ~90 px в строке и переносил Send.
+- Требование: [Что делаем, п. 1](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
+- Риски и пробелы test-ов: раскладку в jsdom проверить нельзя. Unit test закрепляет структуру: chip внутри `pickers`,
+  после Permissions, и среди элементов панели нет отдельного `Habits`. Ширины проверяют e2e в CI; локально они не
+  запускались. Скрытие подписи сделано в CSS, unit test его не ловит.
+
+## 3. Chip только у Session с Project-ом и только на своей машине
+
+Code: `src/renderer/session/HabitsChip.tsx:255-259` · key lines: 257, 258
+
+```tsx
+
+/** The chip of Project `projectId`; nothing without a Project, or in a window of a Linked machine. */
+export function Habits({ projectId }: { projectId: string | null }) {
+  if (projectId === null || windowMachine() !== null) return null
+  return <HabitsChip key={projectId} projectId={projectId} />
+```
+
+- Что делает: без Project-а и в окне Linked machine chip не рисуется. Project приходит из pickers (`useSessionProject`).
+  `key` пересоздаёт chip при смене Project-а, и список читается заново.
+- Почему здесь: скрытие без Project-а — п. 1 «Что делаем». Окно Linked machine — из `docs/features/habits.md`: каналы
+  `habits.*` объявлены `local`, и Linked machine их не достаёт.
 - Без него: chip в окне Linked machine писал бы Habit-ы в хранилище этой машины под id чужого Project-а.
 - Требование: [Что делаем, п. 1](../issues/06-chip-habits-у-поля-ввода.md#что-делаем)
-- Риски и пробелы test-ов: окно Linked machine проверено через mock `windowMachine()`, не настоящим окном. `Pickers.tsx` из
-  «Где в коде» не менялся: элементы панели находятся сами (`import.meta.glob` в `composer/index.ts`).
+- Риски и пробелы test-ов: окно Linked machine проверено через mock `windowMachine()`, а не в настоящем окне.
 
-## 3. 120 знаков: 121-й не принимается
+## 4. 120 знаков: 121-й не принимается
 
-Code: `src/renderer/session/composer/Habits.tsx:32-35` · key lines: 33, 35
+Code: `src/renderer/session/HabitsChip.tsx:35-38` · key lines: 36, 38
 
 ```tsx
 /** Characters as the store counts them: Unicode code points, so most emoji count as one. */
@@ -52,9 +83,9 @@ const fits = (text: string): boolean => length(text) <= HABIT_TEXT_MAX
 - Риски и пробелы test-ов: вставка длиннее 120 знаков отклоняется целиком, а не обрезается. Минимум 3 знака и
   управляющие знаки проверяет только хранилище; его отказ показывается текстом (шаг 4).
 
-## 4. Каждая запись — через IPC, одна за раз, отказ — текстом в popover
+## 5. Каждая запись — через IPC, одна за раз, отказ — текстом в popover
 
-Code: `src/renderer/session/composer/Habits.tsx:146-174` · key lines: 151, 152, 156, 157, 169
+Code: `src/renderer/session/HabitsChip.tsx:149-177` · key lines: 154, 155, 159, 160, 172
 
 ```tsx
   /**
@@ -102,9 +133,9 @@ Code: `src/renderer/session/composer/Habits.tsx:146-174` · key lines: 151, 152,
   и после своих записей; Habit, заведённый в другом месте, виден в счётчике со следующего открытия. Действие, пришедшее
   во время записи, отбрасывается, а не ставится в очередь: владелец повторяет его после ответа.
 
-## 5. Не больше 10: Habit-ы сверх лимита помечены
+## 6. Не больше 10: Habit-ы сверх лимита помечены
 
-Code: `src/renderer/session/composer/Habits.tsx:177-181` · key lines: 179, 180
+Code: `src/renderer/session/HabitsChip.tsx:180-184` · key lines: 182, 183
 
 ```tsx
   // The store gives a message the first maxEnabled enabled Habits in the order of the list (store.ts, enabledFor); a
@@ -124,9 +155,9 @@ Code: `src/renderer/session/composer/Habits.tsx:177-181` · key lines: 179, 180
 - Риски и пробелы test-ов: порядок совпадает с хранилищем, пока `habits.list` отдаёт тот же порядок, что `enabledFor`;
   отдельного contract test-а на это нет.
 
-## 6. «Add habit…»: тот же popover, фокус в поле
+## 7. «Add habit…»: тот же popover, фокус в поле
 
-Code: `src/renderer/session/composer/Habits.tsx:135-145` · key lines: 138, 139, 142
+Code: `src/renderer/session/HabitsChip.tsx:138-148` · key lines: 141, 142, 145
 
 ```tsx
   const asks = useHabitAsks((state) => state.asks)
@@ -152,7 +183,7 @@ Code: `src/renderer/session/composer/Habits.tsx:135-145` · key lines: 138, 139,
 - Риски и пробелы test-ов: порядок фокуса между закрытием palette и открытием popover проверен только в jsdom, в
   Electron — нет (ручной пункт 4 открыт).
 
-## 7. Команда palette и её отказ
+## 8. Команда palette и её отказ
 
 Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 
@@ -184,25 +215,25 @@ Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 - Риски и пробелы test-ов: на экране только для чтения команда не помечена подсказкой: она пишет Habit этой машины, а не
   Project машины-хозяина (`test/unit/palette-commands.test.tsx` закрепляет список таких команд).
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
-`Pickers.tsx` не правился: chip — свой элемент панели. Область нового Habit-а — всегда «этот Project»; «All Projects»
+Область нового Habit-а — всегда «этот Project»; «All Projects»
 выбирается в его строке.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` — exit 0, 21 test.
+- `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` — exit 0, 22 test-а.
 - palette, composer, effort, pickers test-ы (10 файлов) — exit 0, 191 test.
 - Мутанты, каждый red: chip считает выключенные; без проверки 121-го; команда не зарегистрирована; без предела 10;
   без флага `writing`; очистка поля без условия; сравнение правки без trim; `text.length` вместо `Array.from`; без
-  проверки `windowMachine()`.
+  проверки `windowMachine()`; chip не рисуется в pickers.
 - `gate fast` — exit 0, `[gate] green (fast)`.
 
 ## Проверить себя
 
 ### 1. Почему поле считает длину через `Array.from`, а не через `maxLength` у `<input>`?
 Ответ: хранилище считает code point-ы; `maxLength` считает UTF-16, и эмодзи заняли бы два знака из 120.
-Строки: `src/renderer/session/composer/Habits.tsx:32-35`
+Строки: `src/renderer/session/HabitsChip.tsx:35-38`
 
 ### 2. Что случится, если «Add habit…» вызвать, пока в Session view нет работающей Session?
 Ответ: chip-а нет, `openAddHabit()` вернёт false, и palette покажет причину; вид не переключится.
@@ -211,4 +242,4 @@ Code: `src/renderer/palette/commands.ts:317-331` · key lines: 317, 325, 326
 ### 3. Почему поле нового Habit-а не очищается при отказе хранилища?
 Ответ: поле очищается только когда `write` вернул успех и в поле всё ещё отправленный текст; при отказе текст
 остаётся, причина видна в popover.
-Строки: `src/renderer/session/composer/Habits.tsx:164-170`
+Строки: `src/renderer/session/HabitsChip.tsx:167-173`
