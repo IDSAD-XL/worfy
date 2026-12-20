@@ -2,6 +2,7 @@
 
 Type: task
 Status: done 2026-12-20T16:05Z
+PR: #3183
 Blocked by: —
 Source: [spec.md](../spec.md), «Эксперимент», «Решения владельца 2026-12-20»
 
