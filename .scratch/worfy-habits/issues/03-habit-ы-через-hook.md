@@ -87,19 +87,28 @@ transcript отдельным вложением `hook_additional_context` ря�
 
 - [ ] Contract test `habits-hook.test.ts`: Project с двумя включёнными Habit-ами и одним выключенным даёт
       `additionalContext` из двух строк; событие `prompt` и сообщение для Claude Code — текст владельца без изменений.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Test: Habit, выключенный между двумя сообщениями живой Session-а, во втором `additionalContext` отсутствует.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Test: Project без Habit-ов и папка вне Project-ов — ответ `{}`; Habit-ы убранного Project-а не идут.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Test: «Habit» в 5000 знаков и многострочный «Habit», записанные в `habits.json` в обход UI, в вывод hook-а не
       попадают; 11 включённых строк в файле дают не больше 10.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Test: prompt Subagent-а и ошибка чтения дают `{}`; `askAside` и one-shot вызов hook-а Habit-ов не имеют.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Test: `sessionOptions` кладёт `UserPromptSubmit` рядом с `PreToolUse`, `SessionStart` и `PostModelSwitch`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-hook.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Решение пункта 4 (показать или скрыть строку hook-а с Habit-ами при повторном открытии) записано в «Итог»;
       test разбора transcript-а закрепляет выбранное, вложение hook-а Harness показывается, как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-hooks.test.tsx` exit 0 · mac - · 8053763f5
 - [ ] Test (fake Codex app-server): `thread/start` несёт Habit-ы в `developerInstructions`; изменение списка между
       двумя сообщениями даёт один `thread/inject_items` перед вторым `turn/start`, без изменения — ни одного; текст
       `turn/start` — текст владельца.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-codex.test.ts` exit 0 · mac - · 8053763f5
 - [ ] Свои mutant-ы: без `habits` в начале Session-а; без hook-а в `sessionOptions`; без фильтра `habitTextProblem`;
       без пропуска убранного Project-а — test-ы красные.
+  - evidence: test-run pass · 10 mutants applied in turn, `node scripts/vitest-electron.mjs` on habits-hook and habits-codex exit 1 for each · mac - · 8053763f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] (вручную) Orchestrator: одна живая проверка на настоящем Claude Code (платный запуск, не implementer): hook
       worfy доходит до модели вместе с `stage-lines.mjs`, как выглядит строка hook-а в живом чате, hook не
@@ -161,5 +170,7 @@ transcript отдельным вложением `hook_additional_context` ря�
   10 (1), без проверки `agent_id` (1), Codex без inject (3), без Habit-ов в `developerInstructions` (2), inject на
   каждом turn-е (3), без сброса после компакции (1).
 - Страница `docs/features/habits.md` — раздел «Habits in a message».
+- Вне «Где в коде»: исключение `result thread/inject_items` в `test/contract/codex-compat.test.ts` — записи живого
+  Codex этого вызова не содержат, fake отвечает по schema 0.166.0 (пустой объект); без него test сверки fake-а красный.
 - Не проверено здесь: живой Claude Code (hook вместе с `stage-lines.mjs`, строка hook-а в живом чате, `side_question`)
   и живой Codex (принимает ли 0.166.0 developer-элемент `inject_items` в этой форме) — ручные пункты.
