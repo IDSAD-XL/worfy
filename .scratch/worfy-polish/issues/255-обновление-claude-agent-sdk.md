@@ -1,7 +1,8 @@
 # 255 — Обновление `@anthropic-ai/claude-agent-sdk` с 0.3.332 до текущей версии
 
 Type: task
-Status: open
+Status: claimed 2026-12-21T20:15Z
+Branch: worfy-polish/255
 Blocked by: —
 Source: решение владельца 2026-12-21 (закрыт dependabot PR #2505: 0.3.332 → 0.3.352, три CI job-а красные).
 
