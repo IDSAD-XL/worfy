@@ -201,6 +201,15 @@ describe('order of matches, the selection and stepping', () => {
     expect(snippet('a'.repeat(50) + 'MATCH' + 'b'.repeat(50), 50, 5, 4)).toBe('…aaaaMATCHbbbb…')
     expect(snippet('short MATCH', 6, 5)).toBe('short MATCH')
   })
+
+  it('finds matches outside the selection again when the same query runs over the whole Canvas', () => {
+    const index = new FindIndex()
+    index.sync([doc('a1', 'a', 'a pear'), doc('b1', 'b', 'a pear')])
+    expect(index.search('pear', { scope: new Set(['a']) }).matches.map((match) => match.nodeId)).toEqual(['a'])
+    const whole = index.search('pear')
+    expect(whole.total).toBe(2)
+    expect(whole.matches.map((match) => match.nodeId).sort()).toEqual(['a', 'b'])
+  })
 })
 
 describe('what the search reads', () => {
