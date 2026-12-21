@@ -49,13 +49,19 @@ max-review Ticket-а 07 (находки low и упрощения)
 
 - [ ] Contract test `habits-propose.test.ts`: prompt содержит правило о конкретной ситуации и пример; поддельный
       one-shot по-прежнему даёт черновик, длинный ответ и ошибка — черновик из вопроса.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-propose.test.ts test/contract/habits-store.test.ts test/unit/habits-dont-ask.test.tsx test/unit/habits-chip.test.tsx` exit 0 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] Test (renderer): «Больше не спрашивай такое» на сообщении агента длиннее 100 000 знаков вызывает
       `habits.propose` с обрезанным контекстом, и черновик приходит от модели, а не из вопроса.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-propose.test.ts test/contract/habits-store.test.ts test/unit/habits-dont-ask.test.tsx test/unit/habits-chip.test.tsx` exit 0 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] Contract test `habits-store.test.ts`: включение Habit-а «во всех Project-ах», когда в одном Project-е уже 10
       включённых, даёт отказ с именем этого Project-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-propose.test.ts test/contract/habits-store.test.ts test/unit/habits-dont-ask.test.tsx test/unit/habits-chip.test.tsx` exit 0 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] Test-ы chip-а и popover-а (`habits-chip.test.tsx`, `habits-dont-ask.test.tsx`) зелёные после упрощений.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-propose.test.ts test/contract/habits-store.test.ts test/unit/habits-dont-ask.test.tsx test/unit/habits-chip.test.tsx` exit 0 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] Свои mutant-ы (контекст не режется; в отказе нет имени Project-а) — test-ы красные.
+  - evidence: test-run pass · mutants (context not cut, refusal without the Project name, no sort on read, chip count ignores zero, prompt rule dropped, channel keeps from): each turns `node scripts/vitest-electron.mjs <module tests>` red, exit 1 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 88195b8a3
 - [ ] (не блокирует) Платная проверка prompt-а на 5–10 вопросах из второго раунда — только с одобрения владельца на
       расход; без него — строка в «Итог».
 
