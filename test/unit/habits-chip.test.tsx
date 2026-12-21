@@ -53,7 +53,7 @@ beforeEach(() => {
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
       case 'habits.list':
-        return { habits: habits.map((each) => ({ ...each })), maxEnabled: 10 }
+        return { habits: habits.map((each) => ({ ...each })) }
       case 'habits.add': {
         const added = { ...habit(`h${habits.length + 1}`, String(input['text']).trim()), scope: input['scope'] as Habit['scope'] }
         habits.push(added)
@@ -421,6 +421,15 @@ describe('«Add habit…» of the Command palette', () => {
     const command = buildCommands(context).find((each) => each.title === 'Add habit…')
     expect(await command?.run()).toMatch(/running Session/)
     expect(popover()).toBeNull()
+  })
+
+  // worfy-habits ticket 11: the chips on the page are counted per Project only; a Project whose chip went away counts 0.
+  it('says why once the chip it showed has gone from the page', async () => {
+    await mount()
+    cleanup()
+    const { buildCommands } = await import('../../src/renderer/palette/commands')
+    const command = buildCommands(context).find((each) => each.title === 'Add habit…')
+    expect(await command?.run()).toMatch(/running Session/)
   })
 
   it('is not offered without a Project', async () => {

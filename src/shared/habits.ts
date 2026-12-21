@@ -20,6 +20,16 @@ export const HABIT_TEXT_MAX = 120
 /** Most enabled Habits one Session gets: the Habits of its Project and those of every Project together. */
 export const MAX_ENABLED = 10
 
+/**
+ * The most of the agent's message before its question that habits.propose takes, in characters (ticket 11): the schema
+ * of the channel refuses more, and the renderer sends only the end of a longer one. main cuts it far shorter still for
+ * the request (CONTEXT_MAX of src/main/habits/propose.ts).
+ */
+export const PROPOSE_CONTEXT_MAX = 100_000
+
+/** A text on one line: every run of white space, line breaks included, is one space. */
+export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
 export const habitSchema = z.object({
   id: z.string().min(1),
   text: z.string(),

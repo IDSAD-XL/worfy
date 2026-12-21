@@ -32,6 +32,8 @@ export interface HabitPlaces {
   projectDir(projectId: string): string
   /** Every Project of the Machine: a Habit of every Project counts against each one's limit. */
   projectIds(): readonly string[]
+  /** The name of a Project, for a refusal that says where the limit is reached; its id where none is given. */
+  projectName?(projectId: string): string
 }
 
 export interface HabitStoreOptions {
@@ -148,7 +150,8 @@ export class HabitStore {
 
   /**
    * Throws when `habit`, saved as it is, would give a Session more than MAX_ENABLED enabled Habits: a Session of
-   * Project `projectId` for a Project Habit, a Session of any Project for a Habit of every Project.
+   * Project `projectId` for a Project Habit, a Session of any Project for a Habit of every Project. The refusal names the
+   * Project that is full (ticket 11), so the owner knows where to turn one off.
    */
   private checkLimit(projectId: string, habit: Habit): void {
     if (!habit.enabled) return
@@ -156,7 +159,10 @@ export class HabitStore {
     for (const project of projects) {
       const others = this.list(project).filter((item) => item.enabled && item.id !== habit.id)
       if (others.length + 1 > MAX_ENABLED) {
-        throw new Error(`A Session takes at most ${MAX_ENABLED} enabled Habits (its Project's and those of every Project): turn one off or remove it first.`)
+        const name = this.places.projectName?.(project) ?? project
+        throw new Error(
+          `A Session takes at most ${MAX_ENABLED} enabled Habits (its Project's and those of every Project), and Project "${name}" already has ${MAX_ENABLED} enabled: turn one off or remove it first.`,
+        )
       }
     }
   }
@@ -167,12 +173,13 @@ export class HabitStore {
 
   private read(scope: HabitScope, projectId: string): Habit[] {
     const saved = readJsonFile(this.file(scope, projectId), fileSchema)
-    // The file decides the scope: a record that says otherwise is read as the file says.
+    // The file decides the scope: a record that says otherwise is read as the file says. The one sort of the store: a
+    // file written by hand, or by a write that appended a changed Habit, is read in the order of creation all the same.
     return (saved?.habits ?? []).map((habit) => ({ ...habit, scope })).sort(byCreation)
   }
 
   private write(scope: HabitScope, projectId: string, habits: readonly Habit[]): void {
-    writeJsonFile(this.file(scope, projectId), fileSchema, { version: 1, habits: [...habits].sort(byCreation) })
+    writeJsonFile(this.file(scope, projectId), fileSchema, { version: 1, habits: [...habits] })
   }
 }
 
@@ -186,6 +193,9 @@ export function appHabitStore(): HabitStore {
     projectIds: () => projectStore()
       .list()
       .map((project) => project.id),
+    projectName: (projectId) => projectStore()
+      .list()
+      .find((project) => project.id === projectId)?.name ?? projectId,
   })
   return shared
 }

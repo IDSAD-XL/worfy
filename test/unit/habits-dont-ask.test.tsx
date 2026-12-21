@@ -7,8 +7,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import type { Habit } from '../../src/shared/habits'
+import { PROPOSE_CONTEXT_MAX, type Habit } from '../../src/shared/habits'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { habitsPropose } from '../../src/shared/ipc/habits'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { askingKey, beforeQuestion, trailingQuestion } from '../../src/renderer/session/asking'
 import { foldTranscript } from '../../src/renderer/session/fold'
@@ -22,7 +23,7 @@ const asked: { channel: string; input: Record<string, unknown> }[] = []
 const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let habits: Habit[]
 /** What habits.propose answers: a draft, or a refusal of main (its message). */
-let proposal: { text: string; from: 'model' | 'question' } | string
+let proposal: { text: string } | string
 
 const prompt = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text })
 const says = (text: string): AgentEvent => ({ type: 'text', text, messageId: `m-${text.length}-${text.slice(0, 8)}`, parentToolUseId: null, synthetic: false })
@@ -45,11 +46,11 @@ beforeEach(() => {
   asked.length = 0
   handlers.clear()
   habits = []
-  proposal = { text: DRAFT, from: 'model' }
+  proposal = { text: DRAFT }
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
       case 'habits.list':
-        return { habits: habits.map((each) => ({ ...each })), maxEnabled: 10 }
+        return { habits: habits.map((each) => ({ ...each })) }
       case 'habits.add': {
         const added: Habit = { id: `h${habits.length + 1}`, text: String(input['text']).trim(), enabled: true, scope: input['scope'] as Habit['scope'], source: input['source'] as Habit['source'], createdAt: '2026-12-20T10:00:00Z' }
         habits.push(added)
@@ -68,6 +69,8 @@ beforeEach(() => {
       if (channel.startsWith('habits.')) asked.push({ channel, input })
       const value = answer(channel, input)
       if (channel === 'habits.propose' && typeof proposal === 'string') return Promise.resolve({ ok: false, error: proposal })
+      // Main checks the input against the channel's schema before its handler: a refusal there is a failed call.
+      if (channel === 'habits.propose' && !habitsPropose.input.safeParse(input).success) return Promise.resolve({ ok: false, error: 'habits.propose: bad input' })
       return Promise.resolve(value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
@@ -315,6 +318,20 @@ describe('the draft', () => {
     fireEvent.keyDown(newField(), { key: 'Escape' })
     await settle()
     expect(writes()).toEqual([])
+  })
+
+  // worfy-habits ticket 11: the schema of habits.propose takes at most PROPOSE_CONTEXT_MAX characters of context; a
+  // longer message is cut to its end before the call, so the draft still comes from the model.
+  it('cuts the text before the question of a very long message to its end, and the draft comes from the model', async () => {
+    const before = `${'x'.repeat(PROPOSE_CONTEXT_MAX + 5000)}\n\nPort 3000 is taken.`
+    await mount([prompt('start the server'), says(`${before}\n\n${QUESTION}`), result()])
+    await press(actions()[0]!)
+    const [call] = asked.filter((each) => each.channel === 'habits.propose')
+    const context = String(call?.input['context'])
+    expect(context).toHaveLength(PROPOSE_CONTEXT_MAX)
+    expect(before.endsWith(context)).toBe(true)
+    expect(call?.input['question']).toBe(QUESTION)
+    expect(newField().value).toBe(DRAFT)
   })
 
   it('is saved with Enter as a Habit of this Project, from a question; the next typed one is typed', async () => {

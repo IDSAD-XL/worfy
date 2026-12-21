@@ -3,7 +3,7 @@
 // writes nothing: it drafts a Habit from a question of the agent (src/main/habits/propose.ts). After each write that went
 // through, every window hears habits.changed (worfy-polish 254), so a chip of the Project elsewhere reads its list again.
 import { toEveryWindow } from '../broadcast'
-import { MAX_ENABLED, type HabitScope } from '../../shared/habits'
+import type { HabitScope } from '../../shared/habits'
 import { habitsAdd, habitsChanged, habitsList, habitsPropose, habitsRemove, habitsUpdate } from '../../shared/ipc/habits'
 import { proposeHabit, type HabitDraft, type ProposeInput } from '../habits/propose'
 import { appHabitStore, type HabitStore } from '../habits/store'
@@ -28,7 +28,7 @@ export interface HabitsDeps {
 
 export function habitsHandlers(deps: HabitsDeps): HandlerModule {
   return [
-    defineHandler(habitsList, ({ projectId }) => ({ habits: deps.store.list(projectId), maxEnabled: MAX_ENABLED })),
+    defineHandler(habitsList, ({ projectId }) => ({ habits: deps.store.list(projectId) })),
     defineHandler(habitsAdd, ({ projectId, ...habit }) => {
       const added = deps.store.addHabit(projectId, habit)
       deps.changed({ projectId, scope: added.scope })
@@ -45,7 +45,7 @@ export function habitsHandlers(deps: HabitsDeps): HandlerModule {
       deps.changed({ projectId, scope: removed.scope })
       return {}
     }),
-    defineHandler(habitsPropose, (input) => deps.propose(input)),
+    defineHandler(habitsPropose, async (input) => ({ text: (await deps.propose(input)).text })),
   ] satisfies HandlerModule
 }
 

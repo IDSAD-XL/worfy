@@ -35,6 +35,7 @@ beforeEach(() => {
       return join(root, projectId)
     },
     projectIds: () => listed,
+    projectName: (projectId) => ({ [ALPHA]: 'Alpha', [BETA]: 'Beta' })[projectId] ?? projectId,
   }
   tick = 0
 })
@@ -91,6 +92,22 @@ describe('list, add, update, remove', () => {
     habits.updateHabit(BETA, habit.id, { scope: 'project' })
     expect(habits.list(ALPHA)).toEqual([])
     expect(texts(habits.list(BETA))).toEqual(['Install missing tools with brew.'])
+  })
+
+  // worfy-habits ticket 11: the store sorts once, on read. A write appends a changed Habit at the end of its file, and
+  // the order of creation, which is the order Habits are appended in, holds all the same.
+  it('keeps the order of creation after an edit of the first Habit, and for a file written out of order', () => {
+    const habits = store()
+    const first = habits.addHabit(ALPHA, { text: 'First habit.', scope: 'project', source: 'typed' })
+    habits.addHabit(ALPHA, { text: 'Second habit.', scope: 'project', source: 'typed' })
+    habits.updateHabit(ALPHA, first.id, { text: 'First habit, edited.' })
+    expect(texts(habits.list(ALPHA))).toEqual(['First habit, edited.', 'Second habit.'])
+    expect(habits.enabledFor(ALPHA)).toEqual(['First habit, edited.', 'Second habit.'])
+
+    const file = habitsFile(join(root, ALPHA))
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: 1; habits: Habit[] }
+    writeFileSync(file, JSON.stringify({ ...saved, habits: [...saved.habits].reverse() }))
+    expect(texts(store().list(ALPHA))).toEqual(['First habit, edited.', 'Second habit.'])
   })
 
   it('removes a Habit of either scope; an unknown id is refused', () => {
@@ -218,6 +235,25 @@ describe(`at most ${MAX_ENABLED} enabled Habits per Session`, () => {
     expect(habits.enabledFor(BETA)).toEqual(['Beta own habit.'])
   })
 
+  // worfy-habits ticket 11: the owner learns where to turn one off, by the Project's name, not its id.
+  it('names the Project that already has 10 when a Habit of every Project is refused', () => {
+    const habits = store()
+    fill(habits, 0, MAX_ENABLED)
+    let refusal = ''
+    try {
+      habits.addHabit(BETA, { text: 'Shared from beta.', scope: 'all', source: 'typed' })
+    } catch (error) {
+      refusal = (error as Error).message
+    }
+    expect(refusal).toMatch(/at most 10 enabled Habits/)
+    expect(refusal).toContain('Project "Alpha" already has 10 enabled')
+    expect(refusal).not.toContain('Beta')
+    expect(refusal).not.toContain(ALPHA)
+    // A Habit of this Project names this Project.
+    habits.addHabit(BETA, { text: 'Beta own habit.', scope: 'project', source: 'typed' })
+    expect(() => habits.addHabit(ALPHA, { text: 'The eleventh habit.', scope: 'project', source: 'typed' })).toThrow('Project "Alpha" already has 10 enabled')
+  })
+
   it('lets an edit of an enabled Habit through at the limit', () => {
     const habits = store()
     fill(habits, 0, MAX_ENABLED)
@@ -307,8 +343,9 @@ describe('the IPC handlers', () => {
 
     const { habit } = (await byName(habitsAdd.name).handle({ projectId: ALPHA, text: 'Via IPC habit.', scope: 'project', source: 'typed' } as never, ctx)) as { habit: Habit }
     await byName(habitsUpdate.name).handle({ projectId: ALPHA, id: habit.id, enabled: false } as never, ctx)
-    const listed = (await byName(habitsList.name).handle({ projectId: ALPHA } as never, ctx)) as { habits: Habit[]; maxEnabled: number }
-    expect(listed).toEqual({ habits: [{ ...habit, enabled: false }], maxEnabled: MAX_ENABLED })
+    const listed = (await byName(habitsList.name).handle({ projectId: ALPHA } as never, ctx)) as { habits: Habit[] }
+    // The limit is MAX_ENABLED of src/shared/habits.ts, which the renderer imports: the list does not repeat it.
+    expect(listed).toEqual({ habits: [{ ...habit, enabled: false }] })
     await byName(habitsRemove.name).handle({ projectId: ALPHA, id: habit.id } as never, ctx)
     expect(habits.list(ALPHA)).toEqual([])
   })

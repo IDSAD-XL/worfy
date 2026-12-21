@@ -22,8 +22,9 @@ override, a zero-width space, a byte order mark, a tag character) is refused, an
 and nothing is saved.
 
 **The limit.** A Session takes at most 10 enabled Habits: those of its Project and those of every Project together. A
-Habit that would make an eleventh, added enabled or turned on, is refused with the reason: turn one off or remove it
-first. A Habit of every Project counts against each Project, so it is refused when any Project already has 10. A
+Habit that would make an eleventh, added enabled or turned on, is refused with the reason, which names the Project by
+its name: turn one off or remove it first. A Habit of every Project counts against each Project, so it is refused when
+any Project already has 10, and the refusal names that Project, which may be another one than the Session's. A
 disabled Habit is always accepted. A Project removed and added back keeps its Habits, and the check did not count it
 while it was away: when it comes back with more than 10 enabled, the read for a message gives only the first 10 in the
 order below, and the list shows them all.
@@ -202,7 +203,10 @@ nor for a Session without a Project. A Product Session's chat never shows it.
 120 characters, that names the situation and the action, such as "If the port you need is busy, kill the process on it
 and go on without asking." The situation comes from the question (and, for a message, the text above it), the action
 from the owner's answer when there is one. A general permission ("local actions are safe") is what the request is told
-not to write: the experiment behind Habits found it does not work. When the model's phrase is longer than 120
+not to write: the experiment behind Habits found it does not work. Nor a class of situations ("hung test processes"):
+the request is told to name the very thing the agent stopped on (the port, the lock file, the folder, the process by its
+role, as in "Kill the process that holds the test lock or blocks the test run yourself, and go on."), because in the
+experiment the class did not reach the case in front of the agent and the named thing did. When the model's phrase is longer than 120
 characters or more than one line, it is not cut: the draft is the question itself, on one line. So it is when the
 request fails, takes more than a minute, or Claude Code is not there.
 
@@ -214,7 +218,9 @@ belongs to this Project and its source is `question`; a Habit typed after it is 
 
 The request is one one-shot request of Claude Code on Haiku (the cheapest model), whatever the Vendor of the Session:
 no tools, a structured answer, no transcript kept, in worfy's own folder outside every Project. It carries at most
-2,000 characters of the question, 1,000 of the answer and the last 1,500 of the message above the question. Under the
+2,000 characters of the question, 1,000 of the answer and the last 1,500 of the message above the question. Of a very
+long message the window sends only the last 100,000 characters above the question, the most the channel takes, so a
+long message still gets the model's phrase. Under the
 fake agent of the e2e runs no request is made and the draft is the question.
 
 ### Implementation

@@ -12,8 +12,6 @@ export interface HabitDraftAsk {
 }
 
 interface HabitAsks {
-  /** How many chips are on the page. */
-  chips: number
   /** How many chips of each Project are on the page. */
   projects: Readonly<Record<string, number>>
   /** How many times the palette asked for the field of a new Habit. */
@@ -22,11 +20,11 @@ interface HabitAsks {
   draft: HabitDraftAsk | null
 }
 
-export const useHabitAsks = create<HabitAsks>(() => ({ chips: 0, projects: {}, asks: 0, draft: null }))
+export const useHabitAsks = create<HabitAsks>(() => ({ projects: {}, asks: 0, draft: null }))
 
 /** Counts a chip of Project `projectId` on the page; the function it returns counts it off. */
 export function chipShown(projectId: string): () => void {
-  const by = (state: HabitAsks, step: number) => ({ chips: state.chips + step, projects: { ...state.projects, [projectId]: (state.projects[projectId] ?? 0) + step } })
+  const by = (state: HabitAsks, step: number) => ({ projects: { ...state.projects, [projectId]: (state.projects[projectId] ?? 0) + step } })
   useHabitAsks.setState((state) => by(state, 1))
   return () => useHabitAsks.setState((state) => by(state, -1))
 }
@@ -40,7 +38,7 @@ export const useHabitChipOf = (projectId: string | null | undefined): boolean =>
  * of its Session is there to be asked; the caller shows the Session view.
  */
 export function openAddHabit(): boolean {
-  if (useHabitAsks.getState().chips === 0) return false
+  if (!Object.values(useHabitAsks.getState().projects).some((count) => count > 0)) return false
   useHabitAsks.setState((state) => ({ asks: state.asks + 1 }))
   return true
 }
