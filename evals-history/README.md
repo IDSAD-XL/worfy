@@ -14,4 +14,6 @@ there would choose the paid `--changed` run.
 
 `habits-2026-12/` holds the experiment of worfy-habits ticket 01: does a short owner phrase stop the agent from
 halting on a safe local action, and where should worfy put it. Its `report.md` gives the table and the conclusion,
-`run.mjs` the stand (paid `claude -p` runs in a temporary HOME), `results.jsonl` every run.
+`run.mjs` the stand (paid `claude -p` runs in a temporary HOME), `results.jsonl` every run. Its second round
+(2026-12-21, section "Round 2" of `report.md`) compares the user's text with a `UserPromptSubmit` hook on Opus, Sonnet
+and Codex: `run2.mjs` is its stand and `round2.jsonl` every run, without the model's answers.
