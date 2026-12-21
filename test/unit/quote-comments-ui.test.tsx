@@ -269,6 +269,30 @@ describe('the popover', () => {
     expect(readQuotes(storeKey).drafts).toEqual([])
   })
 
+  // An image alone changes a popover too: Esc keeps a new comment that has only an image, and the image with it.
+  it('Esc in a popover changed by an image alone keeps it and the image, and asks to save or cancel', async () => {
+    render(<Harness />)
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const popover = await screen.findByTestId('quote-popover')
+    fireEvent.change(within(popover).getByTestId('quote-popover-file'), { target: { files: [new File(['x'], 'only.png', { type: 'image/png' })] } })
+    await waitFor(() => expect(within(popover).getAllByTestId('quote-popover-image')).toHaveLength(1))
+    fireEvent.keyDown(within(popover).getByTestId('quote-popover-text'), { key: 'Escape' })
+    await waitFor(() => expect(screen.getByTestId('quote-popover-error').textContent).toMatch(/^Save \(.+\) or Cancel first\.$/))
+    expect(within(screen.getByTestId('quote-popover')).getAllByTestId('quote-popover-image')).toHaveLength(1)
+    expect(readQuotes(storeKey).drafts).toEqual([])
+  })
+
+  it('a paste of plain text into the field is left to the field: only images are taken from the clipboard', async () => {
+    render(<Harness />)
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const field = within(await screen.findByTestId('quote-popover')).getByTestId('quote-popover-text')
+    // fireEvent returns false when a handler cancelled the default: the text would not reach the field.
+    expect(fireEvent.paste(field, { clipboardData: { files: [] } })).toBe(true)
+    expect(attached).toEqual([])
+  })
+
   it('takes images by the file picker, at most 3 per comment, and a comment of images alone', async () => {
     render(<Harness />)
     select('m1#0', 'the lint step')
@@ -482,6 +506,17 @@ describe('the popover and the card on the kit (worfy-ui-kit ticket 10)', () => {
     })
     await settle()
     expect(onLeave).toHaveBeenCalledTimes(2)
+  })
+
+  it('the card of a sent comment shows the text it went with, not «Image only»', async () => {
+    const { HoverCard } = await import('../../src/renderer/session/QuoteCommentParts')
+    const sent = { id: 'q1', round: 'r1', anchor: 'm1#0', start: 0, end: 4, quote: 'the lint step', text: 'Check the lint step', images: 0, number: 1 }
+    render(<HoverCard rect={new DOMRect(40, 60, 120, 16)} comment={null} sent={sent} onEnter={() => undefined} onLeave={() => undefined} onEdit={() => undefined} onDelete={() => undefined} onReply={() => undefined} />)
+    await settle()
+    const card = screen.getByRole('dialog', { name: 'Comment' })
+    expect(card.getAttribute('data-testid')).toBe('quote-card')
+    expect(card.textContent).toContain('Check the lint step')
+    expect(card.textContent).not.toContain('Image only')
   })
 })
 
