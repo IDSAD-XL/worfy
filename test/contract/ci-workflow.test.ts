@@ -2796,6 +2796,17 @@ describe('scripts/ci-scope.mjs: changedTestNames, the tests a diff adds or chang
     expect(new RegExp(names[0] ?? '').test('calls 2 in a row')).toBe(true)
   })
 
+  // The repeat of PR #3171 ran every test of its changed files ten times: `'%s'` of an it.each became
+  // `.*`, and a test that was not safe to repeat failed 18 times.
+  it('a title of placeholders alone names no test: its pattern would match every test of every file', () => {
+    const table = ['  it.each([', "    ['a', 1],", "  ])('%s', (name) => {", '    expect(name).toBeTruthy()', '  })'].join('\n')
+    expect(changedTestNames(table, [2, 3, 4])).toEqual([])
+    expect(changedTestNames('it(`${name}`, () => {})', [1])).toEqual([])
+    expect(changedTestNames("it('%s %d', () => {})", [1])).toEqual([])
+    // A placeholder beside text still names its test.
+    expect(changedTestNames("it('%s gives', () => {})", [1])).toEqual(['.* gives'])
+  })
+
   it('a title on the line after `it(` is not read: the file names no test, and the note of ci-scope says so', () => {
     expect(changedTestNames(['it(', "  'a long title',", '  () => {},', ')'].join('\n'), [1, 2, 3, 4])).toEqual([])
   })
@@ -2895,7 +2906,8 @@ describe('ci.yml: linux-tests runs the tests a pull request adds or changes ten 
 // pull requests had passed (worfy-polish 237).
 describe('ci.yml and windows-tests.yml: every setup-node step installs the one exact Node of .nvmrc', () => {
   it('.nvmrc names one exact version, and every setup-node step reads it and names no version of its own', () => {
-    expect(readFileSync(join(REPO, '.nvmrc'), 'utf8')).toMatch(/^\d+\.\d+\.\d+\n$/)
+    // One line: a Windows checkout ends it with \r\n (core.autocrlf), which setup-node reads as well.
+    expect(readFileSync(join(REPO, '.nvmrc'), 'utf8')).toMatch(/^\d+\.\d+\.\d+\r?\n$/)
     for (const file of [WORKFLOW, WINDOWS_TESTS]) {
       const lines = codeOf(file)
       const steps = lines.flatMap((line, at) => (/^\s*- uses: actions\/setup-node@/.test(line) ? [at] : []))

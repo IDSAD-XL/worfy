@@ -832,6 +832,9 @@ export function changedTestNames(text, changed) {
     else if (indent(lines[end]) < depth || !/^[})]/.test(lines[end].trimStart())) end -= 1
     if (!changed.some((number) => number - 1 >= start && number - 1 <= end)) continue
     const title = (test[2] ?? test[3] ?? test[4]).replace(/\\(.)/g, '$1')
+    // A title of holes alone (`'%s'` of an it.each) becomes `.*`, which matches every test of every
+    // file the step runs: it would repeat them all. It names no test, like a title on the next line.
+    if (title.replace(TITLE_HOLE, '').trim() === '') continue
     names.add(title.split(TITLE_HOLE).map(escapeTitle).join('.*'))
   }
   return [...names]
