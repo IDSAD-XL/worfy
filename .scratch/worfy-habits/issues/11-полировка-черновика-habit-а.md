@@ -1,7 +1,8 @@
 # 11: Полировка черновика Habit-а: конкретная ситуация, длинный контекст, понятный отказ по лимиту
 
 Type: task
-Status: claimed 2026-12-21T07:28Z
+Status: done 2026-12-21T08:10Z
+PR: #3206
 Branch: worfy-habits/11
 Blocked by: 07
 Source: [spec.md](../spec.md), «Что делаем», 8; эксперимент `evals-history/habits-2026-12/report.md`, «Round 2»;
@@ -77,3 +78,11 @@ max-review Ticket-а 07 (находки low и упрощения)
 - `src/renderer/session/DontAskAgain.tsx`, `src/renderer/session/habits-asks.ts`, `src/renderer/session/HabitsChip.tsx`
 - `test/contract/habits-propose.test.ts`, `test/contract/habits-store.test.ts`, `test/unit/habits-dont-ask.test.tsx`,
   `test/unit/habits-chip.test.tsx`
+
+## Итог
+
+- PR #3206, VERIFIED (review depth medium, 7 mutant-ов красные), влит 3177fd6.
+- Пункт 7 (платная проверка prompt-а на настоящем Haiku) при закрытии не сделан: в test-ах one-shot поддельный. Его
+  делает Orchestrator отдельным запуском; результат допишется сюда.
+- Вне ticket-а: `question` и `answer` (по 20 000 знаков, `src/shared/ipc/habits.ts:50`) renderer не режет; очень
+  длинный последний абзац по-прежнему даёт черновик из вопроса.
