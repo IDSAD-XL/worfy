@@ -4,7 +4,7 @@
 // Project sees; its popover turns a Habit on and off, edits its text, moves it between this Project and every Project,
 // removes it, and adds a new one from a field that takes at most 120 characters. main is replaced by a bridge with an
 // in-memory list that records what it was asked; a refusal of the store comes back as main sends it.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Habit } from '../../src/shared/habits'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -27,6 +27,16 @@ const release = async () => {
   await settle()
 }
 
+/** What the page listens to on the bridge, by subscription. */
+const listeners = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
+let subscriptions = 0
+/** main sends habits.changed (worfy-polish 254): a write of the store went through somewhere. */
+const hearChanged = async (payload: { projectId: string; scope: Habit['scope'] }) => {
+  for (const { channel, handler } of [...listeners.values()]) if (channel === 'habits.changed') act(() => handler(payload))
+  await settle()
+}
+const listening = (): number => [...listeners.values()].filter((each) => each.channel === 'habits.changed').length
+
 function habit(id: string, text: string, enabled = true, scope: Habit['scope'] = 'project'): Habit {
   return { id, text, enabled, scope, source: 'typed', createdAt: `2026-12-20T10:00:0${id.length}Z` }
 }
@@ -34,6 +44,7 @@ function habit(id: string, text: string, enabled = true, scope: Habit['scope'] =
 beforeEach(() => {
   vi.resetModules()
   asked.length = 0
+  listeners.clear()
   refusals = {}
   held = new Set()
   waiting = []
@@ -76,8 +87,11 @@ beforeEach(() => {
       if (held.has(channel)) return new Promise((resolve) => waiting.push(() => resolve(reply())))
       return Promise.resolve(reply())
     },
-    on: () => 1,
-    off: () => undefined,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      listeners.set(++subscriptions, { channel, handler })
+      return subscriptions
+    },
+    off: (id: number) => void listeners.delete(id),
   } as unknown as WorfyBridge
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
 })
@@ -173,6 +187,43 @@ describe('the chip «Habits · N»', () => {
     expect(over.map((each) => each.dataset['id'])).toEqual(['h11', 'h12'])
     expect(over.map((each) => each.querySelector('[data-testid="habit-over"]')?.textContent)).toEqual(['not sent: over 10', 'not sent: over 10'])
     expect(screen.getAllByTestId('habit-over')).toHaveLength(2)
+  })
+})
+
+describe('a write made elsewhere', () => {
+  it('is read again when a Habit of the chip\'s Project changes: another chip of the Project, «Don\'t ask this again»', async () => {
+    await mount()
+    expect(chip().textContent).toBe('Habits · 2')
+    habits.push(habit('h4', 'Restart the dev server when it hangs.'))
+    asked.length = 0
+    await hearChanged({ projectId: PROJECT, scope: 'project' })
+    expect(asked).toEqual([{ channel: 'habits.list', input: { projectId: PROJECT } }])
+    expect(chip().textContent).toBe('Habits · 3')
+  })
+
+  it('is read again when a Habit of every Project changes in the chip of another Project, and the open popover follows', async () => {
+    await mount()
+    await open()
+    habits = habits.map((each) => (each.id === 'h2' ? { ...each, enabled: false } : each))
+    await hearChanged({ projectId: 'p2', scope: 'all' })
+    expect(chip().textContent).toBe('Habits · 1')
+    expect(inRow<HTMLInputElement>('h2', 'habit-enabled').checked).toBe(false)
+    expect(screen.getByTestId('habits-summary').textContent).toBe('1/10 on')
+  })
+
+  it('is not read for a Habit of another Project alone', async () => {
+    await mount()
+    asked.length = 0
+    await hearChanged({ projectId: 'p2', scope: 'project' })
+    expect(asked).toEqual([])
+    expect(chip().textContent).toBe('Habits · 2')
+  })
+
+  it('is no longer listened to once the chip is gone', async () => {
+    await mount()
+    expect(listening()).toBe(1)
+    cleanup()
+    expect(listening()).toBe(0)
   })
 })
 

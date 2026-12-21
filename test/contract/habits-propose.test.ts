@@ -132,9 +132,14 @@ describe('habits.propose', () => {
       list: () => [],
       addHabit: () => void writes.push('add') as never,
       updateHabit: () => void writes.push('update') as never,
-      removeHabit: () => void writes.push('remove'),
+      removeHabit: () => void writes.push('remove') as never,
     }
-    const handler = habitsHandlers({ store, propose: (input) => (asked.push(input), Promise.resolve({ text: PHRASE, from: 'model' })) }).find((item) => item.channel.name === habitsPropose.name)!
+    const handler = habitsHandlers({
+      store,
+      propose: (input) => (asked.push(input), Promise.resolve({ text: PHRASE, from: 'model' })),
+      // worfy-polish 254: a draft is no write, so no window hears habits.changed for it.
+      changed: () => void writes.push('changed'),
+    }).find((item) => item.channel.name === habitsPropose.name)!
     expect(await handler.handle({ question: QUESTION, answer: ANSWER } as never, { event: {} as never })).toEqual({ text: PHRASE, from: 'model' })
     expect(asked).toEqual([{ question: QUESTION, answer: ANSWER }])
     expect(writes).toEqual([])

@@ -150,6 +150,78 @@ describe('which message asks', () => {
     expect(beforeQuestion(`I found the cause.\n\nIt is pid 4242.\n\n${QUESTION}`)).toBe('I found the cause.\n\nIt is pid 4242.')
   })
 
+  // worfy-polish 254: the question is the last paragraph of prose. A fenced block or a quote at the end is skipped, and a
+  // «?» inside the address of a link is no question mark.
+  it('skips a fenced code block at the end: its last line is code, not a question', () => {
+    const query = 'Here is the query:\n\n```sql\nSELECT * FROM users\nWHERE id = ?\n```'
+    expect(trailingQuestion(query)).toBeNull()
+    expect(trailingQuestion('Here is the query:\n```sql\nWHERE id = ?\n```\n')).toBeNull()
+    expect(trailingQuestion('Here is the query:\n\n~~~\nWHERE id = ?\n~~~')).toBeNull()
+    // A shorter fence does not close the block: three backticks inside a block opened with four are code.
+    expect(trailingQuestion('Here is the template:\n\n````md\n```\nShall I go on?\n````')).toBeNull()
+    // Not closed: the block runs to the end of the message.
+    expect(trailingQuestion('Here is the query:\n\n```sql\nWHERE id = ?')).toBeNull()
+    // A blank line inside the block does not make its last line a paragraph of its own.
+    expect(trailingQuestion('Run it:\n\n```sh\necho start\n\nread -p "Go on?"\n```')).toBeNull()
+    // A question above the block still asks, and the code is neither the question nor the text before it.
+    const asks = `I found the cause.\n\n${QUESTION}\n\n\`\`\`sh\nkill 4242 && npm start?\n\`\`\``
+    expect(trailingQuestion(asks)).toBe(QUESTION)
+    expect(beforeQuestion(asks)).toBe('I found the cause.')
+  })
+
+  it('skips a quote at the end', () => {
+    expect(trailingQuestion('The log says:\n\n> Why does it crash?')).toBeNull()
+    expect(trailingQuestion('The log says:\n> Why does it crash?')).toBeNull()
+    expect(trailingQuestion('The log says:\n\n> Why does it\ncrash?')).toBeNull()
+    expect(trailingQuestion(`${QUESTION}\n\n> Error: listen EADDRINUSE :::3000?`)).toBe(QUESTION)
+  })
+
+  it('counts no «?» inside the address of a link', () => {
+    expect(trailingQuestion('See [the search page](https://example.com/search?)')).toBeNull()
+    expect(trailingQuestion('See <https://example.com/search?>')).toBeNull()
+    expect(trailingQuestion('Did you mean [the search page](https://example.com/search?q=1)?')).toBe('Did you mean [the search page](https://example.com/search?q=1)?')
+  })
+
+  // worfy-polish 254, round 2: what the first round's reading of Markdown lost or still missed.
+  it('ends a quote at a list item or a heading: only a plain line continues it', () => {
+    expect(trailingQuestion('> quoted\n- Shall I pick B?')).toBe('- Shall I pick B?')
+    expect(trailingQuestion('> quoted\n* Shall I pick B?')).toBe('* Shall I pick B?')
+    expect(trailingQuestion('> quoted\n1. Shall I pick B?')).toBe('1. Shall I pick B?')
+    expect(trailingQuestion('> quoted\n# Shall I go on?')).toBe('# Shall I go on?')
+    expect(trailingQuestion('> Why does it\ncrash?')).toBeNull()
+  })
+
+  it('finds a fenced block inside a list item, at the indentation of the item', () => {
+    expect(trailingQuestion('10. Run:\n    ```sh\n    read -p "Go on?"\n    ```')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ```sh\n     read -p "Go on?"\n     ```')).toBeNull()
+    // Tildes: no inline code either, so only the fence hides the code's «?».
+    expect(trailingQuestion('10. Run:\n    ~~~sh\n    read -p "Go on?"\n    ~~~')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ~~~sh\n     read -p "Go on?"\n     ~~~')).toBeNull()
+    expect(trailingQuestion('10. Run:\n    ~~~sh\n    read -p "Go on?"')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ~~~sh\n     read -p "Go on?"')).toBeNull()
+    // Outside a list, four spaces are no fence (an indented code block, which is not read here).
+    expect(trailingQuestion('Run:\n\n    ~~~\n\nShall I go on?')).toBe('Shall I go on?')
+    expect(trailingQuestion('- Shall I run this?\n\n  ```sh\n  rm -rf build?\n  ```')).toBe('- Shall I run this?')
+  })
+
+  it('takes three backticks with another backtick on the line for inline code, not a fence', () => {
+    expect(trailingQuestion('```npm test``` passes. Shall I merge?')).toBe('```npm test``` passes. Shall I merge?')
+    expect(trailingQuestion('Done.\n\n```npm test``` passes. Shall I merge?')).toBe('```npm test``` passes. Shall I merge?')
+  })
+
+  it('counts no «?» inside inline code at the end of a paragraph', () => {
+    expect(trailingQuestion('Run this:\n\n`SELECT * FROM users WHERE id = ?`')).toBeNull()
+    expect(trailingQuestion('The query is `WHERE id = ?`')).toBeNull()
+    expect(trailingQuestion('The query is ``WHERE name = `a` AND id = ?``.')).toBeNull()
+    expect(trailingQuestion('Shall I run `npm test`?')).toBe('Shall I run `npm test`?')
+  })
+
+  it('still reads an ordinary question in the last paragraph of prose', () => {
+    expect(trailingQuestion(`I found the cause.\n\n\`\`\`\nEADDRINUSE\n\`\`\`\n\n${QUESTION}`)).toBe(QUESTION)
+    expect(beforeQuestion(`I found the cause.\n\n\`\`\`\nEADDRINUSE\n\n:::3000\n\`\`\`\n\n${QUESTION}`)).toBe('I found the cause.\n\n```\nEADDRINUSE\n\n:::3000\n```')
+    expect(trailingQuestion('Shall I restart the server (it hangs)?')).toBe('Shall I restart the server (it hangs)?')
+  })
+
   it('is the last message, only once its turn ended without an error or an interrupt and nothing came after it', () => {
     const key = (events: AgentEvent[]) => {
       const items = foldTranscript(events, new Set(), 0)
@@ -175,6 +247,11 @@ describe('«Don\'t ask this again» on a message', () => {
 
   it('is not on a last message without a question', async () => {
     await mount([prompt('start the server'), says('The server runs on 3000.'), result()])
+    expect(actions()).toEqual([])
+  })
+
+  it('is not on a last message that ends with a fenced code block whose last line ends with «?»', async () => {
+    await mount([prompt('show me the query'), says('Here is the query:\n\n```sql\nSELECT * FROM users\nWHERE id = ?\n```'), result()])
     expect(actions()).toEqual([])
   })
 

@@ -3,12 +3,14 @@
 //
 // habits.add, habits.update and habits.remove are the only way to write a Habit: no agent tool, Card API operation, MCP
 // server or canvas tool has one (test/contract/habits-store.test.ts). habits.propose (ticket 07) writes nothing: it
-// drafts the text of a Habit from a question of the agent, for the field of the chip's popover. All five are `local`: a Linked machine reaches none, so a Habit is
+// drafts the text of a Habit from a question of the agent, for the field of the chip's popover. habits.changed
+// (worfy-polish 254) is an event main sends after each write: it carries no Habit and nothing answers it, so it writes
+// nothing either. All six are `local`: a Linked machine reaches none, so a Habit is
 // written only at the screen of the Machine whose Sessions append it. The text is checked in the store, which answers
 // a refusal with its reason; the schemas here only bound the input.
 import { z } from 'zod'
 import { HABIT_SCOPES, HABIT_SOURCES, habitSchema } from '../habits'
-import { invokeChannel } from './channels'
+import { eventChannel, invokeChannel } from './channels'
 
 const projectId = z.string().min(1)
 const habitId = z.string().min(1).max(200)
@@ -48,8 +50,16 @@ export const habitsPropose = invokeChannel(
   'local',
 )
 
+/**
+ * A write of the store went through, to every window of this Machine: the chips whose list may have changed read it
+ * again (HabitsChip.tsx). `scope` names the file written: `all` (every Project's, a change of scope included) for every
+ * chip, `project` for the chips of Project `projectId`.
+ */
+export const habitsChanged = eventChannel('habits.changed', z.object({ projectId, scope: z.enum(HABIT_SCOPES) }), 'local')
+
 declare module './channels' {
   interface IpcContract {
+    'habits.changed': typeof habitsChanged
     'habits.list': typeof habitsList
     'habits.add': typeof habitsAdd
     'habits.update': typeof habitsUpdate
