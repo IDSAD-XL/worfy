@@ -12,7 +12,7 @@ import { Session, STATIC_CLAUDE_PARTS, type SessionVendorParts } from '../sessio
 import type { SessionLaunch } from '../session-settings'
 import { SessionMasker, type SessionMasking } from './masking'
 import type { QuietWatch } from './quiet-signs'
-import type { EventSink, InputListener, QueryFactory, SessionInfo } from './types'
+import type { EventSink, InputListener, QueryFactory, SessionHabits, SessionInfo } from './types'
 
 /**
  * The session part of each Vendor's driver, asked for when a Session of that Vendor starts: the app's
@@ -57,6 +57,8 @@ export class SessionRegistry {
     readonly guardLogFolder: string | null = null,
     /** What every Session masks its messages with (masking.ts, worfy-prompt-privacy ticket 03); null: no Masking. */
     readonly masking: SessionMasking | null = null,
+    /** The owner's Habits every Session gives its agent beside each prompt (spike of worfy-habits ticket 03); null: none. */
+    readonly habits: SessionHabits | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {
       this.starters = sessions
@@ -146,6 +148,7 @@ export class SessionRegistry {
       this.quiet,
       this.guardLogFolder,
       this.masking === null ? null : new SessionMasker(this.masking, vendor, cwd, resume),
+      this.habits,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)

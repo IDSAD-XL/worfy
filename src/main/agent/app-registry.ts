@@ -18,6 +18,7 @@
 // of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
 import { join } from 'node:path'
 import { app } from 'electron'
+import { appHabitStore } from '../habits/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
@@ -28,7 +29,7 @@ import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
-import { SessionRegistry } from './session'
+import { SessionRegistry, type SessionHabits } from './session'
 import type { SessionMasking } from './session/masking'
 import { journalSessionStates, type SessionStatesJournal } from './session-states'
 import { turnCostObserver } from './turn-cost'
@@ -93,6 +94,17 @@ export function appSessionMasking(): SessionMasking {
 }
 
 /**
+ * The owner's Habits of the app's Sessions (spike of worfy-habits ticket 03): the enabled ones of the Project a Session's
+ * cwd is in, read from the app's store at each prompt; none outside a Project.
+ */
+export function appSessionHabits(): SessionHabits {
+  return (cwd) => {
+    const project = projectForCwd(projectStore().list(), cwd)
+    return project === undefined ? [] : appHabitStore().enabledFor(project.id)
+  }
+}
+
+/**
  * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
  * once, as the registry is made. The history is looked for in every Claude Code and Codex folder of the Machine
  * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
@@ -150,6 +162,7 @@ export function sharedRegistry(): SessionRegistry {
       // Every Session gets WORFY_GUARD_LOG, a file in worfy's data folder (worfy-harness-guarantees ticket 10).
       makeGuardLogFolder(),
       appSessionMasking(),
+      appSessionHabits(),
     )
     void pruneMaskingTables(appMaskingStore())
     const live = liveSessionsOf(registry, (projectId) => {
