@@ -157,6 +157,8 @@ describe('which message asks', () => {
     expect(trailingQuestion(query)).toBeNull()
     expect(trailingQuestion('Here is the query:\n```sql\nWHERE id = ?\n```\n')).toBeNull()
     expect(trailingQuestion('Here is the query:\n\n~~~\nWHERE id = ?\n~~~')).toBeNull()
+    // A shorter fence does not close the block: three backticks inside a block opened with four are code.
+    expect(trailingQuestion('Here is the template:\n\n````md\n```\nShall I go on?\n````')).toBeNull()
     // Not closed: the block runs to the end of the message.
     expect(trailingQuestion('Here is the query:\n\n```sql\nWHERE id = ?')).toBeNull()
     // A blank line inside the block does not make its last line a paragraph of its own.
