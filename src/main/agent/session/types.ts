@@ -113,6 +113,13 @@ export interface QueryHandle extends AsyncIterable<unknown> {
   reloadPlugins?(): Promise<unknown>
 }
 
+/**
+ * The owner's enabled Habits of the Project folder `cwd` is in, at most MAX_ENABLED, in their order (spike of
+ * worfy-habits ticket 03; src/main/habits/store.ts enabledFor); empty when the folder is in no Project. May throw:
+ * the prompt then goes without them.
+ */
+export type SessionHabits = (cwd: string) => readonly string[]
+
 export interface QueryRequest {
   /**
    * The user's messages: ClaudeUserMessage, as the Claude driver writes them.
@@ -209,6 +216,11 @@ export interface QueryRequest {
    * event. Absent: neither hook.
    */
   cache?: ((facts: SessionCacheFacts) => void) | undefined
+  /**
+   * The owner's enabled Habits of the Session's Project, read at each prompt (SessionStart.habits; spike of worfy-habits
+   * ticket 03): a UserPromptSubmit hook of the query gives them to the model (options.ts, habitHooks). Absent: no hook.
+   */
+  habits?: (() => readonly string[]) | undefined
   /**
    * Told the whole environment Claude Code's process starts with, before it starts: the approval policy
    * judges each request of the process in it (worfy-auto-approve ticket 04). Absent: not told.
