@@ -20,7 +20,7 @@ REAL_GIT="$(type -P git)"
 CM="$T/cm"; CR="$CM/repo"; mkdir -p "$CM" "$SHH/projects/cm"
 git -C "$CM" init -q --bare -b main origin.git && git -C "$CM" clone -q origin.git repo 2>/dev/null
 printf '{"repos":[{"key":"sp","match":"%s","profile":"sp"},{"key":"cm","match":"%s","profile":"cm"}]}\n' "$(native "$SR")" "$(native "$CR")" >"$SHH/gate/config.json"
-CMP='{"schema":2,"name":"cm","mode":"full","tickets":{"branch":"<эпик>/<NN>"},"github":{"account":"mac-bot"},"worktree":{"base":"origin/main"},"cross_machine_gate":{"label":"needs-mac-gate","role":"request","exempt":[".scratch/","docs/","HANDOFF.md"],"checks_section":"Mac checks"}}'
+CMP='{"schema":2,"name":"cm","mode":"full","tickets":{"branch":"<epic>/<NN>"},"github":{"account":"mac-bot"},"worktree":{"base":"origin/main"},"cross_machine_gate":{"label":"needs-mac-gate","role":"request","exempt":[".scratch/","docs/","HANDOFF.md"],"checks_section":"Mac checks"}}'
 printf '%s\n' "$CMP" >"$SHH/projects/cm/profile.json"
 GHX="$T/ghx"; mkdir -p "$GHX"
 cat >"$GHX/gh" <<'EOF'

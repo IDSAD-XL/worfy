@@ -15,9 +15,8 @@
 //   writes `none` into the file, and the worktree stays red while the red marker is there;
 // - without a marker or a usable verdict file (a gate older than the file, ~/.claude before the
 //   Harness moves to the plugin), the last `[gate] green | red | nothing ran | not verified` line in
-//   the transcripts of the Sessions started in that worktree: the output of a Bash call that ran the Gate in that worktree,
-//   and hook output. The output of other commands (the gate's
-//   own tests, `tail` of an old log, the Gate after `cd` to another repository) and a line the user
+//   the transcripts of the Sessions started in that worktree: the output of a Bash call that ran the
+//   Gate in that worktree, and hook output. The output of other commands (the gate's own tests, `tail` of an old log, the Gate after `cd` to another repository) and a line the user
 //   or the model wrote (a prompt, a brief, a reply) do not count.
 //
 // Besides the worktrees: `main-red-<key>.json` in the same folder, which `land` keeps while the main branch

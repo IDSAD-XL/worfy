@@ -343,8 +343,8 @@ const userReports = (() => {
     }
     return reports.trim()
 })()
-// language.reports: the user's file, then English; a language.reports the profile still carries is not read
-//. team and docs are the project's; unset they are English.
+// language.reports: the user's file, then English; a language.reports the profile still carries is not read.
+// team and docs are the project's; unset they are English.
 profile.language.reports = userReports ?? "en"
 for (const k of ["team", "docs"]) if (typeof profile.language[k] !== "string" || !profile.language[k]) profile.language[k] = "en"
 
