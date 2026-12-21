@@ -37,7 +37,7 @@ function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: 
 
 ## 3. Новый test: два запроса в одной Session
 
-Code: `test/unit/project-panel-needs-you.test.tsx:330-342` · key lines: 333, 334, 337, 339, 341
+Code: `test/unit/project-panel-needs-you.test.tsx:388-400` · key lines: 391, 392, 395, 397, 399
 
 ```tsx
   it('a Session with two open requests: the line of the second draws the second one\'s card, and Allow answers that request', async () => {
@@ -79,7 +79,7 @@ Code: `test/unit/project-panel-needs-you.test.tsx:330-342` · key lines: 333, 33
 1. Почему в test-е запрос r1 стоит перед r2, а не после?
    Ответ: поиск возвращает первое подходящее событие; без проверки `requestId` первым окажется r1, и карточка покажет
    его команду — так mutant становится виден.
-   Строки: `src/renderer/project-panel/NeedsYou.tsx:82`, `test/unit/project-panel-needs-you.test.tsx:333-334`
+   Строки: `src/renderer/project-panel/NeedsYou.tsx:82`, `test/unit/project-panel-needs-you.test.tsx:391-392`
 2. Что кроме текста карточки проверяет test, и какой вред это ловит?
    Ответ: что Allow уходит с `requestId` r2; иначе человек разрешил бы команду, которую не видел в строке.
-   Строки: `test/unit/project-panel-needs-you.test.tsx:340-341`
+   Строки: `test/unit/project-panel-needs-you.test.tsx:398-399`

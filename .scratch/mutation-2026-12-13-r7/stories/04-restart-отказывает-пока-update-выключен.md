@@ -14,7 +14,7 @@ Ticket — только test; код верен, правки кода нет.
 
 ## 2. Выключенный сервис с `Restarts` под рукой отказывает и не зовёт их
 
-Code: `test/contract/update-restart.test.ts:813-821` · key lines: 814, 815, 817, 819
+Code: `test/contract/update-restart.test.ts:834-842` · key lines: 835, 836, 838, 840
 
 ```ts
   it('off with restarts at hand, still refuses a restart and a roll back and never reaches them', async () => {
@@ -50,8 +50,8 @@ Code: `test/contract/update-restart.test.ts:813-821` · key lines: 814, 815, 817
 1. Почему прежний test выключенного сервиса не ловил M1?
    Ответ: он строит сервис без `restarts`, и отказ даёт вторая часть условия, `restarts === undefined`; убранная первая
    часть на исход не влияет.
-   Строки: `test/contract/update-restart.test.ts:805-809`
+   Строки: `test/contract/update-restart.test.ts:826-830`
 2. Зачем test ждёт, что stub-ы `restart` и `rollback` не вызваны, если он уже проверил ответ-отказ?
    Ответ: опасен сам вызов `Restarts` — он запускает перезапуск копии с выключенным Update. Проверка вызова ловит
    пропущенную проверку `enabled`, что бы ни вернул stub.
-   Строки: `test/contract/update-restart.test.ts:819-820`
+   Строки: `test/contract/update-restart.test.ts:840-841`
