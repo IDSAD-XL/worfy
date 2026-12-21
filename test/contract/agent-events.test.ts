@@ -41,12 +41,12 @@ describe('SDK messages → agent events', () => {
     expect(sdkMessageToEvents(message)).toEqual([
       {
         type: 'init',
-        sdkSessionId: '00000000-0000-4000-8000-000000000194',
+        sdkSessionId: '00000000-0000-4000-8000-000000000151',
         model: 'claude-haiku-5-5',
         permissionMode: 'bypassPermissions',
         apiKeySource: 'none',
         cwd: '<repo>',
-        claudeCodeVersion: '2.1.332',
+        claudeCodeVersion: '2.1.354',
         slashCommands: message.slash_commands,
         // The plugins it lists, with their errors (worfy-harness-guarantees ticket 07): none here.
         plugins: (message.plugins as { name: string; path: string }[]).map(({ name, path }) => ({ name, path })),
@@ -117,8 +117,40 @@ describe('SDK messages → agent events', () => {
   it('turns rate_limit_event into a limits event with the windows it carries', () => {
     const at = Date.UTC(2026, 10, 10, 15, 0)
     const window = { vendor: 'claude', receivedAt: at, source: 'sdk' }
-    // The account of the 2026-11-28 capture has a seven-day window only, past its 75% warning threshold.
+    // The account of the 2026-12-21 capture has a seven-day window only, at 6%, below any warning threshold.
     expect(sdkMessageToEvents(first('controls.jsonl', (m) => m.type === 'rate_limit_event'), at)).toEqual([
+      {
+        type: 'limits',
+        vendor: 'claude',
+        windows: [{ ...window, id: 'seven_day', label: '7-day', usedPercent: 6, windowMinutes: 10080, resetsAt: 1798430400, state: 'ok' }],
+        status: { text: 'allowed', state: 'ok', windowId: 'seven_day', resetsAt: 1798430400 },
+      },
+    ])
+  })
+
+  it('turns a rate_limit_event past the warning threshold into a warning limits event', () => {
+    // As the 2026-11-28 capture (Claude Code 2.1.332) had it: the account past its 75% threshold, with the top-level
+    // utilization, surpassedThreshold and overageEnabled that the 2026-12-21 capture at 6% did not carry.
+    const message = {
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        resetsAt: 1796011200,
+        rateLimitType: 'seven_day',
+        utilization: 0.77,
+        overageStatus: 'rejected',
+        overageDisabledReason: 'org_level_disabled',
+        isUsingOverage: false,
+        surpassedThreshold: 0.75,
+        unifiedWindows: { seven_day: { utilization: 0.77, resetsAt: 1796011200, status: 'allowed_warning', surpassedThreshold: 0.75 } },
+        overageEnabled: false,
+      },
+      uuid: '00000000-0000-4000-8000-000000000106',
+      session_id: '00000000-0000-4000-8000-000000000081',
+    }
+    const at = Date.UTC(2026, 10, 28, 15, 0)
+    const window = { vendor: 'claude', receivedAt: at, source: 'sdk' }
+    expect(sdkMessageToEvents(message, at)).toEqual([
       {
         type: 'limits',
         vendor: 'claude',
@@ -168,8 +200,8 @@ describe('SDK messages → agent events', () => {
         isError: false,
         error: null,
         text: 'NO',
-        costUsd: 0.00033404,
-        durationMs: 2392,
+        costUsd: 0.0029405000000000004,
+        durationMs: 1599,
         numTurns: 1,
         usage: {
           inputTokens: expect.any(Number) as number,
@@ -273,7 +305,7 @@ describe('SDK messages → agent events', () => {
   // worfy-daily ticket 29: test/fixtures/sdk-messages/background-tasks.jsonl, one Bash in the background.
   it('turns a background task start into a subagent event that says it runs in the background', () => {
     const [event] = sdkMessageToEvents(first('background-tasks.jsonl', isSystem('task_started')))
-    expect(event).toMatchObject({ type: 'subagent', phase: 'started', taskId: 'bvoqfkje9', isBackgrounded: true, taskType: 'local_bash', ambient: null })
+    expect(event).toMatchObject({ type: 'subagent', phase: 'started', taskId: 'b5qpcjsoa', isBackgrounded: true, taskType: 'local_bash', ambient: null })
     const restarted = { type: 'system', subtype: 'task_notification', task_id: 't9', status: 'stopped', reason: 'worker_restart', ambient: true, output_file: '/tmp/x', summary: 's', uuid: 'u', session_id: 's' }
     expect(sdkMessageToEvents(restarted)).toEqual([expect.objectContaining({ phase: 'finished', status: 'stopped', reason: 'worker_restart', ambient: true })])
   })
@@ -283,7 +315,7 @@ describe('SDK messages → agent events', () => {
       .filter(isSystem('background_tasks_changed'))
       .map((message) => sdkMessageToEvents(message))
     expect(levels).toEqual([
-      [{ type: 'background_tasks_changed', tasks: [{ taskId: 'bvoqfkje9', taskType: 'local_bash', description: 'Wait 5 seconds in background', ambient: false }] }],
+      [{ type: 'background_tasks_changed', tasks: [{ taskId: 'b5qpcjsoa', taskType: 'local_bash', description: 'sleep 5', ambient: false }] }],
       [{ type: 'background_tasks_changed', tasks: [] }],
     ])
     const ambient = { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', task_type: 'monitor', description: 'watch', ambient: true, secret: 'leak-me' }], uuid: 'u', session_id: 's' }
@@ -291,7 +323,7 @@ describe('SDK messages → agent events', () => {
   })
 
   it('turns task_updated and task_progress into task_activity; a move to the background is marked', () => {
-    expect(sdkMessageToEvents(first('background-tasks.jsonl', isSystem('task_updated')))).toEqual([{ type: 'task_activity', taskId: 'bvoqfkje9', backgrounded: false }])
+    expect(sdkMessageToEvents(first('background-tasks.jsonl', isSystem('task_updated')))).toEqual([{ type: 'task_activity', taskId: 'b5qpcjsoa', backgrounded: false }])
     const moved = { type: 'system', subtype: 'task_updated', task_id: 't2', patch: { is_backgrounded: true }, uuid: 'u', session_id: 's' }
     expect(sdkMessageToEvents(moved)).toEqual([{ type: 'task_activity', taskId: 't2', backgrounded: true }])
     const progress = { type: 'system', subtype: 'task_progress', task_id: 't3', description: 'd', usage: { total_tokens: 1, tool_uses: 1, duration_ms: 1 }, uuid: 'u', session_id: 's' }
