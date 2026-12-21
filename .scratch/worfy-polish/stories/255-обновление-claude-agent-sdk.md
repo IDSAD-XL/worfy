@@ -24,7 +24,9 @@ Code: `package.json:33-33` · key lines: 33
 - Без него: picker остаётся на моделях 2.1.332.
 - Требование: [Что делаем](../issues/255-обновление-claude-agent-sdk.md#что-делаем)
 - Риски и пробелы test-ов: строки picker-а приходят из SDK во время работы; test-а, который видит Opus 5.6 в
-  настоящем picker-е, нет (вход по подписке может дать другой список, чем stand-in с ключом).
+  настоящем picker-е, нет. Платное снятие 2026-12-21 по подписке владельца на 2.1.354 назвало `opus` «Opus 5.5»
+  и `sonnet` «Sonnet 5.5», строки `claude-opus-5-6` в списке нет, хотя ходы `sonnet` шли на `claude-sonnet-5-6`:
+  список по подписке сервер, видимо, отдаёт сам, и поднятие SDK одно Opus 5.6 в picker-е по подписке не показало.
 
 ## 3. Свежий релиз и `minimumReleaseAge` pnpm
 
@@ -86,13 +88,41 @@ Code: `test/unit/claude-init-plugins.test.ts:103-103` · key lines: 103
 - Требование: [Тесты](../issues/255-обновление-claude-agent-sdk.md#тесты)
 - Риски и пробелы test-ов: снятия с моделью (`init`, `controls`, `stop-hook`, `permissions`, `bypass`,
   `background-tasks`, `plugin-known-*`, `plugin-workflow-hooks-*`, `plugin-env-file-sdk`, `plugin-integrations-*`)
-  остались от 2.1.332, поэтому «every captured system/init comes from the Claude Code of the manifest» красный до
-  платного снятия владельцем.
+  снял Orchestrator по подписке владельца в тот же день; ключ `usageScopes.others` в них заменён на нейтральный.
 
-## 6. Как проверено
+## 6. Limits по новому снятию и по старому
 
-- `node scripts/vitest-electron.mjs` на 38 файлах SDK, памяти и Claude driver — exit 1: 999 passed, 1 failed
-  (только проверка версии `system/init` снятий с моделью).
+Code: `test/contract/agent-events.test.ts:117-128` · key lines: 120, 125, 126
+
+```ts
+  it('turns rate_limit_event into a limits event with the windows it carries', () => {
+    const at = Date.UTC(2026, 10, 10, 15, 0)
+    const window = { vendor: 'claude', receivedAt: at, source: 'sdk' }
+    // The account of the 2026-12-21 capture has a seven-day window only, at 6%, below any warning threshold.
+    expect(sdkMessageToEvents(first('controls.jsonl', (m) => m.type === 'rate_limit_event'), at)).toEqual([
+      {
+        type: 'limits',
+        vendor: 'claude',
+        windows: [{ ...window, id: 'seven_day', label: '7-day', usedPercent: 6, windowMinutes: 10080, resetsAt: 1798430400, state: 'ok' }],
+        status: { text: 'allowed', state: 'ok', windowId: 'seven_day', resetsAt: 1798430400 },
+      },
+    ])
+```
+
+- Что делает: test читает `rate_limit_event` нового снятия: 6% недели, статус `allowed`. Рядом новый test держит
+  событие снятия 2026-11-28 (`allowed_warning`, верхние `utilization`, `surpassedThreshold`, `overageEnabled`) — оно
+  по-прежнему даёт предупреждение на 77%.
+- Почему здесь: у нового снятия нет верхних `utilization`, `surpassedThreshold` и `overageEnabled`. worfy читает
+  только `unifiedWindows.<окно>.utilization` и, если окна нет, верхний `utilization` (`src/shared/agent/limits.ts`);
+  `surpassedThreshold` и `overageEnabled` не читает нигде. Окно в новом снятии есть, поэтому Limits и остановка на
+  80 % данных не теряют.
+- Без него: форма предупреждения осталась бы без test-а: ни одно снятие больше не `allowed_warning`.
+- Требование: [Тесты](../issues/255-обновление-claude-agent-sdk.md#тесты)
+- Риски и пробелы test-ов: `usageScopes.others` worfy не показывает; что это за область, SDK не описывает.
+
+## 7. Как проверено
+
+- `node scripts/vitest-electron.mjs` на 39 файлах SDK, памяти, Limits и Claude driver — exit 0, 1403 passed.
 - `pnpm typecheck` exit 0, `pnpm lint` exit 0.
 
 ## Проверить себя
