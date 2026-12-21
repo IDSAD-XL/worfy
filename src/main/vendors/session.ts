@@ -198,9 +198,10 @@ export interface SessionStart {
    */
   account?: SessionAccount | undefined
   /**
-   * The owner's enabled Habits of the Session's Project, read at each prompt (spike of worfy-habits ticket 03): the
+   * The owner's enabled Habits of the Session's Project, read at each prompt (worfy-habits ticket 03): the
    * driver gives them to the model beside the user's text, never in it — Claude through a UserPromptSubmit hook of the
-   * query. Absent: the Session is in no Project, or the registry gives no Habits. The Codex driver does not read it yet.
+   * query, Codex in `developerInstructions` of the thread and a `thread/inject_items` when the list changed. Empty: the
+   * Session is in no Project, or its Project has none on. Absent: the registry gives no Habits.
    */
   habits?: (() => readonly string[]) | undefined
   /** The agent's process' stderr, kept to explain a crash. */

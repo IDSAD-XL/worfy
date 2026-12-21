@@ -114,9 +114,9 @@ export interface QueryHandle extends AsyncIterable<unknown> {
 }
 
 /**
- * The owner's enabled Habits of the Project folder `cwd` is in, at most MAX_ENABLED, in their order (spike of
- * worfy-habits ticket 03; src/main/habits/store.ts enabledFor); empty when the folder is in no Project. May throw:
- * the prompt then goes without them.
+ * The owner's enabled Habits of the Project folder `cwd` is in, at most MAX_ENABLED, in their order (worfy-habits
+ * ticket 03; src/main/agent/app-registry.ts sessionHabitsOf); empty when the folder is in no Project. May throw: the
+ * prompt then goes without them.
  */
 export type SessionHabits = (cwd: string) => readonly string[]
 
@@ -217,7 +217,7 @@ export interface QueryRequest {
    */
   cache?: ((facts: SessionCacheFacts) => void) | undefined
   /**
-   * The owner's enabled Habits of the Session's Project, read at each prompt (SessionStart.habits; spike of worfy-habits
+   * The owner's enabled Habits of the Session's Project, read at each prompt (SessionStart.habits; worfy-habits
    * ticket 03): a UserPromptSubmit hook of the query gives them to the model (options.ts, habitHooks). Absent: no hook.
    */
   habits?: (() => readonly string[]) | undefined

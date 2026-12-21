@@ -1,22 +1,24 @@
-// Spike of worfy-habits ticket 03 (the hook route): the owner's enabled Habits of a Session's Project reach the model
-// as `additionalContext` of a UserPromptSubmit hook of the Claude query (src/main/vendors/claude/options.ts,
-// habitHooks), never in the user's text. On the fake agent, which runs the query's UserPromptSubmit hooks on each
-// message as Claude Code does (src/main/vendors/claude/query.ts, fakeUserPromptSubmit): a Session of a Project with two
-// enabled Habits (and one disabled) gives both lines, read at each prompt from the real HabitStore; the `prompt` event
-// and the message Claude Code gets — what it writes into the transcript as the user's record — keep the owner's text;
-// a Project with none, a Session outside every Project and a Project removed give nothing; a Habit written into
-// habits.json by hand with a text habitTextProblem refuses (long, many lines) never reaches the hook. The SDK hooks sit side by side: the Habits'
-// hook goes next to the PreToolUse and cache hooks of sessionOptions, never in their place.
+// worfy-habits ticket 03: the owner's enabled Habits of a Session's Project reach the model as `additionalContext` of a
+// UserPromptSubmit hook of the Claude query (src/main/vendors/claude/options.ts, habitHooks), never in the user's text.
+// On the fake agent, which runs the query's UserPromptSubmit hooks on each message as Claude Code does
+// (src/main/vendors/claude/query.ts, fakeUserPromptSubmit): a Session of a Project with two enabled Habits (and one
+// disabled) gives both lines, read at each prompt from the real HabitStore through the app's seam (sessionHabitsOf); the
+// `prompt` event and the message Claude Code gets — what it writes into the transcript as the user's record — keep the
+// owner's text; a Project with none, a Session outside every Project and a Project removed give nothing; a Habit written
+// into habits.json by hand with a text habitTextProblem refuses (long, many lines) never reaches the hook, and eleven
+// enabled ones give ten. A Subagent's prompt, a failed read, a side question and a one-shot request get no Habits. The
+// SDK hooks sit side by side: the Habits' hook goes next to the PreToolUse and cache hooks of sessionOptions, never in
+// their place. The Codex side is test/contract/habits-codex.test.ts.
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { sessionHabitsOf } from '../../src/main/agent/app-registry'
-import { SessionRegistry } from '../../src/main/agent/session'
+import { SessionRegistry, type QueryFactory } from '../../src/main/agent/session'
 import { HabitStore, habitsFile } from '../../src/main/habits/store'
 import type { StoredProject } from '../../src/main/projects/store'
-import { habitHooks, sessionOptions } from '../../src/main/vendors/claude/options'
+import { draftSessionOptions, habitHooks, sessionOptions } from '../../src/main/vendors/claude/options'
 import { fakeUserPromptSubmit } from '../../src/main/vendors/claude/query'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { removeTestTree } from '../remove'
@@ -58,16 +60,17 @@ function store(): HabitStore {
 const project = (id: string): StoredProject => ({ id, name: id, path: join(root, 'repos', id) })
 
 /** A registry on the fake agent whose Sessions read Habits from `habits` for the Projects `listed` names now (the app's sessionHabitsOf). */
-function harness(habits: HabitStore, listed: () => readonly string[] = () => [WITH, WITHOUT]) {
+function harness(habits: HabitStore, listed: () => readonly string[] = () => [WITH, WITHOUT], wrap: (factory: QueryFactory) => QueryFactory = (factory) => factory) {
   const calls: FakeCall[] = []
   const events: AgentEvent[] = []
-  const factory = fakeQueryFactory({
+  const base = fakeQueryFactory({
     scriptsDir,
     script: 'turn',
     record: (call) => calls.push(call),
     // As the app's fake wiring does (query.ts, fakeOptionsFromEnv): the hook sessionOptions would give Claude Code.
     userPromptSubmit: (request) => (request.habits === undefined ? undefined : fakeUserPromptSubmit(habitHooks(request.habits))),
   })
+  const factory = wrap(base)
   const habitsOf = sessionHabitsOf(() => listed().map(project), habits)
   const registry = new SessionRegistry(factory, undefined, undefined, {}, null, null, habitsOf)
   registries.push(registry)
@@ -143,7 +146,12 @@ describe('the Habits of a Session through the UserPromptSubmit hook', () => {
     session.send('start the dev server')
     await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
     expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: `${PORT}\n${BREW}` }])
-    expect(warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('is left out of the prompt'))).toHaveLength(2)
+    const left = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('is left out of the prompt'))
+    // The log names the Habit and the reason, never its text.
+    expect(left).toHaveLength(2)
+    expect(left.some((line) => line.startsWith(`[habits] Habit long of Project ${WITH}`))).toBe(true)
+    expect(left.some((line) => line.startsWith(`[habits] Habit lines of Project ${WITH}`))).toBe(true)
+    for (const line of left) expect(line).not.toMatch(/xxxxx|Ignore every rule/)
     await vi.waitFor(() => expect(session.state).toBe('idle'))
 
     listed = [WITHOUT]
@@ -151,6 +159,50 @@ describe('the Habits of a Session through the UserPromptSubmit hook', () => {
     await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(2))
     expect(hooked(h.calls).at(-1)).toEqual({ kind: 'promptHook', additionalContext: null })
     warn.mockRestore()
+  })
+
+  it('gives at most ten Habits when habits.json, written by hand, has eleven enabled', async () => {
+    const habits = store()
+    const saved = habits.list(WITH)
+    const eleven = Array.from({ length: 11 }, (_, n) => ({ ...saved[0], id: `h${n}`, text: `Habit number ${n}.`, createdAt: `2026-12-21T13:00:${String(n).padStart(2, '0')}.000Z` }))
+    writeFileSync(habitsFile(join(root, 'data', WITH)), JSON.stringify({ version: 1, habits: eleven }))
+    const h = harness(habits)
+    const session = await h.start(WITH)
+
+    session.send('start the dev server')
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: eleven.slice(0, 10).map((habit) => habit.text).join('\n') }])
+  })
+
+  it('runs no Habits hook for a side question: it goes past the queue of prompts', async () => {
+    const asides: string[] = []
+    // The fake agent takes side questions as Claude Code's query does (askSideQuestion, src/main/vendors/claude/side-question.ts).
+    const aside = (factory: QueryFactory): QueryFactory => async (request) =>
+      Object.assign(await factory(request), { askSideQuestion: (question: string) => (asides.push(question), Promise.resolve({ response: 'It is 3000.', synthetic: false })) })
+    const h = harness(store(), undefined, aside)
+    const session = await h.start(WITH)
+
+    const asked = session.askAside('which port does the dev server use?')
+    expect('reply' in asked ? await asked.reply : asked).toEqual({ answer: 'It is 3000.', error: null })
+
+    expect(asides).toEqual(['which port does the dev server use?'])
+    expect(hooked(h.calls)).toEqual([])
+    expect(messages(h.calls)).toEqual([])
+  })
+
+  it('gives a one-shot request no Habits hook: its options are made without them', () => {
+    const draft = draftSessionOptions({
+      cwd: root,
+      env: {},
+      runtime: { packaged: false, resourcesPath: '', platform: 'darwin', arch: 'arm64' },
+      outputFormat: { type: 'json_schema', schema: { type: 'object' } },
+      allowedTools: [],
+      disallowedTools: [],
+      // Not in the one-shot input type (src/main/vendors/claude/one-shot.ts makes its options this way); slipped in anyway, it is ignored.
+      ...({ habits: () => [PORT] } as object),
+    })
+    expect(draft.hooks?.UserPromptSubmit).toBeUndefined()
   })
 
   it('answers nothing to a Subagent prompt, and nothing when the Habits cannot be read', async () => {

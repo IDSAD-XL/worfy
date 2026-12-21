@@ -782,7 +782,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       ...(opts.environment === undefined ? {} : { environment: opts.environment }),
       ...(opts.epic === undefined ? {} : { epic: opts.epic }),
       ...(opts.guardLog === undefined ? {} : { guardLog: opts.guardLog }),
-      // The owner's Habits, read at each prompt by the query's UserPromptSubmit hook (spike of worfy-habits ticket 03).
+      // The owner's Habits, read at each prompt by the query's UserPromptSubmit hook (worfy-habits ticket 03).
       ...(opts.habits === undefined ? {} : { habits: opts.habits }),
       ...(folders === undefined ? {} : { toolUse: folders.record, processEnv: folders.started }),
       ...pushGuardOf(opts, folders),

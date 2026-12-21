@@ -71,6 +71,37 @@ describe('the hook row', () => {
   })
 })
 
+describe("the Habits' UserPromptSubmit context read back from a transcript (worfy-habits ticket 03)", () => {
+  // Claude Code 0.3.332 writes each hook's additionalContext as an attachment of its own, with no field that tells worfy's
+  // callback hook from a command hook of the Harness: both are `hookName: "UserPromptSubmit"`. So both read back the same,
+  // as a folded hook row, and the owner's record keeps the owner's text alone.
+  const HABITS = ['If the port you need is taken, kill the process on it and go on without asking.', 'Install a missing dev tool with brew and go on.']
+  const habits = { type: 'hook_additional_context', content: HABITS, hookName: 'UserPromptSubmit', toolUseID: 'hook-1', hookEvent: 'UserPromptSubmit' }
+  const harness = { type: 'hook_additional_context', content: ['Stage: implementing worfy-habits/03'], hookName: 'UserPromptSubmit', toolUseID: 'hook-2', hookEvent: 'UserPromptSubmit' }
+
+  it('reads as a successful UserPromptSubmit hook with the Habits as its output, never as a message of the owner', () => {
+    expect(fromTranscript(habits)).toEqual([hook({ hookEvent: 'UserPromptSubmit', hookName: 'UserPromptSubmit', stdout: HABITS.join('\n') })])
+  })
+
+  it('is a folded hook row: the Habits show only once the row is opened', () => {
+    render(<Transcript events={fromTranscript(habits)} />)
+    expect(row().textContent).toContain('UserPromptSubmit hook')
+    expect(row().textContent).not.toContain(HABITS[0])
+    expect(checked()).toBe(true)
+    fireEvent.click(within(row()).getByRole('button'))
+    expect(row().textContent).toContain(HABITS[0])
+    expect(row().textContent).toContain(HABITS[1])
+  })
+
+  it("draws the Harness hook's context beside it as before", () => {
+    render(<Transcript events={[...fromTranscript(habits), ...fromTranscript(harness)]} />)
+    const rows = screen.getAllByTestId('transcript-hook')
+    expect(rows).toHaveLength(2)
+    fireEvent.click(within(rows[1] as HTMLElement).getByRole('button'))
+    expect(rows[1]?.textContent).toContain('Stage: implementing worfy-habits/03')
+  })
+})
+
 describe('the row of a Codex hook run (worfy-multi-vendor ticket 47)', () => {
   const stop = (outcome: string, overrides: Partial<Hook> = {}): Hook => hook({ hookEvent: 'Stop', hookName: 'stop:0:hooks.json', outcome, ...overrides })
   const answer: AgentEvent = { type: 'text', text: 'Done.', messageId: 'm1', parentToolUseId: null, synthetic: false }

@@ -18,7 +18,7 @@
 // of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
 import { join } from 'node:path'
 import { app } from 'electron'
-import { habitTextProblem } from '../../shared/habits'
+import { habitTextProblem, MAX_ENABLED } from '../../shared/habits'
 import { appHabitStore, type HabitStore } from '../habits/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
@@ -95,28 +95,34 @@ export function appSessionMasking(): SessionMasking {
 }
 
 /**
- * The owner's Habits of a Session (spike of worfy-habits ticket 03): the enabled ones of the Project its cwd is in among
- * the Projects the Machine lists now — a Project removed gives none —, read at each prompt. A Habit whose text
- * habitTextProblem refuses is left out with a log line: the Habit files lie in worfy's data folder, and a hand edit or an
- * agent writing there could put a long or many-line "Habit" into it, which the store reads as it is.
+ * The owner's Habits of a Session (worfy-habits ticket 03), the one seam both Vendors read them through: the enabled
+ * ones of the Project its cwd is in among the Projects the Machine lists now — a Project removed gives none, and its
+ * file is not read —, at most MAX_ENABLED, read at each call. They are the first MAX_ENABLED enabled ones in the
+ * store's order, as HabitStore.enabledFor gives them and the chip counts them. A Habit whose text habitTextProblem
+ * refuses is then left out with a log line that names its id and the reason, never its text: the Habit files lie in
+ * worfy's data folder, and a hand edit or an agent writing there could put a long or many-line "Habit" into them,
+ * which the store reads as it is.
  */
-export function sessionHabitsOf(projects: () => readonly StoredProject[], store: Pick<HabitStore, 'enabledFor'>): SessionHabits {
+export function sessionHabitsOf(projects: () => readonly StoredProject[], store: Pick<HabitStore, 'list'>): SessionHabits {
   return (cwd) => {
     const project = projectForCwd(projects(), cwd)
     if (project === undefined) return []
-    return store.enabledFor(project.id).filter((text) => {
-      const problem = habitTextProblem(text)
-      if (problem !== null) console.warn(`[habits] a Habit of Project ${project.id} is left out of the prompt: ${problem}`)
-      return problem === null
-    })
+    return store
+      .list(project.id)
+      .filter((habit) => habit.enabled)
+      .slice(0, MAX_ENABLED)
+      .filter((habit) => {
+        const problem = habitTextProblem(habit.text)
+        if (problem !== null) console.warn(`[habits] Habit ${habit.id} of Project ${project.id} is left out of the prompt: ${problem}`)
+        return problem === null
+      })
+      .map((habit) => habit.text.trim())
   }
 }
 
 /** The owner's Habits of the app's Sessions: the app's Projects and its one HabitStore (sessionHabitsOf). */
 export function appSessionHabits(): SessionHabits {
-  return sessionHabitsOf(() => projectStore().list(), {
-    enabledFor: (projectId) => appHabitStore().enabledFor(projectId),
-  })
+  return sessionHabitsOf(() => projectStore().list(), { list: (projectId) => appHabitStore().list(projectId) })
 }
 
 /**

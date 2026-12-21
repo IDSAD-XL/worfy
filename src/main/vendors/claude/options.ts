@@ -390,7 +390,7 @@ export interface SessionOptionsInput {
    */
   cache?: ((facts: SessionCacheFacts) => void) | undefined
   /**
-   * The owner's enabled Habits, read at each prompt (spike of worfy-habits ticket 03): a UserPromptSubmit hook of the
+   * The owner's enabled Habits, read at each prompt (worfy-habits ticket 03): a UserPromptSubmit hook of the
    * query gives them to the model as `additionalContext` (habitHooks), next to the PreToolUse and cache hooks. Absent:
    * no such hook.
    */
@@ -594,7 +594,7 @@ export function cacheHooks(observe: (facts: SessionCacheFacts) => void): NonNull
 }
 
 /**
- * The UserPromptSubmit hook that gives the model the owner's enabled Habits (spike of worfy-habits ticket 03): one Habit
+ * The UserPromptSubmit hook that gives the model the owner's enabled Habits (worfy-habits ticket 03): one Habit
  * per line in `additionalContext`, read from `habits` at each prompt, so a Habit turned on or off reaches the next
  * message of a running Session. The user's text stays as it is: Claude Code adds the context beside the prompt, and
  * the Harness's own UserPromptSubmit hook (harness/hooks/stage-lines.mjs) adds its context beside this one. No Habit,
@@ -774,7 +774,7 @@ function extensionSettings(allowlist: readonly string[], extensions: UserExtensi
 }
 
 /** The options of the draft Session of a Project's connection; see the header. */
-export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'settingSources' | 'permissionRulesFromPolicyOnly' | 'canvas' | 'privateSkills' | 'browser' | 'mcpAllowlist' | 'skillsAllowlist' | 'userExtensions' | 'outputFormat' | 'disallowedTools' | 'allowedTools'> & {
+export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'habits' | 'settingSources' | 'permissionRulesFromPolicyOnly' | 'canvas' | 'privateSkills' | 'browser' | 'mcpAllowlist' | 'skillsAllowlist' | 'userExtensions' | 'outputFormat' | 'disallowedTools' | 'allowedTools'> & {
   outputFormat: ClaudeOutputFormat
   allowedTools: readonly string[]
   disallowedTools: readonly string[]
@@ -796,7 +796,8 @@ export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'settingSources
  */
 export function draftSessionOptions(input: DraftSessionOptionsInput): Options {
   const { additionalDirectories, persistSession, ...rest } = input
-  const options = sessionOptions({ ...rest, settingSources: ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
+  // No Habits for a one-shot request (worfy-habits ticket 03): a caller that slips them in anyway gets no hook.
+  const options = sessionOptions({ ...rest, habits: undefined, settingSources: ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
   if (additionalDirectories !== undefined && additionalDirectories.length > 0) options.additionalDirectories = [...(options.additionalDirectories ?? []), ...additionalDirectories]
   if (persistSession === false) options.persistSession = false
   return options

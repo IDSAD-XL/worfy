@@ -356,7 +356,7 @@ export class Session {
      */
     private readonly masker: SessionMasker | null = null,
     /**
-     * The owner's enabled Habits of the Project a folder is in (spike of worfy-habits ticket 03): every process of the
+     * The owner's enabled Habits of the Project a folder is in (worfy-habits ticket 03): every process of the
      * Session reads them for its `cwd` at each prompt (SessionStart.habits), beside the user's text, never in it.
      * Null: the agent gets no Habits.
      */
@@ -1229,7 +1229,7 @@ export class Session {
       previous: this.lastHandle ?? undefined,
       // Turned off for this Session (worfy-mcp-live ticket 03): every process starts without them.
       ...(this.mcpOff.size === 0 ? {} : { mcpOff: [...this.mcpOff.keys()] }),
-      // Read at each prompt, so a Habit turned on or off reaches the next message (spike of worfy-habits ticket 03).
+      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03).
       ...(this.habitsOf === null ? {} : { habits: () => this.habitsOf?.(this.cwd) ?? [] }),
     }
     // Object.assign, not a spread: a spread would copy `unattended` once instead of keeping its getter.

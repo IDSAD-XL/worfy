@@ -365,7 +365,9 @@ function attachmentRecord(record: Json, options: ParseOptions): AgentEvent[] {
 
 /**
  * Attachments that carry the output of a hook that ran fine, in `content` (Claude Code 2.1.291):
- * a SessionStart hook's `systemMessage` and its `additionalContext` (worfy-daily ticket 25).
+ * a SessionStart hook's `systemMessage` and its `additionalContext` (worfy-daily ticket 25). The owner's Habits, which
+ * worfy's UserPromptSubmit hook gives the model (worfy-habits ticket 03), read back as such a row too: the attachment
+ * names no command, so it cannot be told from a Harness hook's, and hiding it would hide those as well.
  */
 const HOOK_OUTPUTS = new Set(['system_message', 'additional_context'])
 

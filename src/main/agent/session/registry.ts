@@ -57,7 +57,7 @@ export class SessionRegistry {
     readonly guardLogFolder: string | null = null,
     /** What every Session masks its messages with (masking.ts, worfy-prompt-privacy ticket 03); null: no Masking. */
     readonly masking: SessionMasking | null = null,
-    /** The owner's Habits every Session gives its agent beside each prompt (spike of worfy-habits ticket 03); null: none. */
+    /** The owner's Habits every Session gives its agent beside each prompt (worfy-habits ticket 03); null: none. */
     readonly habits: SessionHabits | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {

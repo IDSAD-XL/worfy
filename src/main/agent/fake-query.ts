@@ -683,7 +683,7 @@ export interface FakeQueryOptions {
    */
   preToolUse?: ((request: QueryRequest) => Promise<FakePreToolUse | undefined> | undefined) | undefined
   /**
-   * The query's UserPromptSubmit hooks for a request (spike of worfy-habits ticket 03: the owner's Habits,
+   * The query's UserPromptSubmit hooks for a request (worfy-habits ticket 03: the owner's Habits,
    * src/main/vendors/claude/query.ts fakeUserPromptSubmit), run on each user message; undefined, or absent: none.
    */
   userPromptSubmit?: ((request: QueryRequest) => FakeUserPromptSubmit | undefined) | undefined
