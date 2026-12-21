@@ -79,6 +79,9 @@ expect "silent: heredoc message without traces (an apostrophe inside) -> allow" 
 expect "silent: git commit -F <file> with HANDOFF -> deny" deny "$R" "git commit -F $T/msg.txt" 'HANDOFF'
 expect "silent: gh pr create --body-file - from a heredoc -> deny" deny "$R" "$BODY_FILE" 'ADR-0042'
 expect "silent: gh pr comment --body with the Workflow folder path -> deny" deny "$R" "gh pr comment 3 --body \"notes in $WF\"" 'Workflow folder path'
+# The short flag -b carries a PR body the same way --body does.
+expect "silent: gh pr comment -b with <epic>/03 -> deny" deny "$R" 'gh pr comment 5 -b "checkout-flow/03"' 'epic/NN "checkout-flow/03"'
+expect "silent: gh pr create -b with ADR-0042 -> deny" deny "$R" 'gh pr create --title "Fix" -b "Follows ADR-0042"' 'ADR number'
 expect "silent: gh pr edit --title=<epic> -> deny" deny "$R" 'gh pr edit 3 --title=checkout-flow' 'epic name'
 expect "silent: git checkout -b <epic>/05 via git -C from elsewhere -> deny" deny "$T" "git -C $R checkout -b checkout-flow/05" 'checkout-flow/05'
 expect "silent: cd <repo> && git checkout -b with a clean name -> allow" allow "$T" "cd $R && git checkout -b fix/withdraw-button"
