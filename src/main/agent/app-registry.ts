@@ -97,7 +97,7 @@ export function appSessionMasking(): SessionMasking {
 /**
  * The owner's Habits of a Session (spike of worfy-habits ticket 03): the enabled ones of the Project its cwd is in among
  * the Projects the Machine lists now — a Project removed gives none —, read at each prompt. A Habit whose text
- * habitTextProblem refuses is left out with a log line: habits.json lies in worfy's data folder, and a hand edit or an
+ * habitTextProblem refuses is left out with a log line: the Habit files lie in worfy's data folder, and a hand edit or an
  * agent writing there could put a long or many-line "Habit" into it, which the store reads as it is.
  */
 export function sessionHabitsOf(projects: () => readonly StoredProject[], store: Pick<HabitStore, 'enabledFor'>): SessionHabits {
