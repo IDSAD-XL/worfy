@@ -133,13 +133,22 @@ the install…» — timeout 45 s в 6 из 10 повторов, 7 осталь�
 | --- | --- | --- |
 | п. 3а: новый job `macos-tests (1/1)` (раньше job-а не было) | 125 из 183 (68 %) | test-ы: медиана 3.6 s, max 123 s; плюс установка job-а ≈ 2–3 min (оценка) |
 | п. 3б: повтор изменённых test-ов в `linux-tests` | 159 (87 %) | медиана 9 s, max 412 s (1 PR дольше 5 min) |
-| п. 2: spec-и `layout` в `macos-e2e` | 139 (76 %) | +367 s (все 12: `windows-e2e` этих PR гонит все spec-и); shard-ов не больше — 1; `macos-e2e (1/1)` ≈ 6.0 → 12.1 min (установка 133 s, test-ы 225 → 592 s) |
+| п. 2: spec-и `layout` в `macos-e2e` | 139 (76 %) | +367 s (все 12: `windows-e2e` этих PR гонит все spec-и); в одном shard-е `macos-e2e (1/1)` ≈ 6.0 → 12.1 min (установка 133 s, test-ы 225 → 592 s); по решению (в) — 2 shard-а по ≈ 300 s test-ов, ≈ 7 min каждый, второй macOS runner |
 
 Медиана code run-а PR сейчас — **15.0 min** (206 зелёных PR run-ов дольше 4 min, 2026-12-13 … 12-19, `gh run list`);
 critical path медианных run-ов (49082706427 и соседи) — `windows (harness-scripts 2/3)`, конец на 14.5 min, e2e в них не
 было. пп. 3а и 3б в critical path не выходят. п. 2: у PR, который меняет app, `macos-e2e (1/1)` кончается на ≈ 12.1 min плюс
 ожидание macOS runner-а — рядом с 14.5 min; оценка медианы после правки — **15–16 min**, то есть за целью 15 min.
-**Вопрос владельцу (до merge):** (а) оставить как есть — +6 min macOS e2e у 76 % PR с кодом, медиана ≈ 15–16 min;
-(б) spec-и `layout` на macOS только у PR, которые меняют `src/renderer/` (#2615 менял `src/renderer/session/session.css`) —
-дешевле, но правка main process, которая меняет текст, пройдёт без них; (в) делить `macos-e2e` PR на 2 shard-а, когда
-test-ов больше 7 min, — ≈ 6–7 min на job, цена — второй macOS runner на PR из 5 одновременных.
+**Решение владельца 2026-12-21: (в).** `macos-e2e` PR делится на 2 shard-а, когда test-ы выбранных spec-ов идут
+дольше 7 min по macOS времени `test/e2e/timings.json` (`MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS` = 420 s и
+`macosPullRequestShards` в `scripts/ci-scope.mjs`; файл без времени считается самым долгим, как в `e2eShards`). Порог —
+константа: время каждого spec-а таблица уже хранит, число shard-ов следует из суммы. Отбор spec-ов не меняется: все
+spec-и `layout`, без сужения до `src/renderer/` (вариант (б) отклонён). Числа по таблице: smoke list — 157.6 s → 1 shard;
+PR, который меняет `src/renderer/session/session.css` (случай #2615): 28 spec-ов (smoke list, 12 spec-ов `layout`,
+spec-и, у которых каждый test пропускается на Windows), 604 s по оценке `scripts/e2e-shard.mjs` → 2 shard-а, 303.9 s и
+300.4 s test-ов, с установкой 133 s ≈ 7.3 min каждый против ≈ 12 min в одном. Медиана code run-а PR — снова около
+14.5 min critical path `windows (harness-scripts 2/3)`, не `macos-e2e`. Цена — второй macOS runner у 76 % PR с кодом (из
+5 одновременных на free plan). Test-ы — `ci-scope-e2e.test.ts`: «splits macos-e2e of a pull request into 2 shards when
+its tests take more than 7 min, 1 when they take less» и «… session.css … in 2 shards that together run the whole
+selection» (объединение shard-ов `e2e-shard.mjs` равно выбору); mutant «порог всегда даёт 1 shard» красит оба. Записано
+в шапке `ci.yml` (job `macos-e2e`) и `ci-scope.mjs`.

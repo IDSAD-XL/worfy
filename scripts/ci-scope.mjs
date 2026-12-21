@@ -39,7 +39,8 @@
 //   path that asks for every spec file runs them all): every other spec file runs on macOS on the push
 //   to main (worfy-dev-speed ticket 01). When
 //   every chosen spec file skips on Windows, windows-e2e does not run. The outputs `macos-e2e-shards` / `windows-e2e-shards`: fewer
-//   shards for fewer files. A push, a run by hand and a pull request that asks for every spec file
+//   shards for fewer files; macos-e2e of a pull request splits in 2 when its tests take more than
+//   7 min by the macOS times (macosPullRequestShards, the owner's decision of 2026-12-21). A push, a run by hand and a pull request that asks for every spec file
 //   get the full shards.
 //   linux-tests and windows run on a pull request only the unit and contract test files its diff
 //   touches: the output `tests-base` is the commit BASE names, and each of their jobs runs
@@ -262,6 +263,15 @@ export const E2E_SHARDS = { 'macos-e2e': 3, 'windows-e2e': 8 }
 // 26 %, so a slow runner leaves two parts too close to the 30 min each may take. A push to main then
 // asks for 7 macOS jobs and the free plan runs 5 at a time: two wait for the first to end.
 export const MACOS_TESTS_SHARDS = 3
+// A pull request: macos-e2e splits its spec files into 2 shards when their tests take more than this
+// many seconds by the macOS times of test/e2e/timings.json (macosPullRequestShards; the owner's
+// decision of 2026-12-21, the third option of worfy-dev-speed ticket 17). The layout list took
+// macos-e2e (1/1) of a pull request that changes the app from about 6 min (the smoke list: 225 s of
+// tests and 133 s of setup) to about 12 min (592 s of tests), and the median code run of a pull
+// request from 15 to 15-16 min against the target of 15; in 2 shards each ends in about 7 min. The
+// cost is a second macOS runner of the 5 the free plan runs at a time. The smoke list alone stays one
+// shard.
+export const MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS = 7 * 60
 /** The system whose times in test/e2e/timings.json split each e2e job. */
 const E2E_SYSTEM = { 'macos-e2e': 'macos', 'windows-e2e': 'windows' }
 const NARROWED = ['src/', 'harness/']
@@ -371,14 +381,33 @@ export function e2eSpecs(paths, specs, rules, quarantined = () => null) {
 export function e2eShards(files, specs, seconds, full) {
   let count = full
   if (files !== null) {
-    const known = Object.values(seconds)
-    const slowest = known.length > 0 ? Math.max(...known) : 1
-    const cost = (file) => (Object.hasOwn(seconds, file) ? seconds[file] : slowest)
-    const all = specs.reduce((sum, file) => sum + cost(file), 0)
-    const part = files.reduce((sum, file) => sum + cost(file), 0)
+    const all = specSeconds(specs, seconds)
+    const part = specSeconds(files, seconds)
     count = Math.min(full, files.length, Math.max(1, Math.ceil((full * part) / (all || 1))))
   }
-  return Array.from({ length: count }, (_, at) => `${at + 1}/${count}`)
+  return shardList(count)
+}
+
+/** `i/n` for each of `count` shards. */
+const shardList = (count) => Array.from({ length: count }, (_, at) => `${at + 1}/${count}`)
+
+/** The seconds of the tests of `files` by `seconds` (spec file → seconds): a file it does not know counts as the slowest. */
+export function specSeconds(files, seconds) {
+  const known = Object.values(seconds)
+  const slowest = known.length > 0 ? Math.max(...known) : 1
+  return files.reduce((sum, file) => sum + (Object.hasOwn(seconds, file) ? seconds[file] : slowest), 0)
+}
+
+/**
+ * The shards of macos-e2e on a pull request that runs `files` (a list, never every spec file): those of
+ * e2eShards, and 2 rather than 1 when the tests of more than one file take more than
+ * MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS by the macOS `seconds`. scripts/e2e-shard.mjs splits the same
+ * files by the same table, so the shards together run every one of them.
+ */
+export function macosPullRequestShards(files, specs, seconds) {
+  const shards = e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e'])
+  if (shards.length > 1 || files.length < 2) return shards
+  return specSeconds(files, seconds) > MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS ? shardList(2) : shards
 }
 
 // The job macos-tests on a pull request runs only the test files that check something on macOS that
@@ -933,7 +962,7 @@ function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides, win
   const added = layout.filter((spec) => !smoke.includes(spec) && !besides.includes(spec) && !asked.files.includes(spec))
   const measured = added.length > 0 ? ` the ${added.length} spec files of its layout list that windows-e2e runs,` : ''
   const what = asked.files.length === 0 ? 'and no spec file for a macOS path' : `and the spec files of ${named}`
-  return { files, shards: e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e']), note: `macos-e2e runs the smoke list of ${SPEC_TABLE}${extra}${measured} ${what}: ${files.join(' ')}` }
+  return { files, shards: macosPullRequestShards(files, specs, seconds), note: `macos-e2e runs the smoke list of ${SPEC_TABLE}${extra}${measured} ${what}: ${files.join(' ')}` }
 }
 
 // `node scripts/ci-scope.mjs --darwin-tests` prints the macOS-only test files of the working tree,

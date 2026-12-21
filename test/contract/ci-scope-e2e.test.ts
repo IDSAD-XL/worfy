@@ -30,14 +30,18 @@ interface CiScope {
   e2eShards: (files: string[] | null, specs: string[], seconds: Record<string, number>, full: number) => string[]
   readSmokeSpecs: (root: string) => string[]
   readLayoutSpecs: (root: string) => string[]
+  MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS: number
+  specSeconds: (files: string[], seconds: Record<string, number>) => number
+  macosPullRequestShards: (files: string[], specs: string[], seconds: Record<string, number>) => string[]
 }
 interface E2eShard {
   listSpecs: (root: string) => string[]
   readTimings: (root: string, system?: string) => Record<string, number>
   e2eShard: (args: string[], io: { out: (text: string) => void; err: (line: string) => void }) => number
+  median: (values: number[]) => number
 }
-const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards, readSmokeSpecs, readLayoutSpecs } = (await import(pathToFileURL(SCOPE).href)) as CiScope
-const { listSpecs, readTimings, e2eShard } = (await import(pathToFileURL(join(REPO, 'scripts', 'e2e-shard.mjs')).href)) as E2eShard
+const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards, readSmokeSpecs, readLayoutSpecs, MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS, specSeconds, macosPullRequestShards } = (await import(pathToFileURL(SCOPE).href)) as CiScope
+const { listSpecs, readTimings, e2eShard, median } = (await import(pathToFileURL(join(REPO, 'scripts', 'e2e-shard.mjs')).href)) as E2eShard
 
 const rulesOf = (rules: Array<{ paths: string[]; specs: string[] }>): Rule[] =>
   rules.map((rule) => ({ ...rule, matchers: rule.paths.map(globRegExp) }))
@@ -170,6 +174,28 @@ describe('scripts/ci-scope.mjs: the e2e spec files of a pull request', () => {
     // A file the timings do not know counts as the slowest.
     expect(e2eShards(['test/e2e/new.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds, 4)).toEqual(['1/1'])
     expect(e2eShards(['test/e2e/new.spec.ts', 'test/e2e/a.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds, 4)).toEqual(['1/2', '2/2'])
+  })
+
+  // The owner's decision of 2026-12-21, the third option of worfy-dev-speed ticket 17: a pull request
+  // whose macos-e2e tests take more than 7 min splits them into 2 shards of about 7 min each with the setup.
+  it('splits macos-e2e of a pull request into 2 shards when its tests take more than 7 min, 1 when they take less', () => {
+    expect(MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS).toBe(7 * 60)
+    // A full run of 3 shards over 3000 s: 600 s of a pull request is 1 shard by the share of the whole.
+    const seconds = { 'test/e2e/a.spec.ts': 300, 'test/e2e/b.spec.ts': 300, 'test/e2e/c.spec.ts': 200, 'test/e2e/packaged.spec.ts': 2200 }
+    expect(e2eShards(['test/e2e/a.spec.ts', 'test/e2e/b.spec.ts'], SPECS, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/b.spec.ts'], SPECS, seconds)).toEqual(['1/2', '2/2'])
+    // 421 s: over the line; 420 s and 200 s: under it.
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/c.spec.ts'], SPECS, { ...seconds, 'test/e2e/c.spec.ts': 121 })).toEqual(['1/2', '2/2'])
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/c.spec.ts'], SPECS, { ...seconds, 'test/e2e/c.spec.ts': 120 })).toEqual(['1/1'])
+    expect(macosPullRequestShards(['test/e2e/c.spec.ts'], SPECS, seconds)).toEqual(['1/1'])
+    // One file is one shard however long it takes: a file runs whole in one worker.
+    expect(macosPullRequestShards(['test/e2e/packaged.spec.ts'], SPECS, seconds)).toEqual(['1/1'])
+    // A file the timings do not know counts as the slowest (2200 s): over the line.
+    expect(specSeconds(['test/e2e/new.spec.ts', 'test/e2e/c.spec.ts'], seconds)).toBe(2400)
+    expect(macosPullRequestShards(['test/e2e/new.spec.ts', 'test/e2e/c.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds)).toEqual(['1/2', '2/2'])
+    // More than 2 by the share of a full run stays more: the split only ever adds a shard.
+    expect(macosPullRequestShards(SPECS, SPECS, seconds)).toEqual(e2eShards(SPECS, SPECS, seconds, E2E_SHARDS['macos-e2e']))
+    expect(macosPullRequestShards(SPECS, SPECS, seconds)).toEqual(['1/3', '2/3', '3/3'])
   })
 })
 
@@ -402,6 +428,8 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     for (const spec of smoke) expect(specs, spec).toContain(spec)
     const seconds = readTimings(REPO)
     expect(e2eShards(smoke, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    // Under the 7 min of tests that split macos-e2e of a pull request in 2: the smoke list stays one runner.
+    expect(macosPullRequestShards(smoke, specs, seconds)).toEqual(['1/1'])
     const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
     expect(setup).toBeGreaterThan(60)
     expect(smoke.reduce((sum, spec) => sum + (seconds[spec] ?? 0), 0) + setup).toBeLessThanOrEqual(7 * 60)
@@ -411,6 +439,7 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     const withSkipped = [...new Set([...smoke, ...specs.filter((spec) => windows[spec] === 0)])]
     expect(withSkipped.length).toBeGreaterThan(smoke.length)
     expect(e2eShards(withSkipped, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    expect(macosPullRequestShards(withSkipped, specs, seconds)).toEqual(['1/1'])
     const known = Object.values(seconds).sort((x, y) => x - y)
     const middle = known[Math.floor(known.length / 2)] ?? 0
     expect(withSkipped.reduce((sum, spec) => sum + (seconds[spec] ?? middle), 0) + setup).toBeLessThanOrEqual(7 * 60)
@@ -431,7 +460,9 @@ describe('scripts/e2e-specs.table.json of this repository: the layout list (worf
   // The case of the audit: PR #2615 changed the styles of the Session view and no spec file. Its
   // windows-e2e ran every spec file, product-session.spec.ts too, and macos-e2e only the smoke list;
   // the test of the narrow chat column passed on Windows and turned every macOS push run of main red.
-  it('a pull request that changes src/renderer/session/session.css and no spec file runs product-session.spec.ts in macos-e2e, in no more shards than a full run', () => {
+  // Its tests take more than 7 min on macOS: 2 shards (the owner's decision of 2026-12-21), which
+  // together run every spec file of the selection, each about 7 min with the setup of its job.
+  it('a pull request that changes src/renderer/session/session.css and no spec file runs product-session.spec.ts in macos-e2e, in 2 shards that together run the whole selection', () => {
     const scratch = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-layout-repo-'))
     const repo = join(scratch, 'repo')
     const git = (...args: string[]): string =>
@@ -463,7 +494,25 @@ describe('scripts/e2e-specs.table.json of this repository: the layout list (worf
       const macos = line('macos-e2e-files').split(' ')
       expect(macos).toContain('test/e2e/product-session.spec.ts')
       expect(macos).toEqual(expect.arrayContaining([...readSmokeSpecs(REPO), ...readLayoutSpecs(REPO)]))
-      expect((JSON.parse(line('macos-e2e-shards')) as string[]).length).toBeLessThan(E2E_SHARDS['macos-e2e'])
+      const seconds = readTimings(REPO)
+      expect(specSeconds(macos, seconds)).toBeGreaterThan(MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS)
+      const shards = JSON.parse(line('macos-e2e-shards')) as string[]
+      expect(shards).toEqual(['1/2', '2/2'])
+      // The step "Pick the spec files of this shard" of each job: scripts/e2e-shard.mjs on the same list.
+      const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
+      const middle = median(Object.values(seconds))
+      const union: string[] = []
+      for (const shard of shards) {
+        const listed: string[] = []
+        expect(e2eShard([shard, ...macos], { out: (out) => listed.push(...out.split('\n').filter((name) => name !== '')), err: () => {} }), shard).toBe(0)
+        expect(listed.length, shard).toBeGreaterThan(0)
+        // By the estimate of scripts/e2e-shard.mjs (a spec file with no macOS time counts as the median):
+        // about 300 s of tests each, 7.3 min with the setup, against 12 min in one shard.
+        const expected = listed.reduce((sum, file) => sum + (seconds[file] ?? middle), 0)
+        expect(expected + setup, shard).toBeLessThanOrEqual(7.5 * 60)
+        union.push(...listed)
+      }
+      expect(union.sort()).toEqual([...macos].sort())
     } finally {
       removeTestTree(scratch)
     }

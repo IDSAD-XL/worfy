@@ -56,7 +56,15 @@ name: CI
 #   macOS; worfy-dev-speed ticket 17), and the spec files that table gives the macOS paths of its diff
 #   (output macos-e2e-files; worfy-dev-speed ticket 01). A macOS path that the table does not narrow, a dependency or a build
 #   input among them, runs every spec file. A regression that only macOS shows in the other spec files
-#   turns the push to main red, not the pull request.
+#   turns the push to main red, not the pull request. The layout list took macos-e2e (1/1) of a pull
+#   request that changes the app from about 6 min (225 s of tests, 133 s of setup) to about 12 min
+#   (592 s of tests), and the median code run of a pull request from 15 to an estimated 15-16 min
+#   against the target of 15. So the owner's decision of 2026-12-21 (worfy-dev-speed ticket 17, its
+#   third option): when the chosen spec files take more than 7 min of tests by the macOS times of
+#   test/e2e/timings.json, macos-e2e of the pull request runs them in 2 shards, "macos-e2e (1/2)" and
+#   "(2/2)", about 300 s of tests and 7 min each with the setup (MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS
+#   in scripts/ci-scope.mjs, output macos-e2e-shards). Every chosen spec file still runs; the cost is a second macOS runner of the 5
+#   the free plan runs at a time for such a pull request.
 # - macos-package: pnpm test:package on macOS: the packaged .app. On every push to main, and on a
 #   pull request that changes a build input (scripts/ci-scope.mjs: package.json, the lockfile, the
 #   build configs, build/, the scripts the .app ships, the packaged tests, and the parts of this file
@@ -122,7 +130,7 @@ name: CI
 #
 # The free plan runs 5 macOS jobs at a time, and pull requests waited 26 to 67 minutes for them while
 # their longest job took 19. So a pull request asks for one macos-e2e shard (the smoke list) when it
-# changes the app but no macOS path (more when the layout list it runs needs them), for one macos-tests
+# changes the app but no macOS path (two when the layout list it runs takes its tests past 7 min), for one macos-tests
 # and the macos-e2e shards of the smoke list
 # and the spec files of its macOS paths (up to three, when such a path runs every spec file) when it
 # changes the app and a macOS path, for one (macos-tests) when it changes only a macOS path outside
@@ -535,8 +543,8 @@ jobs:
       # next step (output files). The file names are plain, one word each, so the shell splits the
       # list on its spaces. The script
       # fails rather than hand an empty list, which would run every file. On a pull request it splits
-      # only the smoke list and the spec files of the macOS paths (macos-e2e-files, plain names); empty
-      # means every spec file.
+      # only the spec files ci-scope.mjs chose for macOS (macos-e2e-files, plain names), in 2 shards when
+      # their tests take more than 7 min; empty means every spec file.
       - name: Pick the spec files of this shard
         id: shard
         env:
