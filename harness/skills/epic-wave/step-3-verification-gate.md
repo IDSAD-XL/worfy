@@ -41,7 +41,8 @@ gathers the evidence itself:
 ```bash
 cd <implementer worktree>                                     # the tree with <branch> checked out (git worktree list) or <repo>
 git diff --name-only <base>...HEAD                            # compare with files_changed
-node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # green: see below
+node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # then:
+"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"     # the gate's answer: see below
 gh pr view <N> --json mergeStateStatus,headRefOid             # pr-green-ci only
 ```
 
@@ -91,17 +92,21 @@ sha=$(git -C <implementer worktree> rev-parse HEAD)          # pr-green-ci: the 
 A mark that fails (`EXIT=1`: no network, `gh` refused) changes no verdict: say it in the wave report
 and set it again later on the same SHA.
 
-The gate is green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output:
-exit code 0 without it means `[gate] nothing ran (…)` or `[gate] not verified — environment
-unavailable:`, and that is not a check. `EXIT=2` — red. `EXIT=3` — not verified,
-neither green nor red: the line `[gate] not verified: …` names the reason (project not
-registered, registry unreadable, resolver crashed). On exit code 3 the ticket is not
-merged: the verdict is `REJECTED: gate 3 — <line>`. It does not go back to the implementer and
-does not use up a round — it is a broken environment, not broken code: the ticket leaves the wave
-as a `blocked` row with that reason, and a human fixes it. `EXIT=127` — node is not on PATH and
-the gate never started: the same as exit code 3, with the reason "node not found". 128 + the signal
-number — `EXIT=129`, `130`, `143`, `149` (SIGHUP, SIGINT, SIGTERM, Ctrl+Break of Windows) — the gate itself was stopped and this run wrote nothing: that is no
-verdict, and the ticket is not merged on it.
+The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is
+green only with `"outcome": "green"` and `"current": true` (exit `0`). `red` (exit `2`) — red.
+A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify`
+answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code:
+the verdict is `REJECTED: gate 3 — <the gate's reason line>`. It does not go back to the
+implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that
+reason, and a human fixes it.
+Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and
+the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer. `none` —
+the gate does not cover the project: `commands.verify` and its exit code decide.
+Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0`
+**and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate]
+nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and
+`127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
+
 Then the verifier checks the report by the lens "implementer's report" of agent `worfy:reviewer`
 (section "Lens descriptions" of the agent). The line `e2e: deferred to gate full: <files>` in `not_verified` is not green: those e2e
 files did not run on the implementer's side, and they count only when the PR's final CI check or `gate full` runs them;
@@ -118,16 +123,22 @@ wave's gate is `F review.depth.wave`. An argument overrides it:
 (`wave depth medium`, in any language) is the same argument. No field (exit 4 or `null`) — `low` depth, the gate as described above, and the report says so:
 "depth low: the profile has no review.depth.wave". The agents mode does not change the gate: in
 `eco` the verifier stays, for a ticket the orchestrator did itself too, and the rework round and the
-narrow round go as described here. Above `low` depth the gate of every ticket gets
-more agents next to the verifier; they work like it, each in its own worktree
-(`F worktree.reviewer`), and answer the orchestrator:
+narrow round go as described here.
 
-| Depth | Agents of the gate | Lenses | Mutation testing | Refute (sceptic agents) |
-|---|---|---|---|---|
-| `low` | the verifier `verify-<NN>` | the implementer's report | the verifier's own choice, on copies | none in the gate; sceptics only in the narrow round |
-| `medium` | the verifier and one reviewer | the implementer's report; the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`) | changed lines only | one sceptic per `high` and `med` finding, before the verdict |
-| `high` | the verifier and two or three reviewers | the implementer's report, `F review.ticket_lenses`, its own table of cases on the real code compared with the main branch on this machine's OS, a `security` lens | every code line of the ticket | one sceptic per finding, before the verdict |
-| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then those of max-review | as at `high` depth | as at `high` depth, then the sceptics of max-review |
+The minimum of every depth — its agents, lenses, mutation testing and sceptics — is the one table
+of `/worfy:ship-ticket`, step 7 (`scale 2026-12`); the gate does not repeat it and names only what
+the wave adds. At every depth that is the verifier: it checks the implementer's report and takes the
+place of one agent of the minimum. Above `low` depth the gate of every ticket gets more agents next
+to the verifier; they work like it, each in its own worktree (`F worktree.reviewer`), and answer the
+orchestrator. The sceptics of the minimum run before the verdict; at `low` depth there are none in
+the gate, sceptics only in the narrow round.
+
+| Depth | Agents of the gate | Lenses | The verifier's mutation testing |
+|---|---|---|---|
+| `low` | the verifier `verify-<NN>` | the implementer's report, with the checks of the one agent of the minimum: the acceptance items and the main risks by `risk-classes.md` | its own choice, on copies; a mutation of the implementer's report whose condition is in a class of `risk-classes.md` (skill `/worfy:ship-ticket`) first |
+| `medium` | the verifier and one reviewer | the implementer's report, with the checks of `low` depth; the reviewer — the items of the previous round and the tables already made (in a first round, the first of `F review.ticket_lenses`), and the specialisation of the minimum: the class of `risk-classes.md` the change is in | as at `low` depth, next to the mutation testing of the minimum |
+| `high` | the verifier and two or three reviewers | the implementer's report, with the checks of `low` depth; the reviewers — the lenses of the minimum | as at `low` depth, next to the mutation testing of the minimum |
+| `max` | the agents of `high` depth, then those of `/worfy:max-review` | the lenses of `high` depth, then those of max-review | as at `high` depth |
 
 `max` depth is `high` depth, then `/worfy:max-review` on the ticket's branch before its merge
 (section 4), for every ticket of the wave, not only for one marked `Risk: high`.
@@ -152,9 +163,9 @@ the brief gives the path to the project's design spec if there is one. The verif
 worktree (`F commands.build`), captures every affected screen with Playwright `page.screenshot()`
 in the light and the dark theme, puts the screenshots in `<scratchpad>/verify-<NN>/screens/`,
 looks at each one itself and compares it with the spec; the answer gives the paths and what each
-shows. Details — agent `worfy:reviewer`. A UI ticket without screenshots is a medium-severity
-finding, not "not verified": a screenshot can be automated, and the exception for manual GUI checks
-does not cover it.
+shows. Details — agent `worfy:reviewer`. The brief requires these screenshots, so a UI ticket
+without them is `REJECTED: no evidence: screenshots — <why>`, not "not verified": a screenshot can
+be automated, and the exception for manual GUI checks does not cover it.
 
 The verifier's answer starts with its verdict, in the form that lens gives it. Save the answer to
 `<scratchpad>/verify-<N>-answer.md` (`<N>` the PR number; each round overwrites it, and the review step

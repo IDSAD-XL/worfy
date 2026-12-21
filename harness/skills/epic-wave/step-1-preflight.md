@@ -55,16 +55,19 @@ gh pr view <N> --json state,commits,comments --jq "{state, pushed: .commits[-1].
 
 **The docs queue before the wave is computed** (Merge with land, section 4, tickets in the repository).
 `land` queues the `ticket done` of each PR it merges and opens no documents PR in that run, so the main
-branch still says `claimed` for a merged ticket until the queue is flushed. Flush it before the
-preflight, so that the `Blocked by` of the next wave reads `done`, with `run_in_background: true` and
-`timeout: 3500000`, and wait for its notification (the limit stopped it — the same command again):
+branch still says `claimed` for a merged ticket until the queue is flushed. A blocker merged and queued
+counts as done for the next wave already (below), so before the preflight the queue is flushed only when
+it is due — its oldest entry `LAND_DOCS_AGE_S` (4 h) old — with `--due`, with `run_in_background: true`
+and `timeout: 3500000`, and wait for its notification (the limit stopped it — the same command again).
+Without `--due` when the queue holds an edit of yours (`--docs-add`, section 4) the next wave needs on
+the main branch — a new ticket, a trail — since an implementer reads its ticket from origin:
 
 ```bash
-LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"
+LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due; echo "EXIT=$?"
 ```
 
-`EXIT=0` — `docs queue: empty`, or `#<N> merged <sha>` and `docs queue: flushed …`: fast-forward the
-main branch and go on. `EXIT=3` — the documents PR waits (CI, a closed PR whose entries are back in the
+`EXIT=0` — `docs queue: empty`, `docs queue: not due — …` (no documents PR: go on), or `#<N> merged
+<sha>` and `docs queue: flushed …`: fast-forward the main branch and go on. `EXIT=3` — the documents PR waits (CI, a closed PR whose entries are back in the
 queue): run it again; `EXIT=2` — red (`docs_check`, `evidence-check`, `story-check`): fix the documents
 the line names, as for the documents PR of section 4 (a line `docs of #N … held:` names an entry held
 back — its own `ticket` call, Code story or extra file, or an `evidence-check` finding in one of its

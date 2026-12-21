@@ -13,8 +13,12 @@ second gate run after a green one.
 ## 1. Mutation of your own rules
 
 Take every new condition, branch or refusal rule that an item of `tickets.done_section` names — at most
-8; with more, the refusals and the branches that decide a result first. For each, one mutant: the
-condition removed or inverted.
+8; the rules in a class of `risk-classes.md` (next to this file) first, then the refusals and the
+branches that decide a result. A rule in a class needs its mutant; in the class of state and
+concurrency, by what a mistake costs: a rule whose mistake loses or overwrites shared state, or lets
+two runs do the same work, needs one, a rule whose mistake only shows a stale view until the next
+refresh does not. A rule outside every class may go without one. Plain display, texts and styles need
+no mutant. For each rule you mutate, one mutant: the condition removed or inverted.
 - The mutant lives in a copy outside the working tree: a new folder from `mktemp -d`, as
   `worfy:reviewer` does it. Copy the module (or the file and what its test reads) there, break the
   copy, and point the module's tests at it — a shell test of the Harness takes its folder from the
@@ -25,7 +29,10 @@ condition removed or inverted.
   catches it before the PR, and run the mutant again until it is red.
 
 Report each as `{"where": "path:line", "test": "<test file>", "red": true}`. A mutant you could not
-kill stays with `"red": false`, and `not_verified` names it with the reason.
+kill stays with `"red": false`, and `not_verified` names it with the reason. A rule outside every class
+that you did not mutate is `{"where": "path:line", "skipped": "<class or reason>"}`, where `skipped`
+names its kind (display, text, style) or why no class fits it: a justified skip, not a surviving
+mutant, and it needs no line in `not_verified`.
 
 ## 2. Documents against the code
 

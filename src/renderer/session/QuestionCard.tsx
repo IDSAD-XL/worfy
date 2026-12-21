@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import { invoke } from '../ipc'
@@ -7,6 +7,7 @@ import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
+import { DontAskAgain } from './DontAskAgain'
 import type { QuestionRequestEvent } from './open-requests'
 import { answersWithEnter } from './question-keys'
 import { useSessionLog } from './store'
@@ -28,6 +29,10 @@ import './question-card.css'
 // kit's RadioGroup (worfy-ui-kit ticket 14): Tab enters them in one step, the arrows move the choice,
 // Home and End choose the first and the last; Tab moves between the switches of a multiSelect one. On a
 // read-only screen (worfy-link ticket 25) the card shows and nothing in it answers.
+//
+// «Don't ask this again» (DontAskAgain.tsx, worfy-habits ticket 07) is on the card of a live Session while it is open
+// and once it is answered, with the answer: it drafts a Habit from the questions for the chip of the input field. A
+// card read back from history or in a Product Session's chat (ResolvedQuestions) has none.
 
 type Resolution = Extract<AgentEvent, { type: 'question_resolved' }>
 
@@ -107,8 +112,14 @@ export function ResolvedQuestions(props: ResolvedQuestionsProps) {
   return resolvedRow(props)
 }
 
-/** The resolved card's row; a plain function, so a card that resolves keeps its element (QuestionCard). */
-function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestionsProps) {
+/** The questions of a card as one text, for a Habit's draft. */
+const asked = (questions: readonly Question[]): string => questions.map((each) => each.question).join('\n')
+
+/**
+ * The resolved card's row; a plain function, so a card that resolves keeps its element (QuestionCard). `action`: what
+ * goes under the outcome (a live card's «Don't ask this again»).
+ */
+function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestionsProps, action: ReactNode = null) {
   return (
     <div className="w-tr__row" data-testid="question-card" data-request-id={requestId} data-resolution={outcome ?? 'open'}>
       <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
@@ -128,6 +139,7 @@ function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestio
           <div className="w-permission__resolved w-mono" data-testid="question-resolution">
             {outcome === null ? 'Not answered' : OUTCOME[outcome]}
           </div>
+          {action}
         </div>
       </div>
     </div>
@@ -201,7 +213,12 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
     change(toggled(question, pick, option.label))
   }
 
-  if (!open) return resolvedRow({ requestId: request.requestId, questions, answers: resolution?.answers ?? null, outcome: resolution?.outcome ?? null })
+  if (!open) {
+    const answers = resolution?.answers ?? null
+    // An answered card drafts with the answer; a declined or cancelled one has nothing to learn from.
+    const action = resolution?.outcome === 'answered' && sessionId !== null ? <DontAskAgain projectId={projectId} question={asked(questions)} answer={answers === null ? null : Object.values(answers).join('\n')} /> : null
+    return resolvedRow({ requestId: request.requestId, questions, answers, outcome: resolution?.outcome ?? null }, action)
+  }
 
   const shown = pointed ?? pick.selected.at(-1) ?? null
   const preview = question.options.find((option) => option.label === shown)?.preview ?? null
@@ -340,6 +357,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
             <Button variant="danger" quiet data-testid="question-decline" disabled={sending} {...writeAction(hint, () => void send(null))}>
               Decline
             </Button>
+            <DontAskAgain projectId={projectId} question={asked(questions)} />
           </div>
           {problem !== null ? (
             <div className="w-permission__problem" role="alert">

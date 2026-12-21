@@ -23,6 +23,8 @@ import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { MoveToBackgroundContext } from './move-to-background'
 import { MoveRowToBackground } from './MoveToBackground'
+import { askingKey, beforeQuestion, trailingQuestion } from './asking'
+import { DontAskAgain } from './DontAskAgain'
 import { answeredQuestion, ProductSessionContext, productChatItems, shownInProductChat, type ChatQueue } from './product-session'
 import { ResolvedQuestions } from './QuestionCard'
 import { QueuedRows } from './QueuedMessages'
@@ -56,7 +58,9 @@ import { MaskingContext, maskedText, maskingView, placeholdersIn, unmask, useMas
 // message lights the nodes of its chips; while a turn runs, a status line at the end says what the advisor does
 // now (advisor-status.ts, ticket 29). With Masking (worfy-prompt-privacy ticket 08) the prompts, answers and thinking
 // show the real values behind the placeholders the events carry, from the Session's table (transcript-view.ts), and
-// «As the model saw it» above the log shows the placeholders.
+// «As the model saw it» above the log shows the placeholders. The agent's last message of a live Session carries «Don't
+// ask this again» (DontAskAgain.tsx, worfy-habits ticket 07) when the turn ended with a question after it and the Session
+// waits for the owner (asking.ts); no other message does.
 
 export interface TranscriptProps {
   events: readonly AgentEvent[]
@@ -727,7 +731,7 @@ function quoteTarget(item: Extract<TranscriptItem, { kind: 'text' }>): Record<st
   return { 'data-quote-anchor': item.anchor, ...(item.at === null ? {} : { 'data-quote-at': String(item.at) }) }
 }
 
-function Item({ item, props, product, number }: { item: TranscriptItem; props: TranscriptProps; product: boolean; number?: number }) {
+function Item({ item, props, product, number, asking = false }: { item: TranscriptItem; props: TranscriptProps; product: boolean; number?: number; asking?: boolean }) {
   const assistant = props.assistantLabel ?? 'claude'
   // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
   const { shown, rehypePlugins } = useContext(MaskingContext)
@@ -803,6 +807,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
             <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
+          {asking ? <DontAskAgain projectId={props.projectId} question={trailingQuestion(item.text) ?? ''} context={beforeQuestion(item.text)} /> : null}
         </Row>
       )
     case 'thinking':
@@ -1010,6 +1015,8 @@ export function Transcript(props: TranscriptProps) {
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
   const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
   const index = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items])
+  // The message whose question the live Session waits on (worfy-habits ticket 07); none in a transcript read from a file.
+  const asking = useMemo(() => (sessionId === null || inProduct ? null : askingKey(items)), [sessionId, inProduct, items])
   // Masking (worfy-prompt-privacy ticket 08): the real values behind the placeholders of the chat's texts, from the
   // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it.
   const placeholders = useMemo(() => placeholdersIn(items.flatMap((item) => (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking' ? [item.text] : []))), [items])
@@ -1475,7 +1482,7 @@ export function Transcript(props: TranscriptProps) {
         onMouseLeave={refs === undefined ? undefined : () => lightNodes([])}
       >
         <RowKey.Provider value={item.key}>
-          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} />
+          <Item item={item} props={props} product={inProduct} number={numbers?.get(item.key)} asking={item.key === asking} />
         </RowKey.Provider>
         {product !== null && rowChips !== undefined ? <NodeChips projectId={product} chips={rowChips} /> : null}
       </div>,

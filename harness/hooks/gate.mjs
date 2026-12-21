@@ -36,9 +36,10 @@
 //       (through additionalContext — that costs the model an extra turn, hence only once)
 //       and does not hold the turn. Agents put code 3 into not_verified, skills do not merge on it.
 //   129, 130, 143, 149 (128 + the number of a signal) — the gate itself was stopped. This run
-//       wrote no verdict, marker or cache entry, and the work is not verified: see "A run that
-//       was stopped" below, which also names the first moments of a run, where an earlier
-//       verdict file may stay.
+//       wrote no verdict, marker or cache entry of its own, removed the verdict file of the run
+//       before and left its start marker, which bin/verify reads as "interrupted"; the work is not
+//       verified: see "A run that was stopped" below, which also names the first moments of a run,
+//       where an earlier verdict file may stay.
 //
 // The verdict file (a machine contract, so it carries no words of any one language).
 // Every run inside a git worktree overwrites <state>/verdict-<tag>.json (the same folder and tag as
@@ -124,7 +125,7 @@
 // run is red like any other failed script — code 2, the red marker, a red verdict file — and the
 // report names the signal.
 //
-// A run that was stopped leaves nothing behind. Stopped means that the gate itself was told to
+// A run that was stopped leaves nothing behind but its start marker. Stopped means that the gate itself was told to
 // stop and its own signal handler ran (a hook that ran out of time, Ctrl-C in the window of the
 // gate): the gate exits with 128 + the number of the signal (SIGHUP 129, SIGINT 130, SIGTERM
 // 143, Ctrl+Break of Windows 149) and writes no marker, no cache entry and no verdict file; the

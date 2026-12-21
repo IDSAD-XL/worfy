@@ -164,8 +164,10 @@ test('session.ask: "Cancel" sends nothing and answers canceled; "Send" reaches t
 
   await answerWith(0)
   expect(await frame.evaluate("window.worfy.ask('Is ticket 07 done?')")).toEqual({ sent: true })
-  // The Orchestrator's turn on the fake agent: the message reached it.
-  await expect(node.getByTestId('orchestrator-status-block')).toHaveCount(1)
+  // The Orchestrator's turn on the fake agent: the message reached it. Its first turn holds until it is interrupted,
+  // so the Node stays busy. (The status block is no sign of the turn: the app builds it as the Session starts,
+  // worfy-adaptive-rules ticket 15.)
+  await expect(node.getByTestId('orchestrator-state')).toHaveText('busy')
   // The turn runs, so every message sent before it has been given to the Session: only the one the
   // user sent. Had "Cancel" sent its text, that would be the first prompt and this one queued.
   expect(await window.evaluate(() => (globalThis as unknown as { prompts: string[] }).prompts)).toEqual([

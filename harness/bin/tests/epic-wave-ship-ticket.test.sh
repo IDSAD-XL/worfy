@@ -306,15 +306,46 @@ done
 # Bans the translation must keep, one check each (a lost sentence is a lost rule).
 check "epic-wave: do not switch the global gh account" \
     has "$EW" "do not switch the global account without the owner's permission"
-check "epic-wave: gate exit code 0 without the green line is not a check" \
-    bash -c 'grep -qF "$2" "$1" && grep -qF "$3" "$1" && grep -qF "$4" "$1"' _ "$EW" \
-    'The gate is green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output:' \
-    'exit code 0 without it means `[gate] nothing ran (…)`' 'and that is not a check'
+# The verifier's gate (section 3) reads bin/verify --json after the gate, and only a green, current
+# answer is green; the exit codes stay as one fallback for a plugin copy without bin/verify.
+EW_GATE="$(awk -v RS= -v a='The gate'"'"'s answer is the JSON of `bin/verify --json` after it' 'index($0, a) {print; exit}' "$EW" | tr '\n' ' ' | tr -s ' ')"
+check "epic-wave: the verifier runs bin/verify --json after the gate" \
+    bash -c 'f="$(tr -s " \n" " " <"$1")"; [[ "$f" == *"$2"*"$3"* ]]' _ "$EW" \
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?" # then:' \
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?" # the gate'"'"'s answer: see below'
+check "epic-wave: the paragraph on the gate's answer is in section 3" test -n "$EW_GATE"
+# The whole paragraph, sentence by sentence and in this order: a condition that drops out, or a
+# sentence added against the rule ("a stale green counts when head matches"), fails the check.
+gate_all=""
+while IFS= read -r p; do
+    check "epic-wave: the gate's answer — '$p'" bash -c '[[ "$1" == *"$2"* ]]' _ "$EW_GATE" "$p"
+    gate_all="${gate_all:+$gate_all }$p"
+done <<'EOF'
+The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).
+`red` (exit `2`) — red.
+A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify` answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code: the verdict is `REJECTED: gate 3 — <the gate's reason line>`.
+It does not go back to the implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that reason, and a human fixes it.
+Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer.
+`none` — the gate does not cover the project: `commands.verify` and its exit code decide.
+Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate] nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and `127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
+EOF
+check "epic-wave: the gate's answer is these sentences and nothing else, in this order" \
+    bash -c '[ "$(printf "%s" "$1" | sed "s/^ //; s/ $//")" = "$2" ]' _ "$EW_GATE" "$gate_all"
 check "epic-wave: both verdicts of the other platform take the green line of a gate of the release before" \
     bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "prints the same line with a Russian word in place of \`green\`" | wc -l)" -eq 2 ]' _ "$EW"
-check "ship-ticket: gate exit code 0 is green only with the English green line" \
-    bash -c 'grep -qF "$2" "$1" && grep -qF "$3" "$1"' _ "$ST" \
-    'Gate exit codes: `0` — green, only if the output has the line `[gate] green (…)`' 'line `[gate] not verified: …` names the reason'
+check "ship-ticket: the gate is green only when bin/verify answers green and current" \
+    bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* ]]' _ "$ST" \
+    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.' \
+    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
+# overnight-fix-loop, section 1e: the same rule, and no exit code of a stopped gate as a rule.
+OFL="$HARNESS/skills/overnight-fix-loop/SKILL.md"
+check "overnight-fix-loop 1e: the gate is green only when bin/verify answers green and current" \
+    bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* && "$f" == *"$4"* ]]' _ "$OFL" \
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"' \
+    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
+    'Any answer but green with `current: true`, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the exit code, no review, no PR, no merge.'
+check "overnight-fix-loop: no exit code of a stopped gate, no \"wrote nothing\", no [gate] green rule" \
+    bash -c '! grep -qwE "129|130|143|149" "$1" && ! grep -qF "wrote nothing" "$1" && ! grep -qF "[gate] green" "$1"' _ "$OFL"
 check "ship-ticket: mutations only in your own worktree or on copies" \
     has "$ST" 'In both modes mutations only in your own worktree or on copies in your own scratchpad subdirectory'
 check "ship-ticket: do not run other agents' scripts (the mut.sh lesson)" \
@@ -503,6 +534,9 @@ for pair in "$ST:7" "$EW:3"; do
     check "$n section $num: that exchange is not a rework round" in_rule 'That exchange is not a rework round.'
     check "$n section $num: REJECTED: gate 3 is not a disagreement" \
         in_rule '`REJECTED: gate 3 …` is not a disagreement and has no findings to sort: it keeps its own rule above.'
+    # worfy-adaptive-rules/04: missing required evidence is reworked by producing it, not by arguing.
+    check "$n section $num: REJECTED: no evidence goes to Act on, its rework produces the evidence" \
+        in_rule '`REJECTED: no evidence: …` is not a disagreement either: it goes to Act on, and its rework round produces the missing evidence (takes the screenshots, saves the log) rather than argues with the verifier.'
     check "$n section $num: the verifier's brief does not change" in_rule "The verifier's brief does not change: the verifier does not sort"
     # The recorded verdict carries the groups, and the counts of rounds still see verdicts only.
     check "$n section $num: the recorded REJECTED holds Act on first, then a line per group" \
@@ -532,6 +566,13 @@ Dismissed: <findings, each with its reason>'
     check "$n section $num: a finding set aside in the first round is not ground (a)" \
         in_sec "Only the items of that list count for (a): what the first round put into Consider, Noted or Dismissed — a \`high\` or \`med\` finding only with the verifier's agreement — is not ground (a)."
 done
+# worfy-adaptive-rules/04: a UI ticket without screenshots is the verifier's REJECTED: no evidence (agents/reviewer.md,
+# its UI paragraph), never a severity of its own.
+ui3="$(section "$EW" 3 | awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{p=1} p && /^$/{exit} p' | tr '\n' ' ' | tr -s ' ')"
+check "epic-wave section 3, UI ticket: no screenshots is REJECTED: no evidence" \
+    eval '[[ "$ui3" == *"The brief requires these screenshots, so a UI ticket without them is \`REJECTED: no evidence: screenshots — <why>\`, not \"not verified\""* ]]'
+check "epic-wave section 3, UI ticket: no severity for missing screenshots" \
+    eval '[ -n "$ui3" ] && ! printf "%s" "$ui3" | grep -qiE "medium-severity|\[(high|med|low)\]|(high|medium|low) finding"'
 # 7e. A rework round goes through SendMessage to the same implementer while its prompt cache lives (its last
 # report less than 1 h old, cacheTtl: 1h), else to a fresh implementer with a short brief.
 rw3="$(section "$EW" 3 | tr '\n' ' ' | tr -s ' ')"
@@ -621,7 +662,11 @@ check "epic-wave section 3: Head is from before the rebase, which the implemente
     bash -c 'grep -q "^Head: <sha> .*# the branch HEAD before the rework; the implementer rebases it first$" <<<"$1"' _ "$rework_brief"
 check "epic-wave section 3: the rework brief reminds of a test per new behaviour" \
     bash -c '[[ "$(tr "\n" " " <<<"$1" | tr -s " ")" == *"$2"* ]]' _ "$rework_brief" \
-    'Cover every new behaviour of the rework with a test that turns red on a mutant of that change'
+    'Cover every new behaviour of the rework with a test.'
+# A rule in a class of risk-classes.md gets a mutant its test kills, as implementer-rework-round.md says (worfy-adaptive-rules 07).
+check "epic-wave section 3: the rework brief asks a mutant for a rule of a risk class" \
+    bash -c '[[ "$(tr "\n" " " <<<"$1" | tr -s " ")" == *"$2"* ]]' _ "$rework_brief" \
+    'A rule of the rework in a class of `risk-classes.md` also gets a mutant of that change, and its test goes red on it; a rule outside every class may go without one.'
 check "epic-wave section 3: the rework brief's Worktree is the launch tree, where the branch is fetched first" \
     bash -c 'grep -qx "Worktree: your launch tree (isolation \"worktree\") — git fetch origin <branch>" <<<"$1"' _ "$rework_brief"
 check "epic-wave section 3: the rework brief's Worktree, then the checkout from origin" \
@@ -1494,6 +1539,87 @@ check "implementer-early-review.md: no longer pushes 'after the failing test'" l
 check "implementer-early-review.md: a refactoring pushes green tests of the old behaviour" \
     grep -qF -- 'With `test strategy: refactoring` (ticket skill, step 4) these are green tests that hold the old behaviour' \
     <<<"$(tr '\n' ' ' <"$ER_FILE" | tr -s ' ')"
+
+# 9g. One review depth scale for both skills, scale 2026-12 (worfy-adaptive-rules 06): the table of the minimum
+# lives only in ship-ticket step 7, epic-wave section 3 points at it and names only what a wave's gate adds;
+# both tables send mutation testing to risk-classes.md; the sceptics check the high and med findings in one
+# pass, with three exceptions; the report line and profiles/README.md name the scale.
+# depth_rows <text> — the rows of the depth table(s) in the text; cell <text> <depth> <n> — the n-th cell of a row.
+depth_rows() { grep -E '^\| `(low|medium|high|max)` \| ' <<<"$1"; }
+cell() { depth_rows "$1" | awk -F' [|] ' -v d="| \`$2\`" -v n="$3" '$1 == d { print $n; exit }'; }
+gt="$(section "$EW" 3)" # the gate as the agent reads it: section 3 with its step files in place
+check "ship-ticket step 7: the one table of the minimum, with the column of what a wave's gate adds" in_flat "$st7" \
+    '| Depth | Agents | Lenses | Mutation testing | Refute (sceptic agents) | Cost of a round, subagent tokens | What a wave'"'"'s gate adds |'
+check "ship-ticket step 7: the table is the one scale of both skills, scale 2026-12" in_flat "$st7" \
+    'The table below is the one scale of both skills, `scale 2026-12`'
+check "ship-ticket step 7: the wave column — the verifier checks the implementer's report at every depth" \
+    bash -c '[[ "$1" == *"the verifier \`verify-<NN>\` with the lens \"implementer'"'"'s report\", at every depth"* ]]' _ "$(cell "$st7" low 7)"
+check "epic-wave section 3: points at the table of step 7 and names only what the wave adds" in_flat "$gt" \
+    'is the one table of `/worfy:ship-ticket`, step 7 (`scale 2026-12`); the gate does not repeat it and names only what the wave adds.'
+check "epic-wave section 3: the gate table has only the wave's columns" in_flat "$gt" \
+    '| Depth | Agents of the gate | Lenses | The verifier'"'"'s mutation testing |'
+check "epic-wave section 3: no copy of the minimum's columns (refute, cost)" lacks_re_text "$gt" '| Mutation testing | Refute (sceptic agents) |'
+for d in low medium high max; do
+    check "epic-wave section 3: one row for $d depth" test "$(depth_rows "$gt" | grep -c "^| \`$d\` | ")" -eq 1
+    check "ship-ticket step 7: one row for $d depth" test "$(depth_rows "$st7" | grep -c "^| \`$d\` | ")" -eq 1
+done
+for d in medium high; do
+    check "ship-ticket step 7: the mutation testing of $d depth names risk-classes.md" \
+        bash -c '[[ "$1" == *"\`risk-classes.md\`"* ]]' _ "$(cell "$st7" "$d" 4)"
+done
+check "epic-wave section 3: the verifier's mutation testing names risk-classes.md" \
+    bash -c '[[ "$1" == *"\`risk-classes.md\`"* ]]' _ "$(cell "$gt" low 4)"
+check "ship-ticket step 7: low depth keeps reading the diff and running the tests, no mutation testing of its own" \
+    bash -c '[[ "$1" == *"it reads the diff and runs the tests of the change"* ]] && [[ "$2" == "none of its own" ]]' _ "$(cell "$st7" low 3)" "$(cell "$st7" low 4)"
+check "epic-wave section 3: the verifier keeps its own choice of mutation" \
+    bash -c '[[ "$1" == "its own choice, on copies;"* ]]' _ "$(cell "$gt" low 4)"
+# The risk-class checks of low depth, the medium specialisation and who takes them in a wave's gate; the gate's
+# agent count per depth stays as before the scale (the verifier takes the place of one agent of the minimum).
+check "ship-ticket step 7: low depth checks the acceptance items and the main risks by risk-classes.md" \
+    bash -c '[[ "$1" == *"checks the acceptance items of the ticket (\`F tickets.done_section\`) and the main risks of the change by the classes of \`risk-classes.md\`"* ]]' _ "$(cell "$st7" low 3)"
+check "epic-wave section 3: the low verifier carries the acceptance items and the main risks by risk-classes.md" \
+    bash -c '[[ "$1" == *"the acceptance items and the main risks by \`risk-classes.md\`"* ]]' _ "$(cell "$gt" low 3)"
+check "ship-ticket step 7: medium depth adds the specialisation by risk class" \
+    bash -c '[[ "$1" == *"plus one specialisation: when the change is in a class of \`risk-classes.md\`, one of the two also reviews it by that class"* ]]' _ "$(cell "$st7" medium 3)"
+check "ship-ticket step 7: in a wave the verifier takes the place of one of the two medium reviewers" \
+    bash -c '[[ "$1" == "the verifier, which takes the place of one of the two reviewers and keeps the checks of \`low\` depth; the other reviewer takes the specialisation by risk class"* ]]' _ "$(cell "$st7" medium 7)"
+check "epic-wave section 3: at medium depth the reviewer takes the risk-class specialisation" \
+    bash -c '[[ "$1" == *"the reviewer — "*"and the specialisation of the minimum: the class of \`risk-classes.md\` the change is in"* ]]' _ "$(cell "$gt" medium 3)"
+for d in medium high; do
+    check "epic-wave section 3: at $d depth the verifier keeps the checks of low depth" \
+        bash -c '[[ "$1" == "the implementer'"'"'s report, with the checks of \`low\` depth; "* ]]' _ "$(cell "$gt" "$d" 3)"
+done
+check "epic-wave section 3: the gate's agents at low depth" test "$(cell "$gt" low 2)" = 'the verifier `verify-<NN>`'
+check "epic-wave section 3: the gate's agents at medium depth" test "$(cell "$gt" medium 2)" = 'the verifier and one reviewer'
+check "epic-wave section 3: the gate's agents at high depth" test "$(cell "$gt" high 2)" = 'the verifier and two or three reviewers'
+# C5: one sceptic, one pass; three exceptions, the reason in the report; no table keeps one sceptic per finding.
+check "ship-ticket step 7: the sceptics check the high and med findings in one pass, at high the low ones too" in_flat "$st7" \
+    'At `medium` and `high` depth all the `high` and `med` findings of the round go to one sceptic agent in one pass, at `high` depth its `low` findings too'
+check "ship-ticket step 7: the three exceptions" in_flat "$st7" \
+    'A finding gets a sceptic of its own only in three cases: the risks of the findings are independent and each is complex; the verdicts of the round'"'"'s agents disagree on it; or the blocking decision is expensive and no reproducible check (a command, a test, a mutant) settles it.'
+check "ship-ticket step 7: the reason of an own sceptic goes into the report" in_flat "$st7" \
+    'The report of the round names the reason of every such sceptic.'
+check "ship-ticket step 7: medium depth refutes in one pass" test "$(cell "$st7" medium 5)" = 'the `high` and `med` findings, one sceptic in one pass'
+check "ship-ticket step 7: high depth refutes every finding in one pass" test "$(cell "$st7" high 5)" = 'every finding, `high`, `med` and `low`, one sceptic in one pass'
+check "ship-ticket step 7: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$st7")" 'sceptic per'
+check "epic-wave section 3: no row keeps one sceptic per finding" lacks_re_text "$(depth_rows "$gt")" 'sceptic per'
+# The report line names the scale, in both skills.
+SCALE_LINE='Review depth: <depth> — <where it came from>, scale 2026-12'
+check "ship-ticket step 7: the depth line names the scale" in_flat "$st7" "$SCALE_LINE"
+check "epic-wave section 3: the depth line of the gate names the scale" in_flat "$gt" "$SCALE_LINE"
+# profiles/README.md: the three fields name the scale and point at the list of changes; the list is there.
+for fld in wave first_round later_rounds; do
+    check "README: review.depth.$fld names scale 2026-12 and the list of changes" bash -c 'grep -F "| \`review.depth.$1\` |" "$2" | grep -qF -- "$3"' _ "$fld" "$RD" \
+        '. Scale 2026-12: the names of the depths and this field are as before, and no profile is rewritten; what each depth means now and what changed against the earlier scale — paragraph "Review depth, scale 2026-12" below this table'
+done
+check "README: the paragraph of scale 2026-12" grep -qF '**Review depth, scale 2026-12** — the meaning of `review.depth.wave`' "$RD"
+check "README: low keeps every check it had, by the paid run's stop: low" in_flat "$rd" \
+    'The paid run of 2026-12 that compared review variants printed `stop: low` (a cheaper `low` lost too many known defects), so `low` loses nothing.'
+check "README: the guarantee a depth lost is named" in_flat "$rd" \
+    'at `medium` depth the `high` and `med` findings of a round, at `high` depth all its findings, `low` ones too, go to one sceptic in one pass, where before each got a sceptic of its own. That is the one guarantee a depth lost.'
+check "README: in a wave's gate the verifier keeps the checks of low depth" in_flat "$rd" \
+    'the verifier, which at every depth checks the implementer'"'"'s report, keeps the checks of `low` depth and takes the place of one agent of the depth.'
+check "README: the depth line names the scale" in_flat "$rd" "$SCALE_LINE"
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"

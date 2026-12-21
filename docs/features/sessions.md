@@ -300,7 +300,8 @@ labelled `codex`. Resume of such a Node, or of its history row, continues the sa
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
 **Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
-The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md).
+The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
+owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
@@ -314,8 +315,14 @@ The choice is saved per Node. A damaged saved field falls back to its default.
 **Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
 
 - Allow: this one call.
-- Always allow: this tool, for the rest of this Session. It also settles other open requests for the same tool. It survives
-  a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the user's settings.
+- Always allow: this operation, for the rest of this Session. The button says what it remembers. Bash and PowerShell:
+  "Always allow this command", the exact command string; another command of the same tool asks again. Edit, MultiEdit,
+  Write and NotebookEdit: "Always allow edits of this file", that tool on that file path. WebFetch: "Always allow this
+  host", the host of the URL. Any other tool (MCP tools, WebSearch, Task and the rest): "Always allow this tool", the tool
+  by its name, since its input names no one stable target. A shell or file call whose input has no command or path
+  offers no Always allow. It also settles other open requests of the same operation, not those of another command or
+  file. It survives a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the
+  user's settings. A remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
@@ -481,7 +488,7 @@ from a Subagent's window it shows the tab it was left on, until the window is re
 blocks as they were. Context holds two blocks. Instructions lists the files the agents of the Project read, those that
 are there: the CLAUDE.md of each repository, the personal CLAUDE.md of the Claude home, the AGENTS.md of each repository,
 the rules.md of the Profile and the rules of the Harness plugin Sessions load — the copy this build carries, with the
-plugin installed or no Harness at all: its rules for every agent, its writing rules for every agent but an implementer
+plugin installed or no Harness at all: its rules for every agent, its shell rules for Claude Code, its writing rules for every agent but an implementer
 and a scout, its rules for the Orchestrator and the user's own
 Harness rules; with the old Harness Sessions load no plugin, and these rows are not there. Each row says where the file comes from and its size; Open opens it in the app the system
 assigns to Markdown, and a file that turns out not to be Markdown, or is gone, is refused with the reason under the
@@ -608,7 +615,24 @@ through a hook, and to Codex as the thread's `compact_prompt`, which replaces a 
 config for the threads worfy starts.
 
 **Orchestrator.** The Project's main Session. The Node shows its state, model, its share of the week (`≈15%`, the summed
-cost in its tooltip as `API-equivalent`) and the last status block of its answers.
+cost in its tooltip as `API-equivalent`) and its status block.
+
+- worfy builds the Orchestrator's status block itself, on Claude Code and on Codex alike, and builds it again after each
+  event of the Session and whenever a Ticket's Stage moves, without waiting for an answer of the model:
+  - `Stage` — the Epic of the Autopilot run that holds the Orchestrator, else the one Epic whose Tickets are in work: its
+    name, how many of its Tickets are done of all, and the Stage of each Ticket in work (`ep 1/4 · 02 Implementing, 03 CI`),
+    as the [Pipeline](workflow.md#pipeline) shows them. worfy takes them from the Stages a window of the Project
+    counts; while no window counts them, the line names only the Epic of the run, or reads `no epic in play`. With no
+    run and Tickets of several Epics in work, `no epic in play` too.
+  - `Now` — the Subagents and background tasks at work by name, else since when the Session works or idles.
+  - `Next` — the first Ticket of that Epic that is ready to be taken, as Autopilot picks a Wave
+    (`ticket 04: Cache cleanup`). No line while no Ticket of the Epic is ready, or no Epic is named.
+  - `Waiting` — the oldest open question or permission request of the Orchestrator's Session, else the first Ticket of
+    the Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
+  The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. The
+  first block is built as the Session starts, so a resumed Orchestrator does not show the block of its transcript.
+- A regular Session, a scheduled run, a Session outside worfy and an old transcript keep the block the model writes at the
+  end of its answer: worfy builds none for them, and their processes start without `WORFY_STATUS_BY_APP`.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
@@ -622,8 +646,8 @@ cost in its tooltip as `API-equivalent`) and the last status block of its answer
   Node keeps the old Session until the new one has started: when that start fails, a change back to the old Vendor
   resumes the old Session. A change of the Project's Vendor account works the same way: a saved Session of another
   account is not resumed, a new one starts under the Project's account, and the Node keeps the old one until then. A
-  Codex Orchestrator shows its model and status block from its first answer after a start,
-  not from its transcript.
+  Codex Orchestrator shows its model from its first answer after a start, not from its transcript; its status block is
+  the one worfy builds from the start.
 - The Orchestrator modes — Eco mode, Auto-approval and Auto-continue — sit in one button under the Orchestrator's input
   field, "Modes". With Auto-continue on, worfy continues a turn of the Orchestrator that ended with a temporary API error
   or a refusal by the Limits, and a line over the input field counts down to the continuation. Both are on the

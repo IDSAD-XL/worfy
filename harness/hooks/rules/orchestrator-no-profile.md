@@ -23,12 +23,14 @@ in one line of the report that no subagent reviewed the change, and why.
 
 ## Phase 3 — status block
 
+<!-- status-block -->
 A turn that does work ends with a four-line status block after the prose. Its labels are fixed
 English tokens worfy parses; the text after each follows the language of reports:
 
     — Stage: <one plain phrase naming the stage>
     — Now: <what is true right now>
     — Next: <the single next step>
-    — Waiting: <what is needed from the user, or "nothing" in the language of reports>
+    — Waiting: <what is needed from the user, or "nothing">
 
 Only verified state goes in. Skip it on purely conversational turns.
+<!-- /status-block -->

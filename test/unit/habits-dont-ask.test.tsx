@@ -1,0 +1,269 @@
+// «Don't ask this again» (src/renderer/session/DontAskAgain.tsx, worfy-habits ticket 07): on a question card of a live
+// Session and on the agent's last message when its turn ended with a question and the Session waits for the owner;
+// not on a message without a question, not on one that is not the last, never in a Product Session's chat or a window
+// of a Linked machine. A press asks main for a draft (habits.propose) and opens the chip's popover (HabitsChip.tsx)
+// with the draft in its new Habit's field; nothing is saved until the owner's Enter, and then as a Habit of this
+// Project from a question. The chip and the transcript are rendered together; main is replaced by a bridge.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { Habit } from '../../src/shared/habits'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { askingKey, beforeQuestion, trailingQuestion } from '../../src/renderer/session/asking'
+import { foldTranscript } from '../../src/renderer/session/fold'
+
+const PROJECT = 'p1'
+const SESSION = 's'
+const QUESTION = 'Port 3000 is busy (pid 4242). Should I kill that process and start the server?'
+const DRAFT = 'If the port you need is busy, kill the process on it and go on without asking.'
+
+const asked: { channel: string; input: Record<string, unknown> }[] = []
+const handlers = new Map<string, ((payload: unknown) => void)[]>()
+let habits: Habit[]
+/** What habits.propose answers: a draft, or a refusal of main (its message). */
+let proposal: { text: string; from: 'model' | 'question' } | string
+
+const prompt = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text })
+const says = (text: string): AgentEvent => ({ type: 'text', text, messageId: `m-${text.length}-${text.slice(0, 8)}`, parentToolUseId: null, synthetic: false })
+const result = (over: Partial<Extract<AgentEvent, { type: 'result' }>> = {}): AgentEvent =>
+  ({ type: 'result', subtype: 'success', isError: false, text: 'done', error: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }, interrupted: false, terminalReason: null, ...over }) as AgentEvent
+const DATABASE = {
+  question: 'Which database should the cache use?',
+  header: 'Database',
+  multiSelect: false,
+  options: [
+    { label: 'Postgres', description: 'The server the app already runs', preview: null },
+    { label: 'SQLite', description: 'A file next to the app', preview: null },
+  ],
+}
+const questionRequest: AgentEvent = { type: 'question_request', requestId: 'q-1', toolUseId: 'toolu_q', questions: [DATABASE] }
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.doUnmock('../../src/renderer/ipc')
+  asked.length = 0
+  handlers.clear()
+  habits = []
+  proposal = { text: DRAFT, from: 'model' }
+  const answer = (channel: string, input: Record<string, unknown>): unknown => {
+    switch (channel) {
+      case 'habits.list':
+        return { habits: habits.map((each) => ({ ...each })), maxEnabled: 10 }
+      case 'habits.add': {
+        const added: Habit = { id: `h${habits.length + 1}`, text: String(input['text']).trim(), enabled: true, scope: input['scope'] as Habit['scope'], source: input['source'] as Habit['source'], createdAt: '2026-12-20T10:00:00Z' }
+        habits.push(added)
+        return { habit: added }
+      }
+      case 'habits.propose':
+        return typeof proposal === 'string' ? undefined : proposal
+      case 'agent.answerQuestion':
+        return { answered: true }
+      default:
+        return undefined
+    }
+  }
+  const bridge = {
+    invoke: (channel: string, input: Record<string, unknown>) => {
+      if (channel.startsWith('habits.')) asked.push({ channel, input })
+      const value = answer(channel, input)
+      if (channel === 'habits.propose' && typeof proposal === 'string') return Promise.resolve({ ok: false, error: proposal })
+      return Promise.resolve(value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value })
+    },
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      handlers.set(channel, [...(handlers.get(channel) ?? []), handler])
+      return handlers.size
+    },
+    off: () => undefined,
+  } as unknown as WorfyBridge
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
+  // The pickers log what main, replaced here, does not answer them.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+/** Lets main's answers and Base UI's own effects and frames finish. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)))
+
+const emit = (event: AgentEvent) =>
+  act(() => {
+    for (const handler of handlers.get('agent.event') ?? []) handler({ sessionId: SESSION, event })
+  })
+
+/**
+ * The live transcript of Session `s` of Project p1, and — unless `chip` is false — the pickers with the chip of p1 under
+ * it, as the Session view draws them. `product`: in a Product Session's chat; `machine`: a window of that Linked machine.
+ */
+async function mount(events: readonly AgentEvent[], { chip = true, product = false, machine = null as string | null } = {}) {
+  if (machine !== null) {
+    vi.doMock('../../src/renderer/ipc', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/renderer/ipc')>()), windowMachine: () => machine }))
+  }
+  const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+  acceptSessionNodeView({ projectId: PROJECT, nodeId: 'n1', vendor: 'claude', sessionId: SESSION, sdkSessionId: SESSION, state: 'idle', error: null, cwd: '/repos/p1', model: null, version: 1 } as SessionNodeView)
+  const { useSessionLog } = await import('../../src/renderer/session/store')
+  const { Transcript } = await import('../../src/renderer/session/Transcript')
+  const { ProductSessionContext } = await import('../../src/renderer/session/product-session')
+  const { default: Pickers } = await import('../../src/renderer/session/composer/Pickers')
+  function Live() {
+    const log = useSessionLog(SESSION)
+    return (
+      <ProductSessionContext value={product}>
+        <Transcript events={log.events} sessionId={SESSION} projectId={PROJECT} />
+      </ProductSessionContext>
+    )
+  }
+  render(
+    <>
+      <Live />
+      {chip ? <Pickers sessionId={SESSION} busy={false} text="" setText={() => undefined} /> : null}
+    </>,
+  )
+  for (const event of events) emit(event)
+  await settle()
+}
+
+const actions = (): HTMLElement[] => screen.queryAllByTestId('dont-ask-again')
+/** The test id of the row each action stands in. */
+const rowsOfActions = (): (string | undefined)[] => actions().map((button) => button.closest('[data-testid^="transcript-"], [data-testid="question-card"]')?.getAttribute('data-testid') ?? undefined)
+const popover = (): HTMLElement | null => screen.queryByTestId('habits-popover')
+const newField = (): HTMLInputElement => screen.getByTestId<HTMLInputElement>('habit-new')
+const writes = () => asked.filter((each) => each.channel === 'habits.add' || each.channel === 'habits.update' || each.channel === 'habits.remove')
+
+async function press(button: HTMLElement) {
+  fireEvent.click(button)
+  await settle()
+  await settle()
+}
+
+describe('which message asks', () => {
+  it('reads the question from the last paragraph, past emphasis and quotes', () => {
+    expect(trailingQuestion(`I found the cause.\n\n${QUESTION}`)).toBe(QUESTION)
+    expect(trailingQuestion('Shall I go on with **the migration?**')).toBe('Shall I go on with **the migration?**')
+    expect(trailingQuestion('Is that fine?\n\nDone.')).toBeNull()
+    expect(trailingQuestion('What does `a?b` match')).toBeNull()
+    expect(trailingQuestion('')).toBeNull()
+    expect(beforeQuestion(`I found the cause.\n\nIt is pid 4242.\n\n${QUESTION}`)).toBe('I found the cause.\n\nIt is pid 4242.')
+  })
+
+  it('is the last message, only once its turn ended without an error or an interrupt and nothing came after it', () => {
+    const key = (events: AgentEvent[]) => {
+      const items = foldTranscript(events, new Set(), 0)
+      const found = askingKey(items)
+      return found === null ? null : items.find((item) => item.key === found)?.kind
+    }
+    expect(key([prompt('start the server'), says(QUESTION), result()])).toBe('text')
+    expect(key([prompt('start the server'), says(QUESTION)])).toBeNull()
+    expect(key([prompt('start the server'), says(QUESTION), result({ interrupted: true })])).toBeNull()
+    expect(key([prompt('start the server'), says(QUESTION), result({ isError: true, error: 'boom' })])).toBeNull()
+    expect(key([prompt('start the server'), says('The server runs on 3000.'), result()])).toBeNull()
+    expect(key([prompt('start the server'), says(QUESTION), result(), prompt('yes')])).toBeNull()
+  })
+})
+
+describe('«Don\'t ask this again» on a message', () => {
+  it('is on the last message when the turn ended with a question, and on no other message', async () => {
+    await mount([prompt('start the server'), says('Is it the dev server?'), result(), prompt('yes'), says(`Port 3000 is taken.\n\n${QUESTION}`), result()])
+    expect(rowsOfActions()).toEqual(['transcript-text'])
+    expect(within(actions()[0]!.closest('[data-testid="transcript-text"]') as HTMLElement).getByText(QUESTION)).toBeTruthy()
+    expect(actions()[0]!.textContent).toBe("Don't ask this again")
+  })
+
+  it('is not on a last message without a question', async () => {
+    await mount([prompt('start the server'), says('The server runs on 3000.'), result()])
+    expect(actions()).toEqual([])
+  })
+
+  it('is not there while the turn runs, and goes once the owner answers', async () => {
+    await mount([prompt('start the server'), says(QUESTION)])
+    expect(actions()).toEqual([])
+    emit(result())
+    await settle()
+    expect(actions()).toHaveLength(1)
+    emit(prompt('yes, kill it'))
+    await settle()
+    expect(actions()).toEqual([])
+  })
+
+  it('is not there in a Product Session\'s chat, even with a chip of its Project on the page', async () => {
+    await mount([prompt('plan it'), says(QUESTION), result()], { product: true })
+    expect(screen.getByTestId('habits-chip')).toBeTruthy()
+    expect(actions()).toEqual([])
+  })
+
+  it('is not there in a window of a Linked machine', async () => {
+    await mount([prompt('start the server'), says(QUESTION), result()], { machine: 'mini' })
+    expect(actions()).toEqual([])
+  })
+
+  it('is not there without the chip of the Project to draft into', async () => {
+    await mount([prompt('start the server'), says(QUESTION), result()], { chip: false })
+    expect(actions()).toEqual([])
+  })
+})
+
+describe('«Don\'t ask this again» on a question card', () => {
+  it('is on an open card, and on an answered one with its answer; not on a declined one', async () => {
+    await mount([prompt('add a cache'), questionRequest])
+    expect(rowsOfActions()).toEqual(['question-card'])
+    emit({ type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [DATABASE.question]: 'SQLite' } })
+    await settle()
+    expect(rowsOfActions()).toEqual(['question-card'])
+    await press(actions()[0]!)
+    expect(asked.filter((each) => each.channel === 'habits.propose').map((each) => each.input)).toEqual([{ question: DATABASE.question, answer: 'SQLite' }])
+  })
+
+  it('is not on a declined card', async () => {
+    await mount([prompt('add a cache'), questionRequest, { type: 'question_resolved', requestId: 'q-1', outcome: 'declined', answers: {} }])
+    expect(screen.getByTestId('question-card').dataset['resolution']).toBe('declined')
+    expect(actions()).toEqual([])
+  })
+})
+
+describe('the draft', () => {
+  it('opens the chip\'s popover with the draft in the new Habit\'s field, and saves nothing without the owner\'s Enter', async () => {
+    await mount([prompt('start the server'), says(`Port 3000 is taken.\n\n${QUESTION}`), result()])
+    expect(popover()).toBeNull()
+    await press(actions()[0]!)
+    expect(asked.filter((each) => each.channel === 'habits.propose').map((each) => each.input)).toEqual([{ question: QUESTION, answer: null, context: 'Port 3000 is taken.' }])
+    expect(popover()).not.toBeNull()
+    expect(newField().value).toBe(DRAFT)
+    expect(document.activeElement).toBe(newField())
+    // Nothing is written until the owner presses Enter, nor when the popover closes.
+    expect(writes()).toEqual([])
+    fireEvent.keyDown(newField(), { key: 'Escape' })
+    await settle()
+    expect(writes()).toEqual([])
+  })
+
+  it('is saved with Enter as a Habit of this Project, from a question; the next typed one is typed', async () => {
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    await press(actions()[0]!)
+    fireEvent.change(newField(), { target: { value: `${DRAFT.slice(0, -1)}!` } })
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()).toEqual([{ channel: 'habits.add', input: { projectId: PROJECT, text: `${DRAFT.slice(0, -1)}!`, scope: 'project', source: 'question' } }])
+    fireEvent.change(newField(), { target: { value: 'Restart the dev server when it hangs.' } })
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()[1]).toEqual({ channel: 'habits.add', input: { projectId: PROJECT, text: 'Restart the dev server when it hangs.', scope: 'project', source: 'typed' } })
+  })
+
+  it('is the question itself when main gives none, and a long one takes edits that shorten it', async () => {
+    proposal = 'habits.propose failed: no Claude Code'
+    const long = `Port 3000 is held by the process ${'x'.repeat(120)} — should I\nkill it?`
+    await mount([prompt('start the server'), says(long), result()])
+    await press(actions()[0]!)
+    expect(newField().value).toBe(long.replace(/\s+/g, ' '))
+    // Longer still is refused, shorter is taken.
+    fireEvent.change(newField(), { target: { value: `${newField().value}!` } })
+    expect(newField().value).toBe(long.replace(/\s+/g, ' '))
+    fireEvent.change(newField(), { target: { value: 'Kill whatever holds port 3000.' } })
+    expect(newField().value).toBe('Kill whatever holds port 3000.')
+    expect(writes()).toEqual([])
+  })
+})

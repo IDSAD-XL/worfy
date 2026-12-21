@@ -216,7 +216,7 @@ export const claudeOneShotOver = (start: ClaudeOneShotQuery, harnessFolder: () =
     cwd: opts.cwd,
     resume: undefined,
     stderr: (data) => stderr.push(data),
-    settings: { ...DEFAULT_SETTINGS, permissionMode: 'default' },
+    settings: { ...DEFAULT_SETTINGS, permissionMode: 'default', model: opts.model ?? null },
     canUseTool: readOnlyCanUseTool(allowed, `This request only reads files${allowed.length > 0 ? ` with ${allowed.join(', ')}` : ''}.`, scope),
     unattended: false,
     outputFormat: { type: 'json_schema', schema: { ...opts.outputSchema } },

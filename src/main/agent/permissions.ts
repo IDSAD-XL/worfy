@@ -5,9 +5,11 @@
 // waits for the user's answer from the transcript (`agent.permission`: the id of an option):
 //
 // - an option of kind `allow` lets this one request through;
-// - an option of kind `allow_always` lets it through, and every later request of the same subject in
-//   this Session without asking (Claude: "Always allow", the subject is the tool); requests of the
-//   same subject already open are answered with it too. The list lives here, in main's memory, on
+// - an option of kind `allow_always` lets it through, and every later request of the same key in
+//   this Session without asking; requests of the same key already open are answered with it too. The
+//   key is what the driver says the answer remembers (`remember` of the request), else the subject:
+//   Claude's "Always allow" remembers the tool and its command, file or host (worfy-polish ticket 253),
+//   Codex's subject is the command or the files already. The list lives here, in main's memory, on
 //   the Session's own gate: it is never written to a settings file, never given to another Session,
 //   and a Session started again (a restart of worfy, Resume) starts with an empty one. A crash of
 //   the agent does not end the Session: the process the next send starts (session.ts, begin())
@@ -17,7 +19,7 @@
 // A Product Session's write outside its folder (worfy-polish ticket 82, `productWrite` of the request)
 // is asked the same way, but its `allow_always` option ("Always allow in <folder>") goes to the
 // Project's list in its settings, which the driver keeps: the gate neither answers it from this list
-// nor adds its subject here, and an `allow_always` answer to another request never answers it.
+// nor adds its key here, and an `allow_always` answer to another request never answers it.
 //
 // A request nobody answered is cancelled when the turn is interrupted, when the Session closes or
 // its agent dies (cancelAll), and when the Vendor withdraws it itself (the request's signal).
@@ -47,7 +49,8 @@ export type { CanUseToolHandler, PermissionAnswer, PermissionRequestOptions } fr
 type Outcome = { kind: 'option'; id: string } | { kind: 'answers'; answers: Record<string, string> } | { kind: 'declined' } | { kind: 'cancelled' }
 
 interface Pending {
-  subject: string
+  /** What an `allow_always` answer to it remembers: `remember` of the request, else its subject. */
+  key: string
   /** A request the approval policy parked for the owner. */
   parked: boolean
   /** A Product Session's write outside its folder: the list of this gate neither answers it nor learns from it. */
@@ -64,7 +67,7 @@ interface Pending {
 const CANCELLED: Outcome = { kind: 'cancelled' }
 
 export class PermissionGate implements PermissionAsker {
-  /** Subjects the user answered with an `allow_always` option in this Session, and that option's id. */
+  /** Keys (PermissionAsk.remember, else the subject) the user answered with an `allow_always` option in this Session, and that option's id. */
   private readonly remembered = new Map<string, string>()
   private readonly open = new Map<string, Pending>()
 
@@ -98,7 +101,7 @@ export class PermissionGate implements PermissionAsker {
     return [...this.open.values()].map((pending) => pending.request)
   }
 
-  /** The subjects (Claude: tools) an `allow_always` answer covers in this Session. */
+  /** The keys an `allow_always` answer covers in this Session (Claude: the tool and its command, file or host). */
   alwaysAllowed(): string[] {
     return [...this.remembered.keys()]
   }
@@ -106,7 +109,8 @@ export class PermissionGate implements PermissionAsker {
   readonly ask = (request: PermissionAsk): Promise<string | null> => {
     const parked = request.parked !== undefined
     const productWrite = request.productWrite !== undefined
-    const remembered = parked || productWrite ? undefined : this.remembered.get(request.subject)
+    const key = request.remember ?? request.subject
+    const remembered = parked || productWrite ? undefined : this.remembered.get(key)
     if (remembered !== undefined) return Promise.resolve(remembered)
     const { signal } = request
     if (signal.aborted) return Promise.resolve(null)
@@ -129,7 +133,7 @@ export class PermissionGate implements PermissionAsker {
     return new Promise<string | null>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {
-        subject: request.subject,
+        key,
         parked,
         productWrite,
         options: request.options,
@@ -156,7 +160,7 @@ export class PermissionGate implements PermissionAsker {
     return new Promise<QuestionReply>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {
-        subject: '',
+        key: '',
         parked: false,
         productWrite: false,
         options: [],
@@ -189,11 +193,11 @@ export class PermissionGate implements PermissionAsker {
     if (option === undefined) throw new Error(`This request does not offer "${optionId}"`)
     this.settle(requestId, { kind: 'option', id: optionId })
     if (option.kind === 'allow_always' && !pending.productWrite) {
-      this.remembered.set(pending.subject, optionId)
-      // Other requests of the same subject already open (parallel Subagents) are covered too: a new
+      this.remembered.set(pending.key, optionId)
+      // Other requests of the same key already open (parallel Subagents) are covered too: a new
       // request of it would go through without asking, so these do not wait for an answer either.
       for (const [otherId, other] of [...this.open]) {
-        if (other.questions === null && !other.parked && !other.productWrite && other.subject === pending.subject) this.settle(otherId, { kind: 'option', id: optionId })
+        if (other.questions === null && !other.parked && !other.productWrite && other.key === pending.key) this.settle(otherId, { kind: 'option', id: optionId })
       }
     }
     return true

@@ -189,7 +189,7 @@ exits, and the agent hangs.
 The gate gives the verdict: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`
 — always with stdin closed: the script is written for a hook and first reads the hook's JSON from
 stdin.
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-gate-codes.md` when the gate gives anything but exit code 0 with the line `[gate] green (…)`: what each exit code means and what to do.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: what each answer means and what to do.
 
 With `local-green` a green step 6 is the ticket's finish as far as code goes: next are step 7
 (review) and step 11 (close, with the local merge), steps 8–10 are skipped.

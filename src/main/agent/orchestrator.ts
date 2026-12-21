@@ -73,7 +73,8 @@
 // The status block the Node shows (worfy-adaptive-rules ticket 14): with deps.statusByApp the app builds it
 // (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
 // Subagents, background tasks and turns — after each such event, for either Vendor alike; the block of the model's
-// answer is not read. A saved session opens with the block of its transcript until the first one is built. Without
+// answer is not read. When the Project's facts change without an event of the Session (a Stage moved), the app calls
+// statusChanged (worfy-adaptive-rules ticket 15). A saved session opens with the block of its transcript until the first one is built. Without
 // statusByApp the block is the last one of the Orchestrator's own answers, as the model wrote it (status-block.ts).
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
@@ -232,8 +233,22 @@ export interface OrchestratorDeps {
   statusFacts?(projectId: string): ProjectStatusFacts
 }
 
-/** The events after which a built status block is built again: the Session's tasks, turns and answers. */
-const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set(['init', 'state', 'subagent', 'background_tasks', 'result', 'text'])
+/**
+ * The events after which a built status block is built again: the Session's tasks, turns and answers, and its questions
+ * and permission requests as they open and close (Waiting names the open one, worfy-adaptive-rules ticket 15).
+ */
+const STATUS_EVENTS: ReadonlySet<AgentEvent['type']> = new Set([
+  'init',
+  'state',
+  'subagent',
+  'background_tasks',
+  'result',
+  'text',
+  'permission_request',
+  'question_request',
+  'permission_resolved',
+  'question_resolved',
+])
 
 /** After the last background task of a Session waiting to be given back ended: the wait for its task-notification turn. */
 export const RETURN_GRACE_MS = 30_000
@@ -704,6 +719,20 @@ export class Orchestrators {
     const session = this.entries.get(projectId)?.run?.session
     if (session === null || session === undefined) throw new Error(`the Orchestrator of ${projectId} did not start a Session`)
     return session
+  }
+
+  /**
+   * The Project's facts of the status block may answer otherwise (a Stage moved, worfy-adaptive-rules ticket 15): with
+   * deps.statusByApp the open Orchestrator's block is built again now, without an event of its Session. Nothing for a
+   * Project with no Orchestrator open, or without statusByApp.
+   */
+  statusChanged(projectId: string): void {
+    if (this.deps.statusByApp !== true) return
+    const entry = this.entries.get(projectId)
+    const run = entry?.run
+    if (entry === undefined || run === null || run === undefined || !run.current || !this.views.has(entry.nodeId)) return
+    const block = this.builtStatus(entry, run)
+    if (block !== null) this.setView(entry, { ...this.current(entry), statusBlock: block })
   }
 
   /** The live Session of the Project's Orchestrator when it is open; null otherwise. Opens nothing (worfy-dev-speed ticket 07). */

@@ -1,7 +1,8 @@
 # 02: Reviewer — ядро и специализации, часть 1: линзы «implementer's report» и «tests and interface»
 
 Type: task
-Status: open
+Status: done 2026-12-19T01:52Z
+PR: #3146
 Blocked by: —
 Source: [spec.md](../spec.md), «Таблица решений», C1; «Решено при нарезке» (файлы специализаций Reviewer; C1 до
 merge)
@@ -70,3 +71,10 @@ Ticket 18 гоняет вариант `c1` с головы PR Ticket-а 03, ко
 - `harness/skills/ship-ticket/reviewer-lens-implementer-report.md` (новый)
 - `harness/skills/ship-ticket/reviewer-lens-tests-and-interface.md` (новый)
 - `harness/bin/tests/agents-text.test.sh`
+
+## Итог
+
+Отклонено экспериментом. Платный прогон Ticket-а 18 (`evals-history/review-variants-2026-12/report.md`) напечатал
+`stop: c1`: Reviewer из ядра и файлов линз сохранил 6 из 8 известных ошибок, найденных контролем (0.75, правило
+требует 0.9). PR #3146 закрыт без merge 2026-12-19; пункты «Готово, когда» не выполнены и не будут. Правки
+Ticket-ов 07, 04 и 08 нарезаны заново в `harness/agents/reviewer.md`.

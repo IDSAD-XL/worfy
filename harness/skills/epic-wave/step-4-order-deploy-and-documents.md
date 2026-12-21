@@ -63,6 +63,11 @@ to resume a wave").
 
 4. The documents PR — last, after production is verified. `ticket` edits ticket files in the worktree
    where it runs, so the wave's statuses and one state-file edit per wave go on its branch.
+   When `land` merges (`pr-green-ci`, tickets in the repository), the wave's edits of the tickets root —
+   result sections, `ticket block` — go into the docs queue with `land --docs-add` instead (a new ticket
+   file with `--docs now`)
+   ("Merge with land", `step-4-land.md`), and the next flush carries them; a documents PR of its own is
+   left for what lies outside the tickets root, such as the state file.
    With `local-green` there is no documents PR: each ticket's `ticket done` and result section are
    one commit on **its own branch**, made after its green `gate full`, under the lock, by the same
    block that fast-forwards the main branch (`/worfy:ship-ticket`, step 11, step 3). The wave's

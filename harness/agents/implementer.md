@@ -65,9 +65,9 @@ files read every `CLAUDE_PLUGIN_ROOT` placeholder as `${CLAUDE_PLUGIN_ROOT}`.
 In both modes: the scratchpad is shared by all agents of the session — write only into your own
 subdirectory (`<scratchpad>/<your name>/`) and do not run other agents' scripts from it. Test runners
 — single run only, no watch mode (vitest — `vitest run`): watch never exits, and you get stuck.
-Deleting files and multi-line `sh -c` scripts follow the common rules, section "Shell commands
-without a confirmation": need a clean directory — make a new one with `mktemp -d`, do not clean an
-old one.
+Deleting files and multi-line `sh -c` scripts: need a clean directory — make a new one with
+`mktemp -d`, do not clean an old one. On Claude Code they also follow the common rules, section
+"Shell commands without a confirmation".
 
 **`parallel: "single"`** — you are the only implementer in the project: there is one local stack for
 everyone.
@@ -127,7 +127,7 @@ Steps 5–6 are mandatory in both cases, with exactly these commands, even if th
    after a green one — again only after fixing a red gate. Filter only under `set -o pipefail`.
    Environment requirements — `commands.requires`. A red check is your work, not an obstacle: do not get around it.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-temporary-home.md` when the brief says `Temporary HOME: yes`: the recipe of this step.
-   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-gate-codes.md` when the gate gives anything but exit code 0 with `[gate] green (…)`: each exit code, and the check where the gate does not cover the project.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: each answer, and the check where the gate does not cover the project.
 
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-e2e.md` when the profile sets `commands.e2e`: it says which e2e files are yours to run and that you wait for the e2e lock 2 min at most.
 6. The finish, by `workflow.finish` of the profile.

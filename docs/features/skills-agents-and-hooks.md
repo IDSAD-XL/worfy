@@ -194,7 +194,9 @@ lines), it first commits red tests (green tests of the old behaviour for a refac
 the branch without a PR and ends its turn with `early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
 Before the PR it checks itself in four ways:
 
-- it mutates each new rule the done items name, at most 8, in a copy;
+- it mutates each new rule the done items name, at most 8, in a copy, the rules in a class of
+  `harness/skills/ship-ticket/risk-classes.md` first; a rule outside every class may be reported as skipped with its
+  kind or reason, and plain display, texts and styles need no mutant;
 - it checks the documents it changed against the code;
 - it reads its diff for paths that break on Windows;
 - for each piece of state the change keeps between calls, at most 5, it walks one scenario where that state goes
@@ -208,8 +210,8 @@ Its report holds:
 - `claims`, each with evidence, which another agent checks
 - `removed`, what the change removed from existing behaviour
 - `not_verified`, `out_of_scope` and `sign_in_needed`
-- `self_check`: the mutants with the test that caught each, the document claims checked, the Windows places, the
-  scenarios with the test that walks each, and the minutes it took
+- `self_check`: the mutants with the test that caught each and the skipped rules outside every risk class, the
+  document claims checked, the Windows places, the scenarios with the test that walks each, and the minutes it took
 
 **The reviewer.** It gets a diff and one lens, and it tries to refute "everything is fine". A finding is about a line of
 the diff, an unmet item of the Ticket, or evidence that does not hold, and each carries a severity, a scenario and a
@@ -222,7 +224,8 @@ lenses have written rules:
   Whoever reads, saves or posts a verdict still takes the first line that starts with `VERIFIED` or `REJECTED`, with or
   without bold or a heading mark in front, and drops a sentence above it and that markup (`bin/verdict`, and the same rule
   in the app); an answer without such a line has no verdict. The eval grader stays strict: it passes only a bare line.
-  It repeats one mutant of the report's `self_check` in its own copy.
+  It repeats one caught mutant of a risk class from the report's `self_check` in its own copy; a diff that adds or
+  changes a rule of a risk class with no such mutant is an unconfirmed claim, and a skip outside every class is not.
 - **Tests and interface**: the early review, before the implementation exists. Is each done item covered by a test
   that is red for the right reason (for a refactoring, by green tests of the old behaviour), and is the interface the
   one the spec asks for? The answer starts with `EARLY: OK`
@@ -252,7 +255,7 @@ in English and the text is in `language.team`. It is not one of the roles above:
 change its model, and Codex does not get it.
 
 **The starting context.** An agent starts with its definition, the common rules of [Hooks](#hooks) (with the part
-`writing`, except an implementer and a scout) and the skill it reads at the start. `start-context` estimates this at 2.7 bytes per token, and exits 1 when the parts the Harness writes
+`shell-claude`, and the part `writing` except for an implementer and a scout) and the skill it reads at the start. `start-context` estimates this at 2.7 bytes per token, and exits 1 when the parts the Harness writes
 pass 15 000 tokens for an agent.
 
 ### How it works
@@ -296,7 +299,7 @@ Claude Code runs these commands on its events. The limit is in seconds.
 | `SessionStart` | `worktree-lock claim` | 10 | Registers in the tree, and says who is already there; once a day removes the registry files of deleted trees |
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
-| `UserPromptSubmit` | `stage-lines.mjs` | 10 | In a Project that keeps Tickets, the `epic-status` lines of the Epics in play, for the Stage line of the status block: the Epic of the current branch (its line names the branch), then Epics with a claimed Ticket, then Epics of local Ticket branches, newest first, whose Ticket is not done; three lines at most. With none of these, the Epics that are not closed, those whose next Ticket is blocked last. One `epic-status --json --with-lines` run gives it all, with the profile from the hook cache (see the guard). Nothing in a Product Session or for a Subagent. When `bin/profile` or `epic-status` fails or takes over 2.5 s, nothing and one line on stderr; the slow one is killed |
+| `UserPromptSubmit` | `stage-lines.mjs` | 10 | In a Project that keeps Tickets, the `epic-status` lines of the Epics in play, for the Stage line of the status block: the Epic of the current branch (its line names the branch), then Epics with a claimed Ticket, then Epics of local Ticket branches, newest first, whose Ticket is not done; three lines at most. With none of these, the Epics that are not closed, those whose next Ticket is blocked last. One `epic-status --json --with-lines` run gives it all, with the profile from the hook cache (see the guard). Nothing in a Product Session, for a Subagent, or when worfy builds the status block (`WORFY_STATUS_BY_APP=1`, the Orchestrator worfy starts, on Claude Code and Codex alike): then no `epic-status` runs. When `bin/profile` or `epic-status` fails or takes over 2.5 s, nothing and one line on stderr; the slow one is killed |
 | `PreToolUse` on `Bash\|Monitor\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit\|EnterWorktree` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet the protected areas only; `EnterWorktree` meets the worktree check only, and the command of `Monitor` meets the same checks as a `Bash` command, except the pipe rule and the foreground wait. Every file-tool call now starts node (about 30 ms). A command that merges or pushes (`gh pr merge`, `git push`, a `gh api` write) also needs the profile of its folder: the first such call in a folder runs `bin/profile`, and later calls read its answer from the hook cache, `<gate state>/hook-cache/` (`hooks/hook-cache.mjs`). An answer is used only while the folder's git files (`.git`, `HEAD`, the config), the registry and the profile files are byte for byte the same; a failed or slow run is not kept, nor any answer given while git did not answer for a folder with a `.git` (`bin/profile` then resolves the folder by its own path and says so on stderr), and `CLAUDE_HOOK_CACHE=off` turns the cache off. A folder spelled through a symbolic link is the folder it points to. The guard decides the same with the cache and without it |
 | `PostToolUse`, `PostToolUseFailure` on every tool but `Read`, `Grep` and `Glob` | `calls.mjs` | 5 | The call log, written only: the agent sees nothing and its call is not held. It keeps the last 20 calls of each agent (tool, a hash of the input, the outcome) in `<gate state>/calls/<owner>.jsonl`, where the owner is the Session, or the Session and the `agent_id` of a Subagent. When an agent repeats the same failed call, edits a file back and forth or repeats a pair of calls, it appends `would-hint` on the 3rd repeat and `would-deny` on the 4th to `calls/loops.jsonl` with the start of the command; CI waits (`gh pr checks`, `gh run watch`, `gh run view`) do not count. `bin/loop-log [--since <YYYY-MM-DD>]` prints the `would-deny` cases with their Vendor and `cases: N (revisit at 3)`. Logs older than 7 days are removed, at most once an hour; `loops.jsonl` keeps its last 2000 lines. On Codex `PostToolUse` runs it too (a shell call's outcome there is its output, with no exit code, and does not count as a failure, so a repeated shell call there gives no case; `apply_patch` carries an exit code and counts); `PostToolUseFailure` is Claude Code's. The matcher is a regular expression without lookahead, which Codex reads too. `Read`, `Grep` and `Glob` start no hook process at all, so the log does not see their repeats: an agent that reads the same file again and again gives no case |
 | `TaskCompleted`, `TeammateIdle` | `gate.sh fast` | 900 | The [Gate](gate-and-github.md) |
@@ -327,12 +330,23 @@ without a human. Where no profile covers the Session's folder (`bin/profile` exi
 Harness registry at all), `orchestrator` gives a short form of under 1,500 characters instead: say once that there is
 no profile, no qmd query and no ticket CLI, answer before exploring, no `worfy:reviewer` unless the user asks for
 a review (a Ticket that names a review depth counts as asking), and the four-line status block. A registry that is there but cannot be read, and a
-`bin/profile` that does not answer, keep the whole part. `common` holds plain language, evidence before "green", context
-hygiene and the shell commands that need a person's confirmation. Of plain language, `common` keeps the industry's terms,
+`bin/profile` that does not answer, keep the whole part. In both forms the rule of the four-line status block (Stage,
+Now, Next, Waiting) stands between the lines `<!-- status-block -->` and `<!-- /status-block -->`, which never reach a
+Session. worfy starts the Orchestrator with `WORFY_STATUS_BY_APP=1` and builds its block itself from the project state:
+there the rule is one line telling the model not to write a block, even where a skill (a Wave's report, an audit, the
+overnight loop) asks for one, and the rest of Phase 3 (ticket status, the state
+file, "done" only after a green run) stays. A Session on a Session Node, a scheduled run and a Session outside worfy
+(Claude Code in a terminal) get no such variable, and any value but `1` counts as none: they keep the rule and write
+the block as before, and only they get the Stage lines of `stage-lines.mjs` with each prompt. `common` holds plain language, evidence before "green",
+context hygiene (quoting a glob argument for zsh among it) and what to decide in an unattended run. The shell commands
+that need a person's confirmation in Claude Code, even in `bypassPermissions`, its question refused in a Session without
+a person (`AskUserQuestion`) and the git of an isolation worktree are the part `shell-claude`, which follows `common`
+for a Claude Code input only, every Subagent included. A Codex input (`turn_id`, or a `rollout-*.jsonl` transcript)
+goes without it. Of plain language, `common` keeps the industry's terms,
 "Codes carry their meaning" and "Which language"; the rest — metaphors, restating instead of pointing back, short
 sentences, the self-check — is the part `writing`, which follows `common` everywhere except in a `worfy:implementer` or
 `worfy:scout` Subagent (`agent_type` of `SubagentStart`): their answer goes to the Orchestrator, not to a person. Codex
-gets both: its `agent_type` there is its own (`default`), and it names the Harness agents `worfy-implementer` and
+gets `common` and `writing`: its `agent_type` there is its own (`default`), and it names the Harness agents `worfy-implementer` and
 `worfy-scout`, neither of them on that list. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
@@ -514,7 +528,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/hooks.json` wires every hook, through the plugin root.
 - `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
   `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
-  which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/writing.md`,
+  which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/rules/writing.md`,
   `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md` and `harness/hooks/rules/compaction.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.

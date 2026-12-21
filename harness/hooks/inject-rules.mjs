@@ -20,6 +20,13 @@
 // model call. A Codex input gets both parts: its SubagentStart carries an agent_type of its own ("default" in the
 // recorded input), and Codex names the Harness agents worfy-implementer and worfy-scout, neither of them on this list.
 // A missing "writing" costs one line on stderr, never "common".
+// Between "common" and "writing" goes the part "shell-claude" (the shell commands Claude Code asks a person to confirm
+// even in bypassPermissions, its question refused in a Session without a person, the git of an isolation worktree),
+// for a Claude Code input only: the text is about Claude Code, and Codex, which runs the same hooks.json, would pay for
+// it on every model call. What holds on any vendor — what to decide in a run without a person, quoting a glob for
+// zsh — stays in "common". Every Claude Code recipient gets the part, an implementer and a scout too, since they run
+// the shell. A Codex input (isCodexInput) goes without it, and a missing "shell-claude" costs one line on stderr,
+// never "common".
 // The part "common" also carries the user's own rules file, $HARNESS_HOME/user/rules.md, when it exists.
 // Before that file it names the language of reports for the session's folder as a value, not only as the
 // setting `language.reports`: a session that saw only the setting's name answered in the language of the
@@ -41,6 +48,14 @@
 // short part rules/orchestrator-no-profile.md: almost all of the whole part (epics, Waves, tickets, qmd, land, Quota)
 // needs a profile, and a Session pays for its text on each model call. A profile or registry that cannot be read, and
 // a bin/profile that does not answer (one line on stderr), get the whole part, which says what to do then.
+//
+// Who writes the status block decides its rule in both forms of "orchestrator". The rule stands between the lines
+// <!-- status-block --> and <!-- /status-block -->. worfy starts the Session whose status block it builds itself from
+// the project state with WORFY_STATUS_BY_APP=1 in its environment: there the text between the lines becomes one line
+// telling the model not to write the block, since worfy does not read one the model writes; the line also wins over a
+// skill that asks for the block (a Wave's report, an audit), whose text stays the same for every Session. In any other
+// Session (no variable, or another value: a Session in a terminal, any other Session worfy starts) the rule stays and
+// only the two marker lines go. No part goes out with a marker line.
 //
 // Always exits 0: a broken hook must not break the session. When it cannot do its job (no part
 // file, empty or unreadable stdin, stdin that is not JSON, an internal error) it prints nothing on
@@ -66,9 +81,17 @@ const KIND_VARIABLE = "WORFY_SESSION_KIND"
 const KINDS = ["product", "assistant"]
 // The form of the part orchestrator for a folder no project profile covers.
 const NO_PROFILE_PART = "orchestrator-no-profile"
+// The part that follows "common" for a Claude Code input only.
+const SHELL_PART = "shell-claude"
 // The part that follows "common", and the Subagents (`agent_type` of SubagentStart) that go without it.
 const WRITING_PART = "writing"
 const WITHOUT_WRITING = ["worfy:implementer", "worfy:scout"]
+// The variable worfy sets where it builds the status block itself, the lines around the rule of the block, and the
+// line that stands for the rule there.
+const STATUS_BY_APP_VARIABLE = "WORFY_STATUS_BY_APP"
+const STATUS_BLOCK = /^<!-- status-block -->\r?\n[\s\S]*?^<!-- \/status-block -->(\r?\n|$)/gm
+const STATUS_MARKER = /^<!-- \/?status-block -->(\r?\n|$)/gm
+const STATUS_BY_APP_LINE = "worfy builds this Session's status block (Stage, Now, Next, Waiting) from the project state: do not write one, even where a skill asks for it.\n"
 
 /**
  * Whether `part` is for a Session of this kind: product and assistant only in a Session of their kind,
@@ -118,7 +141,9 @@ function main() {
     const event = { name: hook?.hook_event_name, cwd: hook?.cwd }
     if (typeof event.name !== "string" || !event.name) fail(`no hook_event_name on stdin; rules part '${part}' not injected`)
     if (part === "orchestrator" && event.name !== PRE_COMPACT && noProfileCovers(event.cwd, here)) text = readPart(here, NO_PROFILE_PART)
-    if (part === "common" && !WITHOUT_WRITING.includes(hook?.agent_type)) text = withWriting(text, here)
+    text = withStatusRule(text)
+    if (part === "common" && !isCodexInput(hook)) text = withPart(text, here, SHELL_PART)
+    if (part === "common" && !WITHOUT_WRITING.includes(hook?.agent_type)) text = withPart(text, here, WRITING_PART)
 
     // split/join replaces the placeholder literally: no regex, no replacement patterns ($&) in the path.
     let additionalContext = text.replace(/\n+$/, "").split(TOKEN).join(root)
@@ -140,14 +165,21 @@ function readPart(here, part) {
     }
 }
 
-// `base` (the part common) followed by the part writing after one blank line; without it, and one line on stderr,
-// when writing cannot be read: the common rules still go.
-function withWriting(base, here) {
-    const file = path.join(here, "rules", `${WRITING_PART}.md`)
+// `text` with the rule of the status block as this Session gets it (see the head of this file): replaced by one line
+// where worfy builds the block (WORFY_STATUS_BY_APP=1), kept without its marker lines anywhere else.
+function withStatusRule(text) {
+    if (process.env[STATUS_BY_APP_VARIABLE] === "1") text = text.replace(STATUS_BLOCK, STATUS_BY_APP_LINE)
+    return text.replace(STATUS_MARKER, "")
+}
+
+// `base` (the part common, with any part already added to it) followed by the part `name` (shell-claude or writing)
+// after one blank line; without it, and one line on stderr, when that part cannot be read: the common rules still go.
+function withPart(base, here, name) {
+    const file = path.join(here, "rules", `${name}.md`)
     try {
         return `${base.replace(/\n+$/, "")}\n\n${fs.readFileSync(file, "utf8")}`
     } catch (e) {
-        process.stderr.write(`inject-rules: rules part '${WRITING_PART}' not injected (${e.code || e.message})\n`)
+        process.stderr.write(`inject-rules: rules part '${name}' not injected (${e.code || e.message})\n`)
         return base
     }
 }

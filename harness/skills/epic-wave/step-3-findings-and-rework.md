@@ -38,7 +38,9 @@ on, whatever its level. The verdict you record is the one the verifier's answer 
 own: `VERIFIED` only when the verifier itself says so. A `REJECTED` that stands therefore has at
 least one finding in Act on, and the implementer never gets an empty list. That exchange is not a
 rework round. `REJECTED: gate 3 …` is not a disagreement and has no findings to sort: it keeps its
-own rule above. The verifier's brief does not change: the verifier does not sort, it answers in its
+own rule above. `REJECTED: no evidence: …` is not a disagreement either: it goes to Act on, and its
+rework round produces the missing evidence (takes the screenshots, saves the log) rather than argues
+with the verifier. The verifier's brief does not change: the verifier does not sort, it answers in its
 own format.
 
 **The recorded verdict carries the groups**, so they survive a session break. The first line of a
@@ -63,7 +65,7 @@ depth and what the agents of that round spent. They follow the verdict and its g
 ```
 REJECTED: <Act on: the rework list>
 Consider: <findings>
-Review depth: <depth> — <where it came from>
+Review depth: <depth> — <where it came from>, scale 2026-12
 Review tokens: <subagent tokens of the round> | not measured
 ```
 
@@ -145,8 +147,10 @@ Findings: <the Act on group of the recorded `REJECTED` | the failing tests of th
                           # red CI: the failing job, the names of its failing tests,
                           #   at most 40 lines of its log
 Verifier report: <the recorded verdict: PR comment URL, gate: commit or ticket file | the run log>
-Cover every new behaviour of the rework with a test that turns red on a mutant of that change,
-and think through races in async code — rework rounds have introduced defects themselves.
+Cover every new behaviour of the rework with a test. A rule of the rework in a class of
+`risk-classes.md` also gets a mutant of that change, and its test goes red on it; a rule outside
+every class may go without one. Think through races in async code — rework rounds have
+introduced defects themselves.
         # plus the Files, Wave neighbours' files, Scratchpad, Write to ~/.claude, Temporary HOME,
         # GUI checks and Browser roles lines of the first brief (section 2)
 ```

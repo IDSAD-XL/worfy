@@ -972,8 +972,9 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
     options.githubFailure?.(opts.cwd, reason)
   }
   const tokenEnv = withGhToken(options.env ?? process.env, token)
-  // The run's TMPDIR and git environment of an unattended Session at Shadow or On (worfy-auto-approve tickets 04, 05);
-  // without them, in Off, the environment as before.
+  // The variables of the start (SessionStart.environment): the run's TMPDIR and git environment of an unattended Session
+  // at Shadow or On (worfy-auto-approve tickets 04, 05), and WORFY_STATUS_BY_APP of every Orchestrator's start, attended
+  // or in Off too (worfy-adaptive-rules ticket 15). Only a Session with neither starts in the environment as before.
   const runEnv = opts.environment === undefined ? tokenEnv : { ...tokenEnv, ...opts.environment }
   // The variables of the Harness's guard (worfy-harness-guarantees ticket 06): an unattended Session, a moved data
   // folder; on Codex the guard refuses either way, as Codex takes no `ask` from a hook, and reads the data folder.
@@ -982,7 +983,10 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
   const epicEnv = opts.epic === undefined || opts.epic === '' ? guarded : { ...guarded, [EPIC_VARIABLE]: opts.epic }
   // The file of the guard's refusals (worfy-harness-guarantees ticket 10): the Harness's guard hook appends a line to it.
   const env = opts.guardLog === undefined || opts.guardLog === '' ? epicEnv : { ...epicEnv, [GUARD_LOG_VARIABLE]: opts.guardLog }
-  // The same variables pinned in every command's shell, where the owner's include_only does not drop them (codexPinned); none in Off.
+  // The variables of the start, with HOME and USERPROFILE, pinned in every command's shell, where the owner's include_only
+  // does not drop them (codexPinned). An Orchestrator's start always has some, so they are pinned for an attended Codex
+  // Orchestrator and in Off as well: the same HOME the process inherits; only an owner's shell_environment_policy
+  // (include_only, inherit, exclude) sees a difference. Nothing is pinned for a Session whose start has no variables.
   const pinned = opts.environment === undefined ? null : codexPinned(env, opts.environment)
   const config = { ...mcp?.config, ...(pinned === null ? {} : codexPinConfig(pinned)), compact_prompt: CODEX_COMPACT_PROMPT }
   /** What the process was spawned with: the approval policy judges each request in it. */

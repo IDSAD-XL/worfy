@@ -1,19 +1,16 @@
-# implementer, step 5: the gate's exit codes
+# implementer, step 5: the gate's verdict
 
-Gate exit codes: `2` — red, fix it. `3` — not verified (neither green nor red): the line
-`[gate] not verified: …` names the reason (project not registered,
-registry unreadable, resolver crashed); put it into `not_verified` with code 3 and do
-not call the work green. `127` — node is not on PATH and the gate never started: put it into
-`not_verified` with that code. 128 + the signal number — `129`, `130`, `143`, `149` (SIGHUP,
-SIGINT, SIGTERM, Ctrl+Break of Windows) — the gate itself was stopped:
-this run wrote nothing, the work is not verified; put it into `not_verified` with that code,
-never green. A signal in the gate's first tens of milliseconds, or while it waits up to 2 s on
-an open stdin that sends nothing, may leave the verdict of an earlier run in place.
-`0` is green only if the output has `[gate] green (…)`; `0`
-with the line `[gate] nothing ran (…)` or `[gate] not verified — environment unavailable:`
-also goes into `not_verified`.
+Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
 
-A project the gate does not cover — exit 3 with `[gate] not verified: …` naming a project the gate
-does not know, or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`
+After the gate, `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in your tree.
+The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer
+is not green, and the work is never called green on it: `red` (exit `2`) — fix it; any other
+`outcome` — put it into `not_verified` with its `reason`. A gate stopped by a signal is
+`interrupted` once its run began; stopped earlier, it leaves the verdict of an earlier run, green
+only while it is `current`. Exit `127`: node is not on PATH; neither gate nor verify ran — put it
+into `not_verified` with that code.
+
+A project the gate does not cover — `"outcome": "none"` (nothing ran), or `unverified` whose
+`reason` says the project is not registered — gets the check of `commands.verify`
 instead: `<commands.verify>; echo "EXIT=$?"`, bare, once. Its exit code is the verdict, and the
 report says the gate did not run.

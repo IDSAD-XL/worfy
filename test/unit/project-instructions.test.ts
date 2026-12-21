@@ -30,10 +30,11 @@ async function file(path: string, text: string): Promise<string> {
   return path
 }
 
-/** The Harness copy of this build, as Sessions load it (sessionHarnessPlugin): its three rules parts. */
+/** The Harness copy of this build, as Sessions load it (sessionHarnessPlugin): its four rules parts. */
 async function bundled(): Promise<string> {
   const dir = join(fixture, 'bundled-harness')
   await file(join(dir, 'hooks', 'rules', 'common.md'), '# common\n')
+  await file(join(dir, 'hooks', 'rules', 'shell-claude.md'), '## shell\n')
   await file(join(dir, 'hooks', 'rules', 'writing.md'), '# writing rules\n')
   await file(join(dir, 'hooks', 'rules', 'orchestrator.md'), '# orchestrator rules\n')
   return dir
@@ -101,6 +102,7 @@ describe('listInstructions: the files the agents of a Project read', () => {
       { kind: 'agents', name: 'AGENTS.md', from: 'Repository api', size: 7 },
       { kind: 'profile', name: 'rules.md', from: 'The Profile of the Project', size: 8 },
       { kind: 'harness', name: 'common.md', from: 'Harness rules for every agent', size: 9 },
+      { kind: 'harness', name: 'shell-claude.md', from: 'Harness shell rules, Claude Code only', size: 9 },
       { kind: 'harness', name: 'writing.md', from: 'Harness writing rules, not for an implementer or a scout', size: 16 },
       { kind: 'harness', name: 'orchestrator.md', from: 'Harness rules for the Orchestrator', size: 21 },
       { kind: 'harness', name: 'rules.md', from: 'Your own Harness rules', size: 5 },
@@ -112,6 +114,7 @@ describe('listInstructions: the files the agents of a Project read', () => {
       join(fixture, 'shop', 'api', 'AGENTS.md'),
       join(fixture, 'harness', 'projects', 'shop', 'rules.md'),
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'common.md'),
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'shell-claude.md'),
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'writing.md'),
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'orchestrator.md'),
       join(fixture, 'harness', 'user', 'rules.md'),
@@ -151,6 +154,7 @@ describe('listInstructions: the files the agents of a Project read', () => {
     const list = await listInstructions(await project('none'))
     expect(list.filter((each) => each.kind === 'harness').map((each) => each.path)).toEqual([
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'common.md'),
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'shell-claude.md'),
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'writing.md'),
       join(fixture, 'bundled-harness', 'hooks', 'rules', 'orchestrator.md'),
       join(fixture, 'harness', 'user', 'rules.md'),
@@ -204,6 +208,7 @@ describe('the projectInstructions channels', () => {
       'Repository api: AGENTS.md',
       'The Profile of the Project: rules.md',
       'Harness rules for every agent: common.md',
+      'Harness shell rules, Claude Code only: shell-claude.md',
       'Harness writing rules, not for an implementer or a scout: writing.md',
       'Harness rules for the Orchestrator: orchestrator.md',
       'Your own Harness rules: rules.md',

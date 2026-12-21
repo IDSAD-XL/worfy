@@ -11,3 +11,7 @@ is written. Its README says what each file is and what was left out.
 
 The folder lies outside `harness/evals/`: there every folder with a `prompt.md` is a case, and a change
 there would choose the paid `--changed` run.
+
+`habits-2026-12/` holds the experiment of worfy-habits ticket 01: does a short owner phrase stop the agent from
+halting on a safe local action, and where should worfy put it. Its `report.md` gives the table and the conclusion,
+`run.mjs` the stand (paid `claude -p` runs in a temporary HOME), `results.jsonl` every run.

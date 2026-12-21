@@ -338,6 +338,11 @@ compact "$CP" compact
 c="$(actx)"
 [[ "$c" == *"# Wave brief: ep1"* ]] && ok "after-compact: without WORFY_EPIC, the first Epic in play (a claimed ticket)" \
     || bad "after-compact: first Epic in play: err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
+# Where worfy builds the status block, stage-lines.mjs is silent; the Epic in play is still asked of it without that variable.
+compact "$CP" compact WORFY_STATUS_BY_APP=1
+c="$(actx)"
+[[ "$c" == *"# Wave brief: ep1"* ]] && ok "after-compact: WORFY_STATUS_BY_APP=1 keeps the first Epic in play" \
+    || bad "after-compact: WORFY_STATUS_BY_APP=1: err=[$(cat "$T/aerr")] ctx=[${c:0:300}]"
 compact "$CP" compact WORFY_EPIC=nosuch
 c="$(actx)"
 [[ "$c" == *"# Wave brief: ep1"* ]] && ok "after-compact: a WORFY_EPIC no ticket has falls back to the Epics in play" \
@@ -558,9 +563,15 @@ for who in profile epic-status; do
         "\"$who\"" "$([ "$who" = epic-status ] && echo 'delete process.env.CLAUDE_PROFILE_BIN')" "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$BIN/$who")" >"$SL/$who.js"
 done
 sl_env=(HOME="$SL/home" USERPROFILE="$SL/home" HARNESS_HOME="$SL/demo/.git/worfy-harness" STAND_IN_LOG="$SL/log" CLAUDE_PROFILE_BIN="$SL/profile.js" CLAUDE_EPIC_STATUS_BIN="$SL/epic-status.js")
+# One prompt; the arguments are more variables for the hook. SL_CODEX=1: the input as Codex gives it (turn_id and a
+# rollout transcript). The variable of a Session whose status block worfy builds is left out unless an argument sets it.
 sl_prompt() {
-    (printf '{"session_id":"s-1","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"x"}' "$SL/demo" \
-        | env -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG -u CLAUDE_GATE_STATE "${sl_env[@]}" node "$HOOKS/stage-lines.mjs" >"$SL/out" 2>"$SL/err")
+    local input
+    input="$(printf '{"session_id":"s-1","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"x"}' "$SL/demo")"
+    [ -n "${SL_CODEX:-}" ] && input="$(printf '{"session_id":"s-1","turn_id":"t-1","transcript_path":"/codex-home/sessions/2026/11/03/rollout-2026-11-03T07-11-41-s-1.jsonl","cwd":"%s","hook_event_name":"UserPromptSubmit","model":"m","permission_mode":"default","prompt":"x"}' "$SL/demo")"
+    (printf '%s' "$input" \
+        | env -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG -u CLAUDE_GATE_STATE -u WORFY_STATUS_BY_APP "${sl_env[@]}" "$@" node "$HOOKS/stage-lines.mjs" >"$SL/out" 2>"$SL/err")
+    sl_rc=$?
 }
 sl_runs() { grep -c "^$1 " "$SL/log" 2>/dev/null || echo 0; }
 sl_prompt
@@ -577,6 +588,25 @@ second="$(ctx <"$SL/out")"
 [ "$second" = "$first" ] && [ "$(sl_runs profile)" = "$p1" ] && [ "$(sl_runs epic-status)" = 2 ] \
     && ok "stage-lines: the next prompt prints the same and runs no bin/profile (kept in the hook cache; $p1 run in all)" \
     || bad "stage-lines: second prompt: profile runs $p1 -> $(sl_runs profile), epic-status $(sl_runs epic-status), same text: $([ "$second" = "$first" ] && echo yes || echo no)"
+# The Session whose status block worfy builds (WORFY_STATUS_BY_APP=1, exactly "1"): nothing on stdout or stderr, exit 0,
+# and no epic-status run, under Claude Code and under Codex alike. Any other value counts as no variable.
+for value in 0 true ''; do
+    e0="$(sl_runs epic-status)"
+    sl_prompt WORFY_STATUS_BY_APP="$value"
+    [ "$sl_rc" = 0 ] && [ "$(ctx <"$SL/out")" = "$first" ] && [ "$(sl_runs epic-status)" = "$((e0 + 1))" ] \
+        && ok "stage-lines: WORFY_STATUS_BY_APP='$value' counts as no variable: the same lines, one epic-status" \
+        || bad "stage-lines: WORFY_STATUS_BY_APP='$value': rc=$sl_rc epic-status $e0 -> $(sl_runs epic-status) out [$(cat "$SL/out")] err [$(cat "$SL/err")]"
+done
+for codex in '' 1; do
+    e0="$(sl_runs epic-status)"; p0="$(sl_runs profile)"
+    SL_CODEX="$codex" sl_prompt WORFY_STATUS_BY_APP=1
+    [ "$sl_rc" = 0 ] && [ ! -s "$SL/out" ] && [ ! -s "$SL/err" ] && [ "$(sl_runs epic-status)" = "$e0" ] && [ "$(sl_runs profile)" = "$p0" ] \
+        && ok "stage-lines: WORFY_STATUS_BY_APP=1 ($([ -n "$codex" ] && echo Codex || echo Claude Code) input): nothing, exit 0, no epic-status or bin/profile run" \
+        || bad "stage-lines: WORFY_STATUS_BY_APP=1 (codex '$codex'): rc=$sl_rc epic-status $e0 -> $(sl_runs epic-status), profile $p0 -> $(sl_runs profile), out [$(cat "$SL/out")] err [$(cat "$SL/err")]"
+done
+SL_CODEX=1 sl_prompt
+[ "$sl_rc" = 0 ] && [ "$(ctx <"$SL/out")" = "$first" ] && ok "stage-lines: the Codex input without the variable gets the same lines" \
+    || bad "stage-lines: Codex input: rc=$sl_rc out [$(cat "$SL/out")] err [$(cat "$SL/err")]"
 git -C "$SL/demo" checkout -q main
 sl_prompt
 third="$(ctx <"$SL/out")"

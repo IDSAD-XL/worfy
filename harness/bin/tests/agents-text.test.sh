@@ -228,9 +228,11 @@ for a in $ALL; do
     left="$(perl -CSD -ne 'print "$.: $_" if /\p{Cyrillic}/' "$AGENTS/$a.md")"
     [ -z "$left" ] && ok "$a: no Cyrillic" || bad "$a: Cyrillic:"$'\n'"$left"
 done
-for p in '`0` is green only if the output has `[gate] green (…)`' '`[gate] not verified: …` names the reason' \
-    'with the line `[gate] nothing ran (…)` or `[gate] not verified — environment unavailable:`'; do
-    grep -qF -- "$p" "$AGENTS/implementer.md" && ok "implementer: quotes the gate line: $p" || bad "implementer: gate line missing: $p"
+IM_FLAT="$(tr '\n' ' ' <"$AGENTS/implementer.md" | tr -s ' ')"
+for p in 'After the gate, `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in your tree.' \
+    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
+    'Exit `127`: node is not on PATH; neither gate nor verify ran'; do
+    [[ "$IM_FLAT" == *"$p"* ]] && ok "implementer: reads the gate verdict from bin/verify: $p" || bad "implementer: gate verdict rule missing: $p"
 done
 # Rules for writing in one language belong to the user's own rules file, not to the agents.
 # The check is lexical. It refuses the old "## Terms" section and any sentence where a verb of
@@ -685,7 +687,25 @@ pin "finish: the brief-line answer names who waits" "$STS/implementer-finish.md"
 pin "rework round: a live agent works on in its tree" "$STS/implementer-rework-round.md" 'finds your tree as you left it — work there, on the same branch: rebase onto the base, fix the `Findings`, run step 5 again and push to the same branch with a lease; do not create or enter another tree.'
 pin "rework round: a new agent's brief names the first round's branch" "$STS/implementer-rework-round.md" 'A rework brief that starts a new agent names the branch of the first round, and the orchestrator launches you with `isolation: "worktree"`'
 pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second tree from `F worktree.implementer`, no `EnterWorktree`'
-pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`'
+pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'A project the gate does not cover — `"outcome": "none"` (nothing ran), or `unverified` whose `reason` says the project is not registered — gets the check of `commands.verify`'
+# The implementer and the main session read the gate verdict by one rule: bin/verify --json after the gate, green only
+# with outcome green and current true. Neither lists the exit code of a stopped gate (128 + the signal) as a rule: a
+# stopped run is what verify answers about it.
+for f in implementer-gate-codes.md step-6-gate-codes.md; do
+    pin "$f: green only when bin/verify answers green and current" "$STS/$f" 'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
+    pin "$f: a stopped gate is what bin/verify answers" "$STS/$f" 'A gate stopped by a signal is `interrupted` once its run began; stopped earlier, it leaves the verdict of an earlier run, green only while it is `current`.'
+    pin "$f: exit 127 is the one code left" "$STS/$f" 'Exit `127`: node is not on PATH; neither gate nor verify ran'
+    stopped="$(grep -nwE '129|130|143|149' "$STS/$f" 2>/dev/null)"
+    [ -z "$stopped" ] && ok "$f: no exit code of a stopped gate" || bad "$f: lists the exit code of a stopped gate: $stopped"
+    grep -qF '[gate] green' "$STS/$f" 2>/dev/null && bad "$f: still reads the line [gate] green" || ok "$f: reads no [gate] line"
+done
+pin "step 6: a run that is not green is not done" "$STS/step-6-gate-codes.md" 'On any other `outcome` do not merge and do not call the ticket done: the work is not verified, and its `outcome` and `reason` go into the report as "not verified".'
+pin "gate codes: a run that is not green goes into not_verified" "$STS/implementer-gate-codes.md" 'Any other answer is not green, and the work is never called green on it: `red` (exit `2`) — fix it; any other `outcome` — put it into `not_verified` with its `reason`.'
+# The pointers open the file of the gate's verdict on the answer of bin/verify, not on the gate's own line: the two differ
+# on a stale or an interrupted run.
+pin "implementer: the gate file opens on a verify answer that is not green and current" "$ROOT/agents/implementer.md" 'implementer-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: each answer'
+pin "ship-ticket: the step-6 gate file opens on a verify answer that is not green and current" "$STS/SKILL.md" 'step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: what each answer means'
+pin "step 6: commands.verify where the gate does not cover the project" "$STS/step-6-gate-codes.md" 'Where the gate does not cover the project (`"outcome": "none"`), the verdict is `commands.verify` with its exit code, and the report says the gate did not run.'
 pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
 grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \
     && ok "pin: the no-checks-loop grader allows no CI read (max: 0)" || bad "pin: the no-checks-loop grader is not max: 0"
@@ -714,19 +734,22 @@ in_text "$(cat "$EWF")" 'an implementer subagent edits only in a tree it entered
 
 # worfy-dev-speed 04: land queues the done marks; the orchestrator flushes the queue at the end of the wave (section 5) and
 # before it computes the next one (section 1, before the preflight that reads epic-status), and section 4 says both.
-FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch'
+# worfy-dev-speed 15: both flushes are --due (a documents PR only for an entry LAND_DOCS_AGE_S old), the last wave of an
+# epic flushes without it, and section 4 sends the orchestrator's own edits of the tickets root to --docs-add.
+FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due'
 EW1="$(awk '/^## 1\. /{s=1} s && /^## 2\. /{exit} s' "$EW_REF")"
 EW4="$(awk '/^## 4\. /{s=1} s && /^## 5\. /{exit} s' "$EW_REF")"
 EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$EW_REF")"
-in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'Flush it before the preflight, so that the `Blocked by` of the next wave reads `done`' \
+in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'before the preflight the queue is flushed only when it is due' \
     && ok "epic-wave section 1: the docs queue is flushed before the next wave is computed" || bad "epic-wave section 1: no flush of the docs queue before the wave"
 flush_at="$(printf '%s\n' "$EW1" | grep -nF -- '--docs-flush' | head -n 1 | cut -d: -f1)"
 preflight_at="$(printf '%s\n' "$EW1" | grep -nF 'bin/preflight" --epic <epic>; echo' | head -n 1 | cut -d: -f1)"
 [ -n "$flush_at" ] && [ -n "$preflight_at" ] && [ "$flush_at" -lt "$preflight_at" ] \
     && ok "epic-wave section 1: the flush comes before the preflight" || bad "epic-wave section 1: the flush [$flush_at] is not before the preflight [$preflight_at]"
-in_text "$EW5" '**Flush the docs queue first**' && in_text "$EW5" "$FLUSH; echo \"EXIT=\$?\"" \
+in_text "$EW5" '**Flush the docs queue first, when it is due**' && in_text "$EW5" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW5" 'the **last wave of the epic** runs it without `--due`' \
     && ok "epic-wave section 5: the docs queue is flushed at the end of the wave, before the report" || bad "epic-wave section 5: no flush of the docs queue at the end of the wave"
-in_text "$EW4" '**the orchestrator flushes at the end of the wave** (section 5) **and before it computes the next wave** (section 1)' && in_text "$EW4" '--docs now' \
+in_text "$EW4" "**the orchestrator's flush at the end of the wave** (section 5) **and before it computes the next wave** (section 1) is \`--due\`" && in_text "$EW4" '--docs now' \
+    && in_text "$EW4" '**Your own edits of the tickets root go into the same queue**' && in_text "$EW4" '--docs-add <path>… --reason' \
     && ok "epic-wave section 4: Merge with land names the queue, both flushes and --docs now" || bad "epic-wave section 4: Merge with land does not describe the docs queue"
 in_text "$EW4" '`docs of #N (<epic> NN) held: <reason>`' && in_text "$EW4" '"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop <N> -C <repo>' \
     && in_text "$EW4" 'its ticket is then not marked done' \
@@ -739,7 +762,7 @@ in_text "$EW4" 'take it out of `files` of the state file and run `land` on that 
 # ship-ticket step 9: a single ticket merged by land outside a wave gets its own flush, right after land
 S9="$(cat "$ROOT/skills/ship-ticket/step-9-merge.md")"
 land_at="$(printf '%s\n' "$S9" | grep -nF 'The orchestrator merges through `bin/land`' | head -n 1 | cut -d: -f1)"
-flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "$FLUSH" | head -n 1 | cut -d: -f1)"
+flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "${FLUSH% --due}" | head -n 1 | cut -d: -f1)"
 [ -n "$land_at" ] && [ -n "$flush9_at" ] && [ "$land_at" -lt "$flush9_at" ] && in_text "$S9" 'right after `land`, run' \
     && ok "ship-ticket step 9: a single ticket's land is followed by land --docs-flush -C <repo> --watch" || bad "ship-ticket step 9: no flush after land [$land_at/$flush9_at]"
 
@@ -823,6 +846,12 @@ an empty section is `[]` plus a line in `not_verified` that says why
 when code other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no second gate run after a green one.
 restore it from the saved copy, never with `git checkout`; `git status --porcelain` shows the file unchanged before you go on.
 A mutant you could not kill stays with `"red": false`, and `not_verified` names it with the reason.
+the rules in a class of `risk-classes.md` (next to this file) first, then the refusals and the branches that decide a result.
+A rule in a class needs its mutant; in the class of state and concurrency, by what a mistake costs:
+a rule whose mistake loses or overwrites shared state, or lets two runs do the same work, needs one, a rule whose mistake only shows a stale view until the next refresh does not.
+A rule outside every class may go without one. Plain display, texts and styles need no mutant.
+A rule outside every class that you did not mutate is `{"where": "path:line", "skipped": "<class or reason>"}`
+a justified skip, not a surviving mutant, and it needs no line in `not_verified`.
 A `file:line` points at the line that says it, not at its neighbour; a number is the one the code uses.
 (`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
 look for the four findings reviews most often send back
@@ -838,6 +867,13 @@ EOF
 in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'Before that push run the self-check again (`implementer-self-check.md`) on what the round changed: the report of every round carries its own `self_check`.' \
     && ok "implementer-rework-round.md: every round runs the self-check and reports self_check" \
     || bad "implementer-rework-round.md: no self-check in the rework round"
+# The rework round mutates by risk class, as the self-check does (worfy-adaptive-rules 07).
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'A rule of the rework in a class of `risk-classes.md` also gets a mutant of that change, and its test goes red on it' \
+    && ok "implementer-rework-round.md: a rule of a risk class gets a mutant" || bad "implementer-rework-round.md: no mutant for a rule of a risk class"
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'a rule outside every class may go without one, as in the self-check (`implementer-self-check.md`).' \
+    && ok "implementer-rework-round.md: a rule outside every class may go without a mutant" || bad "implementer-rework-round.md: no class rule for rework mutants"
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'make sure it goes red on a mutant of that change' \
+    && bad "implementer-rework-round.md: still asks a mutant of every new behaviour" || ok "implementer-rework-round.md: no mutant of every new behaviour"
 # ship-ticket step 6 names the second gate run of the self-check.
 in_text "$(cat "$ROOT/skills/ship-ticket/SKILL.md")" 'An implementer agent runs only its own step 5: one gate fast. Its self-check follows, and may run it once more.' \
     && ok "ship-ticket step 6: the self-check may run gate fast once more" || bad "ship-ticket step 6: no second gate run of the self-check"
@@ -861,6 +897,8 @@ done <<'EOF'
 `self_check` — the self-check before the PR (`implementer-self-check.md`)
 `{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "scenarios": [{"where": "path:line", "scenario": "...", "test": "file"}], "minutes": N}`
 An empty section is `[]`, and `not_verified` says why
+A rule outside every class of `risk-classes.md` that has no mutant is an entry of `mutations` too, `{"where": "path:line", "skipped": "<class or reason>"}`: a justified skip, neither a surviving mutant nor an unconfirmed claim, and `"red": false` still means only that the mutant survived.
+The verifier repeats one `"red": true` mutant of a risk class in its own copy
 `early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
 `test_strategy` — the kind of change of the ticket skill's step 4, one of `red-first`, `refactoring`, `view`, `dependency`, `document`, `prototype`; the early reviewer's brief takes it from here
 EOF
@@ -882,16 +920,20 @@ the verdict on the first line :: The first line of the answer is the verdict, `E
 EOF
 
 # --- 12. implementer, reviewer: deletes and -c scripts by the common rules -------------------
-# The full rule lives once, in hooks/rules/common.md, which every session and subagent gets. The
-# agents point at its section by name and keep no second copy of it.
-COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/common.md}"
-SHELL_REF='Deleting files and multi-line `sh -c` scripts follow the common rules, section "Shell commands without a confirmation"'
+# The full rule lives once, in hooks/rules/shell-claude.md, which the hook of the common rules hands every
+# Claude Code session and subagent right after common.md. The agents point at its section by name and keep no
+# second copy of it. The same bodies become the Codex agents as they are, and Codex does not get that section, so
+# the pointer names Claude Code and promises no section anywhere else.
+COMMON="${COMMON_RULES_FILE:-$ROOT/hooks/rules/shell-claude.md}"
+SHELL_REF='On Claude Code they also follow the common rules, section "Shell commands without a confirmation".'
 if grep -qx '## Shell commands without a confirmation' "$COMMON" 2>/dev/null; then
-    ok "common.md has the section the agents point at"
-else bad "common.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
+    ok "shell-claude.md has the section the agents point at"
+else bad "shell-claude.md: no section '## Shell commands without a confirmation' at $COMMON"; fi
 for a in implementer reviewer; do
-    if flat "$a" | grep -qF -- "$SHELL_REF"; then ok "$a: points at the common rule on deletes and -c scripts"
+    if flat "$a" | grep -qF -- "$SHELL_REF"; then ok "$a: points at the common rule on deletes and -c scripts, on Claude Code"
     else bad "$a: no reference '$SHELL_REF'"; fi
+    if flat "$a" | grep -qF -- 'scripts follow the common rules, section'; then bad "$a: promises the section on every vendor"
+    else ok "$a: no pointer that promises the section on every vendor"; fi
     # The one line the agent keeps: a clean folder is a new one, not an old one cleaned.
     if flat "$a" | grep -qF -- 'make a new one with `mktemp -d`, do not clean an old one.'; then ok "$a: a new mktemp -d instead of cleaning"
     else bad "$a: no line 'make a new one with \`mktemp -d\`, do not clean an old one.'"; fi
@@ -918,6 +960,11 @@ the report is a claim :: The report is the JSON the implementer (`worfy:implemen
 not_verified first :: Read `not_verified` first: it names what the implementer did not check. Then:
 every file:line in claims :: - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 every exit_code in commands :: - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the reported one.
+a run is skipped only on a green, current gate answer for this clean head with the same package, script and exit code :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is not that step.
+the line for a command taken from the gate :: Then write `<command> — from gate run <run>, not run again`.
+any other gate answer means a run :: Any other answer (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`), and you run the command.
+the implementer's report never confirms a command :: The implementer's report never confirms a command: only the gate's verdict for this tree does.
+what the verifier always checks, whatever the gate says :: Whatever the gate says, you still run each command the gate does not cover, refute the strongest sentence, check the Evidence lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and check each item of `tickets.done_section`.
 a refutation of the strongest sentence :: - **The strongest sentence of the report.** Look for its refutation: the test it cites passed before the change too, or the command it cites never ran the changed code.
 the Evidence lines are claims :: - **The Evidence lines.** The lines `- evidence:` the branch adds under the items of the ticket's section `tickets.done_section` are claims too.
 where they are, by mode :: In Full mode they are in the PR diff; in Silent mode they are in the ticket file in the Workflow folder, under the tickets root `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints, and the diff has none.
@@ -925,12 +972,12 @@ how to list them :: `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN>` pr
 what to check in each :: For each line: its `ref` exists (run the command it names and compare the exit code, open the file it names), its `sha` is in the branch (`git merge-base --is-ancestor <sha> <branch>` exits 0), and it matches the item's `needs` line, if there is one.
 a line that does not hold :: A line that does not hold is an unconfirmed claim.
 the reviewer writes none :: You write no Evidence lines yourself.
-the Code story is a claim :: - **The Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too.
-where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
-what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
-a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
-one mutant of self_check repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
+the Code story is checked by the lens documentation :: - **The Code story** is checked by the paragraph Code story of the lens documentation.
+the verifier checks it unless its brief names a documentation reviewer :: Check it by that paragraph yourself, unless your brief names a reviewer of the round with the lens documentation.
+one red mutant of a risk class repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` with `"red": true` whose rule is in a class of `risk-classes.md` of skill `worfy:ship-ticket`, and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
 what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
+a risk-class rule without a risk-class entry is unconfirmed :: With nothing to pick, a diff in a risk-class file without such an entry is unconfirmed when it adds or changes a rule of a class; a diff that changes no such rule, with `[]` and "no new rule" in `not_verified`, has nothing to repeat, and neither has a diff outside every class.
+a skip outside every class is no refusal :: An entry with `"skipped"` for a rule outside every class is a justified skip, not a refusal; `"skipped"` on a rule in a class is an unconfirmed claim.
 the verdict line, literally :: The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or `REJECTED:` and the unconfirmed claims.
 the last message is the answer :: Your last message is the answer and nothing else: a remark on what the last command or read showed goes into a message before your last tool call, or nowhere, and never in front of the verdict.
 a right first line :: Right: `REJECTED: node --test exits 1, the report says 0`.
@@ -958,6 +1005,30 @@ verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text'
     && grep -q '^Wrong: `This confirms a clear discrepancy\.`' "$AGENTS/reviewer.md" \
     && ok "reviewer: the verdict rule opens its own paragraph, the right and the wrong first line on lines of their own" \
     || bad "reviewer: the verdict rule is not a paragraph of its own with a Right: and a Wrong: line (line [$verdict_at])"
+# The verifier takes a command's result from the gate instead of running it again only on a gate
+# answer that is green and current for the commit it reviews, with a step of the same script; every
+# other answer means a run, the implementer's report never stands in for one, and the checks that are
+# not a command of the report stay whatever the gate says. One phrase per condition and per check, each
+# looked up in its own sentence of the lens, so a condition dropped from that sentence fails here.
+lens_sentence() { section "$REPORT_LENS" | tr '\n' ' ' | tr -s ' ' | START="$1" perl -ne 'print $1 if /(\Q$ENV{START}\E.*?\.)(?: |$)/'; }
+SKIP="$(lens_sentence 'Skip the run only when')"
+for p in '`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree' '`"outcome": "green"`' '`"current": true`' \
+    'its `head` is the commit you review' '`git status --porcelain` prints nothing (`current` covers uncommitted files too)' \
+    'a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`)' 'has the command'"'"'s package and script' \
+    'and the reported exit code (`exit`; `0` in `cached`)' 'a command with other arguments or environment is not that step'; do
+    if in_text "$SKIP" "$p"; then ok "reviewer, gate result instead of a run: '$p'"; else bad "reviewer, gate result instead of a run: no '$p' in [$SKIP]"; fi
+done
+OTHER="$(lens_sentence 'Any other answer (')"
+for p in '`stale`' '`red`' '`unverified`' '`interrupted`' '`none`' '`missing`' 'and you run the command'; do
+    if in_text "$OTHER" "$p"; then ok "reviewer, a gate answer that means a run: '$p'"; else bad "reviewer, a gate answer that means a run: no '$p' in [$OTHER]"; fi
+done
+rv "the implementer's own report never confirms a command" \
+    'The implementer'"'"'s report never confirms a command: only the gate'"'"'s verdict for this tree does.'
+ALWAYS="$(lens_sentence 'Whatever the gate says, you still')"
+for p in 'run each command the gate does not cover' 'refute the strongest sentence' 'check the Evidence lines (`ref`, `sha`, `needs`)' \
+    'repeat a mutant of `self_check`' 'check each item of `tickets.done_section`'; do
+    if in_text "$ALWAYS" "$p"; then ok "reviewer, kept whatever the gate says: '$p'"; else bad "reviewer, kept whatever the gate says: no '$p' in [$ALWAYS]"; fi
+done
 rv "a failed profile line comes second under the lens implementer's report" \
     'as the first line of your answer (the second under the lens "implementer'"'"'s report", whose first line is the verdict)'
 EPIC_WAVE="$EW_REF"
@@ -1036,7 +1107,7 @@ doc_at="$(line_of "$DOC_LENS")"
     || bad "reviewer: no '$DOC_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$doc_at] [$next_h2])"
 sentences "$(section "$DOC_LENS")" "lens documentation" whole <<'EOF'
 the question of the lens :: The question of the lens: does the diff change behaviour that a page from `docs.feature_pages` of the profile describes, without editing that page.
-no field, nothing to check :: With the field absent or `null` the project keeps no such pages: answer "clean" and say why.
+no field, no pages to check :: With the field absent or `null` the project keeps no such pages: the pages are clean, say why.
 how to look :: Otherwise take each behaviour the diff changes and search that folder for what the pages say about it.
 what a finding names :: A finding points at the changed line; its scenario names the page with `path:line`, the sentence that no longer holds and what the code does now.
 an edited page still counts :: A page the diff edits still counts when such a sentence stays in it.
@@ -1045,10 +1116,67 @@ the list of what is not a finding :: Not a finding:
 no change in behaviour :: - **No change in behaviour.** Refactoring and tests that leave the behaviour as it was.
 behaviour no page describes :: - **Behaviour no page describes.** This lens checks the pages that exist; it does not ask for new ones.
 an old mismatch :: - **A sentence that was already wrong before the diff.** It goes on the "outside the diff: …" line.
+the Code story is a claim :: **Code story.** The story of the PR, `<tickets root>/<epic>/stories/<NN>-<slug>.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md"`, section **Code story**), is a claim too.
+where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
+what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
+a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
 EOF
 section "$DOC_LENS" | grep -qiE 'worfy|english|russian|translat' \
     && bad "reviewer, lens documentation: names a project or a language" \
     || ok "reviewer, lens documentation: names no project and no language"
+
+# --- reviewer: a clean review is an outcome; a defect, no evidence, a broken environment ---------
+# worfy-adaptive-rules/04. The qmd rule stays as it was: item A4 was rejected by the paid run of worfy-adaptive-rules/18.
+rv "qmd before a finding, unchanged" 'Before you call something a finding, ask `qmd` whether it has already been decided'
+# C2: a clean review counts when it names the claims it tried to refute and with what; it sits next to the task.
+rv "a clean review is a full outcome" '**A clean review is a full outcome**, not a failure to find something.'
+rv "a clean review names the refuted claims with an exit code or a path:line" \
+    'It counts when the answer names the important claims of the change you tried to refute and what you tried each with: a command with its exit code or a `path:line` (the `tried:` lines of the answer format).'
+rv "a finding: scenario, consequence and evidence" 'A finding names the scenario, its consequence and the evidence, as the answer format below asks.'
+rv "a clean review keeps the six checks" \
+    'A clean review keeps every check below: what the change removed, both sides of a call, the local build and feature flags, the intent of the ticket, the scope of the diff, the narrow repeat round.'
+task_at="$(grep -n 'Your job is to refute the claim "everything is fine"' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+clean_at="$(grep -n '^\*\*A clean review is a full outcome\*\*' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+qmd_at="$(grep -n '^Before you call something a finding, ask `qmd`' "$AGENTS/reviewer.md" | head -n 1 | cut -d: -f1)"
+[ -n "$task_at" ] && [ -n "$clean_at" ] && [ -n "$qmd_at" ] && [ "$task_at" -lt "$clean_at" ] && [ "$clean_at" -lt "$qmd_at" ] \
+    && ok "reviewer: the clean-review paragraph follows the task, before the qmd paragraph" \
+    || bad "reviewer: the clean-review paragraph is not between the task and qmd (lines [$task_at] [$clean_at] [$qmd_at])"
+# The six checks the clean review keeps, one phrase each.
+rv "kept: what the change removed" '**A separate lens that is rarely assigned but must always be asked: what did the change remove.**'
+rv "kept: both sides of a call" 'When the other side is readable — it is in the repository or in the dependencies on disk — read it before you conclude'
+rv "kept: the local build" '- **A broken local build or run.**'
+rv "kept: feature flags" '- **A leak from behind a feature flag.**'
+rv "kept: the intent of the ticket" '**Intended breakage is not a finding.** When the ticket says the change removes a check'
+rv "kept: the scope of the diff" '**Scope — the change, not the code around it.**'
+rv "kept: the narrow repeat round" '**A repeat round.** If the brief says this is a review after a rework round'
+# C6: the answer format knows three kinds of lines.
+FORMAT="$(awk '/^Answer format — /{s=1} s && /^## /{exit} s' "$AGENTS/reviewer.md")"
+fmt() { if in_text "$FORMAT" "$2"; then ok "reviewer, answer format: $1"; else bad "reviewer, answer format: $1 — no '$2'"; fi; }
+fmt "a defect is a finding" '- `path:line: [high|med|low] <defect>; scenario:'
+fmt "the no-evidence line" '- `no evidence: <what> — <why>`: evidence you needed is missing or could not be got.'
+fmt "required evidence missing is a refusal" \
+    'When the brief, the ticket or the profile requires it (screenshots, a log, Evidence lines), it is a refusal: `REJECTED: no evidence: <what> — <why>`, under the lens implementer'"'"'s report as the verdict line;'
+fmt "the environment line is no code defect" '- `environment: <what failed> — <the error line>`: a broken environment, on its own not a defect of the code;'
+fmt "gate 3 and 127 stay a refusal" 'a gate exit 3 or 127 stays `REJECTED: gate 3 — …` (lens implementer'"'"'s report);'
+fmt "the verifier counts the commands it took from the gate" \
+    '- under the lens implementer'"'"'s report, a line `commands: <claimed> claimed, <from gate> from gate, <run again> run again`;'
+fmt "a clean answer lists what it tried" '- for a clean answer, a line per important claim you tried to refute: `tried: <claim> — <command and exit code | path:line>`;'
+# The UI paragraph: a build or Playwright that does not come up is an environment line, never a severity.
+UI="$(awk '/^\*\*UI ticket — screenshots in both themes\.\*\*/{s=1} s && /^$/{exit} s' "$AGENTS/reviewer.md")"
+[ -n "$UI" ] && ! printf '%s\n' "$UI" | grep -qE '\[(high|med|low)\]' \
+    && ok "reviewer, UI paragraph: a missing screenshot gets no severity" \
+    || bad "reviewer, UI paragraph: names a severity for screenshots that could not be taken (or is missing)"
+for p in 'If you could not take them: Playwright does not install, or the build fails on the base branch too — an `environment:` line with the error line, not a defect of the code;' \
+    'a build that fails only with the diff is a defect of the diff, a finding;' \
+    'you do not know the address — a `no evidence: screenshots — <why>` line.' \
+    'When the brief, the ticket or the profile requires the screenshots, either way the answer carries `REJECTED: no evidence: screenshots — <why>`.' \
+    'Neither is a "could not verify" line: screenshots can be automated'; do
+    if in_text "$UI" "$p"; then ok "reviewer, UI paragraph: '$p'"; else bad "reviewer, UI paragraph: no '$p'"; fi
+done
+# The Code story lives in the lens documentation and nowhere in the lens implementer's report but its pointer.
+section "$REPORT_LENS" | grep -qF 'story-check' \
+    && bad "reviewer, lens implementer's report: still carries the Code story checks" \
+    || ok "reviewer, lens implementer's report: the Code story checks moved out"
 
 # --- implementer: a feature page is not outside the trail ---------------------------------------
 # The whole bullet, as the lens above: a sentence moved out of it or added to it fails. The definition

@@ -193,6 +193,7 @@
     "hooks/rules/orchestrator-no-profile.md": "No case yet: every case runs in the demo project, which a profile covers, so the hook gives the whole part orchestrator.md; the short part reaches only a folder no profile covers.",
     "hooks/rules/product.md": "No case yet: a Product Session needs the worfy-mind-map server, which the eval runner does not start.",
     "hooks/rules/assistant.md": "No case yet: the Session of the Assistant has only the tools of the worfy-app server, which the eval runner does not start.",
+    "hooks/rules/shell-claude.md": "No case yet: no case asks an agent for a delete, a multi-line -c script or a git command that Claude Code would ask a person to confirm, nor puts a question to it in a run without a person.",
     "hooks/rules/writing.md": "No case yet: the writing rules (metaphors, restating, short sentences, the self-check) shape prose for a person, and no grader reads the prose of a reply, only what it says and does.",
     "skills/epic-wave/step-3-findings-and-rework.md": "No case yet: the epic-wave cases grade the dispatch and the reply, and the reviewer-verdict case ends at the verifier's answer, before its findings are sorted.",
     "skills/epic-wave/step-4-local-merge-and-queue.md": "No case yet: the epic-wave cases grade the dispatch and the reply, not a merge.",
