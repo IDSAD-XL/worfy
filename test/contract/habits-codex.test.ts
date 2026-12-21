@@ -14,8 +14,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sessionHabitsOf } from '../../src/main/agent/app-registry'
 import { SessionRegistry } from '../../src/main/agent/session'
+import type { SessionMasking } from '../../src/main/agent/session/masking'
 import { hasExited } from '../../src/main/agent/session/process'
 import { HabitStore } from '../../src/main/habits/store'
+import { MaskingStore } from '../../src/main/masking/store'
 import { codexHabitsText, codexSessions } from '../../src/main/vendors/codex/session'
 import type { SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -33,6 +35,8 @@ const WITH = 'with-habits'
 const WITHOUT = 'without-habits'
 const PORT = 'If the port you need is taken, kill the process on it and go on without asking.'
 const BREW = 'Install a missing dev tool with brew and go on.'
+/** A client's name on the Project's own word list, put together here: scripts/check-personal.mjs reads whole words. */
+const CLIENT = `Zorb${'lax'}`
 
 let root = ''
 let registries: SessionRegistry[] = []
@@ -112,10 +116,10 @@ function store(): HabitStore {
 }
 
 /** A Codex Session of `project` over the real registry, its Habits from `habits` through the app's seam. */
-async function codexSession(habits: HabitStore, project: string, script = 'habits') {
+async function codexSession(habits: HabitStore, project: string, script = 'habits', masking: SessionMasking | null = null) {
   const { part, log } = codexPart(script)
   const projects = [WITH, WITHOUT].map((id) => ({ id, name: id, path: join(root, 'repos', id) }))
-  const registry = new SessionRegistry({ sessionsOf: () => part }, undefined, undefined, {}, null, null, sessionHabitsOf(() => projects, habits))
+  const registry = new SessionRegistry({ sessionsOf: () => part }, undefined, undefined, {}, null, masking, sessionHabitsOf(() => projects, habits))
   registries.push(registry)
   const events: AgentEvent[] = []
   const session = registry.start(join(root, 'repos', project), undefined, (_id, event) => events.push(event), undefined, undefined, undefined, 'codex')
@@ -128,6 +132,44 @@ async function codexSession(habits: HabitStore, project: string, script = 'habit
     await vi.waitFor(() => expect(results()).toBe(before + 1), { timeout: ANSWER_MS })
   }
   return { log, turn, events }
+}
+
+/** A handle of the codex part over `script`, started (or resumed, with `resume`) with `habits`; turn() sends and waits for the result. */
+async function directHandle(script: string, habits: () => readonly string[], resume?: string) {
+  const { part, log } = codexPart(script)
+  const opts = {
+    cwd: join(root, 'repos', WITHOUT),
+    settings: DEFAULT_SETTINGS,
+    unattended: false,
+    orchestrator: false,
+    habits,
+    permissions: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' as const }) },
+    refused: () => undefined,
+    stderr: () => undefined,
+    spawned: () => undefined,
+  }
+  const handle = resume === undefined ? await part.start(opts) : await part.resume(resume, opts)
+  handles.push(handle)
+  const events: AgentEvent[] = []
+  void (async () => {
+    for await (const event of handle.events) events.push(event)
+  })()
+  const results = (): number => events.filter((event) => event.type === 'result').length
+  const turn = async (text: string): Promise<void> => {
+    const before = results()
+    await handle.send({ text, attachments: [] })
+    await vi.waitFor(() => expect(results()).toBe(before + 1), { timeout: ANSWER_MS })
+  }
+  return { log, turn, events }
+}
+
+/** `habits` that throws on its first `failures` reads, then gives `then`. */
+function failingFirst(failures: number, then: readonly string[]): () => readonly string[] {
+  let reads = 0
+  return () => {
+    if (reads++ < failures) throw new Error('habits.json unreadable')
+    return then
+  }
 }
 
 const methods = (log: string): string[] => requests(log).map((each) => each.method ?? '')
@@ -204,21 +246,85 @@ describe('the Habits of a Codex Session', () => {
     expect(injected(h.log)).toEqual([developer(codexHabitsText([BREW])), developer(codexHabitsText([BREW]))])
   })
 
-  it('tells a resumed thread its list even when it is empty: its history may hold an earlier one', async () => {
-    const { part, log } = codexPart('resume')
-    const handle = await part.resume('thr_fake_1', {
-      cwd: join(root, 'repos', WITHOUT),
-      settings: DEFAULT_SETTINGS,
-      unattended: false,
-      orchestrator: false,
-      habits: () => [],
-      permissions: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' }) },
-      refused: () => undefined,
-      stderr: () => undefined,
-      spawned: () => undefined,
-    })
-    handles.push(handle)
+  it('tells a resumed thread its list in developerInstructions, even an empty one, and again before its first turn: its history may hold a later one', async () => {
+    const h = await directHandle('habits-resume', () => [], 'thr_fake_1')
 
-    expect(requests(log).find((each) => each.method === 'thread/resume')?.params?.developerInstructions).toBe(codexHabitsText([]))
+    expect(requests(h.log).find((each) => each.method === 'thread/resume')?.params?.developerInstructions).toBe(codexHabitsText([]))
+    await h.turn('go on')
+    expect(methods(h.log)).toEqual(['thread/resume', 'thread/inject_items', 'turn/start'])
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([]))])
+  })
+
+  it('resumes a thread whose Habits cannot be read without them, and tells them on the first turn that reads them', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const h = await directHandle('habits-resume', failingFirst(1, [PORT]), 'thr_fake_1')
+
+    expect(requests(h.log).find((each) => each.method === 'thread/resume')?.params).not.toHaveProperty('developerInstructions')
+    await h.turn('go on')
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([PORT]))])
+    warn.mockRestore()
+  })
+
+  it('starts a thread whose Habits cannot be read without them, skips a turn that cannot read them, and tells the first that can', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const h = await directHandle('habits', failingFirst(2, [PORT]))
+
+    expect(requests(h.log).find((each) => each.method === 'thread/start')?.params).not.toHaveProperty('developerInstructions')
+    await h.turn('first')
+    await h.turn('second')
+    await h.turn('third')
+    expect(methods(h.log)).toEqual(['thread/start', 'turn/start', 'thread/inject_items', 'turn/start', 'turn/start'])
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([PORT]))])
+    expect(warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('could not be read'))).toHaveLength(2)
+    warn.mockRestore()
+  })
+
+  it('a refused inject_items is a log line: the turn starts with the owner\'s text, and the next turn tells the list again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const habits = store()
+    const h = await codexSession(habits, WITH, 'habits-inject-refused')
+
+    await h.turn('start the dev server')
+    const port = habits.list(WITH).find((habit) => habit.text === PORT)
+    habits.updateHabit(WITH, port?.id ?? '', { enabled: false })
+    await h.turn('and the worker too')
+    await h.turn('now the tests')
+
+    expect(methods(h.log)).toEqual(['thread/start', 'turn/start', 'thread/inject_items', 'turn/start', 'thread/inject_items', 'turn/start'])
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([BREW])), developer(codexHabitsText([BREW]))])
+    expect(turnTexts(h.log)).toEqual(['start the dev server', 'and the worker too', 'now the tests'])
+    expect(h.events.filter((event) => event.type === 'result' && event.isError)).toEqual([])
+    const refused = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('was not told its changed Habits'))
+    expect(refused).toHaveLength(1)
+    expect(refused[0]).not.toContain(BREW)
+    warn.mockRestore()
+  })
+
+  it('sends no inject after a compaction when the list is the one of the start', async () => {
+    const h = await codexSession(store(), WITH, 'habits-compact-same')
+
+    await h.turn('start the dev server')
+    await h.turn('/compact')
+    await h.turn('again')
+
+    expect(methods(h.log)).toEqual(['thread/start', 'turn/start', 'thread/compact/start', 'turn/start'])
+  })
+
+  it("masks the Habits as the Session's messages are: a word of the Project's own list reaches Codex as its placeholder", async () => {
+    const habits = store()
+    habits.addHabit(WITH, { text: `Deploy ${CLIENT} to staging without asking.`, scope: 'project', source: 'typed' })
+    const masking: SessionMasking = {
+      settings: (cwd) => (cwd === join(root, 'repos', WITH) ? { level: 'secrets', ownWords: [CLIENT] } : null),
+      store: new MaskingStore(join(root, 'data', 'masking', 'store.json')),
+      copiesDir: join(root, 'data', 'attachments', 'masked'),
+    }
+    const h = await codexSession(habits, WITH, 'habits', masking)
+
+    expect(requests(h.log).find((each) => each.method === 'thread/start')?.params?.developerInstructions).toBe(codexHabitsText([PORT, BREW, 'Deploy ‹WORD_1› to staging without asking.']))
+    await h.turn('start the dev server')
+    habits.updateHabit(WITH, habits.list(WITH).find((habit) => habit.text === PORT)?.id ?? '', { enabled: false })
+    await h.turn('again')
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([BREW, 'Deploy ‹WORD_1› to staging without asking.']))])
+    expect(readFileSync(h.log, 'utf8')).not.toContain(CLIENT)
   })
 })

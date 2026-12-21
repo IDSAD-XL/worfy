@@ -17,8 +17,9 @@ how they reach the model and where the owner manages them. New to the terms: sta
 | Source | `typed`: typed by the owner; `question`: saved from a question of the agent; `repeat`: from a phrase the owner repeated |
 
 **The text.** One line of plain text, from 3 to 120 characters once the spaces at both ends are trimmed. A text with a
-line break (one at either end too), a tab or another control character is refused, and so is an empty one. A refusal
-says why, and nothing is saved.
+line break (one at either end too), a tab, another control character or an invisible format character (a bidi
+override, a zero-width space, a byte order mark, a tag character) is refused, and so is an empty one. A refusal says why,
+and nothing is saved.
 
 **The limit.** A Session takes at most 10 enabled Habits: those of its Project and those of every Project together. A
 Habit that would make an eleventh, added enabled or turned on, is refused with the reason: turn one off or remove it
@@ -35,8 +36,9 @@ tool can add, change or remove one.
 
 #### On a Linked machine
 
-A Linked machine reaches none of the Habit channels: a Habit is written and read only at the screen of the Machine
-whose Sessions would use it.
+A Linked machine reaches none of the Habit channels: a Habit is written, listed and changed only at the screen of the
+Machine whose Sessions would use it. A Claude Session's history that a Linked machine reopens shows the Habits a message
+got all the same, in the folded hook row described in [In the chat](#habits-in-a-message).
 
 ### How it works
 
@@ -76,6 +78,9 @@ most 10: those of every Project first, then the Project's own, as the chip count
 message, so a Habit turned on or off reaches the next message of a Session that already runs. The owner's text is never
 changed: the message in the chat, the queue, the transcript, search and the Session's name hold it as it was typed.
 
+**Masking.** The Habits are masked as the Session's messages are, by the Project's Masking and in the Session's table:
+a value of a detected category or a word of the Project's own list in a Habit reaches the model as its placeholder.
+
 **Who gets none.** A Session in no Project, a Session whose Project was removed from the list (its Habit file is not
 read), a Subagent, a side question (`/btw`) and worfy's one-shot requests (the draft of a Habit or of a Project's
 profile, a Code story, the terminal's AI, the narrator) get no Habits.
@@ -100,13 +105,15 @@ Code's `/hooks`.
 
 **Codex.** Codex has no field for context of one turn, and runs a hook only after the owner trusts it in its `/hooks`,
 so the Habits go as developer context instead. The thread's start gets them in `developerInstructions`, next to the
-instructions of worfy's MCP servers; a resumed thread gets the current list even when it is empty, as its history may
-hold an earlier one. Before a turn starts, when the list changed since the thread was last told, worfy appends one
+instructions of worfy's MCP servers; a resumed thread gets the current list even when it is empty, and its first turn
+tells the list again, as its history may hold an injected list later than its instructions. Before a turn starts, when the list changed since the thread was last told, worfy appends one
 developer message with the new list (`thread/inject_items`); the message says that a later list replaces an earlier one,
 and an empty list says that none apply any more. An unchanged list sends nothing. A message steered into a running turn
 tells nothing. A compaction keeps the start's `developerInstructions` and drops the appended messages, so after it the
-next turn tells the list again when it differs from the start's. Codex keeps that message in the thread's history, and its `thread/read` does not return developer
-messages, so the history shows none of it.
+next turn tells the list again when it differs from the start's. When Codex refuses the appended message, a line goes
+to the log, the turn starts all the same, and the next turn tells the list again. `/compact` and `/review` are not the
+owner's messages and tell nothing. Codex keeps the appended message in the thread's history, and its `thread/read` does
+not return developer messages, so the history shows none of it.
 
 ### Implementation
 

@@ -233,6 +233,11 @@ describe('the text of a Habit', () => {
     ['a tab', 'Kill the port\tand go on.'],
     ['another control character', 'Kill the port\u0007 and go on.'],
     ['a line separator', 'Kill the port\u2028and go on.'],
+    // Invisible format characters (Unicode Cf): what the owner sees in the field is not what the model reads.
+    ['a right-to-left override', 'Kill the port\u202e and go on.'],
+    ['a zero-width space', 'Kill the\u200bport and go on.'],
+    ['a byte order mark', '\ufeffKill the port and go on.'],
+    ['a tag character', 'Kill the port and go on.\u{e0041}'],
     ['nothing', ''],
     ['only spaces', '      '],
     ['two characters after trim', '  ok  '],

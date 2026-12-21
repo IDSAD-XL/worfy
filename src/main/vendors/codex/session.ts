@@ -649,19 +649,19 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   }
 
   /**
-   * The Habits text for `developerInstructions` of the thread's start (`resumed`: its resume), or null for none; the
-   * thread then counts as told it. A new thread without Habits is told nothing, and counts as told none; a resumed one is
-   * told even an empty list, as its history may hold an earlier one. Habits that cannot be read are told by the first
-   * turn that reads them.
+   * The Habits text for `developerInstructions` of the thread's start (`resumed`: its resume), or null for none. A new
+   * thread without Habits is told nothing, and counts as told none; a new thread with Habits counts as told them. A
+   * resumed one is told even an empty list, and counts as told nothing: its history may hold an injected list later
+   * than its instructions, so its first turn tells the list again. Habits that cannot be read are told by the first turn
+   * that reads them.
    */
   habitsAtStart(resumed: boolean): string | null {
     const habits = this.habitsNow()
-    if (habits === null) {
-      this.habitsTold = this.habitsAtThread = resumed ? null : codexHabitsText([])
-      return null
-    }
-    this.habitsTold = this.habitsAtThread = codexHabitsText(habits)
-    return habits.length === 0 && !resumed ? null : this.habitsTold
+    const text = habits === null ? null : codexHabitsText(habits)
+    this.habitsAtThread = text ?? (resumed ? null : codexHabitsText([]))
+    this.habitsTold = resumed ? null : this.habitsAtThread
+    if (habits === null || (habits.length === 0 && !resumed)) return null
+    return text
   }
 
   /**

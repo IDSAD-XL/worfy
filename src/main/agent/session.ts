@@ -1229,8 +1229,9 @@ export class Session {
       previous: this.lastHandle ?? undefined,
       // Turned off for this Session (worfy-mcp-live ticket 03): every process starts without them.
       ...(this.mcpOff.size === 0 ? {} : { mcpOff: [...this.mcpOff.keys()] }),
-      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03).
-      ...(this.habitsOf === null ? {} : { habits: () => this.habitsOf?.(this.cwd) ?? [] }),
+      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03), and masked
+      // as a message of the Session is: every text worfy gives the agent goes through agentText (worfy-prompt-privacy).
+      ...(this.habitsOf === null ? {} : { habits: () => (this.habitsOf?.(this.cwd) ?? []).map((line) => this.agentText(line)) }),
     }
     // Object.assign, not a spread: a spread would copy `unattended` once instead of keeping its getter.
     const startNow = (): Promise<SessionHandle> =>

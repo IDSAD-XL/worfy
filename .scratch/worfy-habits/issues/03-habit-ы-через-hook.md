@@ -144,12 +144,22 @@ transcript отдельным вложением `hook_additional_context` ря�
   Machine знает сейчас; первые 10 включённых в порядке store (как `enabledFor` и chip: Habit «not sent: over 10» не
   уходит и после фильтра); затем `habitTextProblem` — отброшенный Habit даёт строку log с id и причиной, без текста;
   пробелы по краям текста обрезаются.
+- **Masking (round 2, вердикт REJECTED #3200 r1)** — каждая строка Habit-а проходит `Session.agentText`
+  (`src/main/agent/session.ts`, там же, где `SessionStart.habits`), как сообщения Session-а: по Masking Project-а и в
+  таблице Session-а. Так и hook Claude, и `developerInstructions` / `thread/inject_items` Codex получают placeholder-ы
+  вместо значений найденных категорий и слов собственного списка Project-а; `docs/features/masking.md` («every text
+  worfy gives an agent goes through one point») остаётся верным. Строку для модели о placeholder-ах (`MODEL_LINE`)
+  Habit не добавляет: её несёт первое замаскированное сообщение владельца.
+- **Текст Habit-а** (round 2): `habitTextProblem` отказывает и невидимым format-символам (`\p{Cf}`: bidi override,
+  zero-width space, BOM, tag characters) — что владелец видит в поле, то читает модель.
 - **Codex** (`src/main/vendors/codex/session.ts`): `codexHabitsText` — строка-заголовок («a later list replaces this
   one») и по одному Habit-у на строку; пустой список — «none apply now». Старт треда — текст в `developerInstructions`
-  рядом с инструкциями MCP-серверов worfy (без Habit-ов — ничего); resume — текст всегда, даже пустой: в истории треда
-  может лежать прежний список. Перед `turn/start`, если текст отличается от последнего сказанного, — один
+  рядом с инструкциями MCP-серверов worfy (без Habit-ов — ничего); resume — текст всегда, даже пустой, и первый turn
+  после resume сообщает список ещё раз: в истории треда может лежать вставленный список позже инструкций. Ошибка
+  чтения Habit-ов на старте или resume — без текста, список сообщает первый turn, который его прочёл. Перед `turn/start`, если текст отличается от последнего сказанного, — один
   `thread/inject_items` с developer-сообщением; не изменился — ничего; отказ inject — строка log, turn идёт, следующий
-  пробует снова. Сообщение, направленное в идущий turn (`turn/steer`), ничего не сообщает. После компакции
+  пробует снова (fake app-server отвечает ошибкой — test). `/compact` и `/review` — не сообщения владельца, список не
+  сообщают. Сообщение, направленное в идущий turn (`turn/steer`), ничего не сообщает. После компакции
   (`contextCompaction`) тред считается знающим список старта: компакция оставляет `developerInstructions` и выкидывает
   вставленные сообщения, поэтому изменённый список сообщается снова.
 - **История Codex** — `history.ts` не тронут: `thread/read` в codex-rs rust-v0.166.0
@@ -163,14 +173,22 @@ transcript отдельным вложением `hook_additional_context` ря�
   Habit-ов виден только после раскрытия, сообщение владельца — без фразы. Закреплено
   `test/unit/transcript-hooks.test.tsx` (Habit-ы — свёрнутая строка hook-а, строка Harness — рядом, как раньше).
   Если владелец захочет скрыть: нужна метка в `additionalContext` — отдельное решение.
-- Test-ы: `test/contract/habits-hook.test.ts` (Claude, 9 test-ов), `test/contract/habits-codex.test.ts` (Codex на fake
-  app-server, 5 test-ов; сценарии `habits.jsonl`, `habits-compact.jsonl`), `test/unit/transcript-hooks.test.tsx`
-  (+3). Mutant-ы — каждый даёт красный test: без `habits` в начале Session-а (8 красных), без hook-а в `sessionOptions`
+- Test-ы: `test/contract/habits-hook.test.ts` (Claude, 12 test-ов), `test/contract/habits-codex.test.ts` (Codex на fake
+  app-server, 10 test-ов; сценарии `habits.jsonl`, `habits-compact.jsonl`, `habits-compact-same.jsonl`,
+  `habits-inject-refused.jsonl`, `habits-resume.jsonl`), `test/unit/transcript-hooks.test.tsx` (+3),
+  `test/unit/agent-query-factory.test.ts` (+2: проводка `sdkQueryFactory` и fake-агента),
+  `test/contract/app-registry-habits.test.ts` (новый: `sharedRegistry` отдаёт Habit-ы Project-а приложения),
+  `test/contract/habits-store.test.ts` (+4 строки: format-символы). Mutant-ы — каждый даёт красный test: без `habits` в начале Session-а (8 красных), без hook-а в `sessionOptions`
   (1), без фильтра `habitTextProblem` (1), без пропуска убранного Project-а (список прочитан один раз; 1), без лимита
   10 (1), без проверки `agent_id` (1), Codex без inject (3), без Habit-ов в `developerInstructions` (2), inject на
-  каждом turn-е (3), без сброса после компакции (1).
+  каждом turn-е (3), без сброса после компакции (1). Round 2 — ещё 11, все красные: Habit-ы без Masking (2), без
+  `habits` в `sdkQueryFactory` (1) и в проводке fake-агента (1), `sharedRegistry` без Habit-ов (1),
+  `appSessionHabits` без Project-ов (1), отказ inject бросает ошибку (1), resume считается сказанным (1), без `\p{Cf}`
+  (4), фильтр до среза (1), без trim (1), компакция всегда сбрасывает в null (1).
 - Страница `docs/features/habits.md` — раздел «Habits in a message».
-- Вне «Где в коде»: исключение `result thread/inject_items` в `test/contract/codex-compat.test.ts` — записи живого
-  Codex этого вызова не содержат, fake отвечает по schema 0.166.0 (пустой объект); без него test сверки fake-а красный.
+- Вне «Где в коде»: исключения `result thread/inject_items` и `error thread/inject_items` в
+  `test/contract/codex-compat.test.ts` — записи живого Codex этого вызова не содержат, fake отвечает по schema 0.166.0
+  (пустой объект) или ошибкой JSON-RPC; без них test сверки fake-а красный. По вердикту r1 тронуты ещё
+  `src/shared/habits.ts` (`\p{Cf}`) и `test/contract/habits-store.test.ts`.
 - Не проверено здесь: живой Claude Code (hook вместе с `stage-lines.mjs`, строка hook-а в живом чате, `side_question`)
   и живой Codex (принимает ли 0.166.0 developer-элемент `inject_items` в этой форме) — ручные пункты.

@@ -31,9 +31,11 @@ export const habitSchema = z.object({
 })
 export type Habit = z.infer<typeof habitSchema>
 
-// C0 and C1 control characters, DEL, and the Unicode line and paragraph separators: a Habit is one line of plain text.
+// C0 and C1 control characters, DEL, the Unicode line and paragraph separators, and the invisible format characters
+// (Cf: bidi overrides, zero-width spaces, the byte order mark, tag characters): a Habit is one line of plain text, and
+// what the owner sees of it is what the model reads.
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/u
 
 /**
  * Why `text` cannot be a Habit, or null when it can. The text is taken after trim: one line, no control characters,
@@ -41,7 +43,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
  */
 export function habitTextProblem(text: string): string | null {
   // Checked before trim: a line break at either end is refused too, not trimmed away.
-  if (CONTROL.test(text)) return 'A Habit is one line of plain text: no line breaks, tabs or other control characters.'
+  if (CONTROL.test(text)) return 'A Habit is one line of plain text: no line breaks, tabs, other control characters or invisible ones.'
   const trimmed = text.trim()
   const length = Array.from(trimmed).length
   if (length < HABIT_TEXT_MIN) return `A Habit needs at least ${HABIT_TEXT_MIN} characters.`

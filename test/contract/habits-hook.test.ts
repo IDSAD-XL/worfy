@@ -16,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { sessionHabitsOf } from '../../src/main/agent/app-registry'
 import { SessionRegistry, type QueryFactory } from '../../src/main/agent/session'
+import type { SessionMasking } from '../../src/main/agent/session/masking'
+import { MaskingStore } from '../../src/main/masking/store'
 import { HabitStore, habitsFile } from '../../src/main/habits/store'
 import type { StoredProject } from '../../src/main/projects/store'
 import { draftSessionOptions, habitHooks, sessionOptions } from '../../src/main/vendors/claude/options'
@@ -30,6 +32,8 @@ const WITH = 'with-habits'
 const WITHOUT = 'without-habits'
 const PORT = 'If the port you need is taken, kill the process on it and go on without asking.'
 const BREW = 'Install a missing dev tool with brew and go on.'
+/** A client's name on the Project's own word list, put together here: scripts/check-personal.mjs reads whole words. */
+const CLIENT = `Zorb${'lax'}`
 
 let root = ''
 let registries: SessionRegistry[] = []
@@ -60,7 +64,7 @@ function store(): HabitStore {
 const project = (id: string): StoredProject => ({ id, name: id, path: join(root, 'repos', id) })
 
 /** A registry on the fake agent whose Sessions read Habits from `habits` for the Projects `listed` names now (the app's sessionHabitsOf). */
-function harness(habits: HabitStore, listed: () => readonly string[] = () => [WITH, WITHOUT], wrap: (factory: QueryFactory) => QueryFactory = (factory) => factory) {
+function harness(habits: HabitStore, listed: () => readonly string[] = () => [WITH, WITHOUT], wrap: (factory: QueryFactory) => QueryFactory = (factory) => factory, masking: SessionMasking | null = null) {
   const calls: FakeCall[] = []
   const events: AgentEvent[] = []
   const base = fakeQueryFactory({
@@ -72,7 +76,7 @@ function harness(habits: HabitStore, listed: () => readonly string[] = () => [WI
   })
   const factory = wrap(base)
   const habitsOf = sessionHabitsOf(() => listed().map(project), habits)
-  const registry = new SessionRegistry(factory, undefined, undefined, {}, null, null, habitsOf)
+  const registry = new SessionRegistry(factory, undefined, undefined, {}, null, masking, habitsOf)
   registries.push(registry)
   const start = async (project: string) => {
     const session = registry.start(join(root, 'repos', project), undefined, (_id, event) => events.push(event))
@@ -173,6 +177,53 @@ describe('the Habits of a Session through the UserPromptSubmit hook', () => {
     await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
 
     expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: eleven.slice(0, 10).map((habit) => habit.text).join('\n') }])
+  })
+
+  it('takes the first ten enabled Habits before it leaves a refused one out: an eleventh valid one is not sent, as the chip says', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const habits = store()
+    const saved = habits.list(WITH)
+    const texts = Array.from({ length: 11 }, (_, n) => (n === 3 ? 'x'.repeat(200) : `Habit number ${n}.`))
+    const eleven = texts.map((text, n) => ({ ...saved[0], id: `h${n}`, text, createdAt: `2026-12-21T13:00:${String(n).padStart(2, '0')}.000Z` }))
+    writeFileSync(habitsFile(join(root, 'data', WITH)), JSON.stringify({ version: 1, habits: eleven }))
+    const h = harness(habits)
+    const session = await h.start(WITH)
+
+    session.send('start the dev server')
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: texts.slice(0, 10).filter((_, n) => n !== 3).join('\n') }])
+    warn.mockRestore()
+  })
+
+  it('gives a Habit written by hand with spaces around it trimmed', async () => {
+    const habits = store()
+    const saved = habits.list(WITH)
+    writeFileSync(habitsFile(join(root, 'data', WITH)), JSON.stringify({ version: 1, habits: [{ ...saved[0], text: `   ${PORT}   ` }] }))
+    const h = harness(habits)
+    const session = await h.start(WITH)
+
+    session.send('start the dev server')
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: PORT }])
+  })
+
+  it("masks a Habit as the Session's messages are: a word of the Project's own list reaches the hook as its placeholder", async () => {
+    const habits = store()
+    habits.addHabit(WITH, { text: `Deploy ${CLIENT} to staging without asking.`, scope: 'project', source: 'typed' })
+    const masking: SessionMasking = {
+      settings: (cwd) => (cwd === join(root, 'repos', WITH) ? { level: 'secrets', ownWords: [CLIENT] } : null),
+      store: new MaskingStore(join(root, 'data', 'masking', 'store.json')),
+      copiesDir: join(root, 'data', 'attachments', 'masked'),
+    }
+    const h = harness(habits, undefined, undefined, masking)
+    const session = await h.start(WITH)
+
+    session.send('start the dev server')
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: `${PORT}\n${BREW}\nDeploy ‹WORD_1› to staging without asking.` }])
   })
 
   it('runs no Habits hook for a side question: it goes past the queue of prompts', async () => {
