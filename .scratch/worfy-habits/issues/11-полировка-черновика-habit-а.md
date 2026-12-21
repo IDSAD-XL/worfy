@@ -1,7 +1,8 @@
 # 11: Полировка черновика Habit-а: конкретная ситуация, длинный контекст, понятный отказ по лимиту
 
 Type: task
-Status: open
+Status: claimed 2026-12-21T07:28Z
+Branch: worfy-habits/11
 Blocked by: 07
 Source: [spec.md](../spec.md), «Что делаем», 8; эксперимент `evals-history/habits-2026-12/report.md`, «Round 2»;
 max-review Ticket-а 07 (находки low и упрощения)

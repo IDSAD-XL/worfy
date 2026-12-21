@@ -108,7 +108,6 @@ function HabitRow({ habit, over, write }: RowProps) {
 /** The chip and its popover over the Habits Project `projectId` sees. */
 function HabitsChip({ projectId }: { projectId: string }) {
   const [habits, setHabits] = useState<readonly Habit[] | null>(null)
-  const [maxEnabled, setMaxEnabled] = useState(MAX_ENABLED)
   const [open, setOpen] = useState(false)
   const [fresh, setFresh] = useState('')
   /** Where the text of the new Habit's field came from: typed, or a draft from a question until the field is emptied. */
@@ -121,10 +120,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
   const reload = useCallback(
     (): Promise<void> =>
       invoke('habits.list', { projectId }).then((result) => {
-        if (result.ok) {
-          setHabits(result.value.habits)
-          setMaxEnabled(result.value.maxEnabled)
-        } else setError(failureReason('habits.list', result.error))
+        if (result.ok) setHabits(result.value.habits)
+        else setError(failureReason('habits.list', result.error))
       }),
     [projectId],
   )
@@ -210,11 +207,11 @@ function HabitsChip({ projectId }: { projectId: string }) {
     (channel, change) =>
       write(() => (channel === 'habits.remove' ? invoke('habits.remove', { projectId, id: habit.id }) : invoke('habits.update', { projectId, id: habit.id, ...change })), channel)
 
-  // The store gives a message the first maxEnabled enabled Habits in the order of the list (store.ts, enabledFor); a
+  // The store gives a message the first MAX_ENABLED enabled Habits in the order of the list (store.ts, enabledFor); a
   // Project added back may have more enabled, and those past the limit are marked.
-  const sent = new Set((habits ?? []).filter((habit) => habit.enabled).slice(0, maxEnabled).map((habit) => habit.id))
+  const sent = new Set((habits ?? []).filter((habit) => habit.enabled).slice(0, MAX_ENABLED).map((habit) => habit.id))
   const enabled = sent.size
-  const overNote = `not sent: over ${maxEnabled}`
+  const overNote = `not sent: over ${MAX_ENABLED}`
   return (
     <span className="w-habits">
       <Popover
@@ -244,7 +241,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
         <div className="w-habits__head">
           <span className="w-habits__caption">Habits</span>
           <span className="w-habits__summary w-mono" data-testid="habits-summary">
-            {enabled}/{maxEnabled} on
+            {enabled}/{MAX_ENABLED} on
           </span>
         </div>
         {habits !== null && habits.length > 0 ? (

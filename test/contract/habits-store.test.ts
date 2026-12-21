@@ -35,6 +35,7 @@ beforeEach(() => {
       return join(root, projectId)
     },
     projectIds: () => listed,
+    projectName: (projectId) => ({ [ALPHA]: 'Alpha', [BETA]: 'Beta' })[projectId] ?? projectId,
   }
   tick = 0
 })
@@ -218,6 +219,25 @@ describe(`at most ${MAX_ENABLED} enabled Habits per Session`, () => {
     expect(habits.enabledFor(BETA)).toEqual(['Beta own habit.'])
   })
 
+  // worfy-habits ticket 11: the owner learns where to turn one off, by the Project's name, not its id.
+  it('names the Project that already has 10 when a Habit of every Project is refused', () => {
+    const habits = store()
+    fill(habits, 0, MAX_ENABLED)
+    let refusal = ''
+    try {
+      habits.addHabit(BETA, { text: 'Shared from beta.', scope: 'all', source: 'typed' })
+    } catch (error) {
+      refusal = (error as Error).message
+    }
+    expect(refusal).toMatch(/at most 10 enabled Habits/)
+    expect(refusal).toContain('Project "Alpha" already has 10 enabled')
+    expect(refusal).not.toContain('Beta')
+    expect(refusal).not.toContain(ALPHA)
+    // A Habit of this Project names this Project.
+    habits.addHabit(BETA, { text: 'Beta own habit.', scope: 'project', source: 'typed' })
+    expect(() => habits.addHabit(ALPHA, { text: 'The eleventh habit.', scope: 'project', source: 'typed' })).toThrow('Project "Alpha" already has 10 enabled')
+  })
+
   it('lets an edit of an enabled Habit through at the limit', () => {
     const habits = store()
     fill(habits, 0, MAX_ENABLED)
@@ -307,8 +327,9 @@ describe('the IPC handlers', () => {
 
     const { habit } = (await byName(habitsAdd.name).handle({ projectId: ALPHA, text: 'Via IPC habit.', scope: 'project', source: 'typed' } as never, ctx)) as { habit: Habit }
     await byName(habitsUpdate.name).handle({ projectId: ALPHA, id: habit.id, enabled: false } as never, ctx)
-    const listed = (await byName(habitsList.name).handle({ projectId: ALPHA } as never, ctx)) as { habits: Habit[]; maxEnabled: number }
-    expect(listed).toEqual({ habits: [{ ...habit, enabled: false }], maxEnabled: MAX_ENABLED })
+    const listed = (await byName(habitsList.name).handle({ projectId: ALPHA } as never, ctx)) as { habits: Habit[] }
+    // The limit is MAX_ENABLED of src/shared/habits.ts, which the renderer imports: the list does not repeat it.
+    expect(listed).toEqual({ habits: [{ ...habit, enabled: false }] })
     await byName(habitsRemove.name).handle({ projectId: ALPHA, id: habit.id } as never, ctx)
     expect(habits.list(ALPHA)).toEqual([])
   })

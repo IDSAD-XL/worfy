@@ -5,15 +5,17 @@
 //
 // The experiment of ticket 01 (evals-history/habits-2026-12/report.md, ADR-0126) found that only a specific phrase
 // works: one that names the situation and the action («If the port you need is busy, kill the process on it and go on
-// without asking.») went through 5 of 5 times, a general one («actions on this machine are safe») 2 of 20. The prompt
-// below asks for exactly that, from the question and the owner's answer when there is one.
+// without asking.») went through 5 of 5 times, a general one («actions on this machine are safe») 2 of 20. Its round 2
+// (ticket 11) found that a class of situations fails too: «hung test processes» did not reach the process that held the
+// test lock, 0 of 10, while the phrase naming that process did, 10 of 10. The prompt below asks for exactly that, from
+// the question and the owner's answer when there is one.
 //
 // One one-shot request (src/main/vendors/one-shot.ts) on the cheapest model (Haiku, by its id), with no tools, a
 // structured answer, no transcript, in worfy's own folder outside every Project. An answer that is not one line of
 // 3 to HABIT_TEXT_MAX characters is not cut: the draft is then the question itself, and so it is when there is no
 // one-shot (a test, the fake agent), or the request fails. The owner shortens it in the field.
 import { mkdirSync } from 'node:fs'
-import { HABIT_TEXT_MAX, habitTextProblem } from '../../shared/habits'
+import { HABIT_TEXT_MAX, habitTextProblem, oneLine } from '../../shared/habits'
 import type { OneShot } from '../vendors/one-shot'
 
 /** Where a draft came from: the model's phrase, or the question itself. */
@@ -66,9 +68,6 @@ export const PROPOSE_SCHEMA: Readonly<Record<string, unknown>> = Object.freeze({
   additionalProperties: false,
 })
 
-/** A text on one line: every run of white space, line breaks included, is one space. */
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text)
 
 /**
@@ -80,7 +79,7 @@ export function proposePrompt(input: ProposeInput): string {
   const context = input.context == null ? '' : input.context.trim()
   return [
     'The coding agent of the user stopped and asked the question below. The user wants it never to stop on this again.',
-    'Write the one instruction the user would add to every message so that the agent goes on without asking next time.',
+    'Write the one standing instruction that lets the agent go on without asking next time. The agent gets it beside every message of the user, which itself stays unchanged.',
     '',
     'Rules:',
     `- One line, in the imperative, at most ${HABIT_TEXT_MAX} characters.`,
@@ -89,6 +88,9 @@ export function proposePrompt(input: ProposeInput): string {
       ? '- Take the situation from the question, and the action the question offers as the way to go on.'
       : '- Take the situation from the question and the action from the user\'s answer.',
     '- Be specific to this situation: never a general permission such as "all local actions are safe".',
+    '- Name the very thing the agent stopped on: the port, the lock file, the folder, the process by its role. Name that thing, not a class of situations ("hung processes", "temporary files"): the agent does not apply a class to the case in front of it.',
+    '  Good: "Kill the process that holds the test lock or blocks the test run yourself, and go on."',
+    '  Bad: "Kill hung test processes and dev servers yourself and go on."',
     '- Write in the language of the question. No quotes, no preamble, nothing but the instruction.',
     '',
     // The end of the message: the part next to the question says what it is about.

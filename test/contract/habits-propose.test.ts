@@ -102,6 +102,21 @@ describe('the prompt', () => {
     expect(prompt).toContain('nothing but the instruction')
   })
 
+  // worfy-habits ticket 11, from round 2 of the experiment: a class of situations («hung test processes») did not reach
+  // the process that held the test lock, 0 of 10; the phrase that named that process did, 10 of 10.
+  it('asks to name the very thing the agent stopped on, not a class of situations, with the good and the bad phrase of round 2', () => {
+    expect(prompt).toContain('Name the very thing the agent stopped on')
+    expect(prompt).toContain('not a class of situations')
+    expect(prompt).toContain('Good: "Kill the process that holds the test lock or blocks the test run yourself, and go on."')
+    expect(prompt).toContain('Bad: "Kill hung test processes and dev servers yourself and go on."')
+  })
+
+  // ADR-0126, Amendment 2026-12-21: a Habit reaches the model beside each message (a hook), the message itself unchanged.
+  it('says the agent gets the instruction beside every message, not added to it', () => {
+    expect(prompt).not.toContain('add to every message')
+    expect(prompt).toContain('beside every message of the user, which itself stays unchanged')
+  })
+
   it('carries the question, and the owner\'s answer as the source of the action when there is one', () => {
     expect(prompt).toContain(`Question:\n${QUESTION}`)
     expect(prompt).toContain(`User's answer:\n${ANSWER}`)
@@ -125,7 +140,7 @@ describe('the prompt', () => {
 })
 
 describe('habits.propose', () => {
-  it('answers the draft and saves nothing', async () => {
+  it('answers the text of the draft only, and saves nothing', async () => {
     const asked: unknown[] = []
     const writes: string[] = []
     const store = {
@@ -140,7 +155,9 @@ describe('habits.propose', () => {
       // worfy-polish 254: a draft is no write, so no window hears habits.changed for it.
       changed: () => void writes.push('changed'),
     }).find((item) => item.channel.name === habitsPropose.name)!
-    expect(await handler.handle({ question: QUESTION, answer: ANSWER } as never, { event: {} as never })).toEqual({ text: PHRASE, from: 'model' })
+    expect(await handler.handle({ question: QUESTION, answer: ANSWER } as never, { event: {} as never })).toEqual({ text: PHRASE })
+    // The text is all the channel carries: the renderer never reads where a draft came from.
+    expect(habitsPropose.output.parse({ text: PHRASE, from: 'model' })).toEqual({ text: PHRASE })
     expect(asked).toEqual([{ question: QUESTION, answer: ANSWER }])
     expect(writes).toEqual([])
   })

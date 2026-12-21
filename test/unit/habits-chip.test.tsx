@@ -53,7 +53,7 @@ beforeEach(() => {
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
       case 'habits.list':
-        return { habits: habits.map((each) => ({ ...each })), maxEnabled: 10 }
+        return { habits: habits.map((each) => ({ ...each })) }
       case 'habits.add': {
         const added = { ...habit(`h${habits.length + 1}`, String(input['text']).trim()), scope: input['scope'] as Habit['scope'] }
         habits.push(added)

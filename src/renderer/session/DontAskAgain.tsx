@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { oneLine, PROPOSE_CONTEXT_MAX } from '../../shared/habits'
 import { invoke, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { openHabitDraft, useHabitChipOf } from './habits-asks'
@@ -18,8 +19,11 @@ import './dont-ask-again.css'
 // Linked machine (the Habit channels are local) nor for a Session without a Project; and never in a Product Session's
 // chat, whose field has no chip, even while the Session view shows a chip of its Project.
 
-/** The question as one line: the draft when main gives none. */
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+/**
+ * The end of the agent's message before its question, as habits.propose takes it: at most PROPOSE_CONTEXT_MAX
+ * characters (ticket 11). The end, as main keeps the end of it too: the part next to the question says what it is about.
+ */
+const contextEnd = (context: string): string => (context.length > PROPOSE_CONTEXT_MAX ? context.slice(-PROPOSE_CONTEXT_MAX) : context)
 
 export interface DontAskAgainProps {
   projectId: string | null | undefined
@@ -40,7 +44,7 @@ export function DontAskAgain({ projectId, question, answer = null, context = nul
     if (drafting) return
     setDrafting(true)
     try {
-      const result = await invoke('habits.propose', { question, answer: answer !== null && answer.trim() !== '' ? answer : null, ...(context !== null && context.trim() !== '' ? { context } : {}) })
+      const result = await invoke('habits.propose', { question, answer: answer !== null && answer.trim() !== '' ? answer : null, ...(context !== null && context.trim() !== '' ? { context: contextEnd(context) } : {}) })
       if (openHabitDraft(projectId, result.ok ? result.value.text : oneLine(question))) setView('session')
     } finally {
       setDrafting(false)

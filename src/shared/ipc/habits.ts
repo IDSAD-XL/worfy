@@ -9,7 +9,7 @@
 // written only at the screen of the Machine whose Sessions append it. The text is checked in the store, which answers
 // a refusal with its reason; the schemas here only bound the input.
 import { z } from 'zod'
-import { HABIT_SCOPES, HABIT_SOURCES, habitSchema } from '../habits'
+import { HABIT_SCOPES, HABIT_SOURCES, habitSchema, PROPOSE_CONTEXT_MAX } from '../habits'
 import { eventChannel, invokeChannel } from './channels'
 
 const projectId = z.string().min(1)
@@ -17,8 +17,8 @@ const habitId = z.string().min(1).max(200)
 /** Far above HABIT_TEXT_MAX: the store says why a long text is refused, the schema only keeps a huge one out. */
 const text = z.string().max(4096)
 
-/** The Habits a Session of the Project gets, every Project's first, and the most of them a Session takes enabled. */
-export const habitsList = invokeChannel('habits.list', z.object({ projectId }), z.object({ habits: z.array(habitSchema), maxEnabled: z.number().int().positive() }), 'local')
+/** The Habits a Session of the Project gets, every Project's first; the most of them a Session takes enabled is MAX_ENABLED. */
+export const habitsList = invokeChannel('habits.list', z.object({ projectId }), z.object({ habits: z.array(habitSchema) }), 'local')
 
 /** Adds a Habit of the Project or of every Project; refused with the reason for a bad text or one enabled too many. */
 export const habitsAdd = invokeChannel(
@@ -41,12 +41,14 @@ export const habitsRemove = invokeChannel('habits.remove', z.object({ projectId,
 
 /**
  * The draft of a Habit from a question of the agent (src/main/habits/propose.ts): the model's phrase, or the question
- * itself when the model gives none that fits. Saves nothing: the draft only fills the chip's field.
+ * itself when the model gives none that fits; only its text, as nobody reads where it came from. Saves nothing: the
+ * draft only fills the chip's field. The context is the end of the agent's message, cut by the renderer
+ * (DontAskAgain.tsx) to PROPOSE_CONTEXT_MAX.
  */
 export const habitsPropose = invokeChannel(
   'habits.propose',
-  z.object({ question: z.string().min(1).max(20_000), answer: z.string().max(20_000).nullable(), context: z.string().max(100_000).nullable().optional() }),
-  z.object({ text: z.string(), from: z.enum(['model', 'question']) }),
+  z.object({ question: z.string().min(1).max(20_000), answer: z.string().max(20_000).nullable(), context: z.string().max(PROPOSE_CONTEXT_MAX).nullable().optional() }),
+  z.object({ text: z.string() }),
   'local',
 )
 
