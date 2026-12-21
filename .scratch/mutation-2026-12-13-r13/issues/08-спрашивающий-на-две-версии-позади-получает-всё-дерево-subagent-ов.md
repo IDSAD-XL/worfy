@@ -1,7 +1,8 @@
 # 08 — тот, кто спрашивает с версией на две позади, получает всё дерево Subagent-ов, а не чужой patch
 
 Type: task
-Status: claimed 2026-12-13T12:39Z
+Status: done 2026-12-21T02:46Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M7
 

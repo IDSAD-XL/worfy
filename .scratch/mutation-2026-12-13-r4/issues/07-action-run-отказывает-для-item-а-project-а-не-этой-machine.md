@@ -1,7 +1,8 @@
 # 07 — action_run отказывает для item-а Project-а не этой Machine
 
 Type: task
-Status: claimed 2026-12-13T12:47Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M3
 

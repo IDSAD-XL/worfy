@@ -1,7 +1,8 @@
 # 04 — решение приёмки для другой платформы не пишет в evidence commit Stable copy этого Mac
 
 Type: task
-Status: claimed 2026-12-13T12:48Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M7
 

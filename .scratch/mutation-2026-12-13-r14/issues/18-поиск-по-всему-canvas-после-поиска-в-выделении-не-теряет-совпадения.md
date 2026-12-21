@@ -1,7 +1,8 @@
 # 18 — поиск по всему Canvas после поиска в выделении не теряет совпадения
 
 Type: task
-Status: claimed 2026-12-13T13:02Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S27-M12
 

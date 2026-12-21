@@ -1,7 +1,8 @@
 # 13 — Очередь, отложенная Start now, возвращается человеку один раз
 
 Type: task
-Status: claimed 2026-12-13T13:04Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M20 (раздел «Кандидаты из review Epic-а r3»)
 

@@ -1,7 +1,8 @@
 # 13 — Вход другим e-mail в той же организации виден как другой аккаунт
 
 Type: task
-Status: claimed 2026-12-13T13:02Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Branch: mutation-2026-12-13-r12/13
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка SX-1

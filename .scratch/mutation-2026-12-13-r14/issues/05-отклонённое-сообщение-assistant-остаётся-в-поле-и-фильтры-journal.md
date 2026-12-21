@@ -1,7 +1,8 @@
 # 05 — сообщение, которое Assistant не принял, остаётся в поле; Shift+Enter — новая строка; фильтры Journal
 
 Type: task
-Status: claimed 2026-12-13T12:49Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Branch: mutation-2026-12-13-r14/05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S25-M5, S25-M6 и S25-M4

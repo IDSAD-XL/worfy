@@ -1,7 +1,8 @@
 # 15 — отказ main в «New session» виден в разделе Sessions sidebar
 
 Type: task
-Status: claimed 2026-12-13T12:58Z
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S27-M6
 
