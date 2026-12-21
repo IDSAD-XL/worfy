@@ -343,6 +343,24 @@ describe('Project cards', () => {
     expect(tab.shownTabs.getState().byProject[BETA.id]).toBe('work')
   })
 
+  it('a click on «N need you» of a Project that could not be opened says why and opens no Orchestrator', async () => {
+    selectRefusal = 'the Project folder is gone'
+    const tab = await import('../../src/renderer/project-panel/tab')
+    const navigation = await import('../../src/renderer/session/navigation')
+    tab.chooseTab(BETA.id, 'context')
+    navigation.useNavigation.setState({ view: 'canvas', opened: {} })
+    await mountSection('ProjectsSection')
+    await waitFor(() => expect(lineOf(BETA.id)).toBe('1 busy·1 need you'))
+    await act(async () => {
+      fireEvent.click(partOf(BETA.id, 'need-you'))
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('the Project folder is gone')
+    expect(asked.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: BETA.id }])
+    expect(asked.filter((call) => call.channel === 'orchestrator.open')).toEqual([])
+    expect(navigation.useNavigation.getState().view).toBe('canvas')
+    expect(tab.shownTabs.getState().byProject[BETA.id]).not.toBe('work')
+  })
+
   it('a click elsewhere on the card only opens the Project, as before', async () => {
     const navigation = await import('../../src/renderer/session/navigation')
     navigation.useNavigation.setState({ view: 'canvas' })

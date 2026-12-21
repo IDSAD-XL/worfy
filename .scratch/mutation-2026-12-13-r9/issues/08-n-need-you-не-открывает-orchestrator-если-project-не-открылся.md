@@ -1,7 +1,7 @@
 # 08 — «N need you» не открывает Orchestrator, если Project не открылся
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:43Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M6
 
@@ -44,7 +44,9 @@ view и шлёт `orchestrator.open`, который стартует Orchestrat
       в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/shell/sidebar/ProjectsSection.tsx`) и записывает оба exit code как
       evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx` exit 0 without the mutant, exit 1 with return fail(failure) -> fail(failure) at ProjectsSection.tsx:591 · mac - · 4994d51b29ce9e193867dcbd9f2fdae27113e13b
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/sidebar-all-projects.test.tsx` exit 0, 17 passed; only a new test added · mac - · 4994d51b29ce9e193867dcbd9f2fdae27113e13b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,13 @@ view и шлёт `orchestrator.open`, который стартует Orchestrat
 - `src/renderer/projects/useProjects.ts` — `openProject` (`:148`).
 - `src/renderer/session/navigation.ts` — `openOrchestrator` (`:290`): Session view и `orchestrator.open`.
 - `test/unit/sidebar-all-projects.test.tsx` — `selectRefusal` (`:68`), stub `projects.select` (`:101`), `mountSection` (`:131`), test отказа открытия (`:185`), test «N need you» (`:327`).
+
+## Итог
+
+- Новый test в `test/unit/sidebar-all-projects.test.tsx`, блок «Project cards», сразу после test-а «N need you»
+  (`:346`): `projects.select` отвечает отказом «the Project folder is gone», клик по «need you» карточки beta
+  показывает alert с этой причиной, `orchestrator.open` не уходит, вид остаётся `canvas`, вкладка панели beta — не Work.
+- Код верен и сейчас: правки в `src/renderer/shell/sidebar/ProjectsSection.tsx` нет. Существующие test-ы не тронуты.
+- Mutant-ы: M6 `return fail(failure)` → `fail(failure)` — exit 1 (уходит `orchestrator.open`); `return fail(failure)` →
+  `return` — exit 1 (alert не найден); без mutant-ов — exit 0, 17 из 17.
+- Code story: [stories/08-…](../stories/08-n-need-you-не-открывает-orchestrator-если-project-не-открылся.md).
