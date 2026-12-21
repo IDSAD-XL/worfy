@@ -66,8 +66,10 @@ Codex исполняет те же hook-и. По spec Epic-а Orchestrator пр�
   «окей, тогда так и делаем»; закрывает «Открытый вопрос владельцу — место вставки»; Epic `worfy-habits`, Ticket 03).
   - **Решение.** Включённые Habit-ы доходят до модели как `additionalContext` hook-а `UserPromptSubmit`, по одному на
     строку, а не хвостом в тексте сообщения. Текст владельца остаётся как есть везде: в событии `prompt`, в очереди, в
-    сообщении для модели и в transcript-е. У Claude это программный hook (callback) в options Agent SDK; у Codex — тоже
-    hook, точный путь выбирает Ticket 03 по spike-у `spike/habits-03-hook` (`.scratch/worfy-habits/spikes/03-hook.md`).
+    сообщении для модели и в transcript-е. У Claude это программный hook (callback) в options Agent SDK. У Codex путь
+    выбрал Ticket 03 по spike-у `spike/habits-03-hook` (`.scratch/worfy-habits/spikes/03-hook.md`, draft PR #3194):
+    тот же список вне текста владельца — в `developerInstructions` при старте процесса и `thread/inject_items` при
+    изменении списка.
     Пункты 1, 3 и 5 решения в силе. Пункт 2 заменён этим: Habit-ы больше не дописываются в сообщение. Пункт 4 в силе по
     смыслу (чат и история показывают текст владельца), но запись хвостов и вырез при чтении больше не нужны.
   - **Доказательства** — второй раунд эксперимента
@@ -82,12 +84,13 @@ Codex исполняет те же hook-и. По spec Epic-а Orchestrator пр�
       Ticket 05 снят; Ticket 04 сужен до пробела Masking.
     - Пробел Masking — строка `MODEL_LINE` (`src/main/agent/session/masking.ts`) видна при повторном открытии истории —
       закрывается сам по себе, Ticket-ом 04, а не тем же вырезом, что Habit-ы.
-    - У Codex hook требует одобрения: hook из `config` или `hooks.json` Codex запускает только после доверия к его hash
-      (одобрение владельца в `/hooks`). Путь Codex в Ticket-е 03 включает этот шаг или берёт путь без hook-а, который
-      spike назвал (`developerInstructions`, `thread/inject_items`), с объяснением. Запись в `hooks.json` в `CODEX_HOME`
-      пользователя отклонена (ADR-0005).
+    - У Codex hook требует шага доверия: hook из `config` или `hooks.json` Codex запускает только после одобрения его
+      hash владельцем в `/hooks`, и команда должна быть постоянным скриптом worfy; `hooks.json` лежит в `CODEX_HOME`
+      пользователя (ADR-0005). Поэтому Codex получает Habit-ы без hook-а: `developerInstructions` на старте процесса и
+      `thread/inject_items` при изменении списка — без одобрения; поля для контекста на каждый turn у Codex нет.
+      Элемент `inject_items` остаётся в истории Codex.
     - Claude Code пишет `additionalContext` в transcript отдельным вложением `hook_additional_context` рядом с записью
-      `user`; как его показывает чат, решает Ticket 03.
+      `user`; сейчас чат при повторном открытии показывает его строкой hook-а — показать или скрыть, решает Ticket 03.
     - Hook получает только prompt главного потока: побочный вопрос (`askAside`), one-shot вызовы и Subagent-ы
       Habit-ов не получают, как и раньше.
     - Черновик Habit-а из вопроса агента (Ticket 07) должен называть конкретную ситуацию, а не общий класс

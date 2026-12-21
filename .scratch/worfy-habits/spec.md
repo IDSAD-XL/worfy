@@ -26,7 +26,7 @@ hook `UserPromptSubmit`, текст сообщения не меняется («
   получает вместе с каждым сообщением Session-а; само сообщение не меняется. Пример: «Если нужный порт занят — убей процесс
   на нём и продолжай, не спрашивая.» У Habit-а есть область действия: один Project или все Project-ы.
 - **Hook Habit-ов** — включённые Habit-ы по одному на строку в `additionalContext` hook-а `UserPromptSubmit` на каждом
-  сообщении (решение владельца 2026-12-21, ADR-0126, Amendment). Текст владельца не меняется нигде: ни для модели, ни
+  сообщении (решение владельца 2026-12-21, ADR-0126, Amendment); у Codex — тот же список developer-контекстом. Текст владельца не меняется нигде: ни для модели, ни
   в чате, истории, поиске и у других читателей transcript-а. Прежний термин «Дописывание» (хвост в тексте сообщения)
   снят.
 
@@ -66,8 +66,10 @@ Opus, Sonnet и Codex, 380 запусков) подтвердил это, и в�
    инструмента агента, ни Card API, ни MCP для записи нет.
 2. **Hook `UserPromptSubmit`** (Ticket 03; решение владельца 2026-12-21). Claude — программный (callback) hook в
    options Agent SDK (`src/main/vendors/claude/options.ts`): на каждом prompt-е главного потока читает включённые
-   Habit-ы Project-а Session-а и отдаёт их `additionalContext`, по одному на строку. Codex — тоже hook; точный путь и
-   шаг одобрения hook-а выбирает Ticket 03 по spike-у `spike/habits-03-hook`. Общий шов для обоих Vendor-ов: Project
+   Habit-ы Project-а Session-а и отдаёт их `additionalContext`, по одному на строку. Codex — без hook-а (hook Codex
+   требует одобрения владельца в `/hooks`): `developerInstructions` при старте процесса и `thread/inject_items` при
+   изменении списка (spike `spike/habits-03-hook`, draft PR #3194). Как чат показывает строку hook-а с Habit-ами при
+   повторном открытии — показать или скрыть — решает Ticket 03. Общий шов для обоих Vendor-ов: Project
    по `cwd` среди известных Machine, фильтр `habitTextProblem` (до 120 знаков, одна строка), не больше 10 строк; Habit-ы
    убранного Project-а не идут. Текст владельца в событии `prompt`, очереди, сообщении для модели и transcript-е не
    меняется — записи «что дописано» и выреза при чтении нет. Побочный вопрос (`askAside`), one-shot вызовы и
@@ -106,8 +108,11 @@ Opus, Sonnet и Codex, 380 запусков) подтвердил это, и в�
    Доказательства: hook равен тексту сообщения в 17 из 18 пар «модель × сценарий» (Opus, Sonnet, Codex; 380 запусков);
    единственный разрыв (Opus, зависший test) закрыла точная формулировка — 10/10 в обоих местах
    (`evals-history/habits-2026-12/report.md`, «Round 2»; ADR-0126, Amendment 2026-12-21). Следствия: Ticket 03
-   переписан под hook, Ticket 04 сужен до `MODEL_LINE`, Ticket 05 снят, добавлен Ticket 11; у Codex hook требует
-   одобрения владельца.
+   переписан под hook, Ticket 04 сужен до `MODEL_LINE`, Ticket 05 снят, добавлен Ticket 11. Codex: hook требует
+   одобрения владельца, поэтому по spike-у — `developerInstructions` и `thread/inject_items` (Ticket 03).
+5. **Открыто (не решение): guard на файлы Habit-ов для Session-ов с человеком.** Session-ы Autopilot закрыты guard-ом
+   данных worfy (`src/main/agent/auto-approve/roots.ts:155`); у Session-ов с человеком агент может переписать
+   `habits.json`. Фильтр шва Ticket-а 03 ограничивает вред; выбор — за владельцем (Ticket 03, «Открытый вопрос»).
 
 ## Границы
 
@@ -137,7 +142,7 @@ Opus, Sonnet и Codex, 380 запусков) подтвердил это, и в�
 | 02 | `src/shared/habits.ts`, `src/main/habits/store.ts`, `src/shared/ipc/habits.ts`, `test/contract/habits-store.test.ts`, `docs/features/habits.md` | no | 1 |
 | 06 | `src/renderer/session/composer/Habits.tsx`, `src/renderer/session/composer/Pickers.tsx`, `src/renderer/palette/commands.ts`, `test/unit/habits-chip.test.tsx` | no | 2 (влит) |
 | 07 | `src/renderer/session/QuestionCard.tsx`, `src/renderer/session/Transcript.tsx`, `src/main/habits/propose.ts`, `test/contract/habits-propose.test.ts` | no | 3 (влит) |
-| 03 | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/session.ts`, `src/main/vendors/session.ts`, `src/main/agent/session.ts`, `src/main/agent/session/types.ts`, `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts`, `src/main/vendors/codex/session.ts`, `src/shared/transcript/parse.ts`, `test/contract/habits-hook.test.ts` | no | 4 |
+| 03 | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/session.ts`, `src/main/vendors/session.ts`, `src/main/agent/session.ts`, `src/main/agent/session/types.ts`, `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts`, `src/main/vendors/codex/session.ts`, `src/main/vendors/codex/mcp.ts`, `src/shared/transcript/parse.ts`, `test/contract/habits-hook.test.ts` | no | 4 |
 | 11 | `src/main/habits/propose.ts`, `src/main/habits/store.ts`, `src/main/ipc/habits.ts`, `src/shared/habits.ts`, `src/shared/ipc/habits.ts`, `src/renderer/session/DontAskAgain.tsx`, `src/renderer/session/habits-asks.ts`, `src/renderer/session/HabitsChip.tsx`, `test/contract/habits-propose.test.ts`, `test/contract/habits-store.test.ts` | no | 4 |
 | 04 | `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/main/agent/session/masking.ts`, `test/unit/masking-model-line-history.test.ts` | no | 5 |
 | 05 | — (снят 2026-12-21: hook, вырезать нечего) | no | — |

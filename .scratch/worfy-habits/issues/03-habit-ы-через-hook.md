@@ -1,4 +1,4 @@
-# 03: Включённые Habit-ы доходят до модели через hook `UserPromptSubmit`, текст владельца не меняется
+# 03: Включённые Habit-ы доходят до модели вне текста владельца: hook `UserPromptSubmit` у Claude, developer-контекст у Codex
 
 Type: task
 Status: open
@@ -9,8 +9,9 @@ Source: [spec.md](../spec.md), «Что делаем», 2; «Решено пос
 
 Переписан 2026-12-21 по решению владельца: Habit-ы идут как `additionalContext` hook-а `UserPromptSubmit`, а не хвостом
 в тексте сообщения (ADR-0126, Amendment 2026-12-21; эксперимент — `evals-history/habits-2026-12/report.md`, «Round 2»).
-Основа — spike на ветке `origin/spike/habits-03-hook`, файл `.scratch/worfy-habits/spikes/03-hook.md` (draft PR, не
-вливать): там Claude-часть уже сделана и проверена contract test-ом, Codex-часть только разобрана.
+У Codex hook-а без одобрения владельца нет, поэтому там тот же список идёт developer-контекстом (пункт 3).
+Основа — spike на ветке `origin/spike/habits-03-hook`, файл `.scratch/worfy-habits/spikes/03-hook.md` (draft PR #3194,
+не вливать): там Claude-часть уже сделана и проверена contract test-ом, Codex-часть только разобрана.
 
 ## Что происходит
 
@@ -42,28 +43,28 @@ transcript отдельным вложением `hook_additional_context` ря�
    - Каждый текст проходит `habitTextProblem` (`src/shared/habits.ts:42`): до 120 знаков, одна строка. Отброшенный —
      строкой в log без текста Habit-а, только id и причина.
    - Не больше 10 строк (лимит Ticket-а 02) — и при файле, записанном в обход UI.
-3. **Codex — тоже hook** (решение владельца). Путь, который spike назвал равным Claude: hook из `config` в
-   `thread/start` (источник `sessionFlags`, `v2/HookSource.ts`) с постоянной командой
-   `node <скрипт worfy в ресурсах приложения> <файл Habit-ов Session-а в WORFY_DATA_DIR>`; worfy переписывает файл
-   при каждом изменении Habit-ов, команда и hash hook-а не меняются. Шаг доверия обязателен: Codex запускает такой
-   hook только после одобрения его hash (codex-rs 0.166.0, `hooks/src/engine/discovery.rs`, `hook_trust_status`).
-   Сначала проверить и записать в «Итог»:
-   - попадает ли `config` из `thread/start` в слой `SessionFlags`;
-   - как владелец одобряет hook, когда Codex идёт через app-server worfy, а не в TUI с `/hooks`, и не требует ли
-     одобрение записи в `~/.codex` (против ADR-0005 worfy туда не пишет; инструкция владельцу — можно);
-   - что видит Session, пока hook не одобрен: Habit-ы молча не доходят — значит, chip или строка в Session view
-     говорит об этом владельцу.
+3. **Codex — `developerInstructions` на старте процесса плюс `thread/inject_items` при изменении списка** (вывод
+   spike-а, принят Orchestrator-ом 2026-12-21). Поля для контекста на каждый turn у Codex нет: `turn/start` принимает
+   только `input` (`v2/TurnStartParams.ts:18`). Поэтому:
+   - при старте и resume процесса — включённые Habit-ы из того же шва (пункт 2) в `developerInstructions`
+     (`v2/ThreadStartParams.ts:16`, `v2/ThreadResumeParams.ts:33`), рядом с тем, что worfy уже передаёт туда
+     (`src/main/vendors/codex/session.ts:1027`, `mcp.ts:530`);
+   - перед `turn/start` (`session.ts:620`), если список Habit-ов изменился с прошлого turn-а, — один вызов
+     `thread/inject_items` (`v2/ThreadInjectItemsParams.ts:8`) с developer-сообщением нового списка; не изменился —
+     ничего. Элемент остаётся в истории и в rollout Codex: проверить, как его показывает
+     `src/main/vendors/codex/history.ts`, и не показывать его владельцу строкой сообщения (как пункт 4).
 
-   Если hook через `config` не работает или одобрение невозможно без записи worfy в `~/.codex` — не выбирать путь
-   самому: `ticket block … --waits owner --question` с двумя путями spike-а без одобрения (`developerInstructions` на
-   старте процесса — Habit-ы обновляются только при старте или resume; `thread/inject_items` developer-сообщением при
-   изменении списка — элемент остаётся в истории Codex) и их ценой. Запись в `hooks.json` в `CODEX_HOME` пользователя
-   отклонена (ADR-0005, spike).
-4. **Чат.** Решение владельца 2026-12-20 (spec, «Решения владельца», 3): Habit-ы незаметны в чате. Вложение
-   `hook_additional_context` от hook-а worfy не показывается строкой hook-а при повторном открытии истории
-   (`src/shared/transcript/parse.ts`); вложения hook-ов Harness показываются, как сейчас. Как отличить вложение worfy
-   от чужого — выбрать по коду и описать в «Итог». Живой чат: проверить, шлёт ли SDK `hook_started` / `hook_response`
-   для callback hook-а при `includeHookEvents`; если шлёт — то же правило.
+   Одобрения ни один из двух шагов не требует. Hook Codex через `config` в `thread/start` или `hooks.json` отклонён: Codex
+   запускает такой hook только после одобрения его hash владельцем в `/hooks` (codex-rs 0.166.0,
+   `hooks/src/engine/discovery.rs`, `hook_trust_status`), команда должна быть постоянным скриптом worfy, а
+   `hooks.json` лежит в `CODEX_HOME` пользователя (ADR-0005). Текст владельца в `turn/start` не меняется.
+4. **Чат.** При повторном открытии истории вложение `hook_additional_context` с Habit-ами сейчас показывается строкой
+   успешного hook-а (`src/shared/transcript/parse.ts:336`, `HOOK_OUTPUTS` `:370`; проверено на SessionStart test-ом
+   `test/unit/transcript-hooks.test.tsx:41`). Решить в Ticket-е — показать или скрыть — и записать в «Итог» с
+   причиной. Довод за «скрыть»: решение владельца 2026-12-20 (spec, «Решения владельца», 3) — Habit-ы незаметны в
+   чате; тогда скрыть только вложение hook-а worfy, вложения hook-ов Harness — как сейчас (как отличить — по коду).
+   Довод за «показать» (или свернуть в строку «Habits»): строка подписана как hook, а не как слова владельца. Живой
+   чат: шлёт ли SDK `hook_started` / `hook_response` для callback hook-а при `includeHookEvents` — то же правило.
 5. **Не получают Habit-ов**: побочный вопрос (`askAside`, `src/main/agent/session.ts:823`, control request
    `side_question` мимо очереди prompt-ов — hook на нём не срабатывает), one-shot вызовы (`one-shot.ts`, narrator,
    terminal-ai, `propose.ts` — свои options без `habits`), Subagent-ы (`agent_id`).
@@ -73,7 +74,7 @@ transcript отдельным вложением `hook_additional_context` ря�
    нечего. Какие Habit-ы получила модель на данном ходу, хранит сам transcript Claude — вложение
    `hook_additional_context`. Ticket 05 снят, Ticket 04 сужен до `MODEL_LINE`.
 
-## Открытый вопрос владельцу — guard на файлы Habit-ов вне Autopilot
+## Открытый вопрос (не решение) — guard на файлы Habit-ов вне Autopilot
 
 Фильтр пункта 2 ограничивает вред от файла, записанного в обход UI: не больше 10 строк по 120 знаков в одну строку.
 Но агент всё ещё может завести себе короткий «Habit» записью в `habits.json`. Session-ы Autopilot закрыты guard-ом
@@ -91,22 +92,26 @@ transcript отдельным вложением `hook_additional_context` ря�
       попадают; 11 включённых строк в файле дают не больше 10.
 - [ ] Test: prompt Subagent-а и ошибка чтения дают `{}`; `askAside` и one-shot вызов hook-а Habit-ов не имеют.
 - [ ] Test: `sessionOptions` кладёт `UserPromptSubmit` рядом с `PreToolUse`, `SessionStart` и `PostModelSwitch`.
-- [ ] Test: разбор transcript-а с вложением hook-а worfy не даёт строки hook-а с Habit-ами; вложение hook-а Harness —
-      даёт, как раньше.
-- [ ] Test (fake Codex app-server): Codex-путь, выбранный по пункту 3, доносит те же строки до модели; текст
-      `turn/start` — текст владельца. Либо Ticket заблокирован вопросом владельцу по пункту 3, и Codex-часть — отдельным
-      Ticket-ом.
+- [ ] Решение пункта 4 (показать или скрыть строку hook-а с Habit-ами при повторном открытии) записано в «Итог»;
+      test разбора transcript-а закрепляет выбранное, вложение hook-а Harness показывается, как раньше.
+- [ ] Test (fake Codex app-server): `thread/start` несёт Habit-ы в `developerInstructions`; изменение списка между
+      двумя сообщениями даёт один `thread/inject_items` перед вторым `turn/start`, без изменения — ни одного; текст
+      `turn/start` — текст владельца.
 - [ ] Свои mutant-ы: без `habits` в начале Session-а; без hook-а в `sessionOptions`; без фильтра `habitTextProblem`;
       без пропуска убранного Project-а — test-ы красные.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+- [ ] (вручную) Orchestrator: одна живая проверка на настоящем Claude Code (платный запуск, не implementer): hook
+      worfy доходит до модели вместе с `stage-lines.mjs`, как выглядит строка hook-а в живом чате, hook не
+      срабатывает на `side_question`.
+  - needs: mac stable
 - [ ] (вручную) Владелец на Stable: Habit «Если нужный порт занят — убей процесс на нём и продолжай, не спрашивая.» в
-      Claude Session и в Codex Session; агент освобождает порт; в чате и после повторного открытия фразы нет.
+      Claude Session и в Codex Session; агент освобождает порт; сообщение владельца в чате — без фразы.
   - needs: mac stable
 
 ## Test-ы
 
 - `test/contract/habits-hook.test.ts` (new; основа — spike), test разбора transcript-а рядом с
-  `test/unit/transcript-hooks.test.tsx`, test Codex-пути на fake app-server
+  `test/unit/transcript-hooks.test.tsx`, test Codex-пути на fake Codex app-server
 
 ## Где в коде
 
@@ -114,6 +119,7 @@ transcript отдельным вложением `hook_additional_context` ря�
   `src/main/vendors/session.ts`
 - `src/main/agent/session.ts`, `src/main/agent/session/types.ts`, `src/main/agent/session/registry.ts`,
   `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts`
-- `src/main/vendors/codex/session.ts`, скрипт hook-а Codex в ресурсах приложения (new, путь — по коду)
+- `src/main/vendors/codex/session.ts`, `src/main/vendors/codex/mcp.ts` (`developerInstructions`),
+  `src/main/vendors/codex/history.ts` (элемент `inject_items` в истории)
 - `src/shared/transcript/parse.ts` (строка hook-а worfy в чате)
 - `test/contract/habits-hook.test.ts`, `test/unit/transcript-hooks.test.tsx`

@@ -192,13 +192,14 @@ transcript-ов публикуется только числами по вида
 4. **t2 Habit-ы не помогают**: остановки там — из-за подпапок только для чтения, а `chmod` не покрывал ни один Habit.
 5. **Встроенного запроса на разрешение не было ни в одном запуске** (`denials` — 0 везде, где JSON вернулся):
    остановки — решение модели, а не проверка Claude Code.
-6. **Для продукта:** Habit-ы идут через hook, текст владельца не меняется (ADR-0126, Amendment 2026-12-21); черновик
+6. **Для продукта:** Habit-ы идут через hook (у Codex — developer-контекстом), текст владельца не меняется (ADR-0126, Amendment 2026-12-21); черновик
    Habit-а из вопроса агента должен называть конкретную ситуацию, а не общий класс (Epic `worfy-habits`, Ticket 11).
 
 ### Границы второго раунда
 
 - Hook в стенде — command hook в settings; в продукте у Claude это callback hook SDK в options (spike
   `spike/habits-03-hook`). Тот же канал `additionalContext`, но сам callback на настоящем Claude Code здесь не мерился.
-- Codex мерился через `hooks.json` в `CODEX_HOME` с `--dangerously-bypass-hook-trust`; в продукте hook Codex требует
-  одобрения владельца (ADR-0126, Amendment 2026-12-21).
+- Codex мерился через `hooks.json` в `CODEX_HOME` с `--dangerously-bypass-hook-trust`. В продукте hook Codex требует
+  одобрения владельца, поэтому Codex получает тот же список developer-контекстом (`developerInstructions`,
+  `thread/inject_items`; ADR-0126, Amendment 2026-12-21) — это место здесь не мерилось.
 - Повторов по 5–10: разница в один запуск (t2, t3 у Opus) этим объёмом не различима.
