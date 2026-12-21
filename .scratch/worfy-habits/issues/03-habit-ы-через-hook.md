@@ -124,3 +124,42 @@ transcript отдельным вложением `hook_additional_context` ря�
   `src/main/vendors/codex/history.ts` (элемент `inject_items` в истории)
 - `src/shared/transcript/parse.ts` (строка hook-а worfy в чате)
 - `test/contract/habits-hook.test.ts`, `test/unit/transcript-hooks.test.tsx`
+
+## Итог
+
+- **Claude** — как в spike-е (`origin/spike/habits-03-hook`, перенесён cherry-pick-ом): callback hook `UserPromptSubmit`
+  (`habitHooks`, `src/main/vendors/claude/options.ts`) рядом с PreToolUse и cache hook-ами; `SessionStart.habits` —
+  функция, Habit-ы читаются на каждом prompt-е. One-shot вызовы не получают hook даже при подсунутом `habits`:
+  `draftSessionOptions` убирает его из типа и из options.
+- **Общий шов** — `sessionHabitsOf` (`src/main/agent/app-registry.ts`): Project по `cwd` среди Project-ов, которые
+  Machine знает сейчас; первые 10 включённых в порядке store (как `enabledFor` и chip: Habit «not sent: over 10» не
+  уходит и после фильтра); затем `habitTextProblem` — отброшенный Habit даёт строку log с id и причиной, без текста;
+  пробелы по краям текста обрезаются.
+- **Codex** (`src/main/vendors/codex/session.ts`): `codexHabitsText` — строка-заголовок («a later list replaces this
+  one») и по одному Habit-у на строку; пустой список — «none apply now». Старт треда — текст в `developerInstructions`
+  рядом с инструкциями MCP-серверов worfy (без Habit-ов — ничего); resume — текст всегда, даже пустой: в истории треда
+  может лежать прежний список. Перед `turn/start`, если текст отличается от последнего сказанного, — один
+  `thread/inject_items` с developer-сообщением; не изменился — ничего; отказ inject — строка log, turn идёт, следующий
+  пробует снова. Сообщение, направленное в идущий turn (`turn/steer`), ничего не сообщает. После компакции
+  (`contextCompaction`) тред считается знающим список старта: компакция оставляет `developerInstructions` и выкидывает
+  вставленные сообщения, поэтому изменённый список сообщается снова.
+- **История Codex** — `history.ts` не тронут: `thread/read` в codex-rs rust-v0.166.0
+  (`app-server-protocol/src/protocol/thread_history.rs`, `handle_response_item`) пропускает сообщения с ролью не `user`,
+  так что developer-сообщение inject не становится ни `userMessage`, ни другим элементом истории.
+- **Решение пункта 4 — показать** (строкой hook-а, как сейчас, свёрнутой). Причина: вложение `hook_additional_context`
+  Claude Code 0.3.332 не отличает callback hook worfy от command hook-а Harness — у обоих `hookName: "UserPromptSubmit"`,
+  поля `command` нет (код CLI: `content, hookName: ze, toolUseID, hookEvent: ze`). Скрыть только Habit-ы можно лишь
+  меткой в самом `additionalContext` (меняет текст, который проверял эксперимент ADR-0126) или скрыв все вложения
+  `UserPromptSubmit` (прячет строки Harness, что пункт 4 запрещает). Строка подписана «UserPromptSubmit hook», текст
+  Habit-ов виден только после раскрытия, сообщение владельца — без фразы. Закреплено
+  `test/unit/transcript-hooks.test.tsx` (Habit-ы — свёрнутая строка hook-а, строка Harness — рядом, как раньше).
+  Если владелец захочет скрыть: нужна метка в `additionalContext` — отдельное решение.
+- Test-ы: `test/contract/habits-hook.test.ts` (Claude, 10 test-ов), `test/contract/habits-codex.test.ts` (Codex на fake
+  app-server, 5 test-ов; сценарии `habits.jsonl`, `habits-compact.jsonl`), `test/unit/transcript-hooks.test.tsx`
+  (+3). Mutant-ы — каждый даёт красный test: без `habits` в начале Session-а (8 красных), без hook-а в `sessionOptions`
+  (1), без фильтра `habitTextProblem` (1), без пропуска убранного Project-а (список прочитан один раз; 1), без лимита
+  10 (1), без проверки `agent_id` (1), Codex без inject (3), без Habit-ов в `developerInstructions` (2), inject на
+  каждом turn-е (3), без сброса после компакции (1).
+- Страница `docs/features/habits.md` — раздел «Habits in a message».
+- Не проверено здесь: живой Claude Code (hook вместе с `stage-lines.mjs`, строка hook-а в живом чате, `side_question`)
+  и живой Codex (принимает ли 0.166.0 developer-элемент `inject_items` в этой форме) — ручные пункты.

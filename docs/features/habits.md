@@ -1,9 +1,9 @@
 # Habits
 
 A **Habit** is one short phrase of the owner, an instruction such as "If the port you need is taken, kill the process
-on it and go on without asking." A Habit is meant to be appended to the owner's messages of a Session, so that the model
-takes it as the owner's own words. This page covers how Habits are stored, what limits they have and where the owner
-manages them; the store does not yet feed any message. New to the terms: start with [Concepts](concepts.md).
+on it and go on without asking." The enabled Habits of a Session's Project go to the model with each of the owner's
+messages, beside the owner's text and never inside it. This page covers how Habits are stored, what limits they have,
+how they reach the model and where the owner manages them. New to the terms: start with [Concepts](concepts.md).
 
 ## Habit
 
@@ -44,7 +44,7 @@ A Habit is worfy's own state ([ADR-0005](../adr/0005-worfy-own-state-inventory.m
 never in a repository. The Habits of a Project lie in `habits.json` of the Project's data folder, next to its settings;
 the Habits of every Project lie in `habits.json` of worfy's data folder. A change of scope moves the Habit from one file
 to the other and keeps its id, source and creation time. The new file is written first and the Habit leaves the old one
-after, so a failed write leaves it in both files, never in neither; a Habit found in both is shown and appended once,
+after, so a failed write leaves it in both files, never in neither; a Habit found in both is shown and sent once,
 as the file of every Project has it, and its next change or removal clears the other copy.
 
 Both files are written as the other settings files are: to a temporary file in the same folder, then renamed over the
@@ -65,6 +65,63 @@ list.
 - Tests: `test/contract/habits-store.test.ts`, which also checks the event after each write, that no other channel,
   Card API operation or canvas tool names a Habit, that nothing outside the IPC handlers calls the store's writes and that no module outside the
   store names `habits.json`.
+
+## Habits in a message
+
+### Behaviour
+
+**What the model gets.** Each message the owner sends a Session, from the input field, a Card, Autopilot, the
+Orchestrator or a Product Session, reaches the model with the enabled Habits of the Session's Project, one per line, at
+most 10: those of every Project first, then the Project's own, as the chip counts them. They are read again for each
+message, so a Habit turned on or off reaches the next message of a Session that already runs. The owner's text is never
+changed: the message in the chat, the queue, the transcript, search and the Session's name hold it as it was typed.
+
+**Who gets none.** A Session in no Project, a Session whose Project was removed from the list (its Habit file is not
+read), a Subagent, a side question (`/btw`) and worfy's one-shot requests (the draft of a Habit or of a Project's
+profile, a Code story, the terminal's AI, the narrator) get no Habits.
+
+**A file edited by hand.** The Habit files lie in worfy's data folder, where a hand edit or an agent could write a text
+the store's own checks would refuse. Before a message, a Habit whose text is not one line of 3 to 120 characters is
+left out, and a line goes to the log with its id and the reason, never its text; more than 10 enabled give the first 10.
+
+**In the chat.** A Claude Session's transcript keeps the Habits a message got as the context of a `UserPromptSubmit`
+hook, next to the owner's message, not in it. Reopened, the chat shows it as a folded hook row, «UserPromptSubmit
+hook», whose Habits show only when the row is opened, as it shows the context of the Harness's own hooks: the transcript
+does not say which hook gave which context. A Codex Session's history shows nothing of them.
+
+### How it works
+
+**Claude.** The Agent SDK options of every Session's query carry a `UserPromptSubmit` callback hook next to the
+PreToolUse and cache hooks. Claude Code runs it on each prompt of the main thread, before the model reads it, together
+with the Harness's own `UserPromptSubmit` hooks; each hook's context reaches the model on its own. The hook answers with
+the Habits as `additionalContext`; with no Habits, a prompt of a Subagent, or Habits that cannot be read, it answers
+nothing and the prompt goes on as without it. Being a callback in worfy's own process, it needs no approval in Claude
+Code's `/hooks`.
+
+**Codex.** Codex has no field for context of one turn, and runs a hook only after the owner trusts it in its `/hooks`,
+so the Habits go as developer context instead. The thread's start gets them in `developerInstructions`, next to the
+instructions of worfy's MCP servers; a resumed thread gets the current list even when it is empty, as its history may
+hold an earlier one. Before a turn starts, when the list changed since the thread was last told, worfy appends one
+developer message with the new list (`thread/inject_items`); the message says that a later list replaces an earlier one,
+and an empty list says that none apply any more. An unchanged list sends nothing. A message steered into a running turn
+tells nothing. A compaction keeps the start's `developerInstructions` and drops the appended messages, so after it the
+next turn tells the list again when it differs from the start's. Codex keeps that message in the thread's history, and its `thread/read` does not return developer
+messages, so the history shows none of it.
+
+### Implementation
+
+- `src/main/agent/app-registry.ts`: `sessionHabitsOf`, the one seam both Vendors read the Habits through: the Project
+  by the Session's folder among the Projects the Machine lists now, the first 10 enabled, the text check and its log line.
+- `src/main/agent/session.ts`: every process of a Session reads its Habits at each prompt (`SessionStart.habits` in
+  `src/main/vendors/session.ts`).
+- `src/main/vendors/claude/options.ts`: `habitHooks`, the `UserPromptSubmit` hook; one-shot requests
+  (`draftSessionOptions`) never carry it. `src/main/vendors/claude/query.ts` and `src/main/agent/fake-query.ts` run it on
+  the fake agent of tests and e2e runs.
+- `src/main/vendors/codex/session.ts`: `codexHabitsText`, the start's `developerInstructions` and the
+  `thread/inject_items` before a turn.
+- `src/shared/transcript/parse.ts`: the hook row of a reopened Claude chat.
+- Tests: `test/contract/habits-hook.test.ts` (Claude, on the fake agent), `test/contract/habits-codex.test.ts` (Codex,
+  on the fake app-server), `test/unit/transcript-hooks.test.tsx` (the row in the chat).
 
 ## The Habits chip
 

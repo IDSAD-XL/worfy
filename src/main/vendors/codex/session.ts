@@ -16,7 +16,8 @@
 //   (`turn/start` takes only `input`), and its hooks run only once the owner trusts them in /hooks, so the Habits go
 //   beside the owner's text, never in it: in `developerInstructions` of the thread's start or resume, and, when the
 //   list changed since the thread was last told, one `thread/inject_items` with a developer message of the new list
-//   right before the next `turn/start` (codexHabitsText). A message steered into a running turn tells nothing.
+//   right before the next `turn/start` (codexHabitsText). A message steered into a running turn tells nothing; after a
+//   compaction, which drops the injected messages, the list counts as the start's again.
 // - setModel, setEffort, setPermissionPreset: what the next `turn/start` takes — only what changed
 //   since the thread was last told (the stable surface: a change does not reach a running turn). null
 //   — "Default" — is the model `model/list` marks as default, and that model's default effort.
@@ -312,6 +313,11 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private readonly mcpLogins = new Set<McpLogin>()
   /** The Habits text (codexHabitsText) the thread was last told; null: not known, the next turn tells it. */
   private habitsTold: string | null = null
+  /**
+   * What the thread's start or resume told it of the Habits (habitsAtStart): after a compaction the thread keeps its
+   * `developerInstructions` and loses the messages inject_items added, so it counts as told this again.
+   */
+  private habitsAtThread: string | null = null
 
   constructor(
     private readonly opts: SessionStart,
@@ -651,10 +657,10 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   habitsAtStart(resumed: boolean): string | null {
     const habits = this.habitsNow()
     if (habits === null) {
-      this.habitsTold = resumed ? null : codexHabitsText([])
+      this.habitsTold = this.habitsAtThread = resumed ? null : codexHabitsText([])
       return null
     }
-    this.habitsTold = codexHabitsText(habits)
+    this.habitsTold = this.habitsAtThread = codexHabitsText(habits)
     return habits.length === 0 && !resumed ? null : this.habitsTold
   }
 
@@ -758,6 +764,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       return
     }
     if (notification.method === 'turn/started') this.activeTurn = notification.params.turn.id
+    // A compaction keeps the thread's developerInstructions and drops what inject_items added: the next turn tells
+    // the Habits again when they differ from those of the start (worfy-habits ticket 03).
+    if (notification.method === 'item/completed' && notification.params.item.type === 'contextCompaction') this.habitsTold = this.habitsAtThread
     for (const event of this.items.take(notification)) {
       // The turn a `result` ended, whichever notification gave it (turn/completed or error).
       if (event.type === 'result' && this.items.lastEnded !== null) this.turnEnded(this.items.lastEnded)

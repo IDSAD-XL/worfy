@@ -5,7 +5,7 @@
 // (src/main/vendors/codex/session.ts, codexHabitsText). Over the real Session registry, the real HabitStore and the
 // app's seam (sessionHabitsOf), with Codex on the fake app-server (WORFY_CODEX=fake, which test/setup-contract.ts
 // sets) playing test/fixtures/codex-scripts/habits.jsonl: three turns, and one `thread/inject_items` expected before the
-// second. What worfy sent is read from the fake's log (WORFY_CODEX_LOG): a request the script does not expect where it
+// second (habits-compact.jsonl: a compaction before the third, and another inject after it). What worfy sent is read from the fake's log (WORFY_CODEX_LOG): a request the script does not expect where it
 // comes is logged as well, so an inject too many shows up in the log.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
@@ -112,8 +112,8 @@ function store(): HabitStore {
 }
 
 /** A Codex Session of `project` over the real registry, its Habits from `habits` through the app's seam. */
-async function codexSession(habits: HabitStore, project: string) {
-  const { part, log } = codexPart('habits')
+async function codexSession(habits: HabitStore, project: string, script = 'habits') {
+  const { part, log } = codexPart(script)
   const projects = [WITH, WITHOUT].map((id) => ({ id, name: id, path: join(root, 'repos', id) }))
   const registry = new SessionRegistry({ sessionsOf: () => part }, undefined, undefined, {}, null, null, sessionHabitsOf(() => projects, habits))
   registries.push(registry)
@@ -187,6 +187,21 @@ describe('the Habits of a Codex Session', () => {
 
     expect(injected(h.log)).toEqual([developer(codexHabitsText([]))])
     expect(codexHabitsText([])).toMatch(/none apply now/)
+  })
+
+  it('tells the changed list again after a compaction, which keeps the start\'s developerInstructions and drops what was injected', async () => {
+    const habits = store()
+    const h = await codexSession(habits, WITH, 'habits-compact')
+
+    await h.turn('start the dev server')
+    const port = habits.list(WITH).find((habit) => habit.text === PORT)
+    habits.updateHabit(WITH, port?.id ?? '', { enabled: false })
+    await h.turn('and the worker too')
+    await h.turn('/compact')
+    await h.turn('now the tests')
+
+    expect(methods(h.log)).toEqual(['thread/start', 'turn/start', 'thread/inject_items', 'turn/start', 'thread/compact/start', 'thread/inject_items', 'turn/start'])
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([BREW])), developer(codexHabitsText([BREW]))])
   })
 
   it('tells a resumed thread its list even when it is empty: its history may hold an earlier one', async () => {
