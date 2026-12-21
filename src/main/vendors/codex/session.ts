@@ -12,6 +12,12 @@
 // - send: `turn/start` when no turn runs, `turn/steer {expectedTurnId}` into the one that does. The
 //   Session's queue stays worfy's own (src/main/agent/queue.ts), not `thread/queue/*`, which is
 //   experimental. Sends go one after the other, so a message sent while a turn is being started steers it.
+// - the owner's Habits (worfy-habits ticket 03; SessionStart.habits): Codex has no field for context of one turn
+//   (`turn/start` takes only `input`), and its hooks run only once the owner trusts them in /hooks, so the Habits go
+//   beside the owner's text, never in it: in `developerInstructions` of the thread's start or resume, and, when the
+//   list changed since the thread was last told, one `thread/inject_items` with a developer message of the new list
+//   right before the next `turn/start` (codexHabitsText). A message steered into a running turn tells nothing; after a
+//   compaction, which drops the injected messages, the list counts as the start's again.
 // - setModel, setEffort, setPermissionPreset: what the next `turn/start` takes — only what changed
 //   since the thread was last told (the stable surface: a change does not reach a running turn). null
 //   — "Default" — is the model `model/list` marks as default, and that model's default effort.
@@ -164,6 +170,20 @@ export function withGhToken(env: NodeJS.ProcessEnv, token: string | null): NodeJ
  */
 export const CODEX_COMPACT_PROMPT = `Compact the conversation so far: write the summary that replaces it, by the rules below.\n\n${compactionRules.trim()}\n`
 
+/**
+ * The developer text of the owner's Habits for a Codex thread (worfy-habits ticket 03): a head, then one Habit per
+ * line, as Claude's UserPromptSubmit hook gives them. The head says a later list replaces this one, so the list told
+ * when it changed (`thread/inject_items`) wins over the one of the start that stays in the thread's history; an empty
+ * list says that none apply any more.
+ */
+export function codexHabitsText(habits: readonly string[]): string {
+  if (habits.length === 0) return "The owner's Habits: none apply now; an earlier list of them no longer does."
+  return [`The owner's Habits, standing instructions of the owner for this Session, one per line; a later list replaces this one:`, ...habits].join('\n')
+}
+
+/** A developer message of `text`, as a raw Responses API item of `thread/inject_items`. */
+const developerItem = (text: string) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
+
 /** The JSON-RPC error a server→client request worfy does not answer gets (rpc.ts's METHOD_NOT_FOUND). */
 const METHOD_NOT_FOUND = -32601
 
@@ -291,6 +311,13 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private mcpAsks = 0
   /** Sign-ins to MCP servers that wait for their completion. */
   private readonly mcpLogins = new Set<McpLogin>()
+  /** The Habits text (codexHabitsText) the thread was last told; null: not known, the next turn tells it. */
+  private habitsTold: string | null = null
+  /**
+   * What the thread's start or resume told it of the Habits (habitsAtStart): after a compaction the thread keeps its
+   * `developerInstructions` and loses the messages inject_items added, so it counts as told this again.
+   */
+  private habitsAtThread: string | null = null
 
   constructor(
     private readonly opts: SessionStart,
@@ -609,7 +636,55 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     }
   }
 
+  /** The owner's Habits now (SessionStart.habits); null when the Session gives none or they cannot be read. */
+  private habitsNow(): readonly string[] | null {
+    const read = this.opts.habits
+    if (read === undefined) return null
+    try {
+      return read()
+    } catch (error) {
+      console.warn(`[codex] the Habits of thread ${this.threadId || 'being started'} could not be read: ${messageOf(error)}`)
+      return null
+    }
+  }
+
+  /**
+   * The Habits text for `developerInstructions` of the thread's start (`resumed`: its resume), or null for none. A new
+   * thread without Habits is told nothing, and counts as told none; a new thread with Habits counts as told them. A
+   * resumed one is told even an empty list, and counts as told nothing: its history may hold an injected list later
+   * than its instructions, so its first turn tells the list again. Habits that cannot be read are told by the first turn
+   * that reads them.
+   */
+  habitsAtStart(resumed: boolean): string | null {
+    const habits = this.habitsNow()
+    const text = habits === null ? null : codexHabitsText(habits)
+    this.habitsAtThread = text ?? (resumed ? null : codexHabitsText([]))
+    this.habitsTold = resumed ? null : this.habitsAtThread
+    if (habits === null || (habits.length === 0 && !resumed)) return null
+    return text
+  }
+
+  /**
+   * Tells the thread the owner's Habits when they changed since it was last told: one `thread/inject_items` with a
+   * developer message of the new list, never a change of the owner's text. A refusal leaves the turn to start without
+   * it, and the next turn tries again.
+   */
+  private async tellHabits(): Promise<void> {
+    const habits = this.habitsNow()
+    if (habits === null) return
+    const text = codexHabitsText(habits)
+    if (text === this.habitsTold) return
+    try {
+      await this.request('thread/inject_items', { threadId: this.threadId, items: [developerItem(text)] })
+      this.habitsTold = text
+    } catch (error) {
+      if (this.done || exitOf(error) !== null) throw error
+      console.warn(`[codex] thread ${this.threadId} was not told its changed Habits: ${messageOf(error)}`)
+    }
+  }
+
   private async startTurn(input: UserInput[]): Promise<void> {
+    await this.tellHabits()
     const { params, told, model } = await this.overrides()
     // The turn's `init` may come before the answer to turn/start: it names what the turn runs with already.
     const before = { told: this.told, model: this.model }
@@ -689,6 +764,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       return
     }
     if (notification.method === 'turn/started') this.activeTurn = notification.params.turn.id
+    // A compaction keeps the thread's developerInstructions and drops what inject_items added: the next turn tells
+    // the Habits again when they differ from those of the start (worfy-habits ticket 03).
+    if (notification.method === 'item/completed' && notification.params.item.type === 'contextCompaction') this.habitsTold = this.habitsAtThread
     for (const event of this.items.take(notification)) {
       // The turn a `result` ended, whichever notification gave it (turn/completed or error).
       if (event.type === 'result' && this.items.lastEnded !== null) this.turnEnded(this.items.lastEnded)
@@ -1018,13 +1096,16 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
   if (mcp !== null) server.process.once('exit', () => mcp.close())
   session.started(server, processEnv, mcp === null ? [] : worfyServerNames(mcp.config))
   try {
+    // The owner's Habits go next to the instructions of worfy's MCP servers (worfy-habits ticket 03).
+    const habits = session.habitsAtStart(resume !== undefined)
+    const instructions = [mcp?.developerInstructions ?? null, habits].filter((each): each is string => each !== null)
     const params = {
       cwd: opts.cwd,
       approvalPolicy: preset.approvalPolicy,
       sandbox: preset.sandbox,
       ...(opts.settings.model === null ? {} : { model: opts.settings.model }),
       config,
-      ...(mcp === null ? {} : { developerInstructions: mcp.developerInstructions }),
+      ...(mcp === null && habits === null ? {} : { developerInstructions: instructions.length === 0 ? null : instructions.join('\n\n') }),
     }
     const response =
       resume === undefined

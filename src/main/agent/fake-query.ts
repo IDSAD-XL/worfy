@@ -69,6 +69,11 @@ export type FakeCall =
   | { kind: 'inventory'; cwd: string }
   /** The sign-in to an MCP server began (mcpAuthenticate, worfy-mcp-live ticket 05). */
   | { kind: 'mcpAuthenticate'; name: string }
+  /**
+   * The query's UserPromptSubmit hooks ran on a user message (FakeQueryOptions.userPromptSubmit): the `additionalContext`
+   * they gave, null for none. Recorded only for a query that has such hooks, right after the message's `message`.
+   */
+  | { kind: 'promptHook'; additionalContext: string | null }
 
 /** supportedModels() of the fake agent: the shape of SDK 0.3.322 (as in 0.3.289), extra keys included. */
 export const FAKE_MODELS: ModelInfoLike[] = [
@@ -194,6 +199,8 @@ class FakeQuery implements QueryHandle {
     private readonly inventory = false,
     /** The Integrations of the request's Project, after the servers of the script (FakeQueryOptions.integrations). */
     private readonly integrations: readonly FakeIntegration[] = [],
+    /** The query's UserPromptSubmit hooks (FakeQueryOptions.userPromptSubmit); undefined: none. */
+    private readonly userPromptSubmit: FakeUserPromptSubmit | undefined = undefined,
   ) {
     // A failure to make them leaves the query without hooks, as a Claude Code without them would run.
     this.preToolUse = preToolUse?.(request)?.catch(() => undefined) ?? null
@@ -358,6 +365,11 @@ class FakeQuery implements QueryHandle {
         for await (const message of this.request.prompt) {
           const content = contentOf(message)
           this.record({ kind: 'message', text: textOf(content), content })
+          // Claude Code runs the UserPromptSubmit hooks on the prompt before the model reads it.
+          if (this.userPromptSubmit !== undefined) {
+            const additionalContext = await this.userPromptSubmit(textOf(content), this.request.cwd).catch(() => null)
+            this.record({ kind: 'promptHook', additionalContext })
+          }
           this.inbox.push(message)
           this.wake()
         }
@@ -671,6 +683,11 @@ export interface FakeQueryOptions {
    */
   preToolUse?: ((request: QueryRequest) => Promise<FakePreToolUse | undefined> | undefined) | undefined
   /**
+   * The query's UserPromptSubmit hooks for a request (worfy-habits ticket 03: the owner's Habits,
+   * src/main/vendors/claude/query.ts fakeUserPromptSubmit), run on each user message; undefined, or absent: none.
+   */
+  userPromptSubmit?: ((request: QueryRequest) => FakeUserPromptSubmit | undefined) | undefined
+  /**
    * The Profile's list of MCP servers of a request (worfy-mcp-live ticket 05): the fake agent's answers leave
    * out every server it does not name, as Claude Code's policy tier does, and the request is told it
    * (QueryRequest.mcpListed). Absent: no list, every server the script names; told null.
@@ -706,6 +723,9 @@ export interface FakeToolCall {
 /** Runs the query's PreToolUse hooks on one call: what they decided (`allow`, `deny` or nothing) and the reason they gave. */
 export type FakePreToolUse = (call: FakeToolCall, signal: AbortSignal) => Promise<{ decision: 'allow' | 'deny' | null; reason: string | null }>
 
+/** Runs the query's UserPromptSubmit hooks on one prompt: the `additionalContext` they gave, one per line, or null for none. */
+export type FakeUserPromptSubmit = (prompt: string, cwd: string) => Promise<string | null>
+
 export function fakeQueryFactory(options: FakeQueryOptions): QueryFactory {
   const record = options.record ?? (() => {})
   let releases = options.releases
@@ -720,7 +740,7 @@ export function fakeQueryFactory(options: FakeQueryOptions): QueryFactory {
     const listed = options.mcpAllowlist === undefined ? null : await options.mcpAllowlist(request)
     request.mcpListed?.(listed)
     const integrations = options.integrations === undefined ? [] : await options.integrations(request).catch(() => [])
-    const query = new FakeQuery(join(options.scriptsDir, `${name}.jsonl`), request, record, options.settingsHome ?? null, shared, options.registryHome ?? null, options.preToolUse, listed, false, integrations)
+    const query = new FakeQuery(join(options.scriptsDir, `${name}.jsonl`), request, record, options.settingsHome ?? null, shared, options.registryHome ?? null, options.preToolUse, listed, false, integrations, options.userPromptSubmit?.(request))
     options.labelIntegrations?.(query, integrations, request)
     return query
   }

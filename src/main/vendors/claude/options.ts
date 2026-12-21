@@ -390,6 +390,12 @@ export interface SessionOptionsInput {
    */
   cache?: ((facts: SessionCacheFacts) => void) | undefined
   /**
+   * The owner's enabled Habits, read at each prompt (worfy-habits ticket 03): a UserPromptSubmit hook of the
+   * query gives them to the model as `additionalContext` (habitHooks), next to the PreToolUse and cache hooks. Absent:
+   * no such hook.
+   */
+  habits?: (() => readonly string[]) | undefined
+  /**
    * The SessionKind (worfy-product-session ticket 01). `product`: the PreToolUse hook refuses what a Product
    * Session may not do (productToolDecision, ticket 02) and the environment carries
    * `WORFY_SESSION_KIND=product`. Absent: a plain Session, as before.
@@ -588,6 +594,30 @@ export function cacheHooks(observe: (facts: SessionCacheFacts) => void): NonNull
 }
 
 /**
+ * The UserPromptSubmit hook that gives the model the owner's enabled Habits (worfy-habits ticket 03): one Habit
+ * per line in `additionalContext`, read from `habits` at each prompt, so a Habit turned on or off reaches the next
+ * message of a running Session. The user's text stays as it is: Claude Code adds the context beside the prompt, and
+ * the Harness's own UserPromptSubmit hook (harness/hooks/stage-lines.mjs) adds its context beside this one. No Habit,
+ * or `habits` throwing, answers `{}`: the prompt goes on as without the hook. A Subagent's prompt (`agent_id`) gets
+ * none: Habits are the owner's words to the Session's own agent.
+ */
+export function habitHooks(habits: () => readonly string[]): NonNullable<Options['hooks']> {
+  const give = (input: HookInput): Promise<Record<string, unknown>> => {
+    if (input.hook_event_name !== 'UserPromptSubmit' || input.agent_id !== undefined) return Promise.resolve({})
+    let lines: readonly string[]
+    try {
+      lines = habits()
+    } catch (error) {
+      console.warn('[claude] the Habits could not be read for this prompt', error)
+      return Promise.resolve({})
+    }
+    if (lines.length === 0) return Promise.resolve({})
+    return Promise.resolve({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: lines.join('\n') } })
+  }
+  return { UserPromptSubmit: [{ hooks: [give] }] }
+}
+
+/**
  * What a Product Session's write outside its folder needs (worfy-polish ticket 82): the Project's list
  * (null outside a Project: nothing is listed and «Always allow» is not offered), the folders no write
  * reaches, and the person to ask (absent: no one, the write is refused).
@@ -744,7 +774,7 @@ function extensionSettings(allowlist: readonly string[], extensions: UserExtensi
 }
 
 /** The options of the draft Session of a Project's connection; see the header. */
-export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'settingSources' | 'permissionRulesFromPolicyOnly' | 'canvas' | 'privateSkills' | 'browser' | 'mcpAllowlist' | 'skillsAllowlist' | 'userExtensions' | 'outputFormat' | 'disallowedTools' | 'allowedTools'> & {
+export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'habits' | 'settingSources' | 'permissionRulesFromPolicyOnly' | 'canvas' | 'privateSkills' | 'browser' | 'mcpAllowlist' | 'skillsAllowlist' | 'userExtensions' | 'outputFormat' | 'disallowedTools' | 'allowedTools'> & {
   outputFormat: ClaudeOutputFormat
   allowedTools: readonly string[]
   disallowedTools: readonly string[]
@@ -766,7 +796,8 @@ export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'settingSources
  */
 export function draftSessionOptions(input: DraftSessionOptionsInput): Options {
   const { additionalDirectories, persistSession, ...rest } = input
-  const options = sessionOptions({ ...rest, settingSources: ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
+  // No Habits for a one-shot request (worfy-habits ticket 03): a caller that slips them in anyway gets no hook.
+  const options = sessionOptions({ ...rest, habits: undefined, settingSources: ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
   if (additionalDirectories !== undefined && additionalDirectories.length > 0) options.additionalDirectories = [...(options.additionalDirectories ?? []), ...additionalDirectories]
   if (persistSession === false) options.persistSession = false
   return options
@@ -966,10 +997,12 @@ export function sessionOptions(input: SessionOptionsInput): Options {
     // A scheduled run's push waits for the owner (worfy-schedules ticket 06): last, after every refusal of its own.
     ...(input.pushGuard === undefined ? [] : [input.pushGuard]),
   ])
-  // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11).
+  // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11); the Habits'
+  // UserPromptSubmit hook likewise.
   const hooks = {
     ...(input.toolUse !== undefined || guard !== undefined ? toolUseHooks(input.toolUse, guard) : {}),
     ...(input.cache !== undefined ? cacheHooks(input.cache) : {}),
+    ...(input.habits !== undefined ? habitHooks(input.habits) : {}),
   }
   if (Object.keys(hooks).length > 0) options.hooks = hooks
   if (input.outputFormat !== undefined) options.outputFormat = input.outputFormat

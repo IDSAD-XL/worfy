@@ -148,7 +148,7 @@ import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run } from './session/run'
-import type { EventSink, SessionControls, SessionInfo } from './session/types'
+import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
 // What the importers of this module read from it lives in src/main/agent/session/; it stays importable from here.
@@ -162,6 +162,7 @@ export type {
   QueryHandle,
   QueryRequest,
   SessionControls,
+  SessionHabits,
   SessionInfo,
 } from './session/types'
 export { modelOptions, USER_MODEL_FALLBACK } from './session/models'
@@ -354,6 +355,12 @@ export class Session {
      * for the agent passes it in send(). Null: the Session gives the agent its messages as they are.
      */
     private readonly masker: SessionMasker | null = null,
+    /**
+     * The owner's enabled Habits of the Project a folder is in (worfy-habits ticket 03): every process of the
+     * Session reads them for its `cwd` at each prompt (SessionStart.habits), beside the user's text, never in it.
+     * Null: the agent gets no Habits.
+     */
+    private readonly habitsOf: SessionHabits | null = null,
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -1222,6 +1229,9 @@ export class Session {
       previous: this.lastHandle ?? undefined,
       // Turned off for this Session (worfy-mcp-live ticket 03): every process starts without them.
       ...(this.mcpOff.size === 0 ? {} : { mcpOff: [...this.mcpOff.keys()] }),
+      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03), and masked
+      // as a message of the Session is: every text worfy gives the agent goes through agentText (worfy-prompt-privacy).
+      ...(this.habitsOf === null ? {} : { habits: () => (this.habitsOf?.(this.cwd) ?? []).map((line) => this.agentText(line)) }),
     }
     // Object.assign, not a spread: a spread would copy `unattended` once instead of keeping its getter.
     const startNow = (): Promise<SessionHandle> =>

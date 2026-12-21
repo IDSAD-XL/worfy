@@ -273,6 +273,31 @@ describe('sdkQueryFactory', () => {
     ])
   })
 
+  it("gives Claude Code the owner's Habits of the request as a UserPromptSubmit hook (worfy-habits ticket 03)", async () => {
+    await sdkQueryFactory()({ ...request(), habits: () => ['Kill the process on a taken port and go on.', 'Install a missing tool with brew.'] })
+    const hooks = sdkOptions().hooks as { UserPromptSubmit?: { hooks: ((input: unknown, id: undefined, extra: unknown) => Promise<unknown>)[] }[] }
+    const [give] = hooks.UserPromptSubmit?.[0]?.hooks ?? []
+    const input = { hook_event_name: 'UserPromptSubmit', session_id: 's', transcript_path: '', cwd: '/Users/someone/project', prompt: 'go' }
+    await expect(give?.(input, undefined, { signal: new AbortController().signal })).resolves.toEqual({
+      hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'Kill the process on a taken port and go on.\nInstall a missing tool with brew.' },
+    })
+  })
+
+  it('runs the Habits hook of a request on each message of the fake agent, as Claude Code would (worfy-habits ticket 03)', async () => {
+    const scriptsDir = join(import.meta.dirname, '..', 'fixtures', 'agent-scripts')
+    const log = join(dataDir, 'agent.log')
+    const prompt = (async function* () {
+      yield { type: 'user' as const, message: { role: 'user' as const, content: 'start the dev server' }, parent_tool_use_id: null, session_id: '' }
+    })()
+    const query = await queryFactoryFromEnv({ WORFY_AGENT: 'fake', WORFY_AGENT_SCRIPTS: scriptsDir, WORFY_AGENT_LOG: log })({ ...request(), prompt, habits: () => ['Kill the process on a taken port and go on.'] })
+    const iterator = query[Symbol.asyncIterator]()
+    void iterator.next()
+    await vi.waitFor(() => expect(existsSync(log) ? readFileSync(log, 'utf8') : '').toContain('promptHook'))
+    query.close()
+    const lines = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { kind: string })
+    expect(lines.filter((line) => line.kind === 'promptHook')).toEqual([{ kind: 'promptHook', additionalContext: 'Kill the process on a taken port and go on.' }])
+  })
+
   it('names the SDK session of a new Session with the id the Session asks for (worfy-daily ticket 24)', async () => {
     const id = 'f0000000-0000-4000-8000-000000000024'
     await sdkQueryFactory()({ ...request(), resume: undefined, sessionId: id })

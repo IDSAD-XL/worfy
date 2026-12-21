@@ -197,6 +197,13 @@ export interface SessionStart {
    * worfy-accounts ticket 08 on; absent: a Session that records no account.
    */
   account?: SessionAccount | undefined
+  /**
+   * The owner's enabled Habits of the Session's Project, read at each prompt (worfy-habits ticket 03): the
+   * driver gives them to the model beside the user's text, never in it — Claude through a UserPromptSubmit hook of the
+   * query, Codex in `developerInstructions` of the thread and a `thread/inject_items` when the list changed. Empty: the
+   * Session is in no Project, or its Project has none on. Absent: the registry gives no Habits.
+   */
+  habits?: (() => readonly string[]) | undefined
   /** The agent's process' stderr, kept to explain a crash. */
   stderr(data: string): void
   /** Told of each process the agent starts, so the Session can wait for its exit. */

@@ -40,7 +40,7 @@ import { productFolder } from '../../../shared/product/paths'
 import { autoCompactWindowFor } from '../../../shared/settings/app-settings'
 import { vendorAccountFoldersIn } from '../../agent/auto-approve/roots'
 import { agentEnv, type Env } from '../../agent/env'
-import { fakeInventoryStarter, fakeQueryFactory, type FakeQueryOptions, type FakePreToolUse } from '../../agent/fake-query'
+import { fakeInventoryStarter, fakeQueryFactory, type FakeQueryOptions, type FakePreToolUse, type FakeUserPromptSubmit } from '../../agent/fake-query'
 import { claudeMemoryFolders, commandHome } from '../../agent/memory-guard'
 import type { ProductWriteList } from '../../agent/product-guard'
 import type { QueryFactory, QueryHandle, QueryRequest } from '../../agent/session'
@@ -66,7 +66,7 @@ import { readMcpAllowlist, readProfileFolder, readSkillsAllowlist, type ProfileF
 import { claudeMcpServer, labelIntegrations, type ClaudeMcpServer } from './mcp'
 import type { HooksListingStarter } from './harness-hooks'
 import { inventoryServerNames, silentInput, type InventoryQueryStarter } from './mcp-inventory'
-import { harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
+import { habitHooks, harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
 import { projectLocalMcp } from './project-mcp'
 
 /**
@@ -382,6 +382,27 @@ export function fakePreToolUse(hooks: NonNullable<Options['hooks']> | undefined)
 }
 
 /**
+ * `hooks` run as Claude Code runs the UserPromptSubmit hooks of a query, for the fake agent (worfy-habits
+ * ticket 03): each callback gets the hook input Claude Code gives (`hook_event_name`, `prompt`, `cwd`, `source: 'sdk'`),
+ * and the `additionalContext` of every one that gave some comes back one per line, in their order — Claude Code adds
+ * each as an attachment of its own. Undefined without such hooks.
+ */
+export function fakeUserPromptSubmit(hooks: NonNullable<Options['hooks']> | undefined): FakeUserPromptSubmit | undefined {
+  const callbacks = hooks?.UserPromptSubmit?.flatMap((matcher) => matcher.hooks) ?? []
+  if (callbacks.length === 0) return undefined
+  return async (prompt, cwd) => {
+    const input = { hook_event_name: 'UserPromptSubmit', session_id: '', transcript_path: '', cwd, prompt, source: 'sdk' }
+    const given: string[] = []
+    for (const callback of callbacks) {
+      const output = (await callback(input as Parameters<typeof callback>[0], undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { additionalContext?: string } }
+      const context = output.hookSpecificOutput?.additionalContext
+      if (context !== undefined && context !== '') given.push(context)
+    }
+    return given.length === 0 ? null : given.join('\n')
+  }
+}
+
+/**
  * The part of the Agent SDK a Session start uses: query(), which starts the Claude Code process with
  * the options sessionOptions() made.
  */
@@ -509,6 +530,8 @@ export function sdkQueryFactory(
       toolUse: request.toolUse,
       // What Claude Code knows of the prompt cache, for the lines before a cache loss (worfy-limits-ledger ticket 11).
       cache: request.cache,
+      // The owner's Habits beside each prompt, as a UserPromptSubmit hook's additionalContext (worfy-habits ticket 03).
+      habits: request.habits,
       // A Product Session's limits (worfy-product-session ticket 02): the PreToolUse guard and its kind in the environment.
       // A write outside its folder is asked about (worfy-polish ticket 82): the Project's list, the closed folders, the person.
       ...(product ? { kind: 'product' as const, productFolder: folder, productWrites: productWritesFor(request, productWriteList) } : {}),
@@ -549,6 +572,8 @@ function fakeOptionsFromEnv(env: NodeJS.ProcessEnv): FakeQueryOptions {
     // A scheduled run's push guard too (worfy-schedules ticket 06): an e2e run meets the owner's question.
     preToolUse: (request) =>
       request.kind === 'product' ? productHooks(request).then(fakePreToolUse) : request.pushGuard !== undefined ? Promise.resolve(fakePreToolUse(toolUseHooks(undefined, request.pushGuard))) : undefined,
+    // The owner's Habits, as the query's UserPromptSubmit hook gives them (worfy-habits ticket 03).
+    userPromptSubmit: (request) => (request.habits === undefined ? undefined : fakeUserPromptSubmit(habitHooks(request.habits))),
     ...(env.WORFY_AGENT_MCP_ALLOWLIST === 'profile' ? { mcpAllowlist: async (request: QueryRequest) => profileAllowlist(request.cwd, definedOnly(await harnessScriptEnv())) } : {}),
     // The Project's Integrations, through the app's proxy as a real Session gets them (worfy-integrations ticket 08).
     integrations: async (request) => {

@@ -18,17 +18,19 @@
 // of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
 import { join } from 'node:path'
 import { app } from 'electron'
+import { habitTextProblem, MAX_ENABLED } from '../../shared/habits'
+import { appHabitStore, type HabitStore } from '../habits/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
-import { projectStore } from '../projects/store'
+import { projectStore, type StoredProject } from '../projects/store'
 import { dataRoot } from '../storage/paths'
 import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
-import { SessionRegistry } from './session'
+import { SessionRegistry, type SessionHabits } from './session'
 import type { SessionMasking } from './session/masking'
 import { journalSessionStates, type SessionStatesJournal } from './session-states'
 import { turnCostObserver } from './turn-cost'
@@ -93,6 +95,37 @@ export function appSessionMasking(): SessionMasking {
 }
 
 /**
+ * The owner's Habits of a Session (worfy-habits ticket 03), the one seam both Vendors read them through: the enabled
+ * ones of the Project its cwd is in among the Projects the Machine lists now — a Project removed gives none, and its
+ * file is not read —, at most MAX_ENABLED, read at each call. They are the first MAX_ENABLED enabled ones in the
+ * store's order, as HabitStore.enabledFor gives them and the chip counts them. A Habit whose text habitTextProblem
+ * refuses is then left out with a log line that names its id and the reason, never its text: the Habit files lie in
+ * worfy's data folder, and a hand edit or an agent writing there could put a long or many-line "Habit" into them,
+ * which the store reads as it is.
+ */
+export function sessionHabitsOf(projects: () => readonly StoredProject[], store: Pick<HabitStore, 'list'>): SessionHabits {
+  return (cwd) => {
+    const project = projectForCwd(projects(), cwd)
+    if (project === undefined) return []
+    return store
+      .list(project.id)
+      .filter((habit) => habit.enabled)
+      .slice(0, MAX_ENABLED)
+      .filter((habit) => {
+        const problem = habitTextProblem(habit.text)
+        if (problem !== null) console.warn(`[habits] Habit ${habit.id} of Project ${project.id} is left out of the prompt: ${problem}`)
+        return problem === null
+      })
+      .map((habit) => habit.text.trim())
+  }
+}
+
+/** The owner's Habits of the app's Sessions: the app's Projects and its one HabitStore (sessionHabitsOf). */
+export function appSessionHabits(): SessionHabits {
+  return sessionHabitsOf(() => projectStore().list(), { list: (projectId) => appHabitStore().list(projectId) })
+}
+
+/**
  * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
  * once, as the registry is made. The history is looked for in every Claude Code and Codex folder of the Machine
  * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
@@ -150,6 +183,7 @@ export function sharedRegistry(): SessionRegistry {
       // Every Session gets WORFY_GUARD_LOG, a file in worfy's data folder (worfy-harness-guarantees ticket 10).
       makeGuardLogFolder(),
       appSessionMasking(),
+      appSessionHabits(),
     )
     void pruneMaskingTables(appMaskingStore())
     const live = liveSessionsOf(registry, (projectId) => {
