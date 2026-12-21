@@ -247,3 +247,59 @@ export async function readLinesBefore(file: string, options: WindowOptions): Pro
     await handle.close()
   }
 }
+
+/** The first window lastLinesOf reads back from a file's end; each next one is twice as big, up to LAST_WINDOW_MAX. */
+export const LAST_WINDOW_FIRST = 256 * 1024
+const LAST_WINDOW_MAX = 8 * 1024 * 1024
+/** The most lastLinesOf keeps of one file: past it the read goes on back for `found` alone, its lines not kept. */
+export const LAST_LINES_MAX_BYTES = 64 * 1024 * 1024
+
+/** What lastLinesOf read of a file's end. */
+export interface LastLines {
+  /** The last lines of the file, oldest first: back to the window `enough` held, or to LAST_LINES_MAX_BYTES before. */
+  lines: string[]
+  /** `lines` reach the file's start. */
+  whole: boolean
+  /** The lines of the window `enough` held; null when none did, back to the file's start (or to the bound, `stop`). */
+  found: string[] | null
+  /** Bytes read from the file, a read again after a rewrite included. */
+  bytes: number
+}
+
+/**
+ * The last lines of a file, read back from its end window by window until one holds what `enough` looks for, or the
+ * file's start (src/main/agent/continuity.ts, ReadLastLines). Past `maxBytes` the lines are no longer kept, and the
+ * read goes on back for the window `enough` looks for: a few windows in memory at a time, never the file; with
+ * `pastBound` `stop` it ends there instead (`whole` false, `found` null), having read at most one window past the
+ * bound. A file rewritten while it is read is read again from its end; rewritten three times — null: it could not be
+ * read.
+ */
+export async function lastLinesOf(
+  path: string,
+  enough: (window: readonly string[]) => boolean,
+  maxBytes = LAST_LINES_MAX_BYTES,
+  pastBound: 'search' | 'stop' = 'search',
+): Promise<LastLines | null> {
+  let bytes = 0
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const windows: string[][] = []
+    let before: TailCursor | undefined
+    let windowBytes = LAST_WINDOW_FIRST
+    let read = 0
+    for (;;) {
+      const chunk = await readLinesBefore(path, before === undefined ? { windowBytes } : { windowBytes, before })
+      bytes += chunk.bytesRead
+      if (chunk.reset) break
+      const keep = read < maxBytes
+      if (keep) windows.push(chunk.lines)
+      read += (before?.offset ?? chunk.end?.size ?? 0) - chunk.start
+      const lines = (): string[] => windows.reverse().flat()
+      if (enough(chunk.lines)) return { lines: lines(), whole: keep && chunk.start === 0, found: chunk.lines, bytes }
+      if (chunk.start === 0 || chunk.end === null) return { lines: lines(), whole: keep, found: null, bytes }
+      if (pastBound === 'stop' && read >= maxBytes) return { lines: lines(), whole: false, found: null, bytes }
+      before = { offset: chunk.start, fileId: chunk.cursor.fileId }
+      windowBytes = Math.min(LAST_WINDOW_MAX, windowBytes * 2)
+    }
+  }
+  return null
+}

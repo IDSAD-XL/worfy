@@ -185,3 +185,20 @@ Orchestrator гонял свой gate full. Gate принял `--help` за им
 `test/unit/e2e-no-spawn-on-load.test.ts` и приложить exit code; ревьюер линзы тестов запускает их сам.
 Проверка: проверки нет: правило брифа; сами guard-ы ловят нарушение только в gate или при запуске по файлу.
 Источник: gate full PR #591 и PR #592 (`worfy-harness` 41, 36), 2026-10-20.
+
+## Падение main-процесса по памяти: GC-трасса и профиль V8 из Stable copy, heap — из dev-сборки
+
+2026-12-18 worfy падал при каждом старте с `OOM error in V8 … JavaScript heap out of memory`, и предыдущая
+сборка падала так же: дело было в данных. В Stable copy `--inspect` выключен fuse-ом, но Chromium-ключ
+`--js-flags` работает. `--js-flags=--trace-gc` показывает, какой isolate растёт (main или worker). `--js-flags="--prof
+--interpreted-frames-native-stack"`, запущенный из пустой папки, пишет `isolate-*.log`; `node --prof-process` даёт
+горячие функции. Кто держит память, показала dev-сборка (`electron-vite build`, затем `electron . --inspect=9339` с
+`WORFY_DATA_DIR` на настоящую папку данных) и `HeapProfiler.startSampling` по CDP: выборка оставляет только живые
+объекты, со стеком выделения. Причина была в проверке Session-а, прерванного перезапуском: она читала transcript на
+383 MB и 3 752 файла Subagent-ов целиком. Transcript-ы Orchestrator-а этого репозитория бывают по сотни MB: в main
+их не читают целиком, а читают с конца (`lastLinesOf`, `readLinesBefore`), и файлы Subagent-ов тоже: в
+одном ходу Orchestrator-а их бывают сотни, им нужен общий бюджет байт.
+Проверка: test/contract/restart-check-long-session.test.ts:173 — проверка перезапуска читает только конец и
+Subagent-ы прерванного хода, Subagent-ов — с конца и в общем бюджете (там же, :272); остальные чтения transcript-а целиком (`src/main/vendors/claude/history.ts`, `read`)
+ничем не ограничены.
+Источник: PR #3153, 2026-12-18.

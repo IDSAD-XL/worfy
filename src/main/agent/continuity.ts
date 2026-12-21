@@ -113,13 +113,13 @@ export interface SubagentLines {
  * or whose last record lies before that turn, is left out. Without the turn's start every one without an end counts.
  */
 export function interruptedSubagents(files: readonly SubagentLines[], since: number | null): InterruptedSubagent[] {
-  return files
-    .filter(({ agentId, lines }) => {
-      const file = subagentFile(agentId, null, lines)
-      if (file.ended) return false
-      return since === null || file.lastAt === null || file.lastAt >= since
-    })
-    .map(({ agentId, lines }) => ({ agentId, lines }))
+  return files.filter(({ agentId, lines }) => !notCutOff(agentId, lines, since)).map(({ agentId, lines }) => ({ agentId, lines }))
+}
+
+/** Whether a Subagent's lines show the restart did not cut it off: it ended, or its last record lies before the turn. */
+function notCutOff(agentId: string, lines: readonly string[], since: number | null): boolean {
+  const file = subagentFile(agentId, null, lines)
+  return file.ended || (since !== null && file.lastAt !== null && file.lastAt < since)
 }
 
 /** Each Subagent with the Ticket of its Binding, from its own transcript's signals (as unknown-side-effects.ts resolves it). */
@@ -260,6 +260,11 @@ export interface ContinuityProject {
 export interface SessionTranscript {
   entries: readonly TranscriptEntry[]
   subagents: readonly SubagentLines[]
+  /**
+   * When the cut-off turn began, null without a start in the transcript: given when `entries` may not hold that start
+   * (claudeTranscript keeps only the end of a turn longer than its bound). Undefined — cutOffTurn of `entries` finds it.
+   */
+  since?: number | null
 }
 
 /** The process of the Session's agent that still runs from before the restart. */
@@ -818,7 +823,7 @@ async function cutOffTurnCheck(deps: Pick<ContinuityDeps, 'transcript'>, project
   const transcript = await deps.transcript(project, record)
   if (transcript === null) return { reason: 'its transcript could not be read, so its last commands are not known', text: restartText({ at, cause, subagents: [] }) }
   const cut = cutOffTurn(transcript.entries)
-  const subagents = interruptedSubagents(transcript.subagents, cut.since)
+  const subagents = interruptedSubagents(transcript.subagents, transcript.since === undefined ? cut.since : transcript.since)
   const found = unknownSideEffects({ session: record, events: cut.events, subagents, workflow: undefined })
   return { reason: hasCalls(found) ? `${callsText(found)} may or may not have run` : null, text: restartText({ at, cause, subagents: restartSubagents(subagents) }) }
 }
@@ -888,25 +893,105 @@ export async function processListing(platform: NodeJS.Platform, run: RunProgram,
 export type ListNames = (dir: string) => Promise<string[]>
 /** The lines of a file, a torn last line left out. */
 export type ReadLines = (file: string) => Promise<string[]>
+/**
+ * The last lines of a file, read back from its end window by window until `enough` says a window (its lines, oldest
+ * first) holds what is needed, or the file's start; a bound may stop keeping the lines before (`whole` false), the
+ * search for the window going on. With `bound` the read ends once that many bytes are read instead, `enough` not held:
+ * `whole` false, `found` null. `found` — that window's lines, null when none held it; `bytes` — how many were read;
+ * null — the file could not be read (src/main/claude-home/tail.ts, lastLinesOf).
+ */
+export type ReadLastLines = (
+  file: string,
+  enough: (window: readonly string[]) => boolean,
+  bound?: number,
+) => Promise<{ lines: string[]; whole: boolean; found: readonly string[] | null; bytes: number } | null>
+/** When a file was last written, in ms; null when it is not there. */
+export type ModifiedAt = (file: string) => Promise<number | null>
 
 const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
 
 /**
+ * How much earlier than the start of the cut-off turn a Subagent's file may have been last written and still be read:
+ * the time a record carries is taken before its line is written, and the file's time is the disk's.
+ */
+export const SUBAGENT_WRITTEN_MARGIN_MS = 60_000
+
+/** How many bytes of its Subagents' transcripts claudeTranscript reads back to their start, all of them together. */
+export const SUBAGENTS_MAX_BYTES = 64 * 1024 * 1024
+
+/**
  * A Claude Code Session's transcript and the transcripts of its Subagents, read only: `<session>.jsonl` (found by
  * `transcriptPath`, as Resume finds it) and `<session>/subagents/agent-<id>.jsonl` next to it.
+ *
+ * With `read.last` only the end of the Session's transcript is kept, back to the start of the turn the restart cut
+ * off (cutOffTurn); with `read.modifiedAt` a Subagent whose file was last written before that turn is not read: it
+ * cannot be one the restart cut off (interruptedSubagents); one whose records carry no time is left out then too, which
+ * a whole read would count. Without the turn's start (none in the file) every Subagent is read. A long Session —
+ * hundreds of MB and thousands of Subagents — read whole held more than the main process's heap, and worfy crashed at
+ * every start that checked it. A turn longer than the bound of `read.last` keeps only its end, its start still found,
+ * and given as `since`.
+ *
+ * With `read.last` a Subagent is read from its end too: one whose last window shows it ended, or quiet since before
+ * the turn, is read no further; one the restart may have cut off is read back to its start (its task names its
+ * Ticket), out of `read.subagentBytes` (SUBAGENTS_MAX_BYTES) shared by them all. A Subagent past that budget, or whose
+ * file could not be read, makes the whole transcript unreadable (null): its calls are not known, and it is never taken
+ * for one that ended.
  */
 export async function claudeTranscript(
   transcriptPath: () => Promise<string | null>,
-  read: { lines: ReadLines; names: ListNames; parse: (lines: readonly string[]) => TranscriptEntry[] },
+  read: {
+    lines: ReadLines
+    names: ListNames
+    parse: (lines: readonly string[]) => TranscriptEntry[]
+    last?: ReadLastLines
+    modifiedAt?: ModifiedAt
+    subagentBytes?: number
+  },
 ): Promise<SessionTranscript | null> {
   const path = await transcriptPath()
   if (path === null) return null
-  const entries = read.parse(await read.lines(path))
+  let entries: TranscriptEntry[]
+  let since: number | null
+  if (read.last === undefined) {
+    entries = read.parse(await read.lines(path))
+    since = cutOffTurn(entries).since
+  } else {
+    const holdsTurnStart = (lines: readonly string[]): boolean => read.parse(lines).some((entry) => !entry.sidechain && startsTurn(entry.event))
+    const last = await read.last(path, holdsTurnStart)
+    if (last === null) return null
+    entries = read.parse(last.lines)
+    // The turn's start from the window that held it: past the bound it is not among the lines kept.
+    since = last.found === null ? null : cutOffTurn(read.parse(last.found)).since
+  }
   const folder = join(dirname(path), basename(path, '.jsonl'), 'subagents')
   const subagents: SubagentLines[] = []
+  let budget = read.subagentBytes ?? SUBAGENTS_MAX_BYTES
   for (const name of (await read.names(folder)).sort()) {
     const match = AGENT_FILE.exec(name)
-    if (match !== null) subagents.push({ agentId: match[1] as string, lines: await read.lines(join(folder, name)) })
+    if (match === null) continue
+    const agentId = match[1] as string
+    const file = join(folder, name)
+    if (since !== null && read.modifiedAt !== undefined) {
+      const modified = await read.modifiedAt(file)
+      if (modified !== null && modified < since - SUBAGENT_WRITTEN_MARGIN_MS) continue
+    }
+    if (read.last === undefined) {
+      subagents.push({ agentId, lines: await read.lines(file) })
+      continue
+    }
+    // Only the last window can tell one not cut off: an older one may hold an end the Subagent went on from.
+    let newest = true
+    const settled = (window: readonly string[]): boolean => {
+      const first = newest
+      newest = false
+      return first && notCutOff(agentId, window, since)
+    }
+    const last = await read.last(file, settled, budget)
+    if (last === null || (last.found === null && !last.whole)) return null
+    if (last.found !== null) continue
+    budget = Math.max(0, budget - last.bytes)
+    subagents.push({ agentId, lines: last.lines })
   }
-  return { entries, subagents }
+  return { entries, subagents, since }
 }
+

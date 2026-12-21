@@ -198,7 +198,8 @@ function sessionTake(state: SessionState, records: readonly Json[]): void {
     state.responses.take(record)
   }
   state.parse.append(kept)
-  state.kept?.push(...kept)
+  // One at a time: a spread of a long Session's lines (150,000 and more) overflows the stack.
+  if (state.kept !== null) for (const line of kept) state.kept.push(line)
 }
 
 /** Takes the cut-down records into a Subagent's parse. */
@@ -211,7 +212,8 @@ function agentTake(state: AgentState, records: readonly Json[]): void {
     state.responses.take(record)
   }
   state.parse.append(kept)
-  state.kept?.push(...kept)
+  // One at a time: a spread of a long Session's lines (150,000 and more) overflows the stack.
+  if (state.kept !== null) for (const line of kept) state.kept.push(line)
 }
 
 /** The lines cut down by the parse's NamesOnly; a line that is not a JSON object is left out. */
