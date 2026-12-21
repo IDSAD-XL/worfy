@@ -366,6 +366,9 @@ const EXCEPTIONS: readonly Exception[] = [
   // The tokens of a past thread (worfy-limits-ledger ticket 06): the live run asked no account/usage/read. The fake
   // plays it by the schema of 0.166.0 (GetAccountTokenUsageResponse, ThreadUsage, ThreadUsageBreakdownGroup).
   { kind: 'result account/usage/read', reason: 'the live run asked no account/usage/read' },
+  // The owner's Habits told to a running thread (worfy-habits ticket 03): the live run injected no items. The fake
+  // answers by the schema of 0.166.0 (ThreadInjectItemsResponse, an empty object).
+  { kind: 'result thread/inject_items', reason: 'the live run asked no thread/inject_items' },
 
   // JSON types at a key path the recordings have with another type. Each is one the generated schema
   // allows there (`X | null`, src/main/vendors/codex/protocol/ts/v2/) and worfy reads; where worfy reads
