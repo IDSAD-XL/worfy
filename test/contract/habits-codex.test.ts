@@ -207,7 +207,6 @@ describe('the Habits of a Codex Session', () => {
   it('tells a resumed thread its list even when it is empty: its history may hold an earlier one', async () => {
     const { part, log } = codexPart('resume')
     const handle = await part.resume('thr_fake_1', {
-      sessionId: 'worfy-session-1',
       cwd: join(root, 'repos', WITHOUT),
       settings: DEFAULT_SETTINGS,
       unattended: false,

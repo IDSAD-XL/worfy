@@ -154,7 +154,7 @@ transcript отдельным вложением `hook_additional_context` ря�
   Habit-ов виден только после раскрытия, сообщение владельца — без фразы. Закреплено
   `test/unit/transcript-hooks.test.tsx` (Habit-ы — свёрнутая строка hook-а, строка Harness — рядом, как раньше).
   Если владелец захочет скрыть: нужна метка в `additionalContext` — отдельное решение.
-- Test-ы: `test/contract/habits-hook.test.ts` (Claude, 10 test-ов), `test/contract/habits-codex.test.ts` (Codex на fake
+- Test-ы: `test/contract/habits-hook.test.ts` (Claude, 9 test-ов), `test/contract/habits-codex.test.ts` (Codex на fake
   app-server, 5 test-ов; сценарии `habits.jsonl`, `habits-compact.jsonl`), `test/unit/transcript-hooks.test.tsx`
   (+3). Mutant-ы — каждый даёт красный test: без `habits` в начале Session-а (8 красных), без hook-а в `sessionOptions`
   (1), без фильтра `habitTextProblem` (1), без пропуска убранного Project-а (список прочитан один раз; 1), без лимита
