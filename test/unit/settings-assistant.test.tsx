@@ -239,6 +239,25 @@ describe('Settings → Assistant: Duties', () => {
     expect(screen.queryByTestId('settings-assistant-duty-projects-source:slack')).toBeNull()
   })
 
+  // mutation-2026-12-13-r14 ticket 11: a picked Project since removed from this Machine stays out of every list sent, so
+  // main (which refuses a Project not of this Machine) takes the change, and unpicking the last one still reaches All Projects.
+  it('a picked Project removed from this Machine is left out: unpicking the last one sends All Projects, picking another sends only Projects of this Machine', async () => {
+    const base = panel()
+    const { sent } = await mount(appSettings(), { ...base, duties: base.duties.map((duty) => (duty.id === 'waits-for-user' ? { ...duty, projects: ['p-shop', 'p-gone'] } : duty)) })
+    tab('Duties')
+    const projects = within(screen.getByTestId('settings-assistant-duty-waits-for-user')).getByRole('group', { name: 'Waits for you: Projects' })
+    expect(within(projects).getByRole('button', { name: 'shop' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(projects).getByRole('button', { name: 'shop' }))
+    // Main has not answered with a new panel: the picked Projects on screen are the same for the next click.
+    fireEvent.click(within(projects).getByRole('button', { name: 'api' }))
+    await waitFor(() =>
+      expect(sent('assistant.configureDuty')).toEqual([
+        { dutyId: 'waits-for-user', projects: 'all' },
+        { dutyId: 'waits-for-user', projects: ['p-shop', 'p-api'] },
+      ]),
+    )
+  })
+
   it('a duty main reads as All Projects has «All Projects» pressed and no Project (review)', async () => {
     const base = panel()
     await mount(appSettings(), { ...base, duties: base.duties.map((duty) => (duty.id === 'waits-for-user' ? { ...duty, projects: 'all' as const } : duty)) })
