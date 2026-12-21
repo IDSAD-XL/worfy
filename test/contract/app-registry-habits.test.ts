@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({
@@ -15,11 +15,19 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
 }))
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-habits-registry-')))
-const dataDir = join(root, 'data')
-vi.stubEnv('WORFY_DATA_DIR', dataDir)
+// A fresh data folder and fresh module state per run: the app's stores are made once per module instance, and CI
+// repeats each new test (`--repeats`), which must not find the Habit and the Project of the run before.
+let root = ''
+let dataDir = ''
 
-afterAll(() => {
+beforeEach(() => {
+  vi.resetModules()
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-habits-registry-')))
+  dataDir = join(root, 'data')
+  vi.stubEnv('WORFY_DATA_DIR', dataDir)
+})
+
+afterEach(() => {
   vi.unstubAllEnvs()
   removeTestTree(root)
 })
