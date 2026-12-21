@@ -19,6 +19,15 @@ init controls stop-hook permissions bypass background-tasks --env CLAUDE_GATE_ST
 держит каждый ход сценариев `init`…`background-tasks` (сценарий `stop-hook` ставит свою папку сам). В
 `rate_limit_event` этого снятия — `allowed_warning`: окно `seven_day` аккаунта прошло порог 75%.
 
+2026-12-21 (worfy-polish 255) на SDK 0.3.354, Claude Code 2.1.354, macOS arm64, под обычным Node 24 сняты заново
+только файлы без модели и без входа, теми же командами, что 2026-11-28: `no-login.jsonl`, `init-plugin-errors.jsonl`,
+`plugin-mcp-name-*.jsonl`, `plugin-mcp-live-*.jsonl` и `../mcp-live/*.json`. Новое в их формах: `written_at` у
+`system/init` и `result`, `api_error` у `assistant` и `result` (`no_credential` в `no-login.jsonl`); порядок
+`slash_commands` другой (SDK 0.3.346: самые частые команды Claude Code первыми), у `plugins` три новых встроенных
+плагина. Остальные файлы (`init`, `controls`, `stop-hook`, `permissions` с `can-use-tool.json`, `bypass`,
+`background-tasks`, `plugin-known-*`, `plugin-workflow-hooks-*`, `plugin-env-file-sdk`, `plugin-integrations-*`) пока
+сняты на 2.1.332: им нужна модель и вход владельца (или Electron для `integrations`).
+
 `manifest.json` — с чем сняты эти сообщения: версия SDK (`sdk`), Claude Code внутри него
 (`claudeCode`) и методы `Query` из `sdk.d.ts` (`queryMethods`). Contract test
 `test/contract/sdk-compat.test.ts` сверяет его с `package.json`, с установленным пакетом SDK и с
