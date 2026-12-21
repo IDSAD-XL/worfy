@@ -412,7 +412,7 @@ export function restartCheckParts(claude = new ClaudeHomeRegistry({ homes: claud
         lines: linesOf,
         // The end of the Session's transcript back to the cut-off turn, and only the Subagents written since:
         // a long Session read whole crashed worfy at every start (claudeTranscript).
-        last: lastLinesOf,
+        last: (file, enough, bound) => (bound === undefined ? lastLinesOf(file, enough) : lastLinesOf(file, enough, bound, 'stop')),
         modifiedAt: modifiedAtOf,
         names: async (dir) => (await readdir(dir).catch(() => [])).map(String),
         parse: (lines) => parseTranscriptLines(lines),

@@ -196,8 +196,9 @@ Orchestrator гонял свой gate full. Gate принял `--help` за им
 `WORFY_DATA_DIR` на настоящую папку данных) и `HeapProfiler.startSampling` по CDP: выборка оставляет только живые
 объекты, со стеком выделения. Причина была в проверке Session-а, прерванного перезапуском: она читала transcript на
 383 MB и 3 752 файла Subagent-ов целиком. Transcript-ы Orchestrator-а этого репозитория бывают по сотни MB: в main
-их не читают целиком, а читают с конца (`lastLinesOf`, `readLinesBefore`).
-Проверка: test/contract/restart-check-long-session.test.ts:83 — проверка перезапуска читает только конец и
-Subagent-ы прерванного хода; остальные чтения transcript-а целиком (`src/main/vendors/claude/history.ts`, `read`)
+их не читают целиком, а читают с конца (`lastLinesOf`, `readLinesBefore`), и файлы Subagent-ов тоже: в
+одном ходу Orchestrator-а их бывают сотни, им нужен общий бюджет байт.
+Проверка: test/contract/restart-check-long-session.test.ts:173 — проверка перезапуска читает только конец и
+Subagent-ы прерванного хода, Subagent-ов — с конца и в общем бюджете (там же, :272); остальные чтения transcript-а целиком (`src/main/vendors/claude/history.ts`, `read`)
 ничем не ограничены.
 Источник: PR #3153, 2026-12-18.
