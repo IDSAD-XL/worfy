@@ -1,7 +1,8 @@
 # 03: Включённые Habit-ы доходят до модели вне текста владельца: hook `UserPromptSubmit` у Claude, developer-контекст у Codex
 
 Type: task
-Status: claimed 2026-12-21T04:03Z
+Status: done 2026-12-21T07:21Z
+PR: #3200
 Branch: worfy-habits/03
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Что делаем», 2; «Решено после критика», 4; ADR-0126, Amendment 2026-12-21
@@ -110,6 +111,7 @@ transcript отдельным вложением `hook_additional_context` ря�
       без пропуска убранного Project-а — test-ы красные.
   - evidence: test-run pass · 10 mutants applied in turn, `node scripts/vitest-electron.mjs` on habits-hook and habits-codex exit 1 for each · mac - · 8053763f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: ci-check pass · CI run 50744027014 on PR #3200: ci-ok pass (lint, typecheck, linux-tests 1-3, windows full-suite) · linux - · d4271f00d92733b9ea72417d279a16360544fa56
 - [ ] (вручную) Orchestrator: одна живая проверка на настоящем Claude Code (платный запуск, не implementer): hook
       worfy доходит до модели вместе с `stage-lines.mjs`, как выглядит строка hook-а в живом чате, hook не
       срабатывает на `side_question`.
