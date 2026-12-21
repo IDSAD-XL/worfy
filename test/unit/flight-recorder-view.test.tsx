@@ -695,6 +695,23 @@ describe('the screen and main hold the same Run, whatever order main answers in'
     expect([...main.held]).toEqual([])
     expect(useRunHistory.getState().view).toBeUndefined()
   })
+
+  it('a newer runs.changed that came before the answer to the open is kept: the Run that stopped does not read «running» again', async () => {
+    const running = { ...viewOf(smallFacts({ run: { id: RUN_X, startedAt: T('10:00'), stoppedAt: null, live: true }, now: T('11:00') })), rev: 4 }
+    const stopped = { ...viewOf(smallFacts()), rev: 5 }
+    const main = slowMain([smallItem({ live: true, stoppedAt: null, reason: null })], { [RUN_X]: running })
+    render(<RunHistoryView />)
+    act(() => void openRunHistory('p-1', RUN_X))
+    // The list comes; the open of X waits while main computes the view it held at rev 4.
+    await main.answer(false, true)
+    expect(main.calls).toEqual(['runs.list', `runs.open ${RUN_X}`])
+    // Meanwhile the Run stops, and main sends its whole view at rev 5.
+    act(() => main.send(stopped))
+    await main.answer()
+    expect(screen.getByTestId('run-history-reason').textContent).not.toBe('running')
+    expect(screen.getByTestId('run-history-reason').textContent).toContain('stopped')
+    expect(useRunHistory.getState().view?.rev).toBe(5)
+  })
 })
 
 describe('Esc on the screen', () => {

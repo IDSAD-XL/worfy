@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installLimitsRefresh, LimitsRefresher, refreshAppUsage, USAGE_REFRESH_MS, type VendorLimitsPoll } from '../../src/main/agent/limits-usage'
 import { askUsage, claudeUsageReader, sdkUsageReader, USAGE_METHOD, usageOptions, type UsageQuery, type UsageSdk } from '../../src/main/vendors/claude/limits'
 import { emptyLimits, mergeLimits, type LimitUpdate, type LimitWindow, type LimitWindowUpdate, type LimitsState, type LimitWindowState } from '../../src/shared/agent/limits'
+import * as projectLimits from '../../src/main/agent/project-limits'
 import { removeTestTree } from '../remove'
 
 // The app's probe (claudeUsageReader) and the app's refresher (installLimitsRefresh) over a stand-in
@@ -159,6 +160,40 @@ describe('the app\'s Limits probe and refresher', () => {
       ])
     } finally {
       stop()
+    }
+  })
+
+  it('refreshAppUsage for a Project on the first account asks the usage again through the app\'s own refresher, not the refreshers of the other accounts (mutation-2026-12-13-r14 ticket 03)', async () => {
+    const stop = await installLimitsRefresh({})
+    try {
+      await vi.waitFor(() => expect(app.recorded).toHaveLength(1))
+      expect(app.queries).toHaveLength(1)
+      // appProjectAccountOf answers claude-first for p1: the first account, which only the app's refresher reads.
+      await refreshAppUsage(0, 'claude', 'p1')
+      expect(app.queries).toHaveLength(2)
+    } finally {
+      stop()
+    }
+  })
+
+  it('refreshAppUsage for a Project on a second account goes to the refreshers of the other accounts, not the app\'s own refresher (mutation-2026-12-13-r14 ticket 03)', async () => {
+    // Only for this test: p2 is on the second Claude account; the module's own stand-in answers the first account for every Project.
+    const accountOf = vi.spyOn(projectLimits, 'appProjectAccountOf').mockImplementation((projectId: string, vendor: string) => (projectId === 'p2' ? `${vendor}-second` : `${vendor}-first`))
+    const inUse = vi.spyOn(projectLimits, 'appAccountsInUse')
+    const stop = await installLimitsRefresh({})
+    try {
+      await vi.waitFor(() => expect(app.recorded).toHaveLength(1))
+      expect(app.queries).toHaveLength(1)
+      const asked = inUse.mock.calls.length
+      // claude-second is not in use here, so the account refreshers look it up again and answer at once.
+      await refreshAppUsage(0, 'claude', 'p2')
+      expect(accountOf).toHaveBeenCalledWith('p2', 'claude')
+      expect(inUse.mock.calls.length).toBe(asked + 1)
+      expect(app.queries).toHaveLength(1)
+    } finally {
+      stop()
+      accountOf.mockRestore()
+      inUse.mockRestore()
     }
   })
 

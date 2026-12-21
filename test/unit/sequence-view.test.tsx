@@ -271,7 +271,37 @@ function answer(): AgentTurnAnswer {
   return { found: true, vendor: 'claude', turn, next: s(20), subagents: [{ taskId: 'task-1', agentId: 'task-1', turns: [step] }] }
 }
 
+/** A turn where the Agent reads one file and its Subagent then reads two, each read short and fine. */
+function fastReads(): AgentTurnAnswer {
+  const call = (id: string, name: string, argument: string, start: number, end: number) => ({ id, name, argument, messageId: `m-${id}`, start, end, isError: false, resultLine: 'ok' })
+  const section = (index: number, start: number, end: number, calls: ReturnType<typeof call>[]): AgentTurnRead['sections'][number] => ({ index, origin: { kind: 'human' }, start, end, calls, responses: [], parallel: [], retries: [], result: null, waits: [], numbers: null })
+  const turn: AgentTurnRead = {
+    index: 0,
+    prompt: 'read the parser',
+    start: s(0),
+    end: s(5),
+    sections: [section(0, s(0), s(5), [call('ag1', 'Agent', 'Read the parser', s(0.5), s(0.6)), call('r1', 'Read', 'src/a.ts', s(1), s(1.1))])],
+    subagents: [{ taskId: 'task-1', toolUseId: 'ag1', description: 'Read the parser', subagentType: 'Explore', background: false, start: s(0.5), end: s(2), status: 'completed', afterTurnEnd: false }],
+    compactions: [],
+    waits: [],
+    journal: false,
+    quiet: [],
+  }
+  const step: AgentTurnRead = { ...turn, prompt: 'Read the parser', sections: [section(0, s(0.5), s(2), [call('r2', 'Read', 'src/b.ts', s(1.2), s(1.3)), call('r3', 'Read', 'src/c.ts', s(1.4), s(1.5))])], subagents: [] }
+  return { found: true, vendor: 'claude', turn, next: null, subagents: [{ taskId: 'task-1', agentId: 'task-1', turns: [step] }] }
+}
+
 describe('a turn of a Session read through claudeHome.agentTurn', () => {
+  it('keeps fast reads of one tool by the Agent and by its Subagent on their own lanes, not folded into one `Read ×N` row', async () => {
+    answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: fastReads() } })
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    render(<SequenceView events={[prompt('read the parser', s(0))]} session={{ projectRoot: '/repo/example', sessionId: 'eeeeeeee-0000-4000-8000-000000000006', codex: false }} onShowInTranscript={() => undefined} />)
+    await screen.findByTestId('sequence-row-ag1')
+    expect(screen.queryByTestId('sequence-repeat')).toBeNull()
+    expect(['r1', 'r2', 'r3'].map((id) => rowOf(id).getAttribute('data-by'))).toEqual(['agent', 'sub:task-1', 'sub:task-1'])
+  })
+
+
   it('subscribes to the turn of the person’s message, draws the Subagent’s lane, its steps and its report after the next message', async () => {
     answers['claudeHome.watchAgentTurn'] = () => ({ version: 1, result: { ok: true, value: answer() } })
     const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')

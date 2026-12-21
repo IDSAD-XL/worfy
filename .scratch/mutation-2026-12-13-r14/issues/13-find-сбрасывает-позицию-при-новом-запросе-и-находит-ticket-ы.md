@@ -1,7 +1,8 @@
 # 13 — ⌘F на Canvas сбрасывает позицию при новом запросе и находит заголовки Ticket-ов
 
 Type: task
-Status: open
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S27-M1 и S27-M2
 
@@ -46,9 +47,12 @@ Session, Epic-ам и Ticket-ам. Документы для поиска соб
       (`:305`). Исполнитель ставит каждый mutant отдельно в своём worktree, запускает test-ы
       (`node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/find/CanvasFind.tsx`) и записывает exit code с mutant-ом и без как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx` exit 1 with S27-M1 (setCurrent(-1) removed from onChange), exit 1 with S27-M2 (tickets: []), exit 0 without a mutant · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 - [ ] Test-ы проходят через поле поиска и счётчик, которые видит человек; ни один существующий test не изменён (test
       `:45` даёт тот же ответ); остальные test-ы файла и `test/unit/palette-new-browser.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx test/unit/palette-new-browser.test.tsx` exit 0 (6 tests) · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 0c6c68fb572882370d4e692240c878262cee1048
 
 ## Тесты
 
@@ -60,3 +64,15 @@ Session, Epic-ам и Ticket-ам. Документы для поиска соб
 - `src/renderer/find/CanvasFind.tsx` — `useWorkflow` (`:291`), `findDocs` (`:302`, Ticket-ы `:305`), `onChange` (`:396`–`:399`), `find-count` (`:407`).
 - `src/renderer/workflow/useWorkflow.ts` — `useWorkflow` (`:134`).
 - `test/unit/canvas-find-transcripts.test.tsx` — подмены (`:11`–`:24`), блок `:28`, test `:45`, `found` (`:58`).
+
+## Итог
+
+- Подмена `useWorkflow` в `test/unit/canvas-find-transcripts.test.tsx:13-18`: значение из `vi.hoisted`, по умолчанию
+  без модели (как до ответа main); `afterEach` возвращает его. Test про transcript-ы не изменён и даёт тот же ответ.
+- Новый test `:93`: `pear` с Enter → «1 of 1», `node-a`; затем `plum` без Enter → «1 match», `data-current-node` пуст.
+- Новый test `:104`: модель с Ticket-ом `e/07 Pear ticket`, запрос `pear ticket` с Enter → «1 of 1»,
+  `data-current-field` — `ticket`.
+- Mutant-ы: S27-M1 (`setCurrent(-1)` удалён из `onChange`) — exit 1, красный только test `:93`; S27-M2 (`tickets: []`) —
+  exit 1, красный только test `:104`; третий, `field: 'node'` у Ticket-а в `findDocs` (`search-index.ts`) — exit 1,
+  test `:104`. Без mutant-ов файл и `test/unit/palette-new-browser.test.tsx` — exit 0, 6 test-ов.
+- Код верен, правки кода нет. Story — `../stories/13-find-сбрасывает-позицию-при-новом-запросе-и-находит-ticket-ы.md`.

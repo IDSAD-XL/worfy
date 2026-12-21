@@ -13,11 +13,12 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
-import { INBOX_MAX_INTERVAL_MS, INBOX_SEARCH_INTERVAL_MS, PrInbox, remoteRepos, type PrInboxOptions, type PrInboxProject } from '../../src/main/github/inbox'
+import { INBOX_MAX_INTERVAL_MS, INBOX_SEARCH_INTERVAL_MS, PrInbox, remoteRepos, rowOf, type PrInboxOptions, type PrInboxProject, type ReadPull } from '../../src/main/github/inbox'
 import { PrInboxDigest } from '../../src/main/github/inbox-digest'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { accountOncePerProject, prInboxHandlers } from '../../src/main/ipc/pr-inbox'
 import { PR_INBOX_FILE, prInboxSetting } from '../../src/main/projects/pr-inbox-state'
+import type { GitRunner } from '../../src/main/workflow/stages'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { Check } from '../../src/shared/ipc/first-run'
 import { prInboxSnapshotSchema, type PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
@@ -1577,5 +1578,61 @@ describe("the app's reader (mutation-2026-12-13-r5 ticket 04)", () => {
 
     app.healthReports().setChecks({ checks: [], checkedAt: new Date(START).toISOString() })
     expect(sent).toEqual([{ channel: `${IPC_CHANNEL_PREFIX}prInbox.changed`, payload: { projectId: 'p1' } }])
+  })
+})
+
+// mutation-2026-12-13-r10 ticket 06: the row of a PR counts only the others' new comments and only the open threads,
+// and the inbox reads only repositories whose origin is on github.com.
+describe('row counts and the repositories read', () => {
+  const SEEN_AT = '2026-11-10T08:00:00Z'
+  const note = (id: string, author: string, createdAt: string) => ({ id, databaseId: null, author, body: 'looks fine', createdAt, url: `https://github.com/${API}/pull/7#${id}` })
+  const thread = (id: string, isResolved: boolean) => ({ id, isResolved, isOutdated: false, path: 'src/a.ts', line: 3, viewerCanReply: true, comments: [] })
+
+  function readPull(extra: Partial<ReadPull> = {}): ReadPull {
+    return {
+      repo: API,
+      number: 7,
+      title: 'Change 7',
+      url: `https://github.com/${API}/pull/7`,
+      state: 'OPEN',
+      isDraft: false,
+      author: ANA,
+      headRefName: 'feature/7',
+      headRefOid: 'sha-7',
+      createdAt: '2026-11-09T08:00:00Z',
+      updatedAt: '2026-11-10T09:00:00Z',
+      reviewDecision: null,
+      mergeable: 'MERGEABLE',
+      mergeStateStatus: 'CLEAN',
+      additions: 1,
+      deletions: 0,
+      ci: null,
+      reviewRequests: [],
+      reviews: [],
+      threads: [],
+      comments: [],
+      ...extra,
+    }
+  }
+
+  it("does not count the viewer's own comment after the last look as new; a colleague's one counts", () => {
+    const mine = readPull({ comments: [note('C1', ME, '2026-11-10T08:30:00Z')] })
+    const theirs = readPull({ comments: [note('C1', ANA, '2026-11-10T08:30:00Z')] })
+    expect(rowOf(mine, false, ME, SEEN_AT).newSinceSeen).toBe(0)
+    expect(rowOf(theirs, false, ME, SEEN_AT).newSinceSeen).toBe(1)
+  })
+
+  it('counts only the open threads as unresolved', () => {
+    const pull = readPull({ threads: [thread('T1', true), thread('T2', false)] })
+    expect(rowOf(pull, false, null, null).unresolvedThreads).toBe(1)
+  })
+
+  it('leaves out a folder whose origin is on another host than github.com', async () => {
+    const gitWith =
+      (url: string): GitRunner =>
+      async (_cwd, args) =>
+        args.join(' ') === 'remote get-url origin' ? { code: 0, stdout: `${url}\n` } : { code: 1, stdout: '' }
+    expect(await remoteRepos(['/a'], gitWith('https://gitlab.com/o/r.git'))).toEqual([])
+    expect(await remoteRepos(['/a'], gitWith('https://github.com/o/r.git'))).toEqual(['o/r'])
   })
 })

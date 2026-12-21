@@ -318,6 +318,24 @@ describe('Canvas', () => {
     }
   })
 
+  it('a double click inside a Note creates nothing; a double click on the empty plane creates one Note (mutation-2026-12-13-r14 ticket 10)', async () => {
+    const canvas = await renderCanvas('double-click-0000', [node('n1', 'note', 0, { text: 'hello' })])
+    try {
+      fireEvent.doubleClick(screen.getByDisplayValue('hello'))
+      const pane = document.querySelector('.react-flow__pane') as HTMLElement
+      expect(pane).not.toBeNull()
+      fireEvent.doubleClick(pane, { clientX: 700, clientY: 500 })
+      // The Note's double click went out first: had it created a Note, there would be two creates.
+      await waitFor(() => expect(canvas.sent.filter((op) => op.op === 'create')).toHaveLength(1))
+      // The pane's point (700, 500) is (500, 300) on a Canvas whose origin sits PANE_ORIGIN pixels in.
+      expect(canvas.sent.filter((op) => op.op === 'create')).toEqual([
+        { op: 'create', node: expect.objectContaining({ kind: 'note', x: 700 - PANE_ORIGIN, y: 500 - PANE_ORIGIN }) },
+      ])
+    } finally {
+      canvas.cleanup()
+    }
+  })
+
   it('shows a hint instead of a Canvas when there is no active Project', async () => {
     const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
     render(<Canvas projectId={undefined} />)

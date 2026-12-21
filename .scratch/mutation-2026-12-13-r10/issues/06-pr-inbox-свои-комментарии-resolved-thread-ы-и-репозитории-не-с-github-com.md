@@ -1,7 +1,8 @@
 # 06 — PR inbox: свои комментарии, resolved thread-ы и репозитории не с github.com
 
 Type: task
-Status: open
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находки S12-M3, S12-M4 и S12-M5
 
@@ -59,11 +60,15 @@ mutant-ы, `src/main/ipc/pr-inbox.ts`): кто приземляется втор
       убрано из фильтра `fresh`» (`src/main/github/inbox.ts:958`) красный, без mutant-а — зелёный. Исполнитель ставит
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts`),
       снимает mutant (`git checkout -- src/main/github/inbox.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts -t "row counts"` exit 1 with mutant S12-M3, file exit 0 without it · mac - · 5517b4cc75c7bfa4c5dd37df4e6eaf9fa8e60abf
 - [ ] Test S12-M4 там же: с mutant-ом «`pull.threads.filter((thread) => !thread.isResolved).length` →
       `pull.threads.length`» (`inbox.ts:981`) красный, без mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts -t "row counts"` exit 1 with mutant S12-M4, file exit 0 without it · mac - · 5517b4cc75c7bfa4c5dd37df4e6eaf9fa8e60abf
 - [ ] Test S12-M5 там же: с mutant-ом «`remote === null || remote.host !== 'github.com'` → `remote === null`»
       (`inbox.ts:999`) красный, без mutant-а — зелёный; оба exit code записаны так же.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts -t "row counts"` exit 1 with mutant S12-M5, file exit 0 without it · mac - · 5517b4cc75c7bfa4c5dd37df4e6eaf9fa8e60abf
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox.test.ts` exit 0, 71 of 71 · mac - · 5517b4cc75c7bfa4c5dd37df4e6eaf9fa8e60abf
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -75,3 +80,14 @@ mutant-ы, `src/main/ipc/pr-inbox.ts`): кто приземляется втор
 - `src/main/github/inbox.ts` — `rowOf` (`:956`, `fresh` на `:958`, `unresolvedThreads` на `:981`), `remoteRepos` (`:994`, хост на `:999`).
 - `src/main/workflow/stages.ts` — тип `GitRunner` (`:49`).
 - `test/contract/pr-inbox.test.ts` — импорт (`:16`), `stubPull` (`:71`), test ADR-0005 (`:1044`).
+
+## Итог
+
+- Новый блок «row counts and the repositories read» в `test/contract/pr-inbox.test.ts:1586`, три test-а. Код верен,
+  правки кода нет; существующие test-ы не изменены — только импорт `:16` дополнен `rowOf` и `ReadPull`, и добавлен
+  импорт типа `GitRunner` (`:21`).
+- `ReadPull` test собирает сам (`readPull`, `:1591`), а не через `stubPull`: `rowOf` принимает уже прочитанный pull.
+- S12-M3 (`:1618`): комментарий `ME` после `seenAt` → `newSinceSeen` 0, тот же от `ANA` → 1. С mutant-ом — exit 1.
+- S12-M4 (`:1625`): thread-ы resolved и открытый → `unresolvedThreads` 1. С mutant-ом — exit 1.
+- S12-M5 (`:1630`): stub `GitRunner` с origin на gitlab.com → `[]`, на github.com → `['o/r']`. С mutant-ом — exit 1.
+- Без mutant-ов весь файл — exit 0, 71 из 71. `pnpm typecheck`, `pnpm lint` — exit 0. `ci-ok` ждёт Orchestrator.

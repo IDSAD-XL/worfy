@@ -1,7 +1,8 @@
 # 11 — Project, удалённый с Machine, не ломает выбор Project-ов обязанности Assistant
 
 Type: task
-Status: open
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M3
 
@@ -41,9 +42,12 @@ Project-ов и «All Projects» (`DutyProjects`, `src/renderer/settings/Assista
       (`src/renderer/settings/AssistantSection.tsx:243`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/settings-assistant.test.tsx`), снимает
       mutant (`git checkout -- src/renderer/settings/AssistantSection.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-assistant.test.tsx` exit 1 with mutant S25-M3 (filter removed), exit 0 without it · mac - · ada29bc5324d609aa5d1db7c20171660bc5710f8
 - [ ] Test нажимает кнопки по ролям и подписям; ни один существующий test не изменён; остальные test-ы файла и
       `test/unit/settings-claude-memory.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-assistant.test.tsx test/unit/settings-claude-memory.test.tsx` exit 0 (38 passed) · mac - · ada29bc5324d609aa5d1db7c20171660bc5710f8
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · ada29bc5324d609aa5d1db7c20171660bc5710f8
 
 ## Тесты
 
@@ -54,3 +58,15 @@ Project-ов и «All Projects» (`DutyProjects`, `src/renderer/settings/Assista
 
 - `src/renderer/settings/AssistantSection.tsx` — `DutyProjects` (`:238`, `picked` `:243`, `toggle` `:244`–`:246`).
 - `test/unit/settings-assistant.test.tsx` — `panel` (`:33`, обязанность `waits-for-user` с `projects` на `:42`, Project-ы `:54`–`:57`), `mount` (`:106`), `tab` (`:115`), блок `:206`, образец `:222`.
+
+## Итог
+
+- Новый test в `test/unit/settings-assistant.test.tsx` (`:244`), сразу после образца: обязанность `waits-for-user` с
+  Project-ами `['p-shop', 'p-gone']`, где `p-gone` на этой Machine нет. Клик «shop» шлёт `projects: 'all'`, затем клик
+  «api» (экран не перерисован) — `['p-shop', 'p-api']`.
+- Код верен и сейчас: правки в `src/renderer/settings/AssistantSection.tsx` нет. Существующие test-ы не тронуты.
+- Mutant S25-M3 (`.filter((id) => known.has(id))` удалено, `AssistantSection.tsx:243`) — exit 1, красный только новый
+  test; без mutant-а — exit 0.
+- Второй mutant: условие фильтра `known.has(id) || id !== ''` (пропускает любой id) — exit 1, красный только новый test.
+- `node scripts/vitest-electron.mjs test/unit/settings-assistant.test.tsx test/unit/settings-claude-memory.test.tsx` —
+  exit 0 (38 passed); `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. Gate не запускался (по брифу).

@@ -1,7 +1,8 @@
 # 10 — Browser, чья страница живёт в этом окне, не рисует в теле кадры
 
 Type: task
-Status: open
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M3
 
@@ -38,8 +39,10 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       (`src/renderer/canvas/nodes/BrowserNode.tsx:512`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/browser-node-life.test.tsx`), снимает
       mutant (`git checkout -- src/renderer/canvas/nodes/BrowserNode.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-node-life.test.tsx` exit 1 with mutant S22-M3 (!life.here dropped), exit 0 without it · mac - · 71efa771cbbfa5232060ba027388367fc475c873
 - [ ] Ни один существующий test не изменён; остальные test-ы файла и `test/unit/browser-viewport.test.tsx` (там кадры
       страницы другого окна, `:133`) зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-node-life.test.tsx test/unit/browser-viewport.test.tsx` exit 0 · mac - · 71efa771cbbfa5232060ba027388367fc475c873
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -51,3 +54,17 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/renderer/canvas/nodes/BrowserNode.tsx` — адрес через кадры (`:106`), canvas кадров (`:376`), `frames` (`:512`), тело (`:582`–`:590`).
 - `test/unit/browser-node-life.test.tsx` — `drawBrowser` (`:45`), `life` (`:60`), блок `:62`.
+
+## Итог
+
+- Новый test в `test/unit/browser-node-life.test.tsx` (`:102`, блок «the marks on the frame of a Live Browser»): Live
+  Browser, чью страницу рисует это окно (`here: true`), не показывает в теле canvas кадров — ни по aria-label «The page
+  of this Browser, shown from the window that runs it», ни как `<canvas>` в `browser-frame-body`. Затем main сообщает
+  `here: false`, и кадры появляются: так test не может пройти, если кадры не рисуются вообще.
+- Код верен и сейчас: правки в `src/renderer/canvas/nodes/BrowserNode.tsx` нет. Существующие test-ы не тронуты.
+- Mutant S22-M3 (`!life.here &&` удалено, `BrowserNode.tsx:512`) — exit 1, красный только новый test. Без mutant-а —
+  exit 0 (3 passed).
+- Ещё два mutant-а сверх Ticket-а, тоже красные (exit 1): `!life.here` → `life.here` на `:512` и `frames ?` →
+  `false ?` в теле (`:586`, кадры не рисуются никогда — ловит вторая половина test-а).
+- `test/unit/browser-viewport.test.tsx` вместе с файлом — exit 0 (14 passed); `pnpm typecheck`, `pnpm lint` — exit 0.
+  `ci-ok` на head PR не дождан: его ждёт Orchestrator.

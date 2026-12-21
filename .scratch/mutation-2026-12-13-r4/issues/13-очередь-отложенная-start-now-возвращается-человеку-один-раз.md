@@ -1,7 +1,8 @@
 # 13 — Очередь, отложенная Start now, возвращается человеку один раз
 
 Type: task
-Status: open
+Status: done 2026-12-21T02:47Z
+PR: #3193
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка M20 (раздел «Кандидаты из review Epic-а r3»)
 
@@ -40,8 +41,11 @@ background task-ов (give-back через `relaunch`) → в очереди att
       (`src/main/agent/orchestrator.ts:960`) он красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/autopilot-background.test.ts`),
       снимает mutant (`git checkout -- src/main/agent/orchestrator.ts`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · mutant without entry.kept = null in relaunch (src/main/agent/orchestrator.ts:960): `node scripts/vitest-electron.mjs test/contract/autopilot-background.test.ts` exit 1 (only the new test red); without the mutant exit 0 · mac - · c69e8879de73548060a3f75fa1bbc683bed22871
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-background.test.ts` exit 0 (46 passed); git diff origin/main: only additions in the test file · mac - · c69e8879de73548060a3f75fa1bbc683bed22871
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0; ci-ok not awaited · mac - · c69e8879de73548060a3f75fa1bbc683bed22871
 
 ## Тесты
 
@@ -51,3 +55,18 @@ background task-ов (give-back через `relaunch`) → в очереди att
 
 - `src/main/agent/orchestrator.ts` — `setUnattended` (`:383`), `attendInPlace` (`:442`), `takeNow` (`:543`), `keep` (`:572`), `relaunch` (`:952`, снятие `kept` на `:960`).
 - `test/contract/autopilot-background.test.ts` — test «…once only» (`:1009`).
+
+## Итог
+
+- Новый test — `test/contract/autopilot-background.test.ts:1041`, сразу за test-ом «…once only» (`:1009`). Существующие
+  test-ы не тронуты.
+- Сценарий: у человека в очереди сообщение, Start now. Wave turn run-а не запускает ни одного background task-а и
+  кончается ошибкой сервера (вариант fixture `turn-error-no-tasks`): ждать нечего, и Orchestrator возвращается человеку
+  через `relaunch` (запросы `[false, true, false]`). Сообщение — в очереди Session-а человека, на паузе. Человек его
+  удаляет; второй run и его возврат (запросы `[false, true, false, true, false]`) — очередь пуста, агенту сообщение не
+  отправлено.
+- Mutant M20 (убрано `entry.kept = null`, `src/main/agent/orchestrator.ts:960`): exit 1, красный только новый test
+  (после второго возврата в очереди снова одно сообщение). Без mutant-а — exit 0, 46 из 46.
+- Ещё один mutant: `paused: true` → `paused: false` в `relaunch` (`orchestrator.ts:961`) — exit 1, красные новый test и
+  test тикета `mutation-2026-12-13-r3/07`.
+- Код и сейчас верен: test зелёный на базе, `src/` не менялся.

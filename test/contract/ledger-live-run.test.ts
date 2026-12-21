@@ -28,6 +28,7 @@ import type { HistoryPart } from '../../src/main/vendors/history'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { ledgerViewSchema, type LedgerScope } from '../../src/shared/ipc/ledger'
+import type { UsageRecord } from '../../src/shared/usage/response.mjs'
 import type { Period } from '../../src/shared/work-track/facts'
 import { removeTestTree } from '../remove'
 import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle'
@@ -448,6 +449,23 @@ describe('the questions of a Run through the port', () => {
     opened.length = 0
     await port.readRun(source(3), 'linux')
     expect(transcripts()).toContain(transcript(S1))
+    files.close()
+  })
+
+  it('a period counts the live responses within it, and a week that ended before them counts none of them', async () => {
+    const { files } = toldIndex()
+    const port = inThread(files)
+    const question = await asked(source(1))
+    // A live Codex response of S1, seen now: inside WEEK, after the end of the week before it.
+    const record: UsageRecord = {
+      session: S1, subagent: null, id: 'resp_live_after_last_week', ts: NOW, model: 'gpt-5-codex', fast: false,
+      input: 1200, output: 300, cacheRead: 0, write5m: 0, write1h: 0, compacted: false, limitsRefused: false,
+    }
+    const responses = async (period: Period, live: UsageRecord[]): Promise<number> =>
+      (await port.ledgerView({ ...question, scope: { kind: 'period', period }, runs: [], live })).ledger.total.responses
+    expect(await responses(WEEK, [record])).toBe((await responses(WEEK, [])) + 1)
+    const lastWeek: Period = { kind: 'week', start: new Date(2026, 1, 23).toISOString() }
+    expect(await responses(lastWeek, [record])).toBe(await responses(lastWeek, []))
     files.close()
   })
 })

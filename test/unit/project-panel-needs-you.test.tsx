@@ -384,6 +384,20 @@ describe('Answer and Allow: the Session\'s own card, by its own channels', () =>
     expect(within(sessionCard()).getByTestId('permission-resolution').textContent).toBe('Accepted')
     expect(within(sessionCard()).queryAllByRole('button')).toEqual([])
   })
+
+  it('a Session with two open requests: the line of the second draws the second one\'s card, and Allow answers that request', async () => {
+    answers['agent.requests'] = () => ({
+      requests: [
+        { ...permissionRequest('r1'), input: { command: 'ls' } },
+        { ...permissionRequest('r2'), input: { command: 'rm -rf build' } },
+      ],
+    })
+    await mount([permission('s-2', 'r2')])
+    const card = within(section()!).getByTestId('permission-card')
+    expect(within(card).getByTestId('permission-input').textContent).toBe('rm -rf build')
+    await click(within(card).getByTestId('permission-allow'))
+    expect(sent('agent.permission')).toEqual([{ sessionId: 's-2', requestId: 'r2', decision: 'allow' }])
+  })
 })
 
 describe('Answer to a Ticket of Waits for you', () => {
