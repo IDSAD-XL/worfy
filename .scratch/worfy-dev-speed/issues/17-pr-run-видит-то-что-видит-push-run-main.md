@@ -66,15 +66,18 @@ e2e test-а бюджета времени на macOS runner-е (отдельны
       `test/contract/ci-workflow.test.ts` проверяет это — красный до правки, exit 0 после; как приходит новая
       версия — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (457 passed); on the origin/main sources exit 1 (40 failed) · mac - · b42d68fa32c184c0701141a230284e89c9c81f73
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts test/unit/e2e-shard.test.ts` exit 0 (489 passed); mutant always-1-shard in macosPullRequestShards exit 1 (2 failed) · mac - · f9979dadf22d72726b5750906e810c64ad7cb6c8
 - [ ] PR, который меняет код под `test/e2e/product-session.spec.ts` и не меняет сам spec, получает его в
       `macos-e2e-files` (`ci-scope.mjs`; test красный до правки, зелёный после); список spec-ов раскладки и правило
       отбора — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts` exit 0 (457 passed); on the origin/main sources exit 1 (40 failed) · mac - · b42d68fa32c184c0701141a230284e89c9c81f73
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts test/unit/e2e-shard.test.ts` exit 0 (489 passed); mutant always-1-shard in macosPullRequestShards exit 1 (2 failed) · mac - · f9979dadf22d72726b5750906e810c64ad7cb6c8
 - [ ] PR с изменённым test-файлом получает его в `macos-tests-files` и в повторный прогон; старый test #2317 в этом
       прогоне красный (запуск и exit code — в «Итог»).
   - evidence: test-run pass · `WORFY_TEST_FILES=test/contract/harness-install.test.ts node scripts/vitest-electron.mjs --shard=1/1 --repeats 9 -t <changedTestNames of 6e602a77f>` on the tree of 6e602a77f exit 1 (6 of 10 timeouts); contract tests exit 0 · mac - · b42d68fa32c184c0701141a230284e89c9c81f73
 - [ ] Таблица цены п. 4 в «Итог».
   - evidence: commit pass · worfy-dev-speed/17: a PR run sees what the main push run sees · - - · b42d68fa32c184c0701141a230284e89c9c81f73
+  - evidence: commit pass · worfy-dev-speed/17: macos-e2e of a pull request splits in 2 past 7 min of tests · - - · f9979dadf22d72726b5750906e810c64ad7cb6c8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
 
 ## Итог

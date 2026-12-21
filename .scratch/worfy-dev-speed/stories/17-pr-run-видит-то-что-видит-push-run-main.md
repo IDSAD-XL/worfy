@@ -13,7 +13,7 @@ Windows, где шрифт уже; изменённый contract test с гон�
 
 ## 2. Одна точная версия Node из `.nvmrc`
 
-Code: `.github/workflows/ci.yml:243-246` · key lines: 245
+Code: `.github/workflows/ci.yml:251-254` · key lines: 253
 
 ```yaml
       - uses: actions/setup-node@v7
@@ -33,7 +33,7 @@ Code: `.github/workflows/ci.yml:243-246` · key lines: 245
 
 ## 3. Spec-и раскладки идут на macOS, когда их гонит Windows
 
-Code: `scripts/ci-scope.mjs:925-930` · key lines: 925, 930
+Code: `scripts/ci-scope.mjs:954-959` · key lines: 954, 959
 
 ```js
   const layout = lists.layout.filter((spec) => windows.includes(spec))
@@ -52,11 +52,33 @@ Code: `scripts/ci-scope.mjs:925-930` · key lines: 925, 930
 - Без него: `product-session.spec.ts` на PR #2615 прошёл только на Windows и красил каждый macOS push run.
 - Требование: [Что сделать, п. 2](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#что-сделать)
 - Риски и пробелы test-ов: список составлен чтением test-ов; новый test «на одной строке» в spec-е вне списка его не
-  получит. Цена — +367 s macOS e2e у 76 % PR с кодом (таблица в «Итог»), это вопрос владельцу.
+  получит. Цена — +367 s macOS e2e у 76 % PR с кодом (таблица в «Итог»); как она уходит из critical path — шаг 4.
 
-## 4. Изменённый test-файл — и в `macos-tests`
+## 4. Больше 7 min test-ов — 2 shard-а `macos-e2e`
 
-Code: `scripts/ci-scope.mjs:717-744` · key lines: 719, 732, 740, 741, 744
+Code: `scripts/ci-scope.mjs:407-411` · key lines: 409, 410
+
+```js
+export function macosPullRequestShards(files, specs, seconds) {
+  const shards = e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e'])
+  if (shards.length > 1 || files.length < 2) return shards
+  return specSeconds(files, seconds) > MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS ? shardList(2) : shards
+}
+```
+
+- Что делает: когда test-ы spec-ов, выбранных для `macos-e2e` PR, идут дольше 420 s по macOS времени
+  `test/e2e/timings.json`, PR получает 2 shard-а вместо одного; `scripts/e2e-shard.mjs` делит тот же список по той же
+  таблице. Случай #2615 — 28 spec-ов, 604 s → 303.9 s и 300.4 s, ≈ 7.3 min каждый с установкой против ≈ 12 min в одном.
+- Почему здесь: решение владельца 2026-12-21, вариант (в) из «Итог» Ticket-а; `macosE2e` уже считает shard-ы через
+  `e2eShards`, у которого доля от полного прогона (3 shard-а по ≈ 1130 s) даёт 1 shard почти любому PR.
+- Без него: spec-и `layout` удлиняют `macos-e2e (1/1)` до ≈ 12 min, и медиана code run-а PR выходит за цель 15 min.
+- Требование: [Итог, п. 4](../issues/17-pr-run-видит-то-что-видит-push-run-main.md#итог)
+- Риски и пробелы test-ов: оценка — по таблице времени, не по живому run-у; spec без времени считается самым долгим, так
+  что порог скорее делит лишний раз, чем не делит. Ожидание второго macOS runner-а test не меряет.
+
+## 5. Изменённый test-файл — и в `macos-tests`
+
+Code: `scripts/ci-scope.mjs:746-773` · key lines: 748, 761, 769, 770, 773
 
 ```js
   const changed = changedTestFiles(code)
@@ -99,9 +121,9 @@ Code: `scripts/ci-scope.mjs:717-744` · key lines: 719, 732, 740, 741, 744
   установки, не замер). Изменённый shell test Harness на macOS до merge не идёт: такой файл один в списке оставлял
   vitest без файлов (`WORFY_TEST_EXCLUDE`) и валил job, а весь набор shell test-ов в одной части 1/1 — минуты.
 
-## 5. Какие test-ы повторять: те, что тронул diff
+## 6. Какие test-ы повторять: те, что тронул diff
 
-Code: `scripts/ci-scope.mjs:786-808` · key lines: 797, 800, 802, 803, 806
+Code: `scripts/ci-scope.mjs:815-837` · key lines: 826, 829, 831, 832, 835
 
 ```js
 export function changedTestNames(text, changed) {
@@ -139,9 +161,9 @@ export function changedTestNames(text, changed) {
   название, собранное из выражения (`it(name, …)`) или стоящее на строке после `it(`, не распознаётся — такой файл
   называет note «the changed lines of … name no test» и в `changed-tests` не идёт.
 
-## 6. Повтор в `linux-tests`
+## 7. Повтор в `linux-tests`
 
-Code: `.github/workflows/ci.yml:386-395` · key lines: 387, 394, 395
+Code: `.github/workflows/ci.yml:394-403` · key lines: 395, 402, 403
 
 ```yaml
       - name: Run the changed tests again, one shard
@@ -165,9 +187,9 @@ Code: `.github/workflows/ci.yml:386-395` · key lines: 387, 394, 395
   проверен; Harness shell test-ы не повторяются. Reporter-ы из командной строки заменяют reporter-ы `vitest.config.ts`
   только в этом шаге: timings первого шага остаются, строки FLAKY повтора не печатаются.
 
-## 7. Проверка, что `-t` что-то нашёл
+## 8. Проверка, что `-t` что-то нашёл
 
-Code: `scripts/ci-scope.mjs:850-855` · key lines: 853
+Code: `scripts/ci-scope.mjs:879-884` · key lines: 882
 
 ```js
 export function unmatchedFiles(report, pattern) {
@@ -187,18 +209,19 @@ export function unmatchedFiles(report, pattern) {
 - Риски и пробелы test-ов: проверка по файлу, не по названию — если из файла прочитаны два названия и одно верное,
   второе может не повториться незамеченным.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Расписанный job, который открывает PR с новой Node: PR от `GITHUB_TOKEN` не запускает CI, нужен секрет.
-- Число shard-ов `macos-e2e` на PR: решение — за владельцем, вместе с ценой п. 2.
+- Список spec-ов `macos-e2e`: все spec-и `layout`, без сужения до `src/renderer/` (вариант (б) отклонён владельцем).
 
-## 9. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts test/contract/ci-scope-e2e.test.ts`: на исходниках
   `origin/main` (новые test-ы) exit 1, 40 failed; после правки exit 0, 457 passed.
 - 17 мутантов (`ci-scope.mjs`, `ci.yml`, `windows-tests.yml`) — все убиты; после review ещё 13 — все убиты.
 - Шаг повтора локально с настоящим vitest: верные названия — exit 0, одно неверное — exit 1 с именем файла.
 - Старый test #2317 командой шага на дереве 6e602a77f — exit 1 (6 из 10 timeout-ов).
+- Mutant «порог всегда даёт 1 shard» в `macosPullRequestShards` — красные 2 test-а `ci-scope-e2e.test.ts`.
 - `pnpm lint`, `pnpm typecheck`, `node scripts/check-personal.mjs`, `evidence-check --changed` — exit 0.
 
 ## Проверить себя
@@ -206,10 +229,10 @@ export function unmatchedFiles(report, pattern) {
 1. Почему в `linux-tests` повторяются только тронутые test-ы, а не изменённый файл целиком?
    - Ответ: файл целиком ×10 стоит минуты (`harness-install.test.ts` — 136 s за прогон), а гонку несёт новый или изменённый
      test; `-t` с их названиями повторяет только их.
-   - Строки: `.github/workflows/ci.yml:386`
+   - Строки: `.github/workflows/ci.yml:394`
 2. Когда spec из списка `layout` не попадает в `macos-e2e`?
    - Ответ: когда PR не гонит его и в `windows-e2e`: список фильтруется по spec-ам Windows.
-   - Строки: `scripts/ci-scope.mjs:895`
+   - Строки: `scripts/ci-scope.mjs:954`
 3. Почему `})` на меньшей глубине, чем `it(`, не считается концом test-а?
    - Ответ: это конец `describe`; иначе однострочный test перед ним «владел» бы этой строкой.
-   - Строки: `scripts/ci-scope.mjs:791`
+   - Строки: `scripts/ci-scope.mjs:820`
