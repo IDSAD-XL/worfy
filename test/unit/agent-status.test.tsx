@@ -195,6 +195,12 @@ describe('the lines of Subagents, by parentToolUseId', () => {
     expect(sub(events, 'task')).toEqual({ key: 'wait:r1', text: 'Waiting for your permission', since: AT + 1600 })
     expect(main(events)?.text).toBe('Critic is reviewing: Review the draft')
   })
+
+  it('a permission request of a main-thread call made while a Subagent runs shows on the main line, not the Subagent’s', () => {
+    const events = [prompt(), task, call('b1', 'Bash', { command: 'ls' }, AT + 1200), permission('r1', 'b1', AT + 1600)]
+    expect(main(events)).toEqual({ key: 'wait:r1', text: 'Waiting for your permission', since: AT + 1600 })
+    expect(sub(events, 'task')?.text).not.toBe('Waiting for your permission')
+  })
 })
 
 describe('one event at a time', () => {
