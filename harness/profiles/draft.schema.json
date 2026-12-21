@@ -40,7 +40,6 @@
           "type": "object",
           "required": ["team", "docs"],
           "properties": {
-            "reports": { "enum": ["ru", "en"], "description": "Optional and read for one more release only: the language of reports belongs to the user ($HARNESS_HOME/user.json), not to the project." },
             "team": { "enum": ["ru", "en"] },
             "docs": { "enum": ["ru", "en"] }
           }
@@ -206,7 +205,7 @@
     },
     "rules": {
       "type": "string",
-      "description": "rules.md: prose for agents, ending with a sources section (## Sources, or ## Источники in Russian)."
+      "description": "rules.md: prose for agents, ending with a sources section (## Sources)."
     },
     "gate": {
       "type": "array",

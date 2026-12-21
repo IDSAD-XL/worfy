@@ -137,9 +137,8 @@ describe('markerOutcome', () => {
 })
 
 describe('lastGateOutcome', () => {
-  // The lines of the gate as it prints them now, and the same verdicts in the Russian words of the
-  // gate of the release before: both give the same outcome.
-  // shortcut: accepts the old Russian token, remove after the next release (worfy-neutral 08)
+  // The lines of the gate as it prints them now give their outcome; the same verdicts in the Russian
+  // words of a gate before worfy-neutral 04 are no longer read (worfy-neutral 08).
   it.each([
     ['[gate] green (fast): worfy/.:lint', '[gate] зелено (fast): worfy/.:lint', 'green'],
     ['[gate] green (fast): worfy/.:lint (cache)', '[gate] зелено (fast): worfy/.:lint (кэш)', 'green'],
@@ -150,9 +149,9 @@ describe('lastGateOutcome', () => {
     ['[gate] not verified: x\r\n[gate] green (full): a\r', '[gate] ПРОВЕРИТЬ НЕ УДАЛОСЬ: x\r\n[gate] зелено (full): a\r', 'green'],
     // A bare verdict word at the end of a CRLF line (output of a Windows tool).
     ['[gate] green (fast): a\r\n[gate] red\r\n', '[gate] зелено (fast): a\r\n[gate] красно\r\n', 'red'],
-  ])('new %j and old %j → %s', (now, before, outcome) => {
+  ])('new %j is read, old %j is not → %s', (now, before, outcome) => {
     expect(lastGateOutcome(now)).toBe(outcome)
-    expect(lastGateOutcome(before)).toBe(outcome)
+    expect(lastGateOutcome(before)).toBeNull()
   })
 
   it.each([
@@ -181,7 +180,6 @@ describe('lastGateOutcome', () => {
     expect(new Set(outcomes)).toEqual(new Set(['green', 'red', 'none', 'unverified']))
   })
 
-  // shortcut: accepts the old Russian token, remove after the next release (worfy-neutral 08)
   it('ignores lines that only mention the gate, not at the start of a line', () => {
     expect(lastGateOutcome('  echo "[gate] зелено ($PROFILE)"\n361:        echo "[gate] красно"')).toBeNull()
     expect(lastGateOutcome('  echo "[gate] green ($PROFILE)"\n361:        echo "[gate] red"')).toBeNull()

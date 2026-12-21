@@ -61,7 +61,7 @@ $HARNESS_HOME/user/rules.md    the user's own rules, in prose
 
 - **`user.json`, field `language.reports`** — the language of agent reports and messages to the
   user: `"en"`, `"ru"` or another language code. `bin/profile --field language.reports` answers
-  from it first, then (for one more release) from the profile's own `language.reports`, then `en`;
+  from it, then `en`; a `language.reports` a profile still carries is not read;
   the summary and `--json` show the same resolved value. `hooks/inject-rules.mjs` names that value
   in the part `common` (section "Language of this session"), in `SessionStart` and in
   `SubagentStart`; in a folder no profile covers it names the value of this file alone. Other fields of the file are ignored:
@@ -149,8 +149,8 @@ the way the project really runs them.
 | `name` | string | profile name = folder name | all |
 | `title` | string | the project's human name | reports |
 | `mode` | `"full"` \| `"silent"` | where the workflow files (tickets, the epic spec, the state file, ADRs, lessons) live: `full` — in the repository (Full mode); `silent` — outside git, in the project's Workflow folder (Silent mode). Required in schema 2: absent or another value — exit 1 with the reason in stderr, because a guessed mode would quietly put the workflow files in the wrong place | all skills and agents that write workflow files |
-| `language.reports` | `"ru"` \| `"en"` | language of agent reports and messages to the user. It belongs to the user, not to the project: `bin/profile` answers it from the user's `$HARNESS_HOME/user.json` (section "User personalization"), then, for one more release, from this field of the profile, then `en`. A new profile leaves it out. Set but not a non-empty string — one line on stderr naming the profile file, and the field is skipped | all agents, skills |
-| `language.team` | `"ru"` \| `"en"` | language of everything the team sees: code comments, commit messages, PR titles and descriptions, review comments and verdicts in PRs. Absent — `bin/profile` prints `en`. The old form is the string `"language": "ru"`: `bin/profile` reads it as `{reports: "ru", team: "ru", docs: "ru"}`, so `--field language.team` works on it too. A `language` that is neither an object nor a non-empty string (a number, an array, `null`, `""`), or a `language.team` that is set but is not a non-empty string, is one line on stderr naming the profile file; the value is `en` and the exit code stays 0 | implementer, reviewer, ship-ticket, epic-wave, overnight-fix-loop, continuous-audit |
+| `language.reports` | `"ru"` \| `"en"` | language of agent reports and messages to the user. It belongs to the user, not to the project: `bin/profile` answers it from the user's `$HARNESS_HOME/user.json` (section "User personalization"), then `en`; this field of the profile is not read, and a new profile leaves it out. Set but not a non-empty string — one line on stderr naming the profile file, and the field is skipped | all agents, skills |
+| `language.team` | `"ru"` \| `"en"` | language of everything the team sees: code comments, commit messages, PR titles and descriptions, review comments and verdicts in PRs. Absent — `bin/profile` prints `en`. The old form is the string `"language": "ru"`: `bin/profile` reads it as `{team: "ru", docs: "ru"}`, so `--field language.team` works on it too. A `language` that is neither an object nor a non-empty string (a number, an array, `null`, `""`), or a `language.team` that is set but is not a non-empty string, is one line on stderr naming the profile file; the value is `en` and the exit code stays 0 | implementer, reviewer, ship-ticket, epic-wave, overnight-fix-loop, continuous-audit |
 | `language.docs` | `"ru"` \| `"en"` | language of the project's documents: tickets, the epic spec, ADRs, the state file, lessons. Absent — `bin/profile` prints `en`; set but not a non-empty string — `en` and one line on stderr naming the profile file | implementer, reviewer, ship-ticket, epic-wave |
 | `attribution` | `"on"` \| `"off"` | whether commits and PRs carry the Claude attribution lines. Absent or `null` — the default follows `mode`: `--field attribution` prints `off` in Silent mode and `on` in Full mode. `"on"` or `"off"` written here wins in both modes; any other value — exit 1 with the reason in stderr, as with `mode` | agents and skills that commit or open PRs |
 | `layout.summary` | string | the code layout in one phrase (packages, repositories) | scout |
@@ -283,15 +283,9 @@ contract: they are substituted as written, not translated. The full set: `<epic>
 `<branch>`, `<ticket-name>` (= `<NN>-<slug>`), `<review-target>`, `<file>`, `<package>`, `<name>`
 (module name), `<module-dir>` (module directory).
 
-<!-- shortcut: accepts the old Russian token, remove after the next release -->
-Profiles written before the release carry Russian placeholders and two Russian headings of
-`rules.md`. For one release `bin/profile` prints them in the English form — in every value and in
-`rules.md` — so readers know one set: `<эпик>` → `<epic>`, `<ветка>` → `<branch>`, `<имя-тикета>` →
-`<ticket-name>`, `<что-ревьюишь>` → `<review-target>`, `<файл>` → `<file>`, `<пакет>` → `<package>`,
-`<имя>` → `<name>`, `<каталог модуля>` → `<module-dir>`; `## Обязательное чтение исполнителя` →
-`## Required reading for the implementer`, `## Ночной прогон и аудит` → `## Overnight run and audit`.
-`hooks/session-start.mjs` mixes the old headings in under their English form too (both use
-`lib/old-words.cjs`). Rewrite such a profile with the English forms before support ends.
+Profiles written before the placeholders became English carried Russian placeholders and two Russian
+headings of `rules.md`; `bin/profile` no longer translates them and prints them as written. A profile
+that still has them is rewritten with the English forms.
 
 `cross_machine_gate` is checked by `bin/profile` the way `mode` is. No field, or
 `null` — exit 4 for `--field cross_machine_gate.<name>` (the project has one machine: the skills skip
@@ -553,8 +547,8 @@ If a project really needs documents the implementer must read beyond `CLAUDE.md`
 ticket and the brief, they are listed under a separate heading
 `## Required reading for the implementer`, and only there.
 
-<!-- shortcut: accepts the old Russian token, remove after the next release -->
-At the end — a `## Sources` section (in the existing Russian profiles `## Источники`): where the
+<!-- shortcut: accepts the old Russian token, remove once no registered profile's rules.md names its sources section in Russian -->
+At the end — a `## Sources` section (an older Russian profile may still name it `## Источники`): where the
 facts come from (file and line), for whoever maintains the profile, so that on a mismatch it is
 clear what to check. It is not an instruction to the agent: `profile` (the summary and `--rules`) and
 `hooks/session-start.mjs` leave it out, from its heading to the next `## ` heading. Whoever maintains the

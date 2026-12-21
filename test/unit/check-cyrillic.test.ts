@@ -3,7 +3,7 @@
 // files ESLint does not read — shell scripts, extensionless scripts and the Markdown of harness/.
 // Comments are English everywhere. Cyrillic outside comments is allowed in test/fixtures/, in test
 // files (the Russian input a test feeds a parser) and in the statement right after a comment that
-// carries the marker of an old Russian token, which a reader still accepts for one release.
+// carries the marker of an old Russian token, which a reader still accepts until the condition the marker names.
 // There is no list of allowed words: a Russian placeholder of the profile contract is a finding in
 // harness/ as anywhere else. The cases are small files in a temporary folder
 // that stands for the repository root; one case lints a probe text through the repository's own

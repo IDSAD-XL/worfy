@@ -153,8 +153,6 @@ export function draftOneShotFromEnv(env: NodeJS.ProcessEnv = process.env): OneSh
   return claudeOneShotOver((request) => fake(request))
 }
 
-const systemLanguage = (): 'ru' | 'en' => (app.getLocale().toLowerCase().startsWith('ru') ? 'ru' : 'en')
-
 /**
  * The app's gh, as the PR badges run it (src/main/ipc/checks.ts): WORFY_GH (a stub in tests) with
  * the app's own environment, else `gh` with the login shell's environment.
@@ -178,7 +176,6 @@ function connector(): ProjectConnector {
     // Outside every Project, as the story request (ipc/stories.ts): no Session of the Project is left behind.
     runDir: () => assistDir(dataRoot()),
     draftSchema: () => JSON.parse(readFileSync(join(bundledHarnessDir(), 'profiles', 'draft.schema.json'), 'utf8')) as Record<string, unknown>,
-    reportsLanguage: systemLanguage,
     add: async (root, options) => {
       const added = await store.add(root, options)
       return added.status === 'added' ? { status: 'added', projectId: added.project.id, notice: added.notice } : added

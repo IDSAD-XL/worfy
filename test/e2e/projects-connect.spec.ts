@@ -125,7 +125,8 @@ test('Add project connects a new repository: Silent by default, the draft, the f
     await expect(name).toHaveValue('fake-project')
     await expect(dialog.getByLabel('test', { exact: true })).toHaveValue('npm test')
     await expect(dialog.getByTestId('connect-form-mode')).toHaveText('silent')
-    await expect(dialog.getByLabel('Reports')).toHaveAttribute('data-value', /^(ru|en)$/)
+    // No Reports field: the language of reports is the user's, not the Project's (worfy-neutral 08).
+    await expect(dialog.getByLabel('Reports')).toHaveCount(0)
     // A taken name: its problem under the field, Connect not available.
     await name.fill('other')
     await expect(dialog.locator('[data-field="profile.name"]').getByRole('alert')).toContainText('the name is taken')

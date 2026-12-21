@@ -253,7 +253,7 @@ function withoutSources(text) {
     return text
         .split("\n")
         .filter((line) => {
-            // shortcut: accepts the old Russian token, remove after the next release
+            // shortcut: accepts the old Russian token, remove once no registered profile's rules.md names its sources section in Russian
             if (line.startsWith("## ")) skip = /^## (Sources|Источники)/.test(line)
             return !skip
         })

@@ -140,17 +140,16 @@ S="$W/state.json"; state "$S" null 1 2; touch "$GATE_DIR/redthen3"
 "$WG" merge "$S" >/dev/null 2>&1; rc=$?
 [ "$rc" -ne 0 ] && [ ! -s "$GH_LOG" ] && ok "red then exit 3 on the repeat: merge refuses, no gh call" || bad "red then exit 3: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
 
-# --- the Russian verdict lines of the gate of the release before --------------------------------
-# shortcut: accepts the old Russian token, remove after the next release
+# --- the Russian verdict lines of a gate before the words became English are no longer read ----------------
 new_world oldgreen 1:a.txt
 S="$W/state.json"; state "$S" null 1; touch "$GATE_DIR/old"
 "$WG" check "$S" >"$W/out" 2>&1; rc=$?
-[ "$rc" -eq 0 ] && [ "$(q "$S" s.status)" = green ] && ok "old gate: the Russian green line is green" || bad "old gate green: exit $rc status $(q "$S" s.status 2>&1): $(cat "$W/out")"
+[ "$rc" -eq 3 ] && [ "$(q "$S" s.status)" = unverified ] && ok "old gate: the Russian green line with exit 0 is unverified, not green" || bad "old gate green: exit $rc status $(q "$S" s.status 2>&1): $(cat "$W/out")"
 new_world oldflaky 1:a.txt
 S="$W/state.json"; state "$S" null 1; touch "$GATE_DIR/old" "$GATE_DIR/redonce"
 "$WG" check "$S" >"$W/out" 2>&1; rc=$?
-[ "$rc" -eq 0 ] && [ "$(q "$S" s.status)" = green ] && [[ "$(q "$S" s.flaky)" == *"test:e2e"* && "$(q "$S" s.flaky)" != *"lint"* ]] \
-    && ok "old gate: the failed scripts are read from the Russian red line, without the passed ones" || bad "old gate red: exit $rc flaky $(q "$S" s.flaky 2>&1)"
+[ "$rc" -eq 3 ] && [ "$(q "$S" s.status)" = unverified ] && [[ "$(q "$S" s.flaky)" != *"test:e2e"* ]] \
+    && ok "old gate: no failed script is read from the Russian red line, and the Russian green repeat is unverified" || bad "old gate red: exit $rc status $(q "$S" s.status 2>&1) flaky $(q "$S" s.flaky 2>&1)"
 new_world oldnone 1:a.txt
 S="$W/state.json"; state "$S" null 1; touch "$GATE_DIR/old" "$GATE_DIR/none"
 "$WG" check "$S" >"$W/out" 2>&1; rc=$?

@@ -153,7 +153,6 @@ function formPaths(draft: ProfileDraft): string[] {
     'profile.tickets.branch',
     'profile.review.lenses',
     'profile.mcp.allowed',
-    'profile.language.reports',
     'profile.language.team',
     'profile.language.docs',
     'profile.attribution',
@@ -625,8 +624,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
           </section>
           <section style={styles.section} aria-label="Language">
             <h3 style={styles.sectionTitle}>Language and attribution</h3>
-            <div style={{ ...styles.grid, gridTemplateColumns: '1fr 1fr 1fr 1fr' }}>
-              {select('profile.language.reports', 'Reports', ['ru', 'en'])}
+            <div style={{ ...styles.grid, gridTemplateColumns: '1fr 1fr 1fr' }}>
               {select('profile.language.team', 'Team', ['ru', 'en'])}
               {select('profile.language.docs', 'Documents', ['ru', 'en'])}
               {select('profile.attribution', 'Attribution', ['on', 'off'])}

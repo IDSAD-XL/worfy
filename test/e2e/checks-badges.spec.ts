@@ -176,7 +176,7 @@ test('gate on Ticket 07 and its Session: red by the marker, green by the transcr
   }
   writeFileSync(
     join(transcripts, `${S7}.jsonl`),
-    record('2026-10-05T10:00:00.000Z', '[gate] красно (fast): worfy/.:test') + record('2026-10-05T10:05:00.000Z', '[gate] набор (fast): все пакеты\n[gate] зелено (fast): worfy/.:lint worfy/.:typecheck worfy/.:test'),
+    record('2026-10-05T10:00:00.000Z', '[gate] red (fast): worfy/.:test') + record('2026-10-05T10:05:00.000Z', '[gate] scope (fast): all packages\n[gate] green (fast): worfy/.:lint worfy/.:typecheck worfy/.:test'),
   )
 
   // A Session running in the worktree of Ticket 07 (a `sleep` stands for its process).

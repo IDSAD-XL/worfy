@@ -25,7 +25,7 @@
 //     harness/evals/ — outside comments: the Russian input a test feeds a parser, with an English
 //     comment saying why;
 //   - the statement right after a comment with the marker `shortcut: accepts the old Russian token`:
-//     a reader that still accepts an old Russian word for one release. In JS and TS the marker
+//     a reader that still accepts an old Russian word until the condition the marker names. In JS and TS the marker
 //     comment covers the statement, declaration or object member that starts at the next token,
 //     to its end; a marker after code on the same line covers that line alone. In a shell script it
 //     covers the next command: its first line, the lines continued with a trailing backslash or an

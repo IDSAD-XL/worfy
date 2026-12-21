@@ -190,7 +190,8 @@ With `github.account` empty and exactly one login of gh on github.com that may p
 button writes `github.account` with that login through `bin/profile-set --field github.account`, on the click alone, and the
 row is checked again. worfy never sets the account, or switches to a stored one, by itself.
 
-**What the form starts with.** The language of reports is the system language, `ru` or else `en`. In Silent mode the
+**What the form starts with.** The form has no language of reports: it is the user's, in `user.json` of the Harness home, and the
+new Profile carries none, even when the Session proposed one. In Silent mode the
 attribution starts as `off`, whatever the Session proposed, and what the user picks in the form is written as picked. In
 Full mode it stays as the Session proposed. For a git repository the worktrees go under `.claude/worktrees/` of the
 repository.

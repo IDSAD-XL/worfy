@@ -611,7 +611,7 @@ code decides what the agent does:
 | 4 | With `--field`, the field is missing | Skips the step that depends on it |
 
 **User personalization.** Two optional files in the Harness home, written by hand and only read by the Harness: one sets
-the language of reports, which wins over the value in a Profile, and the other holds the user's own rules for every
+the language of reports (a Profile no longer sets it: without the file reports are English), and the other holds the user's own rules for every
 Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 
 **The scripts.**
@@ -657,7 +657,7 @@ For its own Sessions worfy registers the server itself, under the name the tools
 (`mcp__plugin_worfy_qmd__…`), and the Profile's `mcp.allowed` filters it like any other server.
 
 **Text.** The plugin is written in English, apart from the words of other languages that it must read in people's
-Tickets, older Profiles and the verdict lines of an older Gate, and the old Russian forms of the Wave command. A test keeps its files free of one person's names, accounts and home paths, of work projects, and of
+Tickets and older Profiles (their document headings and the sources section of `rules.md`). A test keeps its files free of one person's names, accounts and home paths, of work projects, and of
 worfy's own decision, Ticket and Wave numbers.
 
 #### On Codex

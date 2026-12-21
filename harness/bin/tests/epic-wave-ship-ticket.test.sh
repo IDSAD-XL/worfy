@@ -136,17 +136,21 @@ check "epic-wave: worfy:implementer named" has "$EW" '`worfy:implementer`'
 check "epic-wave: worfy:scout named" has "$EW" '`worfy:scout`'
 check "epic-wave: agent types in the Agent call carry the prefix" has "$EW" 'subagent_type: "worfy:implementer"'
 
-# 4. The Autopilot command: the new form first in the description, the old forms named.
+# 4. The Autopilot command: the tickets form first in the description, then the wave form; the old Russian
+# forms are named nowhere in the skill any more (Russian input on purpose).
 desc="$(grep -m1 '^description:' "$EW")"
-new='tickets NN, NN of epic X' old1='Ticket-ы NN, NN эпика X' old2='волна N эпика X' old3='run wave N of epic X'
-check "epic-wave description names '$new', '$old1', '$old2', '$old3'" \
-    bash -c '[[ "$1" == *"$2"* && "$1" == *"$3"* && "$1" == *"$4"* && "$1" == *"$5"* ]]' _ "$desc" "$new" "$old1" "$old2" "$old3"
-check "epic-wave description names the new form first" \
-    bash -c 'a="${1%%"$2"*}"; b="${1%%"$3"*}"; c="${1%%"$4"*}"; [ ${#a} -lt ${#b} ] && [ ${#a} -lt ${#c} ]' _ "$desc" "$new" "$old1" "$old2"
+new='tickets NN, NN of epic X' wave='run wave N of epic X'
+check "epic-wave description names '$new' and '$wave'" \
+    bash -c '[[ "$1" == *"$2"* && "$1" == *"$3"* ]]' _ "$desc" "$new" "$wave"
+check "epic-wave description names the tickets form first" \
+    bash -c 'a="${1%%"$2"*}"; b="${1%%"$3"*}"; [ ${#a} -lt ${#b} ]' _ "$desc" "$new" "$wave"
 check "epic-wave: the Autopilot command in full" has "$EW" '/worfy:epic-wave tickets 05, 06, 07, 08 of epic demo'
 sec1="$(awk '/^## 1\./{p=1; next} /^## /{p=0} p' "$EW")"
-for form in "$new" "$old1" "$old2" "$old3"; do
+for form in "$new" "$wave"; do
     check "epic-wave section 1 (choosing the wave) names '$form'" bash -c '[[ "$1" == *"$2"* ]]' _ "$sec1" "$form"
+done
+for form in 'Ticket-ы NN, NN эпика X' 'волна N эпика X' 'прогони волну N эпика X'; do
+    check "epic-wave: the old Russian form '$form' is named nowhere" lacks "$EW" "$form"
 done
 
 # 6. Section numbers: agents and profiles refer to them ("ship-ticket, step 8").
@@ -331,8 +335,8 @@ Without `bin/verify` (an older copy of the plugin) the exit codes decide: green 
 EOF
 check "epic-wave: the gate's answer is these sentences and nothing else, in this order" \
     bash -c '[ "$(printf "%s" "$1" | sed "s/^ //; s/ $//")" = "$2" ]' _ "$EW_GATE" "$gate_all"
-check "epic-wave: both verdicts of the other platform take the green line of a gate of the release before" \
-    bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "prints the same line with a Russian word in place of \`green\`" | wc -l)" -eq 2 ]' _ "$EW"
+check "epic-wave: no verdict of the other platform takes a Russian green line any more" \
+    bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "with a Russian word in place of \`green\`" | wc -l)" -eq 0 ]' _ "$EW"
 check "ship-ticket: the gate is green only when bin/verify answers green and current" \
     bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* ]]' _ "$ST" \
     'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.' \
@@ -819,11 +823,9 @@ for f in "$EW" "$ST"; do
     check "$n: no section name in the text (it comes from the profile)" lacks "$f" 'Mac checks'
 done
 
-# 8. Cyrillic only in allowed places: the old Autopilot forms, placeholders of profile values,
-# section names of Project documents and Russian examples. The Gate verdict lines are English.
+# 8. Cyrillic only in allowed places: placeholders of profile values, section names of Project documents
+# and Russian examples. The Gate verdict lines and the Autopilot command are English.
 ALLOWED=(
-    # The old Autopilot forms and the Russian request, which the skill still accepts.
-    'Ticket-ы NN, NN эпика X' 'волна N эпика X' 'прогони волну N эпика X'
     # Section names of worfy's Project documents and examples of what an agent writes there.
     '## Где в коде' '## Итог' 'Готово, когда' 'Ждёт владельца' 'Волны'
     'решено без владельца, подтвердить' 'не проверено: …' 'узкий круг листовому Ticket-у — решение владельца'

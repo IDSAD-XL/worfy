@@ -37,7 +37,6 @@ const { git: GIT, harnessHome } = require("../hooks/eval-env.cjs")
 const { resolvePipeline } = require("../lib/pipeline.cjs")
 // The rules of the gate, CI and cross-machine fields, one copy for this reader and bin/profile-set.
 const { profileProblems, expandHome } = require("../lib/profile-rules.cjs")
-const { englishPlaceholders, englishHeadings } = require("../lib/old-words.cjs")
 
 // os.homedir(): $HOME where it is set (macOS, Linux, Git Bash), %USERPROFILE% on Windows without it.
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -286,11 +285,11 @@ else if (!ATTRIBUTIONS.includes(profile.attribution))
         1,
         `${pjPath}: "attribution" is "on" or "off", got ${JSON.stringify(profile.attribution)} — broken profile (a guessed value would decide whether commits and PRs carry the Claude attribution lines)`
     )
-// The old form `"language": "ru"` is one language for everything. Readers ask for `language.reports`,
-// `language.team` and `language.docs` (profiles/README.md), so the string is expanded into all three.
-// An empty string is checked before that, so it costs one stderr line, not one per expanded field.
+// The old form `"language": "ru"` is one language for the project. Readers ask for `language.team` and
+// `language.docs` (profiles/README.md), so the string is expanded into both; `language.reports` is the user's
+// (below). An empty string is checked before that, so it costs one stderr line, not one per expanded field.
 if (typeof profile.language === "string" && profile.language)
-    profile.language = { reports: profile.language, team: profile.language, docs: profile.language }
+    profile.language = { team: profile.language, docs: profile.language }
 // Any other type, or a field that is not a non-empty string, is one line on stderr and the default below,
 // as for a broken user.json: a silent en would hide the mistake. An absent language or field is silent.
 if (profile.language !== undefined && (profile.language === null || typeof profile.language !== "object" || Array.isArray(profile.language))) {
@@ -298,7 +297,7 @@ if (profile.language !== undefined && (profile.language === null || typeof profi
     profile.language = undefined
 }
 profile.language ??= {}
-for (const k of ["reports", "team", "docs"]) {
+for (const k of ["team", "docs"]) {
     const v = profile.language[k]
     if (v === undefined || (typeof v === "string" && v)) continue
     err(`profile: ${pjPath}: language.${k} must be a language code such as "en", got ${JSON.stringify(v)} — ignored`)
@@ -344,11 +343,9 @@ const userReports = (() => {
     }
     return reports.trim()
 })()
-// language.reports: the user's file, then the profile's own field, then English. team and docs are the
-// project's; unset they are English.
-// shortcut: reads the profile's language.reports, remove after the next release
-const profileReports = typeof profile.language.reports === "string" && profile.language.reports ? profile.language.reports : undefined
-profile.language.reports = userReports ?? profileReports ?? "en"
+// language.reports: the user's file, then English; a language.reports the profile still carries is not read
+//. team and docs are the project's; unset they are English.
+profile.language.reports = userReports ?? "en"
 for (const k of ["team", "docs"]) if (typeof profile.language[k] !== "string" || !profile.language[k]) profile.language[k] = "en"
 
 // The four Harness paths are constants of the Harness, not facts of the project. A reader that still
@@ -496,10 +493,6 @@ const resolved = {
     repos,
     pipeline,
 }
-// Placeholders in profile values and the headings of rules.md that agents look for are English
-// (profiles/README.md, "Placeholders"); the old Russian ones of profiles written before are printed in
-// the English form for one release (lib/old-words.cjs, shared with hooks/session-start.mjs).
-englishPlaceholders(profile)
 const full = { ...profile, _resolved: resolved }
 const rulesPath = path.join(dir, "rules.md")
 // The `## Sources` section of rules.md is for whoever maintains the profile, not an instruction to the agent
@@ -510,13 +503,13 @@ function withoutSources(text) {
     return text
         .split("\n")
         .filter((line) => {
-            // shortcut: accepts the old Russian token, remove after the next release
+            // shortcut: accepts the old Russian token, remove once no registered profile's rules.md names its sources section in Russian
             if (line.startsWith("## ")) skip = /^## (Sources|Источники)/.test(line)
             return !skip
         })
         .join("\n")
 }
-const rules = fs.existsSync(rulesPath) ? withoutSources(englishHeadings(fs.readFileSync(rulesPath, "utf8"))) : null
+const rules = fs.existsSync(rulesPath) ? withoutSources(fs.readFileSync(rulesPath, "utf8")) : null
 
 // --- output -----------------------------------------------------------------------
 switch (mode) {

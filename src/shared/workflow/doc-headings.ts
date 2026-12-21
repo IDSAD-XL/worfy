@@ -21,9 +21,10 @@ export const DEFAULT_DOC_HEADINGS: Readonly<DocHeadings> = Object.freeze({
   adrStatusLabel: 'Status',
 })
 
-// shortcut: accepts the old Russian token, remove after the next release (worfy-neutral 08)
-// Until a Profile with documents in Russian names its own values, these are read as well as the
-// Profile's, so an installed app keeps finding the sections of such a Project.
+// shortcut: accepts the old Russian token, remove once every registered Profile with documents in Russian names its own values
+// These are read as well as the Profile's, so the app keeps finding the sections of a Project whose
+// documents are in Russian and whose Profile leaves the fields at their English defaults (worfy-neutral 08
+// kept them: such Profiles were still registered on 2026-12-21).
 export const OLD_DOC_HEADINGS: Readonly<DocHeadings> = Object.freeze({
   trailSection: '## Где в коде',
   doneSection: '## Готово, когда',

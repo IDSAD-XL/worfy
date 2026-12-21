@@ -314,9 +314,10 @@ FILES=(
 banned="$(cd "$HARNESS" && grep -nE '~/\.claude/(bin|hooks)|\$HOME/\.claude/(bin|hooks)|КОД=' "${FILES[@]}" | grep -v 'schema 1')"
 check "no ~/.claude/bin, ~/.claude/hooks or old exit-code line in the ticket's files" [ -z "$banned" ]
 [ -z "$banned" ] || printf '%s\n' "$banned" | sed -n '1,20p' | sed 's/^/     /'
-# Allowed Cyrillic, cut out before the search: profile placeholders, the Russian section names
-# a profile or ticket of the release before still has, and quoted Russian examples. The gate
-# verdict lines are English; the Russian words of ticket input are data in lib/input-words.json.
+# Allowed Cyrillic, cut out before the search: the old Russian placeholders and rules.md headings that
+# the profile tests feed in to show they are printed as written, the Russian section names a profile or
+# ticket in Russian has, and quoted Russian examples. The gate verdict lines and the status block labels
+# are English; the Russian words of ticket input are data in lib/input-words.json.
 ALLOWED="$T/allowed.txt"
 cat >"$ALLOWED" <<'EOF'
 Выкачено
@@ -330,15 +331,10 @@ Blocked by: 01 и 02
 <имя-тикета>
 <что-ревьюишь>
 <имя>
-<каталог пакета>
 <каталог модуля>
 <пакет>
 <файл>
 <<данные>>
-Этап
-Сейчас
-Дальше
-Жду
 Где в коде
 Что делаем
 Готово, когда

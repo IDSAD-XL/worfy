@@ -62,13 +62,13 @@ const scriptsDir = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 
 const PROJECT = 'demo-0000000d'
 
 const BLOCK_1 = [
-  '— Этап: worfy-mvp · /implement · волна 5',
-  '— Сейчас: тикет 08 в работе, тесты пишутся',
-  '— Дальше: PR и зелёный CI',
-  '— Жду: ничего',
+  '— Stage: worfy-mvp · /implement · волна 5',
+  '— Now: тикет 08 в работе, тесты пишутся',
+  '— Next: PR и зелёный CI',
+  '— Waiting: ничего',
 ].join('\n')
-const BLOCK_3 = ['- Этап: worfy-mvp · /implement · волна 6', '- Сейчас: PR #21 ждёт ревью', '- Дальше: мерж волны 5', '- Жду: решение владельца по ADR'].join('\n')
-const BLOCK_TERMINAL = ['— Этап: worfy-mvp · из терминала', '— Сейчас: продолжено через claude --resume', '— Дальше: вернуться в worfy', '— Жду: ничего'].join('\n')
+const BLOCK_3 = ['- Stage: worfy-mvp · /implement · волна 6', '- Now: PR #21 ждёт ревью', '- Next: мерж волны 5', '- Waiting: решение владельца по ADR'].join('\n')
+const BLOCK_TERMINAL = ['— Stage: worfy-mvp · из терминала', '— Now: продолжено через claude --resume', '— Next: вернуться в worfy', '— Waiting: ничего'].join('\n')
 
 let scratch: string
 let repo: string

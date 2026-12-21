@@ -149,8 +149,6 @@ export interface ConnectDeps {
   runDir: () => string
   /** harness/profiles/draft.schema.json of the Harness this build carries, as the file has it; the Session gets `sessionSchema` of it. */
   draftSchema: () => Record<string, unknown>
-  /** `language.reports` by default: the system language (`app.getLocale()`), `ru` or `en`. */
-  reportsLanguage: () => 'ru' | 'en'
   /**
    * Puts the folder into the list and makes it active; with `keepActive` (a Linked machine connects
    * it, worfy-link ticket 11) the active Project of this Machine stays as it is.
@@ -358,7 +356,6 @@ export interface DraftChoices {
   mode: ConnectMode
   /** The Workflow folder the user chose; null for the default one. */
   workflowFolder: string | null
-  reportsLanguage: 'ru' | 'en'
 }
 
 const recordAt = (value: Record<string, unknown>, key: string): Record<string, unknown> => (isRecord(value[key]) ? { ...value[key] } : {})
@@ -368,7 +365,8 @@ const recordAt = (value: Record<string, unknown>, key: string): Record<string, u
  * folder of step 2 (Full: none; Silent: the chosen one, by default the multi-repo folder itself or
  * null for `<HARNESS_HOME>/projects/<name>/workflow/`), `worktree.root` under the repository's
  * `.claude/worktrees/` (null over several repositories: a tree outside the repository is not
- * supported yet), `language.reports` from the system language, no GitHub account (chosen later),
+ * supported yet), no `language.reports` (the language of reports is the user's, in
+ * `$HARNESS_HOME/user.json`, not the Project's: worfy-neutral 08), no GitHub account (chosen later),
  * and the profile name in every gate entry. In Silent mode `attribution` starts as the default of the
  * mode, `off`, whatever the Session proposed (ADR-0061): the form shows it, and what the person picks
  * there is written as picked — this runs once, on the Session's answer, never on the form's draft.
@@ -385,7 +383,9 @@ export function applyChoices(draft: ProfileDraft, choices: DraftChoices): Profil
   const worktree = recordAt(profile, 'worktree')
   worktree.root = folder.kind === 'git' ? join(folder.root, '.claude', 'worktrees') + '/' : null
   profile.worktree = worktree
-  profile.language = { ...recordAt(profile, 'language'), reports: choices.reportsLanguage }
+  const language = recordAt(profile, 'language')
+  delete language.reports
+  profile.language = language
   profile.github = { ...recordAt(profile, 'github'), account: null }
   const name = profile.name
   const gate = draft.gate.map((entry) => ({ ...entry, profile: name }))
@@ -563,7 +563,7 @@ export class ProjectConnector {
     try {
       const shape = await this.script(['--schema-only'], raw)
       if (!shape.ok) return { status: 'failed', reason: `The draft does not match the schema: ${describeIssues(shape.issues)}`, issues: shape.issues }
-      const draft = applyChoices(raw as ProfileDraft, { folder, mode: input.mode, workflowFolder: input.workflowFolder, reportsLanguage: this.deps.reportsLanguage() })
+      const draft = applyChoices(raw as ProfileDraft, { folder, mode: input.mode, workflowFolder: input.workflowFolder })
       return { status: 'draft', draft, issues: (await this.script(['--check'], draft)).issues }
     } catch (error) {
       return { status: 'failed', reason: error instanceof Error ? error.message : String(error), issues: [] }

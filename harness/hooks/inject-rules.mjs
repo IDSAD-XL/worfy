@@ -31,7 +31,7 @@
 // Before that file it names the language of reports for the session's folder as a value, not only as the
 // setting `language.reports`: a session that saw only the setting's name answered in the language of the
 // question. The value is what bin/profile of this plugin resolves for the folder (the user's
-// $HARNESS_HOME/user.json first, then the profile); in a folder no profile covers, the user's own setting
+// $HARNESS_HOME/user.json, else English); in a folder no profile covers, the user's own setting
 // alone. With neither, or when bin/profile cannot answer, the part goes as it is.
 //
 // The kind of Session decides three parts. worfy starts a Product Session with WORFY_SESSION_KIND=product
@@ -238,7 +238,7 @@ function withLanguage(base, cwd, here) {
         const name = typeof profile?._resolved?.name === "string" && profile._resolved.name ? ` for project ${profile._resolved.name}` : ""
         const team = profile.language.team
         const teamLine = typeof team === "string" && team ? ` Team-facing text — commits, PRs, review comments, code comments — follows \`language.team\`: ${languageName(team)}.` : ""
-        return `${base}\n\n## Language of this session\n\nReports and messages to the user: ${languageName(reports)}, the \`language.reports\` that \`bin/profile\` resolves${name} (the user's own setting first, then the profile). ${tail}${teamLine}`
+        return `${base}\n\n## Language of this session\n\nReports and messages to the user: ${languageName(reports)}, the \`language.reports\` that \`bin/profile\` resolves${name} (the user's own setting, else English). ${tail}${teamLine}`
     }
     const own = userReports(cwd)
     if (!own) return base

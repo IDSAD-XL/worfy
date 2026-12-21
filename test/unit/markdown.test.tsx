@@ -81,7 +81,7 @@ describe('Markdown: GitHub-flavoured syntax', () => {
 })
 
 describe('Markdown: line breaks', () => {
-  const block = ['— Этап: волна 6', '— Сейчас: тикет 33', '— Дальше: PR', '— Жду: ничего'].join('\n')
+  const block = ['— Stage: волна 6', '— Now: тикет 33', '— Next: PR', '— Waiting: ничего'].join('\n')
 
   it('with `breaks`, keeps each line of a paragraph on its own line, and leaves code alone', () => {
     const { container } = render(<Markdown text={`${block}\n\n\`\`\`\na\nb\n\`\`\``} breaks />)

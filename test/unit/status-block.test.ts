@@ -3,7 +3,8 @@ import { findStatusBlock } from '../../src/shared/agent/status-block'
 
 // Samples shaped like the closing lines of real orchestrator answers: the four-line block of the
 // orchestrator rules («— Stage / — Now / — Next / — Waiting»), often indented as a code block. The
-// old Russian labels (the same four words in Russian) are still read for one release.
+// labels are English whatever language the values are in; the old Russian labels are no longer read
+// (worfy-neutral 08).
 
 const ENGLISH_LINES = [
   '— Stage: audit-2026-09-19 · /implement · волна 2',
@@ -12,7 +13,10 @@ const ENGLISH_LINES = [
   '— Waiting: ничего',
 ]
 
-const BLOCK = [
+const BLOCK = ENGLISH_LINES.join('\n')
+
+/** The same block with the old Russian labels, which the reader of the release before still took. */
+const RUSSIAN_BLOCK = [
   '— Этап: audit-2026-09-19 · /implement · волна 2',
   '— Сейчас: impl-09 чинит гонку в ставках, PR #412 ждёт CI',
   '— Дальше: verify-09, затем волна 3',
@@ -44,9 +48,9 @@ describe('findStatusBlock', () => {
   })
 
   it('accepts a hyphen or an en dash instead of the em dash, extra spaces around the dash and the colon, and CRLF', () => {
-    const answer = ['- Этап:  тикет 08', '–Сейчас : пишу тесты', '  -   Дальше:PR', '— Жду:  ничего'].join('\r\n')
+    const answer = ['    - Stage:  тикет 08', '–Now : пишу тесты', '  -   Next:PR', '— Waiting:  ничего   '].join('\r\n')
     expect(findStatusBlock(answer)).toStrictEqual({
-      text: ['- Этап:  тикет 08', '–Сейчас : пишу тесты', '-   Дальше:PR', '— Жду:  ничего'].join('\n'),
+      text: ['- Stage:  тикет 08', '–Now : пишу тесты', '-   Next:PR', '— Waiting:  ничего'].join('\n'),
       stage: 'тикет 08',
       now: 'пишу тесты',
       next: 'PR',
@@ -60,7 +64,7 @@ describe('findStatusBlock', () => {
   })
 
   it('takes the last of two blocks', () => {
-    const later = BLOCK.replace('волна 2', 'волна 3').replace('— Жду: ничего', '— Жду: ключи Stripe от владельца')
+    const later = BLOCK.replace('волна 2', 'волна 3').replace('— Waiting: ничего', '— Waiting: ключи Stripe от владельца')
     const answer = `Было так:\n${BLOCK}\n\nСтало так:\n${later}`
     expect(findStatusBlock(answer)?.text).toBe(later)
     expect(findStatusBlock(answer)?.waiting).toBe('ключи Stripe от владельца')
@@ -83,55 +87,24 @@ describe('findStatusBlock', () => {
     expect(findStatusBlock([lines[0], lines[1], ...lines].join('\n'))?.text).toBe(BLOCK)
   })
 
-  describe('English labels', () => {
-    const ENGLISH = ENGLISH_LINES.join('\n')
+  it('does not take a label written in lower case', () => {
+    expect(findStatusBlock(BLOCK.toLowerCase())).toBeNull()
+  })
 
-    it('reads a block with the English labels into the same fields as the Russian one', () => {
-      const english = findStatusBlock(`Волна 2 запущена.\n\n${ENGLISH}\n`)
-      const russian = findStatusBlock(`Волна 2 запущена.\n\n${BLOCK}\n`)
-      expect(english).toStrictEqual({
-        text: ENGLISH,
-        stage: 'audit-2026-09-19 · /implement · волна 2',
-        now: 'impl-09 чинит гонку в ставках, PR #412 ждёт CI',
-        next: 'verify-09, затем волна 3',
-        waiting: 'ничего',
-      })
-      expect({ ...english, text: '' }).toStrictEqual({ ...russian, text: '' })
+  describe('the old Russian labels', () => {
+    it('finds nothing in a block with the Russian labels', () => {
+      expect(findStatusBlock(`Волна 2 запущена.\n\n${RUSSIAN_BLOCK}\n`)).toBeNull()
     })
 
-    it('accepts the same dashes, spacing and indentation as with the Russian labels', () => {
-      const answer = ['    - Stage:  тикет 08', '–Now : пишу тесты', '  -   Next:PR', '— Waiting:  ничего   '].join('\r\n')
-      expect(findStatusBlock(answer)).toStrictEqual({
-        text: ['- Stage:  тикет 08', '–Now : пишу тесты', '-   Next:PR', '— Waiting:  ничего'].join('\n'),
-        stage: 'тикет 08',
-        now: 'пишу тесты',
-        next: 'PR',
-        waiting: 'ничего',
-      })
-    })
-
-    it('finds nothing in a block that mixes English and Russian labels, as with lines out of order', () => {
-      const english = ENGLISH.split('\n')
-      const russian = BLOCK.split('\n')
-      expect(findStatusBlock([english[0], russian[1], russian[2], russian[3]].join('\n'))).toBeNull()
+    it('finds nothing in a block that mixes English and Russian labels', () => {
+      const english = BLOCK.split('\n')
+      const russian = RUSSIAN_BLOCK.split('\n')
+      expect(findStatusBlock([english[0], russian[1], english[2], english[3]].join('\n'))).toBeNull()
       expect(findStatusBlock([russian[0], english[1], english[2], english[3]].join('\n'))).toBeNull()
-      expect(findStatusBlock([english[0], english[1], russian[2], english[3]].join('\n'))).toBeNull()
     })
 
-    it('takes a complete block in one language that follows a mixed one', () => {
-      const english = ENGLISH.split('\n')
-      const russian = BLOCK.split('\n')
-      expect(findStatusBlock([english[0], russian[1], ...english].join('\n'))?.text).toBe(ENGLISH)
-      expect(findStatusBlock([russian[0], english[1], ...russian].join('\n'))?.text).toBe(BLOCK)
-    })
-
-    it('takes the last block when an English block follows a Russian one', () => {
-      expect(findStatusBlock(`${BLOCK}\n\n${ENGLISH}`)?.text).toBe(ENGLISH)
-      expect(findStatusBlock(`${ENGLISH}\n\n${BLOCK}`)?.text).toBe(BLOCK)
-    })
-
-    it('does not take a label written in lower case', () => {
-      expect(findStatusBlock(ENGLISH.toLowerCase())).toBeNull()
+    it('takes the English block when a Russian one follows it', () => {
+      expect(findStatusBlock(`${BLOCK}\n\n${RUSSIAN_BLOCK}`)?.text).toBe(BLOCK)
     })
   })
 
@@ -160,7 +133,7 @@ describe('findStatusBlock', () => {
 
     it('returns quickly, and finds nothing, when a value of a full block is a long run of spaces broken by a carriage return or a line separator', () => {
       // The break is followed by text: a \r right before the \n of the next line is a CRLF ending.
-      for (const end of ['\r', '\u2028']) {
+      for (const end of ['\r', ' ']) {
         const lines = ENGLISH_LINES.slice()
         lines[1] = `— Now:${SPACES}${end}${SPACES}x`
         const started = performance.now()
@@ -170,7 +143,7 @@ describe('findStatusBlock', () => {
     })
 
     it('finds nothing when a value of a full block holds a lone carriage return or a line separator', () => {
-      for (const end of ['\r', '\u2028', '\u2029']) {
+      for (const end of ['\r', ' ', ' ']) {
         const lines = ENGLISH_LINES.slice()
         lines[2] = `— Next: PR${end}и ещё`
         expect(findStatusBlock(lines.join('\n'))).toBeNull()
@@ -188,4 +161,3 @@ describe('findStatusBlock', () => {
     })
   })
 })
-

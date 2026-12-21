@@ -18,11 +18,7 @@ export interface StatusBlock {
   waiting: string
 }
 
-// shortcut: accepts the old Russian token, remove after the next release (worfy-neutral 08)
-const LABEL_SETS = [
-  ['Stage', 'Now', 'Next', 'Waiting'],
-  ['Этап', 'Сейчас', 'Дальше', 'Жду'],
-] as const
+const LABEL_SETS = [['Stage', 'Now', 'Next', 'Waiting']] as const
 
 const BLOCK_SIZE = 4
 

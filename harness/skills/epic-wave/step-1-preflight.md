@@ -130,17 +130,15 @@ ticket that shares a file with such a PR is **not dispatched until that PR is me
 that keeps two tickets with a shared file out of one wave. The plan table and the wave report name the
 ticket, the file and the PR number. On one machine the rule means "a PR of another session".
 
-<!-- shortcut: accepts the old Russian token, remove after the next release -->
 **What goes into the wave.** The request names the wave in one of these ways, and each is the
 owner's permission:
 - "tickets NN, NN of epic X" — the worfy Autopilot command, for example
   `/worfy:epic-wave tickets 05, 06, 07, 08 of epic demo` (the numbers have two digits at
-  least and are joined by a comma and a space), and its older form "Ticket-ы NN, NN эпика X" (Autopilot before the plugin, still in old transcripts and
-  saved project templates) — exactly the listed tickets; the wave number of the plan does not
-  matter. Check that each is `open`, its blockers are `done`, and the tickets share no files in
+  least and are joined by a comma and a space) — exactly the listed tickets; the wave number of
+  the plan does not matter. Check that each is `open`, its blockers are `done`, and the tickets share no files in
   their trail section; a ticket that fails the check is not dispatched and is named in the report
   with the reason;
-- "волна N эпика X" or "run wave N of epic X" — the tickets of row N of the plan table (the waves
+- "run wave N of epic X" — the tickets of row N of the plan table (the waves
   section of `F tickets.spec`) that are not yet `done`.
 
 The wave takes tickets with `state: "open"`, `blockedParsed: true` and every number in

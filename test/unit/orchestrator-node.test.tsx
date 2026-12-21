@@ -11,8 +11,8 @@ import type { LedgerView } from '../../src/shared/ipc/ledger'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, type OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { ledgerRow, ledgerView, NO_ESTIMATE } from './ledger-view'
 
-const BLOCK_OLD = ['— Этап: волна 4', '— Сейчас: старое', '— Дальше: старое', '— Жду: ничего'].join('\n')
-const BLOCK_NEW = ['— Этап: волна 5', '— Сейчас: новое', '— Дальше: PR', '— Жду: ничего'].join('\n')
+const BLOCK_OLD = ['— Stage: волна 4', '— Now: старое', '— Next: старое', '— Waiting: ничего'].join('\n')
+const BLOCK_NEW = ['— Stage: волна 5', '— Now: новое', '— Next: PR', '— Waiting: ничего'].join('\n')
 
 const view = (version: number, overrides: Partial<OrchestratorView> = {}): OrchestratorView => ({
   projectId: 'alpha-0000000a',
@@ -197,7 +197,7 @@ describe('OrchestratorNode', () => {
   })
 
   it('shows each line of the block on one row, cut with an ellipsis, with the whole line in its title', async () => {
-    const long = ['— Этап: волна 8 · ' + 'а'.repeat(80), '— Сейчас: ' + 'б'.repeat(80), '— Дальше: ' + 'в'.repeat(80), '— Жду: ' + 'г'.repeat(80)]
+    const long = ['— Stage: волна 8 · ' + 'а'.repeat(80), '— Now: ' + 'б'.repeat(80), '— Next: ' + 'в'.repeat(80), '— Waiting: ' + 'г'.repeat(80)]
     await mount()
     await act(async () => answer({ view: view(1, { statusBlock: long.join('\n') }) }))
     const block = screen.getByTestId('orchestrator-status-block')

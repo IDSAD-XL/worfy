@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-schema2-world.sh"
 
 # --- User personalization: $HARNESS_HOME/user.json -------------------------------------------------
-# language.reports comes from the user's file first, then (for one release) from the profile, then en.
+# language.reports comes from the user's file, then en: the profile's own language.reports is not read.
 # language.team and language.docs stay in the profile; unset they are en. A broken user.json is one line
 # on stderr and the next value in that order, never a failure. Each case has its own Harness state
 # folder; the registry and the profiles are the ones above.
@@ -37,22 +37,22 @@ eq "user.json does not set language.team (profile en)" en "$pu" "$T/u/ru" -C "$T
 eq "user.json does not set language.docs (profile ru)" ru "$pu" "$T/u/ru" -C "$T/r/demo" --field language.docs
 check "user.json ru: the summary shows reports ru" 0 '"reports": "ru"' "$pu" "$T/u/ru" -C "$T/r/bare"
 check "user.json ru: --json shows reports ru" 0 '"reports": "ru"' "$pu" "$T/u/ru" -C "$T/r/bare" --json
-eq "no user.json -> the profile's language.reports (ru)" ru "$pu" "$T/u/none" -C "$T/r/demo" --field language.reports
-eq "no user.json -> the profile's language.reports (en)" en "$pu" "$T/u/none" -C "$T/r/bare" --field language.reports
+eq "no user.json, profile ru -> en: the profile's language.reports is not read" en "$pu" "$T/u/none" -C "$T/r/demo" --field language.reports
+eq "no user.json, profile en -> en" en "$pu" "$T/u/none" -C "$T/r/bare" --field language.reports
 eq "no user.json, no language in the profile -> reports en" en "$pu" "$T/u/none" -C "$T/r/both" --field language.reports
 eq "no language in the profile -> team en" en "$pu" "$T/u/none" -C "$T/r/both" --field language.team
 eq "no language in the profile -> docs en" en "$pu" "$T/u/none" -C "$T/r/both" --field language.docs
 eq "profile without language.docs -> docs en" en "$pu" "$T/u/none" -C "$T/r/bare" --field language.docs
-eq "user.json {} -> the profile's value" ru "$pu" "$T/u/empty" -C "$T/r/demo" --field language.reports
+eq "user.json {}, profile ru -> en" en "$pu" "$T/u/empty" -C "$T/r/demo" --field language.reports
 check "user.json {}: nothing on stderr" 0 "" bash -c '[ -z "$("$@" 2>&1 >/dev/null)" ]' _ "$pu" "$T/u/empty" -C "$T/r/demo" --field language.reports
 check "no user.json: nothing on stderr" 0 "" bash -c '[ -z "$("$@" 2>&1 >/dev/null)" ]' _ "$pu" "$T/u/none" -C "$T/r/demo" --field language.reports
 eq "user.json with a byte order mark is read -> ru" ru "$pu" "$T/u/bom" -C "$T/r/bare" --field language.reports
 check "user.json with a byte order mark: nothing on stderr" 0 "" bash -c '[ -z "$("$@" 2>&1 >/dev/null)" ]' _ "$pu" "$T/u/bom" -C "$T/r/bare" --field language.reports
-eq "empty user.json -> the profile's value" ru "$pu" "$T/u/blank" -C "$T/r/demo" --field language.reports
+eq "empty user.json, profile ru -> en" en "$pu" "$T/u/blank" -C "$T/r/demo" --field language.reports
 check "empty user.json: nothing on stderr" 0 "" bash -c '[ -z "$("$@" 2>&1 >/dev/null)" ]' _ "$pu" "$T/u/blank" -C "$T/r/demo" --field language.reports
 for c in notjson array numeric; do
     eq "broken user.json ($c), no language in the profile -> en, exit 0" en "$pu" "$T/u/$c" -C "$T/r/both" --field language.reports
-    eq "broken user.json ($c), profile ru -> ru" ru "$pu" "$T/u/$c" -C "$T/r/demo" --field language.reports
+    eq "broken user.json ($c), profile ru -> en" en "$pu" "$T/u/$c" -C "$T/r/demo" --field language.reports
     check "broken user.json ($c): one stderr line naming the file" 0 "" bash -c \
         'e="$("${@:2}" 2>&1 >/dev/null)"; [ "$(printf "%s\n" "$e" | wc -l | tr -d " ")" = 1 ] && [[ "$e" == *"$1"* ]]' \
         _ "$(printed "$T/u/$c/user.json")" "$pu" "$T/u/$c" -C "$T/r/both" --field language.reports
@@ -86,10 +86,10 @@ eq "profile language.team 5 -> en" en "$pu" "$T/u/none" -C "$T/r/teamnum" --fiel
 one_line_naming "$(printed "$HH/projects/teamnum/profile.json")" "profile language.team 5: one stderr line naming the profile" \
     "$pu" "$T/u/none" -C "$T/r/teamnum" --field language.team
 eq "profile language.docs \"\" -> en" en "$pu" "$T/u/none" -C "$T/r/docsempty" --field language.docs
-eq "profile language.reports \"\" -> en" en "$pu" "$T/u/none" -C "$T/r/docsempty" --field language.reports
+eq "profile language.reports \"\" -> en, the field is not read" en "$pu" "$T/u/none" -C "$T/r/docsempty" --field language.reports
 eq "profile language.reports and docs \"\": team stays ru" ru "$pu" "$T/u/none" -C "$T/r/docsempty" --field language.team
-check "profile language.reports and docs \"\": one stderr line for each, naming the field" 0 "" bash -c \
-    'e="$("$@" 2>&1 >/dev/null)"; [ "$(printf "%s\n" "$e" | wc -l | tr -d " ")" = 2 ] && [[ "$e" == *language.reports* ]] && [[ "$e" == *language.docs* ]]' \
+check "profile language.reports and docs \"\": one stderr line, for docs: reports is not read" 0 "" bash -c \
+    'e="$("$@" 2>&1 >/dev/null)"; [ "$(printf "%s\n" "$e" | wc -l | tr -d " ")" = 1 ] && [[ "$e" != *language.reports* ]] && [[ "$e" == *language.docs* ]]' \
     _ "$pu" "$T/u/none" -C "$T/r/docsempty" --field language.docs
 # CLAUDE_PROFILES_DIR (tests) overrides both places.
 mkdir -p "$T/override/both"

@@ -91,27 +91,27 @@ test('the Profile form of "Add project": a field opens from the keyboard, letter
     await dialog.getByRole('button', { name: 'Write draft' }).click()
     await expect(dialog).toHaveAttribute('data-step', 'form', { timeout: ms(20_000) })
 
-    // The draft of the fake agent writes the reports in English.
-    const reports = dialog.getByRole('combobox', { name: 'Reports' })
-    await expect(reports).toHaveAttribute('data-value', 'en')
-    await expect(reports).toHaveAttribute('aria-expanded', 'false')
+    // The draft of the fake agent writes the team's language in English.
+    const team = dialog.getByRole('combobox', { name: 'Team' })
+    await expect(team).toHaveAttribute('data-value', 'en')
+    await expect(team).toHaveAttribute('aria-expanded', 'false')
     const json = dialog.getByTestId('connect-json')
-    await expect(json).toContainText('"reports": "en"')
+    await expect(json).toContainText('"team": "en"')
     const languages = dialog.getByRole('region', { name: 'Language' })
     await languages.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-    await reports.focus()
+    await team.focus()
     await shoot(launched, [languages], 'select-closed')
     await shoot(launched, [dialog], 'connect-form')
 
     // ↓ opens the list on the chosen value; the focus stays on the field.
     await window.keyboard.press('ArrowDown')
-    const list = window.getByRole('listbox', { name: 'Reports' })
+    const list = window.getByRole('listbox', { name: 'Team' })
     await expect(list).toBeVisible()
-    await expect(reports).toHaveAttribute('aria-expanded', 'true')
+    await expect(team).toHaveAttribute('aria-expanded', 'true')
     await expect(list.getByRole('option')).toHaveText(['ru', 'en'])
     await expect(list.getByRole('option', { name: 'en' })).toHaveAttribute('aria-selected', 'true')
-    expect(await activeOption(reports)).toBe('en')
-    await expect(reports).toBeFocused()
+    expect(await activeOption(team)).toBe('en')
+    await expect(team).toBeFocused()
     // Drawn into the dialog, a window of the kit (worfy-ui-kit ticket 05), so its focus trap counts the
     // list; a child of the window itself, not of its scrolling body, which does not cut it.
     expect(await list.evaluate((element) => element.parentElement?.getAttribute('data-testid'))).toBe('connect-project')
@@ -119,13 +119,13 @@ test('the Profile form of "Add project": a field opens from the keyboard, letter
 
     // "r" goes to "ru"; Enter chooses it and closes the list.
     await window.keyboard.press('r')
-    await expect.poll(() => activeOption(reports)).toBe('ru')
+    await expect.poll(() => activeOption(team)).toBe('ru')
     await shoot(launched, [languages, list], 'select-keyboard')
     await window.keyboard.press('Enter')
     await expect(list).toHaveCount(0)
-    await expect(reports).toHaveAttribute('data-value', 'ru')
-    await expect(reports).toBeFocused()
-    await expect(json).toContainText('"reports": "ru"')
+    await expect(team).toHaveAttribute('data-value', 'ru')
+    await expect(team).toBeFocused()
+    await expect(json).toContainText('"team": "ru"')
 
     // Esc on an open list closes the list only: the dialog stays, the value too.
     await window.keyboard.press('ArrowDown')
@@ -133,8 +133,8 @@ test('the Profile form of "Add project": a field opens from the keyboard, letter
     await window.keyboard.press('Escape')
     await expect(list).toHaveCount(0)
     await expect(dialog).toBeVisible()
-    await expect(reports).toHaveAttribute('data-value', 'ru')
-    await expect(reports).toBeFocused()
+    await expect(team).toHaveAttribute('data-value', 'ru')
+    await expect(team).toBeFocused()
 
     // The mouse: the button opens the list, a click on an option chooses it.
     const finish = dialog.getByRole('combobox', { name: 'Finish' })
