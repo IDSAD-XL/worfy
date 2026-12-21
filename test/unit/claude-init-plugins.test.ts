@@ -100,7 +100,7 @@ describe('the notice "Harness did not load"', () => {
     })
     expect(HARNESS_NOTICE_TITLE).toBe('Harness did not load')
     expect(HARNESS_NOTICE_CONSEQUENCE).toBe('Guards and the gate do not hold in this Session.')
-    expect(notice?.details).toContain('Claude Code: 2.1.332')
+    expect(notice?.details).toContain('Claude Code: 2.1.354')
     expect(notice?.details).toContain('Harness given inline: <tmp>/harness-broken-hooks-json')
     expect(notice?.details).toContain('Plugin error: harness-broken-hooks-json@inline · hook-load-failed: Hook load failed: JSON Parse error: Unexpected EOF')
     expect(harnessNotice([], { given: undefined, init })).toBeNull()

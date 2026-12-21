@@ -4,6 +4,9 @@
     "removed": [],
     "errors": {
       "example-notes-dynamic": "Blocked by enterprise policy (allowedMcpServers/deniedMcpServers)"
+    },
+    "error_codes": {
+      "example-notes-dynamic": "POLICY_BLOCKED"
     }
   },
   "status_after": [

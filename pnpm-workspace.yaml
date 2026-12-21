@@ -15,3 +15,17 @@ allowBuilds:
 # whose own `engines` does not accept the Node that runs pnpm: with jsdom 30.1.1 and three more
 # packages of the lockfile, which ask for `^24.15.0`, the lowest Node of the line 24 is 24.15.
 engineStrict: true
+
+# pnpm 11 installs no version younger than a day (minimumReleaseAge). The Agent SDK 0.3.354 was a few hours old when
+# worfy-polish 255 raised it (Opus 5.6 in the model picker), so `pnpm install` listed these exact versions here itself.
+# Once they are a day old the entries do nothing and may go.
+minimumReleaseAgeExclude:
+  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.354'
+  - '@anthropic-ai/claude-agent-sdk@0.3.354'

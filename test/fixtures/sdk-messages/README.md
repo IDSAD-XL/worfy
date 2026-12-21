@@ -19,6 +19,24 @@ init controls stop-hook permissions bypass background-tasks --env CLAUDE_GATE_ST
 держит каждый ход сценариев `init`…`background-tasks` (сценарий `stop-hook` ставит свою папку сам). В
 `rate_limit_event` этого снятия — `allowed_warning`: окно `seven_day` аккаунта прошло порог 75%.
 
+2026-12-21 (worfy-polish 255) на SDK 0.3.354, Claude Code 2.1.354, macOS arm64, под обычным Node 24 сняты заново
+только файлы без модели и без входа, теми же командами, что 2026-11-28: `no-login.jsonl`, `init-plugin-errors.jsonl`,
+`plugin-mcp-name-*.jsonl`, `plugin-mcp-live-*.jsonl` и `../mcp-live/*.json`. Новое в их формах: `written_at` у
+`system/init` и `result`, `api_error` у `assistant` и `result` (`no_credential` в `no-login.jsonl`); порядок
+`slash_commands` другой (SDK 0.3.346: самые частые команды Claude Code первыми), у `plugins` три новых встроенных
+плагина. В тот же день Orchestrator снял остальные файлы с моделью и входом по подписке владельца, под Electron, теми
+же командами, что 2026-11-28 (`sdk-probe.ts init controls stop-hook permissions bypass background-tasks --env
+CLAUDE_GATE_STATE=<пустая папка>`, `harness-plugin/probe.ts known workflow-hooks env-file` и `integrations`), так что
+теперь все файлы здесь — от 2.1.354. Новое в их формах: у `rate_limit_event` есть `rate_limit_info.usageScopes.others`
+(`utilization`, `resets_at`, `at_limit` по ключу области; ключ заменён на нейтральный `000000000001`) и `written_at`,
+а `utilization`, `surpassedThreshold` и `overageEnabled` верхнего уровня нет. Окно аккаунта было на 6%, статус
+`allowed`, а не `allowed_warning`; в `sdk.d.ts` эти поля по-прежнему необязательные. У `assistant` есть
+`api_error_origin`, `api_error_params`, `api_error_status` и `api_error_type`, у `result` — `api_error_origin` и
+`api_error_type`; `tasks[].start_time` есть у `background_tasks_changed`, `duration_ms` — у `task_notification`,
+`compact_*` — у `system/status`. У `commands_changed` есть `descriptionEnding` и `source`, у `user` — `hook_feedback` и
+`local_command_run`. Во втором ходе `init.jsonl` снова синтетический ответ «Prompt is too long» (MCP-серверы
+пользователя в контексте).
+
 `manifest.json` — с чем сняты эти сообщения: версия SDK (`sdk`), Claude Code внутри него
 (`claudeCode`) и методы `Query` из `sdk.d.ts` (`queryMethods`). Contract test
 `test/contract/sdk-compat.test.ts` сверяет его с `package.json`, с установленным пакетом SDK и с

@@ -1,7 +1,9 @@
 # 255 — Обновление `@anthropic-ai/claude-agent-sdk` с 0.3.332 до текущей версии
 
 Type: task
-Status: open
+Status: claimed 2026-12-21T20:15Z
+PR: #3208
+Branch: worfy-polish/255
 Blocked by: —
 Source: решение владельца 2026-12-21 (закрыт dependabot PR #2505: 0.3.332 → 0.3.352, три CI job-а красные).
 
@@ -23,6 +25,7 @@ Source: решение владельца 2026-12-21 (закрыт dependabot PR
 ## Готово, когда
 
 - [ ] `package.json` и lockfile на новой версии; gate fast зелёный.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e5f82a96ebb3f0ba010b50887b79df5f00cf281e
 - [ ] CI PR-а зелёный на всех платформах.
 - [ ] В описании PR — список изменений SDK, которые касаются worfy, и что с каждым сделано.
 

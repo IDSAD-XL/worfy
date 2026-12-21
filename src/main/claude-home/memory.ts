@@ -4,7 +4,12 @@
 // (ticket 05).
 //
 // The rules mirror Claude Code 2.1.332, the native binary of @anthropic-ai/claude-agent-sdk 0.3.332 (the runtime the
-// pinned SDK ships; the method names below are the binary's own, the rest of it is minified):
+// pinned SDK ships; the method names below are the binary's own, the rest of it is minified). The binary of 2.1.354
+// (SDK 0.3.354) carries no readable source of them, so worfy-polish 255 checked them by behaviour instead: the same 18
+// cases (each folder rule and rejected value below, a linked worktree, an NFD folder name, both index limits at the
+// limit and one past it, the stamp of a written entry) run on 2.1.332 and on 2.1.354 against the Messages API
+// stand-in, and both name the same folder, cut the index at the same place and stamp the same keys as claudeMemoryDir
+// and the limits here expect:
 //
 // - the folder (`resolveEntry`): env CLAUDE_COWORK_MEMORY_PATH_OVERRIDE; else the setting autoMemoryDirectory (`~/`
 //   and `~\` expanded there, not in the env value); else <base>/projects/<name>/memory. A value the runtime rejects —
@@ -44,7 +49,7 @@ export { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType }
 type Env = Readonly<Record<string, string | undefined>>
 
 /** The Claude Code version whose memory rules this module mirrors; sdk-compat.test.ts compares it with the pinned one. */
-export const MEMORY_RULE_CLAUDE_CODE = '2.1.332'
+export const MEMORY_RULE_CLAUDE_CODE = '2.1.354'
 
 export const MEMORY_INDEX = 'MEMORY.md'
 

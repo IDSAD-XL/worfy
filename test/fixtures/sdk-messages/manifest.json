@@ -1,6 +1,6 @@
 {
-  "sdk": "0.3.332",
-  "claudeCode": "2.1.332",
+  "sdk": "0.3.354",
+  "claudeCode": "2.1.354",
   "queryMethods": {
     "accountInfo": "accountInfo(): Promise<AccountInfo>;",
     "applyFlagSettings": "applyFlagSettings(settings: {[K in keyof Settings]?: K extends 'effortLevel' ? EffortLevel | null : Settings[K] | null;}): Promise<void>;",
