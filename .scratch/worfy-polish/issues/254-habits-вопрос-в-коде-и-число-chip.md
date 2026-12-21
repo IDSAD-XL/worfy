@@ -1,7 +1,8 @@
 # 254 — Habits: вопрос в коде и устаревшее число chip-а
 
 Type: task
-Status: claimed 2026-12-21T01:51Z
+Status: done 2026-12-21T03:41Z
+PR: #3192
 Branch: worfy-polish/254
 Blocked by: —
 Source: review of worfy-habits 06 (#3187) and 07 (#3189), owner decision 2026-12-21
