@@ -1,7 +1,8 @@
 # 17: PR run видит то, что видит push run `main`
 
 Type: task
-Status: claimed 2026-12-19T03:51Z
+Status: done 2026-12-21T04:56Z
+PR: #3171
 Branch: worfy-dev-speed/17
 Blocked by: —
 Source: аудит flaky test-ов 2026-12-13 (Orchestrator; 25 красных push run-ов `main` 2026-11-18 … 2026-12-12, код
