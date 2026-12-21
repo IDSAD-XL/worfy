@@ -408,6 +408,9 @@ describe('the move', () => {
       expect(profile.mode).toBe(mode)
       expect(profile.attribution).toBe(attribution)
       expect((profile.language as Record<string, unknown>).docs).toBe(docs)
+      // The language of reports is the user's (user.json): a moved Profile carries none, from the object form
+      // (worfy, bazaar) or the string form (acme) of the old one (worfy-neutral 08).
+      expect(profile.language, name).not.toHaveProperty('reports')
       expect((profile.tickets as Record<string, unknown>).status_tool).toBeUndefined()
       expect((profile.tickets as Record<string, unknown>).epic_status).toBeUndefined()
       expect(isObject(profile.workflow) ? profile.workflow.preflight : undefined).toBeUndefined()

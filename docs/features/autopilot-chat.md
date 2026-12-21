@@ -14,8 +14,8 @@ The command `/worfy:epic-wave`, typed in the chat of a Session inside worfy (the
 Canvas), starts the same run as the button. It does not reach the agent, and worfy asks no confirmation: the person
 typed it. These forms are commands:
 
-- `/worfy:epic-wave tickets 05, 06 of epic X`, and the older form `Ticket-ы 05, 06 эпика X`: a run over these Tickets only.
-- `/worfy:epic-wave wave N of epic X` (also `run wave N of epic X`), and the older form `волна N эпика X`: a run over the
+- `/worfy:epic-wave tickets 05, 06 of epic X`: a run over these Tickets only.
+- `/worfy:epic-wave wave N of epic X` (also `run wave N of epic X`): a run over the
   Tickets of row N of the Waves table in the Epic's `spec.md` that are not done yet. The table may have one row per
   Ticket (`Ticket | Files | Wave`) or one row per Wave (`Wave | Tickets`, with lists and ranges such as `11–19`). A table
   that cannot be read, or that has no Wave N, gives a refusal that asks to name the Tickets:

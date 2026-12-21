@@ -133,7 +133,7 @@ describe('findStatusBlock', () => {
 
     it('returns quickly, and finds nothing, when a value of a full block is a long run of spaces broken by a carriage return or a line separator', () => {
       // The break is followed by text: a \r right before the \n of the next line is a CRLF ending.
-      for (const end of ['\r', ' ']) {
+      for (const end of ['\r', '\u2028']) {
         const lines = ENGLISH_LINES.slice()
         lines[1] = `— Now:${SPACES}${end}${SPACES}x`
         const started = performance.now()
@@ -143,7 +143,7 @@ describe('findStatusBlock', () => {
     })
 
     it('finds nothing when a value of a full block holds a lone carriage return or a line separator', () => {
-      for (const end of ['\r', ' ', ' ']) {
+      for (const end of ['\r', '\u2028', '\u2029']) {
         const lines = ENGLISH_LINES.slice()
         lines[2] = `— Next: PR${end}и ещё`
         expect(findStatusBlock(lines.join('\n'))).toBeNull()

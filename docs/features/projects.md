@@ -259,7 +259,8 @@ Project joins the list there without changing that Machine's active Project, and
   Harness plugin's folder: a Read, Glob or Grep of a path elsewhere, a link out of the folder included, is refused. It
   has no shell, so what only a command could tell (remotes, branches) is read first by a Harness script and handed to it
   as data. worfy then sets over the answer the values it owns: the mode, the
-  Workflow folder, the worktree root, the language of reports, no GitHub account and the Profile name in each Gate entry.
+  Workflow folder, the worktree root, no language of reports (it is the user's, not the Profile's: a `language.reports` the
+  Session proposed is dropped), no GitHub account and the Profile name in each Gate entry.
 - **The draft leaves no Session behind.** Its request runs in worfy's own folder `<WORFY_DATA_DIR>/terminal-ai`, reads the
   picked folder as an extra folder by absolute paths, and Claude Code keeps no transcript of it. So once the folder is a
   Project, its Sessions list holds no Session the person never started, and the facts of the draft stay nowhere on disk.
