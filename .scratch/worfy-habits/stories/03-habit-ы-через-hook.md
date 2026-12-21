@@ -76,44 +76,52 @@ export function habitHooks(habits: () => readonly string[]): NonNullable<Options
 - Риски и пробелы test-ов: test-ы гоняют hook на fake agent; что настоящий Claude Code запускает его вместе с
   `stage-lines.mjs` и не запускает на `side_question` — ручная проверка Orchestrator-а.
 
-## 4. Session читает Habit-ы на каждом prompt-е
+## 4. Session читает Habit-ы на каждом prompt-е и маскирует их
 
-Code: `src/main/agent/session.ts:1232-1233` · key lines: 1233
+Code: `src/main/agent/session.ts:1232-1234` · key lines: 1234
 
 ```ts
-      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03).
-      ...(this.habitsOf === null ? {} : { habits: () => this.habitsOf?.(this.cwd) ?? [] }),
+      // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03), and masked
+      // as a message of the Session is: every text worfy gives the agent goes through agentText (worfy-prompt-privacy).
+      ...(this.habitsOf === null ? {} : { habits: () => (this.habitsOf?.(this.cwd) ?? []).map((line) => this.agentText(line)) }),
 ```
 
-- Что делает: каждый процесс Session-а получает не список, а функцию, которая читает Habit-ы заново.
-- Почему здесь: Ticket называет `session.ts` и требует функцию, а не список (п. 1 «Что делаем»).
-- Без него: Habit, выключенный в живой Session, продолжал бы идти до перезапуска процесса.
+- Что делает: каждый процесс Session-а получает не список, а функцию, которая читает Habit-ы заново и пропускает каждую
+  строку через `agentText` — тот же Masking, что у сообщений Session-а.
+- Почему здесь: Ticket называет `session.ts` и требует функцию, а не список (п. 1 «Что делаем»). Masking добавлен по
+  вердикту REJECTED PR #3200, round 1: `docs/features/masking.md` обещает одну точку для всего текста, который worfy даёт
+  агенту; здесь проходят оба Vendor-а.
+- Без него: Habit, выключенный в живой Session, продолжал бы идти до перезапуска процесса; слово из собственного списка
+  Project-а в Habit-е доходило бы до модели на каждом prompt-е.
 - Требование: [Готово, когда, п. 2](../issues/03-habit-ы-через-hook.md#готово-когда)
-- Риски и пробелы test-ов: нет.
+- Риски и пробелы test-ов: строку о placeholder-ах (`MODEL_LINE`) Habit не добавляет — если замаскирован только Habit,
+  модель видит placeholder без пояснения до первого замаскированного сообщения.
 
 ## 5. Codex: что сказано на старте
 
-Code: `src/main/vendors/codex/session.ts:657-665` · key lines: 660, 663, 664
+Code: `src/main/vendors/codex/session.ts:658-665` · key lines: 661, 662, 663
 
 ```ts
   habitsAtStart(resumed: boolean): string | null {
     const habits = this.habitsNow()
-    if (habits === null) {
-      this.habitsTold = this.habitsAtThread = resumed ? null : codexHabitsText([])
-      return null
-    }
-    this.habitsTold = this.habitsAtThread = codexHabitsText(habits)
-    return habits.length === 0 && !resumed ? null : this.habitsTold
+    const text = habits === null ? null : codexHabitsText(habits)
+    this.habitsAtThread = text ?? (resumed ? null : codexHabitsText([]))
+    this.habitsTold = resumed ? null : this.habitsAtThread
+    if (habits === null || (habits.length === 0 && !resumed)) return null
+    return text
   }
 ```
 
 - Что делает: даёт текст Habit-ов для `developerInstructions` старта и запоминает, что тред знает. Новый тред без
-  Habit-ов не получает ничего; resume получает список даже пустым.
+  Habit-ов не получает ничего; resume получает список даже пустым и считается не знающим ничего, так что первый turn
+  после resume сообщает список ещё раз. Ошибка чтения — без текста.
 - Почему здесь: Ticket называет `codex/session.ts` (п. 3 «Что делаем»: `developerInstructions` при старте и resume).
-  Пустой список на resume — решение этого PR: в истории треда может лежать прежний список.
+  Пустой список на resume и повтор на первом turn-е — решения этого PR и вердикта round 1: в истории треда может лежать
+  вставленный список позже инструкций.
 - Без него: Codex Session не получала бы Habit-ов, а возобновлённый тред помнил бы выключенный Habit.
 - Требование: [Что делаем, п. 3](../issues/03-habit-ы-через-hook.md#что-делаем)
-- Риски и пробелы test-ов: каждая возобновлённая Codex Session получает строку «none apply now» даже без Habit-ов.
+- Риски и пробелы test-ов: каждая возобновлённая Codex Session получает строку «none apply now» и один inject на первом
+  turn-е даже без Habit-ов.
 
 ## 6. Codex: `thread/inject_items` только при изменении
 
@@ -143,8 +151,9 @@ Code: `src/main/vendors/codex/session.ts:672-687` · key lines: 676, 678, 679, 6
 - Почему здесь: п. 3 «Что делаем» (`thread/inject_items` перед `turn/start`, `session.ts:620`).
 - Без него: Habit, включённый или выключенный в живой Codex Session, не доходил бы до модели до перезапуска.
 - Требование: [Готово, когда, п. 8](../issues/03-habit-ы-через-hook.md#готово-когда)
-- Риски и пробелы test-ов: принимает ли настоящий Codex 0.166.0 developer-элемент в этой форме — не проверено
-  (fake app-server отвечает по сценарию). Сообщение, направленное в идущий turn (`turn/steer`), список не сообщает.
+- Риски и пробелы test-ов: принимает ли настоящий Codex 0.166.0 developer-элемент в этой форме — не проверено; отказ
+  проверен на fake app-server (ошибка JSON-RPC: строка log, turn идёт с текстом владельца, следующий turn повторяет).
+  Сообщение, направленное в идущий turn (`turn/steer`), и `/compact`, `/review` список не сообщают.
 
 ## 7. Codex: после компакции список сообщается снова
 
@@ -173,14 +182,12 @@ Autopilot — открытый вопрос Ticket-а, не в этом PR.
 
 ## 9. Как проверено
 
-`node scripts/vitest-electron.mjs` по `habits-hook`, `habits-codex`, `transcript-hooks`, `codex-fake`, `codex-session`,
-`codex-session-mcp`, `integrations-codex`, `masking-send`, `agent-options`, `claude-code-mode-off`, `habits-store` —
-exit 0 (314 test-ов); `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. Десять mutant-ов (без `habits` в Session, без
-hook-а, без фильтра, без пропуска убранного Project-а, без лимита 10, без `agent_id`, Codex без inject, без
-`developerInstructions`, inject на каждом turn-е, без сброса после компакции) — каждый роняет test. `gate fast` —
-exit 2: первый прогон поймал `codex-compat.test.ts` (fake играл `thread/inject_items`, которого нет в записях живого
-Codex; добавлено исключение), второй — только `test/unit/message-input-attach.test.tsx` (файл этого PR не трогает;
-отдельно — exit 0, 13 test-ов).
+`node scripts/vitest-electron.mjs` по `habits-hook`, `habits-codex`, `agent-query-factory`, `app-registry-habits`,
+`habits-store`, `codex-compat`, `codex-fake`, `transcript-hooks`, `masking-send`, `codex-session`, `codex-session-mcp`,
+`integrations-codex`, `habits-chip`, `agent-options` — exit 0 (400 test-ов); `pnpm typecheck` — exit 0. Mutant-ы:
+десять первого round-а и одиннадцать второго (без Masking, без `habits` в `sdkQueryFactory` и в fake-проводке,
+`sharedRegistry` без Habit-ов, отказ inject бросает, resume считается сказанным, без `\p{Cf}`, фильтр до среза, без
+trim, компакция всегда сбрасывает) — каждый роняет test.
 
 ## Проверить себя
 
