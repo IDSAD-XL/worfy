@@ -116,11 +116,7 @@ export function interruptedSubagents(files: readonly SubagentLines[], since: num
   return files.filter(({ agentId, lines }) => !notCutOff(agentId, lines, since)).map(({ agentId, lines }) => ({ agentId, lines }))
 }
 
-/**
- * Whether a Subagent's lines show it is not one the restart cut off: it ended, or its last record lies before the
- * cut-off turn (interruptedSubagents). Its last lines are enough when they hold a record of each kind: claudeTranscript
- * reads no further of such a one.
- */
+/** Whether a Subagent's lines show the restart did not cut it off: it ended, or its last record lies before the turn. */
 function notCutOff(agentId: string, lines: readonly string[], since: number | null): boolean {
   const file = subagentFile(agentId, null, lines)
   return file.ended || (since !== null && file.lastAt !== null && file.lastAt < since)
