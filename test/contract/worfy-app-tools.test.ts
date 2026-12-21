@@ -697,6 +697,17 @@ describe('worfy-app: actions', () => {
     expect(answer.isError).toBe(true)
     expect(textOf(answer)).toMatch(/Cancel/)
   })
+
+  it('refuses an action on an item of a Project this Machine does not have: main is never asked', async () => {
+    const { itemOf, duties, closedList, rpcWith } = await world()
+    duties.configure('work-stalled', { modes: { 'wake-orchestrator': 'self' } })
+    // The same item, but the Project it is of is not among this Machine's Projects.
+    const rpc = await rpcWith({ projects: () => [] })
+    const answer = await rpc.call('action_run', { item: itemOf('session'), action: 'wake-orchestrator' })
+    expect(answer.isError).toBe(true)
+    expect(textOf(answer)).toContain('is done only in a Project of this Machine')
+    expect(closedList.act).not.toHaveBeenCalled()
+  })
 })
 
 describe("worfy-app: the Assistant's journal of actions (ticket 10; ADR-0114, boundary 6)", () => {
