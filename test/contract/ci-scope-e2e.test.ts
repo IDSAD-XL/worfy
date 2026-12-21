@@ -29,14 +29,19 @@ interface CiScope {
   e2eSpecs: (paths: string[], specs: string[], rules: Rule[] | Error) => { files: string[] | null; why: string }
   e2eShards: (files: string[] | null, specs: string[], seconds: Record<string, number>, full: number) => string[]
   readSmokeSpecs: (root: string) => string[]
+  readLayoutSpecs: (root: string) => string[]
+  MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS: number
+  specSeconds: (files: string[], seconds: Record<string, number>) => number
+  macosPullRequestShards: (files: string[], specs: string[], seconds: Record<string, number>) => string[]
 }
 interface E2eShard {
   listSpecs: (root: string) => string[]
   readTimings: (root: string, system?: string) => Record<string, number>
   e2eShard: (args: string[], io: { out: (text: string) => void; err: (line: string) => void }) => number
+  median: (values: number[]) => number
 }
-const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards, readSmokeSpecs } = (await import(pathToFileURL(SCOPE).href)) as CiScope
-const { listSpecs, readTimings, e2eShard } = (await import(pathToFileURL(join(REPO, 'scripts', 'e2e-shard.mjs')).href)) as E2eShard
+const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards, readSmokeSpecs, readLayoutSpecs, MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS, specSeconds, macosPullRequestShards } = (await import(pathToFileURL(SCOPE).href)) as CiScope
+const { listSpecs, readTimings, e2eShard, median } = (await import(pathToFileURL(join(REPO, 'scripts', 'e2e-shard.mjs')).href)) as E2eShard
 
 const rulesOf = (rules: Array<{ paths: string[]; specs: string[] }>): Rule[] =>
   rules.map((rule) => ({ ...rule, matchers: rule.paths.map(globRegExp) }))
@@ -141,6 +146,21 @@ describe('scripts/ci-scope.mjs: the e2e spec files of a pull request', () => {
     }
   })
 
+  it.each([
+    ['no layout list', { rules: [] }, /no "layout" list/],
+    ['an empty layout list', { rules: [], layout: { specs: [], why: 'w' } }, /no "layout" list/],
+    ['a layout entry that is not a spec file', { rules: [], layout: { specs: ['test/unit/a.test.ts'], why: 'w' } }, /layout: test\/unit\/a\.test\.ts is not a spec file/],
+  ])('refuses a layout list with %s', (_name, table, reason) => {
+    const root = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-layout-'))
+    try {
+      mkdirSync(join(root, 'scripts'))
+      writeFileSync(join(root, SPEC_TABLE), JSON.stringify(table))
+      expect(() => readLayoutSpecs(root)).toThrow(reason)
+    } finally {
+      removeTestTree(root)
+    }
+  })
+
   it('runs fewer shards for fewer files: about the time of a full shard each, at least 1, never more than the files', () => {
     const seconds = { 'test/e2e/a.spec.ts': 10, 'test/e2e/b.spec.ts': 10, 'test/e2e/c.spec.ts': 70, 'test/e2e/packaged.spec.ts': 10 }
     expect(e2eShards(null, SPECS, seconds, 4)).toEqual(['1/4', '2/4', '3/4', '4/4'])
@@ -154,6 +174,28 @@ describe('scripts/ci-scope.mjs: the e2e spec files of a pull request', () => {
     // A file the timings do not know counts as the slowest.
     expect(e2eShards(['test/e2e/new.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds, 4)).toEqual(['1/1'])
     expect(e2eShards(['test/e2e/new.spec.ts', 'test/e2e/a.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds, 4)).toEqual(['1/2', '2/2'])
+  })
+
+  // The owner's decision of 2026-12-21, the third option of worfy-dev-speed ticket 17: a pull request
+  // whose macos-e2e tests take more than 7 min splits them into 2 shards of about 7 min each with the setup.
+  it('splits macos-e2e of a pull request into 2 shards when its tests take more than 7 min, 1 when they take less', () => {
+    expect(MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS).toBe(7 * 60)
+    // A full run of 3 shards over 3000 s: 600 s of a pull request is 1 shard by the share of the whole.
+    const seconds = { 'test/e2e/a.spec.ts': 300, 'test/e2e/b.spec.ts': 300, 'test/e2e/c.spec.ts': 200, 'test/e2e/packaged.spec.ts': 2200 }
+    expect(e2eShards(['test/e2e/a.spec.ts', 'test/e2e/b.spec.ts'], SPECS, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/b.spec.ts'], SPECS, seconds)).toEqual(['1/2', '2/2'])
+    // 421 s: over the line; 420 s and 200 s: under it.
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/c.spec.ts'], SPECS, { ...seconds, 'test/e2e/c.spec.ts': 121 })).toEqual(['1/2', '2/2'])
+    expect(macosPullRequestShards(['test/e2e/a.spec.ts', 'test/e2e/c.spec.ts'], SPECS, { ...seconds, 'test/e2e/c.spec.ts': 120 })).toEqual(['1/1'])
+    expect(macosPullRequestShards(['test/e2e/c.spec.ts'], SPECS, seconds)).toEqual(['1/1'])
+    // One file is one shard however long it takes: a file runs whole in one worker.
+    expect(macosPullRequestShards(['test/e2e/packaged.spec.ts'], SPECS, seconds)).toEqual(['1/1'])
+    // A file the timings do not know counts as the slowest (2200 s): over the line.
+    expect(specSeconds(['test/e2e/new.spec.ts', 'test/e2e/c.spec.ts'], seconds)).toBe(2400)
+    expect(macosPullRequestShards(['test/e2e/new.spec.ts', 'test/e2e/c.spec.ts'], [...SPECS, 'test/e2e/new.spec.ts'], seconds)).toEqual(['1/2', '2/2'])
+    // More than 2 by the share of a full run stays more: the split only ever adds a shard.
+    expect(macosPullRequestShards(SPECS, SPECS, seconds)).toEqual(e2eShards(SPECS, SPECS, seconds, E2E_SHARDS['macos-e2e']))
+    expect(macosPullRequestShards(SPECS, SPECS, seconds)).toEqual(['1/3', '2/3', '3/3'])
   })
 })
 
@@ -386,6 +428,8 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     for (const spec of smoke) expect(specs, spec).toContain(spec)
     const seconds = readTimings(REPO)
     expect(e2eShards(smoke, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    // Under the 7 min of tests that split macos-e2e of a pull request in 2: the smoke list stays one runner.
+    expect(macosPullRequestShards(smoke, specs, seconds)).toEqual(['1/1'])
     const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
     expect(setup).toBeGreaterThan(60)
     expect(smoke.reduce((sum, spec) => sum + (seconds[spec] ?? 0), 0) + setup).toBeLessThanOrEqual(7 * 60)
@@ -395,9 +439,83 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     const withSkipped = [...new Set([...smoke, ...specs.filter((spec) => windows[spec] === 0)])]
     expect(withSkipped.length).toBeGreaterThan(smoke.length)
     expect(e2eShards(withSkipped, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    expect(macosPullRequestShards(withSkipped, specs, seconds)).toEqual(['1/1'])
     const known = Object.values(seconds).sort((x, y) => x - y)
     const middle = known[Math.floor(known.length / 2)] ?? 0
     expect(withSkipped.reduce((sum, spec) => sum + (seconds[spec] ?? middle), 0) + setup).toBeLessThanOrEqual(7 * 60)
+  })
+})
+
+describe('scripts/e2e-specs.table.json of this repository: the layout list (worfy-dev-speed ticket 17)', () => {
+  it('names spec files that exist, with a reason, product-session.spec.ts among them', () => {
+    const specs = listSpecs(REPO)
+    const layout = readLayoutSpecs(REPO)
+    for (const spec of layout) expect(specs, spec).toContain(spec)
+    const table = JSON.parse(readFileSync(join(REPO, SPEC_TABLE), 'utf8')) as { layout: { why?: unknown } }
+    expect(typeof table.layout.why === 'string' && table.layout.why.length > 20).toBe(true)
+    // «a narrow chat column keeps the heading on one line…» passed on Windows on PR #2615 and failed on macOS.
+    expect(layout).toContain('test/e2e/product-session.spec.ts')
+  })
+
+  // The case of the audit: PR #2615 changed the styles of the Session view and no spec file. Its
+  // windows-e2e ran every spec file, product-session.spec.ts too, and macos-e2e only the smoke list;
+  // the test of the narrow chat column passed on Windows and turned every macOS push run of main red.
+  // Its tests take more than 7 min on macOS: 2 shards (the owner's decision of 2026-12-21), which
+  // together run every spec file of the selection, each about 7 min with the setup of its job.
+  it('a pull request that changes src/renderer/session/session.css and no spec file runs product-session.spec.ts in macos-e2e, in 2 shards that together run the whole selection', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-layout-repo-'))
+    const repo = join(scratch, 'repo')
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+    try {
+      // The spec files of this repository (empty: only their names count), its table and its timings.
+      for (const spec of listSpecs(REPO)) {
+        mkdirSync(join(repo, dirname(spec)), { recursive: true })
+        writeFileSync(join(repo, spec), '')
+      }
+      mkdirSync(join(repo, 'scripts'), { recursive: true })
+      for (const file of [SPEC_TABLE, 'test/e2e/timings.json']) writeFileSync(join(repo, file), readFileSync(join(REPO, file)))
+      git('init', '-q')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'base')
+      const base = git('rev-parse', 'HEAD')
+      mkdirSync(join(repo, 'src/renderer/session'), { recursive: true })
+      writeFileSync(join(repo, 'src/renderer/session/session.css'), '.x {}\n')
+      git('add', '-A')
+      git('commit', '-q', '-m', 'the styles of the Session view')
+      const output = join(scratch, 'output')
+      writeFileSync(output, '')
+      const result = spawnSync(scriptNode(), [SCOPE], { cwd: repo, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output, EVENT: 'pull_request', JOB: '', BASE: base } })
+      expect(result.status, result.stderr).toBe(0)
+      const text = readFileSync(output, 'utf8')
+      const line = (name: string): string => new RegExp(`^${name}=(.*)$`, 'm').exec(text)?.[1] ?? ''
+      // windows-e2e: every spec file, the path is not in the table.
+      expect(line('e2e-files')).toBe('')
+      const macos = line('macos-e2e-files').split(' ')
+      expect(macos).toContain('test/e2e/product-session.spec.ts')
+      expect(macos).toEqual(expect.arrayContaining([...readSmokeSpecs(REPO), ...readLayoutSpecs(REPO)]))
+      const seconds = readTimings(REPO)
+      expect(specSeconds(macos, seconds)).toBeGreaterThan(MACOS_E2E_PULL_REQUEST_SPLIT_SECONDS)
+      const shards = JSON.parse(line('macos-e2e-shards')) as string[]
+      expect(shards).toEqual(['1/2', '2/2'])
+      // The step "Pick the spec files of this shard" of each job: scripts/e2e-shard.mjs on the same list.
+      const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
+      const middle = median(Object.values(seconds))
+      const union: string[] = []
+      for (const shard of shards) {
+        const listed: string[] = []
+        expect(e2eShard([shard, ...macos], { out: (out) => listed.push(...out.split('\n').filter((name) => name !== '')), err: () => {} }), shard).toBe(0)
+        expect(listed.length, shard).toBeGreaterThan(0)
+        // By the estimate of scripts/e2e-shard.mjs (a spec file with no macOS time counts as the median):
+        // about 300 s of tests each, 7.3 min with the setup, against 12 min in one shard.
+        const expected = listed.reduce((sum, file) => sum + (seconds[file] ?? middle), 0)
+        expect(expected + setup, shard).toBeLessThanOrEqual(7.5 * 60)
+        union.push(...listed)
+      }
+      expect(union.sort()).toEqual([...macos].sort())
+    } finally {
+      removeTestTree(scratch)
+    }
   })
 })
 
@@ -451,6 +569,8 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
   const SMOKE = { macosFiles: 'test/e2e/packaged.spec.ts', macos: ['1/1'] }
   /** macos-e2e of a pull request whose windows-e2e runs every spec file: the smoke list and the spec file that skips every test on Windows. */
   const SMOKE_AND_MACOS_ONLY = { macosFiles: 'test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts', macos: ['1/1'] }
+  /** The same, beside the spec file of the layout list: windows-e2e runs it when it runs every spec file. */
+  const SMOKE_MACOS_ONLY_AND_LAYOUT = { macosFiles: 'test/e2e/e.spec.ts test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts', macos: ['1/1'] }
   /** A quarantine entry (test/quarantine/<id>.json) of an e2e test of `file`. */
   const entry = (file: string): string => `${JSON.stringify({ runner: 'playwright', file, test: 'x', platforms: ['win32'], reason: 'r', owner: 'o', since: '2026-10-29', until: '2026-11-12' })}\n`
 
@@ -475,6 +595,8 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
       { paths: ['src/main/terminal-ai/**'], specs: ['test/e2e/terminal-ai-fix.spec.ts'], why: 'test table' },
     ],
     smoke: { specs: ['test/e2e/packaged.spec.ts'], why: 'test table' },
+    // e.spec.ts measures text: macos-e2e runs it whenever windows-e2e does (worfy-dev-speed ticket 17).
+    layout: { specs: ['test/e2e/e.spec.ts'], why: 'test table' },
   }
 
   beforeAll(() => {
@@ -579,8 +701,37 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, true])
     expect({ files: result.files, windows: result.windows }).toEqual({ files: '', windows: WINDOWS_FULL })
-    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_MACOS_ONLY_AND_LAYOUT)
     expect(result.stdout).toContain('so windows-e2e runs every e2e spec file')
+    expect(result.stdout).toContain('the 1 spec files of its layout list that windows-e2e runs, and no spec file for a macOS path')
+  })
+
+  it('a spec file of the layout list runs on macOS when windows-e2e runs it, and only then (worfy-dev-speed ticket 17)', () => {
+    // The darwin rule gives c, d and e to windows-e2e; e is in the layout list, and windows-e2e runs it.
+    commitOnBase(['src/main/alpha/run.ts', 'harness/skills/x/SKILL.md'])
+    const narrow = scope({ EVENT: 'pull_request', BASE: base })
+    expect(narrow.status, narrow.stderr).toBe(0)
+    expect(narrow.files).toBe('test/e2e/a.spec.ts test/e2e/b.spec.ts test/e2e/c.spec.ts')
+    // e is not among the spec files windows-e2e runs: macOS stays on the smoke list.
+    expect({ macosFiles: narrow.macosFiles, macos: narrow.macos }).toEqual(SMOKE)
+    expect(narrow.stdout).not.toContain('layout list')
+    // A changed spec file of the layout list runs on Windows, and so on macOS too.
+    commitOnBase(['test/e2e/e.spec.ts'])
+    const changed = scope({ EVENT: 'pull_request', BASE: base })
+    expect(changed.files).toBe('test/e2e/e.spec.ts')
+    expect(changed.macosFiles).toBe('test/e2e/e.spec.ts test/e2e/packaged.spec.ts')
+  })
+
+  it.each([
+    ['cannot be read', { ...TABLE, layout: undefined }, 'the layout list of scripts/e2e-specs.table.json cannot be read (no "layout" list)'],
+    ['names a spec file that does not exist', { ...TABLE, layout: { specs: ['test/e2e/gone.spec.ts'], why: 'w' } }, 'the layout list of scripts/e2e-specs.table.json names test/e2e/gone.spec.ts, which does not exist'],
+  ])('a pull request runs every spec file on macOS when the layout list %s', (_name, table, said) => {
+    commitTexts({ [SPEC_TABLE]: JSON.stringify(table), 'src/main/alpha/run.ts': 'x\n' })
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/a.spec.ts', windows: ['1/1'] })
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
+    expect(result.stdout).toContain(`${said}, so macos-e2e runs every e2e spec file`)
   })
 
   it.each([
@@ -633,7 +784,7 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
       const full = scope({ EVENT: 'pull_request', BASE: base })
       expect(full.e2e, `change ${at + 1}`).toBe(true)
       expect({ files: full.files, windows: full.windows }, `change ${at + 1}`).toEqual({ files: '', windows: WINDOWS_FULL })
-      expect({ macosFiles: full.macosFiles, macos: full.macos }, `change ${at + 1}`).toEqual(SMOKE_AND_MACOS_ONLY)
+      expect({ macosFiles: full.macosFiles, macos: full.macos }, `change ${at + 1}`).toEqual(SMOKE_MACOS_ONLY_AND_LAYOUT)
     }
   })
 

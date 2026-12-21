@@ -5,7 +5,7 @@
 // project has no YAML parser, so the workflow is read as text: it is written in block style, one key
 // per line, with `#` only at the start of comment lines.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -252,9 +252,9 @@ describe('.github/workflows/windows-tests.yml', () => {
     // first, a request that can hang the same way.
     for (const name of [FILES_JOB, FULL_JOB]) {
       const [, , node, pnpm, nodeWithCache] = steps(name)
-      expect(node, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version: 24'] })
+      expect(node, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version-file: .nvmrc'] })
       expect(pnpm, name).toEqual({ name: 'Install pnpm with corepack', shell: 'bash', run: PNPM })
-      expect(nodeWithCache, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version: 24', 'cache: pnpm'] })
+      expect(nodeWithCache, name).toEqual({ uses: 'actions/setup-node@v7', with: ['node-version-file: .nvmrc', 'cache: pnpm'] })
     }
     expect(code().join('\n')).not.toContain('pnpm/action-setup')
     const manifest = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { packageManager?: string }
@@ -571,22 +571,36 @@ describe('scripts/windows-test-list.mjs', () => {
 
   // Not skipped on Windows: Developer Mode is a requirement of a development machine there
   // (README.md, "Development on Windows"), and without it this test fails and says so.
+  // The links are removed after each run, so a repeated run (vitest --repeats) creates them again.
   it('refuses a path that goes through a symbolic link', () => {
+    const links: string[] = []
     const link = (target: string, path: string) => {
       try {
         symlinkSync(target, path)
       } catch (error) {
-        throw new Error(`cannot create the symbolic link ${path}: on Windows turn on Developer Mode (README.md, "Development on Windows")`, {
-          cause: error,
-        })
+        const code = (error as NodeJS.ErrnoException).code ?? String(error)
+        const hint = process.platform === 'win32' && code === 'EPERM' ? ': on Windows turn on Developer Mode (README.md, "Development on Windows")' : ''
+        throw new Error(`cannot create the symbolic link ${path} (${code})${hint}`, { cause: error })
       }
+      links.push(path)
     }
-    link(join(tree, 'test', 'other'), join(tree, 'test', 'unit', 'linked'))
-    link(join(tree, 'test', 'other', 'x.test.ts'), join(tree, 'test', 'unit', 'link.test.ts'))
-    for (const element of ['test/unit/linked/x.test.ts', 'test/unit/link.test.ts']) {
-      const result = check(element, tree)
-      expect(result.status, element).toBe(1)
-      expect(result.stderr).toMatch(/is not a file found under/)
+    try {
+      link(join(tree, 'test', 'other'), join(tree, 'test', 'unit', 'linked'))
+      link(join(tree, 'test', 'other', 'x.test.ts'), join(tree, 'test', 'unit', 'link.test.ts'))
+      for (const element of ['test/unit/linked/x.test.ts', 'test/unit/link.test.ts']) {
+        const result = check(element, tree)
+        expect(result.status, element).toBe(1)
+        expect(result.stderr).toMatch(/is not a file found under/)
+      }
+    } finally {
+      // The link itself, never what it points to: unlink, or rmdir for a directory link on Windows.
+      for (const path of links) {
+        try {
+          unlinkSync(path)
+        } catch {
+          rmdirSync(path)
+        }
+      }
     }
   })
 
