@@ -40,7 +40,7 @@ const SHA = /^[0-9a-f]{7,40}$/i
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 const DEFAULTS = Object.freeze({ doneSection: "## Done when", manualMark: "manual" })
-// shortcut: accepts the old Russian token, remove after the next release
+// shortcut: accepts the old Russian token, remove once every registered profile with documents in Russian names its headings
 const OLD_HEADINGS = Object.freeze({ doneSection: "## Готово, когда", manualMark: "вручную" })
 
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")

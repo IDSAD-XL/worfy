@@ -52,7 +52,6 @@ export const PROFILE_EDIT_FIELDS = [
   'docs.feature_pages',
   'docs.context.path',
   'docs.handoff.path',
-  'language.reports',
   'language.team',
   'language.docs',
   'attribution',

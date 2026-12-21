@@ -34,8 +34,8 @@ const builtBlock = (now: string): string => ['— Stage: no epic in play', `— 
 const BLOCK_STARTED = builtBlock('idle')
 const BLOCK_WORKING = new RegExp(`^${builtBlock('working since \\d{2}:\\d{2}')}$`, 'u')
 const BLOCK_IDLE_AFTER_TURN = new RegExp(`^${builtBlock('idle since \\d{2}:\\d{2}')}$`, 'u')
-const BLOCK_TERMINAL = ['— Этап: worfy-mvp · из терминала', '— Сейчас: продолжено через claude --resume', '— Дальше: вернуться в worfy', '— Жду: ничего'].join('\n')
-const BLOCK_NOT_OURS = ['— Этап: не оркестратор', '— Сейчас: subagent', '— Дальше: ничего', '— Жду: ничего'].join('\n')
+const BLOCK_TERMINAL = ['— Stage: worfy-mvp · из терминала', '— Now: продолжено через claude --resume', '— Next: вернуться в worfy', '— Waiting: ничего'].join('\n')
+const BLOCK_NOT_OURS = ['— Stage: не оркестратор', '— Now: subagent', '— Next: ничего', '— Waiting: ничего'].join('\n')
 
 interface LayoutNode {
   id: string

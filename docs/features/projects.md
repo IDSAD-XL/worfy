@@ -190,7 +190,8 @@ With `github.account` empty and exactly one login of gh on github.com that may p
 button writes `github.account` with that login through `bin/profile-set --field github.account`, on the click alone, and the
 row is checked again. worfy never sets the account, or switches to a stored one, by itself.
 
-**What the form starts with.** The language of reports is the system language, `ru` or else `en`. In Silent mode the
+**What the form starts with.** The form has no language of reports: it is the user's, in `user.json` of the Harness home, and the
+new Profile carries none, even when the Session proposed one. In Silent mode the
 attribution starts as `off`, whatever the Session proposed, and what the user picks in the form is written as picked. In
 Full mode it stays as the Session proposed. For a git repository the worktrees go under `.claude/worktrees/` of the
 repository.
@@ -258,7 +259,8 @@ Project joins the list there without changing that Machine's active Project, and
   Harness plugin's folder: a Read, Glob or Grep of a path elsewhere, a link out of the folder included, is refused. It
   has no shell, so what only a command could tell (remotes, branches) is read first by a Harness script and handed to it
   as data. worfy then sets over the answer the values it owns: the mode, the
-  Workflow folder, the worktree root, the language of reports, no GitHub account and the Profile name in each Gate entry.
+  Workflow folder, the worktree root, no language of reports (it is the user's, not the Profile's: a `language.reports` the
+  Session proposed is dropped), no GitHub account and the Profile name in each Gate entry.
 - **The draft leaves no Session behind.** Its request runs in worfy's own folder `<WORFY_DATA_DIR>/terminal-ai`, reads the
   picked folder as an extra folder by absolute paths, and Claude Code keeps no transcript of it. So once the folder is a
   Project, its Sessions list holds no Session the person never started, and the facts of the draft stay nowhere on disk.

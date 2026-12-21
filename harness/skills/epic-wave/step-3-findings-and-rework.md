@@ -184,10 +184,9 @@ a narrow round only by the owner's decision. How many tickets stand behind the r
 counted from tickets actually removed from the wave, not from those skipped in it as already
 merged.
 
-<!-- shortcut: accepts the old Russian token, remove after the next release -->
 **The narrow round without a human** (worfy Autopilot). What decides is that a question to the
 owner is declined automatically (see section 2); the wave then usually came as "tickets NN, NN of
-epic X" or its older form "Ticket-ы NN, NN эпика X". Nobody answers, so for a ticket on the
+epic X". Nobody answers, so for a ticket on the
 critical path with a second `REJECTED` the rule decides, without a question and without waiting:
 - every finding that stood against the sceptics is medium or low, none high — the ticket gets
   exactly one narrow round on those findings;

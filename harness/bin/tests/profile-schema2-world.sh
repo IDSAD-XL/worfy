@@ -24,7 +24,7 @@ oldp() { mkdir -p "$H/.claude/profiles/$1" && printf '%s\n' "$2" >"$H/.claude/pr
 # demo still names stale Harness paths: schema 2 does not take them from the file.
 newp demo '{"schema":2,"name":"demo","mode":"silent","attribution":"off","language":{"reports":"ru","team":"en","docs":"ru"},"mcp":{"allowed":["qmd","worfy-canvas","github"]},"tickets":{"status_tool":"/elsewhere/ticket","epic_status":"/elsewhere/epic-status"},"workflow":{"preflight":null},"numbering":{"reserve_with":"/elsewhere/preflight"}}'
 printf '# demo v2 rules\n' >"$HH/projects/demo/rules.md"
-oldp legacy '{"schema":1,"name":"legacy","language":"ru","tickets":{"status_tool":"~/.claude/bin/ticket","epic_status":"~/.claude/bin/epic-status"},"workflow":{"preflight":"~/.claude/bin/preflight --epic <эпик>"},"numbering":{"reserve_with":null}}' # schema 1
+oldp legacy '{"schema":1,"name":"legacy","language":"ru","tickets":{"status_tool":"~/.claude/bin/ticket","epic_status":"~/.claude/bin/epic-status"},"workflow":{"preflight":"~/.claude/bin/preflight --epic <epic>"},"numbering":{"reserve_with":null}}' # schema 1
 newp both '{"schema":2,"name":"both","title":"from harness home","mode":"full"}'
 oldp both '{"schema":1,"name":"both","title":"from legacy dir"}'
 newp nomode '{"schema":2,"name":"nomode"}'
@@ -34,7 +34,7 @@ newp schema3 '{"schema":3,"name":"schema3","mode":"full"}'
 # schema 1 with the absolute form of the old place: <HOME>/.claude/bin/<script>, spelled the way this
 # OS spells it (C:\…\.claude\bin\ on Windows, escaped for JSON)
 ABS_BIN="$(json_printed "$H/.claude/bin/")"
-oldp absbin "{\"schema\":1,\"name\":\"absbin\",\"tickets\":{\"status_tool\":\"${ABS_BIN}ticket\"},\"workflow\":{\"preflight\":\"${ABS_BIN}preflight --epic <эпик>\"}}"
+oldp absbin "{\"schema\":1,\"name\":\"absbin\",\"tickets\":{\"status_tool\":\"${ABS_BIN}ticket\"},\"workflow\":{\"preflight\":\"${ABS_BIN}preflight --epic <epic>\"}}"
 # valid JSON, but not an object
 newp notobj '["schema",2]'
 # language of the wrong type, and a language field that is an empty string
@@ -45,7 +45,7 @@ newp teamempty '{"schema":2,"name":"teamempty","mode":"full","language":{"team":
 newp langblank '{"schema":2,"name":"langblank","mode":"full","language":""}'
 newp teamnum '{"schema":2,"name":"teamnum","mode":"full","language":{"team":5,"docs":"ru"}}'
 # Placeholders in profile values: phen writes the English ones, phru the Russian ones of profiles written
-# before the release (Russian input on purpose: profile prints them in the English form for one release).
+# before the placeholders became English (Russian input on purpose: profile prints them as written).
 PH_EN='"worktree":{"implementer":"git worktree add -b <branch> /w/<ticket-name> main","reviewer":"git worktree add /w/review-<review-target> --detach <branch>"},"tickets":{"branch":"<epic>/<NN>","path":".scratch/<epic>/issues/NN-*.md","spec":".scratch/<epic>/<epic>-spec.md"},"commands":{"test_one":"node --test <file>","package":{"test":"pnpm -C <package> test"}},"tests":{"new_file":{"apps/api":"<module-dir>/<name>.test.ts"}},"qmd":{"fallback_grep":[".scratch/<epic>/"]}'
 PH_RU='"worktree":{"implementer":"git worktree add -b <ветка> /w/<имя-тикета> main","reviewer":"git worktree add /w/review-<что-ревьюишь> --detach <ветка>"},"tickets":{"branch":"<эпик>/<NN>","path":".scratch/<эпик>/issues/NN-*.md","spec":".scratch/<эпик>/<эпик>-spec.md"},"commands":{"test_one":"node --test <файл>","package":{"test":"pnpm -C <пакет> test"}},"tests":{"new_file":{"apps/api":"<каталог модуля>/<имя>.test.ts"}},"qmd":{"fallback_grep":[".scratch/<эпик>/"]}'
 newp phen "{\"schema\":2,\"name\":\"phen\",\"mode\":\"full\",$PH_EN}"

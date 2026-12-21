@@ -11,8 +11,8 @@
 //                                                ticket 15): 1 to MAX_QUEUE_EPICS, each named once
 //   /worfy:epic-wave accepted                    a queue of every accepted Epic with a ready Ticket,
 //                                                oldest acceptance first (acceptedEpics, read by agent.send)
-// and the older Russian forms of the tickets and the wave form that the Harness skill still takes
-// (FORMS below).
+// (FORMS below). The old Russian forms of the tickets and the wave form are no longer a command: the
+// Harness skill no longer names them (worfy-neutral 08).
 //
 // Any other text after `/worfy:epic-wave` ("resume after a session break", an argument such as
 // `depth medium`) is not a command and goes to the agent as before: the skill reads it there. A queue
@@ -77,16 +77,6 @@ const FORMS: readonly { pattern: RegExp; read(match: RegExpExecArray): ChatComma
   { pattern: form(String.raw`epics\s+(.+)`), read: (match) => queueOf(match[1]!) },
   // Before the Epic named alone: `accepted` is this command, `epic accepted` the Epic of that name.
   { pattern: form('accepted'), read: () => ({ kind: 'accepted' }) },
-  // shortcut: accepts the old Russian token, remove once the Harness skill epic-wave drops these forms
-  {
-    pattern: form(String.raw`ticket-ы\s+${LIST}\s+эпика\s+(${EPIC})`),
-    read: (match) => {
-      const tickets = listOf(match[1]!)
-      return tickets === null ? null : { kind: 'tickets', epic: match[2]!, tickets }
-    },
-  },
-  // shortcut: accepts the old Russian token, remove once the Harness skill epic-wave drops these forms
-  { pattern: form(String.raw`волна\s+${NUM}\s+эпика\s+(${EPIC})`), read: (match) => ({ kind: 'wave', epic: match[2]!, wave: Number(match[1]) }) },
   { pattern: new RegExp(`^(${EPIC})$`, 'u'), read: (match) => ({ kind: 'epic', epic: match[1]!, bare: true }) },
 ]
 

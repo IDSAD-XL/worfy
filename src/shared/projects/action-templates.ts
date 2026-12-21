@@ -141,7 +141,9 @@ export function defaultActionTemplates(harness: HarnessKind): Record<Action, str
  * The default "Run wave" template before ADR-0033; saved settings that still hold it read as the new one.
  * It is never sent: the app only recognises it in saved settings.
  */
-// shortcut: accepts the old Russian token of a saved setting, remove after the next release (worfy-neutral 08).
+// shortcut: accepts the old Russian token of a saved setting, remove once settings files are rewritten on load:
+// migrateProjectSettings leaves the file as it was until the next save (src/main/projects/settings.ts), so a
+// Project not saved since still holds this template on disk (worfy-neutral 08 kept it).
 export const LEGACY_RUN_WAVE_TEMPLATE = '/epic-wave волна {wave} эпика {epic}'
 
 /**

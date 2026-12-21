@@ -159,7 +159,6 @@ function appConnector(): InstanceType<typeof ProjectConnector> {
     oneShot: (prompt, opts) => vendorDriver('claude').oneShot(prompt, opts),
     runDir: () => runDir,
     draftSchema: () => SCHEMA,
-    reportsLanguage: () => 'ru',
     add: async (root, options) => {
       const result = await store.add(root, options)
       return result.status === 'added' ? { status: 'added', projectId: result.project.id, notice: result.notice } : result

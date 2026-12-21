@@ -221,7 +221,6 @@ function connectorWith(overrides: Partial<ConnectDeps> & { script?: string; scri
     }, harnessFolder),
     runDir: () => join(scratch, 'worfy-data', 'terminal-ai'),
     draftSchema: () => SCHEMA,
-    reportsLanguage: () => 'ru',
     add: async (root, options): Promise<AddOutcome> => {
       added.push(root)
       const result = await store.add(root, options)
@@ -1025,7 +1024,8 @@ describe('the draft Session (step 4)', () => {
     expect(profile.mode).toBe('silent')
     expect(profile.workflow?.folder).toBeNull()
     expect(profile.worktree?.root).toBe(join(repo, '.claude', 'worktrees') + '/')
-    expect(profile.language).toEqual({ reports: 'ru', team: 'en', docs: 'en' })
+    // The language of reports is the user's (user.json), not the Project's: the new Profile carries none (worfy-neutral 08).
+    expect(profile.language).toEqual({ team: 'en', docs: 'en' })
     expect(profile.github).toEqual({ account: null })
     expect(outcome.draft.gate).toEqual([expect.objectContaining({ key: 'fake-project', match: repo, profile: 'fake-project' })])
     expect(outcome.issues).toEqual([])
@@ -1442,7 +1442,7 @@ describe('attribution: what the form gets and what Connect writes (ADR-0061)', (
     }
     const silentDraft = applyChoices(
       { profile: { ...proposedBy(fixtureLines()), attribution: 'on' }, rules: '', gate: [] },
-      { folder: { kind: 'git', root: repos.silent, repos: [], notice: null }, mode: 'silent', workflowFolder: null, reportsLanguage: 'en' },
+      { folder: { kind: 'git', root: repos.silent, repos: [], notice: null }, mode: 'silent', workflowFolder: null },
     )
     for (const mode of ['silent', 'full'] as const) {
       const run = await realProfile(repos[mode], ['-C', repos[mode], '--field', 'attribution'])

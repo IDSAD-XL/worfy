@@ -24,8 +24,6 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   move, the checks before it (clean trees, open PRs of the tickets' branches, Full mode for several repositories), the
   copy and the commit on each side, the rollback, and the marker of a move under way that the next move reads to
   roll back a killed one; `bin/profile-set --move` runs it and writes `mode` and `workflow.folder` after it.
-- `old-words.cjs` — the old Russian placeholders of profile values and headings of `rules.md`, which
-  `bin/profile` prints and `hooks/session-start.mjs` mixes in with their English forms for one release.
 - `code-fence.cjs` — the code blocks of a ticket file: `bin/ticket`, the writer of the header, and
   `bin/epic-status`, its reader, skip the same lines as code (`bin/TICKETS.md`, "Header").
 - `verdict.cjs` — the verdict of a reviewer's answer: the first line that starts with `VERIFIED` or `REJECTED` (also
@@ -71,5 +69,5 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 
   A word is matched as a whole word, as written: list each spelling (capital letter, ending) that should
   count. Adding a language is a change of this file only. The words are the only text in another
-  language that the scripts of `bin/` and `hooks/` read, apart from the one-release shims marked
-  `shortcut: accepts the old Russian token`.
+  language that the scripts of `bin/` and `hooks/` read, apart from the readers of old documents marked
+  `shortcut: accepts the old Russian token`, each with the condition of its removal.

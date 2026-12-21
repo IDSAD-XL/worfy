@@ -14,11 +14,9 @@
 //   of harness/hooks/gate.mjs). A marker goes first: after a red run, a run that checked nothing
 //   writes `none` into the file, and the worktree stays red while the red marker is there;
 // - without a marker or a usable verdict file (a gate older than the file, ~/.claude before the
-//   Harness moves to the plugin), the last `[gate] green | red | nothing ran | not verified` line (or
-//   the Russian words of the release before, read for one more release) in the transcripts of the
-//   Sessions started in that worktree: the output of a Bash call that ran the Gate in that worktree,
-//   and hook output. The output of other commands (the gate's
-//   own tests, `tail` of an old log, the Gate after `cd` to another repository) and a line the user
+//   Harness moves to the plugin), the last `[gate] green | red | nothing ran | not verified` line in
+//   the transcripts of the Sessions started in that worktree: the output of a Bash call that ran the
+//   Gate in that worktree, and hook output. The output of other commands (the gate's own tests, `tail` of an old log, the Gate after `cd` to another repository) and a line the user
 //   or the model wrote (a prompt, a brief, a reply) do not count.
 //
 // Besides the worktrees: `main-red-<key>.json` in the same folder, which `land` keeps while the main branch
@@ -204,18 +202,11 @@ export async function readVerdictFile(file: string, worktree: string, head?: str
 
 // ── gate lines in transcripts ────────────────────────────────────────────────
 
-// shortcut: accepts the old Russian token, remove after the next release (worfy-neutral 08)
-// The last four words are those of a gate of the release before, still installed where the Harness
-// was not updated.
 const OUTCOME: Record<string, GateOutcome> = {
   green: 'green',
   red: 'red',
   'nothing ran': 'none',
   'not verified': 'unverified',
-  зелено: 'green',
-  красно: 'red',
-  'ничего не прогналось': 'none',
-  'ПРОВЕРИТЬ НЕ УДАЛОСЬ': 'unverified',
 }
 
 /** A verdict word right after `[gate] `, followed by a space, `(`, `:` or the end of the line. */

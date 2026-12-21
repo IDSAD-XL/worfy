@@ -96,7 +96,10 @@ export function profileToSchema2(before: Json, fields: ProfileFields, homes: Hom
     const holder = source[group]
     if (isObject(holder)) delete holder[field]
   }
-  const language = typeof source.language === 'string' ? { reports: source.language, team: source.language } : isObject(source.language) ? source.language : {}
+  // `language.reports` is the user's ($HARNESS_HOME/user.json) and bin/profile no longer reads it from a Profile
+  // (worfy-neutral 08): the moved Profile keeps team and docs only.
+  const language: Json = typeof source.language === 'string' ? { team: source.language } : isObject(source.language) ? { ...source.language } : {}
+  delete language.reports
   const head: Json = { schema: 2 }
   const rest: Json = {}
   let placed = false

@@ -750,15 +750,16 @@ lang_inject() {
         CLAUDE_GATE_CONFIG="$LH/registry.json" CLAUDE_PROFILES_DIR="$LH/profiles" "$@"
 }
 LANG_HEAD=$'\n\n## Language of this session\n\nReports and messages to the user: '
-PROJECT_TAIL=$', the `language.reports` that `bin/profile` resolves for project lang (the user\'s own setting first, then the profile). Write them in this language even when the user writes in another one. Team-facing text — commits, PRs, review comments, code comments — follows `language.team`: English (`en`).'
+PROJECT_TAIL=$', the `language.reports` that `bin/profile` resolves for project lang (the user\'s own setting, else English). Write them in this language even when the user writes in another one. Team-facing text — commits, PRs, review comments, code comments — follows `language.team`: English (`en`).'
 USER_TAIL=$', the user\'s own setting (`language.reports` in `user.json` of the Harness state folder); no project profile covers this folder. Write them in this language even when the user writes in another one.'
 
+# The profile's own language.reports is not read: without user.json the reports are English.
 for ev in SessionStart SubagentStart; do
     lang_inject "$LREPO" "$ev"
-    want="$(part_with_root common)${LANG_HEAD}Russian (\`ru\`)${PROJECT_TAIL}"
+    want="$(part_with_root common)${LANG_HEAD}English (\`en\`)${PROJECT_TAIL}"
     [ "$rc" -eq 0 ] && [ "$(event)" = "$ev" ] && [ "$(ctx)" = "$want" ] && [ ! -s "$T/err" ] \
-        && ok "$ev/common in a project with reports ru: the part, then the value Russian (\`ru\`) and the team language" \
-        || bad "$ev/common in a project with reports ru: rc=$rc, tail '$(ctx | tail -n 2 | tr '\n' '|')', stderr '$(head -c 200 "$T/err")'"
+        && ok "$ev/common in a project with reports ru and no user.json: the part, then the value English (\`en\`) and the team language" \
+        || bad "$ev/common in a project with reports ru and no user.json: rc=$rc, tail '$(ctx | tail -n 2 | tr '\n' '|')', stderr '$(head -c 200 "$T/err")'"
 done
 
 # The user's own setting comes first, as bin/profile resolves it.
@@ -1424,8 +1425,8 @@ for label in Stage Now Next Waiting; do
     grep -qE "^[[:space:]]*(—|–|-)[[:space:]]*$label[[:space:]]*:" "$RULES/orchestrator.md" 2>/dev/null \
         && ok "orchestrator.md: status line '— $label:'" || bad "orchestrator.md: no status line '— $label:'"
 done
-# The old labels worfy still reads for one release; no rule, skill, agent or eval case of the
-# plugin writes them any more. This line is the only place they stay.
+# The old Russian labels, which worfy no longer reads: no rule, skill, agent or eval case of the
+# plugin writes them. This line is the only place they stay.
 for label in Этап Сейчас Дальше Жду; do
     old="$(grep -rlE --include='*.md' "(—|–|-)[[:space:]]*$label[[:space:]]*:" "$HARNESS" 2>/dev/null | sed "s|^$HARNESS/||")"
     if [ -n "$old" ]; then

@@ -65,7 +65,6 @@ Object.assign(VALUES, {
   'mcp.allowed': ['plugin_worfy_qmd'],
   'skills.allowed': null,
   'github.account': 'shop-bot',
-  'language.reports': 'en',
   'language.team': 'en',
   'language.docs': 'ru',
   attribution: 'off',
@@ -205,6 +204,9 @@ describe('Edit profile', () => {
     expect(within(form).getByLabelText('Parallel').getAttribute('data-value')).toBe('worktrees')
     expect(within(form).getByLabelText('Documents').getAttribute('data-value')).toBe('ru')
     expect(within(form).getByLabelText('Attribution').getAttribute('data-value')).toBe('off')
+    // No Reports field: bin/profile reads the language of reports from the user's user.json only (worfy-neutral 08).
+    expect(within(form).queryByLabelText('Reports')).toBeNull()
+    expect(PROFILE_EDIT_FIELDS).not.toContain('language.reports')
     expect(within(form).getByTestId('edit-profile-account').textContent).toBe('shop-bot')
     expect(within(form).getByTestId('edit-profile-name').textContent).toBe('shop')
     // mode and workflow.folder: text with the note, no input to change them.

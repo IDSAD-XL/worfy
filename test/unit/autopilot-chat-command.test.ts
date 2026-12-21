@@ -1,6 +1,6 @@
 // The Autopilot command typed in a chat (worfy-flight-recorder ticket 22): which messages are a
-// command, with what Epic and Tickets, and which go to the agent as before. The Russian forms are
-// the older forms of the Harness skill epic-wave, which the command still takes.
+// command, with what Epic and Tickets, and which go to the agent as before. The old Russian forms of
+// the Harness skill epic-wave are no longer a command (worfy-neutral 08).
 import { describe, expect, it } from 'vitest'
 import { CHAT_COMMAND_TOAST, chatCommandToast, chatStartedText, parseChatCommand, type ChatCommand } from '../../src/shared/autopilot/chat-command'
 import { MAX_QUEUE_EPICS } from '../../src/shared/autopilot/epic-queue'
@@ -16,11 +16,6 @@ describe('parseChatCommand', () => {
     ['/worfy:epic-wave run wave 12 of epic demo', { kind: 'wave', epic: 'demo', wave: 12 }],
     ['/worfy:epic-wave epic demo', { kind: 'epic', epic: 'demo', bare: false }],
     ['/worfy:epic-wave demo', { kind: 'epic', epic: 'demo', bare: true }],
-    // The older forms of the skill, still in old transcripts and saved templates.
-    ['/worfy:epic-wave Ticket-ы 05, 06 эпика demo', { kind: 'tickets', epic: 'demo', tickets: [5, 6] }],
-    ['/worfy:epic-wave ticket-ы 11 эпика worfy-guide', { kind: 'tickets', epic: 'worfy-guide', tickets: [11] }],
-    ['/worfy:epic-wave волна 3 эпика demo', { kind: 'wave', epic: 'demo', wave: 3 }],
-    ['/worfy:epic-wave Волна 3 эпика demo', { kind: 'wave', epic: 'demo', wave: 3 }],
     // A sentence's closing mark is not part of the Epic's name.
     ['/worfy:epic-wave tickets 05 of epic demo.', { kind: 'tickets', epic: 'demo', tickets: [5] }],
     ['/worfy:epic-wave wave 2 of epic worfy-guide!?', { kind: 'wave', epic: 'worfy-guide', wave: 2 }],
@@ -43,6 +38,11 @@ describe('parseChatCommand', () => {
     '/epic-wave tickets 05 of epic demo',
     'please run /worfy:epic-wave tickets 05 of epic demo',
     'tickets 05, 06 of epic demo',
+    // The old Russian forms, which the skill epic-wave no longer names (worfy-neutral 08), go to the agent.
+    '/worfy:epic-wave Ticket-ы 05, 06 эпика demo',
+    '/worfy:epic-wave ticket-ы 11 эпика worfy-guide',
+    '/worfy:epic-wave волна 3 эпика demo',
+    '/worfy:epic-wave Волна 3 эпика demo',
     'hello',
     '',
   ])('%j is not a command', (text) => {

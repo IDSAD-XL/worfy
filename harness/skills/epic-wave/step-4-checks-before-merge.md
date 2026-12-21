@@ -15,8 +15,7 @@ the old way or one after another — every Check of the Pipeline has its mark on
 - `pending` — the PR needs it and the check is asked for. `success` or `failure` — its verdict. A
   check another session runs (worfy: `windows`, the session on the Windows PC) reports the commit it
   checked, the exit code of its gate full and the gate's verdict line: exit code 0 and the line
-  `[gate] green (…)` on the PR's head — `success` (a gate of the release before prints the same line
-  with a Russian word in place of `green`: the same verdict, for one release); red — `failure`: the PR is not merged and goes
+  `[gate] green (…)` on the PR's head — `success`; red — `failure`: the PR is not merged and goes
   to a rework round (section 3, a fresh implementer) with that report; "could not verify", or a report on
   another commit — no new mark, and the PR waits.
 - A check that answers on the main branch after the merge. The project's rules (`rules.md`) may say

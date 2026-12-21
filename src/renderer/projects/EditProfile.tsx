@@ -454,12 +454,11 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
         {section(
           'Language and attribution',
           <>
-            {choice('language.reports', 'Reports', ['ru', 'en'], 'default')}
             {choice('language.team', 'Team', ['ru', 'en'], 'default')}
             {choice('language.docs', 'Documents', ['ru', 'en'], 'default')}
             {choice('attribution', 'Attribution', ['on', 'off'], 'default')}
           </>,
-          4,
+          3,
         )}
         {section(
           'Worktrees',

@@ -51,10 +51,10 @@ eq "schema 1: ~/.claude/bin/preflight --epic -> bin next to profile, the placeho
 eq "schema 1: null stays null" null "$P2" -C "$T/r/legacy" --field numbering.reserve_with
 eq "schema 1: <HOME>/.claude/bin/ticket -> bin next to profile" "$BINOUT/ticket" "$P2" -C "$T/r/absbin" --field tickets.status_tool
 eq "schema 1: <HOME>/.claude/bin/preflight --epic -> bin next to profile, the placeholder in English" "$BINOUT/preflight --epic <epic>" "$P2" -C "$T/r/absbin" --field workflow.preflight
-# Placeholders: the English ones are printed as written; the old Russian ones of the same profile print the same.
+# Placeholders: the English ones are printed as written; the old Russian ones are no longer translated
+#: printed as written too.
 while IFS='|' read -r f want; do
     eq "placeholders: $f of English placeholders is printed as written" "$want" "$P2" -C "$T/r/phen" --field "$f"
-    eq "placeholders: $f of the old Russian placeholders prints the English form" "$want" "$P2" -C "$T/r/phru" --field "$f"
 done <<'EOF'
 worktree.implementer|git worktree add -b <branch> /w/<ticket-name> main
 worktree.reviewer|git worktree add /w/review-<review-target> --detach <branch>
@@ -64,16 +64,14 @@ tickets.spec|.scratch/<epic>/<epic>-spec.md
 commands.test_one|node --test <file>
 commands.package.test|pnpm -C <package> test
 EOF
-eq "placeholders: tests.new_file of the old Russian placeholders prints the English form" '{"apps/api":"<module-dir>/<name>.test.ts"}' \
+eq "placeholders: tickets.branch of the old Russian placeholders is printed as written" '<эпик>/<NN>' "$P2" -C "$T/r/phru" --field tickets.branch
+eq "placeholders: tests.new_file of the old Russian placeholders is printed as written" '{"apps/api":"<каталог модуля>/<имя>.test.ts"}' \
     bash -c '"$@" | node -e "console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(0,\"utf8\"))))"' _ "$P2" -C "$T/r/phru" --field tests.new_file
-eq "placeholders: --json of the old Russian placeholders equals the English one (apart from _resolved)" "$("$P2" -C "$T/r/phen" --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8")); delete p._resolved; delete p.name; console.log(JSON.stringify(p))')" \
-    bash -c '"$@" | node -e '"'"'const p=JSON.parse(require("fs").readFileSync(0,"utf8")); delete p._resolved; delete p.name; console.log(JSON.stringify(p))'"'"'' _ "$P2" -C "$T/r/phru" --json
-check "placeholders: the summary of the old Russian placeholders has no Russian placeholder" 0 "" bash -c 'o="$("$@")" && [[ "$o" == *"<ticket-name>"* && "$o" != *"<имя-тикета>"* && "$o" != *"<эпик>"* ]]' _ "$P2" -C "$T/r/phru"
-# rules.md headings: the old Russian headings read as the English ones (CRLF line kept as written); a heading
-# with more words after it (the overnight heading followed by "(old)") stays as written (Russian input on purpose).
-eq "rules.md: --rules prints the old Russian headings in English" "$("$P2" -C "$T/r/phen" --rules)" "$P2" -C "$T/r/phru" --rules
-check "rules.md: the summary prints the English heading" 0 "## Required reading for the implementer" "$P2" -C "$T/r/phru"
-check "rules.md: a heading with more words after it stays as written" 0 "" bash -c 'o="$("$@")" && [[ "$o" == *"## Ночной прогон и аудит (old)"* && "$o" != *"## Overnight run and audit (old)"* ]]' _ "$P2" -C "$T/r/phru" --rules
+check "placeholders: the summary of the old Russian placeholders prints them as written" 0 "" bash -c 'o="$("$@")" && [[ "$o" == *"<имя-тикета>"* && "$o" == *"<эпик>"* && "$o" != *"<ticket-name>"* ]]' _ "$P2" -C "$T/r/phru"
+# rules.md headings: the old Russian headings are no longer renamed: --rules prints rules.md as
+# written, apart from the sources section (Russian input on purpose).
+check "rules.md: --rules prints the old Russian headings as written" 0 "" bash -c 'o="$("$@")" && [[ "$o" == *"## Обязательное чтение исполнителя"* && "$o" == *"## Ночной прогон и аудит"* && "$o" != *"## Required reading"* && "$o" != *"## Overnight run"* ]]' _ "$P2" -C "$T/r/phru" --rules
+check "rules.md: the summary does not rename the old heading" 0 "" bash -c 'o="$("$@")" && [[ "$o" == *"## Обязательное чтение исполнителя"* && "$o" != *"## Required reading for the implementer"* ]]' _ "$P2" -C "$T/r/phru"
 # rules.md's sources section is for whoever maintains the profile: neither the summary nor --rules prints it, under
 # the English heading or the old Russian one; every other section is printed as written.
 SRCS_KEPT=$'# srcs\n\n## Facts\n\n- keep me\n\n## After\n\n- kept too'
@@ -82,7 +80,7 @@ eq "rules.md: the summary leaves out the sources sections and keeps the rest" "$
     bash -c 'set -o pipefail; "$@" | sed -n "/^--- rules.md\$/,\$p" | tail -n +2' _ "$P2" -C "$T/r/srcs"
 fails_with "profile.json that is not an object -> 1 with the reason" 1 "not a JSON object" "$P2" -C "$T/r/notobj" --name
 check "schema 1: --json and briefing name no ~/.claude/bin" 0 "" bash -c 'o="$("$@" --json && "$@")" && [[ "$o" == *"$0"* && "$o" != *"~/.claude/bin"* ]]' "$(json_printed "$BINREAL")/ticket" "$P2" -C "$T/r/legacy"
-eq "schema 1: string language -> language.reports" ru "$P2" -C "$T/r/legacy" --field language.reports
+eq "schema 1: string language does not set language.reports, the user's" en "$P2" -C "$T/r/legacy" --field language.reports
 eq "schema 1: string language -> language.team" ru "$P2" -C "$T/r/legacy" --field language.team
 
 after="$(snapshot)"

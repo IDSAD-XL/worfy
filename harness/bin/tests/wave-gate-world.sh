@@ -66,9 +66,8 @@ if [ -f "$GATE_DIR/kill$n" ]; then
   sleep 1; i=150; while [ -f "$GATE_DIR/hold" ] && [ "$i" -gt 0 ]; do sleep 0.2; i=$((i - 1)); done; exit 0
 fi
 i=150; while [ -f "$GATE_DIR/hold" ] && [ "$i" -gt 0 ]; do sleep 0.2; i=$((i - 1)); done
-# The verdict words: English, as the gate prints them; $GATE_DIR/old — the Russian words of the gate of the
-# release before, which wave-gate still reads.
-# shortcut: accepts the old Russian token, remove after the next release
+# The verdict words: English, as the gate prints them; $GATE_DIR/old — the Russian words of a gate before
+# the words became English, which wave-gate no longer reads.
 if [ -f "$GATE_DIR/old" ]; then green="[gate] зелено"; red="[gate] красно"; passed="прошло"; none="[gate] ничего не прогналось"; unv="[gate] ПРОВЕРИТЬ НЕ УДАЛОСЬ"
 else green="[gate] green"; red="[gate] red"; passed="passed"; none="[gate] nothing ran"; unv="[gate] not verified"; fi
 [ -f "$GATE_DIR/words" ] && . "$GATE_DIR/words"

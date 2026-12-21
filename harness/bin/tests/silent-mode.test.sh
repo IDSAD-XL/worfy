@@ -72,9 +72,9 @@ EOF
 cat >"$HARNESS_HOME/projects/sp/profile.json" <<EOF
 {"schema":2,"name":"sp","mode":"silent","attribution":"off",
  "workflow":{"folder":"$WF","finish":"local-green"},
- "tickets":{"root":".scratch/","path":".scratch/<эпик>/issues/NN-*.md","branch":null},
+ "tickets":{"root":".scratch/","path":".scratch/<epic>/issues/NN-*.md","branch":null},
  "worktree":{"root":"$HARNESS_HOME/worktrees/sp/","base":"main",
-   "implementer":"git worktree add -b <ветка> $HARNESS_HOME/worktrees/sp/<NN> main"},
+   "implementer":"git worktree add -b <branch> $HARNESS_HOME/worktrees/sp/<NN> main"},
  "docs":{"adr_dir":"docs/adr","handoff":{"path":"HANDOFF.md"}},
  "numbering":{"adr":{"dir":"docs/adr","check":null},"migrations":null}}
 EOF

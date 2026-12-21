@@ -70,7 +70,7 @@ In a project over several repositories, read each repository, and the folder abo
   puts `.claude/worktrees/` into each repository's `.git/info/exclude`, so the trees never show in
   git; `rules.md` needs no `.gitignore` advice for them;
 - `language.docs` — the language of the documents already there; without documents, the language of
-  the user's messages (worfy sets `language.reports` from the system language itself);
+  the user's messages (the profile carries no `language.reports`: the language of reports is the user's, in `$HARNESS_HOME/user.json`);
 - `workflow.finish` — `pr-green-ci` when the facts name an `origin`, else `local-green`;
 - `mcp.allowed` — `["plugin_worfy_qmd", "worfy-canvas"]`;
 - `attribution` — `"off"` in Silent mode, `"on"` in Full mode: a Silent project's commits and PRs

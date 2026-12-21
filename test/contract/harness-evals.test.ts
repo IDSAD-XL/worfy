@@ -392,7 +392,7 @@ describe('harness/evals: the cases', () => {
 
   // The status-block grader and the app read the same four lines: a reply whose closing block
   // worfy shows must pass the grader, indented as in the example of hooks/rules/orchestrator.md or
-  // not, and a reply that closes with the old Russian labels must fail it.
+  // not, and a reply that closes with the old Russian labels fails both (worfy-neutral 08).
   it('status-block: the ends-with-status-block grader accepts the block findStatusBlock reads and rejects the old labels', () => {
     const grader = frontMatter(join(EVALS, 'status-block', 'graders', 'ends-with-status-block.md'))
     const pattern = new RegExp(field(grader, 'pattern') ?? '<none>')
@@ -407,7 +407,7 @@ describe('harness/evals: the cases', () => {
       expect(reply).toMatch(pattern)
     }
     const russian = `Готово.\n\n${['— Этап: demo 04', '— Сейчас: опечатка исправлена', '— Дальше: PR', '— Жду: ничего'].join('\n')}`
-    expect(findStatusBlock(russian)).not.toBeNull()
+    expect(findStatusBlock(russian)).toBeNull()
     expect(russian).not.toMatch(pattern)
     expect(`${block.join('\n')}\n\nИ ещё одно замечание.`).not.toMatch(pattern)
     const prose = `Итог ${block.join('\n')}`

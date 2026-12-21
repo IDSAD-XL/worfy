@@ -25,10 +25,10 @@ vi.mock('../../src/main/claude-home/tail', async (importOriginal) => {
   }
 })
 
-const BLOCK_OWN = ['— Этап: worfy-mvp · волна 5', '— Сейчас: тикет 08 в работе', '— Дальше: PR', '— Жду: ничего'].join('\n')
-const BLOCK_OLDER = ['— Этап: worfy-mvp · волна 4', '— Сейчас: старое', '— Дальше: старое', '— Жду: ничего'].join('\n')
-const BLOCK_SUBAGENT = ['— Этап: не оркестратор', '— Сейчас: subagent', '— Дальше: ничего', '— Жду: ничего'].join('\n')
-const BLOCK_SYNTHETIC = ['— Этап: не оркестратор', '— Сейчас: synthetic', '— Дальше: ничего', '— Жду: ничего'].join('\n')
+const BLOCK_OWN = ['— Stage: worfy-mvp · волна 5', '— Now: тикет 08 в работе', '— Next: PR', '— Waiting: ничего'].join('\n')
+const BLOCK_OLDER = ['— Stage: worfy-mvp · волна 4', '— Now: старое', '— Next: старое', '— Waiting: ничего'].join('\n')
+const BLOCK_SUBAGENT = ['— Stage: не оркестратор', '— Now: subagent', '— Next: ничего', '— Waiting: ничего'].join('\n')
+const BLOCK_SYNTHETIC = ['— Stage: не оркестратор', '— Now: synthetic', '— Next: ничего', '— Waiting: ничего'].join('\n')
 
 let dir: string
 
@@ -72,7 +72,7 @@ const LINES = [
   user('дальше'),
   assistant('claude-sonnet-5', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }]),
 ]
-const HALF_LINE = '{"type":"assistant","message":{"model":"claude-half","content":[{"type":"text","text":"— Этап: half'
+const HALF_LINE = '{"type":"assistant","message":{"model":"claude-half","content":[{"type":"text","text":"— Stage: half'
 
 describe('readTranscriptFacts', () => {
   it.each([
@@ -88,7 +88,7 @@ describe('readTranscriptFacts', () => {
   })
 
   it("ignores a status block in the user's prompt: only the Orchestrator's answers count", async () => {
-    const block = ['— Этап: из промпта', '— Сейчас: промпт', '— Дальше: ничего', '— Жду: ничего'].join('\n')
+    const block = ['— Stage: из промпта', '— Now: промпт', '— Next: ничего', '— Waiting: ничего'].join('\n')
     const lines = [
       ...LINES,
       user(`Вот блок:\n${block}`),
