@@ -25,6 +25,7 @@ Source: решение владельца 2026-12-21 (закрыт dependabot PR
 ## Готово, когда
 
 - [ ] `package.json` и lockfile на новой версии; gate fast зелёный.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e5f82a96ebb3f0ba010b50887b79df5f00cf281e
 - [ ] CI PR-а зелёный на всех платформах.
 - [ ] В описании PR — список изменений SDK, которые касаются worfy, и что с каждым сделано.
 
