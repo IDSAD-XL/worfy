@@ -44,15 +44,23 @@ Source: review of worfy-habits 06 (#3187) and 07 (#3189), owner decision 2026-12
 
 - [ ] Test: сообщение, которое кончается fenced block-ом с `?` в последней строке, — не вопрос; абзац прозы с «?» перед
   блоком — вопрос, без кода.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Test: сообщение, которое кончается цитатой `> Why does it crash?`, — не вопрос.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Test: сообщение, которое кончается ссылкой с `?` в конце URL, — не вопрос.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Test: обычный вопрос в последнем абзаце — по-прежнему вопрос.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Test: chip перечитывает список по `habits.changed` своего Project-а и по `scope: 'all'` любого Project-а; событие
   другого Project-а со `scope: 'project'` его не трогает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-chip.test.tsx` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Contract test: handler-ы шлют `habits.changed` после add, update и remove с верным scope; канал `local`, handler-а
   нет; запись Habit-а — по-прежнему только из окна владельца.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-store.test.ts test/contract/habits-propose.test.ts` exit 0 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] Mutant: без пропуска fenced block-а — test красный; chip не слушает событие — test красный.
+  - evidence: test-run pass · 2 mutants (fenced block not skipped in asking.ts; chip ignores habits.changed): each red in `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx test/unit/habits-chip.test.tsx` exit 1 · mac - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] `docs/features/habits.md` описывает правило вопроса и событие.
+  - evidence: commit pass · worfy-polish/254: Habits — a question only in prose, and the chip follows writes made elsewhere · - - · 03f1a1fbb52b4149b47e70cd14afdde9d09bf945
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
