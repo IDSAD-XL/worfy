@@ -75,6 +75,7 @@ e2e test-а бюджета времени на macOS runner-е (отдельны
 - [ ] PR с изменённым test-файлом получает его в `macos-tests-files` и в повторный прогон; старый test #2317 в этом
       прогоне красный (запуск и exit code — в «Итог»).
   - evidence: test-run pass · `WORFY_TEST_FILES=test/contract/harness-install.test.ts node scripts/vitest-electron.mjs --shard=1/1 --repeats 9 -t <changedTestNames of 6e602a77f>` on the tree of 6e602a77f exit 1 (6 of 10 timeouts); contract tests exit 0 · mac - · b42d68fa32c184c0701141a230284e89c9c81f73
+  - evidence: test-run pass · `node scripts/ci-scope.mjs` (PR outputs) then the repeat step `vitest --shard=1/1 --repeats 9 -t <changed-test-names>` on the 3 changed test files exit 0 (43 tests x10), `--repeated` exit 0; old symlink test under --repeats 9 exit 1 (EEXIST) · mac - · 5d58406c99dc195bc960e23ff51825c22087ffcb
 - [ ] Таблица цены п. 4 в «Итог».
   - evidence: commit pass · worfy-dev-speed/17: a PR run sees what the main push run sees · - - · b42d68fa32c184c0701141a230284e89c9c81f73
   - evidence: commit pass · worfy-dev-speed/17: macos-e2e of a pull request splits in 2 past 7 min of tests · - - · f9979dadf22d72726b5750906e810c64ad7cb6c8

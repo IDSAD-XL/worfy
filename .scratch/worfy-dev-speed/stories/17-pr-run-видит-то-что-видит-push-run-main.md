@@ -33,7 +33,7 @@ Code: `.github/workflows/ci.yml:251-254` · key lines: 253
 
 ## 3. Spec-и раскладки идут на macOS, когда их гонит Windows
 
-Code: `scripts/ci-scope.mjs:954-959` · key lines: 954, 959
+Code: `scripts/ci-scope.mjs:957-962` · key lines: 957, 962
 
 ```js
   const layout = lists.layout.filter((spec) => windows.includes(spec))
@@ -123,7 +123,7 @@ Code: `scripts/ci-scope.mjs:746-773` · key lines: 748, 761, 769, 770, 773
 
 ## 6. Какие test-ы повторять: те, что тронул diff
 
-Code: `scripts/ci-scope.mjs:815-837` · key lines: 826, 829, 831, 832, 835
+Code: `scripts/ci-scope.mjs:815-840` · key lines: 826, 829, 831, 832, 837, 838
 
 ```js
 export function changedTestNames(text, changed) {
@@ -146,6 +146,9 @@ export function changedTestNames(text, changed) {
     else if (indent(lines[end]) < depth || !/^[})]/.test(lines[end].trimStart())) end -= 1
     if (!changed.some((number) => number - 1 >= start && number - 1 <= end)) continue
     const title = (test[2] ?? test[3] ?? test[4]).replace(/\\(.)/g, '$1')
+    // A title of holes alone (`'%s'` of an it.each) becomes `.*`, which matches every test of every
+    // file the step runs: it would repeat them all. It names no test, like a title on the next line.
+    if (title.replace(TITLE_HOLE, '').trim() === '') continue
     names.add(title.split(TITLE_HOLE).map(escapeTitle).join('.*'))
   }
   return [...names]
@@ -160,6 +163,8 @@ export function changedTestNames(text, changed) {
 - Риски и пробелы test-ов: правка helper-а, hook-а или import-а не повторяет ни одного test-а (комментарий `shortcut:`);
   название, собранное из выражения (`it(name, …)`) или стоящее на строке после `it(`, не распознаётся — такой файл
   называет note «the changed lines of … name no test» и в `changed-tests` не идёт.
+  Название из одних подстановок (`'%s'` у `it.each`) тоже не берётся: шаблон `.*` совпал бы с каждым test-ом каждого файла
+  шага — так CI run 50716414944 повторил все test-ы изменённых файлов, и test с symlink-ом упал на повторе.
 
 ## 7. Повтор в `linux-tests`
 
@@ -189,7 +194,7 @@ Code: `.github/workflows/ci.yml:394-403` · key lines: 395, 402, 403
 
 ## 8. Проверка, что `-t` что-то нашёл
 
-Code: `scripts/ci-scope.mjs:879-884` · key lines: 882
+Code: `scripts/ci-scope.mjs:882-887` · key lines: 885
 
 ```js
 export function unmatchedFiles(report, pattern) {
@@ -232,7 +237,7 @@ export function unmatchedFiles(report, pattern) {
    - Строки: `.github/workflows/ci.yml:394`
 2. Когда spec из списка `layout` не попадает в `macos-e2e`?
    - Ответ: когда PR не гонит его и в `windows-e2e`: список фильтруется по spec-ам Windows.
-   - Строки: `scripts/ci-scope.mjs:954`
+   - Строки: `scripts/ci-scope.mjs:957`
 3. Почему `})` на меньшей глубине, чем `it(`, не считается концом test-а?
    - Ответ: это конец `describe`; иначе однострочный test перед ним «владел» бы этой строкой.
    - Строки: `scripts/ci-scope.mjs:820`
