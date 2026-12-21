@@ -94,6 +94,22 @@ describe('list, add, update, remove', () => {
     expect(texts(habits.list(BETA))).toEqual(['Install missing tools with brew.'])
   })
 
+  // worfy-habits ticket 11: the store sorts once, on read. A write appends a changed Habit at the end of its file, and
+  // the order of creation, which is the order Habits are appended in, holds all the same.
+  it('keeps the order of creation after an edit of the first Habit, and for a file written out of order', () => {
+    const habits = store()
+    const first = habits.addHabit(ALPHA, { text: 'First habit.', scope: 'project', source: 'typed' })
+    habits.addHabit(ALPHA, { text: 'Second habit.', scope: 'project', source: 'typed' })
+    habits.updateHabit(ALPHA, first.id, { text: 'First habit, edited.' })
+    expect(texts(habits.list(ALPHA))).toEqual(['First habit, edited.', 'Second habit.'])
+    expect(habits.enabledFor(ALPHA)).toEqual(['First habit, edited.', 'Second habit.'])
+
+    const file = habitsFile(join(root, ALPHA))
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: 1; habits: Habit[] }
+    writeFileSync(file, JSON.stringify({ ...saved, habits: [...saved.habits].reverse() }))
+    expect(texts(store().list(ALPHA))).toEqual(['First habit, edited.', 'Second habit.'])
+  })
+
   it('removes a Habit of either scope; an unknown id is refused', () => {
     const habits = store()
     const own = habits.addHabit(ALPHA, { text: 'Run the full test suite yourself.', scope: 'project', source: 'repeat' })

@@ -423,6 +423,15 @@ describe('«Add habit…» of the Command palette', () => {
     expect(popover()).toBeNull()
   })
 
+  // worfy-habits ticket 11: the chips on the page are counted per Project only; a Project whose chip went away counts 0.
+  it('says why once the chip it showed has gone from the page', async () => {
+    await mount()
+    cleanup()
+    const { buildCommands } = await import('../../src/renderer/palette/commands')
+    const command = buildCommands(context).find((each) => each.title === 'Add habit…')
+    expect(await command?.run()).toMatch(/running Session/)
+  })
+
   it('is not offered without a Project', async () => {
     const { buildCommands } = await import('../../src/renderer/palette/commands')
     expect(buildCommands({ ...context, project: undefined }).some((each) => each.title === 'Add habit…')).toBe(false)
