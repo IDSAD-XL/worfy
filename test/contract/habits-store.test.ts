@@ -8,8 +8,8 @@ import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit } from '../../src/shared/habits'
 import { HabitStore, habitsFile, type HabitPlaces } from '../../src/main/habits/store'
-import { habitsHandlers } from '../../src/main/ipc/habits'
-import { habitsAdd, habitsList, habitsPropose, habitsRemove, habitsUpdate } from '../../src/shared/ipc/habits'
+import { habitsHandlers, type HabitsChange } from '../../src/main/ipc/habits'
+import { habitsAdd, habitsChanged, habitsList, habitsPropose, habitsRemove, habitsUpdate } from '../../src/shared/ipc/habits'
 import { CARD_OPS } from '../../src/shared/cards/bridge'
 import { CANVAS_TOOL_NAMES } from '../../src/shared/canvas/tools'
 import type { InvokeHandler } from '../../src/main/ipc/index'
@@ -54,6 +54,8 @@ const texts = (habits: readonly Habit[]): string[] => habits.map((habit) => habi
 const noPropose = (): never => {
   throw new Error('habits.propose is not asked for here')
 }
+/** habits.changed of the handlers (worfy-polish 254) where a test does not read it. */
+const noChange = (): void => undefined
 
 describe('list, add, update, remove', () => {
   it('keeps a Project Habit in the Project data folder and an every-Project Habit in the app data folder', () => {
@@ -286,7 +288,7 @@ describe('a damaged file', () => {
 
 describe('the IPC handlers', () => {
   const handler = (channel: { name: string }): InvokeHandler => {
-    const found = habitsHandlers({ store: store(), propose: noPropose }).find((item) => item.channel.name === channel.name)
+    const found = habitsHandlers({ store: store(), propose: noPropose, changed: noChange }).find((item) => item.channel.name === channel.name)
     if (found === undefined) throw new Error(`no handler for ${channel.name}`)
     return found
   }
@@ -294,7 +296,7 @@ describe('the IPC handlers', () => {
 
   it('list, add, update and remove go to the store', async () => {
     const habits = store()
-    const handlers = habitsHandlers({ store: habits, propose: noPropose })
+    const handlers = habitsHandlers({ store: habits, propose: noPropose, changed: noChange })
     const byName = (name: string) => handlers.find((item) => item.channel.name === name)!
     const ctx = { event: {} as never }
 
@@ -309,6 +311,46 @@ describe('the IPC handlers', () => {
   it('a refusal of the store reaches the caller with its reason', async () => {
     await expect(call(habitsAdd, { projectId: ALPHA, text: 'no\nway', scope: 'project', source: 'typed' })).rejects.toThrow(/one line/)
   })
+
+  it('tells every window after each write that went through, with the file it changed, and after nothing else', async () => {
+    const heard: HabitsChange[] = []
+    const handlers = habitsHandlers({ store: store(), propose: noPropose, changed: (change) => void heard.push(change) })
+    const byName = (name: string) => handlers.find((item) => item.channel.name === name)!
+    const ctx = { event: {} as never }
+    const run = async (channel: { name: string }, input: Record<string, unknown>): Promise<unknown> => byName(channel.name).handle(input as never, ctx)
+
+    const { habit: own } = (await run(habitsAdd, { projectId: ALPHA, text: 'Own habit text.', scope: 'project', source: 'typed' })) as { habit: Habit }
+    const { habit: shared } = (await run(habitsAdd, { projectId: BETA, text: 'Shared habit text.', scope: 'all', source: 'typed' })) as { habit: Habit }
+    expect(heard.splice(0)).toEqual([
+      { projectId: ALPHA, scope: 'project' },
+      { projectId: BETA, scope: 'all' },
+    ])
+
+    await run(habitsUpdate, { projectId: ALPHA, id: own.id, enabled: false })
+    await run(habitsUpdate, { projectId: ALPHA, id: shared.id, text: 'Shared habit edited.' })
+    // A move between the files changes every Project's file, whichever way it goes.
+    await run(habitsUpdate, { projectId: ALPHA, id: own.id, scope: 'all' })
+    await run(habitsUpdate, { projectId: ALPHA, id: own.id, scope: 'project' })
+    expect(heard.splice(0)).toEqual([
+      { projectId: ALPHA, scope: 'project' },
+      { projectId: ALPHA, scope: 'all' },
+      { projectId: ALPHA, scope: 'all' },
+      { projectId: ALPHA, scope: 'all' },
+    ])
+
+    await run(habitsRemove, { projectId: BETA, id: shared.id })
+    await run(habitsRemove, { projectId: ALPHA, id: own.id })
+    expect(heard.splice(0)).toEqual([
+      { projectId: BETA, scope: 'all' },
+      { projectId: ALPHA, scope: 'project' },
+    ])
+
+    // A refused write wrote nothing, and a read writes nothing.
+    await expect(run(habitsAdd, { projectId: ALPHA, text: 'no\nway', scope: 'project', source: 'typed' })).rejects.toThrow(/one line/)
+    await expect(run(habitsRemove, { projectId: ALPHA, id: own.id })).rejects.toThrow(/no Habit/)
+    await run(habitsList, { projectId: ALPHA })
+    expect(heard).toEqual([])
+  })
 })
 
 /** The source files under `dir`, relative to the repository with `/`, and their text. */
@@ -322,11 +364,15 @@ function sources(dir: string): { path: string; text: string }[] {
 }
 
 describe('only the owner window writes a Habit', () => {
-  it('the habits channels are the five of this domain, all local: a Linked machine reaches none', () => {
-    const channels = [habitsList, habitsAdd, habitsUpdate, habitsRemove, habitsPropose]
-    expect(channels.map((channel) => channel.name)).toEqual(['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose'])
+  it('the habits channels are the six of this domain, all local: a Linked machine reaches none', () => {
+    const channels = [habitsList, habitsAdd, habitsUpdate, habitsRemove, habitsPropose, habitsChanged]
+    expect(channels.map((channel) => channel.name)).toEqual(['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose', 'habits.changed'])
     for (const channel of channels) expect(channel.access).toBe('local')
-    expect(habitsHandlers({ store: store(), propose: noPropose }).map((item) => item.channel.name).sort()).toEqual(['habits.add', 'habits.list', 'habits.propose', 'habits.remove', 'habits.update'])
+    // Five calls the window makes, and one event main sends (worfy-polish 254). The event has no handler, so nothing
+    // answers it, and it carries no Habit: it only says which file changed.
+    expect(channels.map((channel) => channel.kind)).toEqual(['invoke', 'invoke', 'invoke', 'invoke', 'invoke', 'event'])
+    expect(Object.keys(habitsChanged.payload.shape).sort()).toEqual(['projectId', 'scope'])
+    expect(habitsHandlers({ store: store(), propose: noPropose, changed: noChange }).map((item) => item.channel.name).sort()).toEqual(['habits.add', 'habits.list', 'habits.propose', 'habits.remove', 'habits.update'])
   })
 
   it('no other IPC channel, Card API operation or canvas tool names a Habit', () => {
@@ -335,7 +381,7 @@ describe('only the owner window writes a Habit', () => {
     )
     expect(declared.length).toBeGreaterThan(100)
     expect(declared.filter(({ name }) => /habit/i.test(name))).toEqual(
-      ['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose'].map((name) => ({ path: 'src/shared/ipc/habits.ts', name })),
+      ['habits.list', 'habits.add', 'habits.update', 'habits.remove', 'habits.propose', 'habits.changed'].map((name) => ({ path: 'src/shared/ipc/habits.ts', name })),
     )
     expect(CARD_OPS.filter((op) => /habit/i.test(op))).toEqual([])
     expect(CANVAS_TOOL_NAMES.filter((name) => /habit/i.test(name))).toEqual([])

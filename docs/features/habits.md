@@ -58,10 +58,12 @@ list.
 - `src/main/habits/store.ts`: the store over both files; its read for a message gives the enabled texts in order, at
   most 10. Its writes are called only by the IPC handlers below, and no other module names the files.
 - `src/shared/ipc/habits.ts` and `src/main/ipc/habits.ts`: the channels `habits.list`, `habits.add`, `habits.update`
-  and `habits.remove`, all of them local to the Machine.
+  and `habits.remove`, and the event `habits.changed`, all of them local to the Machine. After each write that went
+  through, main sends `habits.changed` to every window with the Project and the file it changed (`project` or `all`;
+  a change of scope counts as `all`). The event carries no Habit and nothing answers it, so it writes nothing.
 - `src/main/storage/json-file.ts`: the atomic write and the set-aside of an unreadable file.
-- Tests: `test/contract/habits-store.test.ts`, which also checks that no other channel, Card API operation or canvas
-  tool names a Habit, that nothing outside the IPC handlers calls the store's writes and that no module outside the
+- Tests: `test/contract/habits-store.test.ts`, which also checks the event after each write, that no other channel,
+  Card API operation or canvas tool names a Habit, that nothing outside the IPC handlers calls the store's writes and that no module outside the
   store names `habits.json`.
 
 ## The Habits chip
@@ -72,7 +74,8 @@ list.
 «Habits · N»: N counts the enabled Habits the Session's Project sees, its own and those of every Project, and is at
 most 10, the Habits a message gets. Where the line is too narrow for the pickers' captions, the chip's caption
 «Habits ·» goes together with «Permissions», and the number stays; the tooltip and the button's name say what it
-counts. The chip is not there while no Session runs, for a Session without a Project, in a Product Session, whose
+counts. The count follows a change made elsewhere at once: in another chip of the same Project, through **Don't ask
+this again**, or a Habit of every Project changed from a chip of another Project. The chip is not there while no Session runs, for a Session without a Project, in a Product Session, whose
 field has no pickers, nor in a window of a Linked machine.
 
 **The popover.** A press on the chip opens a popover over it with every Habit the Project sees, in the order above.
@@ -108,7 +111,7 @@ instead. A window of a Linked machine has no such command.
   and so no chip. `src/renderer/session/habits-asks.ts`: `openAddHabit()`, what the palette calls. Styles:
   `src/renderer/session/habits-chip.css`.
 - `src/renderer/palette/commands.ts`: the command «Add habit…».
-- Tests: `test/unit/habits-chip.test.tsx`.
+- Tests: `test/unit/habits-chip.test.tsx`, which also checks that the chip reads its list again on `habits.changed`.
 
 ## Don't ask this again
 
@@ -119,8 +122,11 @@ again**. The action is on:
 
 - a question card (the agent's AskUserQuestion) of a running Session, while it is open, and once it is answered, then
   together with the answer; a declined or cancelled card has none;
-- the agent's last message, when its last paragraph ends with «?», its turn ended after it (not interrupted, not with an
-  error) and the Session waits for the owner. It goes as soon as the owner sends a message. No other message has it.
+- the agent's last message, when its last paragraph of prose ends with «?», its turn ended after it (not interrupted,
+  not with an error) and the Session waits for the owner. It goes as soon as the owner sends a message. No other
+  message has it. A fenced code block or a quote at the end of the message is skipped: a message that ends with a
+  query whose last line is `WHERE id = ?`, or with a quoted `> Why does it crash?`, asks nothing, unless the paragraph
+  of prose above it is a question. A «?» inside the address of a link (`[text](address)`, `<address>`) does not count.
 
 It is there only where the Habits chip of the same Project is on the page, so never in a window of a Linked machine,
 nor for a Session without a Project. A Product Session's chat never shows it.

@@ -123,11 +123,12 @@ export class HabitStore {
     return updated
   }
 
-  /** Removes a Habit Project `projectId` sees, from both files; an unknown id throws. */
-  removeHabit(projectId: string, id: string): void {
-    this.find(projectId, id)
+  /** Removes a Habit Project `projectId` sees, from both files, and answers it as it was; an unknown id throws. */
+  removeHabit(projectId: string, id: string): Habit {
+    const removed = this.find(projectId, id)
     this.drop('all', projectId, id)
     this.drop('project', projectId, id)
+    return removed
   }
 
   private find(projectId: string, id: string): Habit {

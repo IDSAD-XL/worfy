@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope, type HabitSource } from '../../shared/habits'
-import { invoke, windowMachine } from '../ipc'
+import { invoke, subscribe, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Popover } from '../theme/kit/Popover'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
@@ -17,7 +17,8 @@ import './habits-chip.css'
 // refusal of the store (a bad text, an eleventh enabled Habit) is shown as its text in the popover.
 //
 // Every write goes through the `habits.*` channels (src/shared/ipc/habits.ts) to the store of main; the chip keeps no
-// Habit of its own and reads the list again after each write and on each opening. The channels are `local`: a window
+// Habit of its own and reads the list again after each write, on each opening, and when main says a write went through
+// elsewhere (`habits.changed`: this Project's file, or every Project's). The channels are `local`: a window
 // of a Linked machine shows no chip, as a Session there would not get this Machine's Habits. A Session without a
 // Project (none runs yet, or it is not on a Session Node or an Orchestrator) shows no chip either.
 //
@@ -130,6 +131,13 @@ function HabitsChip({ projectId }: { projectId: string }) {
   useEffect(() => {
     void reload()
   }, [reload])
+  // A write made elsewhere (worfy-polish 254): another chip of this Project, «Don't ask this again», or a Habit of every
+  // Project changed in a chip of another Project. main says which file changed; the list is read again, nothing written.
+  useEffect(() => {
+    return subscribe('habits.changed', (change) => {
+      if (change.scope === 'all' || change.projectId === projectId) void reload()
+    })
+  }, [projectId, reload])
 
   // The palette finds the chip by this count; an ask made before this chip was drawn is not one for it.
   useEffect(() => {
