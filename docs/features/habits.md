@@ -126,7 +126,10 @@ again**. The action is on:
   not with an error) and the Session waits for the owner. It goes as soon as the owner sends a message. No other
   message has it. A fenced code block or a quote at the end of the message is skipped: a message that ends with a
   query whose last line is `WHERE id = ?`, or with a quoted `> Why does it crash?`, asks nothing, unless the paragraph
-  of prose above it is a question. A «?» inside the address of a link (`[text](address)`, `<address>`) does not count.
+  of prose above it is a question. A fenced block inside a list item counts as one too. A quote takes the plain lines
+  after it up to a blank line, but a list item or a heading right after a quote is prose again. A «?» inside inline
+  code (`` `WHERE id = ?` ``) or inside the address of a link (`[text](address)`, `<address>`) does not count, and
+  three backticks with another backtick later on the line («```npm test``` passes») are inline code, not a fence.
 
 It is there only where the Habits chip of the same Project is on the page, so never in a window of a Linked machine,
 nor for a Session without a Project. A Product Session's chat never shows it.

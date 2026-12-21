@@ -180,6 +180,40 @@ describe('which message asks', () => {
     expect(trailingQuestion('Did you mean [the search page](https://example.com/search?q=1)?')).toBe('Did you mean [the search page](https://example.com/search?q=1)?')
   })
 
+  // worfy-polish 254, round 2: what the first round's reading of Markdown lost or still missed.
+  it('ends a quote at a list item or a heading: only a plain line continues it', () => {
+    expect(trailingQuestion('> quoted\n- Shall I pick B?')).toBe('- Shall I pick B?')
+    expect(trailingQuestion('> quoted\n* Shall I pick B?')).toBe('* Shall I pick B?')
+    expect(trailingQuestion('> quoted\n1. Shall I pick B?')).toBe('1. Shall I pick B?')
+    expect(trailingQuestion('> quoted\n# Shall I go on?')).toBe('# Shall I go on?')
+    expect(trailingQuestion('> Why does it\ncrash?')).toBeNull()
+  })
+
+  it('finds a fenced block inside a list item, at the indentation of the item', () => {
+    expect(trailingQuestion('10. Run:\n    ```sh\n    read -p "Go on?"\n    ```')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ```sh\n     read -p "Go on?"\n     ```')).toBeNull()
+    // Tildes: no inline code either, so only the fence hides the code's «?».
+    expect(trailingQuestion('10. Run:\n    ~~~sh\n    read -p "Go on?"\n    ~~~')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ~~~sh\n     read -p "Go on?"\n     ~~~')).toBeNull()
+    expect(trailingQuestion('10. Run:\n    ~~~sh\n    read -p "Go on?"')).toBeNull()
+    expect(trailingQuestion('1. Steps:\n   - Run:\n     ~~~sh\n     read -p "Go on?"')).toBeNull()
+    // Outside a list, four spaces are no fence (an indented code block, which is not read here).
+    expect(trailingQuestion('Run:\n\n    ~~~\n\nShall I go on?')).toBe('Shall I go on?')
+    expect(trailingQuestion('- Shall I run this?\n\n  ```sh\n  rm -rf build?\n  ```')).toBe('- Shall I run this?')
+  })
+
+  it('takes three backticks with another backtick on the line for inline code, not a fence', () => {
+    expect(trailingQuestion('```npm test``` passes. Shall I merge?')).toBe('```npm test``` passes. Shall I merge?')
+    expect(trailingQuestion('Done.\n\n```npm test``` passes. Shall I merge?')).toBe('```npm test``` passes. Shall I merge?')
+  })
+
+  it('counts no «?» inside inline code at the end of a paragraph', () => {
+    expect(trailingQuestion('Run this:\n\n`SELECT * FROM users WHERE id = ?`')).toBeNull()
+    expect(trailingQuestion('The query is `WHERE id = ?`')).toBeNull()
+    expect(trailingQuestion('The query is ``WHERE name = `a` AND id = ?``.')).toBeNull()
+    expect(trailingQuestion('Shall I run `npm test`?')).toBe('Shall I run `npm test`?')
+  })
+
   it('still reads an ordinary question in the last paragraph of prose', () => {
     expect(trailingQuestion(`I found the cause.\n\n\`\`\`\nEADDRINUSE\n\`\`\`\n\n${QUESTION}`)).toBe(QUESTION)
     expect(beforeQuestion(`I found the cause.\n\n\`\`\`\nEADDRINUSE\n\n:::3000\n\`\`\`\n\n${QUESTION}`)).toBe('I found the cause.\n\n```\nEADDRINUSE\n\n:::3000\n```')
