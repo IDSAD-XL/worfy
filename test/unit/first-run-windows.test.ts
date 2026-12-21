@@ -669,6 +669,30 @@ describe('Limits from terminal (Windows)', () => {
     expect(limitsBridgeState({ platform: 'win32', settingsFile, bridge, exists: existsSync }).kind).toBe('bridged')
   })
 
+  it('a second Claude Code account: "Confirm" points the settings.json of each account at the bridge, the second one naming its account (worfy-accounts 07)', async () => {
+    settings({ type: 'command', command: 'bash ~/.claude/statusline.sh' })
+    const secondHome = join(root, 'second account')
+    mkdirSync(secondHome)
+    const second = join(secondHome, 'settings.json')
+    writeFileSync(second, `${JSON.stringify({ statusLine: { type: 'command', command: 'bash ~/.claude/statusline.sh' } }, null, 2)}\n`)
+    const offer = limitsBridgeState({ platform: 'win32', settingsFile: second, bridge, account: 'second', exists: existsSync })
+    expect(offer.kind).toBe('offer')
+    const done = await new FirstRunActions({
+      checks: () => runChecks(deps(WIN11, ALL, undefined, { limitsBridge: bridge })),
+      confirm: () => Promise.resolve(true),
+      env: () => Promise.resolve({}),
+      homes: { harnessHome: join(claudeHome, 'worfy-harness'), claudeHome },
+      installHarness: () => Promise.reject(new Error('not in this test')),
+      projects: () => Promise.resolve([]),
+      binDir: join(root, 'bin'),
+      limits: { settingsFile, bridge, platform: 'win32', accounts: [{ settingsFile: second, account: 'second' }] },
+    }).run('limits-bridge')
+    expect(done.outcome).toBe('done')
+    expect(statusLineCommandOf(readFileSync(settingsFile, 'utf8'))).toBe(`node '${bridge.replace(/\\/g, '/')}' 'bash ~/.claude/statusline.sh'`)
+    expect(statusLineCommandOf(readFileSync(second, 'utf8'))).toBe(offer.kind === 'offer' ? offer.command : null)
+    expect(limitsBridgeState({ platform: 'win32', settingsFile: second, bridge, account: 'second', exists: existsSync }).kind).toBe('bridged')
+  })
+
   it('settings.json changed while the dialog was open: refused, the new text left byte for byte', async () => {
     settings({ type: 'command', command: 'bash ~/.claude/statusline.sh' })
     let edited = ''
