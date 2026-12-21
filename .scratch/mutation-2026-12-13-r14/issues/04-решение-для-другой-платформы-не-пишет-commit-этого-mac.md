@@ -1,7 +1,7 @@
 # 04 — решение приёмки для другой платформы не пишет в evidence commit Stable copy этого Mac
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:48Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S25-M7
 
@@ -42,9 +42,13 @@ main names for it…» (`:418`, его форма — образец) и test-о
       (`src/renderer/acceptance/AcceptanceView.tsx:211`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/acceptance-view.test.tsx`), снимает
       mutant (`git checkout -- src/renderer/acceptance/AcceptanceView.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-view.test.tsx` with mutant S25-M7 (platform === currentPlatform() dropped) exit 1 (the new test red, sha abcdef1234567), without it exit 0 (34 passed) · mac - · 29c8a340931da4e356b7f3dee5ff6f2d6b9889c6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-view.test.tsx` with mutant windowPlatform in place of platform exit 1 (the new test red), without it exit 0 · mac - · 29c8a340931da4e356b7f3dee5ff6f2d6b9889c6
 - [ ] Test проходит через то, что видит и нажимает человек (список платформы, кнопка Pass), и проверяет отправленное
       решение; ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-view.test.tsx` exit 0 (34 passed); the test clicks the acceptance-platform list, option windows and Pass; the diff only adds one it-block · mac - · 29c8a340931da4e356b7f3dee5ff6f2d6b9889c6
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 29c8a340931da4e356b7f3dee5ff6f2d6b9889c6
 
 ## Тесты
 
@@ -55,3 +59,25 @@ main names for it…» (`:418`, его форма — образец) и test-о
 - `src/renderer/acceptance/AcceptanceView.tsx` — `linked` (`:210`), `here` (`:211`), commit (`:212`), `where` (`:214`).
 - `src/renderer/platform.ts` — `currentPlatform` (`:28`), `markPlatform` (`:35`).
 - `test/unit/acceptance-view.test.tsx` — `view` (`:202`), `ownerChecks` (`:220`), test commit (`:418`), test выбора платформы (`:532`).
+
+## Итог
+
+Код не менялся: новый test зелёный на нынешнем коде — проверка `platform === currentPlatform()`
+(`src/renderer/acceptance/AcceptanceView.tsx:211`) уже не даёт решению для Windows на Mac взять commit Stable copy этого Mac.
+
+Новый test — `test/unit/acceptance-view.test.tsx:426`, сразу за test-ом commit-а Stable copy. Окно на Mac
+(`markPlatform('mac')`, разметка возвращается в `finally`), Linked machine нет, у Stable copy есть commit
+`abcdef1234567`. Test открывает список `acceptance-platform`, выбирает option `windows`, нажимает Pass и ждёт решение
+`{ platform: 'windows', copy: 'stable', sha: '-' }`.
+
+Mutant-ы (ставились в своём worktree, снимались `git checkout`), команда
+`node scripts/vitest-electron.mjs test/unit/acceptance-view.test.tsx`:
+
+- S25-M7, `&& platform === currentPlatform()` убрано — exit 1, красный только новый test: `sha` — `abcdef1234567`.
+  Без mutant-а — exit 0, 34 passed.
+- `platform` → `windowPlatform` в той же проверке (сравнивать платформу окна, а не выбранную) — exit 1, красный только
+  новый test.
+- `here ? …` → `here || copy === 'stable' ? …` на `:212` — exit 1, красные новый test и два прежних (окно на Linked
+  machine).
+
+Не проверено: `ci-ok` на head PR — его ждёт Orchestrator. Gate fast не запускался: по брифу он на этом Mac зависает.
