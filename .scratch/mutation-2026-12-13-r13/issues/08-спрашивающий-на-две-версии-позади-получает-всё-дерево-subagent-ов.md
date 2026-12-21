@@ -1,7 +1,7 @@
 # 08 — тот, кто спрашивает с версией на две позади, получает всё дерево Subagent-ов, а не чужой patch
 
 Type: task
-Status: open
+Status: claimed 2026-12-13T12:39Z
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S21-M7
 
@@ -46,7 +46,9 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
       своём worktree, запускает test (`node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts`),
       снимает mutant (`git checkout -- src/main/usage/transcript-index/agents.ts`) и записывает оба exit code как
       evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 1 with mutant S21-M7 (before.version === known -> known !== null), exit 0 without it · mac - · 70dafd6a9cdda00775acd24dff19ff0742310a0b
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 0, 7 passed; no existing test changed · mac - · 70dafd6a9cdda00775acd24dff19ff0742310a0b
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Тесты
@@ -57,3 +59,22 @@ Source: [spec.md](../spec.md), раздел «Выжившие — MED», нах
 
 - `src/main/usage/transcript-index/agents.ts` — `versionedTree` (`:295`, patch на `:306`–`:307`, всё дерево на `:309`), `KnownTrees` (`:581`, `get` на `:584`).
 - `test/contract/subagents-tree-patch.test.ts` — `longSession` (`:44`), `indexOf` (`:50`), `startSubagent` (`:84`), `endSubagent` (`:98`), блок KnownTrees (`:265`).
+
+## Итог
+
+- Новый test «gives an asker two versions behind the whole tree from the index, not a patch against the version
+  between» в `test/contract/subagents-tree-patch.test.ts` (`:298`), на настоящем индексе в worker-е: `holder`
+  (`KnownTrees`) берёт v1, второй спрашивающий сдвигает дерево до v2, после второй записи `holder` спрашивает с v1 и
+  должен получить дерево, равное ответу нового индекса, без patch-а.
+- Отступление от шагов Ticket-а: обе записи — `appendToSubagent` двух идущих Subagent-ов, а не `startSubagent` или
+  `endSubagent`. Новый Subagent или task-notification добавляют строку в `files` или `signals`; patch против v2 тогда
+  ссылается на индекс, которого в v1 нет, `patched` его отвергает, `KnownTrees` просит всё дерево — и mutant выживает.
+  Запись в transcript Subagent-а сохраняет длину обоих списков, поэтому patch против v2 ложится на v1 без отказа.
+- Код верен и сейчас: правки в `src/main/usage/transcript-index/agents.ts` нет. Существующие test-ы не тронуты; файл —
+  7 passed, exit 0.
+- Mutant S21-M7 (`before.version === known` → `known !== null`, `agents.ts:306`) — exit 1: у `holder`-а у первого
+  писавшего Subagent-а остался старый `finalText` вместо `Working 2`. Сверх Ticket-а: mutant
+  `known !== null && before.version >= known` — тоже exit 1. Mutant на стороне спрашивающего (`treeOf` принимает patch
+  с любым `since`, `agents.ts:603`) новый test не ловит (индекс сам отдаёт всё дерево), его ловит существующий test
+  «asks for the whole tree when a patch is against another version…» — exit 1.
+- `pnpm typecheck` — exit 0; `pnpm lint` (с `evidence-check --changed`) — exit 0. Gate по брифу не запускался.
