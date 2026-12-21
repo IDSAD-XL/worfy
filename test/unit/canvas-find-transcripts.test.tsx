@@ -7,6 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CanvasFind from '../../src/renderer/find/CanvasFind'
 import { closeFind, openFind } from '../../src/renderer/find/canvas-requests'
 import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
+import type { WorkflowEntry } from '../../src/renderer/workflow/useWorkflow'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
+
+// The workflow model of the Project; by default none, as before main answers.
+const workflow = vi.hoisted(() => ({ entry: { model: undefined, error: undefined } as WorkflowEntry }))
+vi.mock('../../src/renderer/workflow/useWorkflow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/workflow/useWorkflow')>()),
+  useWorkflow: () => workflow.entry,
+}))
 
 vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/ipc')>()),
@@ -40,7 +49,21 @@ describe('⌘F over the live transcripts', () => {
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
     act(() => closeFind())
     useSessionLogs.setState({ logs: {} })
+    workflow.entry = { model: undefined, error: undefined }
   })
+
+  const openBar = () => {
+    render(
+      <ReactFlowProvider>
+        <ReactFlow nodes={[]} edges={[]}>
+          <CanvasFind />
+        </ReactFlow>
+      </ReactFlowProvider>,
+    )
+    act(() => openFind())
+    return screen.getByTestId('find-input')
+  }
+  const shown = () => [screen.getByTestId('find-count').textContent, screen.getByTestId('canvas-find').getAttribute('data-current-node')]
 
   it('finds the text of each Session Node, and what one of them says while the bar is open', () => {
     says('a', 'a pear')
@@ -65,5 +88,28 @@ describe('⌘F over the live transcripts', () => {
     expect(found('quince')).toEqual(['No matches', ''])
     act(() => says('b', 'a quince'))
     expect(found('quince')).toEqual(['1 of 1', 'node-b'])
+  })
+
+  it('drops the position of the old query as soon as the query is edited', () => {
+    says('a', 'a pear')
+    says('b', 'a plum')
+    const input = openBar()
+    fireEvent.change(input, { target: { value: 'pear' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(shown()).toEqual(['1 of 1', 'node-a'])
+    fireEvent.change(input, { target: { value: 'plum' } })
+    expect(shown()).toEqual(['1 match', ''])
+  })
+
+  it('finds the title of a Ticket of the workflow model', () => {
+    workflow.entry = {
+      model: { error: null, epics: [{ epic: 'e', title: null }], tickets: [{ epic: 'e', num: 7, title: 'Pear ticket' }] } as unknown as WorkflowModel,
+      error: undefined,
+    }
+    const input = openBar()
+    fireEvent.change(input, { target: { value: 'pear ticket' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByTestId('find-count').textContent).toBe('1 of 1')
+    expect(screen.getByTestId('canvas-find').getAttribute('data-current-field')).toBe('ticket')
   })
 })
