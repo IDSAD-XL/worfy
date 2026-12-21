@@ -1,0 +1,82 @@
+# 260 — Упрощения после worfy-adaptive-rules, без изменения поведения
+
+Type: chore
+Status: open
+Blocked by: 258, 259
+Source: max-review 2026-12-21 (Orchestrator) — вердикт по Epic-у worfy-adaptive-rules, Noted (обе модели в линзе
+simplification).
+
+Кто: агент. Глубина review — `low`. Начинать после 258 и 259: они правят те же правила и тот же fingerprint.
+
+## Что происходит
+
+- `ticketStage` мёртв: поле `ProjectStatusFacts` (`src/shared/agent/app-status.ts:22`) читается в `stageOf`
+  (`:77`), но единственный источник фактов всегда даёт `null` (`src/main/agent/app-orchestrators.ts:177`).
+- `statusByApp` мёртв в production: приложение всегда ставит `true` (`src/main/agent/app-orchestrators.ts:244`), а
+  ветки без него в `src/main/agent/orchestrator.ts` (`:228`, `:730`, `:1007`, `:1018`, комментарий `:73-78`) живут
+  только в test-ах (`test/contract/orchestrator.test.ts:107-108`, `:145`).
+- Два fingerprint-а tree-а: `treeFingerprint` (`harness/hooks/gate-paths.mjs:105`) для verdict-а и `fingerprint`
+  (`harness/hooks/gate.mjs:582-597`) для cache green run-ов. Оба — HEAD, `git diff HEAD` и содержимое untracked
+  файлов; второй — по списку путей и с другими флагами `git diff`.
+- Правило green («`"outcome": "green"` и `"current": true`, иначе не green») написано пять раз своими словами:
+  `harness/hooks/rules/common.md:34-39`, `harness/skills/ship-ticket/step-6-gate-codes.md:7-9`,
+  `harness/skills/ship-ticket/implementer-gate-codes.md:5-6`, `harness/skills/overnight-fix-loop/SKILL.md:211-212`,
+  `harness/skills/epic-wave/step-3-verification-gate.md:95-96`.
+- Абзац «Without `bin/verify` (an older copy of the plugin)» (`harness/skills/epic-wave/step-3-verification-gate.md:105-108`)
+  не может сработать: skill и `bin/verify` лежат в одной копии plugin-а, копия с этим текстом всегда имеет verify.
+- `started-<tag>.json` никогда не удаляется: `removeOld` в gate (`harness/hooks/gate.mjs:1010`) чистит `nokey-`,
+  `.run-`, `.verdict-`, `.started-` (временные файлы), но не сам marker; marker-ы удалённых worktree-ов копятся.
+- `harness/evals/lib/coverage.json:180`: «no skill names it yet, so no case runs it» про `bin/verify` — неправда, его
+  называют skill-ы из списка выше.
+
+## Что делаем
+
+Всё — без изменения поведения: те же ответы, те же коды выхода, те же test-ы зелёные без правки ожиданий (кроме test-ов
+удалённого кода).
+
+1. Убрать `ticketStage` (тип, `NO_PROJECT_FACTS`, `stageOf`, источник фактов) и опцию `statusByApp` с ветками без неё;
+   status block из ответа модели (`findStatusBlock`) остаётся, только если его читает что-то ещё — проверить и
+   назвать в PR.
+2. Один helper fingerprint-а в `harness/hooks/gate-paths.mjs` с параметром «пути»; gate берёт его для cache. Значения
+   cache может поменяться (другие флаги `git diff`) — это один промах cache после обновления, не изменение ответа;
+   назвать в PR.
+3. Одно определение правила green — в `harness/hooks/rules/common.md`; остальные места ссылаются на него и оставляют
+   только свою команду. Если какой-то читатель не получает `common.md` (Codex, overnight loop) — оставить там копию
+   с пометкой, откуда она, и назвать это в PR.
+4. Удалить абзац «Without `bin/verify`».
+5. Удалять `started-<tag>.json` вместе с `verdict-<tag>.json`, когда worktree, названный в verdict-е, больше не
+   существует. Не по возрасту: verify считает verdict current только при marker-е того же run-а
+   (`harness/bin/verify:24-25`), и удаление marker-а живого worktree-а по возрасту сделало бы его green не-current.
+6. Поправить текст `coverage.json`.
+
+## Готово, когда
+
+- [ ] `ticketStage` и `statusByApp` убраны; `grep` по `src/` их не находит.
+- [ ] Один helper fingerprint-а; test-ы gate и verify зелёные без правки ожиданий.
+- [ ] Правило green определено в одном месте; остальные места ссылаются на него (или копия с пометкой — названа в PR).
+- [ ] Абзац «Without `bin/verify`» удалён.
+- [ ] Test: marker и verdict удалённого worktree-а удаляются; marker живого worktree-а старше 8 дней остаётся.
+- [ ] `coverage.json` больше не говорит, что verify не называет ни один skill.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
+- [ ] `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/contract/orchestrator.test.ts` — без случаев `statusByApp: false`; остальные ожидания не меняются.
+- `harness/hooks/tests/gate-verdict.test.sh`, `harness/bin/tests/verify.test.sh` — без изменения ожиданий; новый
+  случай на удаление marker-а удалённого worktree-а.
+- `test/contract/harness-evals.test.ts` — если он проверяет `coverage.json`.
+
+## Где в коде
+
+- `src/shared/agent/app-status.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/agent/orchestrator.ts`
+- `harness/hooks/gate-paths.mjs`, `harness/hooks/gate.mjs`
+- `harness/hooks/rules/common.md`, `harness/skills/ship-ticket/step-6-gate-codes.md`,
+  `harness/skills/ship-ticket/implementer-gate-codes.md`, `harness/skills/overnight-fix-loop/SKILL.md`,
+  `harness/skills/epic-wave/step-3-verification-gate.md`
+- `harness/evals/lib/coverage.json`
+- `test/contract/orchestrator.test.ts`, `harness/hooks/tests/gate-verdict.test.sh`, `harness/bin/tests/verify.test.sh`
+
+## Итог
+
+Заполняется при закрытии.

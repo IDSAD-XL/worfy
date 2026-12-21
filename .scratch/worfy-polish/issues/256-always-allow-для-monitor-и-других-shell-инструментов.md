@@ -1,0 +1,91 @@
+# 256 — "Always allow" для Monitor и других инструментов, которые запускают shell
+
+Type: bug
+Status: open
+Blocked by: —
+Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по PR #3182 (worfy-polish 253), находки обеих моделей.
+
+Кто: агент. Глубина review — `high`: это permission-ы Session, security-relevant.
+
+## Что происходит
+
+- Monitor запускает shell-команду: у `MonitorInput` поле `command` — «Shell command or script»
+  (`node_modules/@anthropic-ai/claude-agent-sdk/sdk-tools.d.ts:2976-2996`, SDK 0.3.332), альтернатива — `ws.url`.
+- `SHELL_TOOLS` знает только Bash и PowerShell (`src/main/vendors/claude/session.ts:113`), поэтому
+  `claudeAlwaysScope` (`src/main/vendors/claude/session.ts:133-150`) даёт Monitor ключ по имени инструмента
+  (`:149`): одно "Always allow this tool" на `tail -f log` пропускает потом любой Monitor этой Session, `rm -rf ~` в том
+  числе.
+- Подпись WebFetch — "Always allow this host" без имени host-а (`src/main/vendors/claude/session.ts:147`). Ключ — host
+  по `new URL(url).host` (`:146`), а человек читает URL глазами: `https://github.com@evil.example.org/x` выглядит как
+  github.com, а запоминается `evil.example.org`.
+- Ключ Bash — только строка команды (`src/main/vendors/claude/session.ts:134-136`): "Always allow" на `npm test` в
+  sandbox-е пропускает и тот же `npm test` с `dangerouslyDisableSandbox: true` (`sdk-tools.d.ts:841`, `BashInput`), то
+  есть без sandbox-а.
+- Request, у которого Claude Code поставил `suppressAlwaysAllowRule`, идёт в gate без `remember`
+  (`src/main/vendors/claude/session.ts:184-188`), и gate берёт ключом subject, то есть имя инструмента
+  (`src/main/agent/permissions.ts:112`), и отвечает запомненным ответом без вопроса (`:113`). Так "Always allow this
+  tool" на MCP-инструмент отвечает и на тот request этого инструмента, на котором Claude Code запретил предлагать
+  "Always allow". Было до 253, но 253 не закрыл.
+- cwd: в input Bash его нет (`BashInput`, `sdk-tools.d.ts:809-842`), в опциях `canUseTool` тоже нет; shell Claude Code
+  хранит текущую папку между вызовами, и worfy не видит, в какой папке пойдёт команда.
+
+## Что делаем
+
+1. Monitor — shell-инструмент с двумя целями:
+   - есть `command` — ключ: инструмент, флаг sandbox-а и точная строка команды, подпись "Always allow this command";
+   - нет `command`, есть `ws.url` — ключ: инструмент и host из `ws.url` (невалидный URL — сама строка), подпись с
+     именем host-а, как у WebFetch;
+   - нет ни того, ни другого — "Always allow" не предлагается.
+2. Подпись WebFetch (и Monitor по `ws`) называет host, который запоминается: "Always allow host evil.example.org". Невалидный
+   URL — подпись с самой строкой, обрезанной для кнопки.
+3. Ключ Bash и PowerShell включает `dangerouslyDisableSandbox` (true / отсутствует): "Always allow" команды в sandbox-е
+   не покрывает ту же команду без sandbox-а, и наоборот. Подпись для запуска без sandbox-а говорит об этом:
+   "Always allow this command without sandbox".
+4. cwd в ключ не входит — решение ticket-а. Причина: worfy не знает папку, в которой пойдёт команда (её нет ни в input,
+   ни в опциях `canUseTool`); ключ с папкой Session давал бы видимость точности, которой нет. Цена: "Always allow" на
+   `rm -rf build` покрывает ту же строку после `cd` в другую папку; но `cd` сам по себе — другая команда и спрашивает
+   отдельно, а `cd x && rm -rf build` — другая строка и тоже спрашивает. Это предложение записать в
+   `docs/features/sessions.md`.
+5. Request без ключа, который можно запомнить (`suppressAlwaysAllowRule`, или shell, файл, Monitor без цели), никогда
+   не получает запомненный ответ: driver Claude явно говорит gate-у «не отвечать из памяти» (поле в `PermissionAsk`),
+   gate не ищет его в `remembered`. Codex не меняется: его subject уже узкий
+   (`src/main/vendors/codex/approvals.ts`).
+6. `docs/features/sessions.md`, раздел Permissions (`:318-323`): Monitor, host в подписи, флаг sandbox-а, cwd.
+
+Вне ticket-а: guards Product Session и памяти не знают Monitor — `productToolDecision` пропускает любой инструмент вне
+своих таблиц (`src/main/agent/product-guard.ts:144-147`), `memory-guard.ts:77-96` так же; значит, Monitor с `command`
+обходит запрет git и записи в Product Session. Это отдельный ticket (решение оркестратора), не этот.
+
+## Готово, когда
+
+- [ ] Test: "Always allow" на Monitor `tail -f a.log` — второй такой же Monitor проходит без вопроса, Monitor
+  `rm -rf build` спрашивает.
+- [ ] Test: Monitor с `ws.url` помнится по host-у; Monitor без `command` и без `ws` не получает "Always allow".
+- [ ] Test: подпись WebFetch для `https://github.com@evil.example.org/x` называет `evil.example.org`.
+- [ ] Test: "Always allow" на Bash `npm test` не пропускает `npm test` с `dangerouslyDisableSandbox: true`.
+- [ ] Test: после "Always allow this tool" на MCP-инструмент request того же инструмента с `suppressAlwaysAllowRule`
+  спрашивает, а не получает запомненный ответ.
+- [ ] Mutant: Monitor снова ключом по имени, флаг sandbox-а выкинут из ключа, gate отвечает из памяти на request с
+  запретом — каждый красный в test-ах выше.
+- [ ] `docs/features/sessions.md` описывает Monitor, host в подписи, sandbox и выбор про cwd.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
+- [ ] `ci-ok` зелёный на head PR.
+
+## Тесты
+
+- `test/unit/claude-permission-options.test.ts` — ключ и подпись Monitor, WebFetch с `@` в URL, флаг sandbox-а,
+  request с `suppressAlwaysAllowRule` после "Always allow this tool".
+- `test/contract/permissions.test.ts` — запрет на ответ из памяти через `agent.*` IPC на fake agent.
+- `test/unit/permission-card.test.tsx` — если меняется подпись на карточке.
+
+## Где в коде
+
+- `src/main/vendors/claude/session.ts` — `SHELL_TOOLS`, `claudeAlwaysScope`, `claudeCanUseTool`
+- `src/main/vendors/session.ts` — `PermissionAsk`: поле «не отвечать из памяти»
+- `src/main/agent/permissions.ts` — `ask`: поиск в `remembered`
+- `docs/features/sessions.md` — раздел Permissions
+- `test/unit/claude-permission-options.test.ts`, `test/contract/permissions.test.ts`, `test/unit/permission-card.test.tsx`
+
+## Итог
+
+Заполняется при закрытии.
