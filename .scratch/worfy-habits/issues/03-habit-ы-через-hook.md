@@ -1,7 +1,8 @@
 # 03: Включённые Habit-ы доходят до модели вне текста владельца: hook `UserPromptSubmit` у Claude, developer-контекст у Codex
 
 Type: task
-Status: open
+Status: claimed 2026-12-21T04:03Z
+Branch: worfy-habits/03
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Что делаем», 2; «Решено после критика», 4; ADR-0126, Amendment 2026-12-21
 
