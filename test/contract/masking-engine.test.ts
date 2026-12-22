@@ -686,6 +686,15 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
 describe('Masking time on long lines', () => {
   // A line of 200 000 characters takes milliseconds when every pattern is linear; a pattern that tries every start
   // position and runs to the line's end takes tens of seconds. The bound is generous on purpose.
+  // Time here is the CPU time of this thread, not the clock on the wall: on a loaded machine a thread waits for a
+  // processor several times longer than it computes, and that wait says nothing about the patterns.
+  /** The CPU time `run` takes on this thread, in milliseconds. */
+  const cpuTime = (run: () => void): number => {
+    const before = process.threadCpuUsage()
+    run()
+    const spent = process.threadCpuUsage(before)
+    return (spent.user + spent.system) / 1000
+  }
   // Each shape repeats what a pattern starts on and runs over before the literal it waits for.
   const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   const line = (unit: string): string => unit.repeat(Math.ceil(200_000 / unit.length))
@@ -758,34 +767,42 @@ describe('Masking time on long lines', () => {
 
   it.each(LINES)('masks a line of %s on every level in linear time', (_name, line) => {
     for (const settings of SETTINGS) {
-      const started = performance.now()
-      maskText(line, settings, new PlaceholderTable())
-      expect(performance.now() - started, settings.level).toBeLessThan(ms(500))
+      expect(cpuTime(() => maskText(line, settings, new PlaceholderTable())), settings.level).toBeLessThan(ms(500))
     }
   })
 
   // A shape whose quadratic form is cheap per step (a scan of plain characters restarted on each of a few thousand lines)
-  // stays under the bound at 200 000 characters; at a million it takes tens of seconds, a linear reader milliseconds.
-  const MILLION = (unit: string): string => unit.repeat(Math.ceil(1_000_000 / unit.length))
+  // stays under the bound at 200 000 characters. So a text of a million is timed against the same characters given as
+  // PARTS texts of a million / PARTS: a linear reader takes as long for the one as for the many (0.9 to 1.2 times,
+  // measured), a quadratic one PARTS times longer. The limit is between the two, and no speed of the machine moves it.
+  const PARTS = 16
+  const LINEAR_AT_MOST = 4
   it.each([
-    ['escaped SQL quotes on many lines', MILLION("INSERT INTO t (name) VALUES (\\'\n")],
-    ['unclosed JSON strings on many lines', MILLION('[{"name":"a\n')],
-    ['unclosed CSV values on many lines', MILLION('name,note\n1,"a\n')],
-    ['CSV first rows of another width on many lines', MILLION('id,name\n1,Ann,x\n')],
-    ['INSERT statements', MILLION('INSERT INTO t (a) VALUES (')],
-    ['SQL strings', MILLION("INSERT INTO t (name) VALUES ('")],
-  ])('masks a text of a million characters of %s in linear time', (_name, text) => {
-    const started = performance.now()
-    maskText(text, { level: 'allPersonal' }, new PlaceholderTable())
-    expect(performance.now() - started).toBeLessThan(ms(500))
+    ['escaped SQL quotes on many lines', "INSERT INTO t (name) VALUES (\\'\n"],
+    ['unclosed JSON strings on many lines', '[{"name":"a\n'],
+    ['unclosed CSV values on many lines', 'name,note\n1,"a\n'],
+    ['CSV first rows of another width on many lines', 'id,name\n1,Ann,x\n'],
+    ['INSERT statements', 'INSERT INTO t (a) VALUES ('],
+    ['SQL strings', "INSERT INTO t (name) VALUES ('"],
+  ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
+    const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
+    const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]
+    const mask = (each: string) => maskText(each, { level: 'allPersonal' }, new PlaceholderTable())
+    // The parts first: they warm the code up, at their own cost.
+    const parts = cpuTime(() => {
+      for (let i = 0; i < PARTS; i++) mask(part)
+    })
+    expect(cpuTime(() => mask(whole)) / parts).toBeLessThan(LINEAR_AT_MOST)
   })
 
   it('keeps 200 000 finds of one text apart in linear time', () => {
     // Each find is checked against the characters it covers, not against every find kept before it.
     const text = 'x '.repeat(200_000)
-    const started = performance.now()
-    const result = maskText(text, { level: 'secrets', ownWords: ['x'] }, new PlaceholderTable())
-    expect(performance.now() - started).toBeLessThan(ms(500))
-    expect(result.found).toHaveLength(200_000)
+    let found = 0
+    const spent = cpuTime(() => {
+      found = maskText(text, { level: 'secrets', ownWords: ['x'] }, new PlaceholderTable()).found.length
+    })
+    expect(spent).toBeLessThan(ms(500))
+    expect(found).toBe(200_000)
   })
 })

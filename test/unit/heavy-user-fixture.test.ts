@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { HEAVY_USER, startStreaming, writeHeavyUser } from '../contract/perf/heavy-user'
 import { removeTestTree } from '../remove'
@@ -16,8 +16,9 @@ const folder = (): string => {
   return dir
 }
 
-afterAll(async () => {
-  for (const dir of folders) await removeTestTree(dir)
+// After each test: a whole fixture is 212 MB in 4300 files, and one hook that removes several takes longer than its limit.
+afterEach(async () => {
+  for (const dir of folders.splice(0)) await removeTestTree(dir)
 })
 
 /**

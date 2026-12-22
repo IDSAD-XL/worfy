@@ -62,6 +62,7 @@
     "test/quarantine.ts",
     "test/remove.ts",
     "test/script-node.ts",
+    "test/session-variables.ts",
     "test/setup-contract.ts",
     "test/setup-waits.ts",
     "test/scaled-waits.ts",
