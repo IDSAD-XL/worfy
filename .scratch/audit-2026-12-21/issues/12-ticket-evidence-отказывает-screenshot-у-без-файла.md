@@ -1,7 +1,8 @@
 # 12 — `bin/ticket evidence` отказывает screenshot-у, файла которого нет
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:21Z
+Branch: audit-2026-12-21-12
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находка harness-bin-2
 

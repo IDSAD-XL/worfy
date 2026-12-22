@@ -62,7 +62,8 @@
 //                                       platform defaults to this system's (ci under GitHub Actions), the sha to
 //                                       git HEAD, the copy to "-". --repo R (a Repo: line of the ticket): the ref
 //                                       starts with `[R] ` and the sha defaults to the HEAD of R's checkout. A line the grammar refuses — exit 2, nothing written;
-//                                       so is a screenshot with a path in backticks and no --scrub, a video
+//                                       so is a screenshot with a path in backticks and no --scrub, one whose
+//                                       first path in backticks leads to no file or to a symbolic link, a video
 //                                       without --scrub, and a video whose first path in backticks is not a
 //                                       .webm or .mp4 file with <name>.sheet.png next to it. Each file a path
 //                                       in backticks of --ref leads to (from the ticket's folder) goes through
@@ -1007,6 +1008,28 @@ function checkRefFiles(ref, more = []) {
     }
 }
 
+// What stands at a path, a symbolic link not followed: "file", "link", "other" (a folder) or "none".
+function entryKind(p) {
+    try {
+        const st = fs.lstatSync(p)
+        return st.isSymbolicLink() ? "link" : st.isFile() ? "file" : "other"
+    } catch {
+        return "none"
+    }
+}
+
+// The file of a screenshot line: the first path in backticks of the ref, from the folder of the ticket file, is a
+// file that is there and not a symbolic link: an item must not pass by a picture nobody can open. Refusals are exit 2,
+// in Silent mode too. A ref with nothing in backticks (a URL, words) names no file and is taken as it is. Only a new
+// line is checked: the lines already in a ticket are read as before.
+function screenshotFile(ref) {
+    const m = /`([^`]+)`/.exec(ref)
+    if (!m) return
+    const kind = entryKind(path.resolve(path.dirname(target), m[1]))
+    if (kind === "link") evUsage(`a screenshot is a file, not a symbolic link: ${m[1]}`)
+    if (kind !== "file") evUsage(`no screenshot at ${m[1]}: the first path in backticks of --ref is its file, from the ticket's folder`)
+}
+
 // The clip of a video line and its contact sheet: the first path in backticks of the ref, from the folder of the
 // ticket file, is a .webm or .mp4 file (lib/evidence.cjs, VIDEO_EXTENSIONS) in the evidence folder of the epic,
 // <epic>/evidence/ of the tickets root, and its contact sheet (contactSheetOf: <its name without the extension>.sheet.png)
@@ -1019,16 +1042,8 @@ function clipSheet(ref) {
     const clip = m[1]
     const ext = path.extname(clip).toLowerCase()
     if (!VIDEO_EXTENSIONS.includes(ext)) evUsage(`a video is a ${VIDEO_EXTENSIONS.join(" or ")} file, got ${clip} (convert .mov, .m4v or .mkv to one of them)`)
-    const kind = (p) => {
-        try {
-            const st = fs.lstatSync(p)
-            return st.isSymbolicLink() ? "link" : st.isFile() ? "file" : "other"
-        } catch {
-            return "none"
-        }
-    }
     const abs = path.resolve(path.dirname(target), clip)
-    const clipKind = kind(abs)
+    const clipKind = entryKind(abs)
     if (clipKind === "none" || clipKind === "other") evUsage(`no clip at ${clip}`)
     if (clipKind === "link") evUsage(`a clip is a file, not a symbolic link: ${clip}`)
     const realOf = (p) => {
@@ -1043,7 +1058,7 @@ function clipSheet(ref) {
     if (from.startsWith("..") || path.isAbsolute(from)) evUsage(`a clip lies in the evidence folder of its epic (${epic}/evidence/), got ${clip}`)
     const sheet = contactSheetOf(clip)
     const sheetAbs = path.resolve(path.dirname(target), sheet)
-    const sheetKind = kind(sheetAbs)
+    const sheetKind = entryKind(sheetAbs)
     if (sheetKind === "link") evUsage(`a contact sheet is a file, not a symbolic link: ${sheet}`)
     if (sheetKind !== "file") evUsage(`no contact sheet next to the clip: ${sheet}`)
     const head = Buffer.alloc(8)
@@ -1094,6 +1109,7 @@ function evidence() {
     const it = items.find((x) => x.index === evLine.item)
     if (!it) evUsage(`no item ${evLine.item} in the "done" section of ${rel(target)}: it has ${items.length} checkbox item(s)`)
     if (evLine.repo !== null) repoEvidence(evLine)
+    if (evLine.fields.kind === "screenshot") screenshotFile(evLine.fields.ref)
     checkRefFiles(evLine.fields.ref, evLine.fields.kind === "video" ? [clipSheet(evLine.fields.ref)] : [])
     const line = it.indent + formatEvidence(evLine.fields)
     // it.end is 1-based: the new line takes the index right after it.

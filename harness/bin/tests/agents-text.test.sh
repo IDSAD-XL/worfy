@@ -1357,6 +1357,7 @@ fi
 ev "$IM" "implementer, the Evidence lines" '`EXIT=1` — an argument error (an unknown flag, or a flag without its value), and nothing was written either.'
 for p in 'owner-check pass --ref "<date>: <the owner'"'"'s word>" --copy <copy>' \
     'screenshot pass --ref '"'"'`<path relative to the ticket file>`'"'"' --copy <copy> --scrub <YYYY-MM-DD>' \
+    'with no file there, or a symbolic link, `ticket` refuses the line (`EXIT=2`)' \
     'once a person has checked its pixels' '`--scrub` is the date of that check, and a screenshot line needs it' \
     'A screenshot no person has checked yet gets no line and is not committed'; do
     ev "$GUI" "ship-ticket step 6, manual items" "$p"
