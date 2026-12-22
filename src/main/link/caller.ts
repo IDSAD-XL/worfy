@@ -11,10 +11,13 @@
 // "Inside" is decided on real paths: the path and every Project root go through realpath (the
 // native one, which on macOS also gives the case the disk has), so `..`, a symbolic link out of a
 // Project, or another spelling of a folder does not pass. A path that does not exist yet is judged
-// by its nearest existing folder.
+// by its nearest existing folder. On Windows a UNC or device path outside the Projects is refused by
+// its text, before realpath: realpath would contact the host it names (offTheMachine, below).
 import { lstatSync, realpathSync } from 'node:fs'
+import * as nativePath from 'node:path'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { CANVAS_IMAGES_STORE, projectLabelOf } from '../../shared/images'
+import { walkLinksSync, type LinkFsSync } from '../remote-links'
 
 /** Whether a call came from somewhere else than a window of this Machine (see the top of the file). */
 export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
@@ -45,8 +48,24 @@ function real(path: string): string | null {
   return head === null ? null : join(head, name)
 }
 
+/** Links that are never there: walkLinksSync then judges a path by its text alone. */
+const NO_LINKS: LinkFsSync = { isLink: () => null, readlink: (path) => path }
+
+/**
+ * Whether `path` names, by its text, a share or a device outside `projects`; always false off
+ * Windows. realpath of such a path makes Windows contact the host and hand it the user's NTLM
+ * credentials (src/main/remote-links.ts), so it is asked first. A Project may itself lie on a share:
+ * its root counts as written and, for one on a mapped drive, as its real path, which is a UNC path.
+ * A link inside a Project that leads to a share is not looked for here.
+ */
+function offTheMachine(path: string, projects: readonly { readonly path: string }[]): boolean {
+  const outside = (roots: readonly string[]): boolean => walkLinksSync(path, roots, { paths: nativePath, links: NO_LINKS }) === 'remote'
+  return outside(projects.map((project) => project.path)) && outside(projects.flatMap((project) => real(project.path) ?? []))
+}
+
 /** The real path of `path` when it lies inside (or is) the root of one of `projects`; null otherwise. */
 export function realInsideProjects(path: string, projects: readonly { readonly path: string }[]): string | null {
+  if (offTheMachine(path, projects)) return null
   const target = real(path)
   if (target === null) return null
   const inside = projects.some((project) => {
