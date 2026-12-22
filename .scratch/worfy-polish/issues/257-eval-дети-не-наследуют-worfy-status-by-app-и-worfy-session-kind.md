@@ -1,7 +1,8 @@
 # 257 — Eval-дети не наследуют `WORFY_STATUS_BY_APP` и `WORFY_SESSION_KIND`
 
 Type: bug
-Status: open
+Status: claimed 2026-12-22T03:29Z
+Branch: worfy-polish/257
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, находка (1), обе
 модели, sceptic подтвердил.
