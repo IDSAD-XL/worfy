@@ -1,0 +1,44 @@
+# 06 — Индекс transcript-ов уходит в main thread, только когда worker не загрузился
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находка transcript-1; [ADR-0116](../../../docs/adr/0116-main-thread-budget.md)
+
+Кто: агент. Глубина review — `medium`. Важность: MED (линза дала HIGH; перекрёстная проверка снизила: test закрепляет
+поведение, документация обещает другое).
+
+## Что происходит
+
+- `src/main/usage/transcript-index/client.ts:175` (`withFallback`): `if (answered || !workerStopped(error)) throw error`,
+  дальше `fallback ??= local()`. Ошибка deadline первого вопроса (`:104`) помечена `STOPPED`, ошибка worker-а по
+  памяти приходит через `worker.on('error', stopped)` (`:145`).
+- Итог: если worker ни разу не ответил — например, первый холодный `projectTranscripts` дольше 30 s
+  (`QUESTION_DEADLINE_MS`) — индекс до restart-а работает в main thread и тормозит окно.
+- `docs/features/flight-recorder.md:380` обещает main process только «when the worker cannot start at all». ADR-0116
+  требует разбор transcript-ов вне main thread.
+- Test `test/contract/transcript-index-worker.test.ts:294` («that never answered and hangs leaves the index to this
+  thread…») закрепляет текущее поведение.
+
+## Что делаем
+
+1. Fallback в main thread — только если worker не загрузился: ошибка из `start()`/`running()` или выход до первого
+   сообщения.
+2. Deadline и падение worker-а после загрузки — ошибка этого вопроса; следующий вопрос запускает новый worker.
+3. Test на `:294` меняет ожидание (изменение названо в PR); test на `:139` («cannot start…») — без изменений.
+
+## Готово, когда
+
+- [ ] Contract test: worker, который загрузился и молчит дольше deadline, — вопрос получает ошибку, следующий вопрос
+      идёт в новый worker, `local()` не вызывается.
+- [ ] Contract test: worker, который не может загрузиться, — индекс в main thread, сказано один раз (как сейчас).
+- [ ] `docs/features/flight-recorder.md:380` верна без правки; gate fast зелёный.
+
+## Тесты
+
+- `test/contract/transcript-index-worker.test.ts` — пункты 1, 2 (extend; ожидание на `:294` меняется).
+
+## Где в коде
+
+- `src/main/usage/transcript-index/client.ts` — `withFallback`, `workerStopped`, deadline
+- `test/contract/transcript-index-worker.test.ts` — test-ы worker-а
