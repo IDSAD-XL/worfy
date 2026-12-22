@@ -343,6 +343,8 @@ for c in '(cd x && git reset --hard)' 'env A=1 git reset --hard' 'if true; then 
          "ssh pc 'cd /repo && git fetch && git reset --hard origin/main'" 'ssh host "cd x && git reset --hard"' \
          "docker exec app sh -c 'git fetch && git reset --hard origin/main'" "podman exec app sh -c 'cd x; git reset --hard'" \
          'pwsh -c "cd x; git reset --hard; ls"' 'powershell -Command "cd x; git reset --hard"' 'cmd /c "cd x && git reset --hard && dir"' \
+         'env -u X git reset --hard' 'cmd /c git reset --hard' 'cmd.exe /d /C git -C x reset --hard' 'cmd //c git reset --hard' \
+         'env -u X cmd /c env -u Y git reset --hard' \
          "wsl bash -lc 'cd x && git reset --hard'" "fish -c 'cd x; git reset --hard'" \
          $'cat > n.md <<\'END-MD\'\ndon\'t\nEND-MD\ngit reset --hard' $'cat > n.md <<\\EOF\ndon\'t\nEOF\ngit reset --hard'; do
     wipes "$c" 'reset --hard'
@@ -370,6 +372,7 @@ for c in 'git stash push -m "tag"' 'git stash push -u -m "tag"' 'git stash push 
          'git log --grep "a; git stash pop; b"' 'node -e "// x; git checkout . ; y"' 'echo "a; git reset --hard; b"' 'rg -n "git stash clear" docs' \
          'git status # then; git stash pop' $'cat > n.md <<\'EOF\'\ngit reset --hard\ngit stash clear\nEOF' \
          $'cat > n.md <<\'END-MD\'\ngit reset --hard\nEND-MD' 'ssh pc "git status && git log -3"' \
+         'cmd /c git status' 'cmd /c git reset --soft HEAD~1' 'cmd /c echo git reset --hard' \
          "docker exec app sh -c 'git fetch && git status'" "ssh pc \"cd x && git commit -m 'a; git stash pop; b'\""; do
     keeps "$c"
 done

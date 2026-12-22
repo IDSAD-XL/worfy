@@ -1,7 +1,8 @@
 # 289 — Merge guard: ложный отказ pwsh -File, медленное длинное слово, env -u у соседних правил
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/289
 Blocked by: —
 Source: review PR #3257 (audit-2026-12-21/24), четыре low и соседние места вне diff-а, 2026-12-22
 

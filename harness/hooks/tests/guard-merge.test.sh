@@ -424,7 +424,7 @@ repeat 1 gh pr merge 1 --admin (zsh)|repeat 1 gh pr merge 1 --admin
 noglob gh pr merge 1 --admin (zsh)|noglob gh pr merge 1 --admin
 nocorrect gh pr merge 1 --admin (zsh)|nocorrect gh pr merge 1 --admin
 EOF
-# the value of a wrapper's option is not the program; `xargs --replace` and --max-lines take theirs after `=` only
+# the value of a wrapper's option is not the program; `xargs --replace`, --max-lines and --eof take theirs after `=` only
 while read -r c; do
     rule "$c -> deny" merge-flag "$(bash_ "$c")"
 done <<'EOF'
@@ -435,6 +435,7 @@ xargs -I {} gh pr merge {} --admin
 xargs -0I {} gh pr merge {} --admin
 xargs --replace gh pr merge {} --admin
 xargs --max-lines gh pr merge --admin
+xargs --eof gh pr merge 1 --admin
 stdbuf -o L gh pr merge 1 --admin
 sudo env -u X gh pr merge 1 --admin
 EOF
@@ -448,15 +449,22 @@ powershell -c "gh pr merge 1 --admin"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -command "cd .; gh pr merge 1 --admin"
 pwsh -Command "if ($?) { gh pr merge 1 --admin }"
 pwsh -EncodedCommand ZwBoACAAcAByACAAbQBlAHIAZwBlACAAMQAgAC0ALQBhAGQAbQBpAG4A
+pwsh -ec ZwBoACAAcAByACAAbQBlAHIAZwBlACAAMQAgAC0ALQBhAGQAbQBpAG4A
 powershell -enc ZwBoACAAcAByACAAbQBlAHIAZwBlACAAMQAgAC0ALQBhAGQAbQBpAG4A
 cmd /c gh pr merge 1 --admin
 cmd /c "gh pr merge 1 --admin"
 cmd.exe /d /s /C "cd . && gh pr merge 1 --admin"
 cmd //c gh pr merge 1 --admin
 cmd /k gh pr merge 1 --admin
+cmd /c dir "&&" gh pr merge 1 --admin
 cmd /c "C:\Program Files\GitHub CLI\gh.exe" pr merge 1 --admin
 cmd /c pwsh -Command "gh pr merge 1 --admin"
 bash -o pipefail -c 'gh pr merge 1 --admin'
+bash --rcfile build/rc -c 'gh pr merge 1 --admin'
+bash --init-file build/rc -c 'gh pr merge 1 --admin'
+pwsh -Command "gh pr merge 1 --admin" -File x.ps1
+pwsh -File -Command "gh pr merge 1 --admin"
+pwsh -File -NoProfile -Command "gh pr merge 1 --admin"
 EOF
 # a folder change inside such a script: its backslashes are path separators, and cmd's `cd` takes /d
 rule 'pwsh -Command "cd .\repo; gh pr merge 1 --admin" outside the project -> deny' merge-flag "$(bash_ 'pwsh -Command "cd .\repo; gh pr merge 1 --admin"' "$T")"
@@ -473,6 +481,8 @@ xargs -I {} echo {}
 pwsh -Command "gh pr view 1"
 pwsh -EncodedCommand ZwBoACAAcAByACAAdgBpAGUAdwAgADEA
 pwsh -NoProfile -File build.ps1
+pwsh -File x.ps1 -Command "gh pr merge 1 --admin"
+powershell -NoProfile -ExecutionPolicy Bypass -f x.ps1 -c "gh pr merge 1 --admin"
 cmd /c dir
 cmd /c gh pr view 1
 cmd /c git commit -m "never run cd x && gh pr merge 1 --admin"
@@ -482,6 +492,30 @@ xargs -I {} grep -n "gh pr merge 1 --admin" {}
 env -u X git commit -m "never run gh pr merge 1 --admin"
 bash tools/x.sh -check "gh pr merge 1 --admin"
 EOF
+# A word of 200 000 characters with no "/" is read within a second, in each place where a program name is looked for (the
+# last is the interactive shell check of Codex). The time is over that of a short command, the start of node; one of three
+# tries is enough, so a loaded machine does not fail it. The input goes by stdin: no argument may be that long.
+cat >"$T/long-word.mjs" <<'EOF'
+import { spawnSync } from "node:child_process"
+const word = "a".repeat(200000)
+const time = (command, more) => {
+    const from = performance.now()
+    const r = spawnSync(process.execPath, [process.argv[2]], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: process.cwd(), ...more }), timeout: 20000 })
+    return r.status === 0 ? performance.now() - from : Infinity
+}
+const codex = { turn_id: "turn-1", agent_type: "worfy-implementer", agent_id: "a1" }
+const forms = [["the program", word], ["behind env -u", "env -u X " + word], ["the script of node", "node " + word], ["behind cmd /c", "cmd /c " + word], ["Codex, the program", word, codex]]
+const slow = []
+for (const [name, command, more] of forms) {
+    let over = Infinity
+    for (let k = 0; k < 3 && !(over < 1000); k++) over = time(command, more) - time("true", more)
+    if (!(over < 1000)) slow.push(name + ": " + Math.round(over) + " ms")
+}
+console.log(slow.join("; "))
+process.exit(slow.length ? 1 : 0)
+EOF
+if long="$(cd "$T" && node long-word.mjs "$GUARD")"; then ok "a word of 200 000 characters with no slash is read in under a second"
+else bad "a word of 200 000 characters with no slash is read too slowly: $long"; fi
 # shell keywords: the command after then/do/else, in a { } group or a function body is judged as itself
 rule "noglob git push origin HEAD:main (zsh) -> deny" push-main "$(bash_ 'noglob git push origin HEAD:main' "$W")"
 rule "nocorrect gh api …/statuses -f context=review (zsh) -> deny" status-marks "$(bash_ "nocorrect gh api repos/acme/shop/statuses/$SHA -f state=success -f context=review")"
