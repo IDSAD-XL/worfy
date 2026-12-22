@@ -208,7 +208,9 @@ is read again from its start. A file last written before the period or the windo
 
 The index keeps what it read in `<WORFY_DATA_DIR>/usage-index/` (one file per transcript, with the cut-down records and
 no text), so the first read after a start reads only what changed while the app was closed. It is saved 5 seconds after
-the changes stop, at least every 2 minutes while they go on, and when the app quits. A saved file is trusted only while
+the changes stop, at least every 10 seconds while they go on, and when the app quits: a worker stopped by the 30-second
+limit in a long first read leaves what it read to the next one, so the read is finished over a few questions. The file `usage-index/loading` names the saved file being loaded;
+if a worker dies in that load, the next one sets the file aside instead of dying on it too. A saved file is trusted only while
 its transcript is the same file (`dev:ino`); one that does not parse is moved to `usage-index/set-aside/` and built
 again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
 are removed at a start once older than 3 days. Nothing is written in the Claude home.
@@ -253,7 +255,7 @@ limit.
 | `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them; a read in small chunks and one that fails after its first chunk give what a read from the start gives; a last line with no line end waits, and is final after a minute. |
 | `test/contract/transcript-index.test.ts` | The transcript index answers as the readers from the start on the Work track and ledger fixtures, and the ledger's views through it are those without it; an appended line marks only its file and the next read reads only its new bytes; a lost event is caught by the sweep. |
 | `test/contract/transcript-index-store.test.ts` | The index on disk: a start reads 0 bytes of unchanged files; a file grown, written anew, replaced or cut shorter is read on or from its start; a broken or older saved file is set aside and built again. |
-| `test/contract/transcript-index-worker.test.ts` | The worker bundled as the app bundles it loads no Electron module, answers the same in a real worker thread, and saves on quit. |
+| `test/contract/transcript-index-worker.test.ts` | The worker bundled as the app bundles it loads no Electron module, answers the same in a real worker thread, and saves on quit; a worker that hung or died after it loaded is replaced by another one, never by the main process, and goes on from what the one before saved. |
 | `test/contract/sdk-compat.test.ts` | The fields of the SDK's hooks the lines read. |
 | `test/unit/flight-recorder-view.test.tsx`, `test/unit/work-track-panel.test.tsx` | The blocks of Run history and Work track, with and without an estimate, and Codex. |
 | `test/unit/pickers-captions.test.tsx`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/continue-countdown.test.tsx`, `test/unit/claude-cache-hooks.test.ts` | The lines before a cache loss and the hooks behind them. |

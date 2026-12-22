@@ -1,7 +1,8 @@
 # 06 — Индекс transcript-ов уходит в main thread, только когда worker не загрузился
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:22Z
+Branch: audit-2026-12-21-06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находка transcript-1; [ADR-0116](../../../docs/adr/0116-main-thread-budget.md)
 
@@ -31,7 +32,11 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 
 - [ ] Contract test: worker, который загрузился и молчит дольше deadline, — вопрос получает ошибку, следующий вопрос
       идёт в новый worker, `local()` не вызывается.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
 - [ ] Contract test: worker, который не может загрузиться, — индекс в main thread, сказано один раз (как сейчас).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
 - [ ] `docs/features/flight-recorder.md:380` верна без правки; gate fast зелёный.
 
 ## Тесты
@@ -42,3 +47,16 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 
 - `src/main/usage/transcript-index/client.ts` — `withFallback`, `workerStopped`, deadline
 - `test/contract/transcript-index-worker.test.ts` — test-ы worker-а
+
+## Итог
+
+- Индекс уходит в main thread, только если worker не создан или вышел до первого сообщения. `worker.ts` теперь сразу
+  говорит, что загрузился. Deadline и любое падение после загрузки — ошибка вопроса; следующий вопрос запускает новый worker.
+- Долгая первая сборка кончается: `store.ts` пишет индекс не реже раза в 10 s (было 2 минуты), и новый worker
+  продолжает с сохранённого. Без этого каждый worker начинал бы с нуля (review PR #3220, раунд 1).
+- Сохранённый файл, на загрузке которого worker умер, следующий worker откладывает в `set-aside/`. Имя загружаемого
+  файла лежит в `usage-index/loading`.
+- Test «never answered and hangs…» изменил ожидание, как велит п. 3; test «cannot start…» прежний.
+- Правлены файлы вне «Где в коде»: `worker.ts`, `store.ts`, `docs/features/limits-ledger.md` и
+  `docs/features/storage-and-diagnostics.md` — по review.
+- Ветка — `audit-2026-12-21-06`: имя `audit-2026-12-21/06` git не создаёт, пока есть ветка `audit-2026-12-21`.
