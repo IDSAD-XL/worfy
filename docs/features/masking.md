@@ -90,7 +90,9 @@ answer to a question never carries the line.
 A resumed Session does not get the line again. It gets it when its table was filled before any message with a
 placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, or a Linked
 machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
-line, once. A table saved by a version of worfy that did not note this counts as one whose line was given.
+line, once. The same when the agent stopped before it began the turn of the message with the line: that message is back
+in the queue, and has the line when it is sent again.
+A table saved by a version of worfy that did not note this counts as one whose line was given.
 
 **In the input field.** A pasted text is masked before it reaches the field, so the field and its draft hold
 placeholders. A shield on the Send button counts the masked values; its menu chooses the level, the categories and

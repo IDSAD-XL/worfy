@@ -51,6 +51,8 @@ const AGENT_SCRIPTS = join(REPO_ROOT, 'test', 'fixtures', 'agent-scripts')
 const SCRIPT = 'masking-three-turns'
 /** Two turns of a resumed thread, on the fake app-server. */
 const CODEX_RESUMED = 'masking-resume'
+/** The process takes the first message and dies before a turn begins, on either fake. */
+const UNBEGUN = 'masking-unbegun'
 const ANSWER_MS = ms(10_000)
 
 /** A GitHub token of the right shape, made up and put together here. */
@@ -107,17 +109,19 @@ function codexTurnTexts(log: string): string[] {
 
 /**
  * One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. A second one
- * with `resume` stands for a restart of worfy: a new registry and a new store over the same file.
+ * with `resume` stands for a restart of worfy: a new registry and a new store over the same file. UNBEGUN is the script of
+ * its first process alone: the next one plays SCRIPT.
  */
 function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCRIPT, resume?: string) {
   const store = new MaskingStore(join(scratch, 'data', 'masking', 'store.json'))
   const copiesDir = join(scratch, 'data', 'attachments', 'masked')
   const claudeTexts: string[] = []
+  let claudeStarts = 0
   const permissions: unknown[] = []
   const claude = claudeSessions(
     fakeQueryFactory({
       scriptsDir: AGENT_SCRIPTS,
-      script,
+      script: () => (script === UNBEGUN && claudeStarts++ > 0 ? SCRIPT : script),
       record: (call) => {
         if (call.kind === 'message') claudeTexts.push(call.text)
         if (call.kind === 'permission') permissions.push(call.result)
@@ -131,7 +135,7 @@ function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCR
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO_ROOT,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: resume === undefined ? SCRIPT : CODEX_RESUMED, WORFY_CODEX_LOG: log },
+      env: { ...process.env, WORFY_CODEX_SCRIPT: script === UNBEGUN && codexTurnTexts(log).length === codexBefore ? UNBEGUN : resume === undefined ? SCRIPT : CODEX_RESUMED, WORFY_CODEX_LOG: log },
       spawnProcess: (_file: string, args: readonly string[], spawnOptions: SpawnOptions): ChildProcess => {
         const child = spawn(scriptNode(), args, spawnOptions)
         children.push(child)
@@ -550,6 +554,23 @@ describe.each(['claude', 'codex'] as const)('the line for the model after a rest
     const h = again(closed(before))
     await h.turn(() => h.session.send(`and again ${KEY}`))
     expect(h.sent()).toEqual([`and again ${MASKED_KEY}`])
+  })
+
+  it('the agent dies before it begins the turn of the message with the line: the message has the line when it goes again, and the next one not', async () => {
+    const h = harness(vendor, SECRETS, UNBEGUN)
+    const { masker, id } = field(h)
+    h.session.send(`deploy with ${KEY}`)
+    await vi.waitFor(() => expect(h.session.state).toBe('error'), { timeout: ANSWER_MS })
+    expect(h.session.queued()).toMatchObject({ items: [{ text: `deploy with ${MASKED_KEY}` }], paused: true })
+    // Due in the store too: worfy may close before the message goes again.
+    expect(h.store.lineDue({ vendor, id: id! })).toBe(true)
+    expect(masker.preview(`and ${KEY}`, id)).toContain(MODEL_LINE)
+
+    await h.turn(() => h.session.sendQueued())
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    const withLine = `deploy with ${MASKED_KEY}\n\n${MODEL_LINE}`
+    expect(h.sent()).toEqual([withLine, withLine, `and again ${MASKED_KEY}`])
+    expect(h.store.lineDue({ vendor, id: h.session.sdkId! })).toBe(false)
   })
 })
 

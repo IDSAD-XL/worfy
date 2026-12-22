@@ -1082,7 +1082,11 @@ describe('the history of a Session read from the agent’s own transcript (worfy
 
       // After a restart, as Session.send gives a message to the driver.
       const resumed = () => new SessionMasker({ settings: () => ({ level: 'secrets' }), store: new MaskingStore(file), copiesDir: join(root, 'masked') }, read.vendor, repo, read.id)
-      const give = (masker: SessionMasker, text: string): string => masker.forDriver(masker.message(text, [], read.id).text, [], read.id)
+      const give = (masker: SessionMasker, text: string): string => {
+        const given = masker.forDriver(masker.message(text, [], read.id).text, [], read.id)
+        masker.turnBegan(read.id)
+        return given
+      }
       const masker = resumed()
       expect(masker.preview(`rotate ${TOKEN}`, read.id)).toBe(`rotate ${placeholder}\n\n${MODEL_LINE}`)
       expect(give(masker, 'hello')).toBe('hello')

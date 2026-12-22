@@ -1148,6 +1148,7 @@ export class Session {
    * of an Autopilot run is (src/main/autopilot/run.ts): the run's own rules send its Wave again.
    */
   private returnUnbegun(run: Run): void {
+    this.masker?.turnNeverBegan()
     const unbegun = [...run.given.splice(0), ...run.waiting.splice(0)]
     const persons = unbegun.filter((message) => message.own !== true)
     this.takeBack(persons, true)
@@ -1417,7 +1418,10 @@ export class Session {
   private onEvent(event: AgentEvent): void {
     this.signOfLife(event)
     // The turn of what was given has begun, or ended before it could: the agent has the message.
-    if ((event.type === 'init' || event.type === 'result') && this.run !== null) this.run.given = []
+    if ((event.type === 'init' || event.type === 'result') && this.run !== null) {
+      this.run.given = []
+      this.masker?.turnBegan(this.maskingId())
+    }
     switch (event.type) {
       case 'alive':
         // Taken in by signOfLife; shown nowhere.

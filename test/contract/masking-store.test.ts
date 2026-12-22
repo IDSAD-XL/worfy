@@ -157,8 +157,12 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the line for the model of a Sess
   const settings = (): MaskingSettings => ({ level: 'secretsContacts' })
   const store = (): MaskingStore => new MaskingStore(maskingFile(root))
   const masker = (resume?: string): SessionMasker => new SessionMasker({ settings, store: store(), copiesDir: join(root, 'masked') }, session.vendor, CWD, resume)
-  /** What the driver gets for `text`, as Session.send gives it. */
-  const give = (of: SessionMasker, text: string, id: string | null = session.id): string => of.forDriver(of.message(text, [], id).text, [], id)
+  /** What the driver gets for `text`, as Session.send gives it; its turn begins. */
+  const give = (of: SessionMasker, text: string, id: string | null = session.id): string => {
+    const given = of.forDriver(of.message(text, [], id).text, [], id)
+    of.turnBegan(id)
+    return given
+  }
 
   it('is not due in a table a worfy without the field saved, nor once that table takes a new value', () => {
     masker().paste(EMAIL, session.id)
@@ -204,6 +208,14 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the line for the model of a Sess
     history.save()
     first.paste('clara.made-up@example.net', session.id)
     expect(shared.lineDue(session)).toBe(false)
+  })
+
+  it('stays given when the process goes after the turn of its message began, whatever turn it never began then', () => {
+    const talked = masker()
+    expect(give(talked, `ask ${EMAIL}`)).toContain(MODEL_LINE)
+    talked.turnNeverBegan()
+    expect(give(talked, `ask ${EMAIL}`)).toBe('ask ‹EMAIL_1›')
+    expect(store().lineDue(session)).toBe(false)
   })
 
   it('is due when the history held only a placeholder of no value here', () => {
