@@ -138,7 +138,7 @@ Three layers hold this, all for Claude Code:
 
 | Layer | What it refuses |
 |---|---|
-| The PreToolUse hook | `Edit`, `MultiEdit`, `Write` and `NotebookEdit` outside the Product Session folder unless the owner allows it (below), and outside it in `.git`, worfy's data folder and `~/.claude` always; in `Bash` and `PowerShell`, the Ticket CLI `bin/ticket`, `git add`, `commit`, `push`, `merge`, `rebase` and `reset`, `gh pr create` and `gh pr merge`, `pnpm` and `npm` |
+| The PreToolUse hook | `Edit`, `MultiEdit`, `Write` and `NotebookEdit` outside the Product Session folder unless the owner allows it (below), and outside it in `.git`, worfy's data folder and `~/.claude` always; in `Bash` and `PowerShell`, the Ticket CLI `bin/ticket`; `git add`, `commit`, `push`, `merge`, `rebase`, `reset`, `pull`, `checkout`, `switch`, `restore`, `stash`, `cherry-pick`, `revert`, `rm`, `mv`, `clean`, `apply`, `am`, `tag`, `branch` and `worktree`, except their reading forms (below); `gh pr create`, `merge`, `close`, `reopen`, `edit`, `comment`, `review` and `ready`; `gh api` that writes (below); `pnpm` and `npm` |
 | The canvas server | `autopilot_start`, with "A Product Session does not start Autopilot: it advises and drafts Epics. Ask the Orchestrator of the Project to run the Epic." |
 | The rules of the Session | The same limits in words, and the ones the hook cannot see |
 
@@ -161,10 +161,17 @@ Three layers hold this, all for Claude Code:
   `<Workflow folder>/product/` is in `~/.claude/worfy-harness/`). An unattended Session has no one to ask:
   a write outside the folder and outside the list is refused, as before.
 - A shell command is read as the shell reads it: a word in quotes is one word (`grep "pnpm"` searches,
-  `git -C "a b" commit` commits), and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. Reading
-  commands such as `git log`, `gh pr view` and `epic-status` go through. This is not a sandbox: a command that writes in
-  a way the hook does not know goes through, and only the rules name that limit: the rules allow files outside the
-  folder only through `Write` or `Edit`, where the owner is asked, and never through the shell (`cp`, `mv`, `>`, `tee`).
+  `git -C "a b" commit` commits), and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. A wrapper is
+  passed together with its options and their values: `env -u X git push`, `timeout -s KILL 5 git push` and
+  `xargs -I {} git push` are pushes. Reading commands such as `git log`, `gh pr view` and `epic-status` go through.
+- Commands that both read and write go through in their reading forms: `git branch` and `git tag` that only list
+  (`git branch -a`, `git branch --merged main`, `git tag -l "v1.*"`), `git stash list` and `git stash show`,
+  `git worktree list`, `git clean -n`, and `git apply` with `--check`, `--stat`, `--numstat` or `--summary`. `gh api`
+  writes with a method other than `GET`, and without a method when it has a field (`-f`, `-F`) or `--input`, which `gh`
+  sends as `POST`; `gh api graphql` goes through when its query is written in the command and starts with `query` or `{`.
+- This is not a sandbox: a command that writes in a way the hook does not know goes through, and only the rules name
+  that limit: the rules allow files outside the folder only through `Write` or `Edit`, where the owner is asked, and
+  never through the shell (`cp`, `mv`, `>`, `tee`).
 
 **Its rules.** At its start a Product Session gets the Harness rules `product` and the common rules, not the Orchestrator
 rules. They give the process: map the topic with `worfy:wayfinder`, ask with `worfy:grilling`, look facts up with
