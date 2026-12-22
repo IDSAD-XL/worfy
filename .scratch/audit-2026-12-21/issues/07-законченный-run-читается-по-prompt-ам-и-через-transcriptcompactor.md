@@ -30,8 +30,11 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 
 - [ ] Contract test: законченный Run с Wave без Session читает только transcript-ы с prompt-ом этой Wave (считаются
       прочитанные файлы); до исправления — все файлы папки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] Contract test: ответ по законченному Run-у тот же, что до исправления, на fixture с Subagent-ами.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] Contract test: после N+1 законченных Run-ов первый вытеснен из cache.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] gate fast зелёный.
 
 ## Тесты
