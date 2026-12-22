@@ -1,7 +1,8 @@
 # 19 — Terminal: Run не прячет часть команды за пробелами; `$env` PowerShell экранирует типографские кавычки
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:46Z
+Branch: audit-2026-12-21-19
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Terminal», находки terminal-1, windows-1
 

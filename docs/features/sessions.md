@@ -261,7 +261,9 @@ transcript, an answer to `/btw`, a question card, a document, a comment of a pul
 
 What runs is the text as shown, whole, in the folder of the Session (its worktree, or the root of the Project). Of a
 `console` or `shellsession` block it is the lines after `$ `, without it; such a block whose command goes on in the next
-line has no Run. A block with a control, bidi or invisible character, or over 8000 characters, has none either.
+line has no Run. A block with a control, bidi or invisible character, or over 8000 characters, has none either,
+nor one with 16 or more spaces or tabs in a row inside a line, where the rest of the command would be out of sight; an
+indent does not count.
 
 The line over the terminal has the command, `running` or the exit code, Stop (Ctrl+C; pressed again, it ends the shell) or
 Run again, Collapse and Close. Collapse hides the output and stops nothing. The terminal takes keys, a `sudo` password for
