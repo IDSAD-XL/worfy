@@ -13,7 +13,8 @@
 //   person's own permission mode decides, as in any Session.
 import type { ApprovalRequest } from '../../agent/auto-approve/policy'
 import type { Parker } from '../../agent/auto-approve/park'
-import { pushCommand, type ProductToolDecision, type Shell } from '../../agent/product-guard'
+import { pushCommand, type ProductToolDecision } from '../../agent/product-guard'
+import { guardedShell } from '../../agent/tool-targets'
 import type { ApprovalWhere, PushVerdict } from '../session'
 import type { ToolUseGuard } from './options'
 
@@ -33,8 +34,6 @@ export const PUSH_UNANSWERED_MESSAGE =
 /** What the agent reads when the policy refused the push outright, before its hint. */
 const PUSH_REFUSED_MESSAGE = 'This push is refused without a question (worfy).'
 
-const SHELLS: Readonly<Record<string, Shell>> = { Bash: 'bash', PowerShell: 'powershell' }
-
 /** What the guard of a scheduled run's pushes needs: the run's judge, the park on the Session's gate, and whose Session it is. */
 export interface ScheduledPush {
   /** Whether the Session is still the scheduled run's: read at each call, false once a person leads it. */
@@ -50,7 +49,7 @@ export interface ScheduledPush {
 /** The guard of a scheduled run's Session: a push or a pull request waits for the owner (see above). */
 export function scheduledPushGuard(push: ScheduledPush): ToolUseGuard {
   return async (tool, input, cwd, call): Promise<ProductToolDecision> => {
-    const shell = SHELLS[tool]
+    const shell = guardedShell(tool)
     if (shell === undefined || !push.active()) return { allow: true }
     const command = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).command : undefined
     if (typeof command !== 'string' || pushCommand(command, shell) === null) return { allow: true }
