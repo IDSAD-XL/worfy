@@ -10,7 +10,7 @@
 //   HORIZON_MS is not saved: the widest window the ledger reads is a month.
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
-//   (the stamp, the first bytes). A file that does not parse, or of another version, is set aside (`set-aside/`) and the
+//   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside (`set-aside/`) and the
 //   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
 //   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 import { createHash } from 'node:crypto'
@@ -278,7 +278,12 @@ export class SavedIndex implements IndexAnswers {
           continue
         }
         const growing = growingOf(parse.kind, saved.dir, saved.name)
-        const value = growing?.load?.(parse.value) ?? null
+        let value: unknown = null
+        try {
+          value = growing?.load?.(parse.value) ?? null
+        } catch {
+          // Set aside below: a load that threw out of here would fail this question and every one after it.
+        }
         if (growing === null || value === null || parse.cursor === undefined) {
           broken = true
           break

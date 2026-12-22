@@ -109,7 +109,7 @@ call. One false finding objects to what the ticket of that PR asks for.
 - Ticket 06 (depth `low`): **do not change** — `stop: low`, kept share 0.38; `low` saves 10 % of the
   cost and loses 5 of 8 defects.
 
-## Repeat run: `control` against `c1`, December 2026 (draft)
+## Repeat run: `control` against `c1`, December 2026
 
 worfy-adaptive-rules ticket 18, second pass (folder `variants-18b`). The first pass (above) rejected
 `c1`, the core-and-specialisations Reviewer, on the stop rule: it kept 6 of the 8 known defects the
@@ -261,7 +261,10 @@ fires on a single swing.
   (#2352, #2413, #2418, #2841, plus #2247 and #2610) rather than a verdict.
 - New findings are unlabelled here; no false-finding rate is claimed.
 
-### Decision (draft, for the owner)
+### Decision (owner, 2026-12-22)
+
+`c1` is closed and the current Reviewer (`control`) stays. The paired run below (about 100 USD) is not made.
+The grounds:
 
 - `c1`: **no detectable difference** from `control` in recall, new findings or cost on the data in
   hand. The first pass's `stop: c1` rested on a swing of one or two PRs, the size of the control's own

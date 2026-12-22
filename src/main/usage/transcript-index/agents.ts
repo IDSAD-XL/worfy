@@ -19,6 +19,9 @@
 //   question that names the version before the current one gets a patch: what changed, and the place in its own copy
 //   of everything else (worfy-polish ticket 216). A Session of thousands of Subagents with one of them writing sends
 //   that one, and the main side copies, cuts and compares nothing else (KnownTrees; src/main/ipc/claude-home.ts).
+// - What is kept of a Session — its records, its listings and the answers made of them — is let go as a whole once no
+//   question asked about it for KEEP_ASKED_MS and all its files are past the horizon of the index on disk (HORIZON_MS):
+//   a Session still asked about, however old, would otherwise be read anew at every question (audit-2026-12-21 ticket 08).
 // - A long read gives the event loop back every SLICE_MS (setImmediate): the read in this thread, where no worker
 //   runs, never holds the main thread for long.
 //
@@ -43,6 +46,7 @@ import {
 } from '../../../shared/transcript/subagents'
 import { readNewLines, type TailCursor } from '../../claude-home/tail'
 import { inParallel, listDir, statOf, TAIL_CHUNK_BYTES, type Stamp, type Tail } from '../../work-track/transcripts'
+import { HORIZON_MS } from './store'
 
 /**
  * The id of the Session whose transcript is at `path`: the file name without `.jsonl`. The path is
@@ -65,6 +69,8 @@ export const MAX_WORKFLOW_RUNS = 200
 const AT_ONCE = 8
 /** How long a question holds the event loop before it gives it back, ms. */
 export const SLICE_MS = 8
+/** A Session asked about within this long is kept whatever the age of its files; the Sessions are looked over this often. */
+export const KEEP_ASKED_MS = 15 * 60_000
 
 /** The Subagent tree's part of a Session (src/shared/transcript/subagents.ts), as the main process completes it. */
 export interface SubagentTree {
@@ -129,6 +135,8 @@ export interface AgentFilesOptions {
   tail?: Tail
   /** The text of a meta file; readFile by default (a test fails a read). */
   readMeta?: (path: string) => Promise<string>
+  /** The clock, in ms; Date.now by default. */
+  now?: () => number
 }
 
 /** What every record has: its version among all records (`gen`), and the questions on it one at a time. */
@@ -175,6 +183,30 @@ interface Listing extends Kept {
   names: string[]
 }
 
+/** What is kept of one Session: the records of its files by path, its listings by folder, and what was made of them. */
+interface SessionRecords {
+  /** When a question last asked about it. */
+  askedAt: number
+  threads: Map<string, ThreadRecord>
+  agents: Map<string, AgentRecord>
+  journals: Map<string, JournalRecord>
+  metas: Map<string, MetaRecord>
+  listings: Map<string, Listing>
+  answers: Map<string, { fingerprint: string; version: string; answer: unknown }>
+  /** The Subagent tree: the current one, and the one before it that a patch is made against. */
+  tree: KeptTree | undefined
+  /** What was made of records, by what it is (`once`): kept while the key — the gens of its records — holds. */
+  made: Map<string, { key: string; value: unknown }>
+}
+
+/** Whether a file of the Session was last written at `horizon` or later. */
+function writtenSince({ threads, agents, journals, metas }: SessionRecords, horizon: number): boolean {
+  for (const records of [threads, agents, journals, metas]) {
+    for (const { stamp } of records.values()) if (stamp != null && stamp.mtimeMs >= horizon) return true
+  }
+  return false
+}
+
 const sameStamp = (a: Stamp | null | undefined, b: Stamp | null): boolean =>
   a !== undefined && (a === null || b === null ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs && a.isFile === b.isFile)
 
@@ -197,16 +229,10 @@ export class AgentFiles {
   private readonly fs: AgentFs
   private readonly tail: Tail
   private readonly readMeta: (path: string) => Promise<string>
-  private readonly threads = new Map<string, ThreadRecord>()
-  private readonly agents = new Map<string, AgentRecord>()
-  private readonly journals = new Map<string, JournalRecord>()
-  private readonly metas = new Map<string, MetaRecord>()
-  private readonly listings = new Map<string, Listing>()
-  private readonly answers = new Map<string, { fingerprint: string; version: string; answer: unknown }>()
-  /** The Subagent trees, by Session: the current one, and the one before it that a patch is made against. */
-  private readonly trees = new Map<string, KeptTree>()
-  /** What was made of records, by what it is (`once`): kept while the key — the gens of its records — holds. */
-  private readonly made = new Map<string, { key: string; value: unknown }>()
+  private readonly now: () => number
+  /** What is kept of each Session, by the folder of its Subagents. */
+  private readonly sessions = new Map<string, SessionRecords>()
+  private lookedOverAt: number
   /** A Subagent's file as an agent of a workflow run, by its file: kept while the run's journal holds. */
   private readonly inRuns = new WeakMap<SubagentFile, { gen: number; runId: string; file: SubagentFile }>()
   /** Tells the versions of this instance from those of another (a worker started again). */
@@ -219,6 +245,8 @@ export class AgentFiles {
     this.fs = options.fs ?? plainAgentFs
     this.tail = options.tail ?? readNewLines
     this.readMeta = options.readMeta ?? ((path) => readFile(path, 'utf8'))
+    this.now = options.now ?? Date.now
+    this.lookedOverAt = this.now()
   }
 
   /** Bytes read so far from transcripts and journals (meta files aside): asking again costs what was appended. */
@@ -231,15 +259,16 @@ export class AgentFiles {
     this.fs.begin?.()
     const slice = slicer()
     const folder = subagentsFolder(path)
-    const thread = await this.thread(path, slice)
+    const session = this.session(folder)
+    const thread = await this.thread(session, path, slice)
     const used: Kept[] = [thread]
-    const own = await this.agentFiles(folder, used, slice)
-    const runs = await this.listing(join(folder, WORKFLOWS))
+    const own = await this.agentFiles(session, folder, used, slice)
+    const runs = await this.listing(session, join(folder, WORKFLOWS))
     used.push(runs)
     const runIds = runs.names.filter((name) => WORKFLOW_RUN_ID.test(name)).sort().slice(0, MAX_WORKFLOW_RUNS)
     const ofRuns: (() => SubagentFile[])[] = []
-    for (const runId of runIds) ofRuns.push(await this.runFiles(join(folder, WORKFLOWS, runId), runId, used, slice))
-    return this.versionedTree(path, used, known, () => ({ signals: thread.signals.slice(), files: [...own.map((file) => file()).flat(), ...ofRuns.flatMap((run) => run())] }))
+    for (const runId of runIds) ofRuns.push(await this.runFiles(session, join(folder, WORKFLOWS, runId), runId, used, slice))
+    return this.versionedTree(session, used, known, () => ({ signals: thread.signals.slice(), files: [...own.map((file) => file()).flat(), ...ofRuns.flatMap((run) => run())] }))
   }
 
   /** The Binding signals of the Session whose transcript is at `path` and of its Subagents; no answer when `known` is current. */
@@ -247,8 +276,9 @@ export class AgentFiles {
     this.fs.begin?.()
     const slice = slicer()
     const folder = subagentsFolder(path)
-    const thread = await this.thread(path, slice)
-    const listing = await this.listing(folder)
+    const session = this.session(folder)
+    const thread = await this.thread(session, path, slice)
+    const listing = await this.listing(session, folder)
     const used: Kept[] = [thread, listing]
     const agentIds = listing.names.flatMap((name) => {
       const match = AGENT_FILE.exec(name)
@@ -256,12 +286,12 @@ export class AgentFiles {
     })
     agentIds.sort()
     const records = await inParallel(agentIds, AT_ONCE, async (agentId) => {
-      const record = await this.agent(join(folder, `agent-${agentId}.jsonl`), agentId, slice)
+      const record = await this.agent(session, join(folder, `agent-${agentId}.jsonl`), agentId, slice)
       await slice()
       return record
     })
     used.push(...records)
-    return this.versioned(`bindings\0${path}`, used, known, () => ({
+    return this.versioned(session, 'bindings', used, known, () => ({
       session: thread.binding.signals,
       subagents: records.flatMap((record) => (isFile(record) ? [{ agentId: record.agentId, signals: record.binding.signals }] : [])),
     }))
@@ -271,35 +301,53 @@ export class AgentFiles {
   async bindingFile(path: string, subagent: boolean): Promise<AgentSignals> {
     this.fs.begin?.()
     const slice = slicer()
-    if (!subagent) return (await this.thread(path, slice)).binding.signals
+    if (!subagent) return (await this.thread(this.session(subagentsFolder(path)), path, slice)).binding.signals
     const agentId = AGENT_FILE.exec(lastPathSegment(path))?.[1] ?? transcriptSessionId(path)
-    return (await this.agent(path, agentId, slice)).binding.signals
+    return (await this.agent(this.session(dirname(path)), path, agentId, slice)).binding.signals
+  }
+
+  /** What is kept of the Session whose Subagents are in `folder`, asked about now; before it, the old ones are let go. */
+  private session(folder: string): SessionRecords {
+    const now = this.now()
+    if (now - this.lookedOverAt >= KEEP_ASKED_MS) {
+      this.lookedOverAt = now
+      for (const [key, session] of this.sessions) {
+        if (key !== folder && now - session.askedAt >= KEEP_ASKED_MS && !writtenSince(session, now - HORIZON_MS)) this.sessions.delete(key)
+      }
+    }
+    let session = this.sessions.get(folder)
+    if (session === undefined) {
+      session = { askedAt: now, threads: new Map(), agents: new Map(), journals: new Map(), metas: new Map(), listings: new Map(), answers: new Map(), tree: undefined, made: new Map() }
+      this.sessions.set(folder, session)
+    }
+    session.askedAt = now
+    return session
   }
 
   /** The answer of `key` made of `used`: the one kept while none of them changed, a new version otherwise. */
-  private versioned<T>(key: string, used: readonly Kept[], known: string | null, make: () => T): Versioned<T> {
+  private versioned<T>(session: SessionRecords, key: string, used: readonly Kept[], known: string | null, make: () => T): Versioned<T> {
     const fingerprint = fingerprintOf(used)
-    let kept = this.answers.get(key)
+    let kept = session.answers.get(key)
     if (kept === undefined || kept.fingerprint !== fingerprint) {
       kept = { fingerprint, version: `${this.epoch}.${++this.versions}`, answer: make() }
-      this.answers.set(key, kept)
+      session.answers.set(key, kept)
     }
     return { version: kept.version, answer: kept.version === known ? null : (kept.answer as T) }
   }
 
   /**
-   * The Subagent tree of the Session at `path` made of `used`: the one kept while none of them changed, and while every
+   * The Subagent tree of `session` made of `used`: the one kept while none of them changed, and while every
    * signal and file of a new one is the same object as before; a new version otherwise. A question that names the
    * version before gets the patch against it.
    */
-  private versionedTree(path: string, used: readonly Kept[], known: string | null, make: () => SubagentTree): VersionedTree {
+  private versionedTree(session: SessionRecords, used: readonly Kept[], known: string | null, make: () => SubagentTree): VersionedTree {
     const fingerprint = fingerprintOf(used)
-    let kept = this.trees.get(path)
+    let kept = session.tree
     if (kept === undefined || kept.fingerprint !== fingerprint) {
       const tree = make()
       if (kept !== undefined && sameItems(kept.tree.signals, tree.signals) && sameItems(kept.tree.files, tree.files)) kept = { ...kept, fingerprint }
       else kept = { fingerprint, version: `${this.epoch}.${++this.versions}`, tree, before: kept === undefined ? null : { version: kept.version, tree: kept.tree } }
-      this.trees.set(path, kept)
+      session.tree = kept
     }
     const { version, tree, before } = kept
     if (version === known) return { version, answer: null }
@@ -310,20 +358,20 @@ export class AgentFiles {
   }
 
   /** What `make` makes, kept by `id` while `key` holds: the same object, not a new one, for records that did not change. */
-  private once<T>(id: string, key: string, make: () => T): T {
-    const kept = this.made.get(id)
+  private once<T>(session: SessionRecords, id: string, key: string, make: () => T): T {
+    const kept = session.made.get(id)
     if (kept !== undefined && kept.key === key) return kept.value as T
     const value = make()
-    this.made.set(id, { key, value })
+    session.made.set(id, { key, value })
     return value
   }
 
   /** The names of `dir`, kept; a change of them is a change of the listing. */
-  private async listing(dir: string): Promise<Listing> {
-    let listing = this.listings.get(dir)
+  private async listing(session: SessionRecords, dir: string): Promise<Listing> {
+    let listing = session.listings.get(dir)
     if (listing === undefined) {
       listing = { gen: 0, busy: Promise.resolve(), joined: undefined, names: [] }
-      this.listings.set(dir, listing)
+      session.listings.set(dir, listing)
     }
     const names = await this.fs.list(dir)
     const joined = names.join('/')
@@ -336,8 +384,8 @@ export class AgentFiles {
   }
 
   /** The Subagents of `folder`, as functions that make their files once the answer is new. */
-  private async agentFiles(folder: string, used: Kept[], slice: () => Promise<void>): Promise<(() => SubagentFile[])[]> {
-    const listing = await this.listing(folder)
+  private async agentFiles(session: SessionRecords, folder: string, used: Kept[], slice: () => Promise<void>): Promise<(() => SubagentFile[])[]> {
+    const listing = await this.listing(session, folder)
     used.push(listing)
     const kinds = new Map<string, { transcript: boolean; meta: boolean }>()
     for (const name of listing.names) {
@@ -351,8 +399,8 @@ export class AgentFiles {
     }
     const sorted = [...kinds].sort(([a], [b]) => a.localeCompare(b))
     const read = await inParallel(sorted, AT_ONCE, async ([agentId, has]) => {
-      const meta = has.meta ? await this.meta(join(folder, `agent-${agentId}.meta.json`)) : null
-      const transcript = has.transcript ? await this.agent(join(folder, `agent-${agentId}.jsonl`), agentId, slice) : null
+      const meta = has.meta ? await this.meta(session, join(folder, `agent-${agentId}.meta.json`)) : null
+      const transcript = has.transcript ? await this.agent(session, join(folder, `agent-${agentId}.jsonl`), agentId, slice) : null
       await slice()
       return { agentId, meta, transcript }
     })
@@ -362,7 +410,7 @@ export class AgentFiles {
     }
     // Made again only when its meta or its transcript changed: the gens of both records are the key.
     return read.map(({ agentId, meta, transcript }) => () =>
-      this.once(`${folder}\0${agentId}`, `${meta?.gen ?? '-'}:${transcript?.gen ?? '-'}`, () => {
+      this.once(session, `${folder}\0${agentId}`, `${meta?.gen ?? '-'}:${transcript?.gen ?? '-'}`, () => {
         const hasMeta = meta !== null && isFile(meta)
         if (transcript === null || !isFile(transcript)) return hasMeta ? [emptySubagentFile(agentId, meta.meta)] : []
         const file: SubagentFile = { ...transcript.file, meta: emptySubagentFile(agentId, hasMeta ? meta.meta : null).meta }
@@ -374,15 +422,15 @@ export class AgentFiles {
   }
 
   /** The agents of one workflow run: their files, and the run's journal (an agent it names may have no file yet). */
-  private async runFiles(dir: string, runId: string, used: Kept[], slice: () => Promise<void>): Promise<() => SubagentFile[]> {
-    const journal = await this.journal(join(dir, JOURNAL), slice)
+  private async runFiles(session: SessionRecords, dir: string, runId: string, used: Kept[], slice: () => Promise<void>): Promise<() => SubagentFile[]> {
+    const journal = await this.journal(session, join(dir, JOURNAL), slice)
     used.push(journal)
-    const files = await this.agentFiles(dir, used, slice)
+    const files = await this.agentFiles(session, dir, used, slice)
     return () => {
       const made = files.flatMap((file) => file())
       const seen = new Set(made.map((file) => file.agentId))
       for (const agentId of journal.agents.keys()) {
-        if (!seen.has(agentId) && AGENT_ID.test(agentId)) made.push(this.once(`${dir}\0${agentId}\0journal`, String(journal.gen), () => emptySubagentFile(agentId, null)))
+        if (!seen.has(agentId) && AGENT_ID.test(agentId)) made.push(this.once(session, `${dir}\0${agentId}\0journal`, String(journal.gen), () => emptySubagentFile(agentId, null)))
       }
       return made.map((file) => {
         // The same file in the same run with the journal as it was: the agent it made before.
@@ -396,11 +444,11 @@ export class AgentFiles {
   }
 
   /** The record of a Session's own transcript, read up to its end. */
-  private thread(path: string, slice: () => Promise<void>): Promise<ThreadRecord> {
-    let record = this.threads.get(path)
+  private thread(session: SessionRecords, path: string, slice: () => Promise<void>): Promise<ThreadRecord> {
+    let record = session.threads.get(path)
     if (record === undefined) {
       record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, calls: new Set(), signals: [], binding: emptySignalState() }
-      this.threads.set(path, record)
+      session.threads.set(path, record)
     }
     return this.lines(path, record, slice, {
       reset: (thread) => {
@@ -417,11 +465,11 @@ export class AgentFiles {
   }
 
   /** The record of a Subagent's transcript, read up to its end. */
-  private agent(path: string, agentId: string, slice: () => Promise<void>): Promise<AgentRecord> {
-    let record = this.agents.get(path)
+  private agent(session: SessionRecords, path: string, agentId: string, slice: () => Promise<void>): Promise<AgentRecord> {
+    let record = session.agents.get(path)
     if (record === undefined) {
       record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, agentId, file: emptySubagentFile(agentId, null, true), binding: emptySignalState() }
-      this.agents.set(path, record)
+      session.agents.set(path, record)
     }
     return this.lines(path, record, slice, {
       reset: (agent) => {
@@ -436,11 +484,11 @@ export class AgentFiles {
   }
 
   /** The record of a run's journal, read up to its end. */
-  private journal(path: string, slice: () => Promise<void>): Promise<JournalRecord> {
-    let record = this.journals.get(path)
+  private journal(session: SessionRecords, path: string, slice: () => Promise<void>): Promise<JournalRecord> {
+    let record = session.journals.get(path)
     if (record === undefined) {
       record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, agents: new Map() }
-      this.journals.set(path, record)
+      session.journals.set(path, record)
     }
     return this.lines(path, record, slice, {
       reset: (journal) => {
@@ -454,11 +502,11 @@ export class AgentFiles {
    * A Subagent's meta file, read again when its stamp changed or its last read failed: null when missing, too big, half
    * written or not JSON. A read that failed keeps what was known of it.
    */
-  private meta(path: string): Promise<MetaRecord> {
-    let record = this.metas.get(path)
+  private meta(session: SessionRecords, path: string): Promise<MetaRecord> {
+    let record = session.metas.get(path)
     if (record === undefined) {
       record = { gen: 0, busy: Promise.resolve(), stamp: undefined, unread: false, meta: null }
-      this.metas.set(path, record)
+      session.metas.set(path, record)
     }
     const meta = record
     return this.locked(meta, async () => {
