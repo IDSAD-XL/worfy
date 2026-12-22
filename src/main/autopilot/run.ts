@@ -1263,6 +1263,8 @@ export class Autopilot {
   private readonly looked = new Set<string>()
   /** The Projects continueCutOff was called for: it acts once per launch of the app. */
   private readonly tookUp = new Set<string>()
+  /** The Projects the start of the app comes to (readCutOffs); null until it says so. A cut-off Run of any other waits for a person. */
+  private atStart: ReadonlySet<string> | null = null
   /** The Projects continueCutOff is done with: whether a restart cut off a Run of them is known (claim). */
   private readonly known = new Set<string>()
   /** The wait for the Linked machines (followLink), and its one use at the start of the app; null without them. */
@@ -2149,11 +2151,7 @@ export class Autopilot {
       const cut = this.cutOffs.get(projectId)
       if (cut?.byItself === undefined || this.quitting) return this.state(projectId)
       this.takeUp(projectId, cut)
-      if (cut.paused !== true) await this.waitForLinked()
-      // A person's Resume or Discard came first.
-      if (this.cutOffs.get(projectId) !== cut || cut.byItself === undefined || this.quitting) return this.state(projectId)
-      if (this.heldByPause(projectId, cut)) return this.state(projectId)
-      return await this.continueByItself(projectId, cut)
+      return await this.goOn(projectId, cut)
     } finally {
       // From here on claim() knows: the Run goes on, or stays cut off.
       this.known.add(projectId)
@@ -2165,6 +2163,7 @@ export class Autopilot {
    * resumed or discarded, while another one waits for the Linked machines (src/main/ipc/autopilot.ts, continueCutOffRuns).
    */
   async readCutOffs(projectIds: readonly string[]): Promise<void> {
+    this.atStart = new Set(projectIds)
     for (const projectId of projectIds) {
       // One that fails stops neither the others nor continueCutOff, which throws it.
       await this.look(projectId).catch(() => undefined)
@@ -2185,7 +2184,17 @@ export class Autopilot {
     if (this.deps.paused?.(projectId) !== true) return false
     cut.paused = true
     this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
+    // The machines' time runs from the start of the app: a lift later on waits for what is left of it.
+    void this.waitForLinked()
     return true
+  }
+
+  /** `cut` goes on by itself once the Linked machines had their time, unless a Resume, a Discard, a pause or the quit came first. */
+  private async goOn(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
+    if (cut.paused !== true) await this.waitForLinked()
+    if (this.cutOffs.get(projectId) !== cut || cut.byItself === undefined || this.quitting) return this.state(projectId)
+    if (this.heldByPause(projectId, cut)) return this.state(projectId)
+    return this.continueByItself(projectId, cut)
   }
 
   /** continueRun without a person who would see its error: the Run stays cut off with it, for Resume or Discard (worfy-polish ticket 287). */
@@ -2265,23 +2274,27 @@ export class Autopilot {
     }
     const cut: CutOffRun = { checkpoint, events, message: null }
     const continued = events.flatMap((event) => (event.kind === 'run-continued' ? [Date.parse(event.at)] : []))
+    // A Project added after the start of the app: nothing takes its Run up.
+    const comes = this.atStart === null || this.atStart.has(projectId) || this.tookUp.has(projectId)
     // The journal's times are the wall clock's, so the hour is too.
-    if (restartDecision({ cutAt: Date.parse(checkpoint.cutOff.at), continued, now: Date.now() }) === 'continue') cut.byItself = 'may'
+    if (comes && restartDecision({ cutAt: Date.parse(checkpoint.cutOff.at), continued, now: Date.now() }) === 'continue') cut.byItself = 'may'
     this.cutOffs.set(projectId, cut)
     if (cut.byItself === undefined) this.publish(projectId)
   }
 
   /**
    * The pause of the Project may have been lifted (worfy-polish ticket 183): the Run it held at the start of the app goes
-   * on by itself, as it would have there. Resume and Discard act on it during the pause as on any cut-off Run; a Run
-   * that goes on already is not touched by a pause. Answers the state.
+   * on by itself, as it would have there, the wait for the Linked machines included. Resume and Discard act on it during
+   * the pause as on any cut-off Run; a Run that goes on already is not touched by a pause. Answers the state.
    */
   async pauseLifted(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
     if (cut?.paused !== true || this.quitting || this.deps.paused?.(projectId) === true) return this.state(projectId)
     cut.paused = false
     cut.message = null
-    return this.continueByItself(projectId, cut)
+    cut.byItself = 'goes'
+    this.publish(projectId)
+    return this.goOn(projectId, cut)
   }
 
   /** Resume (worfy-continuity ticket 06): the Project's Run a restart cut off goes on (continueRun); answers the state. */

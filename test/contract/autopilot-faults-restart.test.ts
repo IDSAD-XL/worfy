@@ -289,7 +289,7 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     h.setPaused(false)
     const lifted = autopilot.pauseLifted(PROJECT)
     // Its checks may still refuse it.
-    expect(autopilot.claim(PROJECT)).toBe('cut-off')
+    expect(autopilot.claim(PROJECT)).toBe('unknown')
     expect(await lifted).toMatchObject({ status: 'running', epic: EPIC })
     expect(autopilot.claim(PROJECT)).toBe('owns')
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
@@ -1253,6 +1253,8 @@ describe('a cut-off Run and what else happens to its Epic (audit-2026-12-21 tick
     const first = autopilot.continueCutOff(PROJECT)
     await until(() => waits.length === 1, 'the wait for the Linked machines')
     expect(autopilot.state(SECOND)).toMatchObject({ run: SECOND_RUN, cutOff: { after: 'update', goesOn: true } })
+    // The windows were told so, of both.
+    for (const id of [PROJECT, SECOND]) expect(h.states.filter((state) => state.projectId === id).at(-1)?.cutOff).toMatchObject({ goesOn: true })
     await expect(autopilot.start(SECOND, EPIC)).rejects.toThrow(CUT_OFF_WAITS)
     studio.push(EPIC)
     limit()
@@ -1277,6 +1279,80 @@ describe('a cut-off Run and what else happens to its Epic (audit-2026-12-21 tick
     const starts = await Promise.all([h.start(), h.start()])
     expect(starts).toEqual([{ refusal: null }, { refusal: `Autopilot is already running in this Project (Epic ${EPIC}): stop it first` }])
     await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a pause lifted before the Linked machines are connected: the Run waits for them, for what is left of the one wait, and is refused when Studio runs the Epic (worfy-polish ticket 287)', async () => {
+    const { h, autopilot, studio, asked } = await cutOffWithStudio()
+    let met = (): void => undefined
+    const waits: number[] = []
+    autopilot.followLink((limitMs) => {
+      waits.push(limitMs)
+      return new Promise<void>((resolve) => (met = resolve))
+    })
+    h.setPaused(true)
+    await autopilot.readCutOffs([PROJECT])
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ message: 'The Project is paused: the Run goes on when the Project is resumed' })
+    // The machines' time runs from the start of the app, not from the lift.
+    expect(waits).toHaveLength(1)
+
+    h.setPaused(false)
+    const lifted = autopilot.pauseLifted(PROJECT)
+    // A continuation begins in the same call when it does not wait.
+    expect(autopilot.running(PROJECT)).toBe(false)
+    expect(h.states.at(-1)).toMatchObject({ projectId: PROJECT, cutOff: { after: 'quit', goesOn: true }, message: null })
+    studio.push(EPIC)
+    expect(asked).toEqual([])
+    met()
+    expect(await lifted).toMatchObject({ cutOff: { after: 'quit' }, message: ELSEWHERE })
+    expect(waits).toHaveLength(1)
+    expect(h.kinds(1)).not.toContain('run-continued')
+  })
+
+  it('what comes during the wait after the lift of a pause decides: a Discard, a new pause until its own lift, the quit (worfy-polish ticket 287)', async () => {
+    for (const how of ['discard', 'pause', 'quit'] as const) {
+      const { h, autopilot, before } = await cutOffWithStudio()
+      let met = (): void => undefined
+      autopilot.followLink(() => new Promise<void>((resolve) => (met = resolve)))
+      await waitsForPerson(h, autopilot)
+      h.setPaused(false)
+      const lifted = autopilot.pauseLifted(PROJECT)
+      if (how === 'discard') expect(await autopilot.discardCutOff(PROJECT)).toMatchObject({ reason: 'discarded' })
+      if (how === 'pause') h.setPaused(true)
+      if (how === 'quit') autopilot.suspendAll()
+      met()
+      const state = await lifted
+      expect(state.status).toBe('stopped')
+      expect(h.kinds(1)).not.toContain('run-continued')
+      if (how === 'discard') expect(state).toMatchObject({ reason: 'discarded' })
+      else expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+      if (how !== 'pause') continue
+      expect(state).toMatchObject({ cutOff: { after: 'quit' }, message: 'The Project is paused: the Run goes on when the Project is resumed' })
+      h.setPaused(false)
+      expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ status: 'running' })
+      await goesOn(h, autopilot)
+    }
+  })
+
+  it('a Project added after the start of the app: a start refused for its cut-off Run tells the windows of it, for Resume or Discard; one the start of the app comes to is told only once it goes on (worfy-polish ticket 287)', async () => {
+    const added = await cutOffWithStudio(secondCutOff)
+    const toldOf = (h: FaultRun) => h.states.filter((state) => state.projectId === SECOND).map((state) => state.cutOff)
+    await added.autopilot.readCutOffs([PROJECT])
+    await expect(added.autopilot.start(SECOND, EPIC)).rejects.toThrow(CUT_OFF_WAITS)
+    expect(toldOf(added.h)).toEqual([{ at: expect.any(Number) as number, after: 'update' }])
+    expect(added.autopilot.claim(SECOND)).toBe('cut-off')
+    expect(await added.autopilot.discardCutOff(SECOND)).toMatchObject({ reason: 'discarded' })
+
+    const there = await cutOffWithStudio(secondCutOff)
+    const read = there.autopilot.readCutOffs([PROJECT, SECOND])
+    await expect(there.autopilot.start(SECOND, EPIC)).rejects.toThrow(CUT_OFF_WAITS)
+    await read
+    expect(toldOf(there.h)).toEqual([{ at: expect.any(Number) as number, after: 'update', goesOn: true }])
+
+    // Added while the journals of the others were read: the start of the app comes to it all the same.
+    const late = await cutOffWithStudio(secondCutOff)
+    await late.autopilot.readCutOffs([PROJECT])
+    late.studio.push(EPIC)
+    expect(await late.autopilot.continueCutOff(SECOND)).toMatchObject({ cutOff: { after: 'update' }, message: ELSEWHERE })
   })
 
   it('Resume or Discard during the wait for the Linked machines decides: the start of the app does not continue the Run after it (worfy-polish ticket 287)', async () => {

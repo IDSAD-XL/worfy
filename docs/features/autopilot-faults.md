@@ -99,8 +99,9 @@ new Session's queue. The Wave and the stop message leave the queue.
 **The agent's process dies before it begins a turn.** The run stops with `session-error`, and the message the process had
 taken is not sent again by itself. A person's message goes back to the front of the queue, held, with what waited behind it,
 and stands in the person's Session after the run until **Send queued**. What the run itself sent (the Wave command, the gate
-queue, a set-aside, the stop message, a continuation after a wait) stays out of that queue, so no Wave goes after the
-run has ended: the next run sends its own.
+queue, a set-aside, the stop message, a continuation after a wait) does not go back to that queue, so no Wave goes after
+the run has ended: the next run sends its own. One exception: a continuation after a wait that still stood in the queue
+behind a person's message, not taken by the process yet, stays there, held, with that message.
 
 The next run of the same Epic takes the Tickets interrupted by a Force stop into its first Wave, if they are still in work
 (claimed, or open with a worktree branch whose read failed, which may hold the claim), even when nothing else is ready. So it does after a run that stopped with `session-error` during a Wave: the implementers
@@ -213,7 +214,9 @@ When worfy starts, the newest cut-off run of each Project goes on by itself, und
    nothing, and Resume never waits. The journals of all Projects are read before the wait. During it a run that will go on
    shows `cut off by restart · 14:05 · goes on`, with Resume and Discard beside it and no toast or Ask: either of the two
    decides at once, and the run does not go on by itself after that. A start of another run in its Project is refused, also
-   when it comes before the journals are read: such a start reads its Project's journal first.
+   when it comes before the journals are read: such a start reads its Project's journal first. In a Project added
+   after the start of the app that start finds the cut-off run, and the run waits for Resume or Discard: it does not go on
+   by itself.
 
 **A continuation that fails** leaves the run cut off, with the error in its status line and Resume and Discard beside it.
 This holds for an error before the first line, such as a journal that cannot be opened, and for a refusal after
@@ -237,7 +240,7 @@ a second Discard during a Discard.
 
 **A paused Project.** A cut-off run of a [paused Project](projects.md#the-pause-of-a-project) does not go on by itself either: it stays cut off with
 "The Project is paused: the Run goes on when the Project is resumed", and Resume and Discard work. When the pause is
-lifted it goes on as above. A second restart during the pause decides by the hour rule anew. A run under way is not
+lifted it goes on as above, after what is left of the wait for the Linked machines. A second restart during the pause decides by the hour rule anew. A run under way is not
 touched by the pause: it sends its next Waves, and its own Stop ends it.
 
 On a Linked machine, Resume and Discard need full access, as Start Autopilot does: `autopilot.resume` and
