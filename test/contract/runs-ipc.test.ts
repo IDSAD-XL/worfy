@@ -14,6 +14,7 @@ import { accessOffRefusal, createLinkIpc, LinkPeer } from '../../src/main/link/i
 import { accessOf, IPC_CHANNEL_PREFIX, useOf } from '../../src/shared/ipc/channels'
 import { diffRunView, runPatchSchema, runsChanged, runsClose, runsList, runsOpen, runsPatched, runsRetry, runViewSchema, type RunView } from '../../src/shared/ipc/runs'
 import type { AccessLevel } from '../../src/shared/ipc/link'
+import { NO_MASKING } from '../no-masking'
 
 const MACHINE = 'Studio'
 const RUN = '2026-10-17T22-29-32-707Z-58e783'
@@ -69,7 +70,7 @@ afterEach(() => {
 
 async function linked(level: AccessLevel) {
   const stub = stubService()
-  const adapter = await createLinkIpc({ modules: { './runs.ts': async () => runsHandlers(async () => stub.service) }, isLinked: () => true })
+  const adapter = await createLinkIpc({ modules: { './runs.ts': async () => runsHandlers(async () => stub.service, () => [{ id: PROJECT, path: '/demo' }], () => NO_MASKING) }, isLinked: () => true })
   const got: [string, unknown][] = []
   const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: (channel, payload) => got.push([channel, payload]), local: () => ({ id: 'here', name: MACHINE, protocol: 1, build: 'test' }), warn: () => undefined })
   peer.setAccess(level)
@@ -154,7 +155,7 @@ describe('the runs channels of a window', () => {
     const stub = stubService()
     const listeners = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
     const ipc: IpcMainLike = { handle: (channel, listener) => listeners.set(channel, listener) }
-    await registerIpc(ipc, { modules: { './runs.ts': () => Promise.resolve(runsHandlers(async () => stub.service)) }, isTrustedSender: (url) => url === APP_URL })
+    await registerIpc(ipc, { modules: { './runs.ts': () => Promise.resolve(runsHandlers(async () => stub.service, () => [{ id: PROJECT, path: '/demo' }], () => NO_MASKING)) }, isTrustedSender: (url) => url === APP_URL })
     const sender = { id: 'window-1' as ClientId, send: () => undefined, isDestroyed: () => false, once: () => undefined }
     const call = (channel: string, input: unknown) => listeners.get(IPC_CHANNEL_PREFIX + channel)!({ senderFrame: { url: APP_URL }, sender } as unknown as IpcMainInvokeEvent, input)
     return { stub, call }

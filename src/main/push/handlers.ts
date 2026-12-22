@@ -1,8 +1,9 @@
 // The handlers of a subscription of the push scheduler (scheduler.ts): its `watch…` channel opens it for the client that
 // calls and answers as the key is, its event carries each change, its `unwatch…` channel closes it. A Linked machine's
-// subscription is a key of its own: its answer is checked and cut as its calls are (src/main/link/caller.ts).
+// subscription is a key of its own: its answer is checked and cut as its calls are (src/main/link/caller.ts), and the
+// error of a read is masked as theirs is.
 import { clientOf, type Client, type NavigatingClient } from '../clients'
-import { isRemoteCall } from '../link/caller'
+import { errorForLinked, isRemoteCall } from '../link/caller'
 import type { PushPatch } from '../../shared/push'
 import type { PushScheduler, PushSend, PushSource, PushUpdate } from './scheduler'
 
@@ -42,13 +43,22 @@ export interface PushPatches<I, T, P> {
 export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, source, send, patches }: PushChannel<I, T, P>) {
   type Context = { event: { readonly sender?: unknown } }
   const keyOf = (input: I, remote: boolean): string => JSON.stringify([channel, remote, input])
+  /** `run`, and what it throws with its words masked for a Linked machine that subscribed to `input`. */
+  const maskingErrors = async <R>(input: I, run: () => R | Promise<R>): Promise<R> => {
+    try {
+      return await run()
+    } catch (error) {
+      throw new Error(errorForLinked(input, error instanceof Error ? error.message : String(error)), { cause: error })
+    }
+  }
   return {
     // Not async: the subscription is there before anything waits, so calls of one client keep their order.
     watch: (input: I, { event }: Context): Promise<PushUpdate<T>> => {
       const client = clientOf(event) as NavigatingClient | undefined
       if (client === undefined) throw new Error('the call came from no client')
       const remote = isRemoteCall(event)
-      const { allowed, ...read } = source(input, remote ? REMOTE : LOCAL)
+      const { allowed, ...asked } = source(input, remote ? REMOTE : LOCAL)
+      const read = remote ? { ...asked, read: (fresh: boolean) => maskingErrors(input, () => asked.read(fresh)) } : asked
       const to: PushSend<T> = (update, out, given) => {
         // The subscriber has the answer of `given`, and a newer one is ok too: what changed is enough.
         const patch = (): PushPatch<P> | null =>
@@ -70,7 +80,7 @@ export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, so
         send(over, input, update)
         return fits
       }
-      return push.open(client, keyOf(input, remote), { channel, ...read, ...(remote && allowed !== undefined ? { allowed } : {}) }, to)
+      return push.open(client, keyOf(input, remote), { channel, ...read, ...(remote && allowed !== undefined ? { allowed: () => maskingErrors(input, allowed) } : {}) }, to)
     },
     unwatch: (input: I, { event }: Context): { closed: boolean } => {
       const client = clientOf(event)

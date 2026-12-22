@@ -161,6 +161,8 @@ export interface AskSourceRequest {
   text: string
   /** The tool that asks to run the command `text`: named before it, and masked apart from it. */
   tool?: string
+  /** The network access a request without a command asks for: named in place of `text`, its host masked apart. */
+  network?: { host: string; protocol: string }
 }
 
 /** What a Product Session's turn shows: whether it waits for the owner (Q51). */
@@ -353,6 +355,10 @@ const plural = (count: number, one: string, many: string): string => `${count} $
  */
 type Draft = Omit<Ask, 'verb' | 'text'> & { text: string | ((mask: (text: string) => string) => string) }
 
+/** An open request in words: a request for network access as its card names it (PermissionCard). */
+const requestWords = ({ text, tool, network }: AskSourceRequest): Exclude<Draft['text'], string> =>
+  network === undefined ? (mask) => `${tool === undefined ? '' : `${mask(tool)}: `}${mask(text)}` : (mask) => `Network access to ${mask(network.host)} (${network.protocol})`
+
 /** The Asks of one Project, in the order of the list (see the table at the top), their texts made by `words`. */
 export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[] {
   const drafts: Draft[] = []
@@ -364,7 +370,7 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
         id: `session:${session.id}:request:${request.requestId}`,
         kind: request.type === 'question' ? 'session-question' : 'permission',
         title: session.title,
-        text: (mask) => `${request.tool === undefined ? '' : `${mask(request.tool)}: `}${mask(request.text)}`,
+        text: requestWords(request),
         since: request.at,
         target: { kind: 'session', sessionId: session.id, requestId: request.requestId },
         answerHere: true,

@@ -189,6 +189,16 @@ export function setSessionFolders(source: (sessionId: string) => string | null):
   sessionFolder = source
 }
 
+let errorMasking: (input: unknown, error: string) => string = (_input, error) => error
+
+/** What masks the error of a Linked machine's call (worfy-polish ticket 290): src/main/ipc/agent.ts names its registry, before any call is answered. */
+export function setErrorMasking(source: (input: unknown, error: string) => string): void {
+  errorMasking = source
+}
+
+/** The words of an error of a call from a Linked machine with `input`, as that machine gets them (errorTextForLinked, src/main/agent/client-events.ts). */
+export const errorForLinked = (input: unknown, error: string): string => errorMasking(input, error)
+
 /**
  * The Project local to this Machine whose root holds `path`; null when none. A relative path is
  * taken from main's working folder, as the handlers that get it (fs, `git -C`) take it. The path is

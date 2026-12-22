@@ -295,11 +295,12 @@ Notes on the table:
 #### On a Linked machine
 
 A window on a Linked machine shows that Machine's Schedules of the Projects it sees, under "Schedules run only on <name>
-while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With
-Full access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
-Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its
-Machine only is not shown. A notification of a run that has a Session goes to the Linked machines as a note of that
-Session ([Link](link.md)).
+while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With Full
+access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
+Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its Machine
+only is not shown. The prompt and the reasons in the History show placeholders in place of the values Masking hides
+([Masking](masking.md)); the name of a Schedule goes as it is. A notification of a run that has a Session goes to the
+Linked machines as a note of that Session ([Link](link.md)).
 
 #### Windows
 

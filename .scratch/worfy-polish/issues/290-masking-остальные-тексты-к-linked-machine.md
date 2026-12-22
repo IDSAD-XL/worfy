@@ -1,7 +1,8 @@
 # 290 — Masking: остальные тексты Session, которые уходят на Linked machine как есть
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T14:09Z
+Branch: worfy-polish/290
 Blocked by: 272
 Source: отчёт PR #3263 (worfy-polish/272), находки вне diff-а, 2026-12-22
 

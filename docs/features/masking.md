@@ -43,20 +43,23 @@ it is.
 
 **Where it masks.** Every text worfy gives an agent goes through one point: the message of a Session, typed or pasted
 into the input field, sent by a Card, by Autopilot, by the Orchestrator or from a Linked machine, for Claude Code and
-Codex alike. An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never
-written. A text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice:
-its real values never go. A Session whose folder is in no Project is not masked.
+Codex alike. What the person types into "Other" of a question goes through it too, on the Machine of the Session and
+from a Linked machine, by the Session's own rules; the options picked are the agent's own words and go back as they are.
+An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. A
+text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real
+values never go. A Session whose folder is in no Project is not masked.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
 masked whole, and a key or a card number in the name of the slash command is masked all the same.
 
-**The line for the model.** The first message of a Session that carries a placeholder ends with one line: values
-written as `‹TYPE_N›` were hidden on purpose, keep each as it is and never guess the real value. A slash command stays
-first. The line goes to the model only: the chat shows the message without it — a slash command's arguments too —, live
-and when the history of a Claude Code or Codex Session (a fork made with Fork from here too) is opened again; the name
-of a Codex Session and the Flight Recorder's search for a Wave's prompt leave it out. The same sentence anywhere but at
-the end of the message, or ending a message with no placeholder and no attached file, is the person's own and stays.
+**The line for the model.** The first message of a Session that carries a placeholder ends with one line: values written
+as `‹TYPE_N›` were hidden on purpose, keep each as it is and never guess the real value. A slash command stays first.
+The line goes to the model only: the chat shows the message without it — a slash command's arguments too —, live and
+when the history of a Claude Code or Codex Session (a fork made with Fork from here too) is opened again; the name of a
+Codex Session and the Flight Recorder's search for a Wave's prompt leave it out. The same sentence anywhere but at the
+end of the message, or ending a message with no placeholder and no attached file, is the person's own and stays. An
+answer to a question never carries the line.
 
 **In the input field.** A pasted text is masked before it reaches the field, so the field and its draft hold
 placeholders. A shield on the Send button counts the masked values; its menu chooses the level, the categories and
@@ -82,12 +85,23 @@ no shield. What the agent itself read, such as a key in the output of a command,
 history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
 there by whole lines, a line behind, and whole once it is written. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
-cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a text cannot be masked,
-the line «Not shown here: worfy could not mask this text» stands in its place. An option of a question or an MCP server
-picked there by its masked name is found by the real one; when two look alike once masked, the choice is refused and is
-made on the Machine of the Session. In an answer typed there, a placeholder that hid a value of the question itself
-reaches the agent as that value; any other stays a placeholder. The Project's own word list is edited only on the
-Machine of the Project. A message sent from there is masked all the same, by the Project's settings.
+cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a
+text cannot be masked, the line «Not shown here: worfy could not mask this text» stands in its place. An option of a
+question or an MCP server picked there by its masked name is found by the real one; when two look alike once masked, the
+choice is refused and is made on the Machine of the Session. An answer typed there is masked like a message; in it, a
+placeholder that hid a value of the question itself reaches the agent as that value, and any other stays a placeholder.
+The Project's own word list is edited only on the Machine of the Project. A message sent from there is masked all the
+same, by the Project's settings.
+
+Masked there too, each by the table of the Session it is about, else by the Project's categories and own words:
+
+- the Assistant's items;
+- why an Autopilot run stopped, its background tasks and its calls that brought no result;
+- the name of a live Session of a terminal;
+- the prompt of a Schedule, and why a run of it failed, was skipped or waits;
+- a run in the Flight Recorder: why a step ended, its note, the names of agents, checks and scripts;
+- the reason in the notification of a Ticket;
+- the error of a call made from there, such as a Session that did not start.
 
 In what goes there, a value of the Session's table is hidden in another spelling too, with Masking off as well: an email,
 a host, a client's or a person's name in any letter case, a card, a phone or an IBAN with other separators. A spelling
@@ -100,13 +114,19 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 
 #### What Masking does not cover
 
-- **Some lists on a Linked machine.** The Assistant's items go there with secrets of known formats hidden, but not the
-  own words. Why an Autopilot run stopped, the error of a past run of a Schedule, the name of a live Session of a
-  terminal, a run in the Flight Recorder and the Project's files, its Tickets among them, go as they are.
-- **A text of no Session.** An Autopilot run, a Ticket or a Schedule in the list of what waits for the person is masked by
-  the Project's categories and own words: a piece hidden by hand in a Session is not known there. When the Project's
-  settings cannot be read, such a text is not shown there at all. The title of a line goes as it is, and so does a Ticket
-  that names no question, action or reason: its line shows its Epic, number and title.
+- **What a Linked machine gets as it is.** The Project's files, its Tickets among them, and what worfy reads from them,
+  from git and from GitHub, the path of a Ticket through its Stages included: the person opened the Project to that
+  Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
+  is. The name of a Schedule: the person wrote it to tell one from another. In a run of the Flight Recorder the ids, the
+  links and the names worfy gives itself: the window finds the steps by them. The list of runs holds no other text.
+- **A text cut before it was saved.** The journal of a run keeps the first part of a long text, and an Assistant's item
+  saved by an earlier version of worfy keeps one line. Half of a value at the cut is no longer known as that value.
+- **A text of no Session.** What names no Session, such as a Ticket, the prompt of a Schedule or an item of the
+  Assistant about the Project, is masked by the Project's categories and own words: a piece hidden by hand in a Session
+  is not known there. When the Project's settings cannot be read, such a text is not shown there at all. The numbers in
+  its placeholders start again in each answer: `‹EMAIL_1›` of one list need not be `‹EMAIL_1›` of the next. The title of
+  a line goes as it is, and so does a Ticket that names no question, action or reason: its line shows its Epic, number
+  and title.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
@@ -124,8 +144,8 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
   `local` channels only, which the link never opens. A Linked machine gets with placeholders the history, the live
   events, the open requests, the queue, the MCP servers, the side answers, the errors and the notifications of a
-  Session, and the list of what waits for the person; what still goes there as it is stands under "What Masking does not
-  cover".
+  Session, the list of what waits for the person, the Assistant's items, and the texts of Autopilot, of Schedules and of
+  the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
@@ -146,6 +166,9 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
+| The Assistant's items, Autopilot, Schedules and the live Sessions of a terminal for a Linked machine | `src/main/ipc/assistant.ts`, `src/shared/assistant/linked.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/ipc/autopilot.ts`, `src/main/ipc/schedules.ts`, `src/main/ipc/claude-home.ts` |
+| A run of the Flight Recorder for a Linked machine | `src/main/flight-recorder/linked.ts`, `src/main/ipc/runs.ts` |
+| The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
@@ -159,6 +182,7 @@ detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Clau
 `test/contract/masking-send.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
-what waits and the notifications in `test/contract/linked-texts.test.ts`; the field and the
+what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
+`test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field and the
 boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
 chat in `test/unit/masking-chat.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

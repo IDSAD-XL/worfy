@@ -4,15 +4,27 @@
 //
 // A window on a Linked machine reaches these channels while "Linked machines can work with my
 // Projects" is on (`project`, `read`): it reads the Runs on the Machine where they ran (decision 01,
-// Q7). Its client is held like a window's (ClientHolders): when access goes off the link destroys the
-// client, and every Run it held open is let go.
+// Q7), its texts masked (LinkedRun, worfy-polish ticket 290). Its client is held like a window's (ClientHolders): when
+// access goes off the link destroys the client, and every Run it held open is let go.
 import { runsChanged, runsClose, runsList, runsOpen, runsPatched, runsRetry, type RunPatch } from '../../shared/ipc/runs'
+import { sharedRegistry } from '../agent/app-registry'
+import type { MaskedSessions } from '../agent/client-events'
 import { ClientHolders, clientOf } from '../clients'
+import { LinkedRun } from '../flight-recorder/linked'
 import type { FlightRecorder, RunProfile } from '../flight-recorder/service'
+import { isRemoteCall } from '../link/caller'
+import { projectStore } from '../projects/store'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The handlers over a service; the app's (sharedFlightRecorder) when the module is loaded. */
-export function runsHandlers(service: () => Promise<Pick<FlightRecorder, 'list' | 'open' | 'close' | 'drop' | 'retry'>>): HandlerModule {
+export function runsHandlers(
+  service: () => Promise<Pick<FlightRecorder, 'list' | 'open' | 'close' | 'drop' | 'retry'>>,
+  projects: () => readonly { readonly id: string; readonly path: string }[] = () => projectStore().list(),
+  sessions: () => MaskedSessions = sharedRegistry,
+): HandlerModule {
+  /** What masks the Run for the caller; null for a window of this Machine. */
+  const linkedRun = (event: { readonly sender?: unknown }, projectId: string): LinkedRun | null =>
+    isRemoteCall(event) ? new LinkedRun(sessions, () => projects().find((project) => project.id === projectId)?.path ?? null) : null
   /** The client holding each id lets go of every Run when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => {
     void service().then((recorder) => recorder.drop(id))
@@ -23,25 +35,30 @@ export function runsHandlers(service: () => Promise<Pick<FlightRecorder, 'list' 
       const client = clientOf(event)
       if (client === undefined) throw new Error('runs.open: the call came from no client')
       if (!holders.hold(client)) throw new Error('runs.open: the client is gone')
-      return (await service()).open(projectId, run, {
+      const linked = linkedRun(event, projectId)
+      const opened = await (await service()).open(projectId, run, {
         id: client.id,
         send: (view) => {
-          if (!client.isDestroyed()) emit(client, runsChanged, view)
+          if (!client.isDestroyed()) emit(client, runsChanged, linked?.view(view) ?? view)
         },
         ...(patches === true
           ? {
               patch: (patch: RunPatch) => {
-                if (!client.isDestroyed()) emit(client, runsPatched, patch)
+                if (!client.isDestroyed()) emit(client, runsPatched, linked?.patch(patch) ?? patch)
               },
             }
           : {}),
       })
+      return linked?.view(opened) ?? opened
     }),
     defineHandler(runsClose, async ({ projectId, run }, { event }) => {
       const client = clientOf(event)
       return { closed: client === undefined ? false : (await service()).close(projectId, run, client.id) }
     }),
-    defineHandler(runsRetry, async ({ projectId, run }) => (await service()).retry(projectId, run)),
+    defineHandler(runsRetry, async ({ projectId, run }, { event }) => {
+      const view = await (await service()).retry(projectId, run)
+      return linkedRun(event, projectId)?.view(view) ?? view
+    }),
   ]
 }
 

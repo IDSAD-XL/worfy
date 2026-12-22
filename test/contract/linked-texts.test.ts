@@ -14,7 +14,7 @@ import { requestOf } from '../../src/main/asks/sources'
 import { asksHandlers } from '../../src/main/ipc/asks'
 import { registerIpc } from '../../src/main/ipc/index'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
-import { installNotifications, Notifier, NOTIFY_INTERVAL_MS, type Note, type SharedNote } from '../../src/main/notify'
+import { installNotifications, Notifier, NOTIFY_INTERVAL_MS, TicketNotes, type Note, type SharedNote, type SharedTicketNote, type TicketNote } from '../../src/main/notify'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -186,6 +186,19 @@ describe('the Asks of a Project', () => {
     live.get(ID)!.requests = [permission({ command: 'password,id\nhunter2-Zq81,1' }, `mcp__${BY_HAND}`)]
     expect((await one(WINDOW)).text).toBe(`mcp__${BY_HAND}: password,id\nhunter2-Zq81,1`)
     expect((await one(LINKED)).text).toBe('mcp__‹SECRET_1›: password,id\n‹PASSWORD_1›,1')
+  })
+
+  it('names the network access a Codex request without a command asks for, its host masked apart from the words around it', async () => {
+    const asks = (network: unknown, command: string | null = null): OpenRequestEvent => ({ ...permission({ command, cwd: repo, network }, 'commandExecution'), title: 'Codex wants to run a command', description: 'the registry' }) as OpenRequestEvent
+    live.get(ID)!.requests = [asks({ host: `${BY_HAND}.example.com`, protocol: 'https' })]
+    expect((await one(WINDOW)).text).toBe(`Network access to ${BY_HAND}.example.com (https)`)
+    expect((await one(LINKED)).text).toBe('Network access to ‹SECRET_1›.example.com (https)')
+    // Hidden by the own list, the words of the line itself stay.
+    settings = { level: 'secrets', ownWords: ['network', 'access'] }
+    expect((await one(LINKED)).text).toBe('Network access to ‹SECRET_1›.example.com (https)')
+    // With a command the Ask is the command; without either, the request's own title as before.
+    expect(requestOf(asks({ host: 'a.example.com', protocol: 'https' }, 'npm ci'), 1)).toEqual({ requestId: 'r1', type: 'permission', at: 1, text: 'npm ci', tool: 'commandExecution' })
+    for (const network of [undefined, null, {}, { host: 7 }]) expect(requestOf(asks(network), 1)).toEqual({ requestId: 'r1', type: 'permission', at: 1, text: 'Codex wants to run a command' })
   })
 
   it('a value the cut of the text would split is masked whole first', async () => {
@@ -424,6 +437,51 @@ describe('a notification', () => {
     }
     expect(shown.map((note) => note.body)).toEqual([`Asks: Send ${TOKEN} to ${BY_HAND}?`])
     expect(sent.map((note) => note.body)).toEqual(['Asks: Send ‹API_KEY_1› to ‹SECRET_1›?'])
+  })
+
+  describe('of a Ticket that waits', () => {
+    const PLACE = { id: PROJECT, name: 'demo', path: '/demo' }
+    let gets: boolean
+    let sentTickets: SharedTicketNote[]
+    let shownTickets: TicketNote[]
+    let tickets: TicketNotes
+
+    beforeEach(() => {
+      gets = true
+      sentTickets = []
+      shownTickets = []
+      settings = { level: 'secrets', ownWords: ['kestrel'] }
+      const link = { sendTicket: (note: () => SharedTicketNote) => void (gets && sentTickets.push(note())), machines: () => ({ self: 'Mac', linked: [{ id: 'pc', name: 'PC' }] }) }
+      tickets = new TicketNotes({ show: (note) => shownTickets.push(note) }, link, sessions, () => [PLACE], async () => 'key')
+    })
+
+    const waits = async (body: string): Promise<[string | undefined, string | undefined]> => {
+      tickets.show({ title: 'demo 04 is waiting for you', body, sessionId: null, projectRoot: PLACE.path, ticket: { epic: 'demo', num: 4 }, waits: 'owner', wait: 'w' })
+      await new Promise((done) => setImmediate(done))
+      return [shownTickets.at(-1)?.body, sentTickets.at(-1)?.body]
+    }
+
+    it('goes to a Linked machine with its Blocked reason masked, by the settings of the Project', async () => {
+      expect(await waits(`Is ${TOKEN} for Kestrel?`)).toEqual([`Is ${TOKEN} for Kestrel?`, 'Is ‹API_KEY_1› for ‹WORD_1›?'])
+      expect(sentTickets[0]).toMatchObject({ title: 'demo 04 is waiting for you', project: { id: PROJECT, name: 'demo', match: 'key' }, epic: 'demo', num: 4 })
+    })
+
+    it('masks the reason whole before its lines are joined and it is cut', async () => {
+      expect((await waits('password,id\nhunter2-Zq81,1'))[1]).toBe('password,id ‹PASSWORD_1›,1')
+      expect((await waits(`${'x'.repeat(140)} ${TOKEN}`))[1]).toBe(`${'x'.repeat(140)} ‹API_KEY_1›`)
+    })
+
+    it('is not masked while no Linked machine gets it, and goes without its text when masking fails', async () => {
+      gets = false
+      const read = vi.spyOn(sessions.masking!, 'settings')
+      await waits(`Is ${TOKEN} live?`)
+      expect(read).not.toHaveBeenCalled()
+      gets = true
+      read.mockImplementation(() => {
+        throw new Error('settings.json is broken')
+      })
+      expect((await waits(`Is ${TOKEN} live?`))[1]).toBe(NOT_SHOWN)
+    })
   })
 
   it('is not masked at all while no Linked machine gets it', () => {

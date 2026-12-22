@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
-import { OPEN_STATES, type AttentionSubject } from '../../../shared/assistant/attention'
+import { ITEM_LINE_MAX, ITEM_WHOLE_MAX, OPEN_STATES, type AttentionEvent, type AttentionSubject } from '../../../shared/assistant/attention'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitsState } from '../../../shared/agent/limits'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../../shared/autopilot/cycle'
@@ -56,7 +56,8 @@ export function projectOfPath(projects: readonly { id: string; path: string }[],
   return best?.id ?? null
 }
 
-const clip = (text: string): string => (text.length > 160 ? `${text.slice(0, 159)}…` : text)
+/** The text of an item: one line for the list, and the whole of it when the line is cut (attentionItemSchema, `whole`). */
+const lineOf = (text: string): Pick<AttentionEvent, 'text' | 'whole'> => (text.length > ITEM_LINE_MAX ? { text: `${text.slice(0, ITEM_LINE_MAX - 1)}…`, whole: text.slice(0, ITEM_WHOLE_MAX) } : { text })
 
 /**
  * The events of the Sessions worfy runs (SessionRegistry.observe): a question, a permission request, an error, the end
@@ -93,7 +94,7 @@ export function sessionAttention(
     const subject: AttentionSubject = { kind: 'session', id: sessionId, label: sessionId }
     const at = event.at ?? now()
     const take = (kind: string, revision: string, text: string): void => {
-      core.ingest({ source: 'session', id: `${sessionId}:${kind}`, revision, projectId, subject, kind, text: clip(text), at })
+      core.ingest({ source: 'session', id: `${sessionId}:${kind}`, revision, projectId, subject, kind, ...lineOf(text), at })
     }
     switch (event.type) {
       case 'question_request':
@@ -151,7 +152,7 @@ const scheduleSubject = (scheduleId: string, name: string): AttentionSubject => 
  * Project are kept: the core keeps items of no Project.
  */
 export function scheduleAttention(core: Pick<Core, 'ingest'>, event: ScheduleEvent): void {
-  core.ingest({ source: 'schedule', id: `${event.scheduleId}:${event.kind}`, revision: event.revision, projectId: event.projectId, subject: scheduleSubject(event.scheduleId, event.name), kind: event.kind, text: clip(event.text) })
+  core.ingest({ source: 'schedule', id: `${event.scheduleId}:${event.kind}`, revision: event.revision, projectId: event.projectId, subject: scheduleSubject(event.scheduleId, event.name), kind: event.kind, ...lineOf(event.text) })
 }
 
 /** The owner answered what a Schedule waited for (a request in park): its open items in the Project close. */
@@ -188,7 +189,7 @@ function takeWorkflowRead(core: Core, projectId: string, read: WorkflowModel | W
       projectId,
       subject,
       kind: person ? 'waits' : 'blocked',
-      text: clip(person ? waitBody(ticket) : (ticket.blockedReason ?? `${subject.label} is blocked`)),
+      ...lineOf(person ? waitBody(ticket) : (ticket.blockedReason ?? `${subject.label} is blocked`)),
       ...(Number.isNaN(statusAt) ? {} : { at: statusAt }),
     })
   }
@@ -215,7 +216,7 @@ function takePrInbox(core: Core, snapshot: PrInboxSnapshot): void {
         continue
       }
       const at = Date.parse(row.updatedAt)
-      core.ingest({ source: 'pr-inbox', id: `${subject.id}:${group}`, revision: row.updatedAt, projectId: snapshot.projectId, subject, kind: group, text: clip(`${PR_INBOX_GROUP_TITLES[group]}: ${subject.label}`), ...(Number.isNaN(at) ? {} : { at }) })
+      core.ingest({ source: 'pr-inbox', id: `${subject.id}:${group}`, revision: row.updatedAt, projectId: snapshot.projectId, subject, kind: group, ...lineOf(`${PR_INBOX_GROUP_TITLES[group]}: ${subject.label}`), ...(Number.isNaN(at) ? {} : { at }) })
     }
   }
   if (snapshot.error !== null || snapshot.search == null || !snapshot.search.complete) return
@@ -288,7 +289,7 @@ export function autopilotAttention(core: Core, line: JournalEvent): void {
     projectId: line.project,
     subject: { kind: 'run', id: line.run, label: `Autopilot · ${line.epic}` },
     kind: finished ? 'run-finished' : line.kind,
-    text: clip(`${line.epic}: ${detail}`),
+    ...lineOf(`${line.epic}: ${detail}`),
     ...(Number.isNaN(at) ? {} : { at }),
     ...(stopReason === null ? {} : { stopReason }),
   })
@@ -308,7 +309,7 @@ function takeHealth(core: Core, report: FirstRunReport): void {
       core.resolve(projectId, subject)
       continue
     }
-    core.ingest({ source: 'health', id: subject.id, revision: `${check.status}\0${check.detail}`, projectId, subject, kind: check.status === 'fail' ? 'check-failed' : 'check-warning', text: clip(`${check.title}: ${check.detail}`) })
+    core.ingest({ source: 'health', id: subject.id, revision: `${check.status}\0${check.detail}`, projectId, subject, kind: check.status === 'fail' ? 'check-failed' : 'check-warning', ...lineOf(`${check.title}: ${check.detail}`) })
   }
 }
 

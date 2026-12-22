@@ -115,15 +115,19 @@ export class LinkNotes implements NoteLink, TicketLink {
   }
 
   /**
-   * Sends a Ticket's note to the Linked machines `to` names (every one for 'all'), of those this
-   * Machine shares its Projects with (as `send`) and that accept `ticket-note` (ADR-0079).
+   * Sends the Ticket's note `make` gives, asked once, to the Linked machines `to` names (every one for 'all'), of those
+   * this Machine shares its Projects with (as `send`) and that accept `ticket-note` (ADR-0079).
    */
-  sendTicket(note: SharedTicketNote, to: 'all' | readonly string[]): void {
-    // Field by field: whatever else the caller's object holds stays here.
-    const payload = { title: note.title, body: note.body, project: { id: note.project.id, name: note.project.name, match: note.project.match }, epic: note.epic, num: note.num, wait: note.wait }
+  sendTicket(make: () => SharedTicketNote, to: 'all' | readonly string[]): void {
+    let payload: SharedTicketNote | undefined
     for (const machine of this.service.linkedMachines()) {
       if (to !== 'all' && !to.includes(machine.id)) continue
       if (this.service.settings.levelOf(machine.id) === 'off' || !this.service.accepts(machine.id, ticketNoteMessage)) continue
+      if (payload === undefined) {
+        // Field by field: whatever else the caller's object holds stays here.
+        const { title, body, project, epic, num, wait } = make()
+        payload = { title, body, project: { id: project.id, name: project.name, match: project.match }, epic, num, wait }
+      }
       try {
         this.service.sendMessage(machine.id, ticketNoteMessage, payload)
       } catch (error) {

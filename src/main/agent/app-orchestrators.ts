@@ -37,6 +37,7 @@ import type { OpenRequestEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
+import type { AutopilotState } from '../../shared/ipc/autopilot'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import type { Ticket } from '../../shared/workflow/types'
@@ -50,7 +51,7 @@ import { appNow } from '../clock'
 import { layoutStore } from '../layout/store'
 import { projectHolds } from '../projects/holds'
 import { readProjectSettings } from '../projects/settings'
-import { projectStore } from '../projects/store'
+import { projectStore, type StoredProject } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
 import { claudeHomes, homesKnown } from '../storage/vendor-homes'
@@ -66,7 +67,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { everyClientSink, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
+import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
@@ -210,6 +211,36 @@ export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot:
   }
 }
 
+/** The Session whose table masks what a Project's Orchestrator wrote: the live one, or `saved`, the one its Node keeps. */
+const orchestratorOwner = (projectId: string, live: string | null, saved: (project: StoredProject) => string | null): TextOwner => {
+  const project = projectStore().find(projectId)
+  return { id: live ?? (project === undefined ? null : saved(project)), cwd: project?.path ?? null }
+}
+
+const savedOrchestrator = (project: StoredProject, isNode: (node: { id: string; kind: string }) => boolean): string | null => {
+  const node = layoutStore().get(project.id).layout.nodes.find(isNode)
+  return node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
+}
+
+/**
+ * The state of a Project's Autopilot as a Linked machine gets it (worfy-polish ticket 290): why the run stopped, what
+ * keeps its Orchestrator busy and the calls without a result, masked by the table of the Orchestrator's Session.
+ */
+export function autopilotStateForLinked(state: AutopilotState): AutopilotState {
+  const live = sharedOrchestrators().liveSession(state.projectId)?.id ?? null
+  const owner = orchestratorOwner(state.projectId, live, (project) => savedOrchestrator(project, (node) => node.kind === ORCHESTRATOR_KIND))
+  return linkedAnswer(sharedRegistry(), (textsOf) => {
+    const quoted = (text: string): string => textsOf(owner)((mask) => maskedQuote(mask, text))
+    const { busy, unknownSideEffects } = state
+    return {
+      ...state,
+      message: state.message === null ? null : quoted(state.message),
+      ...(busy === undefined ? {} : { busy: { ...busy, tasks: busy.tasks.map((task) => ({ ...task, description: task.description === null ? null : quoted(task.description) })) } }),
+      ...(unknownSideEffects === undefined ? {} : { unknownSideEffects: unknownSideEffects.map((left) => ({ ...left, actions: left.actions.map(quoted) })) }),
+    }
+  })
+}
+
 /**
  * An Orchestrator's view as a Linked machine gets it (worfy-polish ticket 272): the error its Session stopped with and its
  * status block, masked. `view`: one the Orchestrators gave out, not a copy — its block is masked by the facts it was
@@ -217,10 +248,7 @@ export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot:
  * that one's table masks it.
  */
 export function orchestratorViewForLinked(view: OrchestratorView): OrchestratorView {
-  const project = projectStore().find(view.projectId)
-  const node = project === undefined || view.sessionId !== null ? undefined : layoutStore().get(project.id).layout.nodes.find((each) => each.id === view.nodeId)
-  const saved = node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
-  const owner: TextOwner = { id: view.sessionId ?? saved, cwd: project?.path ?? null }
+  const owner = orchestratorOwner(view.projectId, view.sessionId, (project) => savedOrchestrator(project, (node) => node.id === view.nodeId))
   return {
     ...viewForLinked(sharedRegistry(), owner, view),
     statusBlock: view.statusBlock === null ? null : textForLinked(sharedRegistry(), owner, (mask) => sharedOrchestrators().statusBlockThrough(view, mask) ?? ''),

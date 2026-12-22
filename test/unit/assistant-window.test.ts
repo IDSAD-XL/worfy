@@ -8,13 +8,15 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent } from '../../src/shared/agent/events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
-import type { AttentionEvent } from '../../src/shared/assistant/attention'
-import type { LinkedMachineWaits } from '../../src/shared/assistant/linked'
+import { ITEM_LINE_MAX, type AttentionEvent } from '../../src/shared/assistant/attention'
+import type { LinkedMachineWaits, LinkedWaits } from '../../src/shared/assistant/linked'
 import type { AssistantProposal } from '../../src/shared/assistant/proposals'
 import { ASSISTANT_NOTE_TITLE, isUrgentItem, SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
+import { sessionAttention } from '../../src/main/assistant/core/sources'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
@@ -24,7 +26,17 @@ import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { AssistantReveal, type RevealClient } from '../../src/main/assistant/window/reveal'
 import { memoryWindowState, windowStateFile, windowStatePath } from '../../src/main/assistant/window/store'
 import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
+import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { removeTree } from '../../src/main/storage/remove'
+import { BY_HAND, callsOf, leaks, maskedSessions, TABLE, TOKEN, type Calls } from '../masked-sessions'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  Notification: class {},
+  dialog: {},
+  shell: {},
+}))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-window-'))
 afterAll(() => removeTree(temp))
@@ -56,11 +68,11 @@ function world(options: { demo?: boolean } = {}, extra: Partial<AssistantWindowD
   const dir = join(temp, `w${++n}`)
   const clock = { now: T0 }
   const now = () => clock.now
-  const projects: { id: string; name: string; localOnly?: true }[] = [
-    { id: SHOP, name: 'shop-api' },
-    { id: MOBILE, name: 'mobile-app' },
+  const projects: { id: string; name: string; path: string; localOnly?: true }[] = [
+    { id: SHOP, name: 'shop-api', path: '/shop-api' },
+    { id: MOBILE, name: 'mobile-app', path: '/mobile-app' },
     // The Demo project of worfy-onboarding 11: this Machine's only, never seen by a Linked machine.
-    ...(options.demo === true ? [{ id: DEMO, name: 'Demo project', localOnly: true as const }] : []),
+    ...(options.demo === true ? [{ id: DEMO, name: 'Demo project', path: '/demo', localOnly: true as const }] : []),
   ]
   const duties = new Duties({ now, store: memoryFileStore(assistantMemoryPath(dir)), projects: () => projects.map((each) => each.id), projectRules: () => [] })
   const core = new AttentionCore({
@@ -919,6 +931,56 @@ describe('two machines (worfy-assistant ticket 18)', () => {
     // No prepared text, no proposal, no target to open and no rating: the Linked machine only reads.
     for (const each of answer.items) for (const key of ['prepare', 'proposalId', 'open', 'rating', 'why']) expect(each, key).not.toHaveProperty(key)
     expect(answer.items.find((item) => item.source === 'slack')!.outside).toMatchObject({ author: 'teammate A' })
+  })
+
+  describe('the texts of the items (worfy-polish ticket 290)', () => {
+    /** The channel as main registers it, over the section and the core's own source of a Session's events. */
+    const reads = async () => {
+      const stand = maskedSessions(join(temp, `masked${++n}`))
+      stand.add('sess-04', '/mobile-app')
+      const calls = await callsOf(assistantHandlers(() => w.window, undefined, undefined, undefined, () => stand.sessions))
+      const tell = sessionAttention(w.core, () => MOBILE, () => T0 - 2 * HOUR)
+      tell('sess-04', { type: 'init', cwd: '/mobile-app' } as AgentEvent)
+      const asks = (question: string, requestId: string): void => tell('sess-04', { type: 'question_request', requestId, toolUseId: null, questions: [{ question, header: '', multiSelect: false, options: [] }] } as unknown as AgentEvent)
+      const titleOf = async (read: Calls['here']): Promise<string> => ((await read('assistant.waiting', undefined)) as LinkedWaits).items.find((item) => item.subject.kind === 'session' && item.projectId === MOBILE)!.title
+      return { stand, calls, tell, asks, there: () => titleOf(calls.there), here: () => titleOf(calls.here) }
+    }
+
+    it('a question and an error of a Session go masked by its table, a table after «Asks: » too; the section shows them as they are', async () => {
+      const { calls, asks, tell, there, here } = await reads()
+      asks(`Send ${TOKEN} to ${BY_HAND}?`, 'q1')
+      expect(await there()).toBe('Asks: Send ‹API_KEY_1› to ‹SECRET_1›?')
+      expect(await here()).toBe('Asks: Send [redacted] to Nightjar?')
+      expect(w.window.view().items.map((item) => item.title)).toContain(`Asks: Send ${TOKEN} to ${BY_HAND}?`)
+      asks(TABLE, 'q2')
+      expect(await there()).toBe('Asks: password,id\n‹PASSWORD_1›,1')
+      tell('sess-04', { type: 'state', state: 'error', error: `${BY_HAND} refused` } as AgentEvent)
+      expect(await there()).toBe('‹SECRET_1› refused')
+      expect(leaks(await calls.there('assistant.waiting', undefined))).toEqual([])
+    })
+
+    it('a line cut for the section is masked whole and cut again: no piece of a value goes', async () => {
+      const { asks, there } = await reads()
+      const before = 'x'.repeat(ITEM_LINE_MAX - 15)
+      asks(`${before} ${BY_HAND} and more words after it`, 'q1')
+      expect(w.window.view().items.map((item) => item.title)).toContain(`Asks: ${before} ${BY_HAND}`.slice(0, ITEM_LINE_MAX - 1) + '…')
+      expect(await there()).toBe(`Asks: ${before} …`)
+      // The next event of the Session has a short line: nothing of the longer one is left.
+      asks('Go on?', 'q2')
+      expect(await there()).toBe('Asks: Go on?')
+      expect(w.core.items(MOBILE).some((item) => item.whole !== undefined)).toBe(false)
+    })
+
+    it('an item of no Session is masked by its Project’s settings: its title, its subject and who wrote it', async () => {
+      const { stand, calls } = await reads()
+      stand.byCwd.set('/shop-api', { level: 'secrets', ownWords: ['kestrel'] })
+      w.core.ingest(event({ source: 'workflow', id: 'pay/04', subject: { kind: 'ticket', id: 'pay/04', label: 'pay 04 Kestrel' }, kind: 'blocked', text: `Needs Kestrel and ${TOKEN}` }))
+      w.core.ingest({ ...slack(), message: { ...slack().message!, author: 'Kestrel', url: 'https://chat.example.com/kestrel' } })
+      const { items } = (await calls.there('assistant.waiting', undefined)) as LinkedWaits
+      const ticket = items.find((item) => item.subject.kind === 'ticket')!
+      expect([ticket.title, ticket.subject.label]).toEqual(['Needs ‹WORD_1› and ‹API_KEY_1›', 'pay 04 ‹WORD_1›'])
+      expect(JSON.stringify(items)).not.toMatch(/kestrel/iu)
+    })
   })
 
   it('never hands the Linked machine what it read from another one', () => {

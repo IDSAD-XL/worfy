@@ -41,6 +41,7 @@ import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '..
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
+import type { QuestionPick } from '../../src/shared/agent/questions'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { SideReply } from '../../src/shared/agent/side-question'
 import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
@@ -136,10 +137,12 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     mcpAction: async (name: string) => answers.act([name]),
     mcpAllowAll: async (names: readonly string[]) => answers.act(names),
     controls: () => ({ settings: DEFAULT_SETTINGS, queue: { items: answers.queue, paused: false }, quietSince: null }),
-    answerQuestion: (requestId: string, picks: unknown) => {
-      answered.push({ requestId, picks })
+    // As Session.answerQuestion: what is not masked yet is masked here.
+    answerQuestion: (requestId: string, picks: readonly QuestionPick[] | null, { masked = false } = {}): boolean => {
+      answered.push({ requestId, picks: masked ? picks : (picks?.map((pick) => ({ ...pick, other: session.maskedAnswer(pick.other) })) ?? null) })
       return true
     },
+    maskedAnswer: (other: string | null) => (other === null ? null : masker.paste(other, answers.vendorId)),
     commands: async () => [],
     inputMasking: () => ({ masker, id: answers.vendorId }),
     send: (text: string, _attachments: unknown, choice: unknown) => void sentToSession.push({ text, choice }),
@@ -665,6 +668,14 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
         // A window shows the values: what the person of this Machine types is theirs, whatever it looks like.
         { requestId: 'q1', picks: [{ selected: [], other: `use ${name}` }] },
       ])
+    })
+
+    it('a value the question does not hold reaches the agent masked, and one it holds as the agent wrote it (worfy-polish ticket 290)', async () => {
+      const b = await started()
+      b.answers.requests = [question]
+      const other = ['ghp', 'Zt4W'.repeat(9)].join('_')
+      expect((await b.linked('agent.answerQuestion', typed(`use ${other}, not ${TOKEN}`))).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [], other: expect.stringMatching(new RegExp(`^use ‹API_KEY_\\d+›, not ${TOKEN}$`, 'u')) as string }] }])
     })
 
     it('keeps the placeholder of a value that is hidden from the agent: written so by the agent itself, or not in the question', async () => {
