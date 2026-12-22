@@ -2832,6 +2832,42 @@ describe('workflow reader: the parse of the Ticket files kept by path, mtime and
     }
   })
 
+  // audit-2026-12-21 ticket 13: a Ticket with no files clashes with nothing, so Autopilot would take it beside another.
+  it('keeps the last known facts of a Ticket while its file, or the folder of its Epic, cannot be read', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const cache = new TicketCache()
+    const locked = file('epic-01', 7)
+    const fs = countingFs([])
+    const first = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(ticketIn(first, 'epic-01', 7)?.files).toHaveLength(3)
+
+    const failures: Record<string, Partial<TicketFs>> = {
+      'no stat': { stat: async (path) => (path === locked ? null : fs.stat!(path)) },
+      'no text': { stat: async (path) => (path === locked ? { mtimeMs: 1, size: 1 } : fs.stat!(path)), readText: async (path) => (path === locked ? null : fs.readText(path)) },
+      'no folder': { readdir: async (folder) => (folder === join(scratch, 'epic-01', 'issues') ? Promise.reject(new Error('EMFILE')) : fs.readdir(folder)) },
+    }
+    for (const [name, failure] of Object.entries(failures)) {
+      // Twice: the failed read keeps the facts for the next one too.
+      for (const round of [1, 2]) expect(await enrichSnapshot(root, snapshot, scratch, { fs: { ...fs, ...failure }, cache }), `${name}, read ${round}`).toEqual(first)
+    }
+
+    // Read again, the file gives its new text: the kept facts do not outlive the failure.
+    writeFileSync(locked, readFileSync(locked, 'utf8').replace('src/epic-01/module-7.ts', 'src/epic-01/moved-7.ts'))
+    expect(ticketIn(await enrichSnapshot(root, snapshot, scratch, { fs, cache }), 'epic-01', 7)?.files[0]).toBe('src/epic-01/moved-7.ts')
+  })
+
+  it('has no facts for a Ticket that cannot be read when none were kept: a first read, or other headings since', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const cache = new TicketCache()
+    const locked = file('epic-01', 7)
+    const fs = countingFs([])
+    const failing: TicketFs = { ...fs, stat: async (path) => (path === locked ? null : fs.stat!(path)), readText: async (path) => (path === locked ? null : fs.readText(path)) }
+    expect(ticketIn(await enrichSnapshot(root, snapshot, scratch, { fs: failing, cache }), 'epic-01', 7)).toMatchObject({ files: [], filesListed: false })
+    await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    const other = await enrichSnapshot(root, snapshot, scratch, { fs: failing, cache, headings: { trailSection: '## Trail' } })
+    expect(ticketIn(other, 'epic-01', 7)).toMatchObject({ files: [], filesListed: false })
+  })
+
   it('reads every stale worktree branch in one epic-status run; a ref that does not resolve fails that branch alone', async () => {
     const repo = makeRepo(dir)
     const { home, log } = makeClaudeHome(dir)

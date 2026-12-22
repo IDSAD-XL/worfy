@@ -120,7 +120,9 @@ with the prepared items of its Ticket, and the owner passes or fails it there.
   other members are all done counts as no cycle.
 - Every blocker is done in the checkout. A blocker done only in an unmerged worktree branch is not done yet.
 - No file of its trail section overlaps a held file. Tickets in work and Tickets done only in a branch hold their files,
-  and so does each Ticket already taken into this Wave, in number order. An entry that ends in `/` holds its whole folder.
+  and so does each Ticket already taken into this Wave, in number order. An entry that ends in `/`, `/*` or `/**` holds its
+  whole folder, and any other glob (`src/*.ts`, `docs/{link,canvas}.md`) holds what it matches. Two globs overlap when some
+  file could match both; a part worfy does not work out, such as `[ab]`, counts as any text, so in doubt the Ticket waits.
 - Its worktree branch, if it has one, was read. An open Ticket whose branch read failed may be claimed there: it is not in
   the Wave and holds its files until a read of the branch works.
 
@@ -187,9 +189,14 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   Without them the defaults are `## Where in code`, `## Done when` and `manual`, and the older Russian names are read too.
   A manual item's mark is read in three forms whatever the Profile names: the Profile's own, `manual` and the older
   Russian `вручную`. So `(manual)` is a manual item in a Project whose Profile names `вручную`, and the other way round.
+- **The files of the trail section** are read by the rules of the Harness (`harness/bin/TICKETS.md`, "Trail"): the paths,
+  folders and globs in backticks on its list items. A line suffix (`:12-20`) is dropped. A span with a space, or
+  with neither `/` nor `.` (`ready()`), is no file. An item that starts with `Read only` or `Read-only`, up to a colon,
+  names files the Ticket only reads: neither they nor those of its nested items count. Code blocks are skipped.
 - **Reads follow changes.** A file event under the Tickets root leads to one full `epic-status` after 300 ms of quiet, and
   at the latest 1 s after the first event of a series. worfy then reads and parses again only the Ticket files whose
-  mtime or size changed since its last read; the others keep their last parse. When the list is read from the main branch, a file event alone
+  mtime or size changed since its last read; the others keep their last parse. A Ticket file, or an Epic's folder of
+  them, that cannot be read for a moment keeps its last parse too, so its Ticket still holds its files. When the list is read from the main branch, a file event alone
   reads nothing again: the list is read again when that branch moves (a fetch, a merge). Reads never overlap. In Full mode the git refs and the worktree list
   are watched too, and only branches whose head moved are read again, all of them in one `epic-status` run (`--ref` once
   per branch); an older Harness that reads one branch a run gets one run per branch, four at a time, and so does a run
