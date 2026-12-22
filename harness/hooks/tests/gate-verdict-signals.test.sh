@@ -316,7 +316,7 @@ EOF
     untouched "SIGTERM to the group in git diff of the worktree fingerprint" 143 "$R" "$before"
     at "diff --binary" child "$R" node GATE_SCOPE=all
     couldnt "git diff of the worktree fingerprint ended by a signal the gate did not get" "$R" "$before" \
-        "git diff --binary --no-ext-diff --no-textconv --no-color HEAD -- was ended by the signal SIGTERM"
+        "git diff --binary --no-ext-diff --no-textconv --no-color --no-renames HEAD -- was ended by the signal SIGTERM"
     # The script ran and failed; the gate gets the signal while it reads HEAD for the verdict file.
     at "rev-parse -q --verify HEAD" gate:TERM "$R" node GATE_SCOPE=all
     untouched "SIGTERM to the gate alone in git rev-parse HEAD of a red verdict" 143 "$R" "$before"
