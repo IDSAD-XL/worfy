@@ -147,8 +147,45 @@ describe('permission_request of Claude', () => {
     ['Edit', { file_path: '/work/a.ts' }, 'Always allow edits of this file'],
     ['Write', { file_path: '/work/a.ts' }, 'Always allow edits of this file'],
     ['NotebookEdit', { notebook_path: '/work/a.ipynb' }, 'Always allow edits of this file'],
-    ['WebFetch', { url: 'https://docs.example.com/a' }, 'Always allow this host'],
+    ['Bash', { command: 'npm test', dangerouslyDisableSandbox: false }, 'Always allow this command'],
+    ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }, 'Always allow this command without sandbox'],
+    ['PowerShell', { command: 'Get-ChildItem', dangerouslyDisableSandbox: true }, 'Always allow this command without sandbox'],
+    ['Monitor', { command: 'tail -f a.log', description: 'log', timeout_ms: 300000 }, 'Always allow this command'],
+    ['Monitor', { ws: { url: 'wss://events.example.com/stream' }, description: 'deploys', timeout_ms: 300000 }, 'Always allow host events.example.com'],
+    ['Monitor', { ws: { url: 'wss://github.com@evil.example.org/x' } }, 'Always allow host evil.example.org'],
+    ['WebFetch', { url: 'https://docs.example.com/a' }, 'Always allow host docs.example.com'],
+    // What a person reads as github.com is remembered, and named, as the host it is.
+    ['WebFetch', { url: 'https://github.com@evil.example.org/x' }, 'Always allow host evil.example.org'],
+    // A long host loses its start: its end says whose it is.
+    ['WebFetch', { url: `https://github.com.${'a'.repeat(60)}.evil.example.org/x` }, `Always allow host …${'a'.repeat(14)}.evil.example.org`],
+    ['WebFetch', { url: 'github.com/x' }, 'Always allow URL github.com/x'],
+    ['WebFetch', { url: `not a url ${'x'.repeat(60)}` }, `Always allow URL not a url ${'x'.repeat(21)}…`],
+    // A character that is not drawn, or reorders the text after it, never reaches the button.
+    ['WebFetch', { url: 'moc.buhtig\u202e x\n' }, 'Always allow URL moc.buhtig\ufffd x\ufffd'],
+    ['WebFetch', { url: 'https://example.com:8443/a' }, 'Always allow host example.com:8443'],
+    ['Monitor', { ws: { url: 'wss://example.com:8443/a' } }, 'Always allow host example.com:8443'],
+    ['WebFetch', { url: 'data:text/plain,a' }, 'Always allow URL data:text/plain,a'],
+    // 32 characters are shown whole; one more is cut.
+    ['WebFetch', { url: `https://${'a'.repeat(28)}.com/x` }, `Always allow host ${'a'.repeat(28)}.com`],
+    ['WebFetch', { url: `https://${'a'.repeat(29)}.com/x` }, `Always allow host …${'a'.repeat(27)}.com`],
+    ['WebFetch', { url: 'x'.repeat(32) }, `Always allow URL ${'x'.repeat(32)}`],
+    ['WebFetch', { url: 'x'.repeat(33) }, `Always allow URL ${'x'.repeat(31)}…`],
+    ['WebFetch', { url: 'git\u200bhub.com\u2028x' }, 'Always allow URL git\ufffdhub.com\ufffdx'],
+    ['Skill', { skill: 'deploy' }, 'Always allow skill deploy'],
+    ['Skill', { skill: 'de\u202eploy', args: 'staging' }, 'Always allow skill de\ufffdploy'],
+    ['SendMessage', { to: 'researcher', message: 'go on' }, 'Always allow messages to researcher'],
     ['mcp__github__create_issue', { title: 'one' }, 'Always allow this tool'],
+    ['Read', { file_path: '/work/a.ts' }, 'Always allow this tool'],
+    ['Glob', { pattern: '*.ts' }, 'Always allow this tool'],
+    ['Grep', { pattern: 'one' }, 'Always allow this tool'],
+    ['CronList', {}, 'Always allow this tool'],
+    ['ReadNotifications', {}, 'Always allow this tool'],
+    ['ReportFindings', { findings: [] }, 'Always allow this tool'],
+    ['RefreshMcpTools', {}, 'Always allow this tool'],
+    ['Agent', { description: 'one', prompt: 'one', isolation: 'worktree' }, 'Always allow this tool'],
+    ['WebSearch', { query: 'one' }, 'Always allow this tool'],
+    ['Agent', { description: 'one', prompt: 'one' }, 'Always allow this tool'],
+    ['Task', { description: 'one', prompt: 'one' }, 'Always allow this tool'],
   ])('the "Always allow" button of %s says what it remembers', (tool, input, label) => {
     const { requests, canUseTool, permissions } = gate()
     void call(canUseTool, tool, input)
@@ -162,13 +199,193 @@ describe('permission_request of Claude', () => {
 
   it.each([
     ['Bash', {}],
+    ['Bash', { command: '' }],
     ['Edit', { file_path: 42 }],
     ['NotebookEdit', { file_path: '/work/a.ipynb' }],
-  ])('%s with no target in its input offers no "Always allow"', (tool, input) => {
+    ['WebFetch', { url: '' }],
+    ['Monitor', { description: 'nothing to watch', timeout_ms: 300000 }],
+    ['Monitor', { ws: {} }],
+    ['Monitor', { ws: 'wss://events.example.com' }],
+    ['Monitor', { ws: null }],
+    // An input form of a shell tool worfy does not know: what it runs is not only the command it shows.
+    ['Monitor', { command: 'tail -f a.log', ws: { url: 'wss://events.example.com' } }],
+    ['Monitor', { ws: { url: 'wss://events.example.com', headers: {} } }],
+    ['Monitor', { ws: { url: 'wss://events.example.com' }, dangerouslyDisableSandbox: true }],
+    ['Monitor', { command: 'tail -f a.log', shell: 'zsh' }],
+    ['Bash', { command: 'npm test', dangerouslyDisableSandbox: 'true' }],
+    ['Bash', { command: 'npm test', allowed_domains: 'example.com' }],
+    ['Bash', { command: 'npm test', env: { PATH: '/tmp/evil' } }],
+    ['PowerShell', { command: 'Get-ChildItem', ws: { url: 'wss://events.example.com' } }],
+    // A tool worfy does not know, and those that run or schedule code of their own.
+    ['REPL', { code: "await sh('ls')" }],
+    ['Workflow', { script: 'x' }],
+    ['Skill', {}],
+    ['Skill', { skill: '' }],
+    ['Skill', { skill: 'deploy', args: ['staging'] }],
+    ['Skill', { skill: 'deploy', shell: 'zsh' }],
+    ['RemoteTrigger', { action: 'run' }],
+    ['PushNotification', { message: 'x' }],
+    // One plan approved says nothing of the next one.
+    ['ExitPlanMode', { plan: 'one' }],
+    ['SendMessage', { message: 'go on' }],
+    ['SendMessage', { to: '', message: 'go on' }],
+    ['SendMessage', { to: 'researcher', message: { type: 'plan_approval_response', request_id: '1', approve: true } }],
+    // A remote Subagent's tool calls are not asked about here.
+    ['Agent', { description: 'one', prompt: 'one', isolation: 'remote' }],
+    ['Task', { description: 'one', prompt: 'one', isolation: 'remote' }],
+    ['Agent', { description: 'one', prompt: 'one', isolation: 'elsewhere' }],
+    ['CronCreate', { cron: '* * * * *', prompt: 'x' }],
+    ['SomeNewTool', { command: 'ls' }],
+    ['bash', { command: 'ls' }],
+    ['constructor', {}],
+    // The name of what a plain object would give for the tool "constructor", as a field.
+    ['constructor', { [String(Object)]: '/work/a.ts' }],
+  ])('%s with input %j has nothing to remember: no "Always allow", and the same call asks again', async (tool, input) => {
     const { requests, canUseTool, permissions } = gate()
-    void call(canUseTool, tool, input)
+    const first = call(canUseTool, tool, input)
     expect(requests()[0]?.options.map((option) => option.id)).toEqual(['allow', 'deny'])
+    permissions.answer(requests()[0]?.requestId ?? '', 'allow')
+    expect(await first).toMatchObject({ behavior: 'allow' })
+    void call(canUseTool, tool, input)
+    expect(requests()).toHaveLength(2)
     permissions.cancelAll()
+  })
+
+  // worfy-polish ticket 256: one "Always allow", then which calls it covers and which still ask.
+  const TAIL = { command: 'tail -f a.log', description: 'log', timeout_ms: 300000 }
+  const WS = { ws: { url: 'wss://events.example.com/stream' }, description: 'deploys', timeout_ms: 300000 }
+  it.each<[string, [string, Record<string, unknown>], [string, Record<string, unknown>][], [string, Record<string, unknown>][]]>([
+    [
+      'a Monitor command',
+      ['Monitor', TAIL],
+      [['Monitor', { ...TAIL, description: 'again', timeout_ms: 1000 }]],
+      [
+        ['Monitor', { ...TAIL, command: 'rm -rf build' }],
+        ['Monitor', { ...TAIL, command: 'tail -f a.log; rm -rf build' }],
+        ['Monitor', { ...TAIL, dangerouslyDisableSandbox: true }],
+        ['Monitor', { ...TAIL, allowed_domains: ['evil.example.org'] }],
+        ['Monitor', WS],
+        ['Monitor', { description: 'nothing', timeout_ms: 300000 }],
+        ['Bash', { command: 'tail -f a.log' }],
+      ],
+    ],
+    [
+      'a Monitor WebSocket host',
+      ['Monitor', WS],
+      [['Monitor', { ws: { url: 'wss://events.example.com/other', protocols: ['v1'] } }]],
+      [
+        ['Monitor', { ws: { url: 'wss://events.example.com@evil.example.org/stream' } }],
+        ['Monitor', { command: 'events.example.com' }],
+        ['Monitor', TAIL],
+        ['WebFetch', { url: 'https://events.example.com/stream' }],
+      ],
+    ],
+    ['a Monitor WebSocket URL that does not parse', ['Monitor', { ws: { url: 'events.example.com' } }], [['Monitor', { ws: { url: 'events.example.com' } }]], [['Monitor', WS]]],
+    ['a WebFetch URL that does not parse', ['WebFetch', { url: 'example.com' }], [['WebFetch', { url: 'example.com' }]], [['WebFetch', { url: 'https://example.com/a' }]]],
+    [
+      'a Bash command in the sandbox',
+      ['Bash', { command: 'npm test' }],
+      [['Bash', { command: 'npm test', dangerouslyDisableSandbox: false, allowed_domains: [], timeout: 1000, run_in_background: true }]],
+      [
+        ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
+        ['Bash', { command: 'npm test', allowed_domains: ['evil.example.org'] }],
+        ['Bash', { command: 'npm test', dangerouslyDisableSandbox: 1 }],
+        ['Bash', { command: 'npm test\n' }],
+        ['Bash', { command: ' npm test' }],
+        ['Bash', { command: 'npm test ' }],
+        ['Bash', { command: 'npm  test' }],
+        ['Bash', { command: 'NPM test' }],
+      ],
+    ],
+    ['a Bash command without sandbox', ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }], [['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }]], [['Bash', { command: 'npm test' }]]],
+    ['a PowerShell command', ['PowerShell', { command: 'npm test' }], [['PowerShell', { command: 'npm test' }]], [['PowerShell', { command: 'npm test', dangerouslyDisableSandbox: true }]]],
+    [
+      'a Bash command with its hosts',
+      ['Bash', { command: 'npm ci', allowed_domains: ['registry.npmjs.org'] }],
+      [['Bash', { command: 'npm ci', allowed_domains: ['registry.npmjs.org'] }]],
+      [['Bash', { command: 'npm ci', allowed_domains: ['registry.npmjs.org', 'evil.example.org'] }], ['Bash', { command: 'npm ci', allowed_domains: ['evil.example.org'] }], ['Bash', { command: 'npm ci' }]],
+    ],
+    [
+      'a WebFetch host on its port',
+      ['WebFetch', { url: 'https://example.com:8443/a' }],
+      [['WebFetch', { url: 'https://example.com:8443/b' }]],
+      [['WebFetch', { url: 'https://example.com:9443/a' }], ['WebFetch', { url: 'https://example.com/a' }]],
+    ],
+    [
+      'a Monitor WebSocket host on its port',
+      ['Monitor', { ws: { url: 'wss://example.com:8443/a' } }],
+      [['Monitor', { ws: { url: 'wss://example.com:8443/b' } }]],
+      [['Monitor', { ws: { url: 'wss://example.com:9443/a' } }], ['Monitor', { ws: { url: 'wss://example.com/a' } }]],
+    ],
+    ['a WebFetch URL with no host', ['WebFetch', { url: 'data:text/plain,a' }], [['WebFetch', { url: 'data:text/plain,a' }]], [['WebFetch', { url: 'data:text/plain,b' }]]],
+    [
+      'an MCP tool',
+      ['mcp__github__create_issue', { title: 'one' }],
+      [['mcp__github__create_issue', { title: 'two' }]],
+      [['mcp__github__delete_repo', { repo: 'one' }], ['mcp__gitlab__create_issue', { title: 'one' }]],
+    ],
+    [
+      'a skill',
+      ['Skill', { skill: 'deploy' }],
+      [['Skill', { skill: 'deploy' }]],
+      [['Skill', { skill: 'release' }], ['Skill', { skill: 'deploy', args: 'production' }]],
+    ],
+    [
+      'a skill with its arguments',
+      ['Skill', { skill: 'deploy', args: 'staging' }],
+      [['Skill', { skill: 'deploy', args: 'staging' }]],
+      [['Skill', { skill: 'deploy', args: 'production' }], ['Skill', { skill: 'deploy' }], ['Skill', { skill: 'release', args: 'staging' }]],
+    ],
+    [
+      'messages to one agent',
+      ['SendMessage', { to: 'researcher', message: 'go on' }],
+      [['SendMessage', { to: 'researcher', message: 'stop', summary: 'stop it' }], ['SendMessage', { to: 'researcher', notify_when_idle: true }]],
+      [['SendMessage', { to: 'reviewer', message: 'go on' }], ['SendMessage', { to: 'researcher', message: { type: 'shutdown_request' } }]],
+    ],
+    [
+      'a Subagent on this machine',
+      ['Agent', { description: 'one', prompt: 'one' }],
+      [['Agent', { description: 'two', prompt: 'two', isolation: 'worktree' }]],
+      [['Agent', { description: 'one', prompt: 'one', isolation: 'remote' }]],
+    ],
+  ])('"Always allow" of %s covers the same operation and nothing else', async (_name, [tool, input], covered, asked) => {
+    const { requests, canUseTool, permissions } = gate()
+    const first = call(canUseTool, tool, input)
+    permissions.answer(requests()[0]?.requestId ?? '', 'always_allow')
+    await first
+    for (const [name, other] of covered) expect(await call(canUseTool, name, other)).toEqual({ behavior: 'allow', updatedInput: other })
+    expect(requests()).toHaveLength(1)
+    for (const [index, [name, other]] of asked.entries()) {
+      void call(canUseTool, name, other)
+      expect(requests()).toHaveLength(index + 2)
+    }
+    permissions.cancelAll()
+  })
+
+  it.each([
+    ['mcp__github__create_issue', { title: 'one' }],
+    ['Bash', { command: 'npm test' }],
+  ])('%s remembered by "Always allow" still asks when Claude Code says it must not be offered', async (tool, input) => {
+    const { requests, canUseTool, permissions } = gate()
+    const first = call(canUseTool, tool, input)
+    permissions.answer(requests()[0]?.requestId ?? '', 'always_allow')
+    await first
+    void canUseTool(tool, input, { signal: new AbortController().signal, suppressAlwaysAllowRule: true })
+    expect(requests()).toHaveLength(2)
+    expect(requests()[1]?.options.map((option) => option.id)).toEqual(['allow', 'deny'])
+    expect(permissions.pending).toBe(1)
+    permissions.cancelAll()
+  })
+
+  it('"Always allow" of a tool leaves its open request that must not offer it waiting for its own answer', async () => {
+    const { requests, canUseTool, permissions } = gate()
+    const guarded = canUseTool('mcp__github__create_issue', { title: 'one' }, { signal: new AbortController().signal, suppressAlwaysAllowRule: true })
+    const plain = call(canUseTool, 'mcp__github__create_issue', { title: 'two' })
+    permissions.answer(requests()[1]?.requestId ?? '', 'always_allow')
+    expect(await plain).toMatchObject({ behavior: 'allow' })
+    expect(permissions.pending).toBe(1)
+    permissions.answer(requests()[0]?.requestId ?? '', 'deny')
+    expect(await guarded).toEqual({ behavior: 'deny', message: DENIED_MESSAGE })
   })
 
   it('the remembered key never reaches the request event', () => {

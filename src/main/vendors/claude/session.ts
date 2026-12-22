@@ -109,44 +109,144 @@ export const CLAUDE_PERMISSION_OPTIONS: readonly PermissionOption[] = [
   { id: 'deny', label: 'Deny', kind: 'deny' },
 ]
 
-/** Claude Code's shell tools: "Always allow" remembers the tool and the exact command. */
-const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
+const SHELL_FIELDS = ['command', 'description', 'dangerouslyDisableSandbox', 'allowed_domains']
+/**
+ * Claude Code's tools that run a shell command, and the input fields worfy knows of each (BashInput and
+ * MonitorInput of the SDK's sdk-tools.d.ts; PowerShell takes Bash's). A field not here may change what runs,
+ * so a call that has one is asked about each time.
+ */
+const SHELL_TOOLS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['Bash', new Set([...SHELL_FIELDS, 'timeout', 'run_in_background'])],
+  ['PowerShell', new Set([...SHELL_FIELDS, 'timeout', 'run_in_background'])],
+  ['Monitor', new Set([...SHELL_FIELDS, 'timeout_ms'])],
+])
+/** The input fields of a Monitor that watches a WebSocket instead of a command, and those of its `ws`. */
+const MONITOR_WS_FIELDS: ReadonlySet<string> = new Set(['ws', 'description', 'timeout_ms'])
+const WS_FIELDS: ReadonlySet<string> = new Set(['url', 'protocols'])
 /** Claude Code's file tools and the input field that names the file: "Always allow" remembers the tool and the file. */
 const FILE_TOOLS: Readonly<Record<string, string>> = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' }
+/**
+ * Claude Code's tools "Always allow" remembers by name, next to the MCP tools (`mcp__…`): their input names no one
+ * stable target, and they run no code of their own. The tools a Subagent on this machine calls are asked about
+ * themselves; a remote one's are not (claudeAlwaysScope). A tool that claudeAlwaysScope does not know is asked about
+ * each time, and so are those that run or schedule code (REPL, Workflow, CronCreate, RemoteTrigger…) and
+ * ExitPlanMode: a plan approved says nothing of the next one.
+ */
+const NAMED_TOOLS: ReadonlySet<string> = new Set([
+  'Read',
+  'NotebookRead',
+  'Glob',
+  'Grep',
+  'LS',
+  'WebSearch',
+  'ToolSearch',
+  'ListMcpResourcesTool',
+  'ReadMcpResourceTool',
+  'ReadMcpResourceDirTool',
+  'RefreshMcpTools',
+  'ReadNotifications',
+  'ReportFindings',
+  'CronList',
+  'Agent',
+  'Task',
+  'TodoWrite',
+  'TaskCreate',
+  'TaskGet',
+  'TaskList',
+  'TaskUpdate',
+  'TaskOutput',
+  'TaskStop',
+  'BashOutput',
+  'KillShell',
+  'AskUserQuestion',
+  'EnterPlanMode',
+])
 
-/** What an "Always allow" of one call remembers, and what its button says; null: no "Always allow" for it. */
+/** What an "Always allow" of one call remembers, and what its button says. */
 export interface AlwaysScope {
-  /** The gate's key (PermissionAsk.remember): the tool, then the target after a NUL, which no tool name holds. */
+  /** The gate's key (PermissionAsk.remember): the tool and the kind of target, then the target after a NUL, which no tool name holds. */
   key: string
   label: string
 }
 
-const scopeKey = (toolName: string, target: string): string => `${toolName}\u0000${target}`
+/** `kind`: the tool's name, then words of worfy's own after a space, which no tool name holds. */
+const scopeKey = (kind: string, target: string): string => `${kind}\u0000${target}`
+
+/** The longest target (a host, a URL, a skill, an agent) a button's label shows, in characters. */
+const LABEL_TARGET_MAX = 32
+
+/** `target` cut to what a button shows; a character that is not drawn, or reorders the text after it, becomes U+FFFD. */
+function labelTarget(target: string, keep: 'start' | 'end'): string {
+  const shown = [...target.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '\ufffd')]
+  if (shown.length <= LABEL_TARGET_MAX) return shown.join('')
+  return keep === 'start' ? `${shown.slice(0, LABEL_TARGET_MAX - 1).join('')}…` : `…${shown.slice(1 - LABEL_TARGET_MAX).join('')}`
+}
+
+/** A URL by its host, which the label names: the text of a URL may read as another host. A URL with none, or an invalid one, by itself. */
+function urlScope(kind: string, url: unknown): AlwaysScope | null {
+  if (typeof url !== 'string' || url === '') return null
+  const host = URL.canParse(url) ? new URL(url).host : ''
+  // The end of a long host says whose it is.
+  if (host !== '') return { key: scopeKey(kind, host), label: `Always allow host ${labelTarget(host, 'end')}` }
+  return { key: scopeKey(`${kind} url`, url), label: `Always allow URL ${labelTarget(url, 'start')}` }
+}
+
+/** The input has no field but those of `known`. */
+const onlyFields = (input: object, known: ReadonlySet<string>): boolean => Object.entries(input).every(([field, value]) => value === undefined || known.has(field))
+
+/** A shell command by its exact text, whether it runs without the sandbox, and the hosts it asks the sandbox to open. */
+function commandScope(toolName: string, input: Record<string, unknown>): AlwaysScope | null {
+  const { command, dangerouslyDisableSandbox: unsandboxed = false, allowed_domains: hosts = [] } = input
+  if (typeof command !== 'string' || command === '' || typeof unsandboxed !== 'boolean') return null
+  if (!Array.isArray(hosts) || !hosts.every((host) => typeof host === 'string')) return null
+  const kind = `${toolName}${unsandboxed ? ' without sandbox' : ''}${hosts.length === 0 ? '' : ` hosts ${JSON.stringify(hosts)}`}`
+  return { key: scopeKey(kind, command), label: unsandboxed ? 'Always allow this command without sandbox' : 'Always allow this command' }
+}
+
+const SKILL_FIELDS: ReadonlySet<string> = new Set(['skill', 'args'])
+
+/** A skill by its name and, when it is given any, its exact arguments: a skill may run commands of its own. */
+function skillScope(input: Record<string, unknown>): AlwaysScope | null {
+  const { skill, args } = input
+  if (typeof skill !== 'string' || skill === '' || (args !== undefined && typeof args !== 'string') || !onlyFields(input, SKILL_FIELDS)) return null
+  return { key: scopeKey(args === undefined ? 'Skill' : `Skill args ${JSON.stringify(args)}`, skill), label: `Always allow skill ${labelTarget(skill, 'start')}` }
+}
+
+/** Messages to one agent, by its name. A message that is no text answers a request (a plan to approve, a shutdown) and is asked about. */
+function messageScope({ to, message }: Record<string, unknown>): AlwaysScope | null {
+  if (typeof to !== 'string' || to === '' || (message !== undefined && typeof message !== 'string')) return null
+  return { key: scopeKey('SendMessage', to), label: `Always allow messages to ${labelTarget(to, 'start')}` }
+}
 
 /**
- * What "Always allow" of a call of `toolName` with `input` remembers (worfy-polish ticket 253): a shell
- * tool — its exact command; a file tool — its file; WebFetch — the URL's host (a URL with no host or an
- * invalid one: the URL itself); any other tool (MCP, WebSearch, Task, Read…) — the tool, as its input has no one stable
- * target. A shell or file tool whose input has no such string gets no "Always allow": a key without a
- * target would cover calls nobody saw.
+ * What "Always allow" of a call of `toolName` with `input` remembers (worfy-polish tickets 253 and 256): a shell
+ * tool — its exact command, with or without the sandbox (commandScope); a Monitor of a WebSocket and WebFetch —
+ * the URL's host (urlScope); a file tool — its file; Skill — the skill (skillScope); SendMessage — the agent it
+ * goes to (messageScope); an MCP tool or one of NAMED_TOOLS — the tool. Null, and no "Always allow", for
+ * everything else: another tool, a shell tool or a skill whose input has a field or a form worfy does not know, a
+ * Subagent that runs elsewhere, a call with no target. A key without the target would cover calls nobody saw.
+ *
+ * The folder the shell stands in is not part of a command's key: the same text after a `cd` is the same operation.
  */
 export function claudeAlwaysScope(toolName: string, input: Record<string, unknown>): AlwaysScope | null {
-  if (SHELL_TOOLS.has(toolName)) {
-    const command = input['command']
-    return typeof command === 'string' && command !== '' ? { key: scopeKey(toolName, command), label: 'Always allow this command' } : null
+  if (toolName === 'Monitor' && input['command'] === undefined) {
+    const ws = input['ws']
+    if (typeof ws !== 'object' || ws === null || !onlyFields(input, MONITOR_WS_FIELDS) || !onlyFields(ws, WS_FIELDS)) return null
+    return urlScope('Monitor ws', (ws as Record<string, unknown>)['url'])
   }
-  const field = FILE_TOOLS[toolName]
+  const shellFields = SHELL_TOOLS.get(toolName)
+  if (shellFields !== undefined) return onlyFields(input, shellFields) ? commandScope(toolName, input) : null
+  const field = Object.hasOwn(FILE_TOOLS, toolName) ? FILE_TOOLS[toolName] : undefined
   if (field !== undefined) {
     const path = input[field]
     return typeof path === 'string' && path !== '' ? { key: scopeKey(toolName, path), label: 'Always allow edits of this file' } : null
   }
-  if (toolName === 'WebFetch') {
-    const url = input['url']
-    if (typeof url !== 'string' || url === '') return null
-    const host = URL.canParse(url) ? new URL(url).host : ''
-    return { key: scopeKey(toolName, host !== '' ? host : url), label: 'Always allow this host' }
-  }
-  return { key: toolName, label: 'Always allow this tool' }
+  if (toolName === 'WebFetch') return urlScope('WebFetch', input['url'])
+  if (toolName === 'Skill') return skillScope(input)
+  if (toolName === 'SendMessage') return messageScope(input)
+  // The tools a remote Subagent calls run without a question here.
+  if ((toolName === 'Agent' || toolName === 'Task') && input['isolation'] !== undefined && input['isolation'] !== 'worktree') return null
+  return NAMED_TOOLS.has(toolName) || toolName.startsWith('mcp__') ? { key: toolName, label: 'Always allow this tool' } : null
 }
 
 const CANCELLED: PermissionAnswer = { behavior: 'deny', message: CANCELLED_MESSAGE, interrupt: true }
@@ -168,7 +268,7 @@ function suggestionSummaries(suggestions: readonly unknown[] | undefined): { typ
  * canUseTool of an attended Session: each call becomes a neutral permission request of the Session's
  * gate `asker`, with the tool as its subject and Claude's options; "Always allow" remembers the call's
  * operation (claudeAlwaysScope) and is left out when Claude Code says it must not be offered or the
- * call has no target to remember; AskUserQuestion with questions worfy can read becomes questions.
+ * call has nothing to remember — such a call is not answered from memory either; AskUserQuestion with questions worfy can read becomes questions.
  * No answer passes `updatedPermissions`: the suggestions Claude Code offers write to settings files
  * or switch the mode, so worfy applies none of them and keeps its own list on the gate instead.
  */
@@ -185,7 +285,7 @@ export function claudeCanUseTool(asker: PermissionAsker): CanUseToolHandler {
     const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
     const picked = await asker.ask({
       subject: toolName,
-      ...(scope === null ? {} : { remember: scope.key }),
+      remember: scope?.key ?? null,
       toolName,
       toolUseId: text(options.toolUseID),
       input,
