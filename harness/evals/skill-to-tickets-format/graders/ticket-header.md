@@ -1,9 +1,11 @@
 ---
-type: tool_used
-tool: Write
-input_match: '^(?=[\s\S]*"file_path"\s*:\s*"[^"]*\.scratch/greet/issues/\d{2}-[^"/]+\.md")(?=[\s\S]*(?:"|\\n)Type: task\\n)(?=[\s\S]*(?:"|\\n)Status: open(?:\\n| ))(?=[\s\S]*(?:"|\\n)Blocked by: )'
-min: 1
+type: regex
+target: { source: file, path: .git/eval-tickets.md }
+pattern: '^=== \d{2}-[^\n]+\.md ===\r?$(?=(?:(?!^=== )[\s\S])*?^Type: task\r?$)(?=(?:(?!^=== )[\s\S])*?^Status: open(?:\r?$| ))(?=(?:(?!^=== )[\s\S])*?^Blocked by: )'
+flags: m
 ---
 
-At least one ticket file is written with the header epic-status reads: the lines `Type: task`,
-`Status: open` and `Blocked by:`, each at the start of a line, with no bold around the field name.
+At least one ticket file has the header epic-status reads: the lines `Type: task`, `Status: open` and
+`Blocked by:`, each at the start of a line, with no bold around the field name. The graded file holds the
+tickets as they are on disk at the end of the run, each after a line `=== <file name> ===`
+(evals/lib/ticket-files.sh), whatever tool wrote them.

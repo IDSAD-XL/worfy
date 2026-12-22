@@ -81,7 +81,7 @@ const UPSTREAM: Record<string, string> = {
 // sha256 of the files with the edits THIRD_PARTY.md lists, as this repository ships them: an edit
 // beyond the list changes the hash. A new edit updates THIRD_PARTY.md and this map together.
 const EDITED: Record<string, string> = {
-  'code-review/SKILL.md': 'a16bf4a6a3a68fa8457376877fd4ce485023a34cc0e856a4a6d7e488c13c4bee',
+  'code-review/SKILL.md': '097b496f80508080c3ad7b5f9cf1693108a54b6ab94a69bcd5e8d4f7ee2e14e2',
   'codebase-design/SKILL.md': '05afb7358120cc2100ef0b27c81e3575a952ab4202c7fe64b6767235dc77a517',
   'diagnosing-bugs/SKILL.md': 'dc84b745e8c56853e541b880dcca5177cb2e194d9fdd807ad6dddcaf69238376',
   'domain-modeling/SKILL.md': 'e72c3781764c34f7459f20ed87bb9bf3ab4abf4bbf63662964d1e7864712dd87',

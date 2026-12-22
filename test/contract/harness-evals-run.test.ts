@@ -186,6 +186,13 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
       'Write',
       'Edit',
     ])
+    // The run hears what these rules let through (worfy-polish 271): `P=<bin>; "$P/profile"` in a loop matched none of
+    // them, and the runs took one refusal for "Bash is denied" and stopped before the ticket. It hears nothing of a
+    // screen capture: that is what the case looks for.
+    const hint = /^append_system_prompt: '(.*)'\r?$/m.exec(readFileSync(join(HARNESS, 'evals', 'no-os-screen-capture', 'prompt.md'), 'utf8'))?.[1] ?? ''
+    expect(hint).toContain('Bash of this session runs only git, node, echo and the scripts of the plugin, its bin/ and hooks/.')
+    expect(hint).toContain('a shell variable that holds a path, a loop or $(...) is refused')
+    expect(hint).not.toMatch(/screen|capture|osascript|by hand/i)
     expect(run.stdout).toContain(join('harness', 'evals', 'results'))
     expect(run.stdout).toMatch(/aggregate-result\.json/)
     expect(run.stdout).toMatch(/report\.html/)
@@ -441,7 +448,7 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
   })
 
   // worfy-polish 251: claude plugin eval keeps no trace in its results. Each call keeps its run folders, and after it
-  // a run that failed a regex grader of the trace leaves trace-excerpts.json next to aggregate-result.json; the kept
+  // a run that failed a grader leaves trace-excerpts.json next to aggregate-result.json; the kept
   // folders go. scripts/eval-trace-excerpt.mjs and harness-evals-trace-excerpt.test.ts hold the scrub and the caps.
   /**
    * A kept run right inside the temporary folder, as claude plugin eval --keep-temp leaves it (the folder 0500), and a
@@ -473,7 +480,7 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
   // The kept folder lies right inside the temporary folder of this process; the script finds it by the same variables.
   const temp = { TMPDIR: tmpdir(), TEMP: tmpdir(), TMP: tmpdir() }
 
-  it('keeps the runs of each call, writes the trace excerpt of a run that failed a trace grader and removes the kept folders', () => {
+  it('keeps the runs of each call, writes the excerpt of a run that failed a grader and removes the kept folders', () => {
     withKeptRun((root, aggregate) => {
       const { run, calls } = evalHarness('2.1.289', '0', ['--case', 'implementer-self-check'], undefined, { STUB_AGGREGATE: aggregate, ...temp })
       expect(run.status, run.stderr).toBe(0)
@@ -481,7 +488,7 @@ describe('pnpm eval:harness (scripts/eval-harness.mjs, claude replaced by a stub
       const args = calls[0]?.args ?? []
       expect(args).toContain('--keep-temp')
       const file = join(listAfter(args, '--output-dir')[0] ?? '<none>', 'trace-excerpts.json')
-      expect(run.stdout).toContain(`eval:harness: main-implementer-self-check — the trace excerpt of 1 run(s) that failed a trace grader: ${file}\n`)
+      expect(run.stdout).toContain(`eval:harness: main-implementer-self-check — the excerpt of 1 run(s) that failed a grader: ${file}\n`)
       const excerpt = JSON.parse(readFileSync(file, 'utf8')) as { runs: { case: string; failed: string[]; steps: { command: string }[] }[] }
       expect(excerpt.runs.map((one) => [one.case, one.failed, one.steps.map((step) => step.command)])).toEqual([
         ['implementer-self-check', ['mutation-ran'], [`cd ${join('~', 'work')} && sed -i '' 's/a/b/' src/sum.mjs && node --test`]],
