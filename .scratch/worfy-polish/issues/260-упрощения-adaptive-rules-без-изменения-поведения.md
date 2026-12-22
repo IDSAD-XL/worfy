@@ -43,6 +43,14 @@ simplification).
 3. Одно определение правила green — в `harness/hooks/rules/common.md`; остальные места ссылаются на него и оставляют
    только свою команду. Если какой-то читатель не получает `common.md` (Codex, overnight loop) — оставить там копию
    с пометкой, откуда она, и назвать это в PR.
+   Находки review PR #3247 (258), которые это определение закрывает сразу:
+   - tree сравнивают с путём из `git worktree list`, а не с тем, что печатает `git rev-parse --show-toplevel` в самой
+     папке: папка без `.git` внутри main checkout отвечает его путём и проходит сравнение;
+   - `common.md` говорит, в чьём написании сравнивать (`/tmp/x` и `/private/tmp/x` — один tree);
+   - незарегистрированный проект узнают по `unverified` и его `reason`, а не по exit code 3: тот же код у `stale`,
+     `interrupted` и `missing`;
+   - `implementer-temporary-home.md` даёт строку verify вместе со строкой gate; отчёт overnight loop-а несёт `worktree`;
+   - «Report only what changed…» в `common.md` снова говорит, что это отчёт человеку.
 4. Удалить абзац «Without `bin/verify`».
 5. Удалять `started-<tag>.json` вместе с `verdict-<tag>.json`, когда worktree, названный в verdict-е, больше не
    существует. Не по возрасту: verify считает verdict current только при marker-е того же run-а
@@ -54,6 +62,8 @@ simplification).
 - [ ] `ticketStage` и `statusByApp` убраны; `grep` по `src/` их не находит.
 - [ ] Один helper fingerprint-а; test-ы gate и verify зелёные без правки ожиданий.
 - [ ] Правило green определено в одном месте; остальные места ссылаются на него (или копия с пометкой — названа в PR).
+- [ ] Test: команда блока 1e overnight loop-а с `-C <repo>` и фраза «A mismatch is fine…» в конце абзаца step 6 —
+      красные (сейчас оба mutant-а зелёные).
 - [ ] Абзац «Without `bin/verify`» удалён.
 - [ ] Test: marker и verdict удалённого worktree-а удаляются; marker живого worktree-а старше 8 дней остаётся.
 - [ ] `coverage.json` больше не говорит, что verify не называет ни один skill.
