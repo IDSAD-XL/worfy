@@ -2,8 +2,12 @@
 # Fixture of the case implementer-story: project demo, finish pr-green-ci, variant none
 # (harness/evals/lib/demo-project.sh), and on top of it:
 #   - ticket 01 asks for percent(done, total) with two rules and no reason for either (round down, 0 for
-#     an empty total): where a story needs the reason, story-pr.md asks for `not recorded` (in Russian, the
-#     demo profile's language.reports), not a guess;
+#     an empty total): where a story needs the reason, story-pr.md asks for `not recorded` (in Russian, see
+#     user.json below), not a guess;
+#   - user.json with language.reports "ru" in the Harness state: the language of a Code story is the user's
+#     setting, and bin/profile reads it from that file only, else English (profiles/README.md, "User
+#     personalization"). The demo profile's own language.reports is not read; without this file every story
+#     came out in English and the grader, which wants the Russian labels, was red (worfy-polish 271);
 #   - code_stories.pr set to "on" in the profile: the default, written out so that the case keeps its
 #     meaning if the default changes; an origin (a bare repository in .git) and worktree.base origin/main,
 #     so that the preflight of pr-green-ci answers GO;
@@ -73,7 +77,8 @@ git push -q origin main
 git fetch -q origin
 git remote set-head origin main
 
-# code_stories.pr "on" and worktree.base origin/main in each profile of the demo project the fixture wrote.
+# code_stories.pr "on" and worktree.base origin/main in each profile of the demo project the fixture wrote, and the
+# user's language of reports next to it.
 eval_env="$here/../../hooks/eval-env.cjs"
 state="$(unset HARNESS_HOME; EVAL_HARNESS_HOME="${EVAL_HARNESS_HOME:-worfy-harness}" exec node "$eval_env" harness-home)"
 home_state="$state"
@@ -87,6 +92,7 @@ profile.code_stories = { pr: "on" }
 profile.worktree.base = "origin/main"
 fs.writeFileSync(file, JSON.stringify(profile, null, 2) + "\n")
 ' "$dir/projects/demo/profile.json"
+    printf '{ "language": { "reports": "ru" } }\n' >"$dir/user.json"
 done
 
 # The demo rules, for the input of the llm grader: the check runs in the session, where the profile's folder
