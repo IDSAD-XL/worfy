@@ -9,8 +9,10 @@
 //     registry entry of it names this folder (profileIsOurs of demo.ts, the check of its forget()).
 // Otherwise the answer is a refusal and nothing is touched. Then:
 //   1. the native dialog with the text of the spec and the folder; Cancel — nothing;
-//   2. the demo's Orchestrator stops, and every Session and Terminal whose folder is inside the demo's
-//      is closed and waited for: Windows refuses to delete a folder a process works in. Until the
+//   2. the demo's Orchestrator stops, and every Session and Terminal whose folder is inside the demo's,
+//      or is a git worktree of its repository elsewhere (worfy-polish ticket 305), is closed and waited
+//      for: Windows refuses to delete a folder a process works in, and a worktree is left without its
+//      repository. The folder of such a worktree is the person's and stays. Until the
 //      removal ends, whether it removed everything or not, the demo's Orchestrator is not opened —
 //      neither by main itself nor for a window, whose `orchestrator.open` answers that the project
 //      is being removed (keepClosed of src/main/agent/app-orchestrators.ts) — so no Session starts there;
@@ -30,8 +32,10 @@ import { isAbsolute, parse } from 'node:path'
 import type { RemoveDemoResult } from '../../shared/ipc/getting-started'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript } from '../projects/connect'
+import { projectOfFolder } from '../projects/project-of-folder'
 import { realpathOrSelf } from '../projects/real-path'
 import { removeTree } from '../storage/remove'
+import { claudeConfigKey } from '../vendors/claude/project-mcp'
 import { DEMO_PROFILE, profileIsOurs, removeDemoProfile, type DemoDeps } from './demo'
 import type { DemoRecord, GettingStartedState } from './state'
 
@@ -136,9 +140,23 @@ async function notOurs(deps: RemoveDeps, folder: string): Promise<string | null>
   return null
 }
 
-/** Closes every Session and Terminal whose folder is inside `folder`, and waits for them. */
+/**
+ * Whether `cwd` is inside the demo's `folder` or in a git worktree of its repository elsewhere, one removed since
+ * included (projectOfFolder). The folder is the record's, so a demo that left the list is found too.
+ */
+function ofDemo(cwd: string, folder: string): boolean {
+  if (within(cwd, folder)) return true
+  // A worktree of another repository, one made inside the demo's folder, is not the demo's.
+  const repository = claudeConfigKey(realpathOrSelf(cwd))
+  if (within(repository, folder) && !within(folder, repository)) return false
+  const demo = spellings(folder).map((path) => ({ path }))
+  // A memory of its own: this lookup is not over the listed Projects, so the app's must not learn from it.
+  return projectOfFolder(demo, cwd, new Map()) !== undefined
+}
+
+/** Closes every Session and Terminal of the demo in `folder` (ofDemo), and waits for them. Asks git's files, so before the deletion. */
 async function closeInside(deps: RemoveDeps, folder: string): Promise<void> {
-  const inside = (cwd: string | null): boolean => cwd !== null && within(cwd, folder)
+  const inside = (cwd: string | null): boolean => cwd !== null && ofDemo(cwd, folder)
   const sessions = deps.sessions.list().filter((session) => inside(session.cwd))
   const terminals = deps.terminals.list().filter((terminal) => inside(terminal.cwd))
   const closing = [...sessions.map((session) => deps.sessions.close(session.sessionId)), ...terminals.map((terminal) => deps.terminals.close(terminal.key))]

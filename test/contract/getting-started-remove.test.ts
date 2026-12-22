@@ -22,6 +22,7 @@ import { DemoRemover, FOLDER_TRIES, removeConfirmation, removeDemo, type RemoveD
 import { GettingStartedState } from '../../src/main/getting-started/state'
 import { LayoutStore } from '../../src/main/layout/store'
 import { connectScriptRunner, type ConnectScript } from '../../src/main/projects/connect'
+import { projectOfFolder } from '../../src/main/projects/project-of-folder'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { removeTree } from '../../src/main/storage/remove'
 import { TerminalRegistry, type PtyProcess, type TerminalSink } from '../../src/main/terminal/pty'
@@ -315,6 +316,7 @@ async function app(options: Options = {}) {
     log,
     confirms,
     state,
+    projects,
     registry,
     terminals,
     openTerminal,
@@ -391,6 +393,56 @@ describe('gettingStarted.removeDemo', () => {
     expect(snapshot.demo).toBeNull()
     expect(Object.keys(snapshot.steps)).toEqual(['1'])
     expect(snapshot.section).toBe('shown')
+  })
+
+  // worfy-polish ticket 305: found by the repository too, as "Remove project…" does (ticket 301).
+  it.each([
+    ['in the list', true],
+    ['no longer in the list', false],
+  ])('closes the Sessions and Terminals in a git worktree outside the folder, the demo %s; those of other repositories live on', async (_name, listed) => {
+    const foreign = join(home, 'foreign')
+    const besideDemo = join(scratch, 'demo-beside')
+    const besideForeign = join(scratch, 'foreign-beside')
+    const h = await app({ roots: { worker: besideDemo, neighbour: besideForeign } })
+    const demo = await h.createDemo()
+    const git = async (at: string, ...args: string[]): Promise<void> => {
+      expect(await run('git', ['-C', at, ...args])).toMatchObject({ code: 0 })
+    }
+    const makeRepo = async (at: string): Promise<string> => {
+      mkdirSync(at)
+      await git(at, 'init', '-q')
+      await git(at, 'commit', '-q', '--allow-empty', '-m', 'first')
+      return at
+    }
+    const beside = async (repo: string, name: string): Promise<string> => {
+      await git(repo, 'worktree', 'add', '-q', '-b', name, join(scratch, name))
+      return join(scratch, name)
+    }
+    const inner = await makeRepo(join(demo.path, 'inner'))
+    const besideInner = await beside(inner, 'inner-beside')
+    await makeRepo(foreign)
+    await beside(foreign, 'foreign-beside')
+    await beside(demo.path, 'demo-beside')
+    const removed = await beside(demo.path, 'demo-removed')
+    // As the app looks a Session's folder up when it starts (sharedRegistry).
+    expect(projectOfFolder(h.projects.list(), removed)?.id).toBe(demo.projectId)
+    await git(demo.path, 'worktree', 'remove', '--force', removed)
+    for (const cwd of [besideDemo, removed, inner, besideInner, foreign, besideForeign]) h.registry.start(cwd, undefined, () => undefined)
+    const worker = await h.openTerminal('worker', 'term-1', besideDemo)
+    const neighbour = await h.openTerminal('neighbour', 'term-2', besideForeign)
+    // The folder of this one is not known: null.
+    const unknown = await h.openTerminal('unknown', 'term-3', scratch)
+    if (!listed) h.projects.remove(demo.projectId)
+
+    expect(await h.removeDemo()).toEqual({ removed: true })
+
+    expect(h.registry.list().map((session) => session.cwd).sort()).toEqual([besideInner, foreign, besideForeign].sort())
+    expect([worker, neighbour, unknown].map((key) => h.terminals.has(key))).toEqual([false, true, true])
+    expect(h.log.indexOf(`terminal closed: ${besideDemo}`)).toBeLessThan(h.log.findIndex((line) => line.startsWith('deleted: ')))
+    // The worktree's folder holds the person's work: it stays, and so do the other repositories.
+    expect([demo.path, besideDemo, join(foreign, '.git'), besideForeign].map((path) => existsSync(path))).toEqual([false, true, true, true])
+    // The app does not learn the worktree from the removal: a new demo in the same place is not its Project.
+    expect(projectOfFolder([{ path: demo.path }], besideDemo)).toBeUndefined()
   })
 
   it('touches nothing on Cancel', async () => {
