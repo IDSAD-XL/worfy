@@ -315,14 +315,29 @@ The choice is saved per Node. A damaged saved field falls back to its default.
 **Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
 
 - Allow: this one call.
-- Always allow: this operation, for the rest of this Session. The button says what it remembers. Bash and PowerShell:
-  "Always allow this command", the exact command string; another command of the same tool asks again. Edit, MultiEdit,
-  Write and NotebookEdit: "Always allow edits of this file", that tool on that file path. WebFetch: "Always allow this
-  host", the host of the URL. Any other tool (MCP tools, WebSearch, Task and the rest): "Always allow this tool", the tool
-  by its name, since its input names no one stable target. A shell or file call whose input has no command or path
-  offers no Always allow. It also settles other open requests of the same operation, not those of another command or
-  file. It survives a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the
-  user's settings. A remembered answer cannot be taken back during the Session.
+- Always allow: this operation, for the rest of this Session. The button says what it remembers:
+  - Bash, PowerShell and Monitor with a command: "Always allow this command", that tool with the exact command string;
+    another command asks again. A call with `dangerouslyDisableSandbox` is another operation than the same command in the
+    sandbox: its button says "Always allow this command without sandbox", and neither covers the other. So is a call with
+    another list of `allowed_domains`.
+  - WebFetch and Monitor of a WebSocket (`ws`): "Always allow host <host>", that tool on that host. The button names the
+    host the URL leads to: for `https://github.com@evil.example.org/x` it is `evil.example.org`. A long host is shown by its
+    end. A URL with no host, or one that does not parse, is remembered by itself: "Always allow URL <URL>".
+  - Edit, MultiEdit, Write and NotebookEdit: "Always allow edits of this file", that tool on that file path.
+  - MCP tools and Claude Code's tools that run no code of their own (Read, Glob, Grep, WebSearch, Agent, Task, the task list
+    and the like): "Always allow this tool", the tool by its name, since its input names no one stable target.
+
+  Everything else offers no Always allow and asks each time: a tool worfy does not know, a tool that runs or schedules code
+  of its own (REPL, Skill, Workflow, CronCreate, RemoteTrigger), a call with no command, path or URL, and a Bash, PowerShell
+  or Monitor call whose input has a field or a form worfy does not know. So does a request on which Claude Code says Always
+  allow must not be offered, even when the same operation was always allowed before.
+
+  The folder the shell stands in is not part of a remembered command: Always allow of `rm -rf build` also covers the same
+  text after a `cd` to another folder. `cd x` and `cd x && rm -rf build` are commands of their own and ask.
+
+  Always allow also settles other open requests of the same operation, not those of another command or file. It survives a
+  crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the user's settings. A
+  remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
@@ -823,6 +838,7 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   Session over the fake agent.
 - `test/contract/orchestrator.test.ts`, `test/contract/orchestrator-relaunch.test.ts`, `test/contract/node-sessions.test.ts`,
   `test/contract/permissions.test.ts`.
+- `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks.
 - `test/contract/sessions-vendor.test.ts`: the Vendor of a Node and of a Project, Claude Code on the fake agent and Codex on
   the fake app-server, and what the Vendor list of "New session" offers.
 - `test/contract/codex-sessions-on-canvas.test.ts`: the Codex threads of a Project's root and worktrees on the fake

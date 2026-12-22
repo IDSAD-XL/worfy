@@ -65,10 +65,10 @@ type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }
  * A request for the user's permission as the Vendor's driver puts it: the `permission_request`
  * event without its id, which the Session gives it, and the signal with which the Vendor withdraws it.
  * `remember`: what an `allow_always` answer remembers, when it is narrower than `subject` (Claude: the
- * tool and its command, file or host, worfy-polish ticket 253); absent — the subject. It never goes
- * out with the event.
+ * tool and its command, file or host, worfy-polish ticket 253); absent — the subject; null — nothing, and
+ * no answer remembered before answers the request either (ticket 256). It never goes out with the event.
  */
-export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string }
+export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null }
 
 /** Questions with answer options to the user (Claude Code's AskUserQuestion), and the signal that withdraws them. */
 export interface QuestionAsk {
@@ -94,7 +94,8 @@ export interface PermissionAsker {
   /**
    * Asks the user; answers the id of the option picked, or null when the request was cancelled
    * (Interrupt, the close, a crash, or the Vendor's own signal). An option of kind `allow_always`
-   * picked once answers every later request of the same `remember` key (or subject) in this Session at once.
+   * picked once answers every later request of the same `remember` key (or subject) in this Session at once,
+   * never one whose `remember` is null.
    */
   ask(request: PermissionAsk): Promise<string | null>
   askQuestions(request: QuestionAsk): Promise<QuestionReply>

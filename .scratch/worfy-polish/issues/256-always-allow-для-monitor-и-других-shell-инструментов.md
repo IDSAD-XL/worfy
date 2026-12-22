@@ -1,7 +1,8 @@
 # 256 — "Always allow" для Monitor и других инструментов, которые запускают shell
 
 Type: bug
-Status: open
+Status: claimed 2026-12-22T03:29Z
+Branch: worfy-polish/256
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по PR #3182 (worfy-polish 253), находки обеих моделей.
 
