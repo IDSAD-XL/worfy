@@ -19,20 +19,26 @@
 //   question to the person at the Session (src/main/vendors/claude/options.ts, productGuard). Never asked
 //   and never allowed, list or not: a path through a `.git` folder of any repository and a path below a
 //   closed folder (`closed`: worfy's data folder, the Claude home with the Harness in it).
-// - Bash (and PowerShell, Claude Code's shell tool on Windows) is refused the known commands that write
-//   to the repository or to Tickets: the Ticket CLI (`bin/ticket`), the git commands of GIT_WRITES but
-//   for their reading forms (GIT_READS: `git stash list`), the `gh pr` commands of GH_PR_WRITES, a
-//   `gh api` that writes, `pnpm` and `npm`. The command is read as the shell reads it: words
-//   in quotes are one word (`grep "pnpm"` searches, `git -C "a b" commit` commits), a backslash-newline
-//   joins lines, `$(…)`, backticks, `bash -c` and `eval` are read as commands too, and a wrapper is passed
-//   with its options and their values (`env -u X git push` pushes). This is not a
-//   sandbox (spec, risk 2): a command that writes another way goes through, and the Product Session
-//   rules (ticket 10) name the limit in words.
+// - Bash (and PowerShell, Claude Code's shell tool on Windows, and Monitor with a `command`, read as
+//   Bash; a Monitor of a WebSocket runs none) is refused the known commands that write to the repository
+//   or to Tickets: the Ticket CLI (`bin/ticket`), the git commands of GIT_WRITES but for their reading
+//   forms (GIT_READS: `git stash list`), the `gh pr` commands of GH_PR_WRITES, a `gh api` that writes,
+//   `pnpm` and `npm`. The command is read as the shell reads it: words in quotes are one word
+//   (`grep "pnpm"` searches, `git -C "a b" commit` commits), a backslash-newline joins lines, `$(…)`,
+//   backticks, `bash -c` and `eval` are read as commands too, and a wrapper is passed with its options
+//   and their values (`env -u X git push` pushes). This is not a sandbox (spec,
+//   risk 2): a command that writes another way goes through, and the Product Session rules (ticket 10)
+//   name the limit in words.
+// - EnterWorktree, ExitWorktree and an Agent with an `isolation` are refused (audit-2026-12-21 ticket 25):
+//   they make or remove a worktree and its branch, or start an agent this guard does not hear. A Subagent
+//   whose own definition asks for a worktree goes through: the call does not say so.
 // - Every other tool is allowed.
 //
 // The guard fails closed: input it cannot read, a folder it cannot resolve, or an error of its own is
 // a refusal, never an allowance.
+import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
+import { fileToolField, guardedShell, type Shell } from './tool-targets'
 
 /**
  * A write outside the Product Session folder a person may still allow (worfy-polish ticket 82): the file's
@@ -93,17 +99,6 @@ export interface ProductGuardPlace {
   closed?: readonly string[] | undefined
 }
 
-/** The tools that write a file, and the field of their input that names it. */
-const FILE_TOOLS: Readonly<Record<string, string>> = {
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
-}
-
-/** The tools that run a shell command from the field `command`. */
-const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
-
 /** The git commands that change the repository (Q3, Q5: a Product Session never touches git). */
 const GIT_WRITES: ReadonlySet<string> = new Set([
   'add', 'commit', 'push', 'merge', 'rebase', 'reset', 'pull', 'checkout', 'switch', 'restore', 'stash', 'cherry-pick',
@@ -118,8 +113,10 @@ const GIT_READS: Readonly<Record<string, (args: readonly string[]) => boolean>> 
   tag: (args) => listsRefs(args, /^-([il]*l[il]*|v|[il]*n\d*)$/, /^-i$/),
   worktree: ([sub]) => sub === 'list',
 }
-/** The `gh pr` commands that change a PR; `new` is gh's alias of `create`. */
-const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'new', 'merge', 'close', 'reopen', 'edit', 'comment', 'review', 'ready'])
+/** gh's aliases of its `pr` commands. */
+const GH_PR_ALIASES: Readonly<Record<string, string>> = { new: 'create', co: 'checkout' }
+/** The `gh pr` commands that change a PR, or switch the branch of the working copy (`checkout`). */
+const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'checkout', 'merge', 'close', 'reopen', 'edit', 'comment', 'review', 'ready'])
 /** git options that take the next word as their value. */
 const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 /** gh options that take the next word as their value. */
@@ -149,6 +146,10 @@ const MAX_NESTING = 8
 const FOLDER_REASON = 'A Product Session writes files only below its Product Session folder'
 const SHELL_REASON =
   'A Product Session changes no code, takes no Tickets and never touches git, so the command is refused. Read and check freely (git log, gh pr view, epic-status); name the change for the Orchestrator instead of making it.'
+const WORKTREE_REASON =
+  'A Product Session never touches git, and this call makes, enters or removes a git worktree, so it is refused. Read the files where they are.'
+const ISOLATION_REASON =
+  'A Product Session never touches git, and an agent with an isolation works in a copy of the repository: in a new git worktree, or in the cloud, where no guard judges its calls. So the call is refused; start the agent without isolation.'
 
 const refuse = (reason: string): ProductToolDecision => ({ allow: false, reason })
 const ALLOW: ProductToolDecision = { allow: true }
@@ -165,9 +166,17 @@ export function productToolDecision(
   fsys: FileSystem = nodeFileSystem,
 ): ProductToolDecision {
   try {
-    const field = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined
+    const field = fileToolField(tool)
     if (field !== undefined) return fileDecision(fieldOf(input, field), place, platform, fsys)
-    if (SHELL_TOOLS.has(tool)) return shellDecision(fieldOf(input, 'command'), tool === 'PowerShell' ? 'powershell' : 'bash')
+    const shell = guardedShell(tool)
+    if (shell !== undefined) {
+      const command = fieldOf(input, 'command')
+      // A Monitor of a WebSocket (`ws`) runs no command.
+      return tool === 'Monitor' && command === undefined ? ALLOW : shellDecision(command, shell)
+    }
+    if (tool === 'EnterWorktree' || tool === 'ExitWorktree') return refuse(`${tool}: ${WORKTREE_REASON}`)
+    // Any isolation, one a later Claude Code adds too.
+    if (AGENT_TOOLS.has(tool) && (fieldOf(input, 'isolation') ?? '') !== '') return refuse(ISOLATION_REASON)
     return ALLOW
   } catch (error) {
     return refuse(`The Product Session guard could not judge this ${tool} call, so it is refused: ${error instanceof Error ? error.message : String(error)}`)
@@ -373,9 +382,6 @@ function topOf(path: string, win: boolean): string {
 
 // --- Shell commands -------------------------------------------------------------------------
 
-/** How a command line is read: Bash's quoting (Git Bash on Windows too), or PowerShell's. */
-export type Shell = 'bash' | 'powershell'
-
 function shellDecision(command: unknown, shell: Shell): ProductToolDecision {
   if (typeof command !== 'string') return refuse(`${SHELL_REASON} (This call names no command.)`)
   const refused = refusedCommand(command, shell)
@@ -463,7 +469,8 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   }
   if (program === 'gh') {
     const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
-    if (group?.name === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub.name)) return named(`gh pr ${sub.name === 'new' ? 'create' : sub.name}`)
+    const pr = group?.name === 'pr' && sub !== undefined ? (GH_PR_ALIASES[sub.name] ?? sub.name) : ''
+    if (GH_PR_WRITES.has(pr)) return named(`gh pr ${pr}`)
     if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return named('gh api')
   }
   if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
@@ -484,8 +491,8 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
  * the word it stands in, and its text goes into `nested`, to be read as commands of its own. Bash's
  * `$'…'` is read with its escapes. The body of a here-document is no command: it is skipped up to its
  * terminator line (only the substitutions of a body with an unquoted delimiter are read, as Bash runs
- * them). The file of an output redirection (`2>/dev/null`) is left out. A quote left open runs to the end of
- * the text.
+ * them). The file of a redirection (`2>/dev/null`, `< list`) and the word of a here-string are left
+ * out. A quote left open runs to the end of the text.
  */
 function simpleCommands(text: string, shell: Shell, nested: string[]): string[][] {
   const escape = shell === 'bash' ? '\\' : '`'
@@ -493,17 +500,17 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
   let words: string[] = []
   let word = ''
   let inWord = false
-  /** The next word is the file of a `>`. */
-  let output = false
+  /** The next word belongs to a redirection: the file of a `>` or `<`, the word of a `<<<`. */
+  let redirected = false
   const endWord = (): void => {
-    if (inWord && !output) words.push(word)
-    if (inWord) output = false
+    if (inWord && !redirected) words.push(word)
+    if (inWord) redirected = false
     word = ''
     inWord = false
   }
   const endCommand = (): void => {
     endWord()
-    output = false
+    redirected = false
     if (words.length > 0) out.push(words)
     words = []
   }
@@ -567,8 +574,9 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
     } else if (c === '#' && !inWord) {
       while (i + 1 < text.length && text[i + 1] !== '\n') i++
     } else if (c === '<' && text[i + 1] === '<' && text[i + 2] === '<') {
-      // A here-string (`<<< word`), not a here-document: its word is an argument.
+      // A here-string (`<<< word`), not a here-document: its word is the input.
       endWord()
+      redirected = true
       i += 2
     } else if (c === '<' && text[i + 1] === '<' && shell === 'bash') {
       endWord()
@@ -580,12 +588,12 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
       i = skipBodies(text, i + 1, heredocs.splice(0), nested) - 1
     } else if (';&|()\n\r'.includes(c)) {
       endCommand()
-    } else if (c === '>') {
-      // Neither the descriptor of an output redirection (`2>`) nor its file is a word of the command.
+    } else if (c === '>' || c === '<') {
+      // Neither the descriptor of a redirection (`2>`, `0<`) nor its file is a word of the command.
       if (/^\d+$/.test(word)) inWord = false
       endWord()
-      output = true
-    } else if (' \t<'.includes(c)) {
+      redirected = true
+    } else if (' \t'.includes(c)) {
       endWord()
     } else {
       word += c

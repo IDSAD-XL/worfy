@@ -807,14 +807,16 @@ Epic of small fixes. A skill that stays silent on its own phrase, or is called o
 new `description`; only if it still fails does the owner get a question. No case, phrase, grader or skill is deleted,
 skipped or given a lower threshold because it fails: that is the owner's decision.
 
-**The trace of a failed run.** `claude plugin eval` keeps no trace in its results: `aggregate-result.json` names each
-run's `trace.jsonl` in a temporary folder. So `pnpm eval:harness` passes `--keep-temp` to every call, and after the call
-each run that failed a grader of `type: regex` and `target: trace` gets an excerpt in `trace-excerpts.json` next to
-`aggregate-result.json`: the Bash commands and the paths of Edit and Write of the agent and its subagents, in order. Home
+**What is left of a failed run.** `claude plugin eval` keeps no trace in its results: `aggregate-result.json` names each
+run's `trace.jsonl` in a temporary folder, and a failed grader says only "pattern not found". So `pnpm eval:harness`
+passes `--keep-temp` to every call, and after the call each run that failed a grader of any type gets an entry in
+`trace-excerpts.json` next to `aggregate-result.json`: the calls of Bash, Edit, Write, Skill and Agent of the agent and
+its subagents, in order, every failed or refused call with the answer it got, the last message of the agent, and the text
+of each file a failed grader reads. Home
 folders are written `~`, the kept folder `<run>`, the temporary folder of the script `$TMPDIR`, and what
 `harness/lib/privacy.cjs` finds — a user name in a home path,
-a host name, a UUID, an e-mail, a token, a word of the personal list — is masked. Each string keeps at most 400
-characters, each run its last 150 steps, and the runs of the file at most 512 × 1024 characters together. Then the kept folders of the call are removed; a
+a host name, a UUID, an e-mail, a token, a word of the personal list — is masked. Each string of a call keeps at most 400
+characters, the last message and each file 8000, each run its last 150 steps, and the runs of the file at most 512 × 1024 characters together. Then the kept folders of the call are removed; a
 folder that is not right inside a temporary folder stays and is named in the output (`scripts/eval-trace-excerpt.mjs`).
 With `pnpm eval:harness -- --keep-temp` all kept folders stay, to look into the runs. `pnpm eval:outcome` also keeps the
 run folders, because its score reads them, and removes them the same way as it exits; its `--keep-temp` or `--no-score`

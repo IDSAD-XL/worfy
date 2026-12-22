@@ -99,37 +99,43 @@ function treeOutput(worktree, args, encoding) {
 }
 
 // The fingerprint of what the worktree holds now: HEAD, every uncommitted change to a tracked file
-// (staged or not, a deletion too) and every untracked file git does not ignore, with its content —
-// what the cache of green runs hashes per package (gate.mjs, fingerprint), here for the whole
-// worktree. Binary changes go in whole (--binary), not as "Binary files differ", and no external diff
-// or text conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
+// (staged or not, a deletion too) and every untracked file git does not ignore, with its content.
+// Binary changes go in whole (--binary), not as "Binary files differ", and no external diff or text
+// conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
 // nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit, or an
 // untracked entry that is neither a symbolic link nor readable as a file — a nested git repository
 // git lists as `dir/`, a file without read permission. Such an entry's content would go in by its name
 // only, and an edit inside it would leave the fingerprint as it was. An untracked symbolic link goes in
 // by its target, as git records a link, and is never followed. The gate writes the fingerprint into the
 // verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
-// has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
+// has a current verdict.
+// With `paths` (git pathspecs from the root) it is the key of the cache of green runs (gate.mjs): only
+// what lies under these paths, and the paths themselves. Two things differ there. An untracked entry
+// that cannot be read as a file is left out instead of ending the count: a nested repository would keep
+// its package out of the cache for good. And an untracked symbolic link counts by the content of the
+// file it leads to, which the scripts read.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
 // The worfy app counts the same fingerprint with a git it does not wait for; a contract test of the app
 // holds the two together. --no-renames: with `diff.renames=copies` in the user's config the patch would
 // depend on which unchanged files git takes for touched, not on the content alone.
-export function treeFingerprint(worktree) {
+export function treeFingerprint(worktree, paths = null) {
+    const under = paths ?? []
     const out = (args, encoding) => treeOutput(worktree, args, encoding)
     const head = out(["rev-parse", "--verify", "--quiet", "HEAD"], "utf8")?.trim()
     if (!head) return null
-    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "HEAD", "--"], "buffer")
-    const others = out(["ls-files", "--others", "--exclude-standard", "-z"], "utf8")
+    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "HEAD", "--", ...under], "buffer")
+    const others = out(["ls-files", "--others", "--exclude-standard", "-z", "--", ...under], "utf8")
     if (diff === null || others === null) return null
     const hash = crypto.createHash("sha1")
     hash.update(`${head}\n`)
+    if (paths) hash.update(`scope: ${paths.join(" ")}\n`)
     hash.update(diff)
     for (const file of others.split("\0")) {
         if (!file) continue
         const where = path.join(worktree, file)
         let content
         try {
-            if (fs.lstatSync(where).isSymbolicLink()) {
+            if (!paths && fs.lstatSync(where).isSymbolicLink()) {
                 // A link is its target, as git records it: never followed, so a broken one is fine.
                 content = fs.readlinkSync(where, { encoding: "buffer" })
                 hash.update(`\0${file}\0link\0${content.length}\0`)
@@ -138,6 +144,7 @@ export function treeFingerprint(worktree) {
                 hash.update(`\0${file}\0file\0${content.length}\0`)
             }
         } catch {
+            if (paths) continue
             return null
         }
         hash.update(content)

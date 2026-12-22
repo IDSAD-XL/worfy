@@ -89,6 +89,12 @@ made on the Machine of the Session. In an answer typed there, a placeholder that
 reaches the agent as that value; any other stays a placeholder. The Project's own word list is edited only on the
 Machine of the Project. A message sent from there is masked all the same, by the Project's settings.
 
+In what goes there, a value of the Session's table is hidden in another spelling too, with Masking off as well: an email,
+a host, a client's or a person's name in any letter case, a card, a phone or an IBAN with other separators. A spelling
+that may be an ordinary word stays: a value of fewer than four letters and digits, a host's name of one word, or a
+person's name of one word in lower case (`mark` for `Mark`) is hidden only as the table has it. Another spelling inside
+the Project's path stays too. A secret is hidden only as the table has it: another letter case is another secret.
+
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
 

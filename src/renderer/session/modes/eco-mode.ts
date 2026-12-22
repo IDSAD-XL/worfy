@@ -4,6 +4,7 @@ import { invoke, readableReason, subscribe } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { useProjects, useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
+import { reasonFrom, useProjectMachine } from './project-machine'
 
 // Eco mode of the Orchestrator's Project (worfy-throughput ticket 60), the first item of the Modes
 // menu (composer/Modes.tsx, worfy-retry ticket 12). It shows `workflow.agents` of the Project's Profile
@@ -14,7 +15,8 @@ import { showToast } from '../../toast/toasts'
 // that did not go through, so a Profile changed outside worfy shows as it is; a write made in another
 // window or on another Machine shows at once (`ecoMode.changed`). A window that shows a Linked machine
 // reads and writes the Profile on that Machine through the link (worfy-retry ticket 13): with full access
-// the item changes it, with read-only access it shows it, unavailable with the read-only hint.
+// the item changes it, with read-only access it shows it, unavailable with the read-only hint. Why the item
+// is unavailable names that Machine, not "this Machine" (project-machine.ts), and stands in the menu as text too.
 //
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
 
@@ -30,7 +32,7 @@ const TOAST_KEY = 'eco-mode'
 export interface EcoMode {
   /** On or off as shown — the value being written while a write runs; null while it is not known. */
   on: boolean | null
-  /** Why the item cannot be used, as its tooltip; null when it can. */
+  /** Why the item cannot be used, as its tooltip and as text in the menu; null when it can. */
   unavailable: string | null
   /** The item's tooltip. */
   title: string
@@ -52,6 +54,7 @@ export function useEcoMode(projectId: string): EcoMode {
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
   // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
   const readOnly = useReadOnly()
+  const machine = useProjectMachine()
   const [shown, setShown] = useState<Shown>(undefined)
   /** The value being written; null while no write runs. */
   const [writing, setWriting] = useState<boolean | null>(null)
@@ -113,7 +116,7 @@ export function useEcoMode(projectId: string): EcoMode {
     }
   }
 
-  const unavailable = readOnly ?? (state === undefined ? "Reading the Project's Profile…" : state.available ? null : `Eco mode is not available: ${state.reason}`)
+  const unavailable = readOnly ?? (state === undefined ? "Reading the Project's Profile…" : state.available ? null : `Eco mode is not available: ${reasonFrom(state.reason, machine)}`)
   return {
     on: writing ?? (state?.available === true ? state.on : null),
     unavailable,

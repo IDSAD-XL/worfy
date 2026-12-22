@@ -48,6 +48,7 @@ import { HINTS } from '../../agent/auto-approve/policy'
 import { CommandCatalog } from '../../agent/commands'
 import type { ProductWriteAsker } from '../../agent/product-guard'
 import { profileChangeAsker } from '../../agent/profile-change'
+import { fileToolField, shellToolFields } from '../../agent/tool-targets'
 import { userContent } from '../../agent/attachments'
 import { readUserEffort, readUserModel, type UserEffortReader, type UserModelReader } from '../../claude-home/user-model'
 import { InputQueue } from '../../agent/session/input-queue'
@@ -109,22 +110,9 @@ export const CLAUDE_PERMISSION_OPTIONS: readonly PermissionOption[] = [
   { id: 'deny', label: 'Deny', kind: 'deny' },
 ]
 
-const SHELL_FIELDS = ['command', 'description', 'dangerouslyDisableSandbox', 'allowed_domains']
-/**
- * Claude Code's tools that run a shell command, and the input fields worfy knows of each (BashInput and
- * MonitorInput of the SDK's sdk-tools.d.ts; PowerShell takes Bash's). A field not here may change what runs,
- * so a call that has one is asked about each time.
- */
-const SHELL_TOOLS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['Bash', new Set([...SHELL_FIELDS, 'timeout', 'run_in_background'])],
-  ['PowerShell', new Set([...SHELL_FIELDS, 'timeout', 'run_in_background'])],
-  ['Monitor', new Set([...SHELL_FIELDS, 'timeout_ms'])],
-])
 /** The input fields of a Monitor that watches a WebSocket instead of a command, and those of its `ws`. */
 const MONITOR_WS_FIELDS: ReadonlySet<string> = new Set(['ws', 'description', 'timeout_ms'])
 const WS_FIELDS: ReadonlySet<string> = new Set(['url', 'protocols'])
-/** Claude Code's file tools and the input field that names the file: "Always allow" remembers the tool and the file. */
-const FILE_TOOLS: Readonly<Record<string, string>> = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' }
 /**
  * Claude Code's tools "Always allow" remembers by name, next to the MCP tools (`mcp__…`): their input names no one
  * stable target, and they run no code of their own. The tools a Subagent on this machine calls are asked about
@@ -234,9 +222,9 @@ export function claudeAlwaysScope(toolName: string, input: Record<string, unknow
     if (typeof ws !== 'object' || ws === null || !onlyFields(input, MONITOR_WS_FIELDS) || !onlyFields(ws, WS_FIELDS)) return null
     return urlScope('Monitor ws', (ws as Record<string, unknown>)['url'])
   }
-  const shellFields = SHELL_TOOLS.get(toolName)
+  const shellFields = shellToolFields(toolName)
   if (shellFields !== undefined) return onlyFields(input, shellFields) ? commandScope(toolName, input) : null
-  const field = Object.hasOwn(FILE_TOOLS, toolName) ? FILE_TOOLS[toolName] : undefined
+  const field = fileToolField(toolName)
   if (field !== undefined) {
     const path = input[field]
     return typeof path === 'string' && path !== '' ? { key: scopeKey(toolName, path), label: 'Always allow edits of this file' } : null

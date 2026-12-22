@@ -680,6 +680,18 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     expect(approvalAsk(grant, two)).toMatchObject({ subject: 'a.md, b.md', blockedPath: '/outside', options: OPTIONS })
   })
 
+  it('a file change that moves a file: the subject names where to, whole, beside the file; the others stay one path each (worfy-polish ticket 266)', () => {
+    const [, patch] = approvalsOf('approval')
+    const changes = [
+      { path: 'a.md', kind: { type: 'update', move_path: '/outside/the/project/b.md' }, diff: '' },
+      { path: 'c.md', kind: { type: 'update', move_path: null }, diff: '' },
+      { path: 'd.md', kind: { type: 'add' }, diff: '' },
+      { path: 'e.md', kind: { type: 'delete' }, diff: '' },
+    ]
+    const item = { type: 'fileChange', id: 'patch_1', status: 'inProgress', changes } as unknown as ThreadItem
+    expect(approvalAsk(patch!.request, item)).toMatchObject({ subject: 'a.md → /outside/the/project/b.md, c.md, d.md, e.md', input: { changes }, options: OPTIONS })
+  })
+
   describe('what "Accept for this Session" covers, on the Session\'s gate', () => {
     type Params = Record<string, unknown>
     type Approval = [request: CodexApprovalRequest, item: ThreadItem | undefined]

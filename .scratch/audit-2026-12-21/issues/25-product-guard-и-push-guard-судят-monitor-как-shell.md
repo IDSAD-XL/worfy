@@ -1,7 +1,9 @@
 # 25 — Guards судят Monitor как shell; Product Session не создаёт и не удаляет worktree
 
 Type: task
-Status: open
+Status: done 2026-12-22T05:45Z
+PR: #3248
+Branch: audit-2026-12-21-25
 Blocked by: 02
 Source: [spec.md](../spec.md), раздел «Guards Product Session и scheduled run-а», находка guards-1; заметка «Вне ticket-а» в worfy-polish 256
 
@@ -41,9 +43,12 @@ Source: [spec.md](../spec.md), раздел «Guards Product Session и schedule
 ## Готово, когда
 
 - [ ] Unit test: Monitor `git commit -m x` в Product Session — отказ; Monitor `tail -f a.log` — проходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · 6bbe5113f7cc5e5728248c0d235e6499a81f060b
 - [ ] Contract test: Monitor `git push` в scheduled run-е — отказ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-claude-push.test.ts` exit 0 · mac - · 6bbe5113f7cc5e5728248c0d235e6499a81f060b
 - [ ] Unit test: в Product Session EnterWorktree, ExitWorktree и Agent с `isolation: "worktree"` — отказ; Agent без
       `isolation` — проходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · 6bbe5113f7cc5e5728248c0d235e6499a81f060b
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -57,3 +62,20 @@ Source: [spec.md](../spec.md), раздел «Guards Product Session и schedule
 - `src/main/vendors/claude/push-guard.ts` — `SHELLS`
 - `src/main/vendors/claude/query.ts` — опции Product Session, если отказ идёт через `disallowedTools`
 - `test/unit/product-guard.test.ts`, `test/contract/schedule-claude-push.test.ts` — test-ы
+
+## Итог
+
+- Monitor с `command` судят как Bash все три guard-а: Product guard, push guard scheduled run-а и memory guard. Часть
+  worfy-polish 282 про память сделана здесь (решение Orchestrator-а). Monitor с `ws` без `command` проходит; Bash без
+  команды — отказ, как раньше.
+- Push guard отдаёт политике run-а Monitor как `Bash`: force push через Monitor получает отказ сразу, а не вопрос.
+- EnterWorktree, ExitWorktree и Agent с `isolation` — отказ в `productToolDecision`. Не `disallowedTools`: он не
+  различает Agent с `isolation` и без него и не даёт причины. `isolation: "remote"` — тоже отказ: это не запись git в этом
+  репозитории, но такой агент работает в облаке, где guard его вызовов не судит.
+- `gh pr checkout` и `gh pr co` — отказ. Файл после `<` и слово после `<<<` — не слова команды; поэтому
+  `git branch < list.txt` теперь проходит как чтение.
+- Contract test держит PowerShell в push guard-е: mutant, который знает только Bash, теперь красный.
+- Границы: каким shell-ом Monitor работает на Windows, типы SDK (0.3.354) не говорят, команда читается как Bash;
+  Subagent, чьё собственное определение просит worktree, проходит — в вызове этого не видно.
+- Кроме «Где в коде» изменены `tool-targets.ts`, `memory-guard.ts`, их test-ы и страницы `product-session.md`,
+  `claude-memory.md`, `schedules.md`. `query.ts` не менялся. gate fast не запускали: полный набор гоняет CI.

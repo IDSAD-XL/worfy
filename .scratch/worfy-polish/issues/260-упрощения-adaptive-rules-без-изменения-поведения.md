@@ -1,7 +1,9 @@
 # 260 — Упрощения после worfy-adaptive-rules, без изменения поведения
 
 Type: chore
-Status: open
+Status: done 2026-12-22T05:45Z
+PR: #3248
+Branch: worfy-polish/260
 Blocked by: 258, 259
 Source: max-review 2026-12-21 (Orchestrator) — вердикт по Epic-у worfy-adaptive-rules, Noted (обе модели в линзе
 simplification).
@@ -60,13 +62,22 @@ simplification).
 ## Готово, когда
 
 - [ ] `ticketStage` и `statusByApp` убраны; `grep` по `src/` их не находит.
+  - evidence: commit pass · worfy-polish/260: one fingerprint helper, one definition of green, dead status-block options removed · - - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Один helper fingerprint-а; test-ы gate и verify зелёные без правки ожиданий.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0 · mac - · 0295bc50fb2232c54e4e9e4fb795bb1f52a126f0
+  - evidence: test-run pass · `bash harness/bin/tests/verify.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Правило green определено в одном месте; остальные места ссылаются на него (или копия с пометкой — названа в PR).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Test: команда блока 1e overnight loop-а с `-C <repo>` и фраза «A mismatch is fine…» в конце абзаца step 6 —
       красные (сейчас оба mutant-а зелёные).
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Абзац «Without `bin/verify`» удалён.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Test: marker и verdict удалённого worktree-а удаляются; marker живого worktree-а старше 8 дней остаётся.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0 · mac - · 0295bc50fb2232c54e4e9e4fb795bb1f52a126f0
 - [ ] `coverage.json` больше не говорит, что verify не называет ни один skill.
+  - evidence: commit pass · worfy-polish/260: one fingerprint helper, one definition of green, dead status-block options removed · - - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -89,4 +100,30 @@ simplification).
 
 ## Итог
 
-Заполняется при закрытии.
+Все шесть пунктов на базе были верны и сделаны. Ответы gate и verify, коды выхода и то, что показывает Orchestrator
+Node, прежние.
+
+- `ticketStage` и опция `statusByApp` убраны. `findStatusBlock` остался: его читает `orchestrator-transcript.ts` (блок
+  сохранённой Session до первого построенного).
+- Cache green run-ов берёт `treeFingerprint(worktree, paths)`. Два отличия cache сохранены при заданных путях: untracked
+  запись, которая не читается как файл (вложенный репозиторий), пропускается, а не отменяет fingerprint; untracked symlink
+  считается по содержимому файла. После обновления — один промах cache на package. Один край другой: diff больше 1 GiB
+  раньше давал «not verified», теперь package идёт без cache.
+- Правило green определено только в `common.md`: `worktree` сравнивают с путём из `git worktree list`,
+  незарегистрированный проект узнают по `unverified` и `reason`. Копий с пометкой нет: `common.md` получают Session-ы и
+  subagent-ы и на Claude Code, и на Codex. На раздел ссылаются пять мест ticket-а и ещё три, где правило было повторено:
+  `agents/implementer.md`, `agents/reviewer.md`, `skills/ship-ticket/SKILL.md`.
+- Рецепт Temporary HOME даёт строку verify с тем же HOME, что у gate: git берёт оттуда глобальные правила ignore, с другим
+  HOME ответ мог бы стать `stale`. Отчёт overnight loop-а несёт `worktree`.
+- Предел `common.md` (3805 bytes) не поднят; ради места короче стали три строки раздела Context hygiene.
+- Gate удаляет marker и verdict worktree-а, которого больше нет. Marker без verdict-а остаётся: он не называет свой
+  worktree.
+- `bin/verify` в `coverage.json` остался в `uncovered`: ни один grader не читает его ответ.
+
+Ожидания test-ов, которые пришлось менять. `orchestrator.test.ts` и `orchestrator-new-session.test.ts` ждали блок из ответа
+модели, то есть удалённую ветку; теперь они ждут сам ответ, а блок transcript-а смотрят в первом view.
+`gate-verdict-signals.test.sh` находит `git diff` cache по его аргументам, а они теперь другие. В том же файле исправлена
+строка, красная уже на базе: 259 добавил `--no-renames`, а test ждал команду без него.
+
+Незарегистрированный проект в `step-6-gate-codes.md` и epic-wave по-прежнему чинит человек: это строже `common.md`. Gate
+fast не запускался: полный прогон делает CI. Платный eval не запускался.

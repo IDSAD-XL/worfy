@@ -444,7 +444,8 @@ access included, where worfy's approval policy sees no request), the guard stops
 - `.git/hooks/` and `.git/config` of any repository, written directly (`git-files`); `git config …` goes as before;
 - a command that changes the settings of the OS or of an app (`sudo`, `su`, `doas`, `launchctl`, `security`, `pfctl`,
   `socketfilterfw`, `netsh`, `reg`, `crontab`; `defaults`, `schtasks` and `networksetup` past their reads), also behind
-  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script (`os-settings`);
+  `env`, `nohup`, `xargs`, `timeout` (with their options: `env -u X`) and in the script of a shell's `-c`, PowerShell's
+  `-Command` or `cmd /c` (`os-settings`);
 - a download run by a shell or an interpreter: `curl … | sh`, `wget … | python3`, `sh -c "$(curl …)"`, `bash <(curl …)`
   (`run-download`); a download saved to a file, or read by `jq`, goes on.
 
@@ -487,8 +488,10 @@ that is empty, not there or written first by the same command — is refused for
 the status's context is read from the body, which gh sends, not from a `-f context=` field. Contexts are compared in any
 case. With `workflow.merge: null` (people merge) every agent's
 `gh pr merge` is refused (`merge-by-people`); with `workflow.ci: batch` `land` is not asked: the main Session merges, a
-Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`, a
-shell's `-c` script, `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
+Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs` (with their
+options and the values of those: `timeout -s KILL 60`, `xargs -I {}`), `sudo`, in a shell's `-c` script, in the script
+PowerShell gets with `-Command` or `-EncodedCommand` and `cmd` with `/c` or `/k` (`powershell "…"` with no option is not
+read), in `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
 `time`, `coproc`, a function body, and zsh's `noglob`, `nocorrect`, `repeat <N>`) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
 in no Project is not checked, and neither is any folder on a machine with no gate registry at all (no
 `gate/config.json` in the Harness home nor in the old place `~/.claude/gate/`, and no `CLAUDE_GATE_CONFIG`): no

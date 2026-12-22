@@ -238,7 +238,7 @@ describe('the Runs of a Project', () => {
       const harnessHome = await folder('harness')
       // Both marks files are broken on purpose: the reader names each file it read in its warning, so the
       // warnings say which file each Ticket read (a Ticket without a head shows no mark on the timeline).
-      const files = [markFilePath(harnessHome, 'worfy', 'alpha', 1), markFilePath(harnessHome, 'worfy', 'beta', 1)]
+      const files = [markFilePath(harnessHome, 'worfy', 'alpha', '01'), markFilePath(harnessHome, 'worfy', 'beta', '01')]
       for (const file of files) {
         await mkdir(join(file, '..'), { recursive: true })
         await writeFile(file, 'not json')
@@ -272,8 +272,8 @@ describe('the Runs of a Project', () => {
       ])
       const harnessHome = await folder('harness')
       // Both marks files are broken on purpose: a read one is named in a warning, an unread one never is.
-      const alpha = markFilePath(harnessHome, 'worfy', 'alpha', 1)
-      const beta = markFilePath(harnessHome, 'worfy', 'beta', 1)
+      const alpha = markFilePath(harnessHome, 'worfy', 'alpha', '01')
+      const beta = markFilePath(harnessHome, 'worfy', 'beta', '01')
       for (const file of [alpha, beta]) {
         await mkdir(join(file, '..'), { recursive: true })
         await writeFile(file, 'not json')

@@ -204,3 +204,108 @@ describe('the history of a Session for a Linked machine', () => {
     expect(b.maskers(SESSION).text(`cd ${CWD} && cat demo.txt`)).toMatch(new RegExp(`^cd ${CWD} && cat ‹[A-Z_]+_1›\\.txt$`, 'u'))
   })
 })
+
+/** The text of a masker of the table alone: Masking is off, so no detector finds a value anew. */
+function byTable(seed: (table: PlaceholderTable) => void): (text: string) => string {
+  const masker = bench(() => null, seed).maskers(SESSION)
+  return (text) => masker.text(text)
+}
+
+describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)', () => {
+  it('masks an email, a host and a client’s name in another letter case as the same placeholder', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('EMAIL', 'alice@example.com')
+      table.placeholderFor('HOST', 'db-1.corp.internal')
+      table.placeholderFor('WORD', 'Nightjar')
+      table.placeholderFor('NAME', 'Anna Testova')
+    })
+    expect(text('to Alice@Example.COM, not alice@example.com')).toBe('to ‹EMAIL_1›, not ‹EMAIL_1›')
+    expect(text('ssh DB-1.corp.Internal')).toBe('ssh ‹HOST_1›')
+    expect(text('git switch feature/nightjar-api for NIGHTJAR')).toBe('git switch feature/‹WORD_1›-api for ‹WORD_1›')
+    expect(text('ANNA  TESTOVA and anna\ntestova')).toBe('‹NAME_1› and ‹NAME_1›')
+  })
+
+  it('masks a card, a phone and an IBAN with other separators as the same placeholder', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('CARD', '4111 1111 1111 1111')
+      table.placeholderFor('PHONE', '+1 (415) 555-2671')
+      table.placeholderFor('IBAN', 'GB82 WEST 1234 5698 7654 32')
+    })
+    expect(text('4111-1111-1111-1111, 4111111111111111 and 4111 1111 1111 1111')).toBe('‹CARD_1›, ‹CARD_1› and ‹CARD_1›')
+    expect(text('call +1-415-555-2671 or 1.415.555.2671')).toBe('call ‹PHONE_1› or ‹PHONE_1›')
+    expect(text('iban GB82WEST12345698765432, gb82 west 123456 987654 32.')).toBe('iban ‹IBAN_1›, ‹IBAN_1›.')
+    // The digits inside a longer number are another number.
+    expect(text('id 94111111111111111, 41111111111111112')).toBe('id 94111111111111111, 41111111111111112')
+  })
+
+  it('finds another spelling with the detectors on as well, before they number it anew', () => {
+    const b = bench(
+      () => ({ level: 'secrets' }),
+      (table) => void table.placeholderFor('EMAIL', 'alice@example.com'),
+    )
+    const masker = b.maskers(SESSION)
+    expect(masker.text('to Alice@Example.COM')).toBe('to ‹EMAIL_1›')
+    masker.save()
+    expect(b.saved).toEqual([])
+  })
+
+  it('leaves ordinary words alone: a short word or a bare host only as it is, a one-word name never in lower case, no part of a word', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('WORD', 'US')
+      table.placeholderFor('NAME', 'Mark')
+      table.placeholderFor('NAME', 'May')
+      table.placeholderFor('HOST', 'primary')
+      table.placeholderFor('WORD', 'Orion')
+      table.placeholderFor('PHONE', '12 34')
+    })
+    const ordinary = 'let us mark it: Us, MAY, may. Primary orionids, 1234 of 1-2-3-4'
+    expect(text(ordinary)).toBe(ordinary)
+    expect(text('US Mark MARK May primary orion 12 34')).toBe('‹WORD_1› ‹NAME_1› ‹NAME_1› ‹NAME_2› ‹HOST_1› ‹WORD_2› ‹PHONE_1›')
+  })
+
+  it('still masks a value as it stands inside a longer word, one with a capital sigma included', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('WORD', 'Orion')
+      // Greek: its last capital sigma is another small letter at the end of a word than before a letter.
+      table.placeholderFor('WORD', '\u0391\u0398\u039f\u03a3')
+    })
+    expect(text('OrionClient, \u0391\u0398\u039f\u03a3\u0391')).toBe('‹WORD_1›Client, ‹WORD_2›\u0391')
+  })
+
+  it('masks a value too long for a pattern as it stands', () => {
+    const long = 'Anna Testova, '.repeat(10_000).trim()
+    const text = byTable((table) => {
+      table.placeholderFor('NAME', long)
+      table.placeholderFor('SECRET', `${long}!`)
+    })
+    expect(text(`a ${long} b ${long}! c`)).toBe('a ‹NAME_1› b ‹SECRET_1› c')
+  })
+
+  it('keeps the spelling of a secret as it is: another letter case is another value', () => {
+    const text = byTable((table) => void table.placeholderFor('PASSWORD', 'Tr0ub4dor'))
+    expect(text('Tr0ub4dor, not tr0ub4dor')).toBe('‹PASSWORD_1›, not tr0ub4dor')
+  })
+
+  it('takes the longer value first in any spelling, and an exact value before another’s spelling', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('WORD', 'Orion')
+      table.placeholderFor('WORD', 'orion labs')
+      table.placeholderFor('SECRET', 'ORION')
+    })
+    expect(text('Orion Labs, Orion, ORION and orion')).toBe('‹WORD_2›, ‹WORD_1›, ‹SECRET_1› and ‹WORD_1›')
+  })
+
+  it('never writes into a placeholder it has just put, whatever the value', () => {
+    const text = byTable((table) => {
+      table.placeholderFor('EMAIL', 'alice@example.com')
+      table.placeholderFor('WORD', 'Email')
+      table.placeholderFor('SECRET', 'MAIL')
+    })
+    expect(text('email: Alice@Example.com, MAIL')).toBe('‹WORD_1›: ‹EMAIL_1›, ‹SECRET_1›')
+  })
+
+  it('keeps the Project’s path when a value of the table in another case is a part of it', () => {
+    const text = byTable((table) => void table.placeholderFor('WORD', 'Demo'))
+    expect(text(`cd ${CWD}/src && open demo`)).toBe(`cd ${CWD}/src && open ‹WORD_1›`)
+  })
+})

@@ -142,8 +142,9 @@ each run never gets a current verdict. A file that was created and removed durin
 
 A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
 stays only when another process holds it open on Windows, when a run was killed with SIGKILL, or when a run ended before that
-point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. One more marker is about the
-main branch of a repository, not a worktree: `main-red-<key>.json`. The gate does not write it. The Harness script `land` writes it
+point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. It also
+removes the marker and the verdict file of every other worktree that no longer exists; those of an existing one stay, whatever their
+age. One more marker is about the main branch of a repository, not a worktree: `main-red-<key>.json`. The gate does not write it. The Harness script `land` writes it
 each time it reads the CI push runs of the main branch and finds the branch red: the commit, the PR that broke it (or `null`), since
 when, the run's URL, the line it prints for the Orchestrator, and when the file was written. worfy can read it by the Project's root (`readMainRed` in `src/main/gate/state.ts`), under
 the same key as the gate's own markers. No screen shows it; the Autopilot reads it before it continues or sets aside a stuck
@@ -163,8 +164,10 @@ So an older green after a stopped or killed run, or after an edit, is never gree
 `{outcome, current, run, at, head, steps, cached, reason, profile, worktree}`. `current` is true only when the worktree, the `tree` and the
 start marker's `run` all match. The exit code is 0 for a current green, 2 for red and 3 for anything else.
 `worktree` is the root of the worktree the answer is about, as `git rev-parse --show-toplevel` prints it: the one that holds `<path>`, or the
-current folder without `-C`. It is `null` outside git. The Harness rules pass `-C <worktree>` and compare this field with the worktree
-they check: an answer about another one is not green, like `stale`.
+current folder without `-C`. It is `null` outside git. The Harness rules pass `-C <worktree>` and compare this field with the path
+`git worktree list` gives the worktree they check: an answer about another one is not green, like `stale`. What is green is defined once, in
+`harness/hooks/rules/common.md`; the agents and skills name that section. A folder without `.git` inside the main checkout is on no line of
+that list, although `git rev-parse --show-toplevel` answers there with the main checkout.
 
 **The launcher.** A hook command that named `node` would fail with 127 where node is not on the PATH, and the verdict of an earlier
 run would stay. So the hooks call `gate.sh`, which looks on the PATH, then in `/opt/homebrew/bin` and `/usr/local/bin`, then in

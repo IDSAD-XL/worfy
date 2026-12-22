@@ -252,6 +252,23 @@ describe('the permission card', () => {
     expect(within(card).getAllByRole('button')).toHaveLength(4)
   })
 
+  // worfy-polish ticket 266: an update that renames its file writes at the new path too.
+  it('names where a Codex change moves a file to, whole, beside the file; the other files stay one path each', async () => {
+    const destination = '/Users/test/somewhere/else/entirely/outside/the/project/README-renamed.md'
+    const changes = [
+      { path: '/work/alpha/README.md', kind: { type: 'update', move_path: destination }, diff: '-old\n+new\n' },
+      { path: '/work/alpha/docs/notes.md', kind: { type: 'update', move_path: null }, diff: '-a\n+b\n' },
+      { path: '/work/alpha/new.md', kind: { type: 'add' }, diff: '+hi\n' },
+      { path: '/work/alpha/gone.md', kind: { type: 'delete' }, diff: '-bye\n' },
+    ]
+    await renderTranscript([
+      request({ toolName: 'fileChange', toolUseId: 'patch_1', subject: 'the subject', input: { changes }, title: 'Codex wants to change files', description: null, options: CODEX_OPTIONS }),
+    ])
+    expect(screen.getByTestId('permission-input').textContent).toBe(
+      `/work/alpha/README.md → ${destination}\n/work/alpha/docs/notes.md\n/work/alpha/new.md\n/work/alpha/gone.md`,
+    )
+  })
+
   it('says so when the request is no longer open', async () => {
     answers['agent.permission'] = () => ({ answered: false })
     await renderTranscript([request()])

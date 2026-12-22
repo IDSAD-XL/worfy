@@ -181,19 +181,33 @@ const GLOB = /[@!+?*]?\(|[*?[{]/
 /** The most entries the lists in braces of one glob are written out into; a glob with more counts as any file. */
 const MAX_WRITTEN_OUT = 64
 
+/** A trail-section entry without its `./`: `./src/a.ts` is `src/a.ts`, and `./` is any file. */
+const withoutDots = (entry: string): string => entry.replace(/(^|\/)(?:\.\/+)+/g, '$1') || '**'
+
+/** What stands for a part of a glob that is read as any text: with a slash in it (or a part that had one), any folders too. */
+const anyText = (part: string): string => (part.includes('/') || part.includes('**') ? '**' : '*')
+
 /**
  * A glob as its folder and file names, once for each choice of its lists in braces: only `*`, `?` and `**` are left in
- * them. In doubt it holds more files, not fewer: a class `[ab]`, a group `(x)` and braces without a list are any text.
- * A tail of `/`, `/*` or `/**` is the whole folder.
+ * them. In doubt it holds more files, not fewer: a class `[ab]`, a group `(x)` and braces without a list are any text,
+ * and a name with a part that may cross folders is any folders and names. A tail of `/`, `/*` or `/**` is the whole folder.
  */
 function writtenOut(entry: string): string[][] {
   const done: string[][] = []
-  const left = [entry.replace(/\[[^\]]*\]|[@!+?*]?\([^)]*\)/g, '*')]
+  let groups = entry.replace(/\[[^\]]*\]/g, anyText)
+  // The innermost groups first, until none is left.
+  for (let inner = ''; inner !== groups; ) {
+    inner = groups
+    groups = inner.replace(/[@!+?*]?\([^()]*\)/g, anyText)
+  }
+  const left = [groups]
   while (left.length) {
     const glob = left.pop()!
     const list = /^(.*?)\{([^{}]*)\}(.*)$/.exec(glob)
-    if (list === null) done.push(glob.replace(/\/\*{0,2}$/, '/**').split('/'))
-    else for (const choice of list[2]!.includes(',') ? list[2]!.split(',') : ['*']) left.push(list[1]! + choice + list[3]!)
+    if (list === null) {
+      const names = glob.replace(/\/\*{0,2}$/, '/**').split('/')
+      done.push(names.map((name) => (name.includes('**') ? '**' : name)))
+    } else for (const choice of list[2]!.includes(',') ? list[2]!.split(',') : [anyText(list[2]!)]) left.push(list[1]! + choice + list[3]!)
     if (left.length + done.length > MAX_WRITTEN_OUT) return [['**']]
   }
   return done
@@ -229,7 +243,8 @@ const sameName = (x: string, y: string): boolean => x === y || meet([...x], [...
  * `/**`) and what it holds, a glob and what it matches, two globs that some file could both match. In doubt, true: a
  * Ticket that waits for nothing costs less than two Tickets at work on one file.
  */
-export function filesOverlap(a: string, b: string): boolean {
+export function filesOverlap(entryA: string, entryB: string): boolean {
+  const [a, b] = [withoutDots(entryA), withoutDots(entryB)]
   if (a === b) return true
   const [atA, atB] = [a.search(GLOB), b.search(GLOB)]
   if (atA === -1 && atB === -1) return (a.endsWith('/') && b.startsWith(a)) || (b.endsWith('/') && a.startsWith(b))

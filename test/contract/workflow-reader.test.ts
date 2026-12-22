@@ -2856,6 +2856,30 @@ describe('workflow reader: the parse of the Ticket files kept by path, mtime and
     expect(ticketIn(await enrichSnapshot(root, snapshot, scratch, { fs, cache }), 'epic-01', 7)?.files[0]).toBe('src/epic-01/moved-7.ts')
   })
 
+  it('a Ticket edited before a read that fails is read again at the next one, its mtime the same as at the failure: all of the answer is of the new text (worfy-polish ticket 275)', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const edited = file('epic-02', 5)
+    const old = `${readFileSync(edited, 'utf8')}\n## Готово, когда\n\n- [ ] (вручную) Do: look → Expect: it is there\n`
+    writeFileSync(edited, old)
+    utimesSync(edited, AT, AT)
+    const cache = new TicketCache()
+    const fs = countingFs([])
+    const first = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(ticketIn(first, 'epic-02', 5)).toMatchObject({ files: expect.arrayContaining(['src/epic-02/module-5.ts']), manualChecks: [expect.anything()] })
+
+    writeFileSync(edited, old.replace('src/epic-02/module-5.ts', 'src/epic-02/moved-5.ts').replace('- [ ] (', '- [x] (').replace('it is there', 'it is gone'))
+    utimesSync(edited, AT + 2, AT + 2)
+    const failing: TicketFs = { ...fs, readText: async (path) => (path === edited ? null : fs.readText(path)) }
+    expect(await enrichSnapshot(root, snapshot, scratch, { fs: failing, cache })).toEqual(first)
+    expect(statSync(edited).mtimeMs).toBe((AT + 2) * 1000)
+    const after = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(ticketIn(after, 'epic-02', 5)?.files).toContain('src/epic-02/moved-5.ts')
+    expect(after).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null }))
+    // Each fact of the Ticket differs between the two texts, so a mix of them would show above.
+    const [before, now] = [first, after].map((model) => model.tickets.find((t) => t.epic === 'epic-02' && t.num === 5))
+    for (const fact of ['files', 'manualChecks', 'version'] as const) expect(now?.[fact], fact).not.toEqual(before?.[fact])
+  })
+
   it('has no facts for a Ticket that cannot be read when none were kept: a first read, or other headings since', async () => {
     const { root, scratch, snapshot, file } = bigProject()
     const cache = new TicketCache()

@@ -6,7 +6,7 @@
 // and window are autopilot-faults-quit.test.ts's. restartApp() is the next start, and its continueCutOff() what the
 // app does once its first window is made (continueCutOffRuns). Each ends with checkRecovery
 // (test/autopilot-invariants.ts).
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { reopenRun } from '../../src/main/autopilot/journal'
@@ -700,5 +700,191 @@ describe('a start that fails after run-started (audit-2026-12-21 ticket 09)', ()
     const run = failed.mock.calls[0]![0]
     await run.enqueue(() => undefined)
     expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'start-refused' }])
+  })
+})
+
+describe('a cut-off Run and what else happens to its Epic (audit-2026-12-21 ticket 26)', () => {
+  const ORIGIN = 'git.example.com/o/r'
+  const ELSEWHERE = `Autopilot is already running Epic ${EPIC} of this repository on Studio`
+
+  /**
+   * A Run cut off in Wave 1 and the next start of the app. The Linked machine Studio answers the Epics of `studio` as
+   * its runs; `asked` keeps this Machine's own runs as Studio would read them at each question.
+   */
+  async function cutOffWithStudio(edit: (h: FaultRun) => Promise<void> | void = () => undefined) {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    await edit(h)
+    h.setMarks('none')
+    const autopilot = h.restartApp()
+    const studio: string[] = []
+    const asked: ReturnType<Autopilot['runKeys']>[] = []
+    const deps = depsOf(autopilot)
+    deps.origin = () => Promise.resolve(ORIGIN)
+    deps.linkedRuns = () => {
+      asked.push(autopilot.runKeys())
+      return Promise.resolve([{ machine: 'Studio', runs: studio.map((epic) => ({ epic, origin: ORIGIN })) }])
+    }
+    return { h, autopilot, deps, studio, asked, before: readFileSync(journalFile(h), 'utf8') }
+  }
+
+  /** The run-started line of the cut-off Run with `fields` added, as a start that had them wrote it. */
+  function startedWith(h: FaultRun, fields: Record<string, unknown>): void {
+    const [first, ...rest] = readFileSync(journalFile(h), 'utf8').split('\n')
+    writeFileSync(journalFile(h), [JSON.stringify({ ...(JSON.parse(first!) as object), ...fields }), ...rest].join('\n'))
+  }
+
+  /** The continued Run sends its Wave; then it is stopped. */
+  async function goesOn(h: FaultRun, autopilot: Autopilot): Promise<void> {
+    await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
+    expect(h.journal(1).filter((event) => event.kind === 'run-continued')).toHaveLength(1)
+    await autopilot.forceStop(PROJECT)
+  }
+
+  /** The cut-off Run waits for a person: a pause of its Project held it at the start of the app. */
+  async function waitsForPerson(h: FaultRun, autopilot: Autopilot): Promise<void> {
+    h.setPaused(true)
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', cutOff: { after: 'quit' } })
+  }
+
+  /** The next read of the workflow waits for `release`; `reading` settles once it is asked for. */
+  function holdWorkflow(deps: AutopilotDeps): { reading: Promise<void>; release: () => void } {
+    const workflow = deps.workflow
+    let release = (): void => undefined
+    let asked = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const reading = new Promise<void>((resolve) => (asked = resolve))
+    vi.spyOn(deps, 'workflow').mockImplementationOnce(async (root) => {
+      asked()
+      await released
+      return workflow(root)
+    })
+    return { reading, release }
+  }
+
+  it('the same Epic runs on a Linked machine: neither the start of the app nor Resume continues the Run, its journal stays as it was, and a Resume after that run has ended goes', async () => {
+    const { h, autopilot, studio, asked, before } = await cutOffWithStudio()
+    studio.push(EPIC)
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', cutOff: { after: 'quit' }, message: ELSEWHERE })
+    expect(await autopilot.resumeCutOff(PROJECT)).toMatchObject({ status: 'stopped', cutOff: { after: 'quit' }, message: ELSEWHERE })
+    // While it asks, Studio sees this Machine's Run of the Epic; once refused, no more.
+    expect(asked).toEqual([[{ epic: EPIC, origin: ORIGIN }], [{ epic: EPIC, origin: ORIGIN }]])
+    expect(autopilot.runKeys()).toEqual([])
+    expect(autopilot.running(PROJECT)).toBe(false)
+    expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+    expect(waveCommands(h)).toEqual([WAVE_1])
+
+    studio.length = 0
+    expect(await autopilot.resumeCutOff(PROJECT)).toMatchObject({ status: 'running', run: runOf(h) })
+    await goesOn(h, autopilot)
+    expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
+  it('a queue: an Epic the Run has left that runs elsewhere does not hold it, one still ahead does', async () => {
+    const { h, autopilot, studio, before } = await cutOffWithStudio((h) => {
+      cpSync(join(h.repo, '.scratch', EPIC), join(h.repo, '.scratch', 'later'), { recursive: true })
+      startedWith(h, { epics: ['earlier', EPIC, 'later'] })
+    })
+    studio.push('later')
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: ELSEWHERE.replace(EPIC, 'later') })
+    expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+    studio.splice(0, 1, 'earlier')
+    expect(await autopilot.resumeCutOff(PROJECT)).toMatchObject({ status: 'running' })
+    await goesOn(h, autopilot)
+  })
+
+  it('a Run started with "Start anyway" goes on past the run elsewhere, and a Linked machine that does not answer holds none', async () => {
+    const past = await cutOffWithStudio((h) => startedWith(h, { origin: ORIGIN, override: true }))
+    past.studio.push(EPIC)
+    expect(await past.autopilot.continueCutOff(PROJECT)).toMatchObject({ status: 'running' })
+    await goesOn(past.h, past.autopilot)
+
+    // Its checks run again once a busy Orchestrator is free: they go past the run elsewhere too.
+    const waited = await cutOffWithStudio((h) => startedWith(h, { origin: ORIGIN, override: true }))
+    waited.studio.push(EPIC)
+    vi.spyOn(waited.h.orchestrators, 'busy').mockReturnValueOnce({ turn: true, queued: 0, tasks: [] })
+    await waited.autopilot.continueCutOff(PROJECT)
+    await goesOn(waited.h, waited.autopilot)
+    expect(waited.h.kinds(1)).toContain('orchestrator-free')
+
+    const silent = await cutOffWithStudio()
+    silent.deps.linkedRuns = () => Promise.resolve([{ machine: 'Studio', runs: null }])
+    expect(await silent.autopilot.continueCutOff(PROJECT)).toMatchObject({ status: 'running', unasked: ['Studio'] })
+    await goesOn(silent.h, silent.autopilot)
+  })
+
+  it('the app quits while the Linked machines are asked: the Run stays cut off', async () => {
+    const { h, autopilot, deps, before } = await cutOffWithStudio()
+    deps.linkedRuns = async () => {
+      await autopilot.stopAll()
+      return []
+    }
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'worfy is quitting: Autopilot does not start' })
+    expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+  })
+
+  it('a Resume that throws leaves the Run cut off: the next Resume goes', async () => {
+    const { h, autopilot, before } = await cutOffWithStudio()
+    await waitsForPerson(h, autopilot)
+    vi.spyOn(autopilot as unknown as { freshMarks(): Promise<never> }, 'freshMarks').mockRejectedValueOnce(new Error('the marks cannot be read'))
+    await expect(autopilot.resumeCutOff(PROJECT)).rejects.toThrow('the marks cannot be read')
+    expect(autopilot.running(PROJECT)).toBe(false)
+    expect(autopilot.claim(PROJECT)).toBe('cut-off')
+    expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+    expect(await autopilot.resumeCutOff(PROJECT)).toMatchObject({ status: 'running' })
+    await goesOn(h, autopilot)
+  })
+
+  it('Discard while a Resume is under way is refused, and the Run goes on', async () => {
+    const { h, autopilot, deps } = await cutOffWithStudio()
+    await waitsForPerson(h, autopilot)
+    const workflow = holdWorkflow(deps)
+    const resumed = autopilot.resumeCutOff(PROJECT)
+    await workflow.reading
+    const discarded = await autopilot.discardCutOff(PROJECT).catch((error: unknown) => error)
+    workflow.release()
+    expect(await resumed).toMatchObject({ status: 'running' })
+    await goesOn(h, autopilot)
+    expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'user-force-stop' }])
+    expect(discarded).toMatchObject({ message: `The Run of Epic ${EPIC} is being resumed: it cannot be discarded now` })
+  })
+
+  it('Discard while a Resume that is then refused is under way is refused too; the next Discard works', async () => {
+    const { h, autopilot, deps, studio, before } = await cutOffWithStudio()
+    await waitsForPerson(h, autopilot)
+    studio.push(EPIC)
+    const workflow = holdWorkflow(deps)
+    const resumed = autopilot.resumeCutOff(PROJECT)
+    await workflow.reading
+    await expect(autopilot.discardCutOff(PROJECT)).rejects.toThrow('it cannot be discarded now')
+    workflow.release()
+    expect(await resumed).toMatchObject({ cutOff: { after: 'quit' }, message: ELSEWHERE })
+    expect(readFileSync(journalFile(h), 'utf8')).toBe(before)
+    expect(await autopilot.discardCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'discarded' })
+  })
+
+  it('Resume and a second Discard while a Discard is under way are refused: one run-stopped, no run-continued', async () => {
+    const { h, autopilot, deps } = await cutOffWithStudio()
+    await waitsForPerson(h, autopilot)
+    const workflow = holdWorkflow(deps)
+    const discarded = autopilot.discardCutOff(PROJECT)
+    await workflow.reading
+    const others = await Promise.all([autopilot.resumeCutOff(PROJECT), autopilot.discardCutOff(PROJECT)].map((other) => other.catch((error: unknown) => error)))
+    workflow.release()
+    expect(await discarded).toMatchObject({ status: 'stopped', reason: 'discarded' })
+    expect(h.kinds(1).filter((kind) => kind === 'run-stopped' || kind === 'run-continued')).toEqual(['run-stopped'])
+    expect(waveCommands(h)).toEqual([WAVE_1])
+    const refused = { message: `The Run of Epic ${EPIC} is being discarded already` }
+    expect(others).toMatchObject([refused, refused])
+  })
+
+  it('after a Discard that could not be written a Resume goes', async () => {
+    const { h, autopilot } = await cutOffWithStudio()
+    await waitsForPerson(h, autopilot)
+    vi.spyOn(autopilot as unknown as { reopen(): Promise<never> }, 'reopen').mockRejectedValueOnce(new Error('the disk is full'))
+    expect(await autopilot.discardCutOff(PROJECT)).toMatchObject({ message: 'Could not discard the Run: the disk is full' })
+    expect(await autopilot.resumeCutOff(PROJECT)).toMatchObject({ status: 'running' })
+    await goesOn(h, autopilot)
   })
 })

@@ -333,7 +333,8 @@ address of remote `origin` ([ADR-0053](../adr/0053-several-screens-on-one-projec
 runs before it asks. So while both Machines answer, two starts of one key at once may both be refused, but do not both go. A Machine that
 is not connected, or gives no answer within 3 seconds, counts as `unasked`, and then both runs can go. The question goes whether or not
 access for Linked machines is on: the answer carries only the Epic and the key of each run. A queue asks about all its Epics at
-the start, and about each later Epic again when the run reaches it, as the other run may have started meanwhile.
+the start, and about each later Epic again when the run reaches it, as the other run may have started meanwhile. A run that
+[goes on after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app) asks again too.
 
 **A queue in one run.** A run over several Epics is still one run: one journal, one Run mode, one Orchestrator taken
 once. The rule that moves it to the next Epic is a pure function of the stop reason and the Epic's Tickets

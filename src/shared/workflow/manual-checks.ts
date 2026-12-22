@@ -3,9 +3,9 @@
 // checkbox (`tickets.manual_mark`, `manual` by default). worfy only reads them (ADR-0002): an item is
 // ticked by editing the Ticket file, never from worfy.
 import { accepted, DEFAULT_DOC_HEADINGS, escapeRegExp, manualMarks, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from './doc-headings'
+import { codeLines } from './evidence'
 import type { ManualCheck } from './types'
 
-const FENCE = /^\s*(```|~~~)/
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 
 /** `(<mark>)`, or `(<mark>, <who or when>)`: "(manual, owner)", "(manual, after the merge)". */
@@ -17,13 +17,13 @@ function manualItem(marks: readonly string[]): RegExp {
  * The `(<mark>)` items of the "done" section, in file order. An item's continuation lines (up to a
  * blank line, the next list item or a heading) are joined to its text with one space. The note of
  * `(<mark>, <note>)` stays at the start of the text as `(<note>)`.
- * Other sections, items where the mark is not the first word and code fences are not read.
+ * Other sections, items where the mark is not the first word and code blocks (`codeLines`) are not read.
  */
 export function manualChecks(markdown: string, headings: Pick<DocHeadings, 'doneSection' | 'manualMark'> = DEFAULT_DOC_HEADINGS): ManualCheck[] {
   const done = sectionHeadings(accepted(headings.doneSection, OLD_DOC_HEADINGS.doneSection))
   const manualItemOf = manualItem(manualMarks(headings.manualMark))
   const checks: ManualCheck[] = []
-  let inFence = false
+  const isCode = codeLines()
   let inSection = false
   let current: { parts: string[]; checked: boolean } | null = null
   const close = (): void => {
@@ -32,12 +32,10 @@ export function manualChecks(markdown: string, headings: Pick<DocHeadings, 'done
   }
   for (const raw of markdown.split('\n')) {
     const line = raw.replace(/\r$/, '')
-    if (FENCE.test(line)) {
+    if (isCode(line)) {
       close()
-      inFence = !inFence
       continue
     }
-    if (inFence) continue
     if (/^#{1,6}\s/.test(line)) {
       close()
       inSection = done.at(line) ?? inSection

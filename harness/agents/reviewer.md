@@ -244,10 +244,9 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
 - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the
   reported one. Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>`
-  answers `"outcome": "green"` and `"current": true`, its `worktree` is your tree (as
-  `git rev-parse --show-toplevel` prints it there), its `head` is the commit you review,
-  `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of
-  `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and
+  is green for your tree (common rules, section `Evidence before "green"`), its `head` is the commit
+  you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a
+  step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and
   the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is
   not that step. Then write `<command> — from gate run <run>, not run again`. Any other answer
   (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`, another `worktree`), and you run the command. The

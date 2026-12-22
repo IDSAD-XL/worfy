@@ -2,7 +2,7 @@
 // spec holds, variant (d) of its list, the fourth, chosen by the owner 2026-12-03). The Session of a run goes in bypassPermissions, where Claude
 // Code asks no one about a plain `git push`, so the approval policy never hears of it. This PreToolUse guard does:
 //
-// - a Bash or PowerShell call whose command holds `git push` or `gh pr create` (pushCommand,
+// - a Bash, PowerShell or Monitor call whose command holds `git push` or `gh pr create` (pushCommand,
 //   src/main/agent/product-guard.ts, read lexically: a script that runs git itself goes through) is judged first by the
 //   run's judgePush (src/main/schedules/approval.ts): a hard deny is refused at once with the rule's hint;
 // - anything else waits for the owner on the Session's gate as a park does (src/main/agent/auto-approve/park.ts): the
@@ -13,7 +13,8 @@
 //   person's own permission mode decides, as in any Session.
 import type { ApprovalRequest } from '../../agent/auto-approve/policy'
 import type { Parker } from '../../agent/auto-approve/park'
-import { pushCommand, type ProductToolDecision, type Shell } from '../../agent/product-guard'
+import { pushCommand, type ProductToolDecision } from '../../agent/product-guard'
+import { guardedShell } from '../../agent/tool-targets'
 import type { ApprovalWhere, PushVerdict } from '../session'
 import type { ToolUseGuard } from './options'
 
@@ -33,8 +34,6 @@ export const PUSH_UNANSWERED_MESSAGE =
 /** What the agent reads when the policy refused the push outright, before its hint. */
 const PUSH_REFUSED_MESSAGE = 'This push is refused without a question (worfy).'
 
-const SHELLS: Readonly<Record<string, Shell>> = { Bash: 'bash', PowerShell: 'powershell' }
-
 /** What the guard of a scheduled run's pushes needs: the run's judge, the park on the Session's gate, and whose Session it is. */
 export interface ScheduledPush {
   /** Whether the Session is still the scheduled run's: read at each call, false once a person leads it. */
@@ -50,12 +49,13 @@ export interface ScheduledPush {
 /** The guard of a scheduled run's Session: a push or a pull request waits for the owner (see above). */
 export function scheduledPushGuard(push: ScheduledPush): ToolUseGuard {
   return async (tool, input, cwd, call): Promise<ProductToolDecision> => {
-    const shell = SHELLS[tool]
+    const shell = guardedShell(tool)
     if (shell === undefined || !push.active()) return { allow: true }
     const command = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).command : undefined
     if (typeof command !== 'string' || pushCommand(command, shell) === null) return { allow: true }
     const fields = input as Record<string, unknown>
-    const request: ApprovalRequest = { tool, input: fields }
+    // The policy knows Bash but no Monitor: a push through Monitor is judged as the Bash command it is, hard denies too.
+    const request: ApprovalRequest = { tool: shell === 'bash' ? 'Bash' : tool, input: fields }
     const where = push.where?.(call.toolUseId, cwd) ?? { cwd, scratchpad: null }
     const { answer, decision } = await push.judge(request, where)
     if (answer === 'refuse') return { allow: false, reason: decision.hint === null ? PUSH_REFUSED_MESSAGE : `${PUSH_REFUSED_MESSAGE}\n${decision.hint}` }

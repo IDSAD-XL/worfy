@@ -327,7 +327,8 @@ const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 
  * Then the share of the whole machine's cores that was busy, the app's processes among it (worfy-polish ticket 265).
  * In the retry of push run 50757555497 a frame of 216.6 ms had 250 ms of tasks on the renderer's main thread and 12 ms
  * of CPU in them, while the window's compositor and main ran on. The app's shares cannot tell what the thread waited for:
- * a machine near 100 % had other programs on its cores, an idle one kept the thread waiting for memory or a lock.
+ * a machine near 100 % had other programs on its cores; an idle one kept the thread waiting for memory or a lock, or it
+ * is a virtual machine, as the CI runner is, whose host took the core away: the share seen from inside does not show that.
  */
 function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
   const before = samples.filter((each) => each.at <= frame.startAt).at(-1)

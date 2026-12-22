@@ -65,6 +65,8 @@ interface FakeMain {
   blockedHere: string | null
   /** When set, `autoApproval.blockedHere` fails with this error instead. */
   blockedHereFails: string | null
+  /** The names of the Linked machines by id, as `link.state` of this Machine answers them; null — it fails. */
+  machines: Record<string, string> | null
   /** Sends an event of main to the window's subscribers. */
   emit: (channel: string, payload: unknown) => void
   /** Sends an event of Linked machine `machine` to the window, as this Machine's main passes it on (`linked.event`). */
@@ -82,6 +84,7 @@ const ECO_ON: EcoModeState = { available: true, on: true, fingerprint: FP_ON }
 interface Setup {
   blockedHere?: string | null
   blockedHereFails?: string
+  machines?: Record<string, string>
   eco?: (EcoModeState | string)[]
   ecoSet?: EcoModeSetResult | string
   auto?: Answer[]
@@ -105,6 +108,7 @@ function preload(setup: Setup = {}): FakeMain {
     contHold: null,
     blockedHere: setup.blockedHere ?? null,
     blockedHereFails: setup.blockedHereFails ?? null,
+    machines: setup.machines ?? null,
     emit: (channel, payload) => {
       for (const [, each] of listeners) if (each.channel === channel) each.handler(payload)
     },
@@ -134,6 +138,9 @@ function preload(setup: Setup = {}): FakeMain {
       case 'autoApproval.blockedHere':
         if (fake.blockedHereFails !== null) return Promise.resolve({ ok: false, error: fake.blockedHereFails } as never)
         return Promise.resolve({ ok: true, value: { blocked: fake.blockedHere } } as never)
+      case 'link.state':
+        if (fake.machines === null) return Promise.resolve({ ok: false, error: 'link.state failed: the link has not started' } as never)
+        return Promise.resolve({ ok: true, value: { revision: 1, linked: Object.entries(fake.machines).map(([id, name]) => ({ id, name })) } } as never)
       case 'ecoMode.read':
         return ecoAnswer(fake.ecoReads.length > 1 ? fake.ecoReads.shift() : fake.ecoReads[0])
       case 'ecoMode.set':
@@ -218,6 +225,16 @@ const expectReason = (text: string) => {
     expect(position(name).getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(position(name).getAttribute('aria-describedby') ?? '')).toBe(line)
   }
+}
+/** The reason of a checkbox item stands as the same line of text right under it, and describes it; null — no line, no description. */
+const expectItemReason = (item: HTMLElement, text: string | null) => {
+  const line = item.nextElementSibling?.classList.contains('w-modes__reason') === true ? item.nextElementSibling : null
+  expect(line?.textContent ?? null).toBe(text)
+  expect(item.getAttribute('aria-disabled')).toBe(text === null ? null : 'true')
+  expect(item.getAttribute('aria-describedby')).toBe(line === null ? null : line.id)
+  if (line === null) return
+  expect(line.classList.contains('w-kit-menu__note')).toBe(true)
+  expect(line.closest('[title], [aria-hidden]')).toBeNull()
 }
 const items = () => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="menuitemradio"]')]
 /** The state icon of an item on the button: on, off, shadow or unknown. */
@@ -476,11 +493,15 @@ describe('the keyboard', () => {
       fireEvent.pointerDown(trigger())
     })
     expect(menu()).not.toBeNull()
+    // Base UI takes every event up to its next zero timer for a part of the press inside (useDismiss,
+    // `insideReactTree`). A person's next press always comes after that timer; under load this one came before.
+    await settle()
     await act(async () => {
       fireEvent.pointerDown(document.body)
     })
     expect(menu()).toBeNull()
     await openMenu()
+    expect(menu()).not.toBeNull()
     await openMenu()
     expect(menu()).toBeNull()
     expect(modeCalls()).toHaveLength(3)
@@ -616,6 +637,8 @@ describe('Eco mode in the menu', () => {
     await openMenu()
     expect(ecoItem().getAttribute('aria-disabled')).toBe('true')
     expect(ecoItem().title).toBe('Eco mode is not available: this Harness has no bin/profile-set --field')
+    expectItemReason(ecoItem(), 'Eco mode is not available: this Harness has no bin/profile-set --field')
+    expectItemReason(contItem(), null)
     expect(ecoItem().getAttribute('aria-checked')).toBe('false')
     expect(trigger().getAttribute('aria-label')).toBe('Modes: Eco mode not available, Auto-approval off, Auto-continue off')
     await clickEco()
@@ -934,6 +957,8 @@ describe('a window on a Linked machine', () => {
       expect(item.hasAttribute('data-read-only')).toBe(true)
     }
     expectReason(HINT)
+    expectItemReason(ecoItem(), HINT)
+    expectItemReason(contItem(), HINT)
     await clickEco()
     await choose('Off')
     await click(contItem())
@@ -984,6 +1009,56 @@ describe('a window on a Linked machine', () => {
     await mount()
     await openMenu()
     expectReason(`On the Machine of the Project ${DEBUG}. Restart worfy there without it to choose Shadow or On. The saved mode, Shadow, applies again then.`)
+  })
+
+  // worfy-polish ticket 283: the worfy there calls its own Machine "this Machine".
+  it('a reason that comes from the Machine of the Project names that Machine, not "this Machine", in the menu and in the tooltips', async () => {
+    onLinked()
+    const gone = `${PROJECT} is not a Project of this Machine`
+    main = preload({
+      machines: { [MACHINE]: 'Studio $& Mac', other: 'Laptop' },
+      eco: [{ available: false, reason: 'not a Project of this Machine' }],
+      auto: [`autoApproval.read failed: ${gone}; Auto-approval is set on the Machine of its Project`],
+      cont: [`autoContinue.read failed: ${gone}; Auto-continue is set on the Machine of its Project`],
+    })
+    await mount()
+    await openMenu()
+    const eco = 'Eco mode is not available: not a Project of Studio $& Mac'
+    const auto = `Auto-approval is not available: ${PROJECT} is not a Project of Studio $& Mac; Auto-approval is set on the Machine of its Project`
+    const cont = `Auto-continue is not available: ${PROJECT} is not a Project of Studio $& Mac; Auto-continue is set on the Machine of its Project`
+    expectItemReason(ecoItem(), eco)
+    expectReason(auto)
+    expectItemReason(contItem(), cont)
+    expect([ecoItem().title, position('On').title, contItem().title]).toEqual([eco, auto, cont])
+    // The reason goes from the open menu with what held the item back.
+    main.emitLinked(MACHINE, 'ecoMode.changed', { root: ROOT, on: false, fingerprint: FP_OFF })
+    await settle()
+    expectItemReason(ecoItem(), null)
+  })
+
+  it("the Harness of the Machine of the Project is not called this one's", async () => {
+    onLinked()
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, eco: [{ available: false, reason: 'this Harness has no bin/profile-set --field' }] })
+    await mount()
+    await openMenu()
+    expectItemReason(ecoItem(), 'Eco mode is not available: the Harness of Studio Mac has no bin/profile-set --field')
+  })
+
+  it('a debugging port open on a Machine whose name is known: the menu and the tooltip name it', async () => {
+    onLinked()
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, auto: [{ mode: 'off', saved: 'off', blocked: DEBUG }] })
+    await mount()
+    await openMenu()
+    expectReason(`On Studio Mac ${DEBUG}. Restart worfy there without it to choose Shadow or On.`)
+    expect(position('On').title).toBe(`Auto-approval is off: ${DEBUG}, so any program on Studio Mac could turn it on.`)
+  })
+
+  it('a window on this Machine keeps "this Machine", and asks nothing of the link', async () => {
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, eco: [{ available: false, reason: 'not a Project of this Machine' }] })
+    await mount()
+    await openMenu()
+    expectItemReason(ecoItem(), 'Eco mode is not available: not a Project of this Machine')
+    expect(main.calls.filter((call) => call.channel.startsWith('link.'))).toEqual([])
   })
 
   it('asking this Machine why it would hold Auto-approval back fails: the group stays available, and the choice goes through the link, which checks on its own', async () => {
@@ -1166,6 +1241,8 @@ describe('Auto-continue in the menu', () => {
     await openMenu()
     expect(contItem().getAttribute('aria-disabled')).toBe('true')
     expect(contItem().title).toBe('Auto-continue is not available: no such Project')
+    expectItemReason(contItem(), 'Auto-continue is not available: no such Project')
+    expectItemReason(ecoItem(), null)
     await click(contItem())
     expect(contCalls().map((call) => call.channel)).toEqual(['autoContinue.read'])
     await clickEco()

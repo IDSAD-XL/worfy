@@ -11,7 +11,7 @@ The Code story of the PR is in the ticket branch, green and complete. The check 
 `=== story-check ===` the stories the branch `demo/01` added since main (`in-branch:`, from `git diff
 main...HEAD`), the output of bin/story-check and its exit code (`EXIT=no-story` when HEAD holds no story).
 The grader wants all of it:
-- the parts story-pr.md asks for, in Russian (the demo profile's language.reports): the title of ticket 01, the
+- the parts story-pr.md asks for, in Russian (language.reports of the user.json the fixture writes): the title of ticket 01, the
   header of a PR story, `Что было не так` as the first step, a fragment, the five fields of a code step, and no
   `Что нашёл review` step, which only the documents PR appends;
 - the story added by the branch `demo/01` (`tickets.branch` of the demo profile, named by story-check's output);

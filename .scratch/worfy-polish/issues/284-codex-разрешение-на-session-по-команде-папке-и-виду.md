@@ -1,33 +1,39 @@
-# 284 — Codex: разрешение на всю Session действует только на ту же команду, папку и вид запроса
+# 284 — Карточка разрешения Codex называет host и показывает пути без скрытых символов
 
 Type: task
 Status: open
-Blocked by: 256
-Source: review PR #3245 (worfy-polish/256), находка вне diff-а, 2026-12-22
+Blocked by: 266
+Source: review PR #3245 (worfy-polish/256) и PR #3249 (worfy-polish/266), находки вне diff-ов, 2026-12-22
 
 Кто: агент. Глубина review — `medium`.
 
+Первая версия этого ticket-а просила ключ `remember` из папки, вида запроса и host-а. Это уже сделано в
+audit-2026-12-21/03 (PR #3222), test-ы и `docs/features/vendors.md` есть. Осталось то, что видит человек.
+
 ## Что происходит
 
-`approvalAsk` (`src/main/vendors/codex/approvals.ts`) называет запрос только текстом команды, и gate запоминает
-разрешение под этим текстом. "Accept for this Session" на `npm ci` поэтому отвечает без вопроса и на:
-
-- ту же команду в другой папке: `cwd` есть во вводе, но не в ключе;
-- запрос сетевого доступа для той же команды (`networkApprovalContext`): это другое разрешение, человек его не видел.
-
-Для Claude Code это уже решено (PR #3182 и #3245): ключ `remember` собирают из инструмента, цели и условий, а `subject`
-остаётся подписью.
+- Запрос сети Codex (`networkApprovalContext`) показан командой и папкой; host и протокол не названы. Без команды host
+  виден только внутри идентификатора запроса.
+- `PermissionCard.tsx`, список файлов: `path` и `move_path` выводятся как есть. Перевод строки в имени рисует лишнюю
+  строку-«файл», символ направления текста (U+202E) переставляет буквы. Для предложений Profile-а рядом есть `visible()`.
+- `src/main/notify.ts:357`: уведомление обрезает запрос; при длинном `path` новый путь в него не попадает.
+- `src/main/vendors/codex/items.ts:197`: результат правки в transcript не называет, куда перенесён файл.
+- `src/main/vendors/codex/mcp.ts:405` (`writtenPaths`): перенос файла в папку Card не считается записью в неё, потому что
+  читается только `path`.
 
 ## Готово, когда
 
-- [ ] Test: разрешение на Session для команды в папке A не отвечает на неё в папке B.
-- [ ] Test: разрешение на команду не отвечает на запрос сети той же команды; карточка такого запроса называет host.
-- [ ] Test: та же команда, папка и вид — отвечает, как сейчас; то же для файлов.
-- [ ] `docs/features/vendors.md` говорит, что именно запоминается у Codex.
+- [ ] Test: карточка запроса сети называет host и протокол, с командой и без неё.
+- [ ] Test: имя файла с переводом строки и с U+202E показано одной строкой, скрытые символы видны как `\uXXXX`; то же
+      для пути, куда переносят.
+- [ ] Test: уведомление о переносе файла называет новый путь, хотя бы его конец.
+- [ ] Test: результат переноса в transcript называет оба пути.
+- [ ] Test: перенос файла в папку Card обновляет Card так же, как запись в неё.
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
+- `src/renderer/session/PermissionCard.tsx` — `permissionInputText`, `filesOf`, `visible`
 - `src/main/vendors/codex/approvals.ts` — `approvalAsk`
-- `src/main/agent/permissions.ts` — `remember`
-- `test/contract/permissions.test.ts`
+- `src/main/notify.ts` — `permission_request`
+- `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/mcp.ts` — `writtenPaths`

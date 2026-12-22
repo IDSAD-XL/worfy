@@ -138,7 +138,7 @@ Three layers hold this, all for Claude Code:
 
 | Layer | What it refuses |
 |---|---|
-| The PreToolUse hook | `Edit`, `MultiEdit`, `Write` and `NotebookEdit` outside the Product Session folder unless the owner allows it (below), and outside it in `.git`, worfy's data folder and `~/.claude` always; in `Bash` and `PowerShell`, the Ticket CLI `bin/ticket`; `git add`, `commit`, `push`, `merge`, `rebase`, `reset`, `pull`, `checkout`, `switch`, `restore`, `stash`, `cherry-pick`, `revert`, `rm`, `mv`, `clean`, `apply`, `am`, `tag`, `branch` and `worktree`, except their reading forms (below); `gh pr create`, `merge`, `close`, `reopen`, `edit`, `comment`, `review` and `ready`; `gh api` that writes (below); `pnpm` and `npm` |
+| The PreToolUse hook | `Edit`, `MultiEdit`, `Write` and `NotebookEdit` outside the Product Session folder unless the owner allows it (below), and outside it in `.git`, worfy's data folder and `~/.claude` always; in `Bash`, `PowerShell` and a `Monitor` with a command, the Ticket CLI `bin/ticket`; `git add`, `commit`, `push`, `merge`, `rebase`, `reset`, `pull`, `checkout`, `switch`, `restore`, `stash`, `cherry-pick`, `revert`, `rm`, `mv`, `clean`, `apply`, `am`, `tag`, `branch` and `worktree`, except their reading forms (below); `gh pr create`, `checkout`, `merge`, `close`, `reopen`, `edit`, `comment`, `review` and `ready`; `gh api` that writes (below); `pnpm` and `npm`; `EnterWorktree`, `ExitWorktree` and an `Agent` with an `isolation` (below) |
 | The canvas server | `autopilot_start`, with "A Product Session does not start Autopilot: it advises and drafts Epics. Ask the Orchestrator of the Project to run the Epic." |
 | The rules of the Session | The same limits in words, and the ones the hook cannot see |
 
@@ -163,7 +163,14 @@ Three layers hold this, all for Claude Code:
 - A shell command is read as the shell reads it: a word in quotes is one word (`grep "pnpm"` searches,
   `git -C "a b" commit` commits), and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. A wrapper is
   passed together with its options and their values: `env -u X git push`, `timeout -s KILL 5 git push` and
-  `xargs -I {} git push` are pushes. Reading commands such as `git log`, `gh pr view` and `epic-status` go through.
+  `xargs -I {} git push` are pushes. The file of a redirection is no part of the command: `< list xargs git add` is a
+  `git add`. Reading commands such as `git log`, `gh pr view` and `epic-status` go through.
+- `Monitor` runs its command in a shell, so the hook reads it as a `Bash` command, on Windows too: `tail -f a.log` goes
+  through, `git commit` does not. A Monitor of a WebSocket has no command and goes through.
+- An `Agent` without `isolation` goes through, and the hook judges its calls as it does those of the Session. With
+  `isolation: "worktree"` it would make a git worktree; with `isolation: "remote"` it would work on the repository in the
+  cloud, where the hook judges nothing. A Subagent whose own definition asks for a worktree still gets one: the call does
+  not say so.
 - Commands that both read and write go through in their reading forms: `git branch` and `git tag` that only list
   (`git branch -a`, `git branch --merged main`, `git tag -l "v1.*"`), `git stash list` and `git stash show`,
   `git worktree list`, `git clean -n`, and `git apply` with `--check`, `--stat`, `--numstat` or `--summary`. `gh api`

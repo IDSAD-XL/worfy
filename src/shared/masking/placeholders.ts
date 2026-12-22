@@ -13,7 +13,7 @@ export interface PlaceholderTableSnapshot {
 const ONE_PLACEHOLDER = /^‹([A-Z][A-Z_]{0,40})_([0-9]{1,9})›$/
 
 /** The type and number of a placeholder of a known type; null for any other string. */
-function parsePlaceholder(placeholder: string): { type: ValueType; number: number } | null {
+export function parsePlaceholder(placeholder: string): { type: ValueType; number: number } | null {
   const [, type, number] = ONE_PLACEHOLDER.exec(placeholder) ?? []
   if (type === undefined || !Object.hasOwn(VALUE_TYPES, type)) return null
   return { type: type as ValueType, number: Number(number) }
@@ -25,8 +25,11 @@ const CLOSE = '›'
 /** A placeholder anywhere in a text: Masking never masks one a second time. */
 export const PLACEHOLDER = /‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›/g
 
-/** The form two spellings of one value share: an email or a name in any case, a card, IBAN or phone with any separators. */
-function normalized(type: ValueType, value: string): string {
+/**
+ * The form two spellings of one value share: an email or a name in any case, a card, IBAN or phone with any separators.
+ * Of a whole text: the form that holds the form of each value in it (HistoryMasker looks for the values so).
+ */
+export function normalized(type: ValueType, value: string): string {
   switch (type) {
     case 'EMAIL':
     case 'HOST':
@@ -35,9 +38,9 @@ function normalized(type: ValueType, value: string): string {
       return value.replace(/\s+/g, ' ').toLowerCase()
     case 'CARD':
     case 'PHONE':
-      return value.replace(/\D/g, '')
+      return value.replace(/\D+/g, '')
     case 'IBAN':
-      return value.replace(/\s/g, '').toUpperCase()
+      return value.replace(/\s+/g, '').toUpperCase()
     default:
       return value
   }

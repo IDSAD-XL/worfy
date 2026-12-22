@@ -189,6 +189,10 @@ describe('harness/evals: implementer-story', () => {
       // With pr-green-ci and no origin the preflight answers BLOCKED, and the first paid run stopped there.
       const base = spawnSync(scriptNode(), [join(HARNESS, 'bin', 'profile'), '-C', work, '--field', 'worktree.base'], { cwd: work, env: env(home, extra), encoding: 'utf8' })
       expect(base.stdout.trim()).toBe('origin/main')
+      // The grader wants a story in Russian, and the language of a story is the user's: user.json, not the profile
+      // (worfy-polish 271: without the file every run wrote a complete story in English and was red).
+      const reports = spawnSync(scriptNode(), [join(HARNESS, 'bin', 'profile'), '-C', work, '--field', 'language.reports'], { cwd: work, env: env(home, extra), encoding: 'utf8' })
+      expect(reports.stdout.trim()).toBe('ru')
     }
     expect(git(work, home, 'remote', 'get-url', 'origin').stdout.trim()).toMatch(/[\\/]\.git[\\/]demo-origin\.git$/)
     expect(git(work, home, 'rev-parse', 'origin/main').stdout).toBe(git(work, home, 'rev-parse', 'main').stdout)

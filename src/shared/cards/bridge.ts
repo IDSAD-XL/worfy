@@ -11,7 +11,7 @@
 //
 // The workflow is read-only for a Card (ADR-0002): there is no operation that changes a Ticket, an
 // Epic or anything else of the workflow. A Card's own data is a JSON value of at most
-// CARD_DATA_LIMIT_BYTES, kept by main in the Project's data folder (ADR-0005).
+// CARD_DATA_LIMIT_BYTES and CARD_DATA_LIMIT_LEVELS, kept by main in the Project's data folder (ADR-0005).
 import { z } from 'zod'
 import { pullOfTicket, worktreeOfTicket, type ChecksSnapshot } from '../ipc/checks'
 import { runnableText } from '../terminal/snippet'
@@ -20,6 +20,8 @@ import { waveNumbers } from '../workflow/waves'
 
 /** Largest Card data, as UTF-8 bytes of its compact JSON. */
 export const CARD_DATA_LIMIT_BYTES = 1024 * 1024
+/** Deepest Card data a Card may save: arrays and objects inside one another. */
+export const CARD_DATA_LIMIT_LEVELS = 200
 /** Longest text `session.ask` passes to a Session. */
 export const ASK_TEXT_LIMIT = 10_000
 /** Longest visible text of a Card that `card.text` returns; longer text is cut. */
@@ -36,11 +38,58 @@ export function jsonByteLength(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length
 }
 
-/** A Card's own data: any JSON value up to CARD_DATA_LIMIT_BYTES. */
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+
+/**
+ * How many arrays and objects of `root` lie inside one another: 0 for a string, 1 for `[]`, Infinity for a value that
+ * contains itself (postMessage carries one). Without recursion, so no depth ends the stack, and each part is walked once
+ * however many places hold it.
+ */
+function levelsOf(root: unknown): number {
+  if (!isObject(root)) return 0
+  /** Levels of the parts walked; undefined for the ones around the part being walked. */
+  const levels = new Map<object, number | undefined>()
+  const stack: object[] = [root]
+  for (let part = stack.at(-1); part !== undefined; part = stack.at(-1)) {
+    const children = Object.values(part).filter(isObject)
+    if (!levels.has(part)) {
+      levels.set(part, undefined)
+      for (const child of children) {
+        if (!levels.has(child)) stack.push(child)
+        else if (levels.get(child) === undefined) return Infinity
+      }
+      continue
+    }
+    stack.pop()
+    // Held in two places of one parent, or of two: done already.
+    if (levels.get(part) !== undefined) continue
+    levels.set(part, 1 + children.reduce((most, child) => Math.max(most, levels.get(child) ?? 0), 0))
+  }
+  return levels.get(root) ?? 0
+}
+
+const jsonSchema = z.json()
+export type CardData = z.output<typeof jsonSchema>
+
+/**
+ * A Card's own data as it is read: any JSON value up to CARD_DATA_LIMIT_BYTES. A file an older build wrote deeper than
+ * CARD_DATA_LIMIT_LEVELS is still the Card's data (worfy-polish ticket 267), and it goes without z.json(): that check is
+ * recursive, and in a new process it runs out of stack at a depth it took before the restart.
+ */
 export const cardDataSchema = z
-  .json()
+  .custom<CardData>((value) => levelsOf(value) > CARD_DATA_LIMIT_LEVELS || jsonSchema.safeParse(value).success)
   .refine((value) => jsonByteLength(value) <= CARD_DATA_LIMIT_BYTES, `Card data is limited to ${CARD_DATA_LIMIT_BYTES} bytes of JSON`)
-export type CardData = z.output<typeof cardDataSchema>
+
+/** The data a Card may save: cardDataSchema, and no deeper than CARD_DATA_LIMIT_LEVELS. */
+export const newCardDataSchema = z
+  .unknown()
+  .superRefine((value, context) => {
+    const levels = levelsOf(value)
+    if (levels <= CARD_DATA_LIMIT_LEVELS) return
+    const found = levels === Infinity ? 'Card data cannot contain itself' : `Card data is limited to ${CARD_DATA_LIMIT_LEVELS} levels of nesting, this value has ${levels}`
+    context.addIssue({ code: 'custom', message: found })
+  })
+  .pipe(cardDataSchema)
 
 /**
  * Whether the dialog of `session.ask` shows this character: the rule of Run at a code block, asked of one character
@@ -65,7 +114,7 @@ const noArgs = z.object({}).optional()
 
 export const cardRequestSchema = z.discriminatedUnion('op', [
   z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('data.get'), args: noArgs }),
-  z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('data.set'), args: z.object({ value: cardDataSchema }) }),
+  z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('data.set'), args: z.object({ value: newCardDataSchema }) }),
   z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('session.ask'), args: z.object({ text: askTextSchema }) }),
   z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('workflow.get'), args: noArgs }),
   z.object({ type: z.literal('worfy.request'), requestId: requestIdSchema, op: z.literal('workflow.subscribe'), args: noArgs }),
@@ -86,7 +135,7 @@ export function isCardRequestShape(data: unknown): data is { type: 'worfy.reques
 
 /**
  * Checks a message from a Card. The request that comes back is the parsed one: keys the protocol
- * does not declare are gone. A value zod cannot even walk (nested too deep) is refused, not thrown.
+ * does not declare are gone. A value a check cannot walk is refused, not thrown.
  */
 export function parseCardRequest(data: unknown): ParsedCardRequest {
   const requestId = isCardRequestShape(data) ? data.requestId : null

@@ -395,7 +395,7 @@ describe('the Stage release in main (StageReader)', () => {
   /** Both heads reviewed (`success`) in the marks file of the Harness home. */
   const reviewBoth = (ws: Workspace) =>
     writeFileSync(
-      markFilePath(ws.harnessHome, 'multi', 'demo', 5),
+      markFilePath(ws.harnessHome, 'multi', 'demo', '05'),
       JSON.stringify({ epic: 'demo', num: '05', marks: [ws.head(ws.lib), ws.head(ws.app)].map((sha) => ({ kind: 'review', verdict: 'success', sha, at: REVIEWED_AT })) }),
     )
 

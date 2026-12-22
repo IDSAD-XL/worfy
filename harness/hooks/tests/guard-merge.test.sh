@@ -424,6 +424,64 @@ repeat 1 gh pr merge 1 --admin (zsh)|repeat 1 gh pr merge 1 --admin
 noglob gh pr merge 1 --admin (zsh)|noglob gh pr merge 1 --admin
 nocorrect gh pr merge 1 --admin (zsh)|nocorrect gh pr merge 1 --admin
 EOF
+# the value of a wrapper's option is not the program; `xargs --replace` and --max-lines take theirs after `=` only
+while read -r c; do
+    rule "$c -> deny" merge-flag "$(bash_ "$c")"
+done <<'EOF'
+env -u X gh pr merge 1 --admin
+env -C /tmp gh pr merge 1 --admin
+timeout -s KILL 60 gh pr merge 1 --admin
+xargs -I {} gh pr merge {} --admin
+xargs -0I {} gh pr merge {} --admin
+xargs --replace gh pr merge {} --admin
+xargs --max-lines gh pr merge --admin
+stdbuf -o L gh pr merge 1 --admin
+sudo env -u X gh pr merge 1 --admin
+EOF
+# the script of PowerShell (-Command and its short forms, -EncodedCommand in base64) and of cmd (/c, /k: the rest of the line)
+while read -r c; do
+    rule "$c -> deny" merge-flag "$(bash_ "$c")"
+done <<'EOF'
+pwsh -Command "gh pr merge 1 --admin"
+pwsh -Command gh pr merge 1 --admin
+powershell -c "gh pr merge 1 --admin"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -command "cd .; gh pr merge 1 --admin"
+pwsh -Command "if ($?) { gh pr merge 1 --admin }"
+pwsh -EncodedCommand ZwBoACAAcAByACAAbQBlAHIAZwBlACAAMQAgAC0ALQBhAGQAbQBpAG4A
+powershell -enc ZwBoACAAcAByACAAbQBlAHIAZwBlACAAMQAgAC0ALQBhAGQAbQBpAG4A
+cmd /c gh pr merge 1 --admin
+cmd /c "gh pr merge 1 --admin"
+cmd.exe /d /s /C "cd . && gh pr merge 1 --admin"
+cmd //c gh pr merge 1 --admin
+cmd /k gh pr merge 1 --admin
+cmd /c "C:\Program Files\GitHub CLI\gh.exe" pr merge 1 --admin
+cmd /c pwsh -Command "gh pr merge 1 --admin"
+bash -o pipefail -c 'gh pr merge 1 --admin'
+EOF
+# a folder change inside such a script: its backslashes are path separators, and cmd's `cd` takes /d
+rule 'pwsh -Command "cd .\repo; gh pr merge 1 --admin" outside the project -> deny' merge-flag "$(bash_ 'pwsh -Command "cd .\repo; gh pr merge 1 --admin"' "$T")"
+rule 'cmd /c "cd /d .\repo && gh pr merge 1 --admin" outside the project -> deny' merge-flag "$(bash_ 'cmd /c "cd /d .\repo && gh pr merge 1 --admin"' "$T")"
+rule "cmd /c git push origin HEAD:main -> deny" push-main "$(bash_ 'cmd /c git push origin HEAD:main' "$W")"
+# ordinary commands behind the same wrappers and shells, and a refused text quoted for a reader
+while read -r c; do
+    expect "$c -> allow" allow "$(bash_ "$c")"
+done <<'EOF'
+timeout 60 gh pr view 1
+timeout -s KILL 60 gh pr view 1
+env -u X git status
+xargs -I {} echo {}
+pwsh -Command "gh pr view 1"
+pwsh -EncodedCommand ZwBoACAAcAByACAAdgBpAGUAdwAgADEA
+pwsh -NoProfile -File build.ps1
+cmd /c dir
+cmd /c gh pr view 1
+cmd /c git commit -m "never run cd x && gh pr merge 1 --admin"
+cmd /c "git commit -m \"never run cd x && gh pr merge 1 --admin\""
+pwsh -Command "git log --grep 'x; gh pr merge 1 --admin'"
+xargs -I {} grep -n "gh pr merge 1 --admin" {}
+env -u X git commit -m "never run gh pr merge 1 --admin"
+bash tools/x.sh -check "gh pr merge 1 --admin"
+EOF
 # shell keywords: the command after then/do/else, in a { } group or a function body is judged as itself
 rule "noglob git push origin HEAD:main (zsh) -> deny" push-main "$(bash_ 'noglob git push origin HEAD:main' "$W")"
 rule "nocorrect gh api …/statuses -f context=review (zsh) -> deny" status-marks "$(bash_ "nocorrect gh api repos/acme/shop/statuses/$SHA -f state=success -f context=review")"
