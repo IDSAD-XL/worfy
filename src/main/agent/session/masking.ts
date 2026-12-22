@@ -45,6 +45,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedSession, MaskingStore } from '../../masking/store'
+import type { WorktreeMemory } from '../../projects/project-of-folder'
 
 // MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
 // renderer alike (worfy-habits ticket 04).
@@ -59,6 +60,12 @@ export const MASKED_FILE_LIMIT_BYTES = 4 * 2 ** 20
 /** The notice of an attached file left out of a message, its real values not to reach the agent. */
 export const leftOut = (name: string, why: string): string => `worfy: ${name} was left out of the message: ${why}`
 
+/** A Project as a Session remembers it, listed or not: its data folder goes by the id. */
+interface RememberedProject {
+  readonly id: string
+  readonly path: string
+}
+
 /**
  * What a live Session remembers for its Masking settings (worfy-polish ticket 301). It lies in the Session's own masker,
  * so it ends with the Session and never reaches another one, a second Session of the same folder included; a restart of
@@ -66,10 +73,17 @@ export const leftOut = (name: string, why: string): string => `worfy: ${name} wa
  */
 export interface MaskingMemory {
   /** The Project the Session's settings were last found in; null until one is. Written by SessionMasking.settings. */
-  project: { readonly id: string; readonly path: string } | null
+  project: RememberedProject | null
+  /** The Projects around `project` that masked the Session too since that one left the list. Written there as well. */
+  around: readonly RememberedProject[]
+  /** The Session's folder as a git worktree of `project`, for when the worktree is removed (projectOfFolder). */
+  readonly worktrees: WorktreeMemory
   /** Whether the conversation has a table of masked values from before this Session: it was masked once. */
   readonly hadTable: boolean
 }
+
+/** The memory of a Session that has asked for no settings yet. */
+export const newMaskingMemory = (hadTable: boolean): MaskingMemory => ({ project: null, around: [], worktrees: new Map(), hadTable })
 
 /** What the Sessions of a registry mask with; the app's is appSessionMasking (app-registry.ts). */
 export interface SessionMasking {
@@ -582,7 +596,7 @@ export class SessionMasker {
     this.keep = new Set([cwd])
     // A resumed conversation whose table holds values has had masked messages, and so the line.
     this.lineGiven = resume !== undefined && !empty(this.tableOf(resume))
-    this.memory = { project: null, hadTable: this.lineGiven }
+    this.memory = newMaskingMemory(this.lineGiven)
     if (resume !== undefined) this.savedAs = resume
   }
 

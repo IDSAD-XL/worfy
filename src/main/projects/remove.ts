@@ -245,14 +245,20 @@ function notesOf(run: ScriptRun): string[] {
 
 const UPDATE_HARNESS = "This Harness's project-connect does not know --remove. Update the Harness plugin in the first-run checks (Command palette: First-run checks), then try again."
 
-/** Closes every Session of the Projects `leaving`, by the Project of its folder (projectOfFolder), and waits for them. */
-async function closeInside(deps: ProjectRemovalDeps, leaving: readonly ListedProject[]): Promise<void> {
+/**
+ * Closes every Session of `project` and of the Projects inside it that go with it (`others`), and waits for them: by the
+ * Project of its folder (projectOfFolder), and by the path, as a link inside the root may lead out of it. The Sessions
+ * inside a listed Project that stays are left alone.
+ */
+async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, others: readonly ListedProject[]): Promise<void> {
   const listed = deps.projects.list()
+  const goes = (one: ListedProject): boolean => [project, ...others].some((each) => each.id === one.id)
+  const staying = listed.filter((each) => !goes(each) && within(each.path, project.path))
   const closing = deps.sessions
     .list()
     .filter((session) => {
-      const project = projectOfFolder(listed, session.cwd)
-      return project !== undefined && leaving.some((each) => each.id === project.id)
+      const of = projectOfFolder(listed, session.cwd)
+      return (of !== undefined && goes(of)) || (within(session.cwd, project.path) && !staying.some((each) => within(session.cwd, each.path)))
     })
     .map((session) => deps.sessions.close(session.sessionId))
   for (const result of await Promise.allSettled(closing)) {
@@ -284,7 +290,7 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string): Promi
   const release = deps.stopOrchestrators([project.id, ...others.map((other) => other.id)])
   let watchAgain: () => Promise<void> = () => Promise.resolve()
   try {
-    await closeInside(deps, [project, ...others])
+    await closeInside(deps, project, others)
     watchAgain = await deps.holdWatches([project, ...others])
     let run: ScriptRun
     try {

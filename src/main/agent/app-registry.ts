@@ -19,13 +19,13 @@
 import { join } from 'node:path'
 import { app } from 'electron'
 import { messageHabits } from '../../shared/habits'
-import { CATEGORIES, enabledCategories } from '../../shared/masking/categories'
+import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/categories'
 import type { MaskingSettings } from '../../shared/masking/engine'
 import { DEFAULT_MASKING } from '../../shared/projects/action-templates'
 import { appHabitStore, type HabitStore } from '../habits/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
-import { projectOfFolder } from '../projects/project-of-folder'
+import { projectForCwd, projectOfFolder } from '../projects/project-of-folder'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore, type StoredProject } from '../projects/store'
 import { dataRoot } from '../storage/paths'
@@ -74,17 +74,17 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
 }
 
 /**
- * `settings` with everything `kept` masks turned on over them, and the own words of both: a Session whose Project left
- * the list, while another listed one holds the folder too, is masked no less than by either.
+ * What masks no less than either: the categories and own words of both, by the name of the stronger level. For a Session
+ * whose Project left the list while another one holds the folder too.
  */
-function withKept(settings: MaskingSettings, kept: MaskingSettings): MaskingSettings {
-  const both = [settings, kept].map((each) => ({ mode: each.mode, on: enabledCategories(each.level, each.categories) }))
+function maskedByBoth(one: MaskingSettings, other: MaskingSettings): MaskingSettings {
+  const both = [one, other].map((each) => ({ mode: each.mode, on: enabledCategories(each.level, each.categories) }))
   return {
-    level: settings.level,
+    level: LEVELS.indexOf(other.level) > LEVELS.indexOf(one.level) ? other.level : one.level,
     categories: Object.fromEntries(CATEGORIES.map((category) => [category, both.some(({ on }) => on.has(category))])),
     // Detect only holds when neither of them, with a category on, masks.
     mode: both.some(({ mode, on }) => mode !== 'detect' && on.size > 0) ? 'mask' : 'detect',
-    ownWords: [...new Set([...(settings.ownWords ?? []), ...(kept.ownWords ?? [])])],
+    ownWords: [...new Set([...(one.ownWords ?? []), ...(other.ownWords ?? [])])],
   }
 }
 
@@ -97,7 +97,10 @@ function withKept(settings: MaskingSettings, kept: MaskingSettings): MaskingSett
  * list. The memory keeps which Project it was, not a copy of the settings: the Project's data folder and word list stay
  * (ProjectStore.remove), so what the person saved after the last message counts. The former Project is looked for as if it
  * were still listed, last: one listed again at its root comes before it, and another repository made in the folder of a
- * removed worktree is not its. In a folder of no Project, a Session whose conversation has a table goes by DEFAULT_MASKING.
+ * removed worktree is not its. That lookup writes to the Session's own memory of worktrees: the app's holds listed
+ * Projects only. A Project around the former one masks the Session too, also once it left the list itself: found by the
+ * folder, or by the former root when the worktree was removed first. In a folder of no Project, a Session whose
+ * conversation has a table goes by DEFAULT_MASKING.
  */
 export function appSessionMasking(): SessionMasking {
   const store = appMaskingStore()
@@ -107,15 +110,22 @@ export function appSessionMasking(): SessionMasking {
       const listed = projects.list()
       const settingsOf = ({ id }: { id: string }): MaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store)
       const project = projectOfFolder(listed, cwd)
-      const former = memory?.project ?? null
-      if (former !== null && projectOfFolder([...listed, former], cwd) === former) {
-        return project === undefined ? settingsOf(former) : withKept(settingsOf(project), settingsOf(former))
+      if (memory !== undefined) {
+        const former = memory.project
+        // Asked while the Project is listed too: the Session's own memory learns its worktree while that stands.
+        const own = projectOfFolder<{ id: string; path: string }>(former === null ? listed : [...listed, former], cwd, memory.worktrees)
+        if (former !== null && own === former) {
+          const around = project ?? projectForCwd(listed, former.path)
+          if (around !== undefined && !memory.around.some(({ id }) => id === around.id)) memory.around = [...memory.around, { id: around.id, path: around.path }]
+          return [former, ...memory.around].map(settingsOf).reduce(maskedByBoth)
+        }
+        if (project !== undefined) {
+          // An object of its own: the former Project is told from the listed one by it.
+          memory.project = { id: project.id, path: project.path }
+          memory.around = []
+        }
       }
-      if (project !== undefined) {
-        // An object of its own: the former Project is told from the listed one by it.
-        if (memory !== undefined) memory.project = { id: project.id, path: project.path }
-        return settingsOf(project)
-      }
+      if (project !== undefined) return settingsOf(project)
       return memory?.hadTable === true ? DEFAULT_MASKING : null
     },
     store,

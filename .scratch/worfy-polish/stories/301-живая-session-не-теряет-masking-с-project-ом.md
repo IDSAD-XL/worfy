@@ -11,7 +11,7 @@ Masking Session-а искался по её папке в списке Project-�
 
 ## 2. Память живёт в самой Session
 
-Code: `src/main/agent/session/masking.ts:62-72` · key lines: 69, 71
+Code: `src/main/agent/session/masking.ts:69-83` · key lines: 76, 78, 80
 
 ```ts
 /**
@@ -21,13 +21,17 @@ Code: `src/main/agent/session/masking.ts:62-72` · key lines: 69, 71
  */
 export interface MaskingMemory {
   /** The Project the Session's settings were last found in; null until one is. Written by SessionMasking.settings. */
-  project: { readonly id: string; readonly path: string } | null
+  project: RememberedProject | null
+  /** The Projects around `project` that masked the Session too since that one left the list. Written there as well. */
+  around: readonly RememberedProject[]
+  /** The Session's folder as a git worktree of `project`, for when the worktree is removed (projectOfFolder). */
+  readonly worktrees: WorktreeMemory
   /** Whether the conversation has a table of masked values from before this Session: it was masked once. */
   readonly hadTable: boolean
 }
 ```
 
-- Что делает: описывает, что Session помнит для Masking: чей она была Project и была ли у разговора таблица скрытых значений до неё.
+- Что делает: описывает, что Session помнит для Masking: чей она была Project, какие Project-ы вокруг него её тоже маскировали, чем был её git worktree и была ли у разговора таблица скрытых значений до неё.
 - Почему здесь: файла нет в «Где в коде»; его правка согласована с Orchestrator-ом: `settings(cwd)` получал только папку, а две Session в одной папке по ней не различить.
 - Без него: настройки ушедшего Project-а достались бы каждой новой Session в этой папке.
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
@@ -35,7 +39,7 @@ export interface MaskingMemory {
 
 ## 3. Чьи настройки действуют
 
-Code: `src/main/agent/app-registry.ts:105-120` · key lines: 111, 112, 119
+Code: `src/main/agent/app-registry.ts:108-130` · key lines: 116, 117, 118, 129
 
 ```ts
     settings: (cwd, memory) => {
@@ -43,20 +47,27 @@ Code: `src/main/agent/app-registry.ts:105-120` · key lines: 111, 112, 119
       const listed = projects.list()
       const settingsOf = ({ id }: { id: string }): MaskingSettings => projectMaskingSettings(projects.dataDir(id), id, store)
       const project = projectOfFolder(listed, cwd)
-      const former = memory?.project ?? null
-      if (former !== null && projectOfFolder([...listed, former], cwd) === former) {
-        return project === undefined ? settingsOf(former) : withKept(settingsOf(project), settingsOf(former))
+      if (memory !== undefined) {
+        const former = memory.project
+        // Asked while the Project is listed too: the Session's own memory learns its worktree while that stands.
+        const own = projectOfFolder<{ id: string; path: string }>(former === null ? listed : [...listed, former], cwd, memory.worktrees)
+        if (former !== null && own === former) {
+          const around = project ?? projectForCwd(listed, former.path)
+          if (around !== undefined && !memory.around.some(({ id }) => id === around.id)) memory.around = [...memory.around, { id: around.id, path: around.path }]
+          return [former, ...memory.around].map(settingsOf).reduce(maskedByBoth)
+        }
+        if (project !== undefined) {
+          // An object of its own: the former Project is told from the listed one by it.
+          memory.project = { id: project.id, path: project.path }
+          memory.around = []
+        }
       }
-      if (project !== undefined) {
-        // An object of its own: the former Project is told from the listed one by it.
-        if (memory !== undefined) memory.project = { id: project.id, path: project.path }
-        return settingsOf(project)
-      }
+      if (project !== undefined) return settingsOf(project)
       return memory?.hadTable === true ? DEFAULT_MASKING : null
     },
 ```
 
-- Что делает: ищет Project в списке, а потом ещё раз — вместе с прежним Project-ом Session-и. Нашёлся прежний — действуют его настройки с диска. Нет никакого, а таблица есть — default нового Project-а.
+- Что делает: ищет Project в списке, а потом ещё раз — вместе с прежним Project-ом Session-и. Нашёлся прежний — действуют его настройки с диска вместе с настройками Project-ов вокруг него. Нет никакого, а таблица есть — default нового Project-а.
 - Почему здесь: `appSessionMasking` назван в Ticket-е.
 - Без него: после «Remove from list» следующее сообщение ушло бы с настоящими значениями.
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
@@ -64,28 +75,60 @@ Code: `src/main/agent/app-registry.ts:105-120` · key lines: 111, 112, 119
 
 ## 4. Project вокруг удалённого
 
-Code: `src/main/agent/app-registry.ts:80-89` · key lines: 84, 86, 87
+Code: `src/main/agent/app-registry.ts:80-89` · key lines: 83, 84, 86
 
 ```ts
-function withKept(settings: MaskingSettings, kept: MaskingSettings): MaskingSettings {
-  const both = [settings, kept].map((each) => ({ mode: each.mode, on: enabledCategories(each.level, each.categories) }))
+function maskedByBoth(one: MaskingSettings, other: MaskingSettings): MaskingSettings {
+  const both = [one, other].map((each) => ({ mode: each.mode, on: enabledCategories(each.level, each.categories) }))
   return {
-    level: settings.level,
+    level: LEVELS.indexOf(other.level) > LEVELS.indexOf(one.level) ? other.level : one.level,
     categories: Object.fromEntries(CATEGORIES.map((category) => [category, both.some(({ on }) => on.has(category))])),
     // Detect only holds when neither of them, with a category on, masks.
     mode: both.some(({ mode, on }) => mode !== 'detect' && on.size > 0) ? 'mask' : 'detect',
-    ownWords: [...new Set([...(settings.ownWords ?? []), ...(kept.ownWords ?? [])])],
+    ownWords: [...new Set([...(one.ownWords ?? []), ...(other.ownWords ?? [])])],
   }
 }
 ```
 
-- Что делает: складывает категории и свои слова двух Project-ов; Detect only остаётся, только если не маскирует ни один.
+- Что делает: складывает категории и свои слова двух Project-ов и называет более сильный из двух уровней — его показывает shield; Detect only остаётся, только если не маскирует ни один.
 - Почему здесь: Ticket этот случай не называет; бриф просит маскировать, когда неясно, какие настройки действуют.
 - Без него: удалили вложенный Project, а у внешнего Masking выключен — живая Session пошла бы без Masking.
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
 - Риски и пробелы test-ов: такая Session может скрыть больше, чем просил каждый из двух по отдельности.
 
-## 5. Linked machine читает с той же памятью
+## 5. Своя память о worktree
+
+Code: `src/main/projects/project-of-folder.ts:89-107` · key lines: 96, 99, 103
+
+```ts
+export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string, own: WorktreeMemory = foundWorktrees): P | undefined {
+  const holds = projectForCwd(projects, cwd)
+  if (holds !== undefined) return holds
+  const folder = realpathOrSelf(cwd)
+  const linked = projectForCwd(projects, claudeConfigKey(folder))
+  if (linked !== undefined) {
+    const git = gitRootOf(folder)
+    if (git !== null && git.link !== null) own.set(cwd, { project: linked.path, folder, worktree: git.root, link: git.link })
+    return linked
+  }
+  const found = own.get(cwd) ?? foundWorktrees.get(cwd)
+  if (found === undefined) return undefined
+  const movedLink = folder !== found.folder && existsSync(folder)
+  if (movedLink || isAnotherRepository(found)) {
+    own.delete(cwd)
+    return undefined
+  }
+  return projects.find((project) => project.path === found.project)
+}
+```
+
+- Что делает: с памятью вызывающего пишет только в неё, а общую читает, когда своя ничего не знает.
+- Почему здесь: файл назван в Ticket-е; review PR-а нашёл, что поиск прежнего Project-а менял общую память.
+- Без него: Session одного Project-а записала бы в общую память Project, которого в списке уже нет, и после удаления worktree внешний Project не находился бы ни для Masking других Session-ов, ни для «Remove project…».
+- Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
+- Риски и пробелы test-ов: правило 296 цело: в общей памяти worktree ушедшего Project-а другому Project-у не достаётся; внешний Project для Masking ищется по корню прежнего.
+
+## 6. Linked machine читает с той же памятью
 
 Code: `src/main/agent/client-events.ts:87-98` · key lines: 96
 
@@ -110,18 +153,20 @@ function linkedMasking(sessions: MaskedSessions & { masking: SessionMasking }, s
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
 - Риски и пробелы test-ов: у закрытой Session-и памяти нет; её тексты с таблицей маскируются по default-у (`maskerOf` в том же файле).
 
-## 6. «Remove project…» закрывает Session-ы Project-а
+## 7. «Remove project…» закрывает Session-ы Project-а
 
-Code: `src/main/projects/remove.ts:249-262` · key lines: 254, 255
+Code: `src/main/projects/remove.ts:253-268` · key lines: 256, 260, 261
 
 ```ts
-async function closeInside(deps: ProjectRemovalDeps, leaving: readonly ListedProject[]): Promise<void> {
+async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, others: readonly ListedProject[]): Promise<void> {
   const listed = deps.projects.list()
+  const goes = (one: ListedProject): boolean => [project, ...others].some((each) => each.id === one.id)
+  const staying = listed.filter((each) => !goes(each) && within(each.path, project.path))
   const closing = deps.sessions
     .list()
     .filter((session) => {
-      const project = projectOfFolder(listed, session.cwd)
-      return project !== undefined && leaving.some((each) => each.id === project.id)
+      const of = projectOfFolder(listed, session.cwd)
+      return (of !== undefined && goes(of)) || (within(session.cwd, project.path) && !staying.some((each) => within(session.cwd, each.path)))
     })
     .map((session) => deps.sessions.close(session.sessionId))
   for (const result of await Promise.allSettled(closing)) {
@@ -131,35 +176,35 @@ async function closeInside(deps: ProjectRemovalDeps, leaving: readonly ListedPro
 }
 ```
 
-- Что делает: закрывает Session-ы, чья папка относится к удаляемому Project-у или к вложенным с тем же Profile.
+- Что делает: закрывает Session-ы, чья папка относится к удаляемому Project-у или к вложенным с тем же Profile, и те, чья папка лежит в корне по пути.
 - Почему здесь: `closeInside` назван в Ticket-е.
 - Без него: Session в worktree вне корня оставалась бы открытой, хотя `docs/features/projects.md` обещает её закрыть.
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
-- Риски и пробелы test-ов: вложенный Project со своим Profile и его worktree остаются; удаление Demo project по-прежнему ищет по пути.
+- Риски и пробелы test-ов: поиск по пути нужен папке-ссылке внутри корня, которая ведёт наружу; вложенный Project со своим Profile и его worktree остаются; удаление Demo project по-прежнему ищет по пути.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - `src/main/agent/resume.ts`: правила Resume прежние, меняется только Masking.
 - «Always mask» у Session-и без Project-а отказывает: список слов некому дать.
 - Копия «Fork from here» начинает без таблицы и в папке без Project-а не маскируется.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts test/contract/projects-remove.test.ts --repeats 9` — exit 0.
-- Те же test-ы на прежнем коде — exit 1: 12 красных и 1 красный.
-- 16 mutant-ов: поиск по пути, настройки не держатся, default не берётся, одна память на все Session-ы и другие — все красные.
+- Те же test-ы на прежнем коде — exit 1: 12 красных и 1 красный; test-ы раунда 1 на коде первого раунда — exit 1, 5 красных.
+- 27 mutant-ов: поиск по пути, настройки не держатся, default не берётся, одна память на все Session-ы, поиск прежнего Project-а в общей памяти и другие — все красные.
 - Test-ы затронутых модулей, 52 файла — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Человек добавил слово в список Project-а, не писал Session-и и убрал Project из списка. Скроется ли это слово?
 Ответ: да: Session помнит, какой это был Project, а настройки и слова читаются с диска при каждом сообщении.
-Строки: `src/main/agent/app-registry.ts:105-120`
+Строки: `src/main/agent/app-registry.ts:108-130`
 
 ### 2. Почему вторая Session, начатая в той же папке после удаления, не маскируется?
 Ответ: память лежит в masker-е первой Session-и; у второй она пуста, а таблицы у нового разговора нет.
-Строки: `src/main/agent/session/masking.ts:62-72`
+Строки: `src/main/agent/session/masking.ts:69-83`
 
 ### 3. На месте удалённого worktree теперь чужой репозиторий. Почему прежние настройки не действуют?
 Ответ: прежний Project ищется по папке так же, как если бы он был в списке, а чужой репозиторий к нему не относится.
-Строки: `src/main/agent/app-registry.ts:105-120`
+Строки: `src/main/agent/app-registry.ts:108-130`

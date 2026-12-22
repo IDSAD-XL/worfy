@@ -55,8 +55,10 @@ is made in that folder.
 Project had last, those saved after its last message included; a Restart of its process and a change of the model keep
 that. They serve this Session only: a new Session in the folder is in no Project and is not masked. "Always mask" is
 refused there, as there is no Project whose word list to add to. When the Project is listed again, its settings count
-again. While another listed Project holds the folder too, the Session is masked by both: each category and own word of
-either. Another repository made in the folder of a removed worktree gets nothing of the former Project.
+again. A listed Project around the former one, such as the one whose folder holds its repository, masks the Session too:
+each category and own word of either counts, and the shield shows the stronger level. That holds when a git worktree the
+Session runs in is removed, before or after its Project left the list, and when the Project around leaves the list as
+well. Another repository made in the folder of a removed worktree gets nothing of the former Project.
 
 **Resume in a folder of no Project.** After a restart of worfy a removed worktree is in no Project. A Session whose
 folder is gone cannot be resumed ([Sessions](sessions.md)); one whose folder was left behind, or made again without git

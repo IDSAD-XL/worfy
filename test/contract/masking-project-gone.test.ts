@@ -30,6 +30,7 @@ const TEXT = `Tell Kestrel at ${EMAIL} the key ${KEY}`
 const BY_DEFAULT = `Tell Kestrel at ${EMAIL} the key ‹API_KEY_1›`
 const BY_ALL = 'Tell ‹WORD_1› at ‹EMAIL_1› the key ‹API_KEY_1›'
 const WITH_EMAIL: ProjectMasking = { level: 'secrets', categories: { contacts: true }, mode: 'mask' }
+const SECRETS: ProjectMasking = { level: 'secrets', mode: 'mask' }
 const OFF: ProjectMasking = { level: 'off', mode: 'mask' }
 
 let root = ''
@@ -217,14 +218,91 @@ describe('a live Session whose Project leaves the list', () => {
     expect(session.agentText(`${TEXT}, and Osprey`)).toBe(`${BY_ALL}, and ‹WORD_2›`)
   })
 
-  it('is masked by the Project around it when its own had Masking off', async () => {
+  it.each([
+    ['off', OFF],
+    ['Detect only', { level: 'secrets', mode: 'detect' }],
+  ] satisfies [string, ProjectMasking][])('is masked by the Project around it when its own had Masking %s', async (_what, own) => {
     await listed(repo, { level: 'secrets', mode: 'mask' }, [])
-    const inner = await listed(repository('repo', 'inner'), OFF)
+    const inner = await listed(repository('repo', 'inner'), own)
     const session = start(app.sharedRegistry(), inner.path)
     expect(session.agentText(TEXT)).toBe(TEXT)
     ;(await projects()).remove(inner.id)
     // The own words of both count.
     expect(session.agentText(TEXT)).toBe(`Tell ‹WORD_1› at ${EMAIL} the key ‹API_KEY_1›`)
+  })
+
+  // A worktree of the inner Project's repository, outside both roots (round 1 of the review of PR #3290).
+  it.each(['the worktree last', 'the worktree first'])('is masked by the Project around it also once its worktree is removed, and once that Project leaves the list too: %s', async (order) => {
+    const outer = await listed(repo, SECRETS, [])
+    const inner = await listed(repository('repo', 'inner'), OFF, [])
+    const beside = worktree(inner.path, 'beside')
+    const session = start(app.sharedRegistry(), beside)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+    if (order === 'the worktree first') {
+      git(inner.path, 'worktree', 'remove', '--force', beside)
+      expect(session.agentText(TEXT)).toBe(TEXT)
+      ;(await projects()).remove(inner.id)
+    } else {
+      ;(await projects()).remove(inner.id)
+      expect(session.agentText(TEXT)).toBe(BY_DEFAULT)
+      git(inner.path, 'worktree', 'remove', '--force', beside)
+    }
+    expect(session.agentText(TEXT)).toBe(BY_DEFAULT)
+    ;(await projects()).remove(outer.id)
+    expect(session.agentText(TEXT)).toBe(BY_DEFAULT)
+    // Another repository there gets nothing of either.
+    git(repository('other'), 'worktree', 'add', '-q', '-b', 'beside', beside)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+  })
+
+  it('holds the settings of its Project also when the worktree was removed before the Session started', async () => {
+    const project = await listed(repo)
+    const beside = worktree(repo, 'beside')
+    start(app.sharedRegistry(), beside)
+    git(repo, 'worktree', 'remove', '--force', beside)
+    const later = start(app.sharedRegistry(), beside)
+    ;(await projects()).remove(project.id)
+    expect(later.agentText(TEXT)).toBe(BY_ALL)
+  })
+
+  it('changes nothing for others: another Session of the worktree, and the lookup by which "Remove project…" closes, keep the Project around it', async () => {
+    const outer = await listed(repo, SECRETS, [])
+    const inner = await listed(repository('repo', 'inner'))
+    const beside = worktree(inner.path, 'beside')
+    const first = start(app.sharedRegistry(), beside)
+    ;(await projects()).remove(inner.id)
+    const second = start(app.sharedRegistry(), beside)
+    expect(second.agentText(TEXT)).toBe(BY_DEFAULT)
+    expect(first.agentText(TEXT)).toBe(BY_ALL)
+    git(inner.path, 'worktree', 'remove', '--force', beside)
+    const { projectOfFolder } = await import('../../src/main/projects/project-of-folder')
+    expect.soft(projectOfFolder((await projects()).list(), beside)?.id).toBe(outer.id)
+    expect.soft(second.agentText(TEXT)).toBe(BY_DEFAULT)
+    expect(first.agentText(TEXT)).toBe(BY_ALL)
+  })
+
+  it('is not changed by others either: a Session of the Project around it looks the worktree up before it is removed', async () => {
+    await listed(repo, SECRETS, [])
+    const inner = await listed(repository('repo', 'inner'))
+    const beside = worktree(inner.path, 'beside')
+    const first = start(app.sharedRegistry(), beside)
+    ;(await projects()).remove(inner.id)
+    start(app.sharedRegistry(), beside)
+    git(inner.path, 'worktree', 'remove', '--force', beside)
+    // Its first message since it started.
+    expect(first.agentText(TEXT)).toBe(BY_ALL)
+  })
+
+  it.each([
+    [OFF, SECRETS, 'secrets'],
+    [SECRETS, OFF, 'secrets'],
+    [{ level: 'allPersonal', mode: 'mask' }, SECRETS, 'allPersonal'],
+  ] satisfies [ProjectMasking, ProjectMasking, string][])('shows the stronger level of the two in its shield: %o around %o', async (around, own, level) => {
+    await listed(repo, around, [])
+    const inner = await listed(repository('repo', 'inner'), own, [])
+    const session = start(app.sharedRegistry(), inner.path)
+    ;(await projects()).remove(inner.id)
+    expect(session.inputMasking()?.masker.projectSettings()).toMatchObject({ level, mode: 'mask' })
   })
 
   it('goes by the Project of the repository now in the folder of its removed worktree, and by none when that is no Project', async () => {

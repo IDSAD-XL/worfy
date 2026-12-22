@@ -6,7 +6,7 @@
 // (the Profile, its gate registry entries, its runs folder) and what never goes (the repositories, their
 // files, a Workflow folder the user chose, tickets in the default Workflow folder, other Profiles).
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -413,6 +413,28 @@ describe('Remove project of a Full mode repository', () => {
     git(mono, 'worktree', 'remove', '--force', removed)
     expect(await removeProject(deps(sessions), project.id)).toStrictEqual({ status: 'removed', notes: [] })
     expect(log.filter((line) => line.startsWith('close '))).toStrictEqual(['close inside', 'close beside', 'close removed'])
+  })
+
+  it('closes a Session whose folder is a link inside the root that leads out of it, but not one in a Project inside that stays', async () => {
+    const mono = makeRepo(join(scratch, 'mono'))
+    const inner = makeRepo(join(mono, 'packages', 'inner'))
+    await connect('mono', 'full', null, [mono])
+    await connect('inner', 'full', null, [inner])
+    const project = await listed(mono)
+    await listed(inner)
+    const elsewhere = join(scratch, 'elsewhere')
+    mkdirSync(elsewhere)
+    const link = (at: string): string => {
+      symlinkSync(elsewhere, join(at, 'link'), 'junction')
+      return join(at, 'link')
+    }
+    const sessions = [
+      { sessionId: 'link', cwd: link(mono) },
+      { sessionId: 'inner-link', cwd: link(inner) },
+      { sessionId: 'elsewhere', cwd: elsewhere },
+    ]
+    expect(await removeProject(deps(sessions), project.id)).toStrictEqual({ status: 'removed', notes: [] })
+    expect(log.filter((line) => line.startsWith('close '))).toStrictEqual(['close link'])
   })
 
   it('a listed Project inside the folder whose Profile cannot be told counts as sharing it: held, its Sessions closed, named', async () => {
