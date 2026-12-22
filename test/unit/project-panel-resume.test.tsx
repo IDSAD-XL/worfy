@@ -100,6 +100,7 @@ const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let answers: Record<string, (input: unknown) => unknown>
 let list: AskList
 let revision = 10
+let freshProjects = 0
 
 const listOf = (asks: AskList['asks']): AskList => ({ projectId: 'alpha', revision: (revision += 1), asks })
 
@@ -306,6 +307,39 @@ describe('a Session in error and one a restart cut off', () => {
     await click(body().getByRole('button', { name: 'Continue' }))
     expect(sent('sessions.start')).toHaveLength(2)
     expect(sent('sessions.start')[1]).toEqual({ projectId: 'alpha', nodeId: 'session:starting-node-b' })
+  })
+
+  it("a window that knows no view yet asks main for them: with the answer the line gets its Node's name and Continue its Node", async () => {
+    // A Project of its own each time: the window asks for the views of a Project once.
+    const projectId = `fresh-${(freshProjects += 1)}`
+    const node = { id: `${projectId}-node`, kind: 'session', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { origin: 'worfy', name: 'Fresh start' } }
+    answers['layout.get'] = () => ({ projectId, layout: { nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
+    const restart = { reason: 'Cut off more than an hour before the start', at: NOW - HOUR }
+    const sessionId = `starting-${node.id}`
+    const view = { projectId, nodeId: node.id, vendor: 'claude', sessionId, sdkSessionId: null, state: 'closed', error: null, cwd: '/repos/fresh', model: null, version: 1, restart }
+    // main answers `sessions.views` only when the test lets it.
+    let answerViews = (): void => undefined
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const invokeNow = bridge.invoke
+    bridge.invoke = (channel, input) => {
+      if (channel !== 'sessions.views') return invokeNow(channel, input)
+      asked.push({ channel, input })
+      return new Promise((resolve) => {
+        answerViews = () => resolve({ ok: true, value: { views: [view] } })
+      })
+    }
+
+    list = { ...listOf(asksFrom({ sessions: [session(sessionId, { restart })] })), projectId }
+    render(<ProjectPanel blocks={[]} projectId={projectId} nodeId="orch" sessionId={ORCHESTRATOR} claudeSessionId="orch-claude" workSections={[{ id: 'needs-you', Component: NeedsYou }]} />)
+    await settle()
+    expect(sent('sessions.views')).toEqual([{ projectId }])
+    expect(lines()[0]!.textContent).not.toContain('Fresh start')
+
+    answerViews()
+    await settle()
+    expect(lines()[0]!.textContent).toContain('Fresh start')
+    await click(body().getByRole('button', { name: 'Continue' }))
+    expect(sent('sessions.start')).toEqual([{ projectId, nodeId: node.id }])
   })
 
   it('a refused Continue says why', async () => {
