@@ -77,7 +77,8 @@ function isAnotherRepository(found: FoundWorktree): boolean {
  * remove` may leave files behind, and a Session that lives on writes into it. A cwd that is a symbolic link leading to
  * another folder now is forgotten too. The memory is this process's own: after a restart of worfy the folder of a removed
  * worktree is in no Project. Resume refuses a Session whose folder is gone (resumeVerdict, src/main/agent/resume.ts); in
- * a folder left behind or made again without git files it goes on, without its Project.
+ * a folder left behind or made again without git files it goes on, without its Project. What masks it there, and a live
+ * Session whose Project left the list, is appSessionMasking's (src/main/agent/app-registry.ts).
  */
 export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string): P | undefined {
   const holds = projectForCwd(projects, cwd)
