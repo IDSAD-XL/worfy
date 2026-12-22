@@ -1,7 +1,8 @@
 # 273 — Autopilot journal: оборванная строка не съедает следующую запись
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/273
 Blocked by: —
 Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать после merge этого PR-а.
 

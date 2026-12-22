@@ -1,7 +1,8 @@
 # 287 — Autopilot: сбой при продолжении оборванного Run-а оставляет Resume и Discard
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/273
 Blocked by: None — can start immediately
 Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #3254), находки вне diff-а, 2026-12-22
 
