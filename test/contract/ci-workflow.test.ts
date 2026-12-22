@@ -451,6 +451,21 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(readFileSync(join(REPO, 'playwright.config.ts'), 'utf8')).toMatch(/^const E2E_WORKERS = process\.platform === 'darwin' && !process\.env\.CI \? 3 : 1$/m)
   })
 
+  it('ends a stuck macos-e2e run in its own step, after the globalTimeout of Playwright and before the limit of the job', () => {
+    // worfy-polish ticket 265: a job cancelled at its own limit skips the step that keeps test-results/ (if: failure()),
+    // while a step that ran out of time is a failed one. The 45 min of the job stay as they are.
+    const e2e = job('macos-e2e')
+    const step = e2e.slice(e2e.indexOf('      - name: Run the e2e tests, one shard'))
+    const stepMinutes = Number(step.find((line) => /^ {8}timeout-minutes: /.test(line))?.split(': ')[1])
+    const globalMinutes = Number(/globalTimeout: process\.env\.CI \? (\d+) \* 60_000 : 0/.exec(readFileSync(join(REPO, 'playwright.config.ts'), 'utf8'))?.[1])
+    const jobMinutes = Number(e2e.find((line) => /^ {4}timeout-minutes: /.test(line))?.split(': ')[1])
+    expect(jobMinutes).toBe(45)
+    // The step also builds the app before Playwright starts its clock (17–84 s measured), the job sets up before it (36–121 s).
+    expect(stepMinutes).toBeGreaterThanOrEqual(globalMinutes + 2)
+    expect(stepMinutes).toBeLessThanOrEqual(jobMinutes - 3)
+    expect(step.findIndex((line) => line.includes('if: failure()'))).toBeGreaterThan(step.findIndex((line) => /^ {8}timeout-minutes: /.test(line)))
+  })
+
   it('pastes no expression into a command: values reach the shell through env', () => {
     for (const line of code().filter((l) => /^\s*(- )?run: /.test(l))) expect(line).not.toContain('${{')
   })

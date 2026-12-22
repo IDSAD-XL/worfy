@@ -551,8 +551,15 @@ jobs:
           SHARD: ${{ matrix.shard }}
           E2E_FILES: ${{ needs.changes.outputs.macos-e2e-files }}
         run: node scripts/e2e-shard.mjs "$SHARD" $E2E_FILES
-      # Builds the app into out/ and drives it with Playwright, on the spec files of this shard.
+      # Builds the app into out/ and drives it with Playwright, on the spec files of this shard. The log
+      # names each test as it starts (test/e2e/started-reporter.ts). The limit of the step answers to a
+      # Playwright that its own globalTimeout of 40 min does not end: a step out of time is a failed one,
+      # so the step below still keeps test-results/, which a job cancelled at its 45 min does not. The
+      # build before the tests took 17-84 s and the setup of the job 36-121 s (27 jobs of 2026-12-12 to
+      # 12-22), so 42 min lies between the two limits. It cannot help a runner that stopped answering, as
+      # macos-e2e (3/3) of run 50898482567 did: GitHub gave up on it 10 min after the cancel and has no log.
       - name: Run the e2e tests, one shard
+        timeout-minutes: 42
         env:
           FILES: ${{ steps.shard.outputs.files }}
         run: pnpm test:e2e $FILES

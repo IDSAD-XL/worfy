@@ -3,7 +3,7 @@
 // ratchet of a known violation, the fake agent's streaming script and the folder of the known file.
 // The e2e test that measures the frames is test/e2e/frame-budget.spec.ts; it runs on the macOS CI runner.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -588,6 +588,19 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       expect(line).toMatch(/; main: no block over 200 ms; cpu over the 500 ms around it: gpu 90 %, renderer 30 %, main 5 %, utility 1 %$/)
     })
 
+    it('adds how busy the whole machine was over the same samples: an app that got little of it waited for a busy or for an idle machine', () => {
+      const cores = 3
+      const machine = (busyMs: number, atMs: number) => ({ busyMs, totalMs: atMs * cores, cores })
+      const at = [0, 150, 400, 650, 800]
+      const line = (busy: readonly number[]): string =>
+        slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.map((each, n) => ({ ...each, machine: machine(busy[n]!, at[n]!) })) })[0]!
+      // From the sample at 150 ms to the one at 650 ms: 1500 ms of core time, 1440 ms of it busy, then 150 ms.
+      expect(line([0, 100, 900, 1540, 1600])).toMatch(/utility 1 %; the whole machine 96 % of its 3 cores$/)
+      expect(line([0, 100, 200, 250, 1600])).toMatch(/utility 1 %; the whole machine 10 % of its 3 cores$/)
+      // Counters that did not move say nothing.
+      expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.map((each) => ({ ...each, machine: machine(100, 1000) })) })[0]).toMatch(/utility 1 %$/)
+    })
+
     it('says so when the samples do not reach around the frame, and says nothing of the CPU when it was not watched', () => {
       expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(2) })[0]).toMatch(/; cpu: not sampled$/)
       expect(slowFrameLines([frame], { events: [], longFrames: [], mainBlocks: [], cpu: samples.slice(0, 3) })[0]).toMatch(/; cpu: not sampled$/)
@@ -636,6 +649,12 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
         const { samples, gpu } = asSent(cpuInMain)(electron)
         expect(samples.map((each) => each.processes)).toEqual([1, 2, 3].map((n) => [{ pid: 1, type: 'Browser', seconds: n }, { pid: 3, type: 'GPU', seconds: n * 2 }]))
         for (const each of samples) expect(each.at).toBeGreaterThanOrEqual(before)
+        // The whole machine's CPU, read from the same moment: the time of every core since the machine started.
+        for (const { machine } of samples) {
+          expect(machine!.cores).toBe(cpus().length)
+          expect(machine!.busyMs).toBeGreaterThan(0)
+          expect(machine!.totalMs).toBeGreaterThan(machine!.busyMs)
+        }
         expect(gpu).toEqual({ gpu_compositing: 'enabled', rasterization: 'enabled' })
         vi.advanceTimersByTime(CPU_SAMPLE_MS * 5)
         expect(calls()).toBe(3)
