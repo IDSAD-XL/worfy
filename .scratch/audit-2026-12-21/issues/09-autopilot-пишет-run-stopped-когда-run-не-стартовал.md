@@ -30,8 +30,10 @@ Source: [spec.md](../spec.md), раздел «Autopilot», находки autopi
 
 - [ ] Contract test: `take()` записал `run-started`, затем старт бросает — в Journal есть `run-stopped`; следующий старт
       не продолжает Run сам. До исправления — продолжает (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · 12f7123c95f2b027da37472f30c762a432d6f76a
 - [ ] Contract test: первая запись `run-stopped` бросает, вторая проходит — Journal цел; обе бросают — `run.message`
       показан.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · 12f7123c95f2b027da37472f30c762a432d6f76a
 - [ ] gate fast зелёный.
 
 ## Тесты
