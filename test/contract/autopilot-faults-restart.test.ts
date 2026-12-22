@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { reopenRun } from '../../src/main/autopilot/journal'
+import type { Autopilot, AutopilotDeps } from '../../src/main/autopilot/run'
 import { autopilotHandlers } from '../../src/main/ipc/autopilot'
 import { autopilotInclude, autopilotStatusLine } from '../../src/shared/ipc/autopilot'
 import { journalFileName, type JournalEvent, type SuspendCause } from '../../src/shared/autopilot/journal'
@@ -622,5 +623,82 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
 
     await autopilot.forceStop(PROJECT)
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+})
+
+/** The deps of `autopilot`, the same object for the Autopilot after restartApp(): a test makes one of its calls fail. */
+const depsOf = (autopilot: Autopilot): AutopilotDeps => (autopilot as unknown as { deps: AutopilotDeps }).deps
+
+describe('a start that fails after run-started (audit-2026-12-21 ticket 09)', () => {
+  it('writes run-stopped with start-refused and the reason: the next start of the app does not continue the Run, and a new one starts', async () => {
+    const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    vi.spyOn(depsOf(h.autopilot), 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
+    expect(await h.start()).toEqual({ refusal: 'the workflow watch cannot open' })
+    expect(h.autopilot.anyRunning()).toBe(false)
+
+    const autopilot = h.restartApp()
+    const state = await autopilot.continueCutOff(PROJECT)
+    expect(state.status).toBe('stopped')
+    expect(state.cutOff).toBeUndefined()
+    expect(autopilot.claim(PROJECT)).toBe('none')
+    expect(waveCommands(h)).toEqual([])
+    expect(h.kinds(1)).toEqual(['run-started', 'run-stopped'])
+    expect(h.journal(1).at(-1)).toMatchObject({ kind: 'run-stopped', reason: 'start-refused', message: 'the workflow watch cannot open' })
+
+    // Nothing waits for Resume or Discard: a new Run starts in its own journal.
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => waveCommands(h).length === 1 && h.kinds(2).at(-1) === 'ticket-status', 'the Wave of the new Run')
+    expect(h.journals()).toHaveLength(2)
+    await autopilot.forceStop(PROJECT)
+  })
+
+  it('keeps the Tickets the Run before left: the next Run takes them along', async () => {
+    const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    expect(await h.autopilot.forceStop(PROJECT)).toMatchObject({ reason: 'user-force-stop', resumable: [1, 2] })
+    h.setMarks('none')
+    vi.spyOn(depsOf(h.autopilot), 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
+    expect(await h.start()).toEqual({ refusal: 'the workflow watch cannot open' })
+
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.kinds(3).includes('wave-started'), 'the Wave of the third Run')
+    expect(h.journal(3).find((event) => event.kind === 'wave-started')).toMatchObject({ wave: 1, tickets: ['01', '02'] })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('whose Session closed first keeps the one run-stopped of that end', async () => {
+    const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    vi.spyOn(depsOf(h.autopilot), 'watchWorkflow').mockImplementationOnce(async () => {
+      await h.registry.haltAll(100)
+      throw new Error('the workflow watch cannot open')
+    })
+    expect(await h.start()).toEqual({ refusal: 'the workflow watch cannot open' })
+    expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'session-closed' }])
+    expect(h.autopilot.anyRunning()).toBe(false)
+    expect((await h.restartApp().continueCutOff(PROJECT)).cutOff).toBeUndefined()
+  })
+
+  it('whose Session closes while run-stopped is written gets no second one', async () => {
+    const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    type Failing = { startFailed(run: { enqueue(task: () => void): Promise<void> }, error: unknown): Promise<void> }
+    const failed = vi.spyOn(h.autopilot as unknown as Failing, 'startFailed')
+    const deps = depsOf(h.autopilot)
+    const open = deps.journal
+    vi.spyOn(deps, 'journal').mockImplementationOnce(async (start) => {
+      const journal = await open(start)
+      return {
+        run: journal.run,
+        append: async (fields, epic) => {
+          await journal.append(fields, epic)
+          if (fields.kind === 'run-stopped') await h.registry.haltAll(100)
+        },
+      }
+    })
+    vi.spyOn(deps, 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
+    expect(await h.start()).toEqual({ refusal: 'the workflow watch cannot open' })
+    // What the closed Session left in the run's order has run by then.
+    const run = failed.mock.calls[0]![0]
+    await run.enqueue(() => undefined)
+    expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'start-refused' }])
   })
 })

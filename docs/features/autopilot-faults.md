@@ -143,6 +143,13 @@ read back from its lines alone (`src/shared/autopilot/checkpoint.ts`). The reade
 A run is **cut off** when the last line of its journal is `run-suspended`, or when it has no `run-stopped` at all, as after the
 app was killed. A cut-off run leaves nothing resumable until it is continued or discarded.
 
+A start that fails after its `run-started` (the watch of the workflow cannot open, for example) writes `run-stopped` with
+`start-refused` and the error in `message`, so the next start of the app does not continue a run that never began.
+
+A `run-stopped` or `run-suspended` that cannot be written is tried once more. When the second write fails too, the run's
+message says "The stop of the Run could not be written to its journal: the next start of worfy may continue the Run": in
+the status line's tooltip, or in the error of the start that failed.
+
 Two journal lines are for a run that the app's restart interrupts. `run-suspended` (`cause`: `quit`, `update` or `shutdown`)
 names the Wave, its Tickets in work and the open wait with its end time. `run-continued` (`after`: one of those causes, or
 `crash`) says that the same run went on in the same journal. The name differs from `resumed`, which ends a wait. The quit
@@ -307,7 +314,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `user-stop` | Stop autopilot. |
 | `user-force-stop` | Force stop. |
 | `start-cancelled` | Cancel, Stop or Force stop while the run waited for the Orchestrator. |
-| `start-refused` | A check refused when the Orchestrator became free. The reason is in the journal's `message`. |
+| `start-refused` | A check refused when the Orchestrator became free, or the start failed after the run took the Orchestrator. The reason is in the journal's `message`. |
 | `app-quit` | The app quit, in a build before the quit suspended runs. A quit now writes `run-suspended` instead. |
 | `discarded` | A person discarded a run that a restart of the app cut off. `tickets` names its Wave in work, which the next run takes along. |
 

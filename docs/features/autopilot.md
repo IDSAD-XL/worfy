@@ -58,8 +58,8 @@ A start is refused in these cases. The reason shows in the button's tooltip and 
   mode takes the reason and the button away, and the start asks again. An agent's `autopilot_start` gets no such button:
   worfy starts its queue after the answer, and the Session that asked gets the refusal.
 
-A refused start writes no journal and does not keep the display on. "Start anyway" starts the run even though both runs
-will take the same Tickets. It is the only way past that refusal, and it holds for the whole run: an Epic added to
+A start refused by these checks writes no journal and does not keep the display on. "Start anyway" starts the run even
+though both runs will take the same Tickets. It is the only way past that refusal, and it holds for the whole run: an Epic added to
 its queue later is not asked about either. A Linked machine that is not connected, or that does
 not answer within 3 seconds, does not block a start: the chip "on <Machine>" names it in its tooltip. A Project without
 remote `origin` asks no one.
