@@ -591,7 +591,8 @@ export class ActionLauncher {
     const text = brief ? waveBriefText(epic, wave) : wave
     // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
     session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
-    const delivery = session.send(text)
+    // Autopilot's Wave is worfy's own: one whose turn never began is not left in the queue for a person (worfy-polish 279).
+    const delivery = session.send(text, [], { own: autopilot })
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
     // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
     return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }

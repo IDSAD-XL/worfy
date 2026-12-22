@@ -208,7 +208,7 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import type { AutopilotWaveResult } from '../actions/launch'
 import { ticketNumber } from '../../shared/actions/render-template'
-import { messageText } from '../../shared/agent/attachments'
+import { messageText, type Attachment } from '../../shared/agent/attachments'
 import { isTaskEvent, type BackgroundTask } from '../../shared/agent/background-tasks'
 import { MAX_RETRIES } from '../../shared/agent/continue-plan'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
@@ -309,8 +309,11 @@ export interface RunSession {
   backgroundTasks(): BackgroundTask[]
   /** Force stop: holds the queue, interrupts a running turn and waits for it, `timeoutMs` at most (Session.halt). */
   halt(timeoutMs?: number): Promise<unknown>
-  /** A message to the Orchestrator: starts a turn when idle, else waits in the queue (Session.send); throws when the Session is gone. */
-  send(text: string): unknown
+  /**
+   * A message to the Orchestrator: starts a turn when idle, else waits in the queue (Session.send); throws when the
+   * Session is gone. Marked `own`, one whose turn never began does not go back to the queue.
+   */
+  send(text: string, attached?: readonly Attachment[], options?: { own?: boolean }): unknown
   /**
    * The text as send() gives it to the agent, masked (Session.agentText, worfy-prompt-privacy ticket 03): what the
    * journal keeps and the `prompt` event shows. Absent: the text as it is.
@@ -335,6 +338,9 @@ export interface RunSession {
  */
 export const STOP_TEXT =
   'A person stopped Autopilot. Do not take new Tickets and do not start new Waves. Do not start the Tickets of the current Wave that have not started yet. Finish the Tickets already in work as usual, to merge or blocked, then end the turn.'
+
+/** Marks what the run sends as worfy's own message, not a person's (SendOptions.own). */
+const OWN = { own: true } as const
 
 /** STOP_TEXT as the Session's queue shows it. */
 const STOP_LABEL = messageText(STOP_TEXT, [])
@@ -1055,6 +1061,12 @@ class Run {
   /** Settles when `stopRequested` is set. */
   readonly stopAsked: Promise<void>
   private stopAskedDone!: () => void
+  /**
+   * The last continuation after a retry or a Limits wait, as the Session's queue shows it: dropQueuedWave takes it out.
+   * shortcut: found by its text, as the waits send it through src/main/ipc/autopilot.ts, which does not mark it `own`;
+   * redo when it does.
+   */
+  waitText: string | null = null
   /** Whether STOP_TEXT has gone to the Orchestrator: once per run. */
   stopSent = false
   /** After a Force stop or a Session in error: the Tickets of the Wave it interrupted (AutopilotState.resumable). */
@@ -3084,7 +3096,7 @@ export class Autopilot {
     run.promptsWhileSending.clear()
     try {
       await this.write(run, { kind: 'gate-queue', text: masked })
-      run.session.send(text)
+      run.session.send(text, [], OWN)
     } catch (error) {
       // The Session is gone: the run stops as it was going to.
       console.warn(`[autopilot] ${run.projectId}: could not send the gate queue to the Orchestrator`, error)
@@ -3196,7 +3208,7 @@ export class Autopilot {
       return
     }
     try {
-      session.send(text)
+      session.send(text, [], OWN)
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not ask the Orchestrator to set Tickets aside`, error)
       run.message = `Could not ask the Orchestrator to set Tickets aside: ${messageOf(error)}`
@@ -3674,6 +3686,7 @@ export class Autopilot {
     const text = retry.resume()
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
+    run.waitText = messageText(run.session.agentText?.(text) ?? text, [])
     try {
       retry.send(run.session.id, text)
     } catch (error) {
@@ -3836,6 +3849,7 @@ export class Autopilot {
     if (withStop) run.stopSent = true
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
+    run.waitText = messageText(run.session.agentText?.(text) ?? text, [])
     try {
       wait.send(run.session.id, text)
     } catch (error) {
@@ -3865,7 +3879,7 @@ export class Autopilot {
     if (run.stopSent || run.limits?.until != null || run.session === null) return
     try {
       run.stopSent = true
-      run.session.send(STOP_TEXT)
+      run.session.send(STOP_TEXT, [], OWN)
     } catch (error) {
       // The Session is gone: its own events end the run.
       console.warn(`[autopilot] ${run.projectId}: could not tell the Orchestrator to stop`, error)
@@ -3888,7 +3902,9 @@ export class Autopilot {
   /**
    * A Wave still in the Session's queue when the run stops is taken out: no one would follow its
    * turn. So is STOP_TEXT of a graceful Stop that has not gone yet: a Force stop or another stop
-   * came first, and the person who gets the Orchestrator back should not find it in the queue.
+   * came first, and the person who gets the Orchestrator back should not find it in the queue. So is the continuation
+   * after a wait whose turn never began: the process died, and the Session put it back. The run's other messages do
+   * not come back (`own`), and a person's do (worfy-polish ticket 279).
    * `beforeHalt`, after a Force stop's halt: the ids queued before it. A Wave sent while the Session
    * was still starting its process began its turn (`prompt`) but reached no process; the halt put it
    * back in the queue under a new id, and it is taken out too.
@@ -3898,10 +3914,11 @@ export class Autopilot {
     if (session === null) return
     const prompt = run.wavePrompt
     const stop = run.cycle.stopping ? STOP_LABEL : null
-    if (prompt === null && stop === null) return
+    if (prompt === null && stop === null && run.waitText === null) return
+    const texts = [stop, run.waitText]
     const unsentWave = (id: string, text: string) => text === prompt && (run.waveTurn === null || (beforeHalt !== undefined && !beforeHalt.has(id)))
     try {
-      for (const item of session.queued().items) if (unsentWave(item.id, item.text) || item.text === stop) session.removeQueued(item.id)
+      for (const item of session.queued().items) if (unsentWave(item.id, item.text) || texts.includes(item.text)) session.removeQueued(item.id)
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not take the run's messages out of the queue`, error)
     }

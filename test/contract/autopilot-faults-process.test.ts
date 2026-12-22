@@ -12,7 +12,7 @@ import type { QueryRequest } from '../../src/main/agent/session'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { checkRecovery } from '../autopilot-invariants'
 import { ms } from '../time-scale'
-import { EPIC, faultRun, PROJECT, until, type FaultRun } from './autopilot-faults-setup'
+import { EPIC, faultRun, PROJECT, until, type FaultRun, type FaultScript } from './autopilot-faults-setup'
 import type { StubKind } from './claude-process-stub'
 
 vi.mock('electron', () => ({
@@ -33,6 +33,14 @@ const WAVE_OF_01 = '/epic-wave Ticket-ы 01 эпика demo'
 const CLAIMED = 'claimed — 2026-11-05'
 const DONE = 'done — 2026-11-05'
 const OPEN = 'open'
+
+/** A turn that ends when the test releases `turn`. */
+const HELD_TURN: Readonly<Record<string, unknown>>[] = [
+  { fake: 'wait_message' },
+  { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash'], mcp_servers: [], model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', claude_code_version: '2.1.0', slash_commands: [], output_style: 'default', skills: [], plugins: [], uuid: '00000000-0000-4000-8000-000000000d01' },
+  { fake: 'wait_release', name: 'turn' },
+  { type: 'result', subtype: 'success', is_error: false, result: 'Later.', total_cost_usd: 0, duration_ms: 1, duration_api_ms: 1, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000d02' },
+]
 
 /** How long a run settles before wave-unfinished here: long enough to tell from an at-once stop. */
 const SETTLE_MS = ms(150)
@@ -191,5 +199,94 @@ describe('Autopilot faults of the processes (worfy-faults ticket 03)', () => {
     expect(waveCommands(h)).toEqual([WAVE_1, WAVE_OF_01])
 
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', waves: 2 }))).toEqual([])
+  })
+})
+
+describe('the process of the Orchestrator dies before it begins the turn (worfy-polish ticket 279)', () => {
+  /** Claude Code takes the message and dies once the test releases `die`, before its `init`: no turn began. */
+  const DIES_FIRST: FaultScript = [{ fake: 'wait_message' }, { fake: 'wait_release', name: 'die' }, { fake: 'crash', error: 'Claude Code process exited with code 1' }]
+
+  /** The queue of the Session `id` as each `queue` event showed it: its texts, and whether it is held. */
+  function queues(h: FaultRun) {
+    const seen: { texts: string[]; paused: boolean }[] = []
+    h.registry.observe((_id, event) => {
+      if (event.type === 'queue') seen.push({ texts: event.items.map((item) => item.text), paused: event.paused })
+    })
+    return seen
+  }
+
+  /** The Session of the Project's Orchestrator now. */
+  const session = async (h: FaultRun) => h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+
+  it("Wave 1's command: it does not come back to the queue and does not go after the Run; the person's message queued behind it stays, held, for the person", async () => {
+    const h = faultRun({ scripts: [DIES_FIRST], marks: 'none' })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => waveCommands(h).length === 1 && h.kinds(1).includes('wave-started'), 'Wave 1 to reach the process')
+    const seen = queues(h)
+    const running = await session(h)
+    running.send('and look at the logs')
+    h.releases.release('die')
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ reason: 'session-error' })
+    // The Wave never came back to a queue, so no one could send it from there.
+    expect(seen.filter((queue) => queue.texts.includes(WAVE_1))).toEqual([])
+
+    const given = await session(h)
+    expect(given.unattended).toBe(false)
+    expect(given.queued()).toMatchObject({ items: [{ text: 'and look at the logs' }], paused: true })
+    // "Send queued" sends the person's message, and no Wave after it.
+    given.sendQueued()
+    await until(() => h.messages().includes('and look at the logs'), "the person's message")
+    await until(() => given.queued().items.length === 0 && given.state === 'idle', 'its turn to end')
+    expect(waveCommands(h)).toEqual([WAVE_1])
+  })
+
+  it("the person's message whose turn never began goes back to the queue of the Run's Session, held, first, with no notice that it is lost", async () => {
+    // The first turn is the Wave's; the second is the person's, which the process takes and dies.
+    const h = faultRun({ scripts: [[...HELD_TURN, ...DIES_FIRST]], marks: 'none', processes: 'exit-at-once' })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => waveCommands(h).length === 1 && h.kinds(1).includes('wave-started'), 'Wave 1 to reach the process')
+    const notices: string[] = []
+    h.registry.observe((_id, event) => {
+      if (event.type === 'notice') notices.push(event.text)
+    })
+    const running = await session(h)
+    running.send('how is it going?')
+    running.send('and look at the logs')
+    h.releases.release('turn')
+    await until(() => h.messages().includes('how is it going?'), "the person's message to reach the process")
+    h.releases.release('die')
+    await h.stopped(1)
+    expect((await session(h)).queued()).toMatchObject({ items: [{ text: 'how is it going?' }, { text: 'and look at the logs' }], paused: true })
+    expect(notices.filter((text) => text.includes('not sent again'))).toEqual([])
+  })
+
+  it("a person's message with the text of the Wave that has begun stays in the queue", async () => {
+    const h = faultRun({ scripts: ['autopilot-fault-orchestrator-died'], marks: 'none' })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => lastTasks(h).length === 2, 'both implementers to start')
+    ;(await session(h)).send(WAVE_1)
+    h.releases.release('die')
+    await h.stopped(1)
+    expect((await session(h)).queued()).toMatchObject({ items: [{ text: WAVE_1 }], paused: true })
+  })
+
+  it("the Run's continuation after a retry: the Run takes it out of the queue, and the person's message stays", async () => {
+    const apiError = { ...HELD_TURN.at(-1), is_error: true, result: 'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}', terminal_reason: 'api_error', stop_reason: 'stop_sequence' }
+    const h = faultRun({ scripts: [[...HELD_TURN.slice(0, -1), apiError, ...DIES_FIRST]], marks: 'none', autoContinue: true })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => waveCommands(h).length === 1 && h.kinds(1).includes('wave-started'), 'Wave 1 to reach the process')
+    h.releases.release('turn')
+    await until(() => h.state().status === 'waiting' && h.state().resumesAt !== null, 'the retry to wait')
+    h.clock.advanceTo(h.state().resumesAt!)
+    await until(() => h.messages().length === 2, 'the continuation to reach the process')
+    ;(await session(h)).send('and look at the logs')
+    h.releases.release('die')
+    await h.stopped(1)
+    expect((await session(h)).queued()).toMatchObject({ items: [{ text: 'and look at the logs' }], paused: true })
   })
 })

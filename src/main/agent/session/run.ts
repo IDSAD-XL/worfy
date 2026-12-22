@@ -18,7 +18,7 @@ export interface MaskedOutgoing extends SessionMessage {
 export interface SendOptions extends MessageMasking {
   /**
    * worfy's own message about the work the Session has already (its "continue" after a restart, Auto-continue, an Update
-   * at a Wave boundary), not a person's: one whose turn never began is not kept for the person to send; the record of
+   * at a Wave boundary, what an Autopilot run sends), not a person's: one whose turn never began is not kept for the person to send; the record of
    * live Sessions says the turn was cut off, and the next start decides on it (ADR-0108).
    */
   own?: boolean
