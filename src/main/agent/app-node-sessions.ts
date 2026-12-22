@@ -8,7 +8,6 @@
 // Node gives the save signal of its Project (src/main/product/save-signal.ts, worfy-product-session ticket 04).
 // Each Product Session has a narrator (app-narrator.ts, ticket 32).
 import { stat } from 'node:fs/promises'
-import { agentEvent } from '../../shared/ipc/agent'
 import { sessionsChanged, type SessionNodeView } from '../../shared/ipc/sessions'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
@@ -23,6 +22,7 @@ import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { appNarrator } from './app-narrator'
+import { everyClientSink } from './client-events'
 import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions'
 import { appSessionAccount } from './project-limits'
 import { SessionSettingsStore } from './session-settings'
@@ -96,7 +96,7 @@ export function sharedNodeSessions(): NodeSessions {
       settings: new SessionSettingsStore((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
       claude: (projectRoot) => claude.sessions(projectRoot),
       isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
-      broadcast: (sessionId, event) => toEveryWindow((target) => emit(target, agentEvent, { sessionId, event })),
+      broadcast: everyClientSink(toEveryWindow),
       publish: (view) => {
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.node(view))

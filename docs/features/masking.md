@@ -78,14 +78,20 @@ The values come back after a restart of worfy. The details are in [Transcripts a
 "Masked values".
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
-no shield. The Project's own word list is edited only on the Machine of the Project. A message sent from there is
-masked all the same, by the Project's settings.
+no shield. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
+history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
+there by whole lines, a line behind, and whole once it is written. An option of a question or an MCP server picked there
+by its masked name is found by the real one; when two look alike once masked, the choice is refused and is made on the
+Machine of the Session. The Project's own word list is edited only on the Machine of the Project. A message sent from
+there is masked all the same, by the Project's settings.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
 
 #### What Masking does not cover
 
+- **Some texts on a Linked machine.** The command or the question of a request in the list of what waits for the person,
+  the text of a notification and the error a Session stopped with go to a Linked machine as they are.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **Images.** Text on a screenshot or a photo is not read.
@@ -99,7 +105,9 @@ masked all the same, by the Project's settings.
 
 - **The values never leave the Machine.** The table "placeholder → value" of each Session lies in worfy's data folder,
   in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
-  `local` channels only, which the link never opens; no event and no `project` channel carries a real value.
+  `local` channels only, which the link never opens. A Linked machine gets with placeholders the history, the live events,
+  the open requests, the queue, the MCP servers and the side answers of a Session; what still goes there as it is stands
+  under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
@@ -118,6 +126,7 @@ masked all the same, by the Project's settings.
 | Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
+| The live events, side answers and open requests of a Session for a Linked machine | `src/main/agent/client-events.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
@@ -129,6 +138,7 @@ masked all the same, by the Project's settings.
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
-in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`; the field and the
+in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
+the three senders of live events in `test/contract/client-events-senders.test.ts`; the field and the
 boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
 chat in `test/unit/masking-chat.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

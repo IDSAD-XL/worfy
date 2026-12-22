@@ -37,7 +37,6 @@ import type { OpenRequestEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
-import { agentEvent } from '../../shared/ipc/agent'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import type { Ticket } from '../../shared/workflow/types'
@@ -68,6 +67,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
+import { everyClientSink } from './client-events'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
@@ -251,7 +251,7 @@ export function sharedOrchestrators(): Orchestrators {
           tickets: ticketsOf.get(root) ?? null,
         })
       },
-      broadcast: (sessionId, event) => toEveryWindow((target) => emit(target, agentEvent, { sessionId, event })),
+      broadcast: everyClientSink(toEveryWindow),
       publish: (view) => {
         try {
           sharedOrchestratorContinue().view(view)
