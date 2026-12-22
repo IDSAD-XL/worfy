@@ -870,7 +870,7 @@ COMMON_TOPICS=(
     'Codes carry their meaning|Codes carry their meaning|backlog/18|next message explains again'
     "Which language|language.reports|language.team|With no profile|Personal language rules, if any, come from the user's rules file."
     'Evidence before "green"|Evidence before "green"|set -o pipefail|PreToolUse|exit code|not the diff'
-    'Gate verdict|`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`|green only with `"outcome": "green"` and `"current": true`|else not green and not done: report its `outcome` and `reason`|Exit `127`: node is not on PATH; neither gate nor verify ran.|`"outcome": "none"`: nothing ran there; `commands.verify` and its exit code decide.'
+    'Gate verdict|`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`|green only with `"outcome": "green"`, `"current": true` and that `worktree`|else not green and not done: report its `outcome` and `reason`|Exit `127`: node is not on PATH; neither gate nor verify ran.|Project unregistered (exit `3`) or `"outcome": "none"`: the exit code of `commands.verify`, or of its own lint and tests, decides; report that the gate did not run.'
     'Deployed|live endpoint'
     'Subagent claims|is a claim, not a fact|Re-read the line'
     'Context hygiene|Context hygiene|minimal fragment|`Edit`|compress|Unbounded output|only what changed'
@@ -914,9 +914,9 @@ check_topics "$RULES/common.md" "${COMMON_TOPICS[@]}"
 ev_flat="$(tr '\n' ' ' <"$RULES/common.md" 2>/dev/null | tr -s ' ')"
 ev_kept='Never call lint, tests or CI clean without the exit code. Filtering long output is required; losing the exit code is not. A `PreToolUse` guard refuses a check piped without `pipefail` and accepts `set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"` and `<check> > <f> 2>&1; echo "EXIT=$?"; tail -n 40 <f>`.'
 [[ "$ev_flat" == *"$ev_kept"* ]] && ok "common.md: the exit-code and pipefail rule, word for word" || bad "common.md: the exit-code and pipefail rule changed"
-ev_verify='then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`, not the diff: green only with `"outcome": "green"` and `"current": true`; else not green and not done:'
-[[ "$ev_flat" == *"$ev_verify"* ]] && ok "common.md: after the gate, bin/verify --json; green only with outcome green and current true" \
-    || bad "common.md: no rule 'bin/verify --json after the gate, green only with outcome green and current true'"
+ev_verify='then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`, not the diff: green only with `"outcome": "green"`, `"current": true` and that `worktree`; else not green and not done:'
+[[ "$ev_flat" == *"$ev_verify"* ]] && ok "common.md: after the gate, bin/verify --json -C <worktree>; green only with outcome green, current true and that worktree" \
+    || bad "common.md: no rule 'bin/verify --json -C <worktree> after the gate, green only with outcome green, current true and that worktree'"
 stopped="$(grep -nwE '129|130|143|149' "$RULES/common.md" 2>/dev/null)"
 [ -z "$stopped" ] && ok "common.md: no exit code of a stopped gate" || bad "common.md: lists the exit code of a stopped gate: $stopped"
 grep -qF '[gate] green' "$RULES/common.md" 2>/dev/null && bad "common.md: still reads the line [gate] green" || ok "common.md: reads no [gate] line"

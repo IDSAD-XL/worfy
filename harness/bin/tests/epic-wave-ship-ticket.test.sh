@@ -312,11 +312,11 @@ check "epic-wave: do not switch the global gh account" \
     has "$EW" "do not switch the global account without the owner's permission"
 # The verifier's gate (section 3) reads bin/verify --json after the gate, and only a green, current
 # answer is green; the exit codes stay as one fallback for a plugin copy without bin/verify.
-EW_GATE="$(awk -v RS= -v a='The gate'"'"'s answer is the JSON of `bin/verify --json` after it' 'index($0, a) {print; exit}' "$EW" | tr '\n' ' ' | tr -s ' ')"
+EW_GATE="$(awk -v RS= -v a='The gate'"'"'s answer is the JSON of `bin/verify --json -C <implementer worktree>` after it' 'index($0, a) {print; exit}' "$EW" | tr '\n' ' ' | tr -s ' ')"
 check "epic-wave: the verifier runs bin/verify --json after the gate" \
     bash -c 'f="$(tr -s " \n" " " <"$1")"; [[ "$f" == *"$2"*"$3"* ]]' _ "$EW" \
     'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?" # then:' \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?" # the gate'"'"'s answer: see below'
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <implementer worktree>; echo "EXIT=$?" # the gate'"'"'s answer: see below'
 check "epic-wave: the paragraph on the gate's answer is in section 3" test -n "$EW_GATE"
 # The whole paragraph, sentence by sentence and in this order: a condition that drops out, or a
 # sentence added against the rule ("a stale green counts when head matches"), fails the check.
@@ -325,7 +325,9 @@ while IFS= read -r p; do
     check "epic-wave: the gate's answer — '$p'" bash -c '[[ "$1" == *"$2"* ]]' _ "$EW_GATE" "$p"
     gate_all="${gate_all:+$gate_all }$p"
 done <<'EOF'
-The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).
+The gate's answer is the JSON of `bin/verify --json -C <implementer worktree>` after it.
+Its `worktree` must be that worktree, as `git rev-parse --show-toplevel` prints it there: any other value, `null` too, is not green, like `stale` — the answer is about another tree.
+The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).
 `red` (exit `2`) — red.
 A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify` answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code: the verdict is `REJECTED: gate 3 — <the gate's reason line>`.
 It does not go back to the implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that reason, and a human fixes it.
@@ -339,15 +341,15 @@ check "epic-wave: no verdict of the other platform takes a Russian green line an
     bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "with a Russian word in place of \`green\`" | wc -l)" -eq 0 ]' _ "$EW"
 check "ship-ticket: the gate is green only when bin/verify answers green and current" \
     bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* ]]' _ "$ST" \
-    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.' \
+    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`, where `<worktree>` is the tree the gate ran in.' \
     'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
 # overnight-fix-loop, section 1e: the same rule, and no exit code of a stopped gate as a rule.
 OFL="$HARNESS/skills/overnight-fix-loop/SKILL.md"
 check "overnight-fix-loop 1e: the gate is green only when bin/verify answers green and current" \
     bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* && "$f" == *"$4"* ]]' _ "$OFL" \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"' \
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <module tree>; echo "EXIT=$?"' \
     'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
-    'Any answer but green with `current: true`, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the exit code, no review, no PR, no merge.'
+    'Any answer but green with `current: true` about the module tree, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the exit code, no review, no PR, no merge.'
 check "overnight-fix-loop: no exit code of a stopped gate, no \"wrote nothing\", no [gate] green rule" \
     bash -c '! grep -qwE "129|130|143|149" "$1" && ! grep -qF "wrote nothing" "$1" && ! grep -qF "[gate] green" "$1"' _ "$OFL"
 check "ship-ticket: mutations only in your own worktree or on copies" \

@@ -1,7 +1,8 @@
 # 258 — `bin/verify -C <worktree>` во всех правилах и поле `worktree` в его JSON
 
 Type: bug
-Status: open
+Status: claimed 2026-12-22T03:55Z
+Branch: worfy-polish/258
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, находка (2) (Sonnet
 medium, Opus low, sceptic подтвердил) и Consider про step 5 implementer-а и fallback `commands.verify`.
@@ -48,11 +49,16 @@ medium, Opus low, sceptic подтвердил) и Consider про step 5 implem
 
 - [ ] Test: `verify --json -C <tree>` из другой папки отдаёт `worktree` этого tree и его outcome; вне git — `worktree:
   null`, outcome `missing`.
+  - evidence: test-run pass · `bash harness/bin/tests/verify.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
 - [ ] Test: каждое место из списка в «Что происходит» содержит `-C` и сравнение `worktree` (test по тексту правил, как
   другие test-ы правил Harness-а).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
 - [ ] Test: step 5 `harness/agents/implementer.md` содержит команду verify.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
 - [ ] Test: `common.md` содержит fallback на `commands.verify` для проекта, который gate не покрывает.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
 - [ ] Mutant: поле `worktree` убрано из JSON — test verify красный.
+  - evidence: test-run pass · `HARNESS_DIR=<copy without the field> bash harness/bin/tests/verify.test.sh` exit 1, the unchanged copy exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -76,4 +82,15 @@ medium, Opus low, sceptic подтвердил) и Consider про step 5 implem
 
 ## Итог
 
-Заполняется при закрытии.
+`bin/verify --json` отдаёт `worktree` — корень tree, про который ответ (`null` вне git). Все места списка запускают его с
+`-C` и сравнивают это поле со своим tree; другое значение — не green, как `stale`. Step 5 implementer-а и step 6
+ship-ticket запускают gate и verify одной строкой. `common.md` снова говорит, что для незарегистрированного проекта и
+`"outcome": "none"` решают `commands.verify` или собственные lint и test-ы проекта, и отчёт называет, что gate не
+запускался. Правило green и коды выхода verify не изменились.
+
+- Предел `common.md` (3805 bytes) не поднят: ради места убрана первая фраза «Rules for every session and every subagent»
+  и сокращены четыре строки раздела Context hygiene.
+- Незарегистрированный проект в `step-6-gate-codes.md` и epic-wave по-прежнему чинит человек: это строже `common.md`.
+- Test-ы правил — shell test-ы Harness-а (`agents-text`, `epic-wave-ship-ticket`, `rules-hooks`), где эти правила уже
+  проверялись, а не новый файл в `test/contract/`; их запускает `test/harness-scripts-suite.ts`.
+- Gate fast не запускался: полный прогон делает CI. Платный eval не запускался.
