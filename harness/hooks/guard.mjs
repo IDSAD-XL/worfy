@@ -834,8 +834,10 @@ if (tool === "Bash") {
 // review, its dismissal, a merge (the body, title, commit_title, commit_message and message fields, the same fields
 // in an --input JSON payload) — and a GraphQL mutation (the query and every field). A gh api read (GET, DELETE, a
 // GraphQL query) asks nothing. A command is read past its wrappers (`env -u X git commit`) and in the script of a shell
-// (`bash -c "…"`), by the functions of section 6 (pastWrappers, scriptOf). A file a command sends is read the way its shell would find it (`~`, `$HOME`,
-// `$TMPDIR`, variables the command sets; Git Bash paths on Windows); a gh api file that cannot be read is refused.
+// (`bash -c "…"`), by the functions of section 6 (pastWrappers, scriptOf); a heredoc in it
+// is text, as in the command itself, unless it feeds a shell, and a variable it sets ends with it. A file a command sends
+// is read the way its shell would find it (`~`, `$HOME`, `$TMPDIR`, variables the command sets; Git Bash paths on
+// Windows); a gh api file that cannot be read is refused.
 // bin/silent-check gets one try of SILENT_TRY_MS; a try that does not answer in time is repeated once. All the
 // checks of one command share a budget of two tries, so the hook ends within its own limit in hooks.json (30 s)
 // even when every try times out: a hook that overruns its limit is stopped, and the command runs unchecked.
@@ -852,24 +854,35 @@ const SILENT_TRY_MS = (() => {
 const silentCheck = () => {
     const refuse = (reason) => deny(reason, "workflow-traces")
     const base = cwdOf()
-    // Heredoc bodies are the text of `-F -`, `--body-file -` and `-m "$(cat <<'EOF' … EOF)"`.
-    const { flat, bodies } = flattenHeredocs(cmd)
     const checks = [] // {dir, what, command, texts: [], diff: []}
     // whether the command fills the index itself: a `git add` in its text, or one read below behind a wrapper or in a script
-    const index = { adds: /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flat) }
+    const index = { adds: /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flattenHeredocs(cmd).flat) }
     // The paths the commands before the current one name (their words and redirection targets, resolved against the
     // directory each ran in), and the raw text before it: a file a gh api call sends that an earlier command names may
     // be one that command writes.
     const named = new Set()
+    // Every variable the command sets, in order; setOnly makes `vars` the only ones expandPath knows.
+    const sets = []
+    const setVar = (word) => {
+        sets.push(word)
+        setShellVar(word)
+    }
+    const setOnly = (vars) => {
+        for (const k of Object.keys(shellVars)) delete shellVars[k]
+        Object.assign(shellVars, vars)
+    }
     // The commands of `src`, which runs in `dir`; a shell's script (scriptOf) is read a level down (four at most), as in
-    // section 6. `earlier` — the text of the command before `src`.
-    const read = (src, dir, earlier, depth) => {
-        for (const words of lex(src)) {
-            const before = { text: earlier + src.slice(0, words.at), paths: new Set(named) }
+    // section 6. `earlier` — the text of the command before `src`; `outer` — the heredoc bodies of the scripts around it.
+    // Heredoc bodies are the text of `-F -`, `--body-file -` and `-m "$(cat <<'EOF' … EOF)"`.
+    const read = (src, dir, earlier, depth, outer) => {
+        const { flat, bodies: own } = flattenHeredocs(src)
+        const bodies = [...outer, ...own]
+        for (const words of lex(flat)) {
+            const before = { text: earlier + flat.slice(0, words.at), paths: new Set(named) }
             for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
             // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
-            if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setShellVar)
-            else if (words[0] === "export") words.slice(1).forEach(setShellVar)
+            if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setVar)
+            else if (words[0] === "export") words.slice(1).forEach(setVar)
             const w = pastWrappers(words)
             if (!w.length) continue
             const prog = programName(w[0])
@@ -880,10 +893,23 @@ const silentCheck = () => {
             }
             if (prog === "git") gitCommand(w.slice(1), dir, checks, bodies, index)
             else if (prog === "gh") ghCommand(w.slice(1), dir, checks, bodies, before)
-            else if (depth < 4 && AREA_SHELLS.test(prog)) read(scriptOf(w) ?? "", dir, before.text + "\n", depth + 1)
+            else if (depth < 4 && AREA_SHELLS.test(prog)) {
+                const script = scriptOf(w)
+                // Inside a script, a shell with no script of its own runs what the heredocs feed it: commands, not data.
+                const fed = script === null && depth > 0 && !givesFile(w)
+                const vars = { ...shellVars }
+                for (const text of fed ? own : [script ?? ""]) {
+                    read(text, dir, before.text + "\n", depth + 1, fed ? outer : bodies)
+                    // another process: a variable it sets ends with it
+                    setOnly(vars)
+                }
+            }
         }
     }
-    read(flat, base, "", 0)
+    read(cmd, base, "", 0, [])
+    // section 6 expands the paths of the whole command, its scripts included, by the variables left here
+    setOnly({})
+    sets.forEach(setShellVar)
     // two tries, and never past the hook's own deadline (section 6 asks land after this section)
     const deadline = Math.min(Date.now() + 2 * SILENT_TRY_MS, HOOK_UNTIL)
     for (const c of checks) {
