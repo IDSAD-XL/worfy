@@ -26,18 +26,18 @@ Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #325
 ## Готово, когда
 
 - [ ] Test: `continueRun` бросает при старте приложения — состояние `cutOff` с текстом ошибки, Resume и Discard работают.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] Test: отказ после ожидания занятого Orchestrator-а оставляет Run оборванным, и Resume проходит, когда Epic
       свободен; или в «Итог» названо, почему это не сделано.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] Test: выход приложения во время чтения отметок оставляет Run оборванным, Journal не меняется.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] Test: автоматическое продолжение коротко (предел назван) ждёт первого соединения с Linked machine; без Linked machine
       не ждёт ничего.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-first-connection.test.ts --repeats 9` exit 0 · mac - · ca8ac3dedb6555704c1c3b08192b4495d5cd8c44
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-first-connection.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] `docs/features/autopilot-faults.md` описывает эти случаи.
-  - evidence: commit pass · worfy-polish/287, 279: describe the runs that stay cut off and the messages of a dead process · - - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: commit pass · worfy-polish/287: a refused continuation keeps the time and cause of the cut; journals are read before the wait · - - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -54,10 +54,15 @@ Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #325
   `start-refused`. Теперь отказ после ожидания занятого Orchestrator-а, как и Orchestrator, который не удалось взять, оставляет
   Run оборванным без `run-stopped`, и Resume проходит, когда Epic свободен. Каждая попытка пишет `run-continued`, и правило
   часа её считает.
+- Отказ пишет в Journal новую строку `continue-refused` (`after`, `cutAt`, `message`): время и причина обрыва остаются
+  первыми и после следующего перезапуска, поэтому Run, оборванный давно, сам не идёт. Старая версия worfy такую строку
+  пропускает и считает Run оборванным сбоем на строке перед ней. Бриф запрещал менять формат; строку попросили после review.
+- Journal-ы всех проектов читаются до ожидания, а start человека сам читает Journal своего проекта, если тот ещё не прочитан.
+- Run, который пойдёт сам, говорит об этом: `cut off by restart · 14:05 · goes on`, Resume и Discard работают и решают сразу,
+  toast и Ask не появляются. Отказ, который пришёл после ожидания, показывает toast с причиной.
 - Выход приложения проверяется ещё раз перед первой строкой: при чтении отметок или открытии Journal он остаётся прежним.
 - Автоматическое продолжение ждёт Linked machines не дольше `LINK_WAIT_MS` (5 секунд), один раз за запуск; без Linked machine
-  и для Resume ожидания нет. Подключено через `src/main/link/first-connection.ts` и `src/main/index.ts`: `src/main/ipc/**` в этой
-  Wave правит соседний Ticket.
+  и для Resume ожидания нет. Подключено через `src/main/link/first-connection.ts` и `src/main/index.ts`.
 - Ограничение: машина, которая соединяется дольше 5 секунд, не спрошена, как и раньше.
 
 gate fast не запускался: полный run делает CI.

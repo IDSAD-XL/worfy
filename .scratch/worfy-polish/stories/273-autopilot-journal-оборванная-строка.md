@@ -48,10 +48,10 @@ async function endsTorn(file: string): Promise<boolean> {
 
 ## 4. Обход из audit 09 убран
 
-Code: `src/main/autopilot/run.ts:4567-4572` · key lines: 4569
+Code: `src/main/autopilot/run.ts:4618-4623` · key lines: 4620
 
 ```ts
-      if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended') return
+      if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended' && fields.kind !== 'continue-refused') return
       try {
         await run.journal.append(fields, epic)
       } catch (again) {
@@ -67,13 +67,14 @@ Code: `src/main/autopilot/run.ts:4567-4572` · key lines: 4569
 
 ## 5. Что сознательно не меняли
 
-- Формат Journal не изменился.
+- Формат Journal этот Ticket не менял; новую строку `continue-refused` добавляет Ticket 287 в том же PR.
 - Run history показывает нейтральную фразу, а саму причину — нет: она в `message` journal-а и в тексте Ask-а.
 
 ## 6. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts test/contract/autopilot-faults-restart.test.ts` — exit 0, с `--repeats 9` тоже.
-- Mutant-ы: перевод строки убран; перевод строки всегда; `start()` не ждёт своей `run-stopped` — все красные.
+- Mutant-ы: перевод строки убран; перевод строки всегда; `start()` не ждёт своей `run-stopped` (5 запусков из 5); обратный порядок — все красные.
+- Test порядка держит запись и смотрит, что ничего из взятого Run-ом не отпущено; паузы в нём больше нет.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя

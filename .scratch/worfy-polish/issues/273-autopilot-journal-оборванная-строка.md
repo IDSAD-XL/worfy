@@ -29,11 +29,11 @@ Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать по
 ## Готово, когда
 
 - [ ] Test: запись обрывается на половине строки, следующая `run-stopped` читается целиком, и после перезапуска Run остановлен.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] Test: первая запись в новый файл и записи без сбоев не добавляют пустых строк.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] Test порядка `start()` и `run-stopped` краснеет, когда порядок обратный.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -45,10 +45,11 @@ Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать по
 ## Итог
 
 - `RunJournal.append` после неудачной записи смотрит на конец файла и, если строка оборвана, начинает с перевода строки. Без
-  сбоя файл не читается и пустых строк нет. Формат Journal не менялся.
+  сбоя файл не читается и пустых строк нет. Формат Journal этот Ticket не менял.
 - Обход из audit 09 (новое открытие journal-а перед второй записью `run-stopped`) убран: больше ни для чего не служил.
 - «Refused once the Orchestrator was free» заменено на «The Run was refused» в Ask-ах, в ассистенте и в Run history. Сама
   причина стоит в `message` journal-а и в тексте Ask-а; Run history показывает только нейтральную фразу.
-- Test порядка `start()` и `run-stopped` держит запись `run-stopped` явно; с обратным порядком он красный.
+- Test порядка `start()` и `run-stopped` держит запись `run-stopped` и смотрит, что ничего из взятого Run-ом ещё не отпущено; паузы
+  в нём нет. С обратным порядком и с записью, которую никто не ждёт (`void`, 5 запусков из 5), он красный.
 
 gate fast не запускался: полный run делает CI.

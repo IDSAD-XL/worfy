@@ -12,7 +12,7 @@ Discard, отказ после ожидания занятого Orchestrator-а
 
 ## 2. Ошибка продолжения оставляет Run оборванным
 
-Code: `src/main/autopilot/run.ts:2149-2155` · key lines: 2155
+Code: `src/main/autopilot/run.ts:2192-2198` · key lines: 2198
 
 ```ts
   private async continueByItself(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
@@ -28,38 +28,35 @@ Code: `src/main/autopilot/run.ts:2149-2155` · key lines: 2155
 - Почему здесь: Ticket называет `continueCutOff`; проект к этому времени уже отмечен прочитанным.
 - Без него: до следующего запуска worfy у Run-а нет ни Resume, ни Discard.
 - Требование: [Готово, когда](../issues/287-autopilot-оборванный-run-не-теряется-при-сбое-продолжения.md#готово-когда)
-- Риски и пробелы test-ов: после снятия паузы проекта идёт тот же путь, но отдельного test-а с ошибкой там нет.
+- Риски и пробелы test-ов: после снятия паузы проекта идёт тот же путь, со своим test-ом.
 
-## 3. Отказ после ожидания не заканчивает Run
+## 3. Отказ после ожидания помнит время и причину обрыва
 
-Code: `src/main/autopilot/run.ts:2378-2391` · key lines: 2382, 2390
+Code: `src/main/autopilot/run.ts:2435-2445` · key lines: 2436, 2443
 
 ```ts
-    // An event of its Session that still waits in the run's order writes no end.
-    run.cycle = step(run.cycle, { type: 'stop', reason: 'start-refused' }).state
-    this.leaveWait(run)
-    await this.release(run, run.taken)
+    const cutAt = cut.checkpoint.cutOff ?? { after: 'crash' as const, at: new Date(run.startedAt).toISOString() }
+    await this.write(run, { kind: 'continue-refused', after: cutAt.after, cutAt: cutAt.at, message: clipLastText(message) })
     const now = await this.lastRun(projectId)
-    // The quit wrote its run-suspended meanwhile.
-    if (run.done) return
     run.stoppedAt = Date.now()
     run.done = true
     if (this.runs.get(projectId) === run) this.runs.delete(projectId)
     const same = now !== null && now.checkpoint.run === cut.checkpoint.run && now.checkpoint.cutOff !== null
-    // The time and the cause of the cut stay the restart's.
-    this.leaveCutOff(projectId, same ? { checkpoint: { ...now.checkpoint, cutOff: cut.checkpoint.cutOff }, events: now.events, message: null } : cut, message)
+    // The time and the cause of the cut stay the restart's, also when the line could not be written.
+    this.leaveCutOff(projectId, same ? { checkpoint: { ...now.checkpoint, cutOff: cut.checkpoint.cutOff }, events: now.events, message: null } : cut, run.stopUnwritten ? stopUnwrittenText(message) : message)
     run.finish()
+  }
 ```
 
-- Что делает: отпускает Orchestrator, перечитывает journal и снова ставит Run в `cutOff`; `run-stopped` не пишется.
-- Почему здесь: Ticket называет `refuse()`: отказ временный, а `run-stopped` закрывает Run насовсем.
-- Без него: Run заканчивался `start-refused`, и Resume был невозможен, хотя Epic потом свободен.
+- Что делает: пишет в journal `continue-refused` с временем и причиной обрыва и снова ставит Run в `cutOff`; `run-stopped` не пишется.
+- Почему здесь: память не переживает второй перезапуск, а checkpoint без этой строки принял бы отказ за новый обрыв «только что».
+- Без него: Run, оборванный пять часов назад, после отказа и ещё одного перезапуска шёл бы дальше сам.
 - Требование: [Готово, когда](../issues/287-autopilot-оборванный-run-не-теряется-при-сбое-продолжения.md#готово-когда)
-- Риски и пробелы test-ов: каждая попытка добавляет `run-continued`, и правило часа их считает.
+- Риски и пробелы test-ов: старая версия worfy строку пропускает и считает Run оборванным сбоем на строке перед ней.
 
 ## 4. Выход приложения во время чтения отметок
 
-Code: `src/main/autopilot/run.ts:2483-2486` · key lines: 2484
+Code: `src/main/autopilot/run.ts:2536-2539` · key lines: 2537
 
 ```ts
       // The quit came while the marks were read or the journal was opened: nothing of the Run has gone.
@@ -74,25 +71,24 @@ Code: `src/main/autopilot/run.ts:2483-2486` · key lines: 2484
 - Требование: [Готово, когда](../issues/287-autopilot-оборванный-run-не-теряется-при-сбое-продолжения.md#готово-когда)
 - Риски и пробелы test-ов: открытие файла, который оборвал убитый worfy, по-прежнему дописывает в него перевод строки.
 
-## 5. Ожидание первого соединения
+## 5. Сначала journal-ы всех проектов, потом одно ожидание
 
-Code: `src/main/autopilot/run.ts:2169-2177` · key lines: 2172
+Code: `src/main/autopilot/run.ts:2167-2174` · key lines: 2170, 2172
 
 ```ts
-  private async waitForLinked(projectId: string, epic: string): Promise<void> {
-    const met = this.linkedMet
-    if (met === null) return
-    this.linkWait ??= met(LINK_WAIT_MS).catch((error: unknown) => console.warn('[autopilot] could not wait for the Linked machines', error))
-    this.starting.set(projectId, { epic, origin: null })
-    try {
-      await this.linkWait
-    } finally {
-      this.starting.delete(projectId)
+  async readCutOffs(projectIds: readonly string[]): Promise<void> {
+    for (const projectId of projectIds) {
+      // One that fails stops neither the others nor continueCutOff, which throws it.
+      await this.look(projectId).catch(() => undefined)
+      const cut = this.cutOffs.get(projectId)
+      if (cut !== undefined) this.takeUp(projectId, cut)
+    }
+  }
 ```
 
-- Что делает: перед первым продолжением ждёт Linked machines, один раз за запуск и не дольше `LINK_WAIT_MS` (5 секунд).
-- Почему здесь: ждёт только продолжение само по себе; Resume человека не ждёт.
-- Без него: вопрос о Run-ах уходил до соединения, и один Epic мог пойти на двух машинах.
+- Что делает: до первого продолжения читает journal каждого проекта; Run, который пойдёт сам, сразу виден с Resume и Discard.
+- Почему здесь: ожидание Linked machines (до `LINK_WAIT_MS`, 5 секунд) идёт один раз, и второй проект не должен его пережидать непрочитанным.
+- Без него: start человека во втором проекте проходил во время ожидания, и его оборванный Run оставался без Resume и Discard.
 - Требование: [Готово, когда](../issues/287-autopilot-оборванный-run-не-теряется-при-сбое-продолжения.md#готово-когда)
 - Риски и пробелы test-ов: машина, которая соединяется дольше 5 секунд, не спрошена; две настоящие машины не проверялись.
 
@@ -116,15 +112,16 @@ export async function linkedMachinesMet(limitMs: number, link: MeetingLink = app
 
 - `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts test/unit/link-first-connection.test.ts` — exit 0, с `--repeats 9` тоже.
 - До правки 7 новых test-ов были красными, среди них второй пункт Ticket-а: дефект воспроизвёлся.
+- После review добавлены test-ы на второй перезапуск, на два проекта и на решение человека во время ожидания.
 - Mutant-ы: по одному на каждое правило выше — все красные.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему отказ после ожидания не пишет `run-stopped`?
-Ответ: Journal без `run-stopped` — это оборванный Run, и Resume возможен; с ним Run закончен.
-Строки: `src/main/autopilot/run.ts:2378-2391`
+Ответ: Journal без `run-stopped` — это оборванный Run, и Resume возможен; `continue-refused` говорит, с какого времени.
+Строки: `src/main/autopilot/run.ts:2435-2445`
 
-### 2. Почему Resume не ждёт Linked machine?
-Ответ: его нажимает человек позже, а ожидание закрывает только окно сразу после запуска.
-Строки: `src/main/autopilot/run.ts:2169-2177`
+### 2. Почему journal-ы всех проектов читаются до ожидания Linked machines?
+Ответ: пока journal не прочитан, никто не знает об оборванном Run-е, и start человека прошёл бы мимо него.
+Строки: `src/main/autopilot/run.ts:2167-2174`
