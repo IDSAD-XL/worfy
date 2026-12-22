@@ -660,6 +660,22 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
         expect(calls()).toBe(3)
       })
 
+      // worfy-polish ticket 285: without the kernel's time a machine busy with it read as an idle one.
+      it("counts a core's user, nice, kernel and interrupt time as busy, and its idle time in the total only", () => {
+        const core = (times: ReturnType<typeof cpus>[number]['times']) => ({ model: 'fake', speed: 0, times })
+        const read = vi.spyOn(process.getBuiltinModule('node:os'), 'cpus').mockReturnValue([
+          core({ user: 1, nice: 20, sys: 300, irq: 4_000, idle: 50_000 }),
+          core({ user: 2, nice: 30, sys: 400, irq: 5_000, idle: 60_000 }),
+        ])
+        try {
+          const { electron } = fakeElectron()
+          asSent(watchCpuInMain)(electron, CPU_SAMPLE_MS)
+          expect(asSent(cpuInMain)(electron).samples.map((each) => each.machine)).toEqual([{ busyMs: 4_321 + 5_432, totalMs: 54_321 + 65_432, cores: 2 }])
+        } finally {
+          read.mockRestore()
+        }
+      })
+
       it('a main never watched has no samples', () => {
         const { electron } = fakeElectron()
         expect(asSent(cpuInMain)(electron).samples).toEqual([])

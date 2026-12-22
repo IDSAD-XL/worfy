@@ -737,7 +737,11 @@ jobs:
       # some 8 minutes after the machine starts, a Windows service pages heavily on C: and its latency
       # rose to 0.1-0.34 s for minutes while D: stayed at 0 ms. The app then answered nothing for 10 s
       # and more, and canvasReady failed with «the window is N px wide» (worfy-polish 47, run 42259996872).
+      # The limit of the step is the one of macos-e2e, for the same reason: a step out of time is a failed one,
+      # so the step below still keeps test-results/, which a job cancelled at its 45 min does not. A green step
+      # took 303-554 s and the setup of the job before it 57-117 s (104 jobs of 13 runs, 2026-12-16 to 12-22).
       - name: Run the e2e tests, one shard
+        timeout-minutes: 42
         shell: pwsh
         env:
           FILES: ${{ steps.shard.outputs.files }}
