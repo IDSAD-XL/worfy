@@ -91,7 +91,7 @@ import { same } from './github/inbox-groups'
 import { notifyOpen } from '../shared/ipc/notify'
 import { textForLinked, type MaskedSessions, type TextOwner, type Words } from './agent/client-events'
 import type { SessionRegistry } from './agent/session'
-import { cutMasked } from './agent/session/masking'
+import { cutMasked, endMasked } from './agent/session/masking'
 import { createFocusCheck, foregroundPid } from './foreground'
 import { emit } from './ipc/index'
 import { workflowHub } from './ipc/workflow'
@@ -106,6 +106,9 @@ import { installWaitsNotifications, type WaitsHub } from './workflow/waits-notif
 export const NOTIFY_INTERVAL_MS = 10_000
 
 const BODY_LIMIT = 160
+
+/** The most characters of each path of a moved file in a note: both fit into BODY_LIMIT with the words around them. */
+const MOVED_PATH_LIMIT = 50
 
 /** A notification as the Machine of its Session decides on it, and as it goes to Linked machines. */
 export interface SharedNote {
@@ -249,10 +252,34 @@ const clip = (text: string, cut = (line: string, max: number): string => line.sl
 }
 
 /**
- * A request's input in one line, through `mask`: the command of Bash, the input as JSON otherwise. The JSON escapes a line
- * break in a value, so each string is masked before it is written, and the whole after: a key is a string too.
+ * The first file a Codex file change moves, as `<from> → <to>`, and how many more files it changes; null when it moves
+ * none (src/main/vendors/codex/approvals.ts, approvalAsk). A long path keeps its end, so the note names where the file goes.
+ */
+function movedLine(toolName: string, input: unknown, mask: (text: string) => string): string | null {
+  const changes = toolName === 'fileChange' ? (input as { changes?: unknown } | null)?.changes : undefined
+  if (!Array.isArray(changes)) return null
+  const files = changes as ({ path?: unknown; kind?: { move_path?: unknown } | null } | null)[]
+  for (const file of files) {
+    const [from, to] = [file?.path, file?.kind?.move_path]
+    if (typeof from !== 'string' || typeof to !== 'string') continue
+    const named = [from, to].map((path) => {
+      const masked = mask(path)
+      return masked.length <= MOVED_PATH_LIMIT ? masked : `…${endMasked(masked, MOVED_PATH_LIMIT - 1)}`
+    })
+    const more = files.length - 1
+    return `${named.join(' → ')}${more === 0 ? '' : ` and ${more} more ${more === 1 ? 'file' : 'files'}`}`
+  }
+  return null
+}
+
+/**
+ * A request's input in one line, through `mask`: the command of Bash, a moved file (movedLine), the input as JSON
+ * otherwise. The JSON escapes a line break in a value, so each string is masked before it is written, and the whole
+ * after: a key is a string too.
  */
 function inputLine(toolName: string, input: unknown, mask: (text: string) => string): string {
+  const moved = movedLine(toolName, input, mask)
+  if (moved !== null) return moved
   if (toolName === 'Bash' && typeof input === 'object' && input !== null) {
     const command = (input as Record<string, unknown>).command
     if (typeof command === 'string') return mask(command)

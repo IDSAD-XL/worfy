@@ -24,7 +24,8 @@ both: a speech card next to its rail icon and a system notification titled "worf
 | Too many pairing attempts failed within an hour | Link a machine is paused | How many, from which addresses, until when | Nothing: it raises the window |
 
 A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is
-the command, and for another tool it is the input as JSON. A Session whose folder is not known yet is titled "Session".
+the command, for a file change of Codex that moves a file it is the old and the new path, each cut at its start to 50
+characters, with the number of the other files, and for another tool it is the input as JSON. A Session whose folder is not known yet is titled "Session".
 
 The rules:
 
