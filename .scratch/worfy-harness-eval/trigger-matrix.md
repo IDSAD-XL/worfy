@@ -21,7 +21,7 @@ Read, Glob, Grep и Skill, `max_turns: 10`, `append_system_prompt` велит з
 Границы замера:
 
 - проверка кончается на первом вызове skill-а: skill, который модель позвала бы после чтения файлов, засчитан,
-  а skill, который она позвала бы только после команды Bash, — нет (Bash в run-е не разрешён);
+  а skill, который она позвала бы только после команды Bash, — тоже (runner разрешает Bash, Write и Edit);
 - system prompt упоминает Skill tool: это одинаково для фраз «должен» и «не должен», но слегка подталкивает к
   вызову skill-а вообще;
 - `orchestrator-rules` вызывают правила Orchestrator-а, а не слова человека; его фразы «должен» — два момента из
@@ -122,9 +122,10 @@ Orchestrator: `pnpm eval:harness -- --changed origin/main --billing credits --ma
 ### Новая фраза 1 у diagnosing-bugs, 2026-12-22 (worfy-polish 294)
 
 Прежняя фраза («sum() … returns "23" instead of 5 when the numbers come from the command line») называла причину: agent верно
-отвечал после одного чтения файла и skill не звал (0.63–0.67 на main). Новая: «The test of sum() passes on my machine and fails on
+отвечал после короткого чтения кода и skill не звал (0.63–0.67 на main). Новая: «The test of sum() passes on my machine and fails on
 the CI runner about once in ten runs. Diagnose this.» — 0.83 и 1.00 двумя прогонами подряд; фраза 2 — 1.00 и 0.83, «не должен» —
 1.00 и 1.00. Числа фразы 1 выше относятся к прежнему тексту.
+Слова «a wrong result» в `description` теперь не проверяет ни одна фраза «должен»: если их убрать, матрица не покраснеет.
 
 ## Перехваты и молчания
 

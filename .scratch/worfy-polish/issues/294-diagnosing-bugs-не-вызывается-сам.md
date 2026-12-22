@@ -41,6 +41,9 @@ command line» сама называет ответ. Два новых run-а н
 strings. … `process.argv` … are always strings … `"2" + "3"` gives `"23"`», дальше два варианта правки, без вызова skill-а.
 `diagnosing-bugs` написан для трудных багов, и такой ответ без него правильный.
 
+С тем же `description` прежняя фраза давала 8 вызовов из 9 (2026-12-04), сегодня — 4 из 14. За это время сменились Claude Code
+(2.1.332 → 2.1.354) и правила Harness-а; что из них дало спад, не проверено.
+
 Новая фраза: «The test of sum() passes on my machine and fails on the CI runner about once in ten runs. Diagnose this.»
 Причины в ней нет, и одним чтением файла её не найти. Описание skill-а, grader-ы, порог 0.8 и число run-ов те же.
 
