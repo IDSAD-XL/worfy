@@ -1,7 +1,8 @@
 # 04: Чат и история показывают сообщение без MODEL_LINE Masking-а
 
 Type: task
-Status: claimed 2026-12-21T07:28Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: worfy-habits/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Что делаем», 3; ADR-0126, Amendment 2026-12-21
@@ -37,11 +38,16 @@ Masking дописывает строку `MODEL_LINE` (`src/main/agent/session/
 
 - [ ] Unit test `masking-model-line-history.test.ts`: запись transcript-а Claude с `MODEL_LINE` в конце → notice с
       текстом владельца; без неё — без изменений; `MODEL_LINE` в середине текста — не трогается.
+  - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Test: история Codex — то же.
+  - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Test: живое эхо + запись transcript-а с `MODEL_LINE` — одно сообщение, не два.
+  - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Test: Session, созданная Fork from here из Session с Masking-ом (новый id), показывает текст владельца без
       `MODEL_LINE`.
+  - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Свой mutant (вырез из любого места текста, а не из конца) — test красный.
+  - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] (вручную) Владелец: Session с замаскированным значением, закрыть и открыть заново — в чате нет фразы «Values
       written as ‹TYPE_N› were hidden…».

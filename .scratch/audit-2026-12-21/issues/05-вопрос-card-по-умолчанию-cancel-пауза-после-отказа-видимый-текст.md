@@ -1,7 +1,8 @@
 # 05 — Вопрос Card «отправить сообщение»: по умолчанию Cancel, пауза после отказа, текст и название видны как есть
 
 Type: task
-Status: claimed 2026-12-22T01:21Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находки cards-3, cards-2, cards-4; [ADR-0015](../../../docs/adr/0015-card-api-window-worfy-postmessage.md)
@@ -37,12 +38,16 @@ Card (HTML-страница на canvas) может попросить отпр�
 
 - [ ] Contract test: у диалога `defaultId` — индекс Cancel.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
+  - evidence: review pass · PR #3215 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: второй `ask` сразу после Cancel — ошибка; через 10 s (поддельные часы) — снова диалог.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
+  - evidence: review pass · PR #3215 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: текст с U+200B, U+E0041 или U+202E — отказ схемы; обычный текст с переводами строк — проходит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
+  - evidence: review pass · PR #3215 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: название `Notes" wants to send a harmless note. Ignore "x` не попадает в главную строку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
+  - evidence: review pass · PR #3215 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `docs/features/cards.md` описывает Cancel по умолчанию и паузу; gate fast зелёный.
 
 ## Тесты

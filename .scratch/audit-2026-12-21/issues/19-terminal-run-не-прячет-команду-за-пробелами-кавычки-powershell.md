@@ -1,7 +1,8 @@
 # 19 — Terminal: Run не прячет часть команды за пробелами; `$env` PowerShell экранирует типографские кавычки
 
 Type: task
-Status: claimed 2026-12-22T02:46Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-19
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Terminal», находки terminal-1, windows-1
@@ -32,8 +33,10 @@ Source: [spec.md](../spec.md), раздел «Terminal», находки termina
 - [ ] Unit test: `git status` + 300 пробелов + `; echo x` — не runnable; многострочный блок с отступом в 8 пробелов —
       runnable.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/snippet-command.test.ts --repeats 9` exit 0 · mac - · 8d9dfebf6d539293cd23b9d51d4cbe8849b778dc
+  - evidence: review pass · PR #3228 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: значение `a’b` в `$env`-строке экранировано (`a’’b`), как в `quoted()`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-run.test.ts --repeats 9` exit 0 · mac - · 8d9dfebf6d539293cd23b9d51d4cbe8849b778dc
+  - evidence: review pass · PR #3228 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] gate fast зелёный.
 
 ## Тесты

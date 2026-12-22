@@ -1,7 +1,8 @@
 # 10 — Session Node, которую не удалось продолжить после restart-а, получает «Interrupted by restart» и сохраняет очередь
 
 Type: task
-Status: claimed 2026-12-22T02:21Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-10
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Session-ы и restart», находки session-3, session-4
@@ -30,8 +31,10 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
 - [ ] Contract test: `node()` бросает при продолжении — Session Node с chip «Interrupted by restart», причина в
       tooltip, очередь и сообщение restart-а на hold. До исправления — отметки нет (записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts` exit 0 · mac - · a36ef0496e5ce9069e5104025502f8803ce5d9eb
+  - evidence: review pass · PR #3226 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: запись без `vendorSessionId` с очередью из двух сообщений — очередь возвращена на hold.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/continuity-rules.test.ts` exit 0 · mac - · a36ef0496e5ce9069e5104025502f8803ce5d9eb
+  - evidence: review pass · PR #3226 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] gate fast зелёный.
 
 ## Тесты

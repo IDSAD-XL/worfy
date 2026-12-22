@@ -1,7 +1,8 @@
 # 07 — Законченный Run читается по prompt-ам Wave-ов и через `TranscriptCompactor`
 
 Type: task
-Status: claimed 2026-12-22T01:22Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-07
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находки transcript-2, transcript-3, transcript-6
@@ -31,10 +32,13 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 - [ ] Contract test: законченный Run с Wave без Session читает только transcript-ы с prompt-ом этой Wave (считаются
       прочитанные файлы); до исправления — все файлы папки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
+  - evidence: review pass · PR #3224 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: ответ по законченному Run-у тот же, что до исправления, на fixture с Subagent-ами.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
+  - evidence: review pass · PR #3224 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: после N+1 законченных Run-ов первый вытеснен из cache.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
+  - evidence: review pass · PR #3224 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] gate fast зелёный.
 
 ## Тесты

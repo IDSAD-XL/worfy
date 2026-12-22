@@ -1,7 +1,8 @@
 # 03 — Codex: «Accept for this Session» помнит вид запроса, cwd, network host и `grantRoot`, а не только текст
 
 Type: task
-Status: claimed 2026-12-22T01:21Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Permissions Codex», находки codex-1, codex-2 (permissions-2 — её дубликат)
@@ -37,11 +38,14 @@ Source: [spec.md](../spec.md), раздел «Permissions Codex», находк�
 - [ ] Unit test: после «Accept for this Session» на `ls` в `cwd` A тот же `ls` в `cwd` B спрашивает снова; тот же `ls`
       в A — из памяти.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
+  - evidence: review pass · PR #3212 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: тот же текст команды с `networkApprovalContext.host` другим, чем при принятии, и с `kind: writeStdin` —
       спрашивает снова.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
+  - evidence: review pass · PR #3212 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: изменение тех же путей с непустым `grantRoot` после принятия без него — спрашивает снова.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
+  - evidence: review pass · PR #3212 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `docs/features/vendors.md` называет состав ключа; gate fast зелёный.
 
 ## Тесты

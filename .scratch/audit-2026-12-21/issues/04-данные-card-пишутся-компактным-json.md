@@ -1,7 +1,8 @@
 # 04 — Данные Card пишутся тем же компактным JSON, по которому считается предел 1 MB
 
 Type: task
-Status: claimed 2026-12-22T01:21Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-04
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
@@ -32,8 +33,10 @@ Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
       строки. До исправления — десятки MB (записано в PR). Значение глубже 2000–3000 уровней `cardDataSchema` отвергает
       до записи.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-data.test.ts test/unit/json-file.test.ts` exit 0 · mac - · f48362d9aa1c29fb4ef98de60b654007da73b41a
+  - evidence: review pass · PR #3218 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test `writeJsonFile`: без опции файл с отступами, как раньше; с опцией — компактный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-data.test.ts test/unit/json-file.test.ts` exit 0 · mac - · f48362d9aa1c29fb4ef98de60b654007da73b41a
+  - evidence: review pass · PR #3218 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Данные Card, записанные старой версией (с отступами), читаются; gate fast зелёный.
 
 ## Тесты

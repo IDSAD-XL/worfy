@@ -1,7 +1,8 @@
 # 06 — Индекс transcript-ов уходит в main thread, только когда worker не загрузился
 
 Type: task
-Status: claimed 2026-12-22T01:22Z
+Status: done 2026-12-22T03:05Z
+PR: #3235
 Branch: audit-2026-12-21-06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находка transcript-1; [ADR-0116](../../../docs/adr/0116-main-thread-budget.md)
@@ -34,9 +35,11 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
       идёт в новый worker, `local()` не вызывается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
+  - evidence: review pass · PR #3220 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test: worker, который не может загрузиться, — индекс в main thread, сказано один раз (как сейчас).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
+  - evidence: review pass · PR #3220 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `docs/features/flight-recorder.md:380` верна без правки; gate fast зелёный.
 
 ## Тесты
