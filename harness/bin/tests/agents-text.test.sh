@@ -496,50 +496,39 @@ s5() { if in_text "$STEP5" "$2"; then ok "implementer, step 5, e2e lock: $1"; el
 s5 "wait at most 2 min, in the same Bash command" 'wait for it at most 2 min, in the same Bash command as your e2e run'
 s5 "not taken: the deferred line into not_verified, never green" \
     'it prints `e2e: deferred to gate full: <files>` and exits with code 75. Put that line into `not_verified` with its reason; the report never calls those e2e files green.'
-# The bounded loop itself, run on a lock in a temporary folder; `sleep` is a stand-in that only logs
-# its argument (and frees the lock after FREE_AT calls), so 2 min of waiting take no time.
+# The command itself, run as written in each shell on a lock in a temporary folder, with the 2 min cut to 1 s. What the
+# lock library does with its holders: test/contract/e2e-lock.test.ts.
 LOCK_BLOCK="$(printf '%s\n' "$STEP5" | awk '/^ *```bash/{b=1; t=""; next} b && /^ *```/{b=0; if (t ~ /<workflow\.e2e_lock>/) { printf "%s", t; exit } next} b {sub(/^ +/, ""); t = t $0 "\n"}')"
 if [ -z "$LOCK_BLOCK" ]; then
     bad "implementer, step 5: no bash block with <workflow.e2e_lock>"
 else
-    LW="$T/lockworld"; mkdir -p "$LW/bin"
-    cat >"$LW/bin/sleep" <<'EOF'
-#!/bin/sh
-echo "$1" >>"$SLEEP_LOG"
-if [ -n "$FREE_AT" ] && [ "$(wc -l <"$SLEEP_LOG")" -ge "$FREE_AT" ]; then rmdir "$LOCK" 2>/dev/null; fi
-exit 0
-EOF
-    chmod +x "$LW/bin/sleep"
+    LW="$T/lock world"; mkdir -p "$LW"
+    echo 'console.log("RAN", process.argv[2]); process.exit(7)' >"$T/e2e-stub.cjs"
     LOCK_SHELLS="bash"; command -v zsh >/dev/null 2>&1 && LOCK_SHELLS="bash zsh"
+    [[ "$LOCK_BLOCK" == *' --wait 120 -- '* ]] && ok "implementer, step 5: the lock is waited for 120 s" || bad "implementer, step 5: no --wait 120 in [$LOCK_BLOCK]"
     LB="${LOCK_BLOCK//<workflow.e2e_lock>/$LW/lock}"; LB="${LB//<files>/test/e2e/a.spec.ts}"
-    # lock_case <shell> <FREE_AT or ""> → $lrc, $lout, $lsleeps (the stand-in's calls, one per line)
+    LB="${LB//<commands.e2e>/node $T/e2e-stub.cjs}"; LB="${LB//--wait 120/--wait 1}"
+    # lock_case <shell> → $lout, what the command printed, its EXIT= line included
     lock_case() {
-        rm -f "$LW/sleep.log"; : >"$LW/sleep.log"
-        if [ "$1" = zsh ]; then set -- "zsh -f" "$2"; fi
-        lout="$(PATH="$LW/bin:$PATH" SLEEP_LOG="$LW/sleep.log" LOCK="$LW/lock" FREE_AT="$2" $1 -c "$LB"$'\n''echo RAN' 2>&1)"; lrc=$?
-        lsleeps="$(tr '\n' ' ' <"$LW/sleep.log")"
+        if [ "$1" = zsh ]; then set -- "zsh -f"; fi
+        lout="$(CLAUDE_PLUGIN_ROOT="$ROOT" WAVE_GATE_LOCK_POLL_S=0.1 $1 -c "$LB" 2>&1)"
     }
     for sh in $LOCK_SHELLS; do
-        rmdir "$LW/lock" 2>/dev/null; mkdir "$LW/lock"
-        lock_case "$sh" ""
-        [ "$lrc" -eq 75 ] && [[ "$lout" == *'e2e: deferred to gate full: test/e2e/a.spec.ts'* && "$lout" != *RAN* ]] && [ "$lsleeps" = "20 20 20 20 20 20 " ] && [ -d "$LW/lock" ] \
-            && ok "$sh: a held e2e lock — 2 min of waiting (six sleeps of 20 s), exit $lrc, the deferred line, nothing run, the lock left to its holder" \
-            || bad "$sh: a held e2e lock: exit $lrc, sleeps [$lsleeps], out [$lout]"
-        rmdir "$LW/lock" 2>/dev/null
-        lock_case "$sh" ""
-        [ "$lrc" -eq 0 ] && [[ "$lout" == *RAN* && "$lout" != *deferred* ]] && [ -z "$lsleeps" ] && [ -d "$LW/lock" ] \
-            && ok "$sh: a free e2e lock — taken at once, the command runs" \
-            || bad "$sh: a free e2e lock: exit $lrc, sleeps [$lsleeps], out [$lout]"
-        rmdir "$LW/lock" 2>/dev/null; mkdir "$LW/lock"
-        lock_case "$sh" 3
-        [ "$lrc" -eq 0 ] && [[ "$lout" == *RAN* && "$lout" != *deferred* ]] && [ "$lsleeps" = "20 20 20 " ] \
-            && ok "$sh: an e2e lock freed after 1 min — taken, the command runs" \
-            || bad "$sh: an e2e lock freed after 1 min: exit $lrc, sleeps [$lsleeps], out [$lout]"
-        rmdir "$LW/lock" 2>/dev/null; mkdir "$LW/lock"; touch -t 202001010000 "$LW/lock"
-        lock_case "$sh" ""
-        [ "$lrc" -eq 0 ] && [[ "$lout" == *RAN* ]] && [ "$lsleeps" = "20 " ] \
-            && ok "$sh: an abandoned e2e lock (older than 30 min) — removed and taken" \
-            || bad "$sh: an abandoned e2e lock: exit $lrc, sleeps [$lsleeps], out [$lout]"
+        mkdir "$LW/lock"
+        lock_case "$sh"
+        [[ "$lout" == *'e2e: deferred to gate full: '*'test/e2e/a.spec.ts'*'EXIT=75' && "$lout" != *RAN* ]] && [ -d "$LW/lock" ] \
+            && ok "$sh: a held e2e lock — the wait ends, the deferred line, exit 75, nothing run, the lock left to its holder" \
+            || bad "$sh: a held e2e lock: [$lout]"
+        rmdir "$LW/lock"
+        lock_case "$sh"
+        [[ "$lout" == *'RAN test/e2e/a.spec.ts'*'EXIT=7' && "$lout" != *deferred* ]] && [ ! -e "$LW/lock" ] \
+            && ok "$sh: a free e2e lock — the command runs, its exit code comes back, the lock is released" \
+            || bad "$sh: a free e2e lock: [$lout]"
+        mkdir "$LW/lock"; touch -t 202001010000 "$LW/lock"
+        lock_case "$sh"
+        [[ "$lout" == *'abandoned, removed'*'RAN test/e2e/a.spec.ts'*'EXIT=7' ]] && [ ! -e "$LW/lock" ] \
+            && ok "$sh: an e2e lock older than 30 min, left without a holder — taken over, the command runs" \
+            || bad "$sh: an e2e lock older than 30 min: [$lout]"
         rmdir "$LW/lock" 2>/dev/null
     done
 fi
