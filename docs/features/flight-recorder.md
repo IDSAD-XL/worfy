@@ -133,7 +133,8 @@ The rows, top to bottom:
    `turn`, `N queued` and the Orchestrator's tasks by name) or `restart (<cause>)`: worfy went away under a run that
    was then continued, from `run-suspended` (after a crash, which writes none, from the journal's last line before)
    to `run-continued`, the cause what `run-continued` went on after: `quit`, `update`, `shutdown` or `crash`; its
-   label reads `restart (update) · 3m 00s`. The Wave in work is cut off where the restart began; the waits for
+   label reads `restart (update) · 3m 00s`. A continuation that was refused (`continue-refused`) starts another such wait, up
+   to the next `run-continued`. The Wave in work is cut off where the restart began; the waits for
    background tasks, a busy Orchestrator and the gate queue end there too, while a Limits, Start window, budget or
    retry wait goes on across it. In Waits by cause it is `restart`. A journal of before the restart was continued
    (a quit wrote `run-stopped` `app-quit`) reads as a stopped run with no `restart` wait. The tooltip of a `Start window` bar gives its reason:

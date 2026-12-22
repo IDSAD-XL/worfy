@@ -155,6 +155,54 @@ describe('the Autopilot line of a Run a restart cut off', () => {
     expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringMatching(/: Resume or Discard it by its status line$/u)])
   })
 
+  /** The line over main's states: the first answer, then each broadcast; the texts of the toasts on screen. */
+  async function over(first: AutopilotState) {
+    answers['autopilot.state'] = { ok: true, value: first }
+    const { default: AutopilotAction } = await import('../../src/renderer/canvas/actions/AutopilotAction')
+    const { dismissToast, toasts } = await import('../../src/renderer/toast/toasts')
+    render(<AutopilotAction subject={{ kind: 'epic', projectId: PROJECT, root: ROOT, epic: EPIC, tickets: TICKETS }} />)
+    await vi.waitFor(() => expect(screen.getByTestId('autopilot-status').textContent).toBe(autopilotStatusLine(first)))
+    await settle()
+    let revision = first.revision
+    return {
+      next: async (state: AutopilotState) => {
+        act(() => listeners.get('autopilot.changed')?.({ ...state, revision: ++revision }))
+        await settle()
+      },
+      texts: () => toasts.getState().toasts.map((toast) => toast.text),
+      dismiss: () => act(() => toasts.getState().toasts.forEach((toast) => dismissToast(toast.id))),
+    }
+  }
+
+  it('a Run that goes on by itself in a moment: the line says so with Resume and Discard, Autopilot is inactive, and no toast asks for a decision (worfy-polish ticket 287)', async () => {
+    const goesOn: AutopilotState = { ...cutOff(), cutOff: { at: CUT_AT, after: 'quit', goesOn: true } }
+    const { next, texts } = await over(goesOn)
+    expect(screen.getByTestId('autopilot-status').textContent).toMatch(/^cut off by restart · \d\d:\d\d · goes on$/u)
+    expect(screen.getByTestId('autopilot-resume')).toBeTruthy()
+    expect(screen.getByTestId('autopilot-discard')).toBeTruthy()
+    expect(screen.getByTestId('action-autopilot').getAttribute('aria-disabled')).toBe('true')
+    expect(texts()).toEqual([])
+    // It did not go: now a person decides.
+    await next({ ...cutOff(), message: 'on Studio' })
+    expect(texts()).toEqual(['Autopilot did not resume: on Studio'])
+  })
+
+  it('a refusal that comes after the wait is a toast of its own, once for each, though the time of the cut is the same (worfy-polish ticket 287)', async () => {
+    const { next, texts, dismiss } = await over(cutOff())
+    expect(texts()).toEqual([expect.stringMatching(/: Resume or Discard it by its status line$/u)])
+    const waiting: AutopilotState = { ...cutOff(), cutOff: undefined, status: 'waiting', waitingFor: 'orchestrator' }
+    await next(waiting)
+    await next({ ...cutOff(), message: 'on Studio' })
+    expect(texts()).toEqual(['Autopilot did not resume: on Studio'])
+    dismiss()
+    await next({ ...cutOff(), message: 'on Studio' })
+    expect(texts()).toEqual([])
+    // The next Resume ends the same way: that is a new refusal.
+    await next(waiting)
+    await next({ ...cutOff(), message: 'on Studio' })
+    expect(texts()).toEqual(['Autopilot did not resume: on Studio'])
+  })
+
   it('Resume asks main to continue the Run; Discard to end it', async () => {
     await line()
     answers['autopilot.resume'] = { ok: true, value: { ...cutOff(), cutOff: undefined, status: 'running', wave: 1, revision: 3 } }

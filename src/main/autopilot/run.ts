@@ -937,6 +937,11 @@ interface CutOffRun {
   paused?: boolean
   /** A Discard of it is under way: no Resume and no second Discard until it ends. */
   discarding?: boolean
+  /**
+   * The hour rule lets it go on without a person: `may` once its journal is read, `goes` once the start of the app has
+   * taken it up (AutopilotState.cutOff.goesOn). Absent: a person decides, or decided.
+   */
+  byItself?: 'may' | 'goes'
 }
 
 /** Why a Discard is refused while the cut-off Run goes through the checks of its continuation. */
@@ -990,7 +995,9 @@ class Run {
   suspendedWait: { kind: RunWaitKind; until: string | null } | null = null
   /** Set once `run-suspended` is written: no line of the run follows it in this app (Autopilot.write). */
   sealed = false
-  /** Set once `run-stopped` or `run-suspended` could not be written twice: the state's message says so (stopUnwrittenText). */
+  /** A refused continuation on its way back to `cutOff` (Autopilot.cutOffAgain); null otherwise. */
+  refused: Promise<void> | null = null
+  /** Set once `run-stopped`, `run-suspended` or `continue-refused` could not be written twice: the state's message says so (stopUnwrittenText). */
   stopUnwritten = false
   /** The run's retries after a temporary API error; null when the app gave no Auto-continue (AutopilotDeps.retry). */
   retry: TurnRetry | null = null
@@ -1251,9 +1258,12 @@ export class Autopilot {
   private readonly harness = new Map<string, HarnessBehind | null>()
   /** The Runs a restart of the app cut off that wait for Resume or Discard, by Project (worfy-continuity ticket 06). */
   private readonly cutOffs = new Map<string, CutOffRun>()
-  /** The Projects whose journals continueCutOff has read: each once per launch of the app. */
+  /** The read of each Project's journals for a Run a restart cut off (look), once per launch of the app; `looked`: it has settled. */
+  private readonly looks = new Map<string, Promise<void>>()
   private readonly looked = new Set<string>()
-  /** The Projects continueCutOff has read: whether a restart cut off a Run of them is known (claim). */
+  /** The Projects continueCutOff was called for: it acts once per launch of the app. */
+  private readonly tookUp = new Set<string>()
+  /** The Projects continueCutOff is done with: whether a restart cut off a Run of them is known (claim). */
   private readonly known = new Set<string>()
   /** The wait for the Linked machines (followLink), and its one use at the start of the app; null without them. */
   private linkedMet: ((limitMs: number) => Promise<void>) | null = null
@@ -1386,7 +1396,10 @@ export class Autopilot {
    * running, or waiting for the Orchestrator.
    */
   async start(projectId: string, epic: string, options: AutopilotStartOptions = {}): Promise<AutopilotState> {
-    // Taken before the first await: two starts that arrive together do not both pass.
+    // Before the start of the app has come to this Project a Run may be cut off that no one knows of yet (worfy-polish ticket 287).
+    // A read that fails holds no start: continueCutOff tells of it.
+    if (this.deps.reopenJournal !== undefined && !this.looked.has(projectId)) await this.look(projectId).catch(() => undefined)
+    // Taken before the next await: two starts that arrive together do not both pass.
     const live = this.runs.get(projectId)
     if (this.starting.has(projectId) || live?.running === true) throw new Error(alreadyRunning(live?.epic ?? epic))
     // A Run a restart cut off goes on in its own journal, or ends with Discard, before a new one begins (I6).
@@ -2124,19 +2137,55 @@ export class Autopilot {
    * the same id, the same journal, `run-continued` (continueRun) — or, cut off more than RESTART_HOUR_MS ago or after
    * MAX_RESTART_CONTINUATIONS continuations within that hour (restartDecision), waits for a person: the state says
    * `cutOff`, and Resume (resumeCutOff) or Discard (discardCutOff) decides; so does one whose continuation fails, with
-   * the error in its message. Reads the journals once per Project and launch; nothing without
-   * deps.pastRuns and deps.reopenJournal, with a run going on, or once the app quits. Answers the state.
+   * the error in its message. It waits for the Linked machines first (followLink); a Resume or a Discard meanwhile
+   * decides instead. Acts once per Project and launch; nothing without deps.pastRuns and deps.reopenJournal, with a
+   * run going on, or once the app quits. Answers the state.
    */
   async continueCutOff(projectId: string): Promise<AutopilotState> {
-    if (this.looked.has(projectId)) return this.state(projectId)
-    this.looked.add(projectId)
+    if (this.tookUp.has(projectId)) return this.state(projectId)
+    this.tookUp.add(projectId)
     try {
-      const cut = await this.cutOffToContinue(projectId)
-      return cut === null || this.running(projectId) ? this.state(projectId) : await this.continueByItself(projectId, cut)
+      await this.look(projectId)
+      const cut = this.cutOffs.get(projectId)
+      if (cut?.byItself === undefined || this.quitting) return this.state(projectId)
+      this.takeUp(projectId, cut)
+      if (cut.paused !== true) await this.waitForLinked()
+      // A person's Resume or Discard came first.
+      if (this.cutOffs.get(projectId) !== cut || cut.byItself === undefined || this.quitting) return this.state(projectId)
+      if (this.heldByPause(projectId, cut)) return this.state(projectId)
+      return await this.continueByItself(projectId, cut)
     } finally {
       // From here on claim() knows: the Run goes on, or stays cut off.
       this.known.add(projectId)
     }
+  }
+
+  /**
+   * Reads the journals of `projectIds` before the first Run goes on: a Run cut off in any of them shows, and can be
+   * resumed or discarded, while another one waits for the Linked machines (src/main/ipc/autopilot.ts, continueCutOffRuns).
+   */
+  async readCutOffs(projectIds: readonly string[]): Promise<void> {
+    for (const projectId of projectIds) {
+      // One that fails stops neither the others nor continueCutOff, which throws it.
+      await this.look(projectId).catch(() => undefined)
+      const cut = this.cutOffs.get(projectId)
+      if (cut !== undefined) this.takeUp(projectId, cut)
+    }
+  }
+
+  /** The start of the app takes `cut` up: the state says that it goes on by itself, or that a pause holds it. */
+  private takeUp(projectId: string, cut: CutOffRun): void {
+    if (cut.byItself !== 'may' || this.heldByPause(projectId, cut)) return
+    cut.byItself = 'goes'
+    this.publish(projectId)
+  }
+
+  /** Whether the pause of its Project holds `cut`, which would go on by itself: the state says so then (worfy-polish ticket 183). */
+  private heldByPause(projectId: string, cut: CutOffRun): boolean {
+    if (this.deps.paused?.(projectId) !== true) return false
+    cut.paused = true
+    this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
+    return true
   }
 
   /** continueRun without a person who would see its error: the Run stays cut off with it, for Resume or Discard (worfy-polish ticket 287). */
@@ -2159,17 +2208,11 @@ export class Autopilot {
     this.linkedMet = met
   }
 
-  /** The wait of followLink, once per launch of the app; the Project counts as starting meanwhile. A failure ends the wait. */
-  private async waitForLinked(projectId: string, epic: string): Promise<void> {
-    const met = this.linkedMet
-    if (met === null) return
-    this.linkWait ??= met(LINK_WAIT_MS).catch((error: unknown) => console.warn('[autopilot] could not wait for the Linked machines', error))
-    this.starting.set(projectId, { epic, origin: null })
-    try {
-      await this.linkWait
-    } finally {
-      this.starting.delete(projectId)
-    }
+  /** The wait of followLink, one for all Projects per launch of the app. A failure ends the wait. */
+  private async waitForLinked(): Promise<void> {
+    if (this.linkedMet === null) return
+    this.linkWait ??= this.linkedMet(LINK_WAIT_MS).catch((error: unknown) => console.warn('[autopilot] could not wait for the Linked machines', error))
+    await this.linkWait
   }
 
   /**
@@ -2178,7 +2221,9 @@ export class Autopilot {
    * `unknown` until continueCutOff has read the journals and the Run it continues, if any, has gone on or not.
    */
   claim(projectId: string): 'none' | 'owns' | 'cut-off' | 'unknown' {
-    if (this.cutOffs.has(projectId)) return 'cut-off'
+    const cut = this.cutOffs.get(projectId)
+    // One that goes on by itself is still being read: nobody has to decide on it.
+    if (cut !== undefined) return cut.byItself === undefined ? 'cut-off' : 'unknown'
     if (this.runs.get(projectId)?.running === true) return 'owns'
     if (!this.known.has(projectId)) return 'unknown'
     return this.running(projectId) ? 'owns' : 'none'
@@ -2199,34 +2244,31 @@ export class Autopilot {
     return newest === undefined || checkpoint === null ? null : { checkpoint, events: newest }
   }
 
-  /** The Run continueCutOff continues; null for none, with what is left to a person in the state. */
-  private async cutOffToContinue(projectId: string): Promise<CutOffRun | null> {
-    if (this.deps.pastRuns === undefined || this.deps.reopenJournal === undefined || this.running(projectId) || this.quitting) return null
+  /** Reads the Project's journals for a Run a restart cut off, once per launch of the app: into `cutOffs`, or what the last Run left into the state. */
+  private look(projectId: string): Promise<void> {
+    let look = this.looks.get(projectId)
+    if (look === undefined) {
+      look = this.readCutOff(projectId).finally(() => this.looked.add(projectId))
+      this.looks.set(projectId, look)
+    }
+    return look
+  }
+
+  private async readCutOff(projectId: string): Promise<void> {
+    if (this.deps.pastRuns === undefined || this.deps.reopenJournal === undefined || this.quitting) return
     const last = await this.lastRun(projectId)
-    if (last === null) return null
-    const { checkpoint, events: newest } = last
+    if (last === null || this.quitting) return
+    const { checkpoint, events } = last
     if (checkpoint.cutOff === null) {
       this.rememberMarks(projectId, checkpoint)
-      return null
+      return
     }
-    // A start or a run may have come while the journals were read.
-    if (this.running(projectId) || this.quitting) return null
-    const cut: CutOffRun = { checkpoint, events: newest, message: null }
-    const continued = newest.flatMap((event) => (event.kind === 'run-continued' ? [Date.parse(event.at)] : []))
+    const cut: CutOffRun = { checkpoint, events, message: null }
+    const continued = events.flatMap((event) => (event.kind === 'run-continued' ? [Date.parse(event.at)] : []))
     // The journal's times are the wall clock's, so the hour is too.
-    if (restartDecision({ cutAt: Date.parse(checkpoint.cutOff.at), continued, now: Date.now() }) === 'cut-off') {
-      this.cutOffs.set(projectId, cut)
-      this.publish(projectId)
-      return null
-    }
-    await this.waitForLinked(projectId, checkpoint.epic)
-    if (this.quitting) return null
-    if (this.deps.paused?.(projectId) === true) {
-      cut.paused = true
-      this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
-      return null
-    }
-    return cut
+    if (restartDecision({ cutAt: Date.parse(checkpoint.cutOff.at), continued, now: Date.now() }) === 'continue') cut.byItself = 'may'
+    this.cutOffs.set(projectId, cut)
+    if (cut.byItself === undefined) this.publish(projectId)
   }
 
   /**
@@ -2246,9 +2288,18 @@ export class Autopilot {
   async resumeCutOff(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
     if (cut === undefined) return this.state(projectId)
-    // A person decided on it: the lift of a pause starts nothing more.
+    // A person decided on it: neither the lift of a pause nor the start of the app continues it. Its own continuation
+    // under way goes on: continueRun refuses this one.
     cut.paused = false
-    return this.continueRun(projectId, cut)
+    const wouldGo = cut.byItself !== undefined && !this.starting.has(projectId)
+    if (wouldGo) delete cut.byItself
+    try {
+      return await this.continueRun(projectId, cut)
+    } catch (error) {
+      // It does not go on by itself any more, and no other state says so.
+      if (wouldGo) this.publish(projectId)
+      throw error
+    }
   }
 
   /**
@@ -2275,6 +2326,7 @@ export class Autopilot {
   private async discard(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
     // A person decided on it, whether the journal can be written or not.
     cut.paused = false
+    delete cut.byItself
     const checkpoint = cut.checkpoint
     // A Ticket of the cut-off Wave with an external call without a result is no more resumable after a Discard than
     // after a continuation (worfy-continuity ticket 07): it is marked first.
@@ -2345,7 +2397,7 @@ export class Autopilot {
       ticketsInWork: 0,
       harnessBehind,
       run: checkpoint.run,
-      cutOff: { at: Number.isFinite(at) ? at : 0, after: checkpoint.cutOff?.after ?? 'crash' },
+      cutOff: { at: Number.isFinite(at) ? at : 0, after: checkpoint.cutOff?.after ?? 'crash', ...(cut.byItself === 'goes' ? { goesOn: true as const } : {}) },
       revision: this.revision,
     }
   }
@@ -2354,6 +2406,7 @@ export class Autopilot {
   private leaveCutOff(projectId: string, cut: CutOffRun, message: string): AutopilotState {
     console.warn(`[autopilot] ${projectId}: the Run ${cut.checkpoint.run} cut off by the restart was not continued: ${message}`)
     cut.message = message
+    delete cut.byItself
     this.cutOffs.set(projectId, cut)
     this.publish(projectId)
     return this.state(projectId)
@@ -2361,27 +2414,33 @@ export class Autopilot {
 
   /**
    * A continued Run is refused before it sent anything: a run of its Epic elsewhere when its busy Orchestrator was free,
-   * an Orchestrator that cannot be taken. Its journal gets no end, so it reads as cut off still, and Resume and Discard
-   * decide (worfy-polish ticket 287): a `run-stopped` here would end for good what the refusal only puts off. `cut`:
-   * the Run as it was cut off; its journal has more lines by now, so it is read again. Nothing when its Session or the
-   * quit has ended the run meanwhile.
+   * an Orchestrator that cannot be taken. Its journal gets `continue-refused` with the time and the cause of the cut, and
+   * no end, so it reads as cut off since then, and Resume and Discard decide (worfy-polish ticket 287): a `run-stopped`
+   * here would end for good what the refusal only puts off. `cut`: the Run as it was cut off; its journal has more lines
+   * by now, so it is read again. Nothing when its Session or the quit has ended the run meanwhile; a quit from here on
+   * waits for it (suspendEnd).
    */
-  private async cutOffAgain(run: Run, cut: CutOffRun, message: string): Promise<void> {
-    if (run.cycle.phase === 'stopped' || this.quitting) return
+  private cutOffAgain(run: Run, cut: CutOffRun, message: string): Promise<void> {
+    if (run.cycle.phase === 'stopped' || this.quitting) return Promise.resolve()
+    run.refused = this.backToCutOff(run, cut, message)
+    return run.refused
+  }
+
+  private async backToCutOff(run: Run, cut: CutOffRun, message: string): Promise<void> {
     const { projectId } = run
     // An event of its Session that still waits in the run's order writes no end.
     run.cycle = step(run.cycle, { type: 'stop', reason: 'start-refused' }).state
     this.leaveWait(run)
     await this.release(run, run.taken)
+    const cutAt = cut.checkpoint.cutOff ?? { after: 'crash' as const, at: new Date(run.startedAt).toISOString() }
+    await this.write(run, { kind: 'continue-refused', after: cutAt.after, cutAt: cutAt.at, message: clipLastText(message) })
     const now = await this.lastRun(projectId)
-    // The quit wrote its run-suspended meanwhile.
-    if (run.done) return
     run.stoppedAt = Date.now()
     run.done = true
     if (this.runs.get(projectId) === run) this.runs.delete(projectId)
     const same = now !== null && now.checkpoint.run === cut.checkpoint.run && now.checkpoint.cutOff !== null
-    // The time and the cause of the cut stay the restart's.
-    this.leaveCutOff(projectId, same ? { checkpoint: { ...now.checkpoint, cutOff: cut.checkpoint.cutOff }, events: now.events, message: null } : cut, message)
+    // The time and the cause of the cut stay the restart's, also when the line could not be written.
+    this.leaveCutOff(projectId, same ? { checkpoint: { ...now.checkpoint, cutOff: cut.checkpoint.cutOff }, events: now.events, message: null } : cut, run.stopUnwritten ? stopUnwrittenText(message) : message)
     run.finish()
   }
 
@@ -2763,6 +2822,8 @@ export class Autopilot {
   }
 
   private async suspendEnd(run: Run, cause: SuspendCause): Promise<void> {
+    // Cut off again a moment ago: its journal says so, and it was never under way.
+    if (run.refused !== null) return run.refused
     if (run.sealed) return
     this.suspend(run)
     const { wave, tickets } = this.waveInWork(run)
@@ -4544,8 +4605,8 @@ export class Autopilot {
 
   /**
    * One line of the run's journal; `epic`: the Epic it is about, the one the run is on when absent. A line that cannot
-   * be written is lost, but `run-stopped` and `run-suspended` are tried once more: without them the journal reads as cut
-   * off by a crash (checkpoint.ts). A second failure goes into the state's message (stopUnwritten).
+   * be written is lost, but `run-stopped`, `run-suspended` and `continue-refused` are tried once more: without them the
+   * journal reads as cut off by a crash just now (checkpoint.ts). A second failure goes into the state's message (stopUnwritten).
    */
   private async write(run: Run, fields: JournalEventFields, epic = run.epic): Promise<void> {
     // After run-suspended nothing more: it is the run's last line until a start continues it.
@@ -4554,7 +4615,7 @@ export class Autopilot {
       await run.journal.append(fields, epic)
     } catch (error) {
       console.error(`[autopilot] ${run.projectId}: could not write ${fields.kind} to the journal`, error)
-      if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended') return
+      if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended' && fields.kind !== 'continue-refused') return
       try {
         await run.journal.append(fields, epic)
       } catch (again) {

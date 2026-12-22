@@ -418,10 +418,18 @@
 //   run-continued  after             the run goes on in the same journal, under the same id, after
 //                                    its run-suspended (`quit`, `update`, `shutdown`: its cause) or
 //                                    after a crash that left neither run-suspended nor run-stopped
-//                                    (`crash`). The name differs from `resumed`, the end of a wait.
+//                                    (`crash`), or after a continue-refused (its `after`). The name
+//                                    differs from `resumed`, the end of a wait.
 //                                    Journals written before worfy-continuity ticket 02 have
 //                                    neither line; a build older than that skips both and counts
 //                                    them (Reading, below)
+//   continue-      after, cutAt,     the continuation just begun was refused before it sent anything: the
+//   refused        message           Epic runs elsewhere by now, or the Orchestrator could not be taken
+//                                    (worfy-polish ticket 287). The Run is cut off as it was before that
+//                                    run-continued: after is what cut it off, as there, cutAt when, and
+//                                    message why it was refused, at most LAST_TEXT_MAX. A build older
+//                                    than the ticket skips it and counts it (Reading, below): it takes
+//                                    the Run for cut off by a crash at the line before
 //   unknown-       ticket, actions   a Ticket of the cut-off Wave is left to a person (worfy-continuity
 //   side-effects                     ticket 07): its implementer, or the Orchestrator itself, has an
 //                                    external call without a result, which may or may not have run
@@ -513,6 +521,7 @@ export const JOURNAL_EVENT_KINDS = [
   'tasks-killed',
   'run-suspended',
   'run-continued',
+  'continue-refused',
   'unknown-side-effects',
   'side-effects-checked',
 ] as const
@@ -714,6 +723,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     wait: z.object({ kind: z.enum(RUN_WAIT_KINDS), until: isoTime.nullable() }).nullable().catch(null),
   }),
   event('run-continued', { after: z.enum(CONTINUED_AFTER) }),
+  event('continue-refused', { after: z.enum(CONTINUED_AFTER), cutAt: isoTime, message: z.string().max(LAST_TEXT_MAX) }),
   event('unknown-side-effects', { ticket: text, actions: z.array(text.max(COMMAND_MAX)).min(1) }),
   event('side-effects-checked', { ticket: text }),
 ])

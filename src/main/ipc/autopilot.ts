@@ -342,6 +342,8 @@ export async function continueCutOffRuns(): Promise<void> {
         .finally(() => heldMayGo(id))
     }
   })
+  // The journals of all of them first: the first Run that goes on waits for the Linked machines (worfy-polish ticket 287).
+  await autopilot.readCutOffs(projectStore().list().map((project) => project.id))
   for (const project of projectStore().list()) {
     try {
       await autopilot.continueCutOff(project.id)

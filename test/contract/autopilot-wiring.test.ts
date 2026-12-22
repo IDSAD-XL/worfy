@@ -170,7 +170,14 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
     const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
     const lifted = vi.spyOn(sharedAutopilot(), 'pauseLifted').mockResolvedValue({} as never)
+    // The journals of all of them are read before the first one goes on, which may wait (worfy-polish ticket 287).
+    const read = vi.spyOn(sharedAutopilot(), 'readCutOffs').mockImplementationOnce(() => {
+      expect(continued).not.toHaveBeenCalled()
+      return Promise.resolve()
+    })
     await continueCutOffRuns()
+    expect(read.mock.calls).toEqual([[['demo-00000183', 'demo-00000050']]])
+    read.mockRestore()
     expect(continued.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     expect(lifted).not.toHaveBeenCalled()
     // Whether a Run has a claim on the Orchestrator is known of each from here on.

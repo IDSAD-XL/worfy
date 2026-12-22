@@ -177,10 +177,10 @@ export function runOf(events: readonly JournalEvent[]): AskSourceRun | null {
   return events.reduce(runAfter, { id: first.run, epic: first.epic, stop: null })
 }
 
-/** The parts of the Autopilot state an Ask is made from. */
+/** The parts of the Autopilot state an Ask is made from; a cut-off Run that goes on by itself asks nobody (worfy-polish ticket 287). */
 export function autopilotParts(state: AutopilotState | null): Pick<AskSourceAutopilot, 'cutOff' | 'unknownSideEffects'> {
   if (state === null) return { cutOff: null, unknownSideEffects: [] }
-  const cutOff = state.cutOff !== undefined && state.run !== undefined && state.run !== null && state.epic !== null ? { runId: state.run, epic: state.epic, at: state.cutOff.at, after: state.cutOff.after } : null
+  const cutOff = state.cutOff !== undefined && state.cutOff.goesOn !== true && state.run !== undefined && state.run !== null && state.epic !== null ? { runId: state.run, epic: state.epic, at: state.cutOff.at, after: state.cutOff.after } : null
   return { cutOff, unknownSideEffects: (state.unknownSideEffects ?? []).map(({ epic, ticket, actions }) => ({ epic, ticket, actions, at: null })) }
 }
 

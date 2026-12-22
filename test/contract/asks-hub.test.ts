@@ -772,6 +772,20 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(window.sent.at(-1)?.asks.map((ask) => [ask.kind, ask.text, ask.target])).toEqual([['run-cut-off', 'Cut off when worfy quit', { kind: 'run', runId: 'run-3', epic: 'worfy-memory' }]])
   })
 
+  it('a cut-off Run that goes on by itself asks nobody; once it did not go it asks (worfy-polish ticket 287)', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    const say = async (goesOn: boolean) => {
+      h.autopilot = { projectId: ALPHA, run: 'run-3', epic: 'worfy-memory', status: 'stopped', cutOff: { at: T0 - HOUR, after: 'quit', ...(goesOn ? { goesOn: true } : {}) } } as unknown as AutopilotState
+      h.autopilotChanged(ALPHA)
+      await pass(SECOND)
+    }
+    await say(true)
+    expect(window.sent.flatMap((list) => list.asks)).toEqual([])
+    await say(false)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['run-cut-off'])
+  })
+
   it('reads the Schedules and their history once, and again only after the store says they changed', async () => {
     const h = standIns()
     h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }]

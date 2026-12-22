@@ -122,7 +122,7 @@ The line above the button shows the state of the run:
 | `wave too long for window · resumes 23:00` | The Run mode is Start window: the next Wave usually takes longer than what is left of the window. |
 | `stopping · 2 tickets in work` | A Stop came. Two Tickets of the current Wave are in work. Without any it says `stopping`. |
 | `stopped: no ready wave` | The run is over, with its reason (see [Why a run stops](autopilot-faults.md#why-a-run-stops)). |
-| `cut off by restart · 14:05` | A restart of the app cut the run off at 14:05, and it did not go on by itself: the cut was more than an hour ago, or it already went on twice within the hour. **Resume** and **Discard** stand beside it, and the Autopilot button waits for them ([after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app)). The same two stand in its Resume Ask in Needs you of the Project panel. |
+| `cut off by restart · 14:05` | A restart of the app cut the run off at 14:05, and it did not go on by itself: the cut was more than an hour ago, or it already went on twice within the hour. **Resume** and **Discard** stand beside it, and the Autopilot button waits for them ([after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app)). The same two stand in its Resume Ask in Needs you of the Project panel. With `· goes on` at the end nobody has to decide: the run goes on by itself in a moment, once the Linked machines had time to connect. |
 | `stopped: turn error · 2 background tasks still run` | The run is over and gave the Orchestrator back to a person at once; two of its background tasks still run there. |
 | `Epic 2/3: checkout · Wave 1 · running` | A run over a queue of three Epics is on the second, `checkout`. Any line above gets this start when the queue holds more than one Epic, after the stop too. |
 
@@ -506,7 +506,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/contract/codex-orchestrator.test.ts` | A run on a Codex Orchestrator on the fake app-server: Full access, the refusal while the hooks are not approved, before a later Wave and before the gate queue, the wait for a Codex window, `vendor-quota`, the budget by the Codex windows. |
 | `test/unit/autopilot-vendor-limits.test.ts` | The budget window of Codex, its samples and forecast, both forms of `limits` in the journal. |
 | `test/contract/autopilot-journal.test.ts` | The journal files, a line appended from outside, no write outside the data folder. |
-| `test/contract/autopilot-wiring.test.ts` | The wiring of a new session per Wave in `sharedAutopilot`. |
+| `test/contract/autopilot-wiring.test.ts` | The wiring of `sharedAutopilot`: a new session per Wave, the run's own continuations after a wait marked as worfy's, the journals of all Projects read before the first cut-off run goes on. |
 | `test/e2e/autopilot.spec.ts` | The built app: a run, the wait for the Limits, the budget, background tasks, Force stop, the narrow fix round. |
 | `test/contract/autopilot-wait.test.ts` | A run accepted while the Orchestrator is busy: the wait for its turn, queue and tasks, the checks again, Start now, Cancel. |
 | `test/unit/autopilot-wait-line.test.ts` | The line of a waiting run, and of a stopped run whose tasks still run at the person's. |

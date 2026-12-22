@@ -106,6 +106,7 @@ const appended: JournalEventFields[] = [
   { kind: 'tasks-killed', reason: 'app-quit', tasks: [{ id: 'task-2', type: 'local_bash', description: null }] },
   { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01'], wait: null },
   { kind: 'run-continued', after: 'crash' },
+  { kind: 'continue-refused', after: 'crash', cutAt: '2026-10-06T01:00:00.000Z', message: 'Autopilot is already running Epic demo of this repository on Studio' },
   { kind: 'unknown-side-effects', ticket: '01', actions: ['gh pr merge 41'] },
   { kind: 'side-effects-checked', ticket: '01' },
 ]
