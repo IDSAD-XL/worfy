@@ -45,3 +45,16 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 
 - `src/main/usage/transcript-index/client.ts` — `withFallback`, `workerStopped`, deadline
 - `test/contract/transcript-index-worker.test.ts` — test-ы worker-а
+
+## Итог
+
+- Индекс уходит в main thread, только если worker не создан или вышел до первого сообщения. `worker.ts` теперь сразу
+  говорит, что загрузился. Deadline и любое падение после загрузки — ошибка вопроса; следующий вопрос запускает новый worker.
+- Долгая первая сборка кончается: `store.ts` пишет индекс не реже раза в 10 s (было 2 минуты), и новый worker
+  продолжает с сохранённого. Без этого каждый worker начинал бы с нуля (review PR #3220, раунд 1).
+- Сохранённый файл, на загрузке которого worker умер, следующий worker откладывает в `set-aside/`. Имя загружаемого
+  файла лежит в `usage-index/loading`.
+- Test «never answered and hangs…» изменил ожидание, как велит п. 3; test «cannot start…» прежний.
+- Правлены файлы вне «Где в коде»: `worker.ts`, `store.ts`, `docs/features/limits-ledger.md` и
+  `docs/features/storage-and-diagnostics.md` — по review.
+- Ветка — `audit-2026-12-21-06`: имя `audit-2026-12-21/06` git не создаёт, пока есть ветка `audit-2026-12-21`.

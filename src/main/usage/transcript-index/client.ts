@@ -26,9 +26,6 @@ const NOT_LOADED = Symbol('worker not loaded')
 /** Whether the question failed because its worker could not be loaded: not made, or gone before its first message. */
 const workerNotLoaded = (error: unknown): boolean => workerStopped(error) && NOT_LOADED in (error as object)
 
-/** Whether a worker gone before its first message had loaded all the same: it ran out of memory on its first question. */
-const outOfMemory = (error: Error): boolean => (error as { code?: unknown }).code === 'ERR_WORKER_OUT_OF_MEMORY'
-
 /**
  * The label under which the main-thread watchdog (src/main/perf/watchdog.ts) writes the time the main process spends
  * taking an answer to `method` (worfy-polish ticket 249).
@@ -148,19 +145,23 @@ export class WorkerIndex {
     const worker = this.start()
     // The worker never keeps the app running: it quits when the app does.
     worker.unref()
+    // Its first message says that it loaded (worker.ts); any message does.
     let loaded = false
     worker.on('message', (reply: IndexReply) => {
       loaded = true
       this.settle(reply)
     })
-    const stopped = (cause: Error): void => {
+    let cause: Error | null = null
+    worker.on('error', (error: Error) => {
+      cause = error
+    })
+    // Judged at the exit, which follows an error too: every message of the worker has come by then.
+    worker.on('exit', (code) => {
       // One this side stopped (close) is no longer `this.worker`: that says nothing of its load.
-      const notLoaded = !loaded && this.worker === worker && !outOfMemory(cause)
+      const notLoaded = !loaded && this.worker === worker
       if (this.worker === worker) this.worker = null
-      this.fail(worker, Object.assign(cause, { [STOPPED]: true }, notLoaded ? { [NOT_LOADED]: true } : {}))
-    }
-    worker.on('error', stopped)
-    worker.on('exit', (code) => stopped(new Error(`The transcript index stopped (exit code ${code})`)))
+      this.fail(worker, Object.assign(cause ?? new Error(`The transcript index stopped (exit code ${code})`), { [STOPPED]: true }, notLoaded ? { [NOT_LOADED]: true } : {}))
+    })
     this.worker = worker
     return worker
   }

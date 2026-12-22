@@ -6,7 +6,7 @@
 //   cut-down records it took, with no text, or its responses; a Subagent's meta as read), with the stamp, the cursor
 //   (`dev:ino` as a string), the hash of its first bytes and its last line's state.
 // - Written whole to a temporary file and renamed over the old one, after the changes settle (SETTLE_MS, and at least
-//   every SAVE_AT_LEAST_MS while they go on, sooner at first: SAVE_AT_LEAST_YOUNG_MS) and on the app's quit (flush). A parse of a file last written before
+//   every SAVE_AT_LEAST_MS while they go on) and on the app's quit (flush). A parse of a file last written before
 //   HORIZON_MS is not saved: the widest window the ledger reads is a month.
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
@@ -27,13 +27,11 @@ import type { IndexAnswers } from './protocol'
 export const INDEX_VERSION = 1
 /** How long the changes must stop before the index is saved. */
 export const SETTLE_MS = 5_000
-/** How long changes that go on may wait to be saved. */
-export const SAVE_AT_LEAST_MS = 2 * 60_000
 /**
- * The same while the index is younger than SAVE_AT_LEAST_MS: well under the deadline of a question (QUESTION_DEADLINE_MS
- * of client.ts), so a worker stopped in a first build longer than that leaves the next one what it read.
+ * How long changes that go on may wait to be saved: well under the deadline of a question (QUESTION_DEADLINE_MS of
+ * client.ts), so a worker stopped in a build longer than that leaves the next one what it read.
  */
-export const SAVE_AT_LEAST_YOUNG_MS = 10_000
+export const SAVE_AT_LEAST_MS = 10_000
 /** A parse of a file last written longer ago is not saved: a month is the widest window read, and a margin. */
 export const HORIZON_MS = 35 * 24 * 60 * 60_000
 /** A file set aside, or a temporary file left behind, is removed at a start once it is older than this. */
@@ -126,8 +124,6 @@ export class SavedIndex implements IndexAnswers {
   /** The transcript files whose parses changed since they were last saved, by path. */
   private readonly unsaved = new Map<string, { dir: string; name: string }>()
   private firstUnsaved: number | null = null
-  /** When the first parse was set: the age of the index. */
-  private firstChange: number | null = null
   /** Names the saved file being loaded; there at a start — the last load ended in that file (its worker died). */
   private readonly loading: string
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -206,15 +202,13 @@ export class SavedIndex implements IndexAnswers {
     return { ...base, kind, cursor: kept.cursor, ...(kept.head === undefined ? {} : { head: kept.head }), ...(kept.rest === undefined ? {} : { rest: kept.rest }), value: save(kept.value) }
   }
 
-  /** A parse was set or let go: its file is saved once the changes settle, or at the latest SAVE_AT_LEAST_MS (SAVE_AT_LEAST_YOUNG_MS) after the first. */
+  /** A parse was set or let go: its file is saved once the changes settle, or at the latest SAVE_AT_LEAST_MS after the first. */
   private changed(dir: string, name: string): void {
     this.unsaved.set(join(dir, name), { dir, name })
     const now = this.now()
     this.firstUnsaved ??= now
-    this.firstChange ??= now
-    const atLeast = now - this.firstChange < SAVE_AT_LEAST_MS ? SAVE_AT_LEAST_YOUNG_MS : SAVE_AT_LEAST_MS
     if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + atLeast - now)))
+    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + SAVE_AT_LEAST_MS - now)))
     this.timer.unref?.()
   }
 

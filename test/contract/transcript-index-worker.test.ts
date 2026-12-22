@@ -13,7 +13,7 @@ import type { LedgerQuestion } from '../../src/main/usage/ledger-view'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { inThread, QUESTION_DEADLINE_MS, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
-import { SavedIndex } from '../../src/main/usage/transcript-index/store'
+import { SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
@@ -68,6 +68,8 @@ async function snapshot(folder: string): Promise<string[]> {
 }
 
 let folders = 0
+/** A name no other test, and no repeat of this one, has used. */
+const fresh = (name: string): string => `${name}-${++folders}`
 /** A worker of the bundle over `home`, its index on disk in a folder of its own (`folder`). */
 const start = (home = claude, folder = join(base, `index-${++folders}`)) => () => new Worker(bundle, { workerData: { home, folder } })
 
@@ -107,11 +109,11 @@ describe('the worker thread of the transcript index', () => {
 
   it('saves its index on the app\'s quit, in its own folder, the Claude home only read', async () => {
     // The fixture written today: within what the index keeps on disk.
-    const home = await ledgerHome(base, 'claude-today')
+    const home = await ledgerHome(base, fresh('claude-today'))
     const today = new Date()
     for (const entry of await readdir(home, { recursive: true, withFileTypes: true })) if (entry.isFile()) await utimes(join(entry.parentPath, entry.name), today, today)
     const before = await snapshot(home)
-    const folder = join(base, 'index-saved')
+    const folder = join(base, fresh('index-saved'))
     const workerIndex = new WorkerIndex(start(home, folder))
     const index = workerIndex.port
     try {
@@ -127,7 +129,7 @@ describe('the worker thread of the transcript index', () => {
   })
 
   it('passes a reader\'s error back with its code', async () => {
-    const home = await ledgerHome(base, 'claude-folder')
+    const home = await ledgerHome(base, fresh('claude-folder'))
     await mkdir(join(home, 'projects', '-work-acme-shop', 'ffff0007-0000-4000-8000-000000000007.jsonl'))
     const workerIndex = new WorkerIndex(start(home))
     const index = workerIndex.port
@@ -182,7 +184,7 @@ describe.skipIf(build === null)('the worker file electron-vite builds for the ap
     expect(build!.worker).toMatch(/worker-[\w-]+\.js$/u)
     expect(existsSync(build!.worker)).toBe(true)
     const warnings: string[] = []
-    const workerIndex = new WorkerIndex(() => new Worker(build!.worker, { workerData: { home: claude, folder: join(base, 'index-built') } }))
+    const workerIndex = new WorkerIndex(() => new Worker(build!.worker, { workerData: { home: claude, folder: join(base, fresh('index-built')) } }))
     const port = withFallback(workerIndex.port, () => inThread(new TranscriptIndex({ home: claude })), (message) => warnings.push(message))
     try {
       const local = inThread(new TranscriptIndex({ home: claude }))
@@ -208,9 +210,9 @@ describe('the Subagents and Binding signals the worker reads (worfy-perf ticket 
   }
 
   it('gives the Subagent trees, their statuses and the Binding signals the readers before the ticket gave, the Claude home only read', async () => {
-    const fixture = await copyClaudeHome(join(base, 'agents-home'))
+    const fixture = await copyClaudeHome(join(base, fresh('agents-home')))
     // The heavy user of the budget test, smaller: a transcript of several chunks and its Subagents, a running one among them.
-    const heavy = writeHeavyUser(join(base, 'heavy'), { seed: 20261201, scale: 0.02 })
+    const heavy = writeHeavyUser(join(base, fresh('heavy')), { seed: 20261201, scale: 0.02 })
     const unknown = async (): Promise<'unknown'> => 'unknown'
     for (const home of [fixture, heavy.claudeHome]) {
       const before = await snapshot(home)
@@ -310,8 +312,9 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
   // audit-2026-12-21 ticket 06: only a worker that could not be loaded leaves the index to this thread.
   it.each<[how: string, first: () => Worker, deadlineMs: number, error: RegExp]>([
     ['hangs', () => fake('mute'), 300, /did not answer otherProjects within 300 ms/u],
-    ['runs out of memory', () => running("port.on('message', () => { throw Object.assign(new Error('heap limit'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }) })"), 10_000, /heap limit/u],
-    ['quits after a note of changed files', () => running("port.postMessage({ changed: { sessions: null, at: 0 } }); port.on('message', () => process.exit(3))"), 10_000, /exit code 3/u],
+    ['throws', () => running("port.postMessage({ ready: true }); port.on('message', () => { throw new Error('heap limit') })"), 10_000, /heap limit/u],
+    // The app's own worker.ts, which says itself that it loaded.
+    ['quits', () => new Worker(`require(${JSON.stringify(bundle)}); require('node:worker_threads').parentPort.on('message', () => process.exit(3))`, { eval: true, workerData: { home: claude, folder: null } }), 10_000, /exit code 3/u],
   ])('that loaded and %s at its first question fails it; the next one starts another worker, never this thread', async (_how, first, deadlineMs, error) => {
     const { index, port, seen } = fallingBack([first, () => fake('once', { usage: [], unreadable: 7 })], deadlineMs)
     try {
@@ -377,7 +380,7 @@ describe('the index on disk, when a worker is stopped in its work', () => {
   const OTHERS = { root: '/work/other/place', since: '2026-03-01T00:00:00.000Z' }
 
   it('keeps what a first build longer than the deadline has read, so the workers after it finish the build', async () => {
-    const home = await ledgerHome(base, 'claude-slow')
+    const home = await ledgerHome(base, fresh('claude-slow'))
     const folder = join(home, 'projects', '-work-acme-shop')
     // 300 more transcripts, READ_MS each: two and a half deadlines of reading. Several are read at once, and even so the
     // changes never pause for SETTLE_MS.
@@ -388,17 +391,20 @@ describe('the index on disk, when a worker is stopped in its work', () => {
       await utimes(copy, NOW / 1000 - 3600, NOW / 1000 - 3600)
     }
     const expected = await inThread(new TranscriptIndex({ home, now: () => NOW })).otherProjects(OTHERS, 'linux')
+    const saves = join(base, fresh('index-slow'))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW })
     try {
-      /** The answer of one worker, or null when the deadline stopped it, with no flush. */
+      /** The answer of one worker, or null when the deadline stopped it, with no flush; and the files it read. */
       const worker = async () => {
+        const read: string[] = []
         const deadline = Date.now() + QUESTION_DEADLINE_MS
         let stopped = (): void => undefined
         const stop = new Promise<null>((resolve) => (stopped = () => resolve(null)))
         const index = new SavedIndex({
           home,
-          folder: join(base, 'index-slow'),
+          folder: saves,
           tail: async (file, cursor, options) => {
+            read.push(savedName(file, process.platform))
             const chunk = await readNewLines(file, cursor, options)
             if (Date.now() + READ_MS >= deadline) {
               stopped()
@@ -412,20 +418,26 @@ describe('the index on disk, when a worker is stopped in its work', () => {
         // Its thread is gone: what it was still reading sets no save off.
         index.flush = () => undefined
         index.close()
-        return answer
+        return { answer, read }
       }
-      const answers = []
-      for (let n = 0; n < 8 && (answers.at(-1) ?? null) === null; n++) answers.push(await worker())
-      expect(answers[0]).toBeNull()
-      expect(answers.at(-1)).toEqual(expected)
+      const first = await worker()
+      expect(first.answer).toBeNull()
+      const kept = await readdir(join(saves, 'files'))
+      expect(kept.length).toBeGreaterThan(0)
+      let last = await worker()
+      // The second one reads none of what the first saved, and goes on.
+      expect(last.read.filter((name) => kept.includes(name))).toEqual([])
+      expect(last.read.length).toBeGreaterThan(0)
+      for (let n = 0; n < 6 && last.answer === null; n++) last = await worker()
+      expect(last.answer).toEqual(expected)
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('sets aside the saved file whose load was cut off, so the next worker does not stop on it too', async () => {
-    const home = await ledgerHome(base, 'claude-cut')
-    const folder = join(base, 'index-cut')
+    const home = await ledgerHome(base, fresh('claude-cut'))
+    const folder = join(base, fresh('index-cut'))
     const open = (now: () => number, warnings: string[] = []) => new SavedIndex({ home, folder, now, warn: (message) => warnings.push(message) })
     const first = open(() => NOW)
     const expected = await first.otherProjects(OTHERS, 'linux')

@@ -208,9 +208,8 @@ is read again from its start. A file last written before the period or the windo
 
 The index keeps what it read in `<WORFY_DATA_DIR>/usage-index/` (one file per transcript, with the cut-down records and
 no text), so the first read after a start reads only what changed while the app was closed. It is saved 5 seconds after
-the changes stop, at least every 2 minutes while they go on, and when the app quits. In its first 2 minutes the index is
-saved at least every 10 seconds: a worker stopped by the 30-second limit in a long first read leaves what it read to the
-next one, so the read is finished over a few questions. The file `usage-index/loading` names the saved file being loaded;
+the changes stop, at least every 10 seconds while they go on, and when the app quits: a worker stopped by the 30-second
+limit in a long first read leaves what it read to the next one, so the read is finished over a few questions. The file `usage-index/loading` names the saved file being loaded;
 if a worker dies in that load, the next one sets the file aside instead of dying on it too. A saved file is trusted only while
 its transcript is the same file (`dev:ino`); one that does not parse is moved to `usage-index/set-aside/` and built
 again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
