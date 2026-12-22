@@ -1,7 +1,8 @@
 # 264 — `chokidar-close.test.ts` краснеет под нагрузкой: turn раньше первого closer-а
 
 Type: task
-Status: open
+Status: done 2026-12-22T12:33Z
+PR: #3211
 Blocked by: —
 Source: gate fast на Mac 2026-12-21, несколько worktree подряд; test пришёл с worfy-polish 250.
 

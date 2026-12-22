@@ -1,7 +1,8 @@
 # 17 — Текст skills: таблица Wave аудита — строка на Wave; frontier Epic-а — через `epic-status --json`
 
 Type: task
-Status: claimed 2026-12-22T01:31Z
+Status: done 2026-12-22T12:33Z
+PR: #3219
 Branch: audit-2026-12-21-17
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Текст skills и агентов», находки skills-2, skills-3
@@ -32,8 +33,10 @@ Source: [spec.md](../spec.md), раздел «Текст skills и агенто�
 
 - [ ] Test текста: `continuous-audit/SKILL.md` описывает таблицу Wave теми же колонками, что `to-tickets/SKILL.md`.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · fbddcb7ffe82ac959e60887fc281345de89bb11e
+  - evidence: review pass · PR #3219 · - - · fccbd0e357d986fecfec8579ddc700a5916cd9bc
 - [ ] Test текста: `critic.md` и `TICKETS.md` не говорят, что `epic-status <epic>` перечисляет Ticket-ы.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · fbddcb7ffe82ac959e60887fc281345de89bb11e
+  - evidence: review pass · PR #3219 · - - · fccbd0e357d986fecfec8579ddc700a5916cd9bc
 - [ ] gate fast зелёный.
 
 ## Тесты
