@@ -1061,12 +1061,6 @@ class Run {
   /** Settles when `stopRequested` is set. */
   readonly stopAsked: Promise<void>
   private stopAskedDone!: () => void
-  /**
-   * The last continuation after a retry or a Limits wait, as the Session's queue shows it: dropQueuedWave takes it out.
-   * shortcut: found by its text, as the waits send it through src/main/ipc/autopilot.ts, which does not mark it `own`;
-   * redo when it does.
-   */
-  waitText: string | null = null
   /** Whether STOP_TEXT has gone to the Orchestrator: once per run. */
   stopSent = false
   /** After a Force stop or a Session in error: the Tickets of the Wave it interrupted (AutopilotState.resumable). */
@@ -3686,7 +3680,6 @@ export class Autopilot {
     const text = retry.resume()
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
-    run.waitText = messageText(run.session.agentText?.(text) ?? text, [])
     try {
       retry.send(run.session.id, text)
     } catch (error) {
@@ -3849,7 +3842,6 @@ export class Autopilot {
     if (withStop) run.stopSent = true
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
-    run.waitText = messageText(run.session.agentText?.(text) ?? text, [])
     try {
       wait.send(run.session.id, text)
     } catch (error) {
@@ -3902,9 +3894,8 @@ export class Autopilot {
   /**
    * A Wave still in the Session's queue when the run stops is taken out: no one would follow its
    * turn. So is STOP_TEXT of a graceful Stop that has not gone yet: a Force stop or another stop
-   * came first, and the person who gets the Orchestrator back should not find it in the queue. So is the continuation
-   * after a wait whose turn never began: the process died, and the Session put it back. The run's other messages do
-   * not come back (`own`), and a person's do (worfy-polish ticket 279).
+   * came first, and the person who gets the Orchestrator back should not find it in the queue. When the process dies
+   * before a turn, none of the run's messages comes back to the queue (`own`), and a person's does (worfy-polish ticket 279).
    * `beforeHalt`, after a Force stop's halt: the ids queued before it. A Wave sent while the Session
    * was still starting its process began its turn (`prompt`) but reached no process; the halt put it
    * back in the queue under a new id, and it is taken out too.
@@ -3914,11 +3905,10 @@ export class Autopilot {
     if (session === null) return
     const prompt = run.wavePrompt
     const stop = run.cycle.stopping ? STOP_LABEL : null
-    if (prompt === null && stop === null && run.waitText === null) return
-    const texts = [stop, run.waitText]
+    if (prompt === null && stop === null) return
     const unsentWave = (id: string, text: string) => text === prompt && (run.waveTurn === null || (beforeHalt !== undefined && !beforeHalt.has(id)))
     try {
-      for (const item of session.queued().items) if (unsentWave(item.id, item.text) || texts.includes(item.text)) session.removeQueued(item.id)
+      for (const item of session.queued().items) if (unsentWave(item.id, item.text) || item.text === stop) session.removeQueued(item.id)
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not take the run's messages out of the queue`, error)
     }

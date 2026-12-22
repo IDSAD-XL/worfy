@@ -43,6 +43,7 @@ const stand = vi.hoisted(() => ({
     state: 'busy',
     backgroundTasks: () => [{ taskId: 'task_impl_0001' }],
     queued: () => ({ items: [] }),
+    send: vi.fn(),
   },
   launcher: {
     autopilotWave: vi.fn((_projectId: string, _epic: string, _resume: readonly number[], brief: boolean) => Promise.resolve({ text: brief ? 'with brief' : 'without' })),
@@ -113,6 +114,15 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
       ['demo-00000052', 'demo', [], false, undefined, undefined],
       ['demo-00000052', 'demo', [], false, [5, 6], undefined],
       ['demo-00000052', 'demo', [3], true, undefined, 'Continuation 1 of 2 for ticket 03: x.'],
+    ])
+  })
+
+  it("the continuations after a Limits wait and after a retry go to the Session as worfy's own messages (worfy-polish ticket 279)", () => {
+    deps().limits!.send('orchestrator-session', 'the Limits are back')
+    deps().retry!.send('orchestrator-session', 'try again')
+    expect(stand.session.send.mock.calls).toEqual([
+      ['the Limits are back', [], { own: true }],
+      ['try again', [], { own: true }],
     ])
   })
 

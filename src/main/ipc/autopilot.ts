@@ -301,7 +301,8 @@ export function sharedAutopilot(): Autopilot {
       windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener),
       send: (sessionId, text) => {
-        sharedRegistry().get(sessionId).send(text)
+        // The run's own message, not a person's (worfy-polish ticket 279).
+        sharedRegistry().get(sessionId).send(text, [], { own: true })
       },
     },
     // Auto-continue (worfy-retry ticket 04): the Project's switch of app-settings.json, read before each
@@ -315,7 +316,8 @@ export function sharedAutopilot(): Autopilot {
         return () => void store.off('changed', listener)
       },
       send: (sessionId, text) => {
-        sharedRegistry().get(sessionId).send(text)
+        // The run's own message, not a person's (worfy-polish ticket 279).
+        sharedRegistry().get(sessionId).send(text, [], { own: true })
       },
     },
   })
