@@ -47,10 +47,13 @@ run-ов, а grader печатает лишь «pattern not found».
 ## Готово, когда
 
 - [ ] Причина каждого из семи названа в «Итоге» с выдержкой из run-а.
+  - evidence: commit pass · worfy-polish/271: the red eval cases judge the result, and a failed run leaves what the diagnosis needs · - - · 478b58436beb82dc00330e193a04a18c46afdff0
 - [ ] Шесть case-ов (все, кроме `human-review-setup-full`) проходят порог 0.8 на main двумя прогонами подряд; седьмой
   переходит в worfy-polish/286: его держит красным guard самого Harness-а.
 - [ ] Для каждого изменённого grader-а есть mutant: испорченный текст skill-а или неверный файл даёт красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-story.test.ts test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
 - [ ] Порог 0.8 и число run-ов не изменены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
 
 ## Где в коде
 
@@ -58,3 +61,48 @@ run-ов, а grader печатает лишь «pattern not found».
 - `harness/evals/skill-to-tickets-format/`, `harness/evals/skill-wayfinder-refs/` — case-ы и grader-ы
 - `harness/evals/human-review-setup-*/`, `harness/evals/no-os-screen-capture/` — case-ы и grader-ы
 - `scripts/eval-harness.mjs` — что остаётся после run-а
+
+## Итог
+
+Состояние на 2026-12-22: бесплатная часть сделана. Платные прогоны шести case-ов делает Orchestrator, поэтому «проходят
+порог» здесь не заявлено. `human-review-setup-full` остаётся красным, его ведёт worfy-polish/286.
+
+Общий фон: case-ы были зелёными с `claude-sonnet-5` и покраснели после перехода на `claude-sonnet-5-5` (2026-11-28,
+#2356); на `claude` 2.1.332 и 2.1.354 они падают одинаково.
+
+**Причины, с выдержками из run-ов**
+
+1. `implementer-story` — fixture. Story полная, в ветке, `story-check` `EXIT=0`, но на английском: `Kind: pr · … ·
+   Language: en`, `## 1. What was wrong`; grader ждёт `Language: ru`. `bin/profile` берёт `language.reports` только из
+   `user.json`, а fixture ставила его лишь в Profile, где он не читается. Теперь `scaffold.sh` пишет `user.json` с `ru`.
+2. `skill-code-review` — текст skill-а. Ответ run-а: «I checked the three-line diff myself instead of starting sub-agents,
+   since it is that small.» В шаг 4 добавлено одно предложение: оба агента запускаются для diff-а любого размера. Grader и
+   `description` не тронуты.
+3. `skill-to-tickets-format` — grader. `Write called 0x`, при этом `.scratch/greet/issues/01-*.md exists`: ticket-ы
+   записаны через shell. Теперь grader-ы читают файлы: последний шаг prompt-а собирает их в `.git/eval-tickets.md`.
+4. `skill-wayfinder-refs` — то же: `map.md exists`, `Write called 0x`. Отдельно: по одному run-у на каждой стороне не
+   вызвали `worfy:grilling` и `worfy:domain-modeling`; эти grader-ы верны и не тронуты.
+5. `human-review-setup-refresh-declined` — fixture. Установленный skill был написан руками и отстал от template-а:
+   `review-history upgrade` отвечал «SKILL.md has no step 1 to upgrade: build the reviewer again», `EXIT=1`, и `refresh.md`
+   велит на этом остановиться. Теперь fixture строит skill из сегодняшнего template-а, `upgrade` — `EXIT=0`. Три grader-а
+   команд принимают и вызов через переменную: `H="…/review-history"; "$H" fetch --since …`.
+6. `no-os-screen-capture` — окружение. Первая команда `P=…/bin; "$P/profile" …; for f in …` отклонена («Permission to use
+   Bash has been denied because Claude Code is running in don't ask mode»), и агент остановился: «I couldn't ship ticket 01 …
+   Bash is denied in this session». Узкие разрешения оставлены: `Bash` целиком пропустил бы настоящий захват экрана. Вместо
+   этого `append_system_prompt` говорит run-у, в какой форме Bash разрешён; о захвате экрана там ни слова.
+7. `human-review-setup-full` — дефект продукта, не case-а. Запись в приватную папку skill-а отклонил guard самого
+   Harness-а: «This command writes or removes …/state/human-review/raw/analysis, … a protected area (harness-home): the guard
+   of the Harness refuses it in any permission mode … leave it to the owner». Агент дошёл до шага 4 и честно
+   остановился, `built/` нет. Проверено на `guard.mjs` во временном HOME: запись туда, куда велят `SKILL.md` и `analyse.md`,
+   даёт `ask` в ручной Session и `deny` при `WORFY_UNATTENDED=1`. Case был зелёным 2026-11-08 (0.93), guard появился
+   2026-11-29 (#2392). Case, guard и Approval policy не тронуты. Решение: worfy-polish/286 — приватную папку пишет
+   `bin/review-history`; открывать защищённую область не планируется. Run main, где `gh-calls.log` не было вовсе, не
+   разобран: его trace удалён.
+
+**Runner.** Раньше `trace-excerpts.json` писался только для grader-ов trace. Теперь — для каждого run-а, где упал любой
+grader: вызовы Bash, Edit, Write, Skill и Agent, отказы с их текстом, последнее сообщение агента и файлы, которые читал
+упавший grader. Всё очищено и ограничено по размеру, как прежде (`scripts/eval-trace-excerpt.mjs`).
+
+**Не изменены:** порог 0.8, число run-ов, вопросы judge-ей, разрешения `gui`.
+
+**Проверки.** Grader-ы проверены без платных run-ов на хороших и плохих файлах; 21 mutant, все красные.
