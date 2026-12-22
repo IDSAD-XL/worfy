@@ -390,8 +390,8 @@ describe('pnpm eval:pilot: the branches', () => {
     expect(record!.questions).toHaveLength(1)
     expect(record!.answered).toBeUndefined()
     expect(record!.subagent_costs).toEqual([
-      { subagent: 'worfy:implementer', cost_usd: 0.014, tokens: 13_500 },
-      { subagent: 'worfy:reviewer', cost_usd: 0.014, tokens: 13_500 },
+      { subagent: 'worfy:implementer', cost_usd: 0.013, tokens: 13_500 },
+      { subagent: 'worfy:reviewer', cost_usd: 0.013, tokens: 13_500 },
     ])
   })
 
@@ -1197,7 +1197,7 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     // m1 is one response written as two lines (two content blocks); m2 is on another model; <synthetic> is no response.
     const events = [call('a', 'worfy:scout'), under('a', 'm1'), under('a', 'm1'), under('a', 'm2', 'claude-opus-5-5'), call('b'), { type: 'assistant', parent_tool_use_id: 'b', message: { model: '<synthetic>', usage } }]
     expect(subagentCosts(events)).toEqual([
-      { subagent: 'worfy:scout', cost_usd: 0.04, tokens: 27_000 },
+      { subagent: 'worfy:scout', cost_usd: 0.039, tokens: 27_000 },
       { subagent: 'general-purpose', cost_usd: 0, tokens: 0 },
     ])
   })

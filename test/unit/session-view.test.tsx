@@ -679,6 +679,57 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(picker('picker-model').textContent).toBe('ModelSonnet 5.5')
   })
 
+  it('keeps the SDK label of a just picked alias until the next system/init names its model, even of the same family (ticket 263, round 2)', async () => {
+    const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'sdk-1', model, permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    answers['agent.models'] = () => ({
+      models: [
+        { value: 'opus', displayName: 'Opus 5.5', efforts: ['high'] },
+        { value: 'sonnet', displayName: 'Sonnet 5.5', efforts: ['high'] },
+      ],
+    })
+    await mountInput()
+    emit('s', init('claude-sonnet-4-5'))
+    // The pick is not confirmed yet: the Session still runs claude-sonnet-4-5, which is not what `sonnet` runs.
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.5')
+    emit('s', init('claude-sonnet-5-6'))
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.6')
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, model: null } })
+    emit('s', init('claude-opus-4-8'))
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'opus' } })
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.5')
+    emit('s', init('claude-opus-5-6'))
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.6')
+  })
+
+  it('replaces only the family name of a label without a version, and keeps the rest of it (ticket 263, round 2)', async () => {
+    answers['agent.models'] = () => ({ models: [{ value: 'opus[1m]', displayName: 'Opus (1M context)', efforts: ['high'] }] })
+    answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'opus[1m]' }, queue: { items: [], paused: false } })
+    await mountInput()
+    expect(picker('picker-model').textContent).toBe('ModelOpus (1M context)')
+    emit('s', { type: 'init', sdkSessionId: 'sdk-1', model: 'claude-opus-5-6[1m]', permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.6 (1M context)')
+  })
+
+  it("names the row by the Session view's model when the window's log has no system/init, as the header does (ticket 263, round 2)", async () => {
+    answers['agent.models'] = () => ({ models: [{ value: 'opus', displayName: 'Opus 5.5', efforts: ['high'] }] })
+    answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'opus' }, queue: { items: [], paused: false } })
+    const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+    acceptOrchestratorView(view({ nodeId: 'orch-node', sessionId: 's', model: 'claude-opus-5-6' }))
+    await mountInput()
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.6')
+  })
+
+  it('keeps the SDK label when the model the Session last named is of another family than the picked alias (ticket 263, round 2)', async () => {
+    // After a reload of the window no pick is kept, and the view still names the model before the switch to `sonnet`.
+    answers['agent.models'] = () => ({ models: [{ value: 'sonnet', displayName: 'Sonnet 5.5', efforts: ['high'] }] })
+    answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'sonnet' }, queue: { items: [], paused: false } })
+    const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+    acceptOrchestratorView(view({ nodeId: 'orch-node', sessionId: 's', model: 'claude-opus-5-6' }))
+    await mountInput()
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.5')
+  })
+
   it('shows a saved model Claude Code no longer lists, and offers "Default model" when the list has no default row', async () => {
     answers['agent.models'] = () => ({ models: [{ value: 'sonnet', displayName: 'Sonnet', efforts: ['low', 'high'] }] })
     answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'claude-old-1' }, queue: { items: [], paused: false } })

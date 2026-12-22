@@ -304,9 +304,11 @@ The lists below are Claude Code's; a Codex Session's, and its permission request
 owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
-  The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session's last `system/init` reports it runs
-  on: Claude Code may label `opus` "Opus 5.5" while it runs `claude-opus-5-6`, and the row then reads "Opus 5.6". Before
-  an init, for a model of another family and for an id of another form, the row keeps Claude Code's label.
+  The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session reports it runs on — its last
+  `system/init`, else the model its view names, as the header does: Claude Code may label `opus` "Opus 5.5" while it
+  runs `claude-opus-5-6`, and the row then reads "Opus 5.6"; only the family and version change ("Opus (1M context)"
+  reads "Opus 5.6 (1M context)"). Before the Session names a model, while a just picked model waits for the next
+  `system/init`, for a model of another family and for an id of another form, the row keeps Claude Code's label.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
   own model is a Haiku, the Session asks for Sonnet. A picked model shows in the header at once.
 - Effort: low, medium, high, xhigh, max, as far as the model supports them. A slider sends the choice after 600 ms of rest

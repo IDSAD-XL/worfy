@@ -17,11 +17,12 @@
  * as FALLBACK_MODEL.
  */
 export const PRICES = {
-  // Opus 5.6 and Sonnet 5.6: https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22.
+  // The 5.6 rows, and the cache read of Sonnet 5.5 (0.05x its input): https://platform.claude.com/docs/en/about-claude/pricing,
+  // read 2026-12-22.
   'claude-opus-5-6': [4, 20, 0.2, 5, 8],
   'claude-sonnet-5-6': [2, 10, 0.1, 2.5, 4],
   'claude-opus-5-5': [4, 20, 0.2, 5, 8],
-  'claude-sonnet-5-5': [2, 10, 0.2, 2.5, 4],
+  'claude-sonnet-5-5': [2, 10, 0.1, 2.5, 4],
   'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2],
   'claude-opus-4-8': [5, 25, 0.5, 6.25, 10],
   'claude-haiku-4-5-20251001': [1, 5, 0.1, 1.25, 2],

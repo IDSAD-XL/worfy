@@ -187,7 +187,8 @@ describe('context, tokens and the rewrite rule', () => {
 
 describe('weights', () => {
   it('prices each kind of token by the model, in API dollars per million', () => {
-    expect(pricesOf('claude-sonnet-5-5')).toEqual([2, 10, 0.2, 2.5, 4])
+    // Cache hits of Sonnet 5.5 are 0.05x its input, $0.10 (https://platform.claude.com/docs/en/about-claude/pricing; ticket 263).
+    expect(pricesOf('claude-sonnet-5-5')).toEqual([2, 10, 0.1, 2.5, 4])
     const [input, output, read, w5m, w1h] = pricesOf('claude-sonnet-5-5')
     const r = record({ model: 'claude-sonnet-5-5', input: 1e6, output: 1e6, cacheRead: 1e6, write5m: 1e6, write1h: 1e6 })
     expect(costOf(r)).toEqual({ cost: input + output + read + w5m + w1h, write: w5m + w1h })
