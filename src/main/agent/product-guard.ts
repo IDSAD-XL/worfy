@@ -26,8 +26,9 @@
 //   `pnpm` and `npm`. The command is read as the shell reads it: words in quotes are one word
 //   (`grep "pnpm"` searches, `git -C "a b" commit` commits), a backslash-newline joins lines, `$(…)`,
 //   backticks, `bash -c` and `eval` are read as commands too, and a wrapper is passed with its options
-//   and their values (`env -u X git push` pushes). This is not a sandbox (spec, risk 2): a command that writes another way goes through, and the Product Session
-//   rules (ticket 10) name the limit in words.
+//   and their values (`env -u X git push` pushes). This is not a sandbox (spec,
+//   risk 2): a command that writes another way goes through, and the Product Session rules (ticket 10)
+//   name the limit in words.
 // - EnterWorktree, ExitWorktree and an Agent with an `isolation` are refused (audit-2026-12-21 ticket 25):
 //   they make or remove a worktree and its branch, or start an agent this guard does not hear. A Subagent
 //   whose own definition asks for a worktree goes through: the call does not say so.
