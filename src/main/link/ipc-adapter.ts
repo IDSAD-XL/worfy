@@ -1,6 +1,7 @@
 // IPC over a link connection (ADR-0052, point 5): the same handlers the windows use, registered by
 // registerIpc on an IpcMainLike that is not Electron's ipcMain. A call frame {id, channel, input}
-// is answered with the handler's IpcResult — {ok, value} or {ok:false, error} — as a window gets it.
+// is answered with the handler's IpcResult — {ok, value} or {ok:false, error} — as a window gets it, but for the words
+// of what the handler threw, which are masked (worfy-polish ticket 290).
 //
 // Trust: registerIpc's wrap() accepts a call only when isTrustedSender(event.senderFrame.url)
 // holds. A network call has no frame, so the event this adapter builds carries the URL
@@ -32,11 +33,11 @@
 // events marked `read`: `terminal.output` stays on this Machine.
 import { EventEmitter } from 'node:events'
 import type { IpcMainInvokeEvent } from 'electron'
-import { accessOf, IPC_CHANNEL_PREFIX, LINKED_MACHINE_ACCESS, useOf, type ChannelAccess, type ChannelUse, type InvokeChannel, type IpcResult } from '../../shared/ipc/channels'
+import { accessOf, failureReason, handlerFailure, IPC_CHANNEL_PREFIX, LINKED_MACHINE_ACCESS, useOf, type ChannelAccess, type ChannelUse, type InvokeChannel, type IpcResult } from '../../shared/ipc/channels'
 import type { AccessLevel } from '../../shared/ipc/link'
 import type { Client } from '../clients'
 import { registerIpc, type IpcMainLike, type ModuleLoader } from '../ipc/index'
-import { localProjectIn, localProjectRefusal } from './caller'
+import { errorForLinked, localProjectIn, localProjectRefusal } from './caller'
 
 export const LINK_FRAME_SCHEME = 'worfy-link:'
 
@@ -280,7 +281,11 @@ export class LinkIpcAdapter implements IpcMainLike {
       return { ok: false, error: localProjectRefusal(local.name) }
     }
     const event = { senderFrame: { url: linkFrameUrl(peer.machineId) }, sender } as unknown as IpcMainInvokeEvent
-    return (await entry.listener(event, input)) as IpcResult<unknown>
+    const result = (await entry.listener(event, input)) as IpcResult<unknown>
+    if (result.ok) return result
+    // What the handler threw may quote the agent, git or a file: masked (caller.ts). The other refusals are worfy's own words.
+    const reason = failureReason(channel, result.error)
+    return reason === result.error ? result : { ok: false, error: handlerFailure(channel, errorForLinked(input, reason)) }
   }
 }
 

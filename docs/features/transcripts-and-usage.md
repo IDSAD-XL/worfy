@@ -84,7 +84,7 @@ and no diagram of a Session's states.
 
 **Masked values.** A Session's events carry the placeholders Masking put in place of hidden values (`‹API_KEY_1›`), as the
 model got them. The Transcript shows the real values instead, in prompts, the agent's text (prose and code alike) and
-thinking, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
+thinking, and on a question card with its answer, each with a dashed underline and its placeholder in the tooltip. Tool calls show what the agent ran, placeholders and
 all, and so does a link: the address it shows is the one it opens. "As the model saw it" above the log, there while the
 Transcript has masked values, shows the placeholders; Copy takes a message as it is shown. A comment on a quote keeps the
 quote with the placeholders, in its draft too: a selection that starts or ends inside a shown value takes the whole value. The values come from the Session's table in worfy's data folder, so they are back after a restart of

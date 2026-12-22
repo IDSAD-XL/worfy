@@ -374,6 +374,70 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
     })
   })
 
+  it('the state of Autopilot is masked by the table of the Project’s Orchestrator, in a change and as a call answers it (worfy-polish ticket 290)', async () => {
+    const linkedEvents = await linkedClient('link:alpha/1')
+    const sessionId = await settled('the Orchestrator')
+    hide(sessionId)
+    const { autopilotHandlers, sharedAutopilot } = await import('../../src/main/ipc/autopilot')
+    const password = 'hunter2-Zq81'
+    const state = {
+      ...sharedAutopilot().state(PROJECT),
+      message: `The Session failed: password,id\n${password},1`,
+      busy: { turn: true, queued: 0, tasks: [{ id: 't1', type: 'shell', description: ERROR }, { id: 't2', type: null, description: null }] },
+      unknownSideEffects: [{ epic: 'demo', ticket: 4, actions: [`push ${TOKEN}`, 'ls'] }],
+    }
+    const masked = {
+      ...state,
+      message: 'The Session failed: password,id\n‹PASSWORD_1›,1',
+      busy: { turn: true, queued: 0, tasks: [{ id: 't1', type: 'shell', description: MASKED }, { id: 't2', type: null, description: null }] },
+      unknownSideEffects: [{ epic: 'demo', ticket: 4, actions: ['push ‹API_KEY_1›', 'ls'] }],
+    }
+    const changes = (heard: Heard) => heard.flatMap(({ channel, payload }) => (channel === `${IPC_CHANNEL_PREFIX}autopilot.changed` ? [payload] : []))
+    ;(sharedAutopilot() as unknown as { deps: { onChange: (state: unknown) => void } }).deps.onChange(state)
+    expect(changes(stand.windowEvents)).toEqual([state])
+    expect(changes(linkedEvents)).toEqual([masked])
+    const answers = autopilotHandlers(() => ({ state: () => state }) as never)
+    expect(await call('link:alpha/1', 'autopilot.state', { projectId: PROJECT }, answers)).toEqual(masked)
+    expect(await call(1, 'autopilot.state', { projectId: PROJECT }, answers)).toEqual(state)
+    // What the Start Autopilot window says the Orchestrator does now, on the same table.
+    const { autopilotPrepareForLinked } = await import('../../src/main/agent/app-orchestrators')
+    const facts = { project: { id: PROJECT, name: 'demo' }, busy: state.busy } as unknown as Parameters<typeof autopilotPrepareForLinked>[0]
+    expect(autopilotPrepareForLinked(facts)).toEqual({ ...facts, busy: masked.busy })
+    expect(autopilotPrepareForLinked({ ...facts, busy: null })).toEqual({ ...facts, busy: null })
+    // Before its Session runs again: by the table of the one the Node keeps.
+    const { autopilotStateForLinked, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+    const { layoutStore } = await import('../../src/main/layout/store')
+    const node = layoutStore().get(PROJECT).layout.nodes.find((each) => each.kind === 'orchestrator')!
+    layoutStore().apply(PROJECT, { op: 'patchData', id: node.id, data: { sessionId: 'saved-1' } })
+    hide('saved-1', 'Kestrel')
+    vi.spyOn(sharedOrchestrators(), 'liveSession').mockReturnValue(null)
+    expect(autopilotStateForLinked({ ...state, message: `Kestrel ${TOKEN}` }).message).toBe('‹SECRET_1› ‹API_KEY_1›')
+  })
+
+  it('the error a Linked machine’s call ends with is masked, a window’s is not (worfy-polish ticket 290)', async () => {
+    const { default: agent } = await import('../../src/main/ipc/agent')
+    const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
+    const { default: schedules } = await import('../../src/main/ipc/schedules')
+    const { scheduleStore } = await import('../../src/main/schedules/store')
+    vi.spyOn(registry, 'start').mockImplementation(() => {
+      throw new Error(`spawn failed: ${TOKEN}`)
+    })
+    vi.spyOn(scheduleStore(), 'list').mockImplementation(() => {
+      throw new Error(`EACCES ${TOKEN}`)
+    })
+    const adapter = await createLinkIpc({ modules: { './agent.ts': async () => agent, './schedules.ts': async () => schedules }, isLinked: () => true })
+    const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: () => undefined, local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
+    try {
+      peer.setAccess('all')
+      expect(await adapter.call(peer, 'agent.start', { cwd: repo }, 'Studio')).toEqual({ ok: false, error: 'agent.start failed: spawn failed: ‹API_KEY_1›' })
+      // A call that names no Project: any of the list may be in its error.
+      expect(await adapter.call(peer, 'schedules.pause', { id: '22222222-2222-4222-8222-222222222222' }, 'Studio')).toEqual({ ok: false, error: 'schedules.pause failed: EACCES ‹API_KEY_1›' })
+    } finally {
+      peer.close()
+    }
+    await expect(call(1, 'agent.start', { cwd: repo }, agent)).rejects.toThrow(`agent.start failed: spawn failed: ${TOKEN}`)
+  })
+
   it('of the Orchestrator masks its status block, before its Session runs by the table of the one its Node keeps', async () => {
     const sessionId = await settled('the Orchestrator')
     const { orchestratorViewForLinked, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')

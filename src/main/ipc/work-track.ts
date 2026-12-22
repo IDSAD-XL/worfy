@@ -2,35 +2,68 @@
 // period from the app's one Work track service (src/main/work-track/service.ts). Read-only (ADR-0002,
 // ADR-0005): the Journals, the Harness state, the transcripts, git and gh are only read.
 //
-// `project` and `read`: a window on a Linked machine reads the Work track of the Machine the Project is on.
+// `project` and `read`: a window on a Linked machine reads the Work track of the Machine the Project is on, with what the
+// Sessions wrote — their names, the names of their Subagents — and the errors of a gap masked (worfy-polish ticket 290).
 //
 // `workTrack.watch` has the service follow a Day or a Week that holds now for the calling client and push its changes
 // as `workTrack.changed` (worfy-agent-turn ticket 09). The client is held like a window's (ClientHolders): when it is
 // destroyed — a window closed, a Linked machine's access gone off — every period it followed is let go.
-import { workTrackChanged, workTrackRead, workTrackUnwatch, workTrackWatch } from '../../shared/ipc/work-track'
+import { workTrackChanged, workTrackRead, workTrackUnwatch, workTrackWatch, type WorkTrackView } from '../../shared/ipc/work-track'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-events'
 import { ClientHolders, clientOf } from '../clients'
+import { isRemoteCall } from '../link/caller'
+import { projectStore } from '../projects/store'
 import type { WorkTrackService, WorkTrackSignals } from '../work-track/service'
 import type { CanvasSession } from '../work-track/transcripts'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The handlers over a service; the app's (sharedWorkTrack) when the module is loaded. */
-export function workTrackHandlers(service: () => Promise<Pick<WorkTrackService, 'read' | 'watch' | 'unwatch' | 'drop'>>): HandlerModule {
+export function workTrackHandlers(
+  service: () => Promise<Pick<WorkTrackService, 'read' | 'watch' | 'unwatch' | 'drop'>>,
+  projects: () => readonly { readonly id: string; readonly path: string }[] = () => projectStore().list(),
+  sessions: () => MaskedSessions = sharedRegistry,
+): HandlerModule {
+  /** `view` as the caller gets it: for a Linked machine a Session's texts masked by its table, why a gap is there by the Project. */
+  const told = (event: { readonly sender?: unknown }, view: WorkTrackView): WorkTrackView => {
+    if (!isRemoteCall(event)) return view
+    const cwd = projects().find(({ id }) => id === view.projectId)?.path ?? null
+    return linkedAnswer(sessions(), (textsOf) => {
+      // Each turn of a Session is titled by its name: masked once.
+      const known = new Map<string, string>()
+      const text = (id: string | null, words: string): string => {
+        const key = `${id ?? ''}\0${words}`
+        let masked = known.get(key)
+        if (masked === undefined) known.set(key, (masked = textsOf({ id, cwd })((mask) => maskedQuote(mask, words))))
+        return masked
+      }
+      return {
+        ...view,
+        // A fact of no Session — a run, a pull request, a gate — is worfy's own words or GitHub's.
+        facts: view.facts.map((fact) => (fact.session === null ? fact : { ...fact, title: text(fact.session, fact.title) })),
+        sessions: view.sessions.map((session) => ({ ...session, name: text(session.id, session.name) })),
+        gaps: view.gaps.map((gap) => ({ ...gap, why: text(null, gap.why) })),
+        summary: { ...view.summary, gaps: view.summary.gaps.map((gap) => ({ ...gap, why: gap.why.map((why) => text(null, why)) })) },
+      }
+    })
+  }
   /** The client holding each id lets go of every followed period when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => {
     void service().then((work) => work.drop(id))
   })
   return [
-    defineHandler(workTrackRead, async ({ projectId, period, wait }) => (await service()).read(projectId, period, wait === undefined ? {} : { wait })),
+    defineHandler(workTrackRead, async ({ projectId, period, wait }, { event }) => told(event, await (await service()).read(projectId, period, wait === undefined ? {} : { wait }))),
     defineHandler(workTrackWatch, async ({ projectId, period }, { event }) => {
       const client = clientOf(event)
       if (client === undefined) throw new Error('workTrack.watch: the call came from no client')
       if (!holders.hold(client)) throw new Error('workTrack.watch: the client is gone')
-      return (await service()).watch(projectId, period, {
+      const { view: first, live } = await (await service()).watch(projectId, period, {
         id: client.id,
         send: (view) => {
-          if (!client.isDestroyed()) emit(client, workTrackChanged, view)
+          if (!client.isDestroyed()) emit(client, workTrackChanged, told(event, view))
         },
       })
+      return { view: told(event, first), live }
     }),
     defineHandler(workTrackUnwatch, async ({ projectId }, { event }) => {
       const client = clientOf(event)

@@ -26,8 +26,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
 import type { LimitsShareMethod } from '../../../shared/assistant/budget'
-import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
-import { OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
+import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedItem, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
+import { ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
 import type { DutyLook, MemoryRule, ShownItem } from '../../../shared/assistant/duties'
 import { NO_OFFER, type OfferView } from '../../../shared/assistant/intro'
 import type { AssistantProposal } from '../../../shared/assistant/proposals'
@@ -48,6 +48,7 @@ import {
   type WindowProposal,
 } from '../../../shared/assistant/window'
 import type { RatingTarget } from '../../../shared/ipc/assistant'
+import { cutMasked } from '../../agent/session/masking'
 import type { Snooze, WindowState, WindowStateStore } from './store'
 
 const MINUTE = 60_000
@@ -114,7 +115,7 @@ export interface AssistantWindowDeps {
   core(): WindowCore | null
   duties: WindowDuties
   /** The Projects of this Machine; `localOnly` — never seen by a Linked machine (the Demo project, worfy-onboarding 11). */
-  projects(): readonly { id: string; name: string; localOnly?: true }[]
+  projects(): readonly { id: string; name: string; path: string; localOnly?: true }[]
   proposals: WindowProposals
   /** The journal of actions, oldest first. */
   journal(): readonly ActionJournalLine[]
@@ -484,17 +485,25 @@ export class AssistantWindow {
    * of the core's, which may hold a source's text. Reading counts nothing as shown, and nothing of a third Machine goes.
    * A Project local to this Machine (`localOnly`, as ProjectStore.states() leaves it out of a Linked machine's list) and
    * its items stay here, and so do the items of no Project (Limits, a message tied to none): only the items of a Project
-   * the Linked machine may see go, the first LINKED_ITEMS_MAX of them.
+   * the Linked machine may see go, the first LINKED_ITEMS_MAX of them. `maskOf` answers what masks the texts of an item of
+   * the Project at `cwd`; a line cut for the section is masked whole and cut again (worfy-polish ticket 290).
    */
-  waiting(): LinkedWaits {
+  waiting(maskOf: (item: WindowItem, cwd: string | null) => (text: string) => string = () => (text) => text): LinkedWaits {
     const shared = this.deps.projects().filter((project) => project.localOnly !== true)
     const ids = new Set(shared.map((project) => project.id))
+    const wholes = new Map(this.allItems().map((item) => [item.id, item.whole]))
+    const linked = (item: WindowItem): LinkedItem => {
+      const mask = maskOf(item, shared.find((project) => project.id === item.projectId)?.path ?? null)
+      const whole = wholes.get(item.id)
+      const title = mask(whole ?? item.title)
+      return linkedItemOf(item, mask, whole !== undefined && title.length > ITEM_LINE_MAX ? `${cutMasked(title, ITEM_LINE_MAX - 1)}…` : title)
+    }
     return {
       projects: shared.map((project) => ({ id: project.id, name: project.name })),
       items: this.view()
         .items.filter((item) => item.projectId !== null && ids.has(item.projectId))
         .slice(0, LINKED_ITEMS_MAX)
-        .map((item) => ({ ...linkedItemOf(item), id: createHash('sha256').update(item.id).digest('hex').slice(0, 24) })),
+        .map((item) => ({ ...linked(item), id: createHash('sha256').update(item.id).digest('hex').slice(0, 24) })),
     }
   }
 

@@ -14,7 +14,10 @@
 //
 // What is told of a Session outside its events goes the same way (worfy-polish ticket 272): an Ask, a notification, the
 // error on a view (textForLinked). Such a text stands in a line beside others, so when its masking fails the line still
-// goes, with NOT_SHOWN in the text's place.
+// goes, with NOT_SHOWN in the text's place. An answer made of many such texts — the Assistant's items, a Run's timeline,
+// the history of a Schedule, the state of Autopilot — goes through linkedAnswer, and the error of a call through
+// errorTextForLinked (ticket 290).
+import { isAbsolute } from 'node:path'
 import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
@@ -153,6 +156,100 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
   }
 }
 
+/** Gives the text `words` makes of an owner's texts, as a Linked machine gets it: masked, or NOT_SHOWN when that fails. */
+export type LinkedText = (words: Words) => string
+
+/**
+ * An answer for a Linked machine that quotes many texts: `make` builds it with the LinkedText of each owner it names.
+ * One masker serves all the texts of an owner, so a value has one name in the whole answer, and its table is read and
+ * saved once. No await inside `make` (HistoryMasker).
+ */
+export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner: TextOwner) => LinkedText) => T): T {
+  const plain: LinkedText = (words) => words((text) => text)
+  if (!masks(sessions)) return make(() => plain)
+  const maskers = new Map<string, HistoryMasker>()
+  const texts = new Map<string, LinkedText>()
+  const failed = (error: unknown): string => {
+    console.warn('[masking] a text was not sent to a Linked machine', error)
+    return NOT_SHOWN
+  }
+  const answer = make((owner) => {
+    const key = JSON.stringify([owner.id, owner.cwd])
+    let text = texts.get(key)
+    if (text === undefined) {
+      let refused = false
+      text = (words) => {
+        // Told once: what failed for one text of the owner fails for each.
+        if (refused) return NOT_SHOWN
+        try {
+          let masker = maskers.get(key)
+          if (masker === undefined) maskers.set(key, (masker = maskerOf(sessions, owner)))
+          const own = masker
+          return words((each) => own.text(each))
+        } catch (error) {
+          refused = true
+          return failed(error)
+        }
+      }
+      texts.set(key, text)
+    }
+    return text
+  })
+  for (const masker of maskers.values()) {
+    try {
+      masker.save()
+    } catch (error) {
+      // The answer holds the names all the same: only the chat of this Machine does not know the new ones.
+      console.warn('[masking] the values found in an answer for a Linked machine were not saved', error)
+    }
+  }
+  return answer
+}
+
+/**
+ * `text` masked, when it was put together before it came here: words of worfy's may stand before what it quotes
+ * (`session-error: password,id` and a row under it), and a table is known by its first line. So what follows each `: ` of
+ * the first line is masked alone too; a placeholder is never masked again.
+ */
+export function maskedQuote(mask: (text: string) => string, text: string): string {
+  let masked = mask(text)
+  for (let at = masked.indexOf(': '); at !== -1 && at < masked.indexOf('\n'); at = masked.indexOf(': ', at + 2)) masked = masked.slice(0, at + 2) + mask(masked.slice(at + 2))
+  return masked
+}
+
+/** A Project as a call from a Linked machine names it. */
+export interface NamedProject {
+  readonly id?: string
+  readonly path: string
+}
+
+/** The fields of a call's input that name a folder in a Project. */
+const FOLDER_KEYS = ['projectRoot', 'root', 'cwd', 'path', 'project'] as const
+
+/** Whether the Masking of a Project holds in the folder `path`; so when its settings cannot be read, and the text is then not shown. */
+function inProject(sessions: MaskedSessions, path: string): boolean {
+  try {
+    return sessions.masking === null || sessions.masking.settings(path) !== null
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The error of a call from a Linked machine, as it gets it: masked by the Session the call's input names, else by the
+ * Project it names. A call that names neither (`schedules.pause`), or a folder of no Project (a relative one names none),
+ * may fail with a text of any of `projects`: it is masked by each in turn.
+ */
+export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
+  const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
+  const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))
+  const folder = FOLDER_KEYS.map((key) => fields[key]).find((path): path is string => typeof path === 'string' && isAbsolute(path) && inProject(sessions, path))
+  const cwd = project?.path ?? folder ?? null
+  const owners: TextOwner[] = cwd !== null || (id !== null && sessions.find(id) !== undefined) ? [{ id, cwd }] : projects.map(({ path }) => ({ id: null, cwd: path }))
+  return owners.reduce((text, owner) => textForLinked(sessions, owner, (mask) => maskedQuote(mask, text)), error)
+}
+
 /** The texts of a Session Node's or an Orchestrator's view that are not worfy's own. */
 interface ViewTexts {
   error: string | null
@@ -201,16 +298,17 @@ function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenR
 /**
  * The answers a Linked machine gave to the question request `requestId` as the agent wrote the question: the labels it
  * offered — the Linked machine picked among masked ones (requestsForLinked), and the Session takes only its own — and the
- * values the typed answer names (openedAnswer).
+ * typed answer masked (Session.maskedAnswer), then with the values it names of the question (openedAnswer).
  */
 export function picksFromLinked(sessions: MaskedSessions, session: Session, requestId: string, picks: readonly QuestionPick[]): QuestionPick[] {
   const request = session.openRequests().find((each) => each.requestId === requestId)
   if (request?.type !== 'question_request') return [...picks]
   return picks.map((pick, index) => {
     const labels = request.questions[index]?.options.map((option) => option.label) ?? []
+    const other = session.maskedAnswer(pick.other)
     return {
       selected: pick.selected.map((label) => fromLinked(sessions, session, label, labels)),
-      other: pick.other === null ? null : openedAnswer(sessions, session, request, pick.other),
+      other: other === null ? null : openedAnswer(sessions, session, request, other),
     }
   })
 }

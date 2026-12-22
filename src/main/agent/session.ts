@@ -115,7 +115,7 @@
 // send() is the one point of Masking (worfy-prompt-privacy ticket 03, session/masking.ts): each message — from the
 // input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
 // shown in the `prompt` event or given to the driver, so the queue, the events and both drivers see only
-// placeholders. A side question is masked the same way.
+// placeholders. A side question is masked the same way, and so is what is typed into "Other" of a question (answerQuestion).
 //
 // Every process of the Orchestrator's Session (launch.orchestrator, worfy-adaptive-rules ticket 15) starts with
 // WORFY_STATUS_BY_APP=1 among the variables of its start (SessionStart.environment), on either Vendor, attended or
@@ -734,10 +734,19 @@ export class Session {
     return this.permissions.parked
   }
 
-  /** The user's picks for an open question request (null: "Decline"); false when it is no longer open. */
-  answerQuestion(requestId: string, picks: readonly QuestionPick[] | null): boolean {
+  /**
+   * The user's picks for an open question request (null: "Decline"); false when it is no longer open. What was typed into
+   * "Other" is masked as a message is (worfy-polish ticket 290); a label picked is the agent's own. `masked`: it was
+   * already, where a Linked machine's answer is read (picksFromLinked), which opens a value the question itself holds.
+   */
+  answerQuestion(requestId: string, picks: readonly QuestionPick[] | null, { masked = false } = {}): boolean {
     this.assertOpen()
-    return this.permissions.answerQuestion(requestId, picks)
+    return this.permissions.answerQuestion(requestId, masked ? picks : (picks?.map((pick) => ({ ...pick, other: this.maskedAnswer(pick.other) })) ?? null))
+  }
+
+  /** `other`, typed into the "Other" field of a question, as the agent gets it. */
+  maskedAnswer(other: string | null): string | null {
+    return other === null || this.masker === null ? other : this.masker.paste(other, this.maskingId())
   }
 
   /**

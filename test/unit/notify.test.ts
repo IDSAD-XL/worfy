@@ -1206,7 +1206,7 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
     const opened: TicketNote[] = []
     const display = new NoteDisplay<TicketNote>({ focused: () => h.focused(), show: (note, click) => shown.push({ note, click }), open: (note) => opened.push(note), now: () => h.now() })
     // This Machine is "Mac" and has no Linked machine: a wait for the owner or for "Mac" shows here.
-    const tickets = new TicketNotes(display, { machines: () => ({ self: 'Mac', linked: [] }) }, () => [{ path: ROOT }])
+    const tickets = new TicketNotes(display, { machines: () => ({ self: 'Mac', linked: [] }) }, NO_MASKING, () => [{ path: ROOT }])
     return { focus: h.focus, wait: h.wait, shown, opened, notices: new WaitsNotices(tickets) }
   }
 
@@ -1817,12 +1817,12 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
     const projects = options.projects ?? [MAC_PROJECT]
     const keys = options.keys ?? { [MAC_ROOT]: MAC_KEY }
     const display = new NoteDisplay<TicketNote>({ focused: () => false, show: (note, click) => shown.push({ note, click }), open: (note) => opened.push(note), now: () => now })
-    const link = { sendTicket: (note: SharedTicketNote, to: 'all' | readonly string[]) => sent.push({ note, to }), machines: () => ({ self, linked: options.linked ?? [] }) }
+    const link = { sendTicket: (note: () => SharedTicketNote, to: 'all' | readonly string[]) => sent.push({ note: note(), to }), machines: () => ({ self, linked: options.linked ?? [] }) }
     const matchKey = async (root: string, id: string) => {
       reads.push(root)
       return keys[root] ?? projectMatchKey({ id, origin: null, repoPath: null })
     }
-    const tickets = new TicketNotes(display, link, () => projects, matchKey, undefined, () => now)
+    const tickets = new TicketNotes(display, link, NO_MASKING, () => projects, matchKey, undefined, () => now)
     const notices = new WaitsNotices(tickets)
     return {
       shown,
@@ -2024,7 +2024,7 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
 
   it(`remembers the last ${RECEIVED_LIMIT} waits: the oldest is forgotten and shows again, the next oldest does not`, async () => {
     const shown: TicketNote[] = []
-    const tickets = new TicketNotes({ show: (note) => shown.push(note) }, { machines: () => ({ self: 'Linux box', linked: [] }) }, () => [], async () => 'unused')
+    const tickets = new TicketNotes({ show: (note) => shown.push(note) }, { machines: () => ({ self: 'Linux box', linked: [] }) }, NO_MASKING, () => [], async () => 'unused')
     for (let index = 0; index <= RECEIVED_LIMIT; index++) await tickets.receive('mac', shared(MAC_KEY, 'e', 1, `wait-${index}`))
     expect(shown).toHaveLength(RECEIVED_LIMIT + 1)
     await tickets.receive('mac', shared(MAC_KEY, 'e', 1, 'wait-1'))
@@ -2099,7 +2099,8 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
       const reads: string[] = []
       const tickets = new TicketNotes(
         { show: () => undefined },
-        { sendTicket: (note) => sent.push(note), machines: () => ({ self: 'Mac', linked: [{ id: 'pc', name: 'Windows PC' }] }) },
+        { sendTicket: (note) => sent.push(note()), machines: () => ({ self: 'Mac', linked: [{ id: 'pc', name: 'Windows PC' }] }) },
+        NO_MASKING,
         () => [MAC_PROJECT],
         async (root) => {
           reads.push(root)
@@ -2127,7 +2128,7 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
       const shown: TicketNote[] = []
       let fail = true
       const reads: string[] = []
-      const tickets = new TicketNotes({ show: (note) => shown.push(note) }, { machines: () => ({ self: 'Windows PC', linked: [{ id: 'mac', name: 'Mac' }] }) }, () => [PC_PROJECT], async (root) => {
+      const tickets = new TicketNotes({ show: (note) => shown.push(note) }, { machines: () => ({ self: 'Windows PC', linked: [{ id: 'mac', name: 'Mac' }] }) }, NO_MASKING, () => [PC_PROJECT], async (root) => {
         reads.push(root)
         if (fail) throw new Error('timed out')
         return PC_KEY

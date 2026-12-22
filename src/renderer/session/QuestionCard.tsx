@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import { invoke } from '../ipc'
@@ -11,6 +11,7 @@ import { DontAskAgain } from './DontAskAgain'
 import type { QuestionRequestEvent } from './open-requests'
 import { answersWithEnter } from './question-keys'
 import { useSessionLog } from './store'
+import { MaskingContext, maskedText, placeholdersIn, unmask, type MaskedValues } from './transcript-view'
 import './question-card.css'
 
 // Questions with answer options in the transcript (worfy-ui ticket 17): what Claude Code asks with
@@ -33,6 +34,11 @@ import './question-card.css'
 // «Don't ask this again» (DontAskAgain.tsx, worfy-habits ticket 07) is on the card of a live Session while it is open
 // and once it is answered, with the answer: it drafts a Habit from the questions for the chip of the input field. A
 // card read back from history or in a Product Session's chat (ResolvedQuestions) has none.
+//
+// With Masking the question and the answer carry placeholders, as every text the model reads or writes; the card shows
+// the real values behind them the way a message does (MaskingContext, worfy-polish ticket 290). What goes to main is the
+// option's label as the agent wrote it. The draft of a Habit is asked for with the placeholders — a model writes it —
+// and what the person typed is put back into it in this window.
 
 type Resolution = Extract<AgentEvent, { type: 'question_resolved' }>
 
@@ -80,6 +86,7 @@ const sent = (picks: readonly QuestionPick[]): QuestionPick[] => picks.map(({ se
 
 /** The text of an option button: its key, its mark, its label and description. */
 function OptionText({ option, index, multi }: { option: Question['options'][number]; index: number; multi: boolean }) {
+  const { shown } = useContext(MaskingContext)
   return (
     <>
       <span className="w-question__key w-mono" aria-hidden="true">
@@ -87,8 +94,8 @@ function OptionText({ option, index, multi }: { option: Question['options'][numb
       </span>
       <span className="w-question__mark" aria-hidden="true" data-multi={multi} />
       <span className="w-question__label">
-        <span className="w-question__name">{option.label}</span>
-        {option.description !== '' ? <span className="w-question__description">{option.description}</span> : null}
+        <span className="w-question__name">{maskedText(option.label, shown)}</span>
+        {option.description !== '' ? <span className="w-question__description">{maskedText(option.description, shown)}</span> : null}
       </span>
     </>
   )
@@ -109,17 +116,23 @@ export interface ResolvedQuestionsProps {
  * Product Session draws a question answered before Resume with it too (worfy-polish ticket 147).
  */
 export function ResolvedQuestions(props: ResolvedQuestionsProps) {
-  return resolvedRow(props)
+  return resolvedRow(props, useContext(MaskingContext).shown)
 }
 
 /** The questions of a card as one text, for a Habit's draft. */
 const asked = (questions: readonly Question[]): string => questions.map((each) => each.question).join('\n')
 
+/** The values the person typed into an answer: behind its placeholders, but for those the options the agent offered carry. */
+function typedValues(questions: readonly Question[], answers: Readonly<Record<string, string>>, values: MaskedValues): MaskedValues {
+  const offered = placeholdersIn(questions.flatMap((each) => each.options.map((option) => option.label)))
+  return new Map([...placeholdersIn(Object.values(answers))].flatMap((placeholder) => (values.has(placeholder) && !offered.has(placeholder) ? [[placeholder, values.get(placeholder)!] as const] : [])))
+}
+
 /**
- * The resolved card's row; a plain function, so a card that resolves keeps its element (QuestionCard). `action`: what
- * goes under the outcome (a live card's «Don't ask this again»).
+ * The resolved card's row; a plain function, so a card that resolves keeps its element (QuestionCard). `shown`: the real
+ * values it shows; `action`: what goes under the outcome (a live card's «Don't ask this again»).
  */
-function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestionsProps, action: ReactNode = null) {
+function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestionsProps, shown: MaskedValues, action: ReactNode = null) {
   return (
     <div className="w-tr__row" data-testid="question-card" data-request-id={requestId} data-resolution={outcome ?? 'open'}>
       <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
@@ -128,10 +141,10 @@ function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestio
           <ol className="w-question__answers">
             {questions.map((each) => (
               <li key={each.question} className="w-question__answer" data-testid="question-answer">
-                {each.header !== '' ? <span className="w-question__chip w-mono">{each.header}</span> : null}
-                <span className="w-question__asked">{each.question}</span>
+                {each.header !== '' ? <span className="w-question__chip w-mono">{maskedText(each.header, shown)}</span> : null}
+                <span className="w-question__asked">{maskedText(each.question, shown)}</span>
                 <span className="w-question__given" data-testid="question-answer-text">
-                  {answers !== null && Object.hasOwn(answers, each.question) ? answers[each.question] : '—'}
+                  {answers !== null && Object.hasOwn(answers, each.question) ? maskedText(answers[each.question] ?? '', shown) : '—'}
                 </span>
               </li>
             ))}
@@ -149,6 +162,7 @@ function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestio
 export function QuestionCard({ request, sessionId, projectId }: QuestionCardProps) {
   const resolution = useResolution(sessionId, request.requestId)
   const readOnly = useReadOnly()
+  const masking = useContext(MaskingContext)
   const { questions } = request
   const [picks, setPicks] = useState<QuestionPick[]>(() => questions.map(() => EMPTY))
   const [step, setStep] = useState(0)
@@ -216,8 +230,11 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
   if (!open) {
     const answers = resolution?.answers ?? null
     // An answered card drafts with the answer; a declined or cancelled one has nothing to learn from.
-    const action = resolution?.outcome === 'answered' && sessionId !== null ? <DontAskAgain projectId={projectId} question={asked(questions)} answer={answers === null ? null : Object.values(answers).join('\n')} /> : null
-    return resolvedRow({ requestId: request.requestId, questions, answers, outcome: resolution?.outcome ?? null }, action)
+    const action =
+      resolution?.outcome === 'answered' && sessionId !== null ? (
+        <DontAskAgain projectId={projectId} question={asked(questions)} answer={answers === null ? null : Object.values(answers).join('\n')} typed={typedValues(questions, answers ?? {}, masking.values)} />
+      ) : null
+    return resolvedRow({ requestId: request.requestId, questions, answers, outcome: resolution?.outcome ?? null }, masking.shown, action)
   }
 
   const shown = pointed ?? pick.selected.at(-1) ?? null
@@ -260,25 +277,25 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
                     aria-current={index === step ? 'step' : undefined}
                     onClick={() => go(index)}
                   >
-                    {each.header !== '' ? each.header : `${index + 1}`}
+                    {each.header !== '' ? maskedText(each.header, masking.shown) : `${index + 1}`}
                   </button>
                 ))}
               </span>
             ) : question.header !== '' ? (
               <span className="w-question__chip w-mono" data-testid="question-header">
-                {question.header}
+                {maskedText(question.header, masking.shown)}
               </span>
             ) : null}
           </div>
           <div className="w-question__text" data-testid="question-text">
-            {question.question}
+            {maskedText(question.question, masking.shown)}
           </div>
           <div className={`w-question__body${previews ? ' w-question__body--preview' : ''}`}>
             {/* The options and the "Other" field, one column. The options are a group of their own, in the
                 same column class, so the arrows of the group never reach the field (worfy-ui-kit ticket 14). */}
             <div className="w-question__options">
               {question.multiSelect ? (
-                <div className="w-question__options" role="group" aria-label={question.question}>
+                <div className="w-question__options" role="group" aria-label={unmask(question.question, masking.shown)}>
                   {question.options.map((option, index) => {
                     const chosen = pick.selected.includes(option.label)
                     return (
@@ -300,7 +317,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
                 // One choice: the kit's RadioGroup, Tab enters it in one step and the arrows move the choice.
                 <RadioGroup
                   className="w-question__options"
-                  aria-label={question.question}
+                  aria-label={unmask(question.question, masking.shown)}
                   value={pick.selected[0] ?? null}
                   readOnly={hint !== null}
                   onValueChange={(label: string) => change(toggled(question, pick, label))}
@@ -336,7 +353,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
             </div>
             {previews ? (
               <div className="w-question__preview w-mono" data-testid="question-preview" data-empty={preview === null} ref={previewBox} onBlur={(event) => (event.currentTarget.contains(event.relatedTarget) ? undefined : setPointed(null))}>
-                {preview !== null ? <Markdown text={preview} projectId={projectId} /> : <span className="w-question__preview-hint">Point at an option to see its preview</span>}
+                {preview !== null ? <Markdown text={preview} projectId={projectId} rehypePlugins={masking.rehypePlugins} /> : <span className="w-question__preview-hint">Point at an option to see its preview</span>}
               </div>
             ) : null}
           </div>

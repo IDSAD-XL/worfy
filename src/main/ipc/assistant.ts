@@ -5,7 +5,8 @@
 // reveals the section in it (AssistantReveal). Settings → Assistant (ticket 15) reads its view and changes the duties
 // and the checks through AssistantSettingsPanel (src/main/assistant/settings/app.ts); Apply and Undo (ticket 25) under a
 // card «before → after» are the section's own functions. `assistant.waiting` is the one channel a Linked machine reaches (worfy-assistant
-// ticket 18): it reads what waits here, and the link adapter answers it by the caller's access level.
+// ticket 18): it reads what waits here, and the link adapter answers it by the caller's access level. The texts of the items
+// go there masked, by the table of the Session an item is about or by the Project's detectors (worfy-polish ticket 290).
 import {
   assistantApply,
   assistantCardClosed,
@@ -28,6 +29,8 @@ import {
   assistantUndo,
   assistantWaiting,
 } from '../../shared/ipc/assistant'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-events'
 import { appAssistantIntro } from '../assistant/intro/app'
 import type { AssistantIntro } from '../assistant/intro/intro'
 import { appAssistantSettings, type AssistantSettingsPanel } from '../assistant/settings/app'
@@ -35,6 +38,7 @@ import { appAssistantReveal, appAssistantWindow } from '../assistant/window/app'
 import type { AssistantReveal } from '../assistant/window/reveal'
 import type { AssistantWindow } from '../assistant/window/view'
 import { clientOf, type Client } from '../clients'
+import { isRemoteCall } from '../link/caller'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /**
@@ -46,6 +50,7 @@ export function assistantHandlers(
   reveal: () => AssistantReveal<Client> = appAssistantReveal,
   settings: () => AssistantSettingsPanel = appAssistantSettings,
   intro: () => Pick<AssistantIntro, 'answer'> = appAssistantIntro,
+  sessions: () => MaskedSessions = sharedRegistry,
 ): HandlerModule {
   const subscribed = new WeakSet<Client>()
   return [
@@ -92,7 +97,15 @@ export function assistantHandlers(
       section().send(text)
       return {}
     }),
-    defineHandler(assistantWaiting, () => section().waiting()),
+    defineHandler(assistantWaiting, (_input, { event }) => {
+      if (!isRemoteCall(event)) return section().waiting()
+      return linkedAnswer(sessions(), (textsOf) =>
+        section().waiting(({ subject }, cwd) => {
+          const text = textsOf({ id: subject.kind === 'session' ? subject.id : null, cwd })
+          return (words) => text((mask) => maskedQuote(mask, words))
+        }),
+      )
+    }),
     defineHandler(assistantApply, ({ proposalId }) => {
       section().apply(proposalId)
       return {}

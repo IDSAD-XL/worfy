@@ -32,7 +32,8 @@
 // above, and hands each note to two places — its own display, and the connected Linked machines it
 // shares its Projects with (src/main/link/notes.ts). Its own focus does not hold the note back from
 // them. What the note quotes of the agent goes to them masked, as the live events of the Session do, and is shown here as
-// it is (textForLinked, src/main/agent/client-events.ts; worfy-polish ticket 272). Every Machine shows a note by its own rules (NoteDisplay): the focus of its own worfy
+// it is (textForLinked, src/main/agent/client-events.ts; worfy-polish ticket 272); so does the reason a Ticket's note
+// carries (ticket 290). Every Machine shows a note by its own rules (NoteDisplay): the focus of its own worfy
 // window, and its own 10 s per Session, counted by Machine and Session. Nothing of that passes
 // between Machines, and neither does the OS's Focus mode ("do not disturb"): each Machine shows the
 // banner of its own OS, so its own Focus applies to it. worfy has no switch of its own for it. A
@@ -164,8 +165,8 @@ export interface SharedTicketNote {
 
 /** Where the notes of this Machine's Tickets go besides its own display (src/main/link/notes.ts). */
 export interface TicketLink {
-  /** Sends a Ticket's note to the Linked machines `to` names, every one for 'all', of those that may get it. */
-  sendTicket(note: SharedTicketNote, to: 'all' | readonly string[]): void
+  /** Sends the Ticket's note `note` gives to the Linked machines `to` names, every one for 'all', of those that may get it; not asked while none may. */
+  sendTicket(note: () => SharedTicketNote, to: 'all' | readonly string[]): void
   /** Calls `handler` with each Ticket's note a Linked machine sends; answers the function that stops it. */
   receiveTicket(handler: (machineId: string, note: SharedTicketNote) => void): () => void
   /** This Machine's name (null before the link started) and the Linked machines', as Settings → Machines shows them. */
@@ -512,6 +513,8 @@ export class TicketNotes {
   constructor(
     private readonly display: { show(note: TicketNote): void },
     private readonly link: Partial<TicketLink> | undefined,
+    /** What masks the body for a Linked machine: a Blocked reason or a title may quote a value. */
+    private readonly sessions: MaskedSessions,
     private readonly projects: () => readonly ListedProject[],
     /** The match key of a Project (src/main/autopilot/origin.ts); read with git by default. */
     private readonly matchKey: (root: string, id: string) => Promise<string> = readProjectMatchKey,
@@ -561,10 +564,11 @@ export class TicketNotes {
       (match) =>
         // The texts are clipped as a Session's note is, and the wait goes as a hash: a long Blocked
         // reason (part of the key of a wait without a Status time) would put the note outside the schema.
-        link.sendTicket?.(
-          { title: clip(note.title), body: clip(note.body), project: { id, name: name ?? id, match }, epic: note.ticket.epic, num: note.ticket.num, wait: sha256(note.wait) },
-          to.linked,
-        ),
+        link.sendTicket?.(() => {
+          // Masked whole, then clipped; the title is worfy's own words.
+          const body = textForLinked(this.sessions, { id: null, cwd: project.path }, (mask) => mask(note.body))
+          return { title: clip(note.title), body: clip(body, cutMasked), project: { id, name: name ?? id, match }, epic: note.ticket.epic, num: note.ticket.num, wait: sha256(note.wait) }
+        }, to.linked),
       (error: unknown) => this.warn(`[waits-notify] ${note.ticket.epic} ${note.ticket.num}: the note did not go to the Linked machines`, error),
     )
     return true
@@ -1051,7 +1055,7 @@ export function installNotifications(
   let stopWaits: (() => void) | undefined
   let stopTickets: (() => void) | undefined
   if (waits !== undefined) {
-    const tickets = new TicketNotes(new NoteDisplay<TicketNote>(waits.deps ?? electronNotifyDeps), link, waits.projects, waits.matchKey)
+    const tickets = new TicketNotes(new NoteDisplay<TicketNote>(waits.deps ?? electronNotifyDeps), link, registry, waits.projects, waits.matchKey)
     stopWaits = installWaitsNotifications(waits.hub, waits.projects, tickets)
     stopTickets = link?.receiveTicket?.((machineId, note) => void tickets.receive(machineId, note))
   }

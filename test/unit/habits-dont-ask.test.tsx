@@ -16,12 +16,15 @@ import { foldTranscript } from '../../src/renderer/session/fold'
 
 const PROJECT = 'p1'
 const SESSION = 's'
+const MASKED = { vendor: 'claude' as const, id: SESSION }
 const QUESTION = 'Port 3000 is busy (pid 4242). Should I kill that process and start the server?'
 const DRAFT = 'If the port you need is busy, kill the process on it and go on without asking.'
 
 const asked: { channel: string; input: Record<string, unknown> }[] = []
 const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let habits: Habit[]
+/** The Session's table, as `agent.maskingTable` answers it. */
+let table: Record<string, string>
 /** What habits.propose answers: a draft, or a refusal of main (its message). */
 let proposal: { text: string } | string
 /** Set: main holds the answer of habits.propose back until it is called. */
@@ -54,6 +57,7 @@ beforeEach(() => {
   proposal = { text: DRAFT }
   hold = false
   answerProposal = () => undefined
+  table = {}
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
       case 'habits.list':
@@ -65,6 +69,8 @@ beforeEach(() => {
       }
       case 'habits.propose':
         return typeof proposal === 'string' ? undefined : proposal
+      case 'agent.maskingTable':
+        return { values: { ...table } }
       case 'agent.answerQuestion':
         return { answered: true }
       default:
@@ -130,7 +136,7 @@ async function mount(events: readonly AgentEvent[], { chip = true, product = fal
     const log = useSessionLog(SESSION)
     return (
       <ProductSessionContext value={product}>
-        <Transcript events={log.events} sessionId={SESSION} projectId={PROJECT} />
+        <Transcript events={log.events} sessionId={SESSION} projectId={PROJECT} masking={MASKED} />
       </ProductSessionContext>
     )
   }
@@ -322,6 +328,34 @@ describe('«Don\'t ask this again» on a question card', () => {
     await mount([prompt('add a cache'), questionRequest, { type: 'question_resolved', requestId: 'q-1', outcome: 'declined', answers: {} }])
     expect(screen.getByTestId('question-card').dataset['resolution']).toBe('declined')
     expect(actions()).toEqual([])
+  })
+})
+
+// worfy-polish ticket 290: a Habit is kept on this computer, and holds the owner's real words; the model that writes the
+// draft gets the placeholders of the answer.
+describe('the draft of an answer with masked values', () => {
+  const EMAIL = 'anna.made-up@example.com'
+  const TARGET = { question: 'Who gets the report?', header: 'Report', multiSelect: false, options: [{ label: 'The holder of ‹API_KEY_1›', description: '', preview: null }] }
+  const CHANNEL = { ...DATABASE, question: 'Where is ‹HOST_1› written down?' }
+  const answered: AgentEvent[] = [
+    prompt('send the report'),
+    { type: 'question_request', requestId: 'q-1', toolUseId: 'toolu_q', questions: [TARGET, CHANNEL] },
+    { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [TARGET.question]: 'The holder of ‹API_KEY_1›', [CHANNEL.question]: 'mail ‹EMAIL_1›' } },
+  ]
+
+  beforeEach(() => {
+    table = { '‹EMAIL_1›': EMAIL, '‹API_KEY_1›': 'made-up-key', '‹HOST_1›': 'db.example.com' }
+  })
+
+  it.each([false, true])('puts back what the owner typed, not what the agent wrote; «As the model saw it»: %s', async (modelView) => {
+    proposal = { text: 'Mail ‹EMAIL_1› with ‹API_KEY_1› about ‹HOST_1›.' }
+    await mount(answered)
+    if (modelView) fireEvent.click(screen.getByRole('button', { name: 'As the model saw it' }))
+    await press(actions()[0]!)
+    expect(newField().value).toBe(`Mail ${EMAIL} with ‹API_KEY_1› about ‹HOST_1›.`)
+    expect(asked.filter((each) => each.channel === 'habits.propose').map((each) => each.input)).toEqual([
+      { question: `${TARGET.question}\n${CHANNEL.question}`, answer: 'The holder of ‹API_KEY_1›\nmail ‹EMAIL_1›' },
+    ])
   })
 })
 

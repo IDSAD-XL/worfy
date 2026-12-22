@@ -16,6 +16,7 @@ import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { pauseReasonText, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
 import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
+import { NO_MASKING } from '../no-masking'
 import { removeTestTree } from '../remove'
 
 /** What the open window of this Machine got. */
@@ -601,8 +602,8 @@ describe('the channels', () => {
   const MACHINE = { id: '22222222-2222-4222-8222-222222222222', name: 'mac' }
   const LINKED = '33333333-3333-4333-8333-333333333333'
   const PROJECTS = [
-    { id: 'worfy-0000000a' },
-    { id: 'demo-0000000d', localOnly: true as const },
+    { id: 'worfy-0000000a', path: '/worfy' },
+    { id: 'demo-0000000d', path: '/demo', localOnly: true as const },
   ]
 
   /** The Schedules Run now was asked for, in order; `runNowAnswer` is what it answers. */
@@ -629,7 +630,7 @@ describe('the channels', () => {
   }
 
   const handlers = (): HandlerModule =>
-    schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, now: () => clock })
+    schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, now: () => clock })
 
   /** A call from a window of this Machine, with the channel's schemas on both sides. */
   async function call(name: string, input: unknown): Promise<unknown> {
@@ -785,7 +786,7 @@ describe('the channels', () => {
     for (const [name, expected] of [['x'.repeat(5_000), 'x'.repeat(100)], ['two\nlines', 'two lines'], ['\u0000 ', 'a linked machine'], [undefined, 'a linked machine']] as const) {
       const id = store.create(fields({ name: randomUUID() }), FORM).id
       const ipc = await createLinkIpc({
-        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, machineName: () => name, runNow, removeWorktree, now: () => clock })) },
+        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: () => name, runNow, removeWorktree, now: () => clock })) },
         isLinked: () => true,
       })
       const peer = new LinkPeer({ machineId: LINKED, describe: () => 'linked', push: () => undefined, local: () => ({ ...MACHINE, protocol: 1, build: '1' }), warn: () => undefined })

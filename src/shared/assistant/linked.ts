@@ -62,15 +62,16 @@ const cut = (value: string, max: number): string => redactSecrets(value).slice(0
 
 /**
  * An item of this Machine's section as a Linked machine reads it: words and times, nothing to act with. Long text is cut
- * to the schema's bounds, so one long line never voids the answer.
+ * to the schema's bounds, so one long line never voids the answer. `mask` hides what the Masking of the Project knows
+ * (worfy-polish ticket 290) in what is not worfy's own; `title`: the item's line, made by the caller.
  */
-export function linkedItemOf(item: WindowItem): LinkedItem {
+export function linkedItemOf(item: WindowItem, mask: (text: string) => string = (text) => text, title: string = mask(item.title)): LinkedItem {
   return {
     id: item.id,
-    title: cut(item.title, LINKED_TITLE_MAX),
+    title: cut(title, LINKED_TITLE_MAX),
     source: item.source,
     sourceLabel: cut(item.sourceLabel, 200),
-    subject: { kind: item.subject.kind, label: cut(item.subject.label, 2_000) },
+    subject: { kind: item.subject.kind, label: cut(mask(item.subject.label), 2_000) },
     kind: item.kind,
     projectId: item.projectId,
     projectName: item.projectName === null ? null : cut(item.projectName, 500),
@@ -78,6 +79,6 @@ export function linkedItemOf(item: WindowItem): LinkedItem {
     urgent: item.urgent,
     startedAt: item.startedAt,
     lastAt: item.lastAt,
-    outside: item.outside === null ? null : { author: cut(item.outside.author, 500), at: cut(item.outside.at, 100), url: cut(item.outside.url, 2_000) },
+    outside: item.outside === null ? null : { author: cut(mask(item.outside.author), 500), at: cut(item.outside.at, 100), url: cut(mask(item.outside.url), 2_000) },
   }
 }

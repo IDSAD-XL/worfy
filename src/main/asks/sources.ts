@@ -137,14 +137,17 @@ export interface AskNodeParts {
 
 const STOP_REASONS: ReadonlySet<string> = new Set(AUTOPILOT_STOP_REASONS)
 
-/** What an open request of a Session asks, in words: the question now, or the command or action whole. */
+/** What an open request of a Session asks, in words: the question now, the command or action whole, or the network access Codex asks for. */
 export function requestOf(event: OpenRequestEvent, now: number): AskSourceRequest {
   const at = event.at ?? now
   if (event.type === 'question_request') return { requestId: event.requestId, type: 'question', at, text: event.questions[0]?.question ?? '' }
-  const input = event.input as { command?: unknown } | null
+  const input = event.input as { command?: unknown; network?: { host?: unknown; protocol?: unknown } | null } | null
   const command = typeof input?.command === 'string' ? input.command : null
   const asked = { requestId: event.requestId, type: 'permission' as const, at }
-  return command !== null ? { ...asked, text: command, tool: event.toolName } : { ...asked, text: event.title ?? event.description ?? event.toolName }
+  if (command !== null) return { ...asked, text: command, tool: event.toolName }
+  const text = event.title ?? event.description ?? event.toolName
+  const host = input?.network?.host
+  return typeof host === 'string' ? { ...asked, text, network: { host, protocol: String(input?.network?.protocol) } } : { ...asked, text }
 }
 
 /**

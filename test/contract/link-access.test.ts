@@ -44,6 +44,7 @@ import type { LayoutOpInput } from '../../src/shared/layout/types'
 import { LinkBench, type BenchMachine } from './link-bench'
 import { PROFILE_VARS, windowsProfileEnv } from '../windows-profile'
 import { nodeScript } from '../harness-node'
+import { NO_MASKING } from '../no-masking'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -192,6 +193,8 @@ const startedIn: string[] = []
 /** A Session registry that starts nothing: the real agent handlers run over it. */
 const sessions = new Map<string, { cwd: string }>()
 const fakeSessions = {
+  // Without Masking: a refusal reaches the Linked machine word for word.
+  ...NO_MASKING,
   start: (cwd: string) => {
     calls.agentStart += 1
     startedIn.push(cwd)

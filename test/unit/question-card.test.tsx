@@ -46,6 +46,8 @@ const CHECKS = {
   ],
 }
 
+const MASKED = { vendor: 'claude' as const, id: 's1' }
+
 const request = (questions: Request['questions'] = [DATABASE], requestId = 'q-1'): Request => ({ type: 'question_request', requestId, toolUseId: 'toolu_q', questions })
 
 const nodeView = (overrides: Partial<SessionNodeView> = {}): SessionNodeView => ({
@@ -107,7 +109,7 @@ async function renderLive() {
   const { Transcript } = await import('../../src/renderer/session/Transcript')
   function Live() {
     const log = useSessionLog('s1')
-    return <Transcript events={log.events} sessionId="s1" />
+    return <Transcript events={log.events} sessionId="s1" masking={MASKED} />
   }
   return render(<Live />)
 }
@@ -407,6 +409,63 @@ describe('the question card', () => {
     const cancelled = screen.getAllByTestId('question-card')[1]!
     expect(within(cancelled).getByTestId('question-resolution').textContent).toBe('Cancelled')
     expect(within(cancelled).getByTestId('question-answer-text').textContent).toBe('—')
+  })
+
+  // worfy-polish ticket 290: the question and the answer come with placeholders; this window shows the values.
+  describe('with masked values', () => {
+    const EMAIL = 'anna.made-up@example.com'
+    const HOST = 'db.example.com'
+    const ASKED = {
+      question: 'Who may read ‹HOST_1›?',
+      header: '‹HOST_1›',
+      multiSelect: false,
+      options: [
+        { label: 'All of ‹HOST_1›', description: 'As ‹HOST_1› has it', preview: 'host: ‹HOST_1›' },
+        { label: 'Nobody', description: '', preview: null },
+      ],
+    }
+    const values = (card: HTMLElement) => within(card).queryAllByTestId('masked-value').map((each) => [each.textContent, each.title])
+
+    beforeEach(() => {
+      answers['agent.maskingTable'] = () => ({ values: { '‹EMAIL_1›': EMAIL, '‹HOST_1›': HOST } })
+    })
+
+    it('an answer typed into "Other" shows the person’s own text, with the placeholder in the tooltip', async () => {
+      await renderCard([request()])
+      expect(asked.filter((each) => each.channel === 'agent.maskingTable')).toEqual([])
+      emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [DATABASE.question]: 'ask ‹EMAIL_1›' } })
+      const given = await screen.findByText(EMAIL)
+      expect(given.title).toBe('‹EMAIL_1›')
+      expect(screen.getByTestId('question-answer-text').textContent).toBe(`ask ${EMAIL}`)
+      await click(screen.getByRole('button', { name: 'As the model saw it' }))
+      expect(screen.getByTestId('question-answer-text').textContent).toBe('ask ‹EMAIL_1›')
+    })
+
+    it('an open card shows the values the agent’s placeholders stand for, and sends the label as the agent wrote it', async () => {
+      const card = await renderCard([request([ASKED])])
+      await screen.findAllByText(HOST)
+      expect(within(card).getByTestId('question-text').textContent).toBe(`Who may read ${HOST}?`)
+      expect(within(card).getByTestId('question-header').textContent).toBe(HOST)
+      expect(within(card).getByRole('radiogroup').getAttribute('aria-label')).toBe(`Who may read ${HOST}?`)
+      const [first] = options(card)
+      expect(within(first!).getByText('All of', { exact: false }).textContent).toBe(`All of ${HOST}`)
+      await click(first!)
+      expect(within(card).getByTestId('question-preview').textContent).toContain(`host: ${HOST}`)
+      // The question, the header, the label, the description and the preview.
+      expect(values(card)).toEqual(Array.from({ length: 5 }, () => [HOST, '‹HOST_1›']))
+      await click(within(card).getByTestId('question-submit'))
+      expect(answered()).toEqual([{ sessionId: 's1', requestId: 'q-1', answers: [{ selected: ['All of ‹HOST_1›'], other: null }] }])
+      emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [ASKED.question]: 'All of ‹HOST_1›' } })
+      const done = screen.getByTestId('question-card')
+      expect(within(done).getByTestId('question-answer').textContent).toBe(`${HOST}Who may read ${HOST}?All of ${HOST}`)
+    })
+
+    it('several questions, one with switches: the chips of the steps and the name of the group show the values too', async () => {
+      const card = await renderCard([request([{ ...ASKED, question: 'Which of ‹HOST_1›?', multiSelect: true }, DATABASE])])
+      await screen.findAllByText(HOST)
+      expect(within(card).getByRole('group').getAttribute('aria-label')).toBe(`Which of ${HOST}?`)
+      expect(within(within(card).getByTestId('question-steps')).getAllByRole('button').map((each) => each.textContent)).toEqual([HOST, 'Database'])
+    })
   })
 
   it('a question whose text is a name of an Object property shows its own answer, or "—" without one', async () => {

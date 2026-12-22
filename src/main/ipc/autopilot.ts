@@ -3,7 +3,8 @@
 // journal, keep-awake and the Limits (the wait after a refusal, worfy-daily ticket 05). Stop is
 // graceful (worfy-week ticket 18); Force stop gives the Orchestrator back at once
 // (Orchestrators.giveBackNow, worfy-week ticket 17). A run's
-// changes go to every window. When the app quits during a run, the run is suspended, not stopped: the quit's
+// changes go to every window, and masked to a Linked machine, as its calls are answered (autopilotStateForLinked,
+// worfy-polish ticket 290). When the app quits during a run, the run is suspended, not stopped: the quit's
 // coordinator (src/main/quit-grace.ts, worfy-continuity ticket 04) has it write `run-suspended` (existingAutopilot).
 // Asking a Project's state also asks again, at most once a minute, whether the Harness in its main
 // is newer than this build's (worfy-harness ticket 21, packaged builds only); a changed answer comes
@@ -47,9 +48,10 @@ import {
   type AutopilotState,
 } from '../../shared/ipc/autopilot'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
-import { heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
+import { autopilotStateForLinked, heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry, tellLiveSessions } from '../agent/app-registry'
 import { openRunApproval, sweepRunTemps } from '../agent/auto-approve/run-approval'
+import { sendToClients } from '../agent/client-events'
 import { agentEnv } from '../agent/env'
 import { observeSessionLimits } from '../agent/limits'
 import { appProjectLimits } from '../agent/project-limits'
@@ -69,6 +71,7 @@ import { bundledHarnessVersion } from '../harness/bundled'
 import { currentHarness } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { AutopilotRunsLink } from '../link/autopilot-runs'
+import { isRemoteCall } from '../link/caller'
 import { appLinkService, onAppLinkStart, type LinkService } from '../link/service'
 import { projectStore } from '../projects/store'
 import { appSettingsStore, autoApprovalMode, autoContinueOn } from '../settings/store'
@@ -79,7 +82,7 @@ import { readWorkflow } from '../workflow/reader'
 import type { WorkflowHub } from '../workflow/watch'
 import { sharedLauncher } from './actions'
 import { sharedPrTracker } from './checks'
-import { defineHandler, emit, type HandlerModule } from './index'
+import { defineHandler, type HandlerModule } from './index'
 import { workflowHub } from './workflow'
 
 /** What `autopilot.estimate` reads; tests pass their own. */
@@ -110,56 +113,60 @@ const appEstimateSources: EstimateSources = { runs: (projectId) => readRecentRun
 export function autopilotHandlers(
   autopilot: () => Pick<Autopilot, 'start' | 'stop' | 'forceStop' | 'state'> & Partial<Pick<Autopilot, 'refreshHarness' | 'startNow' | 'editQueue' | 'resumeCutOff' | 'discardCutOff' | 'includeChecked'>>,
   sources: EstimateSources = appEstimateSources,
+  forLinked: (state: AutopilotState) => AutopilotState = autopilotStateForLinked,
 ): HandlerModule {
+  /** `state` as the caller gets it: masked for a Linked machine. */
+  const told = async (event: { readonly sender?: unknown }, state: AutopilotState | Promise<AutopilotState>): Promise<AutopilotState> => (isRemoteCall(event) ? forLinked(await state) : state)
   return [
-    defineHandler(autopilotStart, async ({ projectId, epic, epics, override, tickets, mode }) => {
+    defineHandler(autopilotStart, async ({ projectId, epic, epics, override, tickets, mode }, { event }) => {
       try {
-        return await autopilot().start(projectId, epic, {
+        const started = await autopilot().start(projectId, epic, {
           override: override === true,
           ...(epics === undefined ? {} : { epics }),
           ...(tickets === undefined ? {} : { tickets }),
           ...(mode === undefined ? {} : { mode }),
         })
+        return await told(event, started)
       } catch (error) {
         if (!(error instanceof RunningElsewhere)) throw error
         return { runningElsewhere: { epic: error.epic, machine: error.machine, message: error.message } }
       }
     }),
-    defineHandler(autopilotStop, ({ projectId }) => autopilot().stop(projectId)),
-    defineHandler(autopilotForceStop, ({ projectId }) => autopilot().forceStop(projectId)),
-    defineHandler(autopilotQueue, ({ projectId, add, remove }) => {
+    defineHandler(autopilotStop, ({ projectId }, { event }) => told(event, autopilot().stop(projectId))),
+    defineHandler(autopilotForceStop, ({ projectId }, { event }) => told(event, autopilot().forceStop(projectId))),
+    defineHandler(autopilotQueue, ({ projectId, add, remove }, { event }) => {
       const current = autopilot()
       if (current.editQueue === undefined) throw new Error(NO_RUN_MESSAGE)
-      return current.editQueue(projectId, { ...(add === undefined ? {} : { add }), ...(remove === undefined ? {} : { remove }) })
+      return told(event, current.editQueue(projectId, { ...(add === undefined ? {} : { add }), ...(remove === undefined ? {} : { remove }) }))
     }),
-    defineHandler(autopilotStartNow, ({ projectId }) => {
+    defineHandler(autopilotStartNow, ({ projectId }, { event }) => {
       const current = autopilot()
-      return current.startNow?.(projectId) ?? current.state(projectId)
+      return told(event, current.startNow?.(projectId) ?? current.state(projectId))
     }),
     // Resume and Discard of a Run a restart cut off (worfy-continuity ticket 06).
-    defineHandler(autopilotResume, async ({ projectId }) => {
+    defineHandler(autopilotResume, async ({ projectId }, { event }) => {
       const current = autopilot()
       try {
-        return (await current.resumeCutOff?.(projectId)) ?? current.state(projectId)
+        return await told(event, (await current.resumeCutOff?.(projectId)) ?? current.state(projectId))
       } finally {
         // What the pause held beside that Run is told it was taken over (worfy-polish ticket 183).
         heldMayGo(projectId)
       }
     }),
-    defineHandler(autopilotDiscard, ({ projectId }) => {
+    defineHandler(autopilotDiscard, ({ projectId }, { event }) => {
       const current = autopilot()
-      return current.discardCutOff?.(projectId) ?? current.state(projectId)
+      return told(event, current.discardCutOff?.(projectId) ?? current.state(projectId))
     }),
     // Checked, include of a Ticket left to a person for Unknown side effects (worfy-continuity ticket 07).
-    defineHandler(autopilotInclude, ({ projectId, epic, ticket }) => {
+    defineHandler(autopilotInclude, ({ projectId, epic, ticket }, { event }) => {
       const current = autopilot()
-      return current.includeChecked?.(projectId, epic, ticket) ?? current.state(projectId)
+      return told(event, current.includeChecked?.(projectId, epic, ticket) ?? current.state(projectId))
     }),
-    defineHandler(autopilotState, ({ projectId }) => {
+    defineHandler(autopilotState, ({ projectId }, { event }) => {
       const current = autopilot()
       // The state answers at once; git answers later, through autopilot.changed.
       void current.refreshHarness?.(projectId)?.catch((error: unknown) => console.warn(`[autopilot] ${projectId}: could not compare the Harness with main`, error))
-      return current.state(projectId)
+      return told(event, current.state(projectId))
     }),
     defineHandler(autopilotEstimate, async ({ projectId }) => estimateAnswer(await sources.runs(projectId), sources.limits(projectId), sources.vendor?.(projectId))),
   ]
@@ -273,7 +280,7 @@ export function sharedAutopilot(): Autopilot {
       // Which Run owns the Project's Orchestrator, for live-sessions.json (worfy-continuity ticket 03).
       tellLiveSessions((live) => live.autopilot(state))
       if (state.status === 'stopped') heldMayGo(state.projectId)
-      toEveryWindow((target) => emit(target, autopilotChanged, state))
+      sendToClients(toEveryWindow, autopilotChanged, state, () => autopilotStateForLinked(state))
       // The hub of Asks (worfy-project-panel ticket 04): a Run cut off by a restart is an Ask without a journal line.
       tellAutopilotState(state)
     },
