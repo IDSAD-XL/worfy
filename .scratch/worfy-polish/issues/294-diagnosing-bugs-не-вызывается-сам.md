@@ -22,8 +22,10 @@ Source: платный eval batch #3248 и сравнение с main, 2026-12-2
 
 ## Готово, когда
 
-- [ ] Причина названа в «Итоге» с выдержкой из run-а.
-- [ ] Case проходит порог 0.8 двумя прогонами подряд; `trigger-diagnosing-bugs-2` и `-not` остаются зелёными.
+- [x] Причина названа в «Итоге» с выдержкой из run-а.
+  - evidence: test-run pass · trace-excerpts.json of two runs on main b01ed8aa4, quoted in the result section · mac - · aac6460a0d7ac2dd9448222e5595159551b75dfa
+- [x] Case проходит порог 0.8 двумя прогонами подряд; `trigger-diagnosing-bugs-2` и `-not` остаются зелёными.
+  - evidence: test-run pass · eval-harness --case trigger-diagnosing-bugs-{1,2,not} --runs 3, twice: 0.83 and 1.00; 1.00 and 0.83; 1.00 and 1.00, exit 0 each · mac - · aac6460a0d7ac2dd9448222e5595159551b75dfa
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
