@@ -42,6 +42,7 @@ const EVENT: AgentEvent = { type: 'tool_result', toolUseId: 't1', content: `read
 let scratch: string
 let repo: string
 let registry: SessionRegistry
+let store: MaskingStore
 /** The sink each Session was started with. */
 let sinks: Map<string, EventSink>
 
@@ -59,7 +60,8 @@ beforeEach(() => {
   vi.stubEnv('WORFY_HARNESS_HOME', join(scratch, 'harness-home'))
   vi.stubEnv('WORFY_AGENT', 'fake')
   const claude = claudeSessions(fakeQueryFactory({ scriptsDir: join(import.meta.dirname, '..', 'fixtures', 'agent-scripts'), script: 'turn' }), { model: () => null, effort: () => null })
-  const masking = { settings: () => ({ level: 'secrets' as const }), store: new MaskingStore(maskingFile(data)), copiesDir: join(data, 'masked') }
+  store = new MaskingStore(maskingFile(data))
+  const masking = { settings: () => ({ level: 'secrets' as const }), store, copiesDir: join(data, 'masked') }
   registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS }, undefined, undefined, {}, null, masking)
   sinks = new Map()
   const start = registry.start.bind(registry)
@@ -104,19 +106,50 @@ const SENDERS: Record<string, () => Promise<string>> = {
   },
 }
 
+type Heard = { channel: string; payload: unknown }[]
+
+/** A Linked machine's client among the app's; what it hears. */
+async function linkedClient(id: string): Promise<Heard> {
+  const { addClient } = await import('../../src/main/broadcast')
+  const heard: Heard = []
+  addClient({ id, send: (channel: string, payload: unknown) => void heard.push({ channel, payload }), isDestroyed: () => false, once: () => undefined } satisfies Client)
+  return heard
+}
+
+const eventsOf = (heard: Heard, type: AgentEvent['type']): AgentEvent[] =>
+  heard.flatMap(({ channel, payload }) => (channel === `${IPC_CHANNEL_PREFIX}agent.event` && (payload as { event: AgentEvent }).event.type === type ? [(payload as { event: AgentEvent }).event] : []))
+
 describe('the live events of a Session', () => {
   it.each(Object.keys(SENDERS))('of %s reach a Linked machine masked, and a window as they are', async (sender) => {
-    const { addClient } = await import('../../src/main/broadcast')
-    const linkedEvents: { channel: string; payload: unknown }[] = []
-    addClient({ id: 'link:alpha/1', send: (channel: string, payload: unknown) => void linkedEvents.push({ channel, payload }), isDestroyed: () => false, once: () => undefined } satisfies Client)
+    const linkedEvents = await linkedClient('link:alpha/1')
     const sessionId = await SENDERS[sender]!()
     const sink = sinks.get(sessionId)
     expect(sink).toBeDefined()
     sink!(sessionId, EVENT)
-    const results = (events: typeof linkedEvents): unknown[] =>
-      events.flatMap(({ channel, payload }) => (channel === `${IPC_CHANNEL_PREFIX}agent.event` && (payload as { event: AgentEvent }).event.type === 'tool_result' ? [(payload as { event: AgentEvent }).event] : []))
-    expect(results(stand.windowEvents)).toEqual([EVENT])
-    expect(results(linkedEvents)).toEqual([{ ...EVENT, content: 'read ‹API_KEY_1›' }])
+    expect(eventsOf(stand.windowEvents, 'tool_result')).toEqual([EVENT])
+    expect(eventsOf(linkedEvents, 'tool_result')).toEqual([{ ...EVENT, content: 'read ‹API_KEY_1›' }])
     expect(JSON.stringify(linkedEvents)).not.toContain(TOKEN)
+  })
+
+  it('reach two Linked machines alike, the text still being written too', async () => {
+    const both = [await linkedClient('link:alpha/1'), await linkedClient('link:gamma/2')]
+    const sessionId = await SENDERS['agent.start']!()
+    const sink = sinks.get(sessionId)!
+    sink(sessionId, { type: 'delta', kind: 'text', text: `read ${TOKEN}\nthen more\n`, parentToolUseId: null })
+    sink(sessionId, EVENT)
+    for (const heard of both) {
+      expect(eventsOf(heard, 'delta')).toEqual([{ type: 'delta', kind: 'text', text: 'read ‹API_KEY_1›\n', parentToolUseId: null }])
+      expect(eventsOf(heard, 'tool_result')).toEqual([{ ...EVENT, content: 'read ‹API_KEY_1›' }])
+    }
+  })
+
+  it.each(['claude', 'codex'] as const)('of a Session of %s are masked by the table of that Vendor', async (vendor) => {
+    const { everyClientSink } = await import('../../src/main/agent/client-events')
+    const { toEveryWindow } = await import('../../src/main/broadcast')
+    const linkedEvents = await linkedClient('link:alpha/1')
+    const session = registry.start(repo, undefined, everyClientSink(toEveryWindow), undefined, undefined, undefined, vendor)
+    sinks.get(session.id)!(session.id, EVENT)
+    expect(eventsOf(linkedEvents, 'tool_result')).toHaveLength(1)
+    for (const each of ['claude', 'codex'] as const) expect(Object.values(store.table({ vendor: each, id: session.id }).snapshot().values)).toEqual(each === vendor ? [TOKEN] : [])
   })
 })

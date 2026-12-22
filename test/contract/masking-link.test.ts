@@ -109,6 +109,10 @@ interface Answers {
   queue: { id: string; text: string }[]
   /** The Vendor's id of the Session; null while a Codex thread has none. */
   vendorId: string | null
+  /** The Project's own word list. */
+  ownWords: string[]
+  /** What the Session does with an action on MCP servers; it is given the names it got. */
+  act: (names: readonly string[]) => { servers: McpServerRow[] | null; error: string | null }
 }
 
 /** The messages the stand-in Session was given, with the input field's Masking choices (ticket 06). */
@@ -119,7 +123,7 @@ const sentToSession: { text: string; choice: unknown }[] = []
  * field's Masking (ticket 06) is a real SessionMasker over `store`, at level `secrets`, its table under SESSION.
  */
 function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink: () => EventSink; answers: Answers; answered: unknown[] } {
-  const answers: Answers = { requests: [], side: Promise.resolve({ answer: '', error: null }), servers: [], queue: [], vendorId: SESSION.id }
+  const answers: Answers = { requests: [], side: Promise.resolve({ answer: '', error: null }), servers: [], queue: [], vendorId: SESSION.id, ownWords: [], act: () => ({ servers: [], error: null }) }
   const answered: unknown[] = []
   let sink: EventSink | undefined
   const masker = new SessionMasker({ settings: () => ({ level: 'secrets' }), store, copiesDir: join(root, 'masked') }, SESSION.vendor, repo, SESSION.id)
@@ -129,6 +133,8 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     openRequests: () => answers.requests,
     askAside: () => ({ reply: answers.side }),
     mcp: async () => answers.servers,
+    mcpAction: async (name: string) => answers.act([name]),
+    mcpAllowAll: async (names: readonly string[]) => answers.act(names),
     controls: () => ({ settings: DEFAULT_SETTINGS, queue: { items: answers.queue, paused: false }, quietSince: null }),
     answerQuestion: (requestId: string, picks: unknown) => {
       answered.push({ requestId, picks })
@@ -150,7 +156,7 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     },
     list: () => [{ sessionId: SESSION.id, cwd: session.cwd, state: 'idle' as const }],
     noteInput: () => undefined,
-    masking: { settings: () => ({ level: 'secrets' }), store, copiesDir: join(root, 'masked') },
+    masking: { settings: () => ({ level: 'secrets', ownWords: answers.ownWords }), store, copiesDir: join(root, 'masked') },
     vendorOf: () => SESSION.vendor,
   } as unknown as SessionRegistry
   return {
@@ -566,6 +572,38 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       b.sink()(SESSION.id, delta('next turn\nits second line\n'))
       expect(heard(b).slice(ended)).toBe('next turn\n')
     })
+
+    it('a message sent while the agent writes does not cut its text: the rest of a value does not go out alone', async () => {
+      const b = await started()
+      b.sink()(SESSION.id, delta(`read ${TOKEN.slice(0, 20)}`))
+      b.sink()(SESSION.id, KINDS.prompt!)
+      b.sink()(SESSION.id, delta(`${TOKEN.slice(20)}\nmore\n`))
+      expect(heard(b)).toMatch(/^read ‹API_KEY_\d+›\n$/u)
+      expect(pieceOf(b, TOKEN)).toBe(false)
+    })
+
+    it('the end of the Session’s turn leaves the text of a Subagent in the background whole, and its own end lets it go', async () => {
+      const b = await started()
+      b.sink()(SESSION.id, delta(`sub ${TOKEN.slice(0, 20)}`, 'agent-1'))
+      b.sink()(SESSION.id, KINDS.result!)
+      b.sink()(SESSION.id, KINDS.prompt!)
+      b.sink()(SESSION.id, delta(`${TOKEN.slice(20)}\nmore\n`, 'agent-1'))
+      expect(heard(b, 'agent-1')).toMatch(/^sub ‹API_KEY_\d+›\n$/u)
+      expect(pieceOf(b, TOKEN)).toBe(false)
+      const before = heard(b, 'agent-1').length
+      b.sink()(SESSION.id, { ...KINDS.subagent!, toolUseId: 'agent-1' })
+      b.sink()(SESSION.id, delta('anew\nagain\n', 'agent-1'))
+      expect(heard(b, 'agent-1').slice(before)).toBe('anew\n')
+    })
+
+    it.each(['closed', 'error'] as const)('a Session in state %s lets go of every text it was writing', async (state) => {
+      const b = await started()
+      for (const parent of [null, 'agent-1']) b.sink()(SESSION.id, delta('half a line', parent))
+      b.sink()(SESSION.id, { type: 'state', state, error: null })
+      for (const parent of [null, 'agent-1']) b.sink()(SESSION.id, delta('anew\nagain\n', parent))
+      expect(heard(b)).toBe('anew\n')
+      expect(heard(b, 'agent-1')).toBe('anew\n')
+    })
   })
 
   it('a side answer and the error of one go to the Linked machine with placeholders, and to the window as they are', async () => {
@@ -606,6 +644,80 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     expect((await b.linked('agent.answerQuestion', answer(['no such option']))).ok).toBe(true)
     expect((await b.window('agent.answerQuestion', answer([`the ${TOKEN}`]))).ok).toBe(true)
     expect(b.answered).toEqual([`the ${TOKEN}`, 'no such option', `the ${TOKEN}`].map((each) => ({ requestId: 'q1', picks: [{ selected: [each], other: null }] })))
+  })
+
+  it('a label two options share once masked is refused, and the Session gets no guess', async () => {
+    const b = await started()
+    b.answers.ownWords = ['acme']
+    b.answers.requests = [{ ...question, questions: [{ question: 'Whose?', header: '', multiSelect: false, options: ['Acme', 'ACME', 'nobody'].map((label) => ({ label, description: '', preview: null })) }] }]
+    const answer = (selected: string[]) => ({ sessionId: SESSION.id, requestId: 'q1', answers: [{ selected, other: null }] })
+    expect(await b.linked('agent.answerQuestion', answer(['‹WORD_1›']))).toEqual({ ok: false, error: expect.stringContaining('‹WORD_1› names more than one thing') })
+    expect(b.answered).toEqual([])
+    expect((await b.linked('agent.answerQuestion', answer(['nobody']))).ok).toBe(true)
+  })
+
+  describe('an action on MCP servers whose names hold a word of the Project’s list', () => {
+    const row = (name: string): McpServerRow => ({ name, status: 'connected', tools: 1, error: null, source: 'user', sourceWord: null, actions: ['turn-off', 'sign-in', 'allow'] })
+    /** The Session's servers `names`, and the names each action gave the Session. */
+    const withServers = async (...names: string[]) => {
+      const b = await started()
+      b.answers.ownWords = ['acme']
+      b.answers.servers = names.map(row)
+      const got: (readonly string[])[] = []
+      b.answers.act = (asked) => {
+        got.push(asked)
+        return { servers: names.map(row), error: `${asked.join(', ')} did not start: ${SECRET_TEXT}` }
+      }
+      return { b, got }
+    }
+    const calls = (names: string[]): [string, object][] => [
+      ['agent.mcpAction', { name: names[0], action: 'turn-off' }],
+      ['agent.mcpAction', { name: names[0], action: 'sign-in' }],
+      ['agent.mcpAllowAll', { names }],
+    ]
+
+    it('from a Linked machine by the names it was shown reaches the Session with the real ones, and the answer is masked', async () => {
+      const { b, got } = await withServers('acme-jira', 'wiki')
+      const shown = ((await b.linked('agent.mcp', { sessionId: SESSION.id })) as { value: { servers: McpServerRow[] } }).value.servers.map((each) => each.name)
+      expect(shown).toEqual(['‹WORD_1›-jira', 'wiki'])
+      for (const [channel, input] of calls(shown)) {
+        const answer = await b.linked(channel, { sessionId: SESSION.id, ...input })
+        expect(answer).toMatchObject({ ok: true, value: { servers: [{ name: '‹WORD_1›-jira', actions: ['turn-off', 'sign-in', 'allow'] }, { name: 'wiki' }] } })
+        expect(JSON.stringify(answer)).toContain(`did not start: used ${keyPlaceholder}`)
+        expect(JSON.stringify(answer)).not.toMatch(/acme/iu)
+        expect(leaks([answer])).toEqual([])
+        expect(JSON.stringify(answer)).not.toContain(TOKEN)
+      }
+      expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki']])
+    })
+
+    it('from a window goes by the names as they are, and so does the answer', async () => {
+      const { b, got } = await withServers('acme-jira', 'wiki')
+      for (const [channel, input] of calls(['acme-jira', 'wiki'])) {
+        const answer = await b.window(channel, { sessionId: SESSION.id, ...input })
+        expect(answer).toMatchObject({ ok: true, value: { servers: [{ name: 'acme-jira' }, { name: 'wiki' }], error: expect.stringContaining(`acme-jira`) } })
+        expect(leaks([answer])).toEqual([KEY])
+      }
+      expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki']])
+    })
+
+    it('two servers that look alike once masked: a Linked machine is refused, and nothing is done', async () => {
+      const { b, got } = await withServers('acme-jira', 'Acme-jira', 'wiki')
+      for (const [channel, input] of calls(['‹WORD_1›-jira', 'wiki'])) {
+        expect(await b.linked(channel, { sessionId: SESSION.id, ...input })).toEqual({ ok: false, error: expect.stringContaining('‹WORD_1›-jira names more than one thing') })
+      }
+      expect(got).toEqual([])
+    })
+
+    it('an action that fails tells a Linked machine why without the real name, and a window with it', async () => {
+      const { b } = await withServers('acme-jira')
+      b.answers.act = ([name]) => {
+        throw new Error(`${name} could not be written`)
+      }
+      const input = (name: string) => ({ sessionId: SESSION.id, name, action: 'allow' })
+      expect(await b.linked('agent.mcpAction', input('‹WORD_1›-jira'))).toEqual({ ok: false, error: expect.stringContaining('‹WORD_1›-jira could not be written') })
+      expect(await b.window('agent.mcpAction', input('acme-jira'))).toEqual({ ok: false, error: expect.stringContaining('acme-jira could not be written') })
+    })
   })
 })
 

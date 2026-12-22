@@ -35,7 +35,7 @@ import { basename, join } from 'node:path'
 import type { WebContents } from 'electron'
 import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, storeImages, type AttachTarget } from '../agent/attachments'
-import { CONTROLS_SHAPE, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, SIDE_ANSWER_SHAPE, type Broadcast } from '../agent/client-events'
+import { CONTROLS_SHAPE, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast } from '../agent/client-events'
 import { closeRefusal } from '../agent/resume'
 import type { Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
@@ -284,6 +284,18 @@ export function agentHandlers(
   /** `value` of `session` for the one who asked: masked for a Linked machine (src/main/agent/client-events.ts), as it is for a window. */
   const forCaller = <T>(event: { readonly sender?: unknown }, session: Session, value: T, shape: HistoryShape): T =>
     isRemoteCall(event) ? maskedForLinked(registry(), session, value, shape) : value
+  /** What `act` answers; the message of what it throws masked for a Linked machine: it may name a server or quote a question. */
+  const refusedForCaller = async <T>(event: { readonly sender?: unknown }, session: Session, act: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await act()
+    } catch (error) {
+      if (!isRemoteCall(event)) throw error
+      throw new Error(maskedForLinked(registry(), session, error instanceof Error ? error.message : String(error), TEXT_SHAPE))
+    }
+  }
+  /** The MCP servers a caller names, as the Session has them: a Linked machine was shown their names masked. */
+  const serversOf = async (event: { readonly sender?: unknown }, session: Session, names: readonly string[]): Promise<readonly string[]> =>
+    isRemoteCall(event) ? serversFromLinked(registry(), session, names) : names
   const attachAll = async (sessionId: string, sources: Parameters<typeof attach>[0][], keep = false) => {
     const imagesDir = attachments.imagesDir()
     const target = { ...attachments.target(registry().get(sessionId).cwd), imagesDir }
@@ -359,7 +371,7 @@ export function agentHandlers(
       // Under the Session's id of then: it may have changed meanwhile, as for its events.
       void asked.reply.then((reply) => {
         const answer = { sessionId: session.id, id, ...reply }
-        sendToClients(clients, agentSideAnswer, answer, () => ({ ...answer, ...maskedForLinked(registry(), session, reply, SIDE_ANSWER_SHAPE) }))
+        sendToClients(clients, agentSideAnswer, answer, () => ({ ...answer, ...maskedForLinked(registry(), session, reply, TEXT_SHAPE) }))
       })
       return { refused: null }
     }),
@@ -466,16 +478,21 @@ export function agentHandlers(
       // Allow writes the Profile's list of the Session's Project through bin/profile-set (worfy-mcp-live ticket 05);
       // the Allows of one Project take turns, whichever of its folders (a worktree) the Session runs in.
       const project = allowQueueKey(session.cwd, projects())
-      const answer = await session.mcpAction(name, action, { allow: (server) => allowMcpServer(profileSet(), session.cwd, server, project) })
-      return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
+      return refusedForCaller(event, session, async () => {
+        const [server = name] = await serversOf(event, session, [name])
+        const answer = await session.mcpAction(server, action, { allow: (one) => allowMcpServer(profileSet(), session.cwd, one, project) })
+        return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
+      })
     }),
     defineHandler(agentMcpAllowAll, async ({ sessionId, names }, { event }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, `asked for allow of ${names.length === 1 ? 'an MCP server' : `${names.length} MCP servers`}`)
       // Allow all (ticket 09): one write with every name, in the same per-Project queue as Allow.
       const project = allowQueueKey(session.cwd, projects())
-      const answer = await session.mcpAllowAll(names, { allowAll: (servers) => allowMcpServers(profileSet(), session.cwd, servers, project) })
-      return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
+      return refusedForCaller(event, session, async () => {
+        const answer = await session.mcpAllowAll(await serversOf(event, session, names), { allowAll: (servers) => allowMcpServers(profileSet(), session.cwd, servers, project) })
+        return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
+      })
     }),
     defineHandler(agentQueueRemove, ({ sessionId, id }) => {
       const session = registry().get(sessionId)
@@ -495,8 +512,10 @@ export function agentHandlers(
     defineHandler(agentAnswerQuestion, ({ sessionId, requestId, answers }, { event }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, answers === null ? 'declined a question' : 'answered a question')
-      const picks = answers !== null && isRemoteCall(event) ? picksFromLinked(registry(), session, requestId, answers) : answers
-      return { answered: session.answerQuestion(requestId, picks) }
+      return refusedForCaller(event, session, () => {
+        const picks = answers !== null && isRemoteCall(event) ? picksFromLinked(registry(), session, requestId, answers) : answers
+        return { answered: session.answerQuestion(requestId, picks) }
+      })
     }),
   ]
 }

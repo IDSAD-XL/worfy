@@ -38,8 +38,8 @@ const QUEUED_SHAPE = record(['id'])
 const MCP_ROWS_SHAPE = record(['status', 'source', 'integrationId'])
 /** The shape of the answers of `agent.mcp` and of the actions on a server: the rows, and the Vendor's error. */
 export const MCP_ANSWER_SHAPE = record([], { servers: MCP_ROWS_SHAPE })
-/** The shape of what came of a side question: the agent's text, or an error's. */
-export const SIDE_ANSWER_SHAPE = record([])
+/** The shape of a text, or of a record whose every field is one: a side answer, an error. */
+export const TEXT_SHAPE = record([])
 /** The shape of what `agent.controls` answers. */
 export const CONTROLS_SHAPE = record([], { settings: SETTINGS_SHAPE, queue: record([], { items: QUEUED_SHAPE }) })
 
@@ -103,18 +103,33 @@ export const requestsForLinked = (sessions: MaskedSessions, session: Session): O
   session.openRequests().map((request) => maskedForLinked(sessions, session, request, shapeOf(request)))
 
 /**
+ * What the agent calls `name`, one of the `real` names as a Linked machine was shown them masked. A name it was not shown
+ * stays, for the Session to refuse. Refused here when two names look alike masked (a word of the Project's list in
+ * another case): nothing says which one the person meant.
+ */
+function fromLinked(sessions: MaskedSessions, session: Session, name: string, real: readonly string[]): string {
+  const [found, ...others] = new Set(real.filter((each) => maskedForLinked(sessions, session, each, TEXT_SHAPE) === name))
+  if (others.length > 0) throw new Error(`${name} names more than one thing of this Session once masked: choose it in worfy on the Machine of the Session`)
+  return found ?? name
+}
+
+/**
  * The answers a Linked machine gave to the question request `requestId` with the labels the agent offered: it picked among
- * masked ones (requestsForLinked), and the Session takes only its own. A label it was not shown stays, to be refused.
+ * masked ones (requestsForLinked), and the Session takes only its own.
  */
 export function picksFromLinked(sessions: MaskedSessions, session: Session, requestId: string, picks: readonly QuestionPick[]): QuestionPick[] {
-  const index = session.openRequests().findIndex((request) => request.requestId === requestId)
-  const real = session.openRequests()[index]
-  const shown = requestsForLinked(sessions, session)[index]
-  if (real?.type !== 'question_request' || shown?.type !== 'question_request') return [...picks]
-  return picks.map((pick, question) => ({
-    ...pick,
-    selected: pick.selected.map((label) => real.questions[question]?.options[shown.questions[question]?.options.findIndex((option) => option.label === label) ?? -1]?.label ?? label),
-  }))
+  const request = session.openRequests().find((each) => each.requestId === requestId)
+  if (request?.type !== 'question_request') return [...picks]
+  return picks.map((pick, index) => {
+    const labels = request.questions[index]?.options.map((option) => option.label) ?? []
+    return { ...pick, selected: pick.selected.map((label) => fromLinked(sessions, session, label, labels)) }
+  })
+}
+
+/** The names of the MCP servers a Linked machine asked an action for, as the Session has them: it was shown them masked (MCP_ANSWER_SHAPE). */
+export async function serversFromLinked(sessions: MaskedSessions, session: Session, names: readonly string[]): Promise<string[]> {
+  const real = ((await session.mcp()) ?? []).map((row) => row.name)
+  return names.map((name) => fromLinked(sessions, session, name, real))
 }
 
 /**
@@ -181,9 +196,20 @@ class LinkedBlocks {
     } else if (event.type === 'thinking' || (event.type === 'text' && !event.synthetic)) {
       // The block is whole, and this event carries it. A text Claude Code wrote itself ends no block.
       this.bySession.get(sessionId)?.delete(this.key(event.parentToolUseId, event.type))
-    } else if (event.type === 'prompt' || event.type === 'result' || (event.type === 'state' && (event.state === 'closed' || event.state === 'error'))) {
+    } else if (event.type === 'result') {
+      // The Session's own turn ended; a Subagent in the background writes on. A message is no such end: it may come while
+      // the agent writes, and the rest of a value would go out alone.
+      this.drop(sessionId, null)
+    } else if (event.type === 'subagent' && event.phase === 'finished' && event.toolUseId !== null) {
+      this.drop(sessionId, event.toolUseId)
+    } else if (event.type === 'state' && (event.state === 'closed' || event.state === 'error')) {
       this.bySession.delete(sessionId)
     }
+  }
+
+  /** Lets go what the Session (null) or its Subagent was writing: no event will end it. */
+  private drop(sessionId: string, parentToolUseId: string | null): void {
+    for (const kind of ['text', 'thinking'] as const) this.bySession.get(sessionId)?.delete(this.key(parentToolUseId, kind))
   }
 
   /**

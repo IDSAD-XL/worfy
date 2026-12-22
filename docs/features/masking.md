@@ -77,14 +77,18 @@ The values come back after a restart of worfy. The details are in [Transcripts a
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
 no shield. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
 history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
-there by whole lines, a line behind, and whole once it is written. The Project's own word list is edited only on the
-Machine of the Project. A message sent from there is masked all the same, by the Project's settings.
+there by whole lines, a line behind, and whole once it is written. An option of a question or an MCP server picked there
+by its masked name is found by the real one; when two look alike once masked, the choice is refused and is made on the
+Machine of the Session. The Project's own word list is edited only on the Machine of the Project. A message sent from
+there is masked all the same, by the Project's settings.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
 
 #### What Masking does not cover
 
+- **Some texts on a Linked machine.** The command or the question of a request in the list of what waits for the person,
+  the text of a notification and the error a Session stopped with go to a Linked machine as they are.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **Images.** Text on a screenshot or a photo is not read.
@@ -98,7 +102,9 @@ Machine of the Project. A message sent from there is masked all the same, by the
 
 - **The values never leave the Machine.** The table "placeholder → value" of each Session lies in worfy's data folder,
   in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
-  `local` channels only, which the link never opens; no event and no `project` channel carries a real value.
+  `local` channels only, which the link never opens. A Linked machine gets with placeholders the history, the live events,
+  the open requests, the queue, the MCP servers and the side answers of a Session; what still goes there as it is stands
+  under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
