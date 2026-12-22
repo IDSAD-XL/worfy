@@ -32,13 +32,19 @@ Audit 11 закрывает живые события Session-а: Linked machine
 
 - [ ] Test: удалённый клиент получает от `asks.get` и в `asks.changed` имена вместо значений — команда запроса
       разрешения, вопрос, варианты ответа; местный клиент получает значения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/masking-link.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
 - [ ] Test: уведомление на Linked machine — с именами, показанное здесь — со значениями; виды `result`,
       `permission_request` и вопрос.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/unit/notify.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
 - [ ] Test: ответ с Linked machine, в котором стоит имя, доходит до агента со значением.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
 - [ ] Test: текст ошибки Session в `sessions.changed` и `orchestrator.changed` — с именами на Linked machine, со
       значениями здесь.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/client-events-senders.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
 - [ ] Test: ошибка masking — текста на Linked machine нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/client-events-senders.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
 - [ ] `docs/features/masking.md` больше не называет эти тексты непокрытыми.
+  - evidence: commit pass · worfy-polish/272: the docs of Masking, tests of a two-line value and of the Schedule's folder · - - · e4ea3106653b259dc48197a859c168802e4cf283
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
