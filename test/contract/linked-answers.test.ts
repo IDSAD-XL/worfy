@@ -293,6 +293,9 @@ describe('a Run of Autopilot', () => {
     for (const subscriber of subscribers) subscriber.send(VIEW)
     expect(calls.heardThere('runs.changed')).toEqual([expect.objectContaining(await calls.there('runs.open', { projectId: PROJECT, run: RUN }) as object)])
     expect(calls.heardHere('runs.changed')).toEqual([VIEW])
+    // GitHub answered, and the Profile could not say for which account.
+    subscribers[0]!.send({ ...VIEW, github: { state: 'answered', at: 1, account: null, accountReason: `profile: ${TOKEN}` } })
+    expect(calls.heardThere('runs.changed').at(-1)).toMatchObject({ github: { accountReason: 'profile: ‹API_KEY_1›' } })
   })
 
   it('runs.patched makes of the masked view before it the masked view after it', async () => {

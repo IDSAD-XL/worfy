@@ -971,14 +971,24 @@ describe('two machines (worfy-assistant ticket 18)', () => {
       expect(w.core.items(MOBILE).some((item) => item.whole !== undefined)).toBe(false)
     })
 
+    it('a line cut as its item is made is masked whole too', async () => {
+      const { stand, calls } = await reads()
+      stand.byCwd.set('/shop-api', { level: 'secrets', ownWords: ['kestrel'] })
+      const text = `${'x'.repeat(ITEM_LINE_MAX - 5)} Kestrel`
+      w.core.ingest(event({ source: 'workflow', id: 'pay/05', subject: { kind: 'ticket', id: 'pay/05', label: 'pay 05' }, kind: 'blocked', text: `${text.slice(0, ITEM_LINE_MAX - 1)}…`, whole: text }))
+      const { items } = (await calls.there('assistant.waiting', undefined)) as LinkedWaits
+      expect(items.find((item) => item.subject.label === 'pay 05')!.title).toBe(`${'x'.repeat(ITEM_LINE_MAX - 5)} …`)
+    })
+
     it('an item of no Session is masked by its Project’s settings: its title, its subject and who wrote it', async () => {
       const { stand, calls } = await reads()
       stand.byCwd.set('/shop-api', { level: 'secrets', ownWords: ['kestrel'] })
       w.core.ingest(event({ source: 'workflow', id: 'pay/04', subject: { kind: 'ticket', id: 'pay/04', label: 'pay 04 Kestrel' }, kind: 'blocked', text: `Needs Kestrel and ${TOKEN}` }))
-      w.core.ingest({ ...slack(), message: { ...slack().message!, author: 'Kestrel', url: 'https://chat.example.com/kestrel' } })
+      w.core.ingest({ ...slack('kestrel'), id: 'C1/2', message: { ...slack().message!, author: 'Kestrel', url: 'https://chat.example.com/kestrel' } })
       const { items } = (await calls.there('assistant.waiting', undefined)) as LinkedWaits
       const ticket = items.find((item) => item.subject.kind === 'ticket')!
       expect([ticket.title, ticket.subject.label]).toEqual(['Needs ‹WORD_1› and ‹API_KEY_1›', 'pay 04 ‹WORD_1›'])
+      expect(items.map((item) => item.outside?.author)).toContain('‹WORD_1›')
       expect(JSON.stringify(items)).not.toMatch(/kestrel/iu)
     })
   })

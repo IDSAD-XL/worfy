@@ -43,10 +43,10 @@ export interface PushPatches<I, T, P> {
 export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, source, send, patches }: PushChannel<I, T, P>) {
   type Context = { event: { readonly sender?: unknown } }
   const keyOf = (input: I, remote: boolean): string => JSON.stringify([channel, remote, input])
-  /** `run`, and what it throws with its words masked for a Linked machine that subscribed to `input`. */
-  const maskingErrors = async <R>(input: I, run: () => R | Promise<R>): Promise<R> => {
+  /** What `read` answers a Linked machine that subscribed to `input`: the words of its error masked. */
+  const maskingErrors = async (input: I, read: () => Promise<T>): Promise<T> => {
     try {
-      return await run()
+      return await read()
     } catch (error) {
       throw new Error(errorForLinked(input, error instanceof Error ? error.message : String(error)), { cause: error })
     }
@@ -80,7 +80,7 @@ export function pushHandlers<I, T, P = never>(push: PushScheduler, { channel, so
         send(over, input, update)
         return fits
       }
-      return push.open(client, keyOf(input, remote), { channel, ...read, ...(remote && allowed !== undefined ? { allowed: () => maskingErrors(input, allowed) } : {}) }, to)
+      return push.open(client, keyOf(input, remote), { channel, ...read, ...(remote && allowed !== undefined ? { allowed } : {}) }, to)
     },
     unwatch: (input: I, { event }: Context): { closed: boolean } => {
       const client = clientOf(event)
