@@ -537,9 +537,9 @@ EOF
             || bad "$sh: an e2e lock freed after 1 min: exit $lrc, sleeps [$lsleeps], out [$lout]"
         rmdir "$LW/lock" 2>/dev/null; mkdir "$LW/lock"; touch -t 202001010000 "$LW/lock"
         lock_case "$sh" ""
-        [ "$lrc" -eq 0 ] && [[ "$lout" == *RAN* ]] && [ "$lsleeps" = "20 " ] \
-            && ok "$sh: an abandoned e2e lock (older than 30 min) — removed and taken" \
-            || bad "$sh: an abandoned e2e lock: exit $lrc, sleeps [$lsleeps], out [$lout]"
+        [ "$lrc" -eq 75 ] && [[ "$lout" == *'e2e: deferred to gate full: test/e2e/a.spec.ts'* && "$lout" != *RAN* ]] && [ "$lsleeps" = "20 20 20 20 20 20 " ] && [ -d "$LW/lock" ] \
+            && ok "$sh: an e2e lock older than 30 min — not removed by the loop, which cannot tell whether its holder runs; deferred" \
+            || bad "$sh: an e2e lock older than 30 min: exit $lrc, sleeps [$lsleeps], out [$lout]"
         rmdir "$LW/lock" 2>/dev/null
     done
 fi

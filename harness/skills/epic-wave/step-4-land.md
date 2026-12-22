@@ -107,8 +107,8 @@ of `land`. For each PR, in the order of the state file, `land`:
 
 The state file — one per set of PRs; a new set gets a new file. `<CI check>` is `F workflow.ci_check`, the
 final check: `land` refuses a state file that names another one. With no `workflow.ci_check` in the profile the block
-(the field missing, or `null`: `profile --field` prints `null` with exit 0) puts the placeholder there: write
-the final check the project's rules name, and `land` prints the line `the CI check
+(the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0)
+puts the placeholder there: write the final check the project's rules name, and `land` prints the line `the CI check
 <name> is the state file's: the profile names no workflow.ci_check` (carry it into the Wave report). `<CI workflow>` is
 the workflow file the project's rules name. Each PR is
 `<N>:<epic>:<NN>:<head>:<checks>[:main-fix]`: `<head>` — the head SHA the review verified; `main-fix` —

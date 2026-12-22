@@ -17,7 +17,9 @@ the lock is taken). When the lock is still held after 2 min, the loop does not w
 nothing runs: it prints `e2e: deferred to gate full: <files>` and exits with code 75. Put that line
 into `not_verified` with its reason; the report never calls those e2e files green. They run in the
 PR's final CI check or the orchestrator's `gate full`, whichever the project's merge condition is.
+Never remove a held lock yourself, however old: its holder may still run. `wave-gate` takes the
+lock through `lib/e2e-lock.cjs`, which checks the holder and removes an abandoned lock.
 
 ```bash
-L=<workflow.e2e_lock>; n=0; until mkdir "$L" 2>/dev/null; do [ "$n" -ge 6 ] && { echo "e2e: deferred to gate full: <files> (the e2e lock $L is still held after 2 min)"; exit 75; }; n=$((n + 1)); m=$(stat -c %Y "$L" 2>/dev/null || stat -f %m "$L" 2>/dev/null) || continue; [ $(( $(date +%s) - m )) -gt 1800 ] && rmdir "$L"; sleep 20; done
+L=<workflow.e2e_lock>; n=0; until mkdir "$L" 2>/dev/null; do [ "$n" -ge 6 ] && { echo "e2e: deferred to gate full: <files> (the e2e lock $L is still held after 2 min)"; exit 75; }; n=$((n + 1)); sleep 20; done
 ```

@@ -1623,6 +1623,16 @@ check "README: in a wave's gate the verifier keeps the checks of low depth" in_f
     'the verifier, which at every depth checks the implementer'"'"'s report, keeps the checks of `low` depth and takes the place of one agent of the depth.'
 check "README: the depth line names the scale" in_flat "$rd" "$SCALE_LINE"
 
+# The implementer's lock loop never removes a lock: only lib/e2e-lock.cjs checks that its holder is gone.
+E2E_MD="$HARNESS/skills/ship-ticket/implementer-e2e.md"
+check "ship-ticket: implementer-e2e.md removes no e2e lock (no rmdir)" lacks_re "$E2E_MD" 'rmdir|holder\.json'
+check "ship-ticket: implementer-e2e.md says what removes an abandoned lock" in_flat "$(cat "$E2E_MD")" \
+    'takes the lock through `lib/e2e-lock.cjs`, which checks the holder and removes an abandoned lock'
+# `profile --field`: a missing field is exit 4 with nothing on stdout, a null one prints `null` with exit 0.
+check "epic-wave: step-4-land.md names exit 4 for a missing workflow.ci_check" in_flat \
+    "$(cat "$(dirname "$EW_SRC")/step-4-land.md")" \
+    'the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0'
+
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"
 
