@@ -80,7 +80,9 @@ bare `@name` gives no hint.
 **In the chat.** The events of a Session carry the placeholders. The Transcript shows the real values in their place,
 with a dashed underline and the placeholder in the tooltip; «As the model saw it» above the log shows the placeholders.
 A question card shows them the same way: the question, its options and the answer, one typed into "Other" too, live and in
-the chat of a Product Session after a restart. The values come back after a restart of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
+the chat of a Product Session after a restart. So do that card and the line of its question in Needs you of the Project
+panel, and the toast of a question whose Session is not on screen, its buttons too. The values come back after a restart
+of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 "Masked values".
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
@@ -185,6 +187,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
 | Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/QuestionCard.tsx` |
+| Real values in Needs you and in the toast of a question | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/session/question-toast.ts`, `src/renderer/toast/ToastRegion.tsx` |
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
@@ -195,4 +198,5 @@ the three senders of live events and the views of Sessions in `test/contract/cli
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
 `test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field and the
 boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
-chat in `test/unit/masking-chat.test.tsx`, a question card in `test/unit/question-card.test.tsx`; the built app in `test/e2e/masking.spec.ts`.
+chat in `test/unit/masking-chat.test.tsx`, a question card and the toast of a question in `test/unit/question-card.test.tsx`, Needs you in
+`test/unit/project-panel-needs-you.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

@@ -8,7 +8,8 @@
 //   and each `question_request` ("Asks: <its first question>", worfy-ui ticket 17), seen through
 //   SessionRegistry.observe. A request the approval policy of an Autopilot run parked for the owner
 //   (worfy-auto-approve ticket 07, Q5) says "Parked: <tool> in <Project>" and never its command: the
-//   note reaches Linked machines and the lock screen;
+//   note reaches Linked machines and the lock screen. A Codex request that is not to run its command says what it asks
+//   for in place of the tool (src/shared/agent/codex-request.ts), parked without the input or the host;
 // - a Session from the registry under ~/.claude (a terminal, Claude desktop): its status going
 //   from `busy` to `idle`, seen through the registry watchers the windows already run
 //   (src/main/ipc/claude-home.ts, liveSessionListeners). The first sight of a Session is not a
@@ -83,6 +84,7 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
 import { app, BrowserWindow, Notification } from 'electron'
+import { codexRequestWords } from '../shared/agent/codex-request'
 import type { AgentEvent } from '../shared/agent/events'
 import { readProjectMatchKey } from './autopilot/origin'
 import type { LiveSession } from '../shared/ipc/claude-home'
@@ -403,7 +405,12 @@ export class Notifier {
       }
       case 'permission_request': {
         const { toolName, input, parked } = event
-        tell(parked === undefined ? (mask) => `Needs permission: ${mask(toolName)} ${inputLine(toolName, input, mask)}` : (mask) => `Parked: ${mask(toolName)} in ${this.titleOf(sessionId)}`)
+        const said = codexRequestWords(toolName, input)
+        tell(
+          parked === undefined
+            ? (mask) => `Needs permission: ${said === null ? `${mask(toolName)} ${inputLine(toolName, input, mask)}` : said.words(mask)}`
+            : (mask) => `Parked: ${said === null ? mask(toolName) : said.name} in ${this.titleOf(sessionId)}`,
+        )
         return
       }
       case 'question_request': {

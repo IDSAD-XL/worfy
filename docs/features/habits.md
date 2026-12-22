@@ -281,8 +281,9 @@ shown in the Session view. **Discard draft** in the toast drops it; closing the 
 long as the window.
 
 **Masked values.** The request has no [Masking](masking.md) of its own: it carries the question and the answer as the
-agent of the Session has them, with placeholders such as `‹EMAIL_1›` in place of the hidden values. What the owner typed
-into the answer comes back into the draft as the owner's own words, in the window: a Habit is kept on this computer. A
+agent of the Session has them, with placeholders such as `‹EMAIL_1›` in place of the hidden values. It goes to Claude
+whatever the Vendor of the Session, so what a Codex Session asked, and what was answered there, goes to another Vendor.
+What the owner typed into the answer comes back into the draft as the owner's own words, in the window: a Habit is kept on this computer. A
 placeholder the agent wrote, in its question or in the option chosen, may come into the draft as it is: it means a value
 of that Session only, so the store refuses the draft while one stands in it: the popover names it and says why, and the
 owner writes what it stands for instead. A saved Habit goes to an agent through the Masking of the Project: its level,

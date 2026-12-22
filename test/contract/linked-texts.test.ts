@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NOT_SHOWN, type MaskedSessions } from '../../src/main/agent/client-events'
+import { NOT_SHOWN, requestsForLinked, type MaskedSessions } from '../../src/main/agent/client-events'
 import { SessionMasker } from '../../src/main/agent/session/masking'
 import { AsksHub, type ProjectAskSources } from '../../src/main/asks/hub'
 import { requestOf } from '../../src/main/asks/sources'
@@ -100,6 +100,12 @@ const question = (text: string): OpenRequestEvent => ({
   requestId: 'q1',
   toolUseId: 't1',
   questions: [{ question: text, header: '', multiSelect: false, options: [{ label: 'yes', description: '', preview: null }] }],
+})
+/** What Codex asks as approvalAsk of src/main/vendors/codex/approvals.ts puts it. */
+const codex = (input: { command: string | null; network?: unknown; stdin?: true }): OpenRequestEvent => ({
+  ...(permission({ cwd: repo, ...input }, 'commandExecution') as Extract<OpenRequestEvent, { type: 'permission_request' }>),
+  title: 'the title',
+  description: 'the reason',
 })
 const values = (text: string): string[] => [TOKEN, BY_HAND, TOKEN.slice(0, 12)].filter((value) => text.includes(value))
 
@@ -199,6 +205,22 @@ describe('the Asks of a Project', () => {
     // With a command the Ask is the command; without either, the request's own title as before.
     expect(requestOf(asks({ host: 'a.example.com', protocol: 'https' }, 'npm ci'), 1)).toEqual({ requestId: 'r1', type: 'permission', at: 1, text: 'npm ci', tool: 'commandExecution' })
     for (const network of [undefined, null, {}, { host: 7 }]) expect(requestOf(asks(network), 1)).toEqual({ requestId: 'r1', type: 'permission', at: 1, text: 'Codex wants to run a command' })
+  })
+
+  // worfy-polish ticket 295.
+  it.each([
+    ['input to a running command', { command: `${BY_HAND}\u0003`, stdin: true as const }, `Input to a running command: ${BY_HAND}\\u0003`, 'Input to a running command: ‹SECRET_1›\\u0003'],
+    ['input Codex does not name', { command: null, stdin: true as const }, 'Input to a running command', 'Input to a running command'],
+    ['network access', { command: null, network: { host: `one\u202E.${BY_HAND}`, protocol: 'https' } }, `Network access to one\\u202E.${BY_HAND} (https)`, 'Network access to one\\u202E.‹SECRET_1› (https)'],
+  ])('says that a Codex request is for %s, hidden characters spelled out; worfy’s own words stay for a Linked machine', async (_name, input, here, there) => {
+    settings = { level: 'secrets', ownWords: ['running', 'input', 'network'] }
+    live.get(ID)!.requests = [codex(input)]
+    expect([(await one(WINDOW)).text, (await one(LINKED)).text]).toEqual([here, there])
+  })
+
+  it('the request itself tells the card of a Linked machine that it is input to a running command', () => {
+    live.get(ID)!.requests = [codex({ command: BY_HAND, stdin: true })]
+    expect(requestsForLinked(sessions, sessions.get(ID))).toMatchObject([{ input: { command: '‹SECRET_1›', stdin: true } }])
   })
 
   it('a value the cut of the text would split is masked whole first', async () => {
@@ -373,6 +395,20 @@ describe('a notification', () => {
     ['a turn without words', () => result('  '), 'Finished its turn', 'Finished its turn'],
   ])('of %s is shown here with the values and goes to a Linked machine with names', (_name, event, here, there) => {
     expect(tell(event())).toEqual([here, there])
+  })
+
+  // worfy-polish ticket 295: the words of the request's card and of its Ask.
+  it('of a Codex request says that it is for input to a running command, or the host and the protocol of the network access it asks for', () => {
+    const parked = (event: OpenRequestEvent) => ({ ...event, parked: { rule: 'unknown-tool', targets: [] } }) as AgentEvent
+    const stdin = codex({ command: BY_HAND, stdin: true })
+    expect(tell(stdin)).toEqual([`Needs permission: Input to a running command: ${BY_HAND}`, 'Needs permission: Input to a running command: ‹SECRET_1›'])
+    const network = codex({ command: null, network: { host: `one\u202E.${BY_HAND}`, protocol: 'https' } })
+    expect(tell(network)).toEqual([`Needs permission: Network access to one\\u202E.${BY_HAND} (https)`, 'Needs permission: Network access to one\\u202E.‹SECRET_1› (https)'])
+    // A parked one quotes neither: its note may stand on the lock screen.
+    expect(tell(parked(stdin))).toEqual(['Parked: Input to a running command in Session', 'Parked: Input to a running command in Session'])
+    expect(tell(parked(network))).toEqual(['Parked: Network access in Session', 'Parked: Network access in Session'])
+    // To run a command, with network access too: as any call.
+    expect(tell(codex({ command: 'ls', network: { host: 'a.example', protocol: 'https' } }))[0]).toContain('Needs permission: commandExecution {')
   })
 
   it('masks a value whole before the text is cut or its lines are joined', () => {

@@ -25,10 +25,13 @@
 // - A Product Session that ended its turn and waits (Answer: its topic and the first lines of its last message) and a
 //   Schedule that needs Accept (Review) are one line each that opens the Session or the Schedules view.
 //
+// A question of a Session shows the real values behind Masking's placeholders, on its card and on its line, as the chat
+// of that Session does (worfy-polish ticket 299, session/transcript-view.ts); a window of a Linked machine the names.
+//
 // An Ask goes by itself when it is answered anywhere: the hub's next list has it no more. The Assistant's Dismiss does
 // not hide it (Q42): nothing here reads the Assistant. On a read-only screen of a Linked machine (worfy-link ticket 25)
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useState } from 'react'
 import { needYouCount, ticketForm, type Ask } from '../../shared/asks/asks'
 import type { Ticket } from '../../shared/workflow/types'
 import { useTicketText } from '../canvas/nodes/ticket-text'
@@ -40,6 +43,7 @@ import { PermissionCard } from '../session/PermissionCard'
 import { QuestionCard } from '../session/QuestionCard'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
+import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
@@ -80,10 +84,30 @@ function useNameOf(projectId: string, orchestrator: ReadonlySet<string>): (ask: 
   }
 }
 
+/** What an Ask shows in place of the placeholders in its texts: of a Session's question the values of its table; nothing of any other. */
+function useAskMasking({ kind, target, text }: Ask): MaskingView {
+  const asking = kind === 'session-question' && target.kind === 'session' ? target : null
+  const sessionId = asking?.sessionId ?? null
+  const requestId = asking?.requestId
+  const { events } = useSessionLog(sessionId)
+  const placeholders = useMemo(() => {
+    const texts = sessionId === null ? [] : [text]
+    for (const event of events) {
+      if (event.type === 'question_request' && event.requestId === requestId) texts.push(...questionTexts(event.questions, {}))
+      // Answered here, the card stands until the hub's next list: what the owner typed is on it.
+      else if (event.type === 'question_resolved' && event.requestId === requestId) texts.push(...Object.values(event.answers))
+    }
+    return placeholdersIn(texts)
+  }, [sessionId, requestId, text, events])
+  const values = useMaskedValues(sessionId === null ? null : { live: sessionId }, placeholders)
+  return useMemo(() => maskingView(values, false), [values])
+}
+
 /** A Session's open request as its card draws it; while this window has not seen it, main is asked for it once. */
 function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: string; sessionId: string; requestId: string; text: string }) {
   useEffect(ensureAgentEvents, [])
   const { events } = useSessionLog(sessionId)
+  const { shown } = useContext(MaskingContext)
   const request = useMemo(() => {
     for (const event of events) if ((event.type === 'question_request' || event.type === 'permission_request') && event.requestId === requestId) return event
     return null
@@ -92,7 +116,7 @@ function SessionRequest({ projectId, sessionId, requestId, text }: { projectId: 
   useEffect(() => {
     if (missing) void loadOpenRequests(sessionId)
   }, [missing, sessionId, requestId])
-  if (request === null) return <p className="w-needs-you__text">{text}</p>
+  if (request === null) return <p className="w-needs-you__text">{maskedText(text, shown)}</p>
   return request.type === 'question_request' ? <QuestionCard request={request} sessionId={sessionId} projectId={projectId} /> : <PermissionCard request={request} sessionId={sessionId} />
 }
 
@@ -357,6 +381,53 @@ function AskBody({ projectId, ask, orchestrator, actions, go, revision }: { proj
   )
 }
 
+interface AskItemProps {
+  projectId: string
+  ask: Ask
+  /** The name of the work the Ask is of (useNameOf). */
+  name: string
+  /** The id of its body's element. */
+  body: string
+  isOpen: boolean
+  /** Opens the Ask in place; null for one whose line leads elsewhere (`go`). */
+  choose: (() => void) | null
+  go: (() => void) | null
+  orchestrator: string | null
+  actions: NeedsYouActions
+  revision: number
+}
+
+/** One Ask of the list: its line, and its body while it stands open. */
+function AskItem({ projectId, ask, name, body, isOpen, choose, go, orchestrator, actions, revision }: AskItemProps) {
+  const masking = useAskMasking(ask)
+  const sentWord = ask.sent === null ? null : ask.sent.state === 'sent' ? 'Sent' : 'Not recorded yet'
+  const word = lineWord(ask)
+  return (
+    <li className="w-needs-you__ask" data-testid="needs-you-ask" data-ask={ask.id} data-kind={ask.kind} data-open={isOpen}>
+      <button
+        type="button"
+        className="w-needs-you__line"
+        aria-label={`${word}: ${name}. ${unmask(ask.text, masking.shown)}${sentWord === null ? '' : `. ${sentWord}`}`}
+        aria-expanded={choose === null ? undefined : isOpen}
+        aria-controls={choose !== null && isOpen ? body : undefined}
+        onClick={choose ?? go ?? undefined}
+      >
+        <span className="w-needs-you__verb">{word}</span>
+        <span className="w-needs-you__name">{name}</span>
+        {sentWord !== null ? <span className="w-needs-you__chip w-mono">{sentWord}</span> : null}
+        {isOpen ? null : <span className="w-needs-you__summary">{maskedText(ask.text, masking.shown)}</span>}
+      </button>
+      {isOpen ? (
+        <div id={body} className="w-needs-you__body" role="region" aria-label={`${word}: ${name}`}>
+          <MaskingContext.Provider value={masking}>
+            <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} />
+          </MaskingContext.Provider>
+        </div>
+      ) : null}
+    </li>
+  )
+}
+
 export interface NeedsYouListProps {
   projectId: string
   asks: readonly Ask[]
@@ -382,37 +453,21 @@ export function NeedsYouList({ projectId, asks, revision, orchestrator, orchestr
         Needs you <span className="w-needs-you__count">{count}</span>
       </h2>
       <ul className="w-needs-you__asks">
-        {asks.map((ask) => {
-          const inPlace = opensInPlace(ask, orchestratorIds)
-          const isOpen = ask.id === open
-          const go = lead(ask, actions, orchestratorIds)
-          const body = `${id}-${ask.id}`
-          const sentWord = ask.sent === null ? null : ask.sent.state === 'sent' ? 'Sent' : 'Not recorded yet'
-          const name = nameOf(ask)
-          const word = lineWord(ask)
-          return (
-            <li key={ask.id} className="w-needs-you__ask" data-testid="needs-you-ask" data-ask={ask.id} data-kind={ask.kind} data-open={isOpen}>
-              <button
-                type="button"
-                className="w-needs-you__line"
-                aria-label={`${word}: ${name}. ${ask.text}${sentWord === null ? '' : `. ${sentWord}`}`}
-                aria-expanded={inPlace ? isOpen : undefined}
-                aria-controls={inPlace && isOpen ? body : undefined}
-                onClick={inPlace ? () => setChosen(ask.id) : (go ?? undefined)}
-              >
-                <span className="w-needs-you__verb">{word}</span>
-                <span className="w-needs-you__name">{name}</span>
-                {sentWord !== null ? <span className="w-needs-you__chip w-mono">{sentWord}</span> : null}
-                {isOpen ? null : <span className="w-needs-you__summary">{ask.text}</span>}
-              </button>
-              {isOpen ? (
-                <div id={body} className="w-needs-you__body" role="region" aria-label={`${word}: ${name}`}>
-                  <AskBody projectId={projectId} ask={ask} orchestrator={orchestrator} actions={actions} go={go} revision={revision} />
-                </div>
-              ) : null}
-            </li>
-          )
-        })}
+        {asks.map((ask) => (
+          <AskItem
+            key={ask.id}
+            projectId={projectId}
+            ask={ask}
+            name={nameOf(ask)}
+            body={`${id}-${ask.id}`}
+            isOpen={ask.id === open}
+            choose={opensInPlace(ask, orchestratorIds) ? () => setChosen(ask.id) : null}
+            go={lead(ask, actions, orchestratorIds)}
+            orchestrator={orchestrator}
+            actions={actions}
+            revision={revision}
+          />
+        ))}
       </ul>
     </section>
   )
