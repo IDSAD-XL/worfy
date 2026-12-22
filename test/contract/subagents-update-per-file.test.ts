@@ -3,7 +3,7 @@
 // alone; every other one is what it masked before, while the masker's table and settings are the same. The answer is
 // the one a read from scratch gives, also when the detectors add to the table in the middle of it. Everything runs on a
 // generated long Session (test/contract/perf/long-session.ts) in the test's own folder; its Claude home is only read.
-import { appendFile, mkdtemp, realpath } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers, fitSubagentsAnswer, type SubagentsAnswer } from '../../src/main/ipc/claude-home'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { AgentFiles, localAgentIndex } from '../../src/main/usage/transcript-index/agents'
+import { HORIZON_MS } from '../../src/main/usage/transcript-index/store'
 import type { Tail } from '../../src/main/work-track/transcripts'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { removeTestTree } from '../remove'
@@ -231,5 +232,83 @@ describe('the size of an answer for a link connection (fitSubagentsAnswer)', () 
       expect(fitSubagentsAnswer(whole, bytes)).toBe(whole)
       expect(fitSubagentsAnswer(whole, bytes - 1)).toEqual(fitSubagentsAnswer(structuredClone(whole), bytes - 1))
     }
+  })
+})
+
+describe('what the index keeps of the Subagents of a Session no question asks about any more', () => {
+  const HOUR = 60 * 60_000
+
+  /** The index over the file system with a clock of its own; the files a question read, each once: transcripts, journals and metas. */
+  function clocked() {
+    const reads: string[] = []
+    const clock = { now: Date.now() }
+    const files = new AgentFiles({
+      now: () => clock.now,
+      tail: (file, cursor, options) => {
+        reads.push(file)
+        return readNewLines(file, cursor, options)
+      },
+      readMeta: (file) => {
+        reads.push(file)
+        return readFile(file, 'utf8')
+      },
+    })
+    return { files, clock, readBy: async (run: () => Promise<unknown>) => (reads.splice(0), await run(), [...new Set(reads)].sort()) }
+  }
+
+  /** A Session with a workflow run, and the files a first read of its Subagents reads. */
+  async function withRun(): Promise<{ session: LongSession; all: string[] }> {
+    const session = longSession()
+    const run = join(session.subagents, 'workflows', 'wf_run-1')
+    await mkdir(run, { recursive: true })
+    await writeFile(join(run, 'journal.jsonl'), `${JSON.stringify({ type: 'started', agentId: 'r1' })}\n`)
+    await writeFile(join(run, 'agent-r1.jsonl'), `${JSON.stringify({ isSidechain: true, sessionId: session.sessionId, agentId: 'r1', type: 'user', timestamp: '2026-12-18T08:00:00.000Z', message: { role: 'user', content: 'Go' } })}\n`)
+    const own = session.agentIds.flatMap((id) => [join(session.subagents, `agent-${id}.jsonl`), join(session.subagents, `agent-${id}.meta.json`)])
+    return { session, all: [session.transcript, ...own, join(run, 'journal.jsonl'), join(run, 'agent-r1.jsonl')].sort() }
+  }
+
+  it('goes once its files are past the horizon: asked again, every file is read from its start, and the answer is whole', async () => {
+    const [old, other] = [await withRun(), await withRun()]
+    const { files, clock, readBy } = clocked()
+    expect(await readBy(() => files.subagents(old.session.transcript, null))).toEqual(old.all)
+    const first = await files.subagents(old.session.transcript, null)
+    const bindings = await files.bindingSignals(old.session.transcript, null)
+
+    clock.now += HORIZON_MS + HOUR
+    await files.subagents(other.session.transcript, null)
+    let again = first
+    expect(await readBy(async () => (again = await files.subagents(old.session.transcript, first.version)))).toEqual(old.all)
+    // Nothing of the answer before is kept: the version the asker has is no longer known, so it gets the whole tree.
+    expect(again.version).not.toBe(first.version)
+    expect(again.answer).toEqual(first.answer)
+    expect((await files.bindingSignals(old.session.transcript, bindings.version)).answer).toEqual(bindings.answer)
+  })
+
+  it('stays while its files are within the horizon, however long ago it was asked about', async () => {
+    const [quiet, other] = [await withRun(), await withRun()]
+    const { files, clock, readBy } = clocked()
+    const { version } = await files.subagents(quiet.session.transcript, null)
+    clock.now += HORIZON_MS - HOUR
+    await files.subagents(other.session.transcript, null)
+    expect(await readBy(async () => expect(await files.subagents(quiet.session.transcript, version)).toEqual({ version, answer: null }))).toEqual([])
+  })
+
+  it('stays past the horizon while questions go on: old Sessions on the screen are not read anew at each of them', async () => {
+    const [one, two] = [await withRun(), await withRun()]
+    const { files, clock, readBy } = clocked()
+    const { version } = await files.subagents(one.session.transcript, null)
+    clock.now += HORIZON_MS + HOUR
+    // The Session asked about now is not let go, however long ago the question before was.
+    expect(await readBy(() => files.subagents(one.session.transcript, version))).toEqual([])
+    await files.subagents(two.session.transcript, null)
+    expect(
+      await readBy(async () => {
+        for (let n = 0; n < 12; n++) {
+          clock.now += 5 * 60_000
+          await files.subagents(one.session.transcript, version)
+          await files.subagents(two.session.transcript, null)
+        }
+      }),
+    ).toEqual([])
   })
 })
