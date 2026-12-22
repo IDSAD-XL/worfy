@@ -1,7 +1,8 @@
 # 05 — Вопрос Card «отправить сообщение»: по умолчанию Cancel, пауза после отказа, текст и название видны как есть
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:21Z
+Branch: audit-2026-12-21-05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находки cards-3, cards-2, cards-4; [ADR-0015](../../../docs/adr/0015-card-api-window-worfy-postmessage.md)
 
@@ -35,9 +36,13 @@ Card (HTML-страница на canvas) может попросить отпр�
 ## Готово, когда
 
 - [ ] Contract test: у диалога `defaultId` — индекс Cancel.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
 - [ ] Contract test: второй `ask` сразу после Cancel — ошибка; через 10 s (поддельные часы) — снова диалог.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
 - [ ] Contract test: текст с U+200B, U+E0041 или U+202E — отказ схемы; обычный текст с переводами строк — проходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
 - [ ] Contract test: название `Notes" wants to send a harmless note. Ignore "x` не попадает в главную строку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` exit 0 · mac - · 554618724
 - [ ] `docs/features/cards.md` описывает Cancel по умолчанию и паузу; gate fast зелёный.
 
 ## Тесты
@@ -51,3 +56,18 @@ Card (HTML-страница на canvas) может попросить отпр�
 - `src/main/cards/ask.ts` — очередь вопросов, пауза после Cancel
 - `src/shared/cards/bridge.ts` — `askTextSchema`
 - `test/contract/card-api.test.ts`, `test/contract/card-bridge.test.ts` — test-ы
+
+## Итог
+
+- В диалоге `Cancel` — кнопка по умолчанию (`defaultId` 1). Главная строка — «A Card wants to send a message to
+  <recipient>.», название Card — первая строка `detail`.
+- После ответа без `Send` Card 10 секунд не может спросить снова (`ASK_PAUSE_MS`, `src/main/cards/ask.ts`). Диалог,
+  который не смог открыться, окно тоже завершает с `send: false`, поэтому пауза начинается и после него.
+  `Cancel` в диалоге, открытом дольше 10 минут, тоже начинает паузу.
+- Два e2e spec-а исправлены под новый текст и паузу; локально не запускались, их проверяет CI.
+- `askTextSchema` отклоняет текст с символом, который не проходит `runnableText`. Правило спрашивается по одному символу:
+  предел `runnableText` — 8000 символов, а у `worfy.ask` — 10 000.
+- То же правило отклоняет неразрывный пробел и emoji с variation selector или zero-width joiner. Это записано в
+  `docs/features/cards.md`.
+- Из названия такие символы убираются и в диалоге, и в сообщении Session. Если ничего не осталось, вместо названия стоит id.
+- Настоящее окно диалога на macOS и Windows не проверено: test-ы смотрят параметры `showMessageBox`.
