@@ -500,7 +500,7 @@ import { spawnSync } from "node:child_process"
 const word = "a".repeat(200000)
 const time = (command, more) => {
     const from = performance.now()
-    const r = spawnSync(process.execPath, [process.argv[2]], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: process.cwd(), ...more }), timeout: 20000 })
+    const r = spawnSync(process.execPath, [process.argv[2]], { input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: process.cwd(), ...more }), timeout: 5000 })
     return r.status === 0 ? performance.now() - from : Infinity
 }
 const codex = { turn_id: "turn-1", agent_type: "worfy-implementer", agent_id: "a1" }
