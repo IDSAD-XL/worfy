@@ -1,0 +1,3 @@
+{"fake": "wait_message"}
+{"fake": "stderr", "text": "No conversation found\n"}
+{"fake": "crash", "error": "Claude Code process exited with code 1"}

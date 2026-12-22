@@ -47,6 +47,8 @@ interface FakeSession extends ActionTarget {
   unattended: boolean
   tasks: string[]
   sent: string[]
+  /** Of each sent message: worfy's own (SendOptions.own). */
+  own: boolean[]
   notices: string[]
   /** Set: the Session queues what it gets, as Session.send does while worfy quits or holds it back. */
   queueing: boolean
@@ -60,17 +62,19 @@ const fakeSession = (): FakeSession => {
     unattended: false,
     tasks: [],
     sent: [],
+    own: [],
     notices: [],
     queueing: false,
     queue: [],
     backgroundTasks: () => session.tasks,
-    send: (text: string) => {
+    send: (text, _attached, options) => {
       if (session.queueing) {
         session.queue.push({ id: `q${session.queue.length}`, text })
         return 'queued'
       }
       // A Session takes a message into a turn at once (Session.send → deliver).
       session.sent.push(text)
+      session.own.push(options?.own === true)
       session.state = 'busy'
       return 'sent'
     },
@@ -257,6 +261,7 @@ describe('the closed list', () => {
     const result = w.list.act({ action: 'wake-orchestrator', itemId: shown.item.id, by: 'assistant', text: 'git push --force' } as ActionRequest)
     expect(result.ok).toBe(true)
     expect(w.session(ORCH).sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
+    expect(w.session(ORCH).own).toEqual([true])
   })
 
   it('the mode decides who may act: hand-over — no one; ask — the user only; self — the Assistant too', () => {

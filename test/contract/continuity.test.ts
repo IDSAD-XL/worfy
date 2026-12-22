@@ -18,10 +18,11 @@ import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { LiveSessions, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { clockText } from '../../src/main/agent/orchestrator-continue'
-import { SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
+import { Session, SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { LayoutStore } from '../../src/main/layout/store'
+import { quitSteps } from '../../src/main/quit-grace'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
@@ -75,6 +76,7 @@ afterEach(async () => {
     await exited
   }
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   removeTestTree(scratch)
 })
 
@@ -300,6 +302,50 @@ describe('a Session Node cut off in a turn', () => {
   })
 })
 
+describe('worfy goes down again before the agent began the turn of the continuation (audit-2026-12-21 ticket 14)', () => {
+  for (const kind of ['session-node', 'orchestrator'] as const) {
+    for (const end of ['quits', 'crashes'] as const) {
+      it(`${kind}, worfy ${end}: the next start continues it again, and the cap of the hour ends that`, async () => {
+        savedNode()
+        writeRecords([{ ...RECORD, kind }])
+        writeTranscript([said('go on', 3)])
+        const start = () => {
+          const h = app('silent-before-init', [{ sessionId: SDK, cwd: repo }])
+          const orchestrator: ContinuityDeps['orchestrator'] = async () => {
+            const session = h.registry.start(repo, SDK, (sessionId, event) => h.broadcast.push({ sessionId, event }))
+            h.live.orchestrator({ projectId: PROJECT, nodeId: NODE, sessionId: session.id, state: 'starting', error: null, vendor: 'claude', model: null, costUsd: 0, statusBlock: null, version: 1 })
+            return session
+          }
+          return { h, made: continuity(h, { orchestrator }) }
+        }
+        for (const times of [1, 2]) {
+          const { h, made } = start()
+          expect(await made.run()).toMatchObject([{ kind, outcome: 'continued', reason: null }])
+          expect(prompts(h)).toEqual([expect.stringMatching(/^worfy restarted at/u)])
+          await vi.waitFor(async () => {
+            const [found] = JSON.parse((await textOf(join(dataDir, LIVE_SESSIONS_FILE))) ?? '{}').sessions as LiveSession[]
+            expect(found).toMatchObject({ kind, state: 'busy', queue: { items: [], held: false } })
+            expect(found?.continuedAt).toHaveLength(times)
+          }, UNTIL)
+          const steps = quitSteps(() => ({ registry: h.registry, live: h.live, haltTurnMs: 0 }))
+          if (end === 'quits') {
+            steps.depart()
+            await steps.halt()
+          } else {
+            // The file stays as the crash left it.
+            h.live.stop()
+            await closeApps()
+          }
+        }
+        const { h, made } = start()
+        expect(await made.run()).toMatchObject([{ kind, outcome: 'interrupted', reason: expect.stringMatching(/2 times within the hour/u) }])
+        expect(prompts(h)).toEqual([])
+        if (kind === 'session-node') expect(viewOf(h)).toMatchObject({ state: 'closed', restart: { reason: expect.stringMatching(/2 times within the hour/u) } })
+      })
+    }
+  }
+})
+
 describe('a Session not continued by itself: the chip and Continue', () => {
   it('a git push without a result: no continuation, the chip «Interrupted by restart»; Continue sends the message after the notice «not continued»', async () => {
     savedNode()
@@ -393,6 +439,73 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     expect(prompts(h)).toEqual([])
   })
 
+  const QUEUE = { items: [{ text: 'and then the docs', files: [], images: [] }, { text: 'and the tests', files: [], images: [] }], held: false }
+  const queueOf = (h: App) => h.registry.get(viewOf(h)?.sessionId ?? '').queued()
+
+  it('the Session started and refused what it was given (it closed meanwhile): the chip; Continue gives the queue alone, held', async () => {
+    savedNode()
+    writeRecords([{ ...RECORD, queue: QUEUE }])
+    writeTranscript([said('go on', 3)])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const node: ContinuityDeps['node'] = async (projectId, nodeId, sessionId) => {
+      const session = await h.sessions.started(projectId, nodeId, sessionId)
+      session.close()
+      return session
+    }
+    expect(await continuity(h, { node }).run()).toMatchObject([{ outcome: 'interrupted', reason: expect.stringMatching(/is closed$/u) }])
+    expect(viewOf(h)).toMatchObject({ state: 'closed', restart: { reason: expect.stringMatching(/is closed$/u) } })
+    await h.sessions.start(PROJECT, NODE)
+    expect(queueOf(h)).toMatchObject({ items: [{ text: 'and then the docs' }, { text: 'and the tests' }], paused: true })
+    expect(prompts(h)).toEqual([])
+  })
+
+  it('Continue whose Session takes the message and refuses the queue: the next start gives the queue, held, and not the message', async () => {
+    savedNode()
+    writeRecords([{ ...RECORD, queue: QUEUE, lastEventAt: Date.now() - 61 * MINUTE }])
+    writeTranscript([said('go on', 62)])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    await continuity(h).run()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const adopt = vi.spyOn(Session.prototype, 'adoptQueue').mockImplementationOnce(() => {
+      h.registry.closeAll()
+      throw new Error('it closes')
+    })
+    await h.sessions.start(PROJECT, NODE)
+    expect(prompts(h)).toHaveLength(1)
+    expect(viewOf(h)).toMatchObject({ state: 'closed', restart: { reason: 'it closes' } })
+    await h.sessions.start(PROJECT, NODE)
+    expect(queueOf(h)).toMatchObject({ items: [{ text: 'and then the docs' }, { text: 'and the tests' }], paused: true })
+    expect(prompts(h)).toHaveLength(1)
+    expect(adopt).toHaveBeenCalledTimes(2)
+  })
+
+  it('the Node was started by hand before its record was decided on: its Session gets the queue, held, once, and no message', async () => {
+    savedNode()
+    writeRecords([{ ...RECORD, queue: QUEUE, lastEventAt: Date.now() - 61 * MINUTE }])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    let mark: Parameters<ContinuityDeps['interrupted']> | null = null
+    const made = continuity(h, {
+      transcript: async () => {
+        await h.sessions.start(PROJECT, NODE)
+        return { entries: [], subagents: [] }
+      },
+      interrupted: (...args) => {
+        mark = args
+        h.sessions.interrupted(...args)
+      },
+    })
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted' }])
+    expect(queueOf(h)).toMatchObject({ items: [{ text: 'and then the docs' }, { text: 'and the tests' }], paused: true })
+    expect(prompts(h)).toEqual([])
+    // The same mark again, on the Session that runs and on the Node after its close: nothing comes twice.
+    h.sessions.interrupted(...(mark as unknown as Parameters<ContinuityDeps['interrupted']>))
+    expect(queueOf(h).items).toHaveLength(2)
+    h.registry.closeAll()
+    h.sessions.interrupted(...(mark as unknown as Parameters<ContinuityDeps['interrupted']>))
+    await h.sessions.start(PROJECT, NODE)
+    expect(queueOf(h).items).toEqual([])
+  })
+
   it('the restart is delivered once: a start after Continue delivered it, the Session closed in between, sends nothing more', async () => {
     savedNode()
     writeRecords([{ ...RECORD, lastEventAt: Date.now() - 61 * MINUTE }])
@@ -417,9 +530,16 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     writeRecords([{ ...RECORD, lastEventAt: Date.now() - 61 * MINUTE }])
     writeTranscript([said('go on', 62)])
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
-    await continuity(h).run()
+    let mark: Parameters<ContinuityDeps['interrupted']> | null = null
+    await continuity(h, { interrupted: (...args) => h.sessions.interrupted(...(mark = args)) }).run()
     await h.sessions.resume(PROJECT, SDK)
     expect(viewOf(h)?.restart).toBeUndefined()
+    // The same mark once more gives nothing: not to the Session that runs, and not after its close.
+    const queue = { items: [{ id: 'q1', text: 'and then the docs', attachments: [] }], paused: false, lostImages: 0 }
+    const [projectId, nodeId, dropped] = mark as unknown as Parameters<ContinuityDeps['interrupted']>
+    const late = { ...dropped, delivery: { ...dropped.delivery, queue } }
+    h.sessions.interrupted(projectId, nodeId, late)
+    expect(h.registry.get(viewOf(h)?.sessionId ?? '').queued().items).toEqual([])
     h.sessions.close(NODE)
     await vi.waitFor(() => expect(viewOf(h)?.state).toBe('closed'), UNTIL)
     await h.sessions.start(PROJECT, NODE)
@@ -760,10 +880,11 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     const old = pause()
     const refused = continuity(app('interrupt'), old.deps)
     expect(await refused.run()).toMatchObject([{ outcome: 'interrupted', reason: 'it was cut off more than an hour before worfy started again' }])
-    expect(old.state.kept).toMatchObject([{ state: 'idle', queue: { items: [{ text: 'next' }], held: true } }])
+    // No message goes, but no queued one is lost either: the turn's own stands behind the one that waited.
+    expect(old.state.kept).toMatchObject([{ state: 'idle', queue: { items: [{ text: 'next' }, { text: 'mine' }], held: true } }])
     old.state.paused = false
     await refused.resume(PROJECT)
-    expect(old.state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+    expect(old.state.given).toEqual(['held queue: next, mine', expect.stringMatching(/; the queue is back, held$/u)])
 
     writeRecords([own, WAITING])
     const fresh = pause()
@@ -888,18 +1009,22 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(state.kept.at(-1)).toMatchObject({ state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
   })
 
-  it('the Orchestrator does not open at the start: the queue that waited beside its turn waits on', async () => {
-    for (const records of [[WAITING, { ...ORCH, queue: { items: [item('mine')], held: false } }], [{ ...ORCH, queue: { items: [item('next')], held: false }, paused: true as const }]]) {
+  it('the Orchestrator does not open at the start: the queue that waited beside its turn waits on, the turn’s own behind it', async () => {
+    const cases: [texts: string[], records: LiveSession[]][] = [
+      [['next', 'mine'], [WAITING, { ...ORCH, queue: { items: [item('mine')], held: false } }]],
+      [['next'], [{ ...ORCH, queue: { items: [item('next')], held: false }, paused: true }]],
+    ]
+    for (const [texts, records] of cases) {
       writeRecords(records)
       writeTranscript([said('go on', 3)])
       const { state, deps } = pause(false)
       let opens = false
       const made = continuity(app('interrupt'), { ...deps, orchestrator: () => (opens ? deps.orchestrator() : Promise.reject(new Error('it does not open'))) })
       expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: 'it does not open' }])
-      expect(state.kept.at(-1)).toMatchObject({ nodeId: 'orch', state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
+      expect(state.kept.at(-1)).toMatchObject({ nodeId: 'orch', state: 'idle', queue: { items: texts.map((text) => ({ text })), held: true } })
       opens = true
       await made.resume(PROJECT)
-      expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+      expect(state.given).toEqual([`held queue: ${texts.join(', ')}`, expect.stringMatching(/; the queue is back, held$/u)])
       expect(made.heldProjects()).toEqual([])
     }
   })

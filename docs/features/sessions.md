@@ -37,7 +37,12 @@ in the Project's data folder). When worfy starts again after a quit, an Update, 
 goes on by itself: the Orchestrator and Session Nodes alike, on Claude Code or Codex. It gets one message that worfy
 restarted and cut off its turn, which Subagents became Interrupted and their Tickets, and a request to check what each
 command already did before repeating it. The original message is not sent again. The queue comes back as it was, and a
-held queue stays held. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
+held queue stays held. A message that was shown as sent while the agent's process was still starting, or that the process
+had not begun a turn on, counts as the first of the queue. After a quit that found it before any process got it, it goes
+like the rest of the queue. Otherwise nobody can tell whether the agent took it, so the queue comes back held, and nothing
+goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
+Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
+start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
 appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. A Session that a
 scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
 hour, the cap, a previous process), unattended and under the run's own
@@ -55,14 +60,19 @@ A Session does not go on by itself in these cases:
   session, sends no message, and brings the queue back held;
 - its agent had not named its session yet, so there is nothing to resume. Continue then starts a new conversation, sends
   no message, and brings the queue back held;
-- its start failed. The reason is the error of the start, and Continue tries again.
+- its start failed. The reason is the error of the start, and Continue tries again;
+- it started but refused what it was given, for example because it closed at that moment. Continue then sends no message
+  and brings the queue back held.
 
 A previous Claude Code process that the dead worfy left behind is waited for, then killed, before the Session goes on. A
 Session Node that does not go on shows the chip **Interrupted by restart**, with the reason in its tooltip, and
 **Continue**. Continue resumes the Session and sends the same message; the Session view then shows
 `worfy: not continued: …` with the reason, then the line above. Resuming the Session from History instead drops that
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-An Orchestrator that does not go on is only logged. One whose agent had not named its session yet gets its queue back,
+A Session Node that the user started by hand before worfy decided on it gets no message, and its queue comes back held.
+An Orchestrator that does not go on is only logged, and gets its queue back, held. While it cannot (it does not open,
+another program runs its session, an Autopilot run has it) the queue waits in `live-sessions.json` for the lift of a pause,
+the end of the run or the next start of worfy. One whose agent had not named its session yet gets its queue back,
 held, and no message.
 
 In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
@@ -220,8 +230,13 @@ the queue, cancels open permission requests and questions, and asks Claude Code 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
-message waits for the new process. An Orchestrator relaunched meanwhile hands that message to its new Session with the
-queue.
+message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
+to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
+began. worfy does not send it again by itself. In an unattended Session (an Autopilot or a scheduled run) it does not go to
+the queue: a notice line says that it was not sent again, and the run decides what follows. The same notice stands for worfy's own message ("continue"): it is not left in the queue. An
+Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
+conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
+order, held: they were written for the old conversation, so the person decides whether to send them.
 
 **Closing.** The user cannot close a Session in `busy`: "The Session is in a turn: Interrupt it before closing". Closing a live
 Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node resumes it first, and

@@ -1039,14 +1039,22 @@ export class Orchestrators {
 
   /**
    * Claude Code refused to resume the saved session: its transcript is gone. The Orchestrator
-   * starts a new session in a new Session, rather than failing every message the same way.
+   * starts a new session in a new Session, rather than failing every message the same way. The messages
+   * that waited go over to it, held: they were written for the conversation that is gone.
    */
   private startOver(entry: Entry, failed: Run): void {
     console.warn(`[orchestrator] ${failed.resume ?? ''} cannot be resumed; ${entry.projectId} starts a new session`)
     failed.current = false
+    // Before the close: a closed Session gives nothing.
+    const queue = failed.session?.handOverQueue() ?? { items: [], paused: false }
     failed.session?.close()
     this.forgetSession(entry)
     this.launch(entry, undefined, { model: null, statusBlock: null })
+    try {
+      entry.run?.session?.adoptQueue({ items: queue.items, paused: true })
+    } catch (error) {
+      console.warn(`[orchestrator] could not carry the queue of ${entry.projectId} over`, error)
+    }
   }
 
   /**

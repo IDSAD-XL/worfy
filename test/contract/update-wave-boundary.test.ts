@@ -236,10 +236,11 @@ describe('the restart at a Wave boundary', () => {
 // ── the start after the restart ─────────────────────────────────────────────────────────────────
 
 /** The Orchestrator Session the continuation opens: what it was sent and told. */
-function orchestratorSession(): ContinuedSession & { sent: string[]; notices: string[] } {
+function orchestratorSession(): ContinuedSession & { sent: string[]; own: boolean[]; notices: string[] } {
   const sent: string[] = []
+  const own: boolean[] = []
   const notices: string[] = []
-  return { sent, notices, send: (text) => sent.push(text), notice: (text) => notices.push(text), adoptQueue: () => undefined }
+  return { sent, own, notices, send: (text, _attached, options) => own.push(options?.own === true) && sent.push(text), notice: (text) => notices.push(text), adoptQueue: () => undefined }
 }
 
 /** One start of worfy at `startedAt` over the Update folder: a Project with no live-sessions.json (its Orchestrator was idle). */
@@ -307,6 +308,7 @@ describe('the continuation after the restart at a Wave boundary', () => {
     expect(outcomes).toEqual([{ projectId: PROJECT, nodeId: '', kind: 'orchestrator', from: 'wave', outcome: 'continued', reason: null }])
     expect(start.briefs).toEqual(['demo-epic'])
     expect(start.session.sent).toHaveLength(1)
+    expect(start.session.own).toEqual([true])
     const text = start.session.sent[0] ?? ''
     expect(text.split('\n')[0]).toBe(`worfy updated to ${VERSION}; continue demo-epic.`)
     expect(text).toContain('How to resume a wave')

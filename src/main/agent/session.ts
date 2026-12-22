@@ -84,6 +84,13 @@
 // While worfy quits (hold(), src/main/quit-grace.ts, worfy-continuity ticket 04) a Session sends nothing more
 // either, but its queue stays as it is — not held — so the record of live Sessions keeps it for the start after.
 //
+// A message shown as sent is not lost with a process that never began its turn (audit-2026-12-21 ticket 14): until
+// the turn's `init` it waits for the process (Run.waiting) or was given to it unanswered (Run.given). A process that
+// dies then puts it back at the front of the queue, held (fail()); a quit puts one no process got back, not held
+// (hold()); the record of live Sessions keeps both (unconfirmed()). worfy never sends one a process got again by itself.
+// That is for a person's messages. One of worfy's own (SendOptions.own) only says to go on: it is dropped with a notice
+// when the process dies, and after a restart of worfy the next start sends its own again.
+//
 // A Session knows when its agent's process has exited (worfy-week ticket 20, ADR-0064): the
 // driver tells it of each process it starts (SessionStart.spawned), and exited() settles once
 // none is left, killing with SIGKILL one that outlives EXIT_WAIT_MS. A Session may also be started
@@ -115,7 +122,7 @@
 // unattended: worfy builds the status block of that Session (orchestrator.ts). Any other Session — a Session Node, a
 // scheduled run — starts without it, so it is not one of the guard's variables (guardVariables).
 import { randomUUID } from 'node:crypto'
-import type { Attachment } from '../../shared/agent/attachments'
+import { messageText, type Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
 import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
@@ -147,7 +154,7 @@ import type { CarriedMasking, MessageMasking, SessionMasker } from './session/ma
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, type QuietWatch } from './session/quiet-signs'
-import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run } from './session/run'
+import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
 import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
@@ -518,7 +525,7 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(given: string, attached: readonly Attachment[] = [], choice: MessageMasking = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -533,15 +540,15 @@ export class Session {
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
-      this.queue.add(text, attachments, masking)
+      this.queue.add(text, attachments, masking, own)
       this.queue.pause()
       return 'queued'
     }
     if (this.stateValue === 'busy' || this.stateValue === 'needs_permission' || this.heldBack || this.holding) {
-      this.queue.add(text, attachments, masking)
+      this.queue.add(text, attachments, masking, own)
       return 'queued'
     }
-    this.deliver({ text, attachments, masking })
+    this.deliver({ text, attachments, masking, own })
     return 'sent'
   }
 
@@ -569,7 +576,10 @@ export class Session {
     return this.masker === null ? null : { masker: this.masker, id: this.maskingId() }
   }
 
-  /** The Vendor's id of the Session, as the Masking store keys its table; null while a resumed one waits for `init`. */
+  /**
+   * The Vendor's id of the Session, as the Masking store keys its table. Never null for a resumed Session, which has the
+   * id it resumes from its start, nor for a new one, which has its own: null only guards against a temporary `pending-…` id.
+   */
   private maskingId(): string | null {
     return this.sdkSessionId ?? (this.current.startsWith('pending-') ? null : this.current)
   }
@@ -582,6 +592,15 @@ export class Session {
   /** The queue as it is now. */
   queued(): QueueSnapshot {
     return this.queue.snapshot()
+  }
+
+  /**
+   * The person's messages shown as sent whose turn the agent has not begun, oldest first, as the queue shows a message:
+   * they wait for the process, or it got them and has not answered. The record of live Sessions keeps them (live-sessions.ts).
+   */
+  unconfirmed(): string[] {
+    const { given = [], waiting = [] } = this.run ?? {}
+    return [...given, ...waiting].filter((message) => message.own !== true).map((message) => messageText(message.text, message.attachments))
   }
 
   /** Takes a queued message out before it is sent; false when it is not in the queue (any more). */
@@ -667,8 +686,7 @@ export class Session {
   async halt(timeoutMs = HALT_TURN_MS): Promise<boolean> {
     if (this.closing) return false
     this.halted = true
-    const unsent = this.run?.waiting.splice(0) ?? []
-    this.queue.adopt({ items: unsent.map((message) => ({ id: randomUUID(), ...message })), paused: true })
+    this.takeBack(this.run?.waiting.splice(0) ?? [], true)
     this.queue.pause()
     this.permissions.cancelAll()
     const handle = this.run?.handle
@@ -1058,6 +1076,7 @@ export class Session {
     // ending: a new process here would be a second one on the same conversation (ADR-0064).
     if (this.halted || this.run !== run) return true
     if (this.liveTaskList.length > 0) return false
+    this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
     try {
@@ -1101,9 +1120,33 @@ export class Session {
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
     this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
     const run = this.run
-    if (run?.handle) void run.handle.send(this.forDriver(message))
+    if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
     this.setState('busy')
+  }
+
+  /** Gives `message` to the process of `run`; it stays in Run.given until its turn begins. */
+  private give(run: Run, handle: SessionHandle, message: MaskedOutgoing): void {
+    run.given.push(message)
+    void handle.send(this.forDriver(message))
+  }
+
+  /**
+   * The process of `run` is gone or about to be: a person's message whose turn never began goes back to the queue, held —
+   * the process may have taken it, so worfy does not send it again. One of worfy's own is only told of.
+   * shortcut: every message of an unattended Session counts as worfy's own, as a run does not mark its prompts
+   * (src/main/autopilot/run.ts) and a held one would stand in the way of the next run; redo when it marks them.
+   */
+  private returnUnbegun(run: Run): void {
+    const unbegun = [...run.given.splice(0), ...run.waiting.splice(0)]
+    const persons = this.unattended ? [] : unbegun.filter((message) => message.own !== true)
+    this.takeBack(persons, true)
+    if (persons.length < unbegun.length) this.notice('worfy: the agent stopped before it began a turn on the last message; it was not sent again')
+  }
+
+  /** Puts messages shown as sent back at the front of the queue; `held`: nothing of the queue goes until "Send queued". */
+  private takeBack(messages: readonly MaskedOutgoing[], held: boolean): void {
+    this.queue.adopt({ items: messages.map((message) => ({ id: randomUUID(), ...message })), paused: held })
   }
 
   /**
@@ -1181,10 +1224,19 @@ export class Session {
   /**
    * worfy quits (src/main/quit-grace.ts): from now on a message sent waits in the queue, and the end of a turn
    * sends nothing from it. Unlike halt() the queue is not held and the turn runs on: a start after the quit
-   * finds the queue as it was (live-sessions.ts).
+   * finds the queue as it was (live-sessions.ts). A person's message that waits for a process still being started goes
+   * back to the front of the queue: no process has it, and none gets it after the record of live Sessions was written.
+   * One of worfy's own waits on: the record says its turn was cut off.
    */
   hold(): void {
     this.holding = true
+    const waiting = this.run?.waiting.splice(0) ?? []
+    const own = waiting.filter((message) => message.own === true)
+    this.run?.waiting.push(...own)
+    if (own.length === waiting.length) return
+    this.takeBack(waiting.filter((message) => message.own !== true), false)
+    // No turn runs: the process is still being started.
+    if (own.length === 0) this.setState('starting')
   }
 
   /** Sends the next queued message, unless the queue is held or empty, or the Session is halted or held (hold()). */
@@ -1200,7 +1252,7 @@ export class Session {
     // fail() emptied it when the process before this one died. The new process reports its own
     // only when they change.
     const settings = this.settings
-    const run: Run = { handle: null, waiting: [], stderr: [], applied: settings }
+    const run: Run = { handle: null, waiting: [], given: [], stderr: [], applied: settings }
     this.run = run
     this.interrupted = false
     const resume = this.sdkSessionId ?? undefined
@@ -1309,7 +1361,7 @@ export class Session {
       }
       run.handle = handle
       this.lastHandle = handle
-      for (const message of run.waiting.splice(0)) void handle.send(this.forDriver(message))
+      for (let message = run.waiting.shift(); message !== undefined; message = run.waiting.shift()) this.give(run, handle, message)
       this.catchUp(run, handle)
       for await (const event of handle.events) {
         if (!isCurrent()) return
@@ -1324,7 +1376,6 @@ export class Session {
   private fail(run: Run, reason: string): void {
     const details = run.stderr.join('').trim()
     const error = details ? `${reason}\n${details}` : reason
-    run.waiting.length = 0
     this.run = null
     // The process may still be alive: a subscriber threw on one of its events. It is closed before
     // anything here can throw, or the next message would resume its Vendor session in a second
@@ -1337,6 +1388,7 @@ export class Session {
     this.interrupted = false
     // The process is gone, and its background tasks with it.
     this.resetTasks()
+    this.returnUnbegun(run)
     // What waits in the queue goes when the user asks ("Send queued"), not into a new process by itself.
     this.queue.pause()
     this.setState('error', error)
@@ -1354,6 +1406,8 @@ export class Session {
   /** One event of the agent: a sign of life; the Session's state follows it, and its subscribers get it. */
   private onEvent(event: AgentEvent): void {
     this.signOfLife(event)
+    // The turn of what was given has begun, or ended before it could: the agent has the message.
+    if ((event.type === 'init' || event.type === 'result') && this.run !== null) this.run.given = []
     switch (event.type) {
       case 'alive':
         // Taken in by signOfLife; shown nowhere.

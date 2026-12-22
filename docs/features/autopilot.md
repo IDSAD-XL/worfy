@@ -68,7 +68,10 @@ remote `origin` asks no one.
 start is not refused. The run begins at once, its journal opens with `run-started` and `orchestrator-busy`, and the status line says
 `waiting for the Orchestrator · 4 min`. The run sends its first Wave once the Orchestrator is free: the turn is over, the
 queue is empty, no background task lives, and after the last task ended a new turn has run to its end, or two minutes
-passed with no new turn. A message sent during the wait makes it longer. Then the checks above run again: a refusal at this moment stops the run with
+passed with no new turn. A message sent during the wait makes it longer. A held queue (after an Interrupt, a crash of
+the agent or a restart of worfy) counts too, and no turn empties it by itself: the run waits until the person presses
+"Send queued" or removes the messages with × in the chip "N queued", or presses **Start now**, which keeps them for the
+person's Session after the run. Then the checks above run again: a refusal at this moment stops the run with
 `start-refused` and the reason, in the journal and as a notice in the Session that asked from a chat. keep-awake starts
 only with the real start. **Stop** (and Force stop) on a waiting run cancels it: `start-cancelled`, the Orchestrator
 untouched. **Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background
