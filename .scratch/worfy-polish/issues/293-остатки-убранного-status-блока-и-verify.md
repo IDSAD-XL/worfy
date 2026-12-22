@@ -9,7 +9,7 @@ Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2
 
 ## Что делаем
 
-1. Комментарий в начале `src/shared/status-block.ts` (строки 9–10) описывает option-ы, которых больше нет.
+1. Комментарий в начале `src/shared/agent/status-block.ts` (строки 9–10) описывает option-ы, которых больше нет.
 2. Recipes с временной HOME в `harness/skills/epic-wave/step-2-dispatch.md` и `harness/agents/reviewer.md` говорят, как
    запускать gate, но не как получить verdict через `bin/verify`: добавить команду или ссылку на её описание.
 
@@ -21,5 +21,5 @@ Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2
 
 ## Где в коде
 
-- `src/shared/status-block.ts`
+- `src/shared/agent/status-block.ts`
 - `harness/skills/epic-wave/step-2-dispatch.md`, `harness/agents/reviewer.md`
