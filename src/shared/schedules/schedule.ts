@@ -96,6 +96,11 @@ export const scheduleSchema = scheduleFieldsSchema.extend({
   handledUntil: z.number(),
   /** Null when it is not paused. A reason this build cannot read is still a pause. */
   paused: pauseReasonSchema.nullable().default(null).catch({ kind: 'user' }),
+  /**
+   * When the last pause ended, ms: the runs that ended before it no longer count toward the 3 failed ones
+   * (audit-2026-12-21 ticket 22). Absent before the first Resume, and in a record of a build before it.
+   */
+  resumedAt: z.number().optional(),
   /** Null when there is none, or what is there cannot be read: Needs Accept. */
   consent: consentSchema.nullable().default(null).catch(null),
 })

@@ -222,9 +222,10 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     return this.change(id, (schedule) => ({ ...schedule, paused: schedule.paused ?? reason }))
   }
 
-  /** Ends a pause; the dates that passed in it are not caught up. */
+  /** Ends a pause; the dates that passed in it are not caught up, and the failed runs before it no longer count. */
   resume(id: string): Schedule {
-    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: this.now() }))
+    const now = this.now()
+    return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, resumedAt: now }))
   }
 
   /** The dates up to `until` are dealt with. Never moves back. */

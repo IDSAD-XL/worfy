@@ -317,6 +317,20 @@ describe('states', () => {
     expect(readFileSync(file(), 'utf8')).toBe(before)
   })
 
+  it('a Resume is kept as resumedAt; a file of a build before it, without the field, still reads (audit-2026-12-21 ticket 22)', () => {
+    const { id } = store.create(fields(), FORM)
+    store.pause(id, { kind: 'failures' })
+    expect(readFileSync(file(), 'utf8')).not.toContain('resumedAt')
+    expect(newStore().get(id)).toMatchObject({ paused: { kind: 'failures' } })
+    clock = NOW + DAY
+    newStore().resume(id)
+    expect(newStore().get(id)).toMatchObject({ paused: null, resumedAt: NOW + DAY })
+    // A Resume of a Schedule that is not paused is no Resume.
+    clock = NOW + 2 * DAY
+    store.resume(id)
+    expect(store.get(id).resumedAt).toBe(NOW + DAY)
+  })
+
   it('the dates before an Accept, a Resume or a new rule are not left to catch up', () => {
     const { id } = store.create(fields(), FORM)
     expect(store.get(id).handledUntil).toBe(NOW)

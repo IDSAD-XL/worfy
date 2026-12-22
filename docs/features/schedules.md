@@ -227,7 +227,8 @@ those commits on a branch first. Only a window of this Machine has the button: t
 - A run goes at most 2 hours from its first start. Then worfy interrupts its turn and, a minute later, stops the Session
   if the turn has not ended: Timed out.
 - Three runs in a row that end Error or Timed out pause the Schedule "after 3 failed runs". Done, Needs you and
-  Interrupted end the row; Skipped and Missed lines neither count nor end it.
+  Interrupted end the row; Skipped and Missed lines neither count nor end it. Resume starts the count anew: the runs
+  that ended before it no longer count.
 - A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
   "Skipped: Project is paused". Run now goes.
 - While a run goes, worfy keeps the Machine from sleeping; between runs it does not.
@@ -238,6 +239,10 @@ At the start of worfy and when the Machine wakes, the dates that passed since th
 once each. When the latest of them is at most 6 hours old, it gets one catch-up run ("Catch-up for 07:40") and the
 others one line "Missed (N)". When it is older, the dates get one line "Missed (N)" and an Attention item, and no run
 starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake.
+
+A date whose run has no line yet when worfy quits (it waits for the run before it, or its checks still go) gets
+"Missed (1)", worfy closed, at the quit, and no catch-up later. A date that worfy could not deal with (its history or its
+line could not be read or written) stays due, and worfy tries it again a minute later.
 
 #### A restart of worfy
 
@@ -259,6 +264,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
 | worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | — | — |
 | worfy closed during a run for more than an hour | — | Interrupted | — | Yes |
+| worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
 | The Limits ran out during a run | The turn stands | Needs you | Yes | Yes |
