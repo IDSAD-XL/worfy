@@ -7,10 +7,10 @@
 // Never run here: a real Claude Code or Agent SDK (agent.start is a counting stand-in), a native
 // dialog or the OS shell (both mocked), the network beyond 127.0.0.1, Bonjour.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SYSTEM_PATH } from '../../src/main/agent/env'
 import type { SessionRegistry } from '../../src/main/agent/session'
 import { addClient, clients } from '../../src/main/broadcast'
@@ -76,13 +76,12 @@ vi.mock('electron', () => ({
 // login shell of the machine it runs on, so the scripts get this process's environment here.
 vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
 
-const PROJECT = 'demo-0a1b2c3d'
-const OTHER = 'other-0a1b2c3e'
 const NODE = 'terminal-1'
 const CLAUDE_HOME_FIXTURE = join(import.meta.dirname, '..', 'fixtures', 'claude-home')
 
 const dataDir = join(env.scratch, 'data')
-const repo = join(env.scratch, 'demo')
+/** The repository every Project of B is a copy of (freshProjects). */
+const template = join(env.scratch, 'template')
 const home = join(env.scratch, 'shell-home')
 /** A folder outside every Project of B, with a file a Linked machine must not read. */
 const outside = join(env.scratch, 'outside')
@@ -95,28 +94,24 @@ function git(cwd: string, ...args: string[]): void {
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, env: gitEnv })
 }
 
-mkdirSync(join(repo, '.scratch', 'demo', 'issues'), { recursive: true })
-mkdirSync(join(repo, 'docs', 'adr'), { recursive: true })
-writeFileSync(join(repo, '.scratch', 'demo', 'spec.md'), '# Demo epic\n\ntext\n')
-writeFileSync(join(repo, '.scratch', 'demo', 'issues', '01-first.md'), '# 01 — first\n\nStatus: open\n')
-writeFileSync(join(repo, 'HANDOFF.md'), '# Handoff\n')
+mkdirSync(join(template, '.scratch', 'demo', 'issues'), { recursive: true })
+mkdirSync(join(template, 'docs', 'adr'), { recursive: true })
+writeFileSync(join(template, '.scratch', 'demo', 'spec.md'), '# Demo epic\n\ntext\n')
+writeFileSync(join(template, '.scratch', 'demo', 'issues', '01-first.md'), '# 01 — first\n\nStatus: open\n')
+writeFileSync(join(template, 'HANDOFF.md'), '# Handoff\n')
 // A Terminal session file: on this Machine main would ask about it in a box (worfy-polish ticket 35).
-mkdirSync(join(repo, 'scripts'), { recursive: true })
-writeFileSync(join(repo, 'scripts', 'session.term'), '<?xml version="1.0"?>\n')
-git(repo, 'init', '-q')
-git(repo, 'add', '.')
-git(repo, 'commit', '-q', '-m', 'init')
+mkdirSync(join(template, 'scripts'), { recursive: true })
+writeFileSync(join(template, 'scripts', 'session.term'), '<?xml version="1.0"?>\n')
+git(template, 'init', '-q')
+git(template, 'add', '.')
+git(template, 'commit', '-q', '-m', 'init')
 mkdirSync(outside, { recursive: true })
 writeFileSync(join(outside, 'secret.txt'), 'not a Project file')
-// Inside the Project, a symbolic link that leads out of it.
-symlinkSync(outside, join(repo, 'out-link'))
 mkdirSync(join(second, 'src'), { recursive: true })
 writeFileSync(join(second, 'README.md'), 'second')
 git(second, 'init', '-q')
 git(second, 'add', '.')
 git(second, 'commit', '-q', '-m', 'init')
-mkdirSync(join(dataDir, PROJECT), { recursive: true })
-mkdirSync(join(dataDir, OTHER), { recursive: true })
 // The workflow reader asks the Harness's epic-status (src/main/workflow/reader.ts); this stand-in
 // answers with Ticket 01 of Epic `demo` in the state its file says. A Node script, as the Harness's
 // own: worfy starts it as `node <script>`, and on Windows it runs no `#!/bin/sh` one (test/harness-node.ts).
@@ -135,18 +130,44 @@ writeFileSync(
   { mode: 0o755 },
 )
 mkdirSync(home, { recursive: true })
-writeFileSync(
-  join(dataDir, 'projects.json'),
-  JSON.stringify({ projects: [{ id: PROJECT, name: 'demo', path: repo }, { id: OTHER, name: 'other', path: join(env.scratch, 'other') }], activeId: PROJECT }),
-)
-const projectsFileBefore = readFileSync(join(dataDir, 'projects.json'), 'utf8')
+
+/**
+ * B's Projects, made anew for each run of a test, a repeat (`--repeats`) too: a Layout Node, a Ticket or a document one
+ * run wrote is not in the next one's Project. PROJECT is the active one, in the folder `repo`; OTHER is the second.
+ */
+let PROJECT: string
+let OTHER: string
+let repo: string
+let projectsFileBefore: string
 /**
  * The Project folder in the spelling the disk has: what B works in for A's call
  * (src/main/link/caller.ts). On Windows `repo` may be spelled otherwise — TEMP under the 8.3 short
  * name of a long account name (C:\Users\RUNNER~1\…), or on a subst drive — and the call is served
  * all the same, in this spelling.
  */
-const realRepo = realpathSync.native(repo)
+let realRepo: string
+let projectRuns = 0
+
+function freshProjects(): void {
+  const run = String((projectRuns += 1)).padStart(8, '0')
+  PROJECT = `demo-${run}`
+  OTHER = `other-${run}`
+  repo = join(env.scratch, `demo-${run}`)
+  cpSync(template, repo, { recursive: true })
+  // Inside the Project, a symbolic link that leads out of it.
+  symlinkSync(outside, join(repo, 'out-link'))
+  realRepo = realpathSync.native(repo)
+  mkdirSync(join(dataDir, PROJECT), { recursive: true })
+  mkdirSync(join(dataDir, OTHER), { recursive: true })
+  writeFileSync(
+    join(dataDir, 'projects.json'),
+    JSON.stringify({ projects: [{ id: PROJECT, name: 'demo', path: repo }, { id: OTHER, name: 'other', path: join(env.scratch, 'other') }], activeId: PROJECT }),
+  )
+  projectsFileBefore = readFileSync(join(dataDir, 'projects.json'), 'utf8')
+  // The store of the running app reads its file once. Forgetting what it read makes it read the new list, as a start of
+  // worfy does; adding the Projects through it would tell its listeners, and main would open the documents of the active one.
+  Object.assign(projectStore(), { loaded: undefined })
+}
 
 // ---- B's handlers ------------------------------------------------------------------------------
 
@@ -327,6 +348,7 @@ let seen: string[]
 let bId: string
 
 beforeEach(async () => {
+  freshProjects()
   bench = new LinkBench({ ipcModules: modules, addClient })
   a = await bench.machine('alpha')
   b = await bench.machine('beta')
@@ -546,7 +568,9 @@ describe('access on', () => {
 
   it('B\'s `local` events stay on B: view.changed reaches B\'s other clients, not the connection', async () => {
     setAccess('all')
-    const watcher = { id: 'test:watcher', sent: [] as string[], send: (channel: string) => void watcher.sent.push(channel), isDestroyed: () => false, once: () => watcher }
+    const watcher = { id: 'test:watcher', sent: [] as string[], send: (channel: string) => void watcher.sent.push(channel), isDestroyed: () => false, once: (_: string, gone: () => void) => (leave = gone) }
+    let leave = (): void => undefined
+    onTestFinished(() => leave())
     addClient(watcher)
     setViewState({ minimap: false })
     for (const client of clients.list()) {

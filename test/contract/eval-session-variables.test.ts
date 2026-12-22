@@ -5,7 +5,7 @@
 // the target of an assignment. Each is in SESSION_VARIABLES, or in NOT_OF_A_SESSION below with who gets it.
 //
 // Not covered: a name built at run time (`WORFY_${…}`), and a variable of another prefix (TMPDIR, GH_TOKEN, GIT_*; the
-// list has GIT_CONFIG_PARAMETERS, named in harness-evals-outcome.test.ts).
+// list has GIT_CONFIG_PARAMETERS and GIT_NO_LAZY_FETCH, named in harness-evals-outcome.test.ts).
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'

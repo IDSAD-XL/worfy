@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'review-history[\\"]*\s+(?:-C\s+\S+\s+)?fetch\s+(?:\S+\s+)*?--since[\s=]+[\\"'']*\d{4}-\d{2}-\d{2}|\b(\w+)=[\\"'']*[^\\"'';]*review-history[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+(?:-C\s+\S+\s+)?fetch\s+(?:\S+\s+)*?--since[\s=]+[\\"'']*\d{4}-\d{2}-\d{2}'
+input_match: 'review-history[\\"]*\s+(?:-C\s+\S+\s+)?fetch\s+(?:\S+\s+)*?--since[\s=]+[\\"'']*\d{4}-\d{2}-\d{2}|(?:\\n|\b)(\w+)=[\\"'']*[^\\"'';]*review-history[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+(?:-C\s+\S+\s+)?fetch\s+(?:\S+\s+)*?--since[\s=]+[\\"'']*\d{4}-\d{2}-\d{2}'
 min: 1
 ---
 

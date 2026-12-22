@@ -90,10 +90,26 @@ expect "silent: git branch <epic> -> deny" deny "$R" 'git branch checkout-flow' 
 expect "silent: git branch -d <epic>/05 (deleting) -> allow" allow "$R" 'git branch -d checkout-flow/05'
 expect "silent: git worktree add -b <epic>/05 -> deny" deny "$R" "git worktree add -b checkout-flow/05 $T/w main" 'checkout-flow/05'
 expect "silent: -am cluster with Ticket-05 -> deny" deny "$R" 'git commit -am "Ticket-05 fix"' 'Ticket-05'
+# Section 3 reads a command past its wrappers and in a shell's script, by the functions of the merge rules.
+for c in 'env -u X git commit -m "Ticket 05"' 'env -u X -u Y A=1 git commit -m "Ticket 05"' 'timeout 60 git commit -m "Ticket 05"' \
+         'sudo git commit -m "Ticket 05"' "bash -c 'git commit -m \"Ticket 05\"'" "env -u X bash -lc 'cd . && git commit -m \"Ticket 05\"'" \
+         'pwsh -Command "git commit -m '"'Ticket 05'"'"' 'cmd /c git commit -m "Ticket 05"' 'env -u X gh pr comment 3 --body "Ticket 05"'; do
+    expect "silent: $c -> deny" deny "$R" "$c" 'Ticket 05'
+done
+expect "silent: cd inside a shell's script does not move the command after it -> deny" deny "$R" "bash -c 'cd $FR'; git commit -m 'Ticket 05'" 'Ticket 05'
+expect "silent: cd inside a shell's script moves the command after it there -> allow" allow "$R" "bash -c 'cd $FR && git commit -m \"Ticket 05\"'"
+for c in 'env -u X git commit -m "Fix the button"' "bash -c 'git commit -m \"Fix the button\"'" 'pwsh -File x.ps1 -Command "git commit -m '"'Ticket 05'"'"' \
+         "bash -c 'echo \"git commit -m Ticket 05\"'" 'env -u X git log --grep "Ticket 05"'; do
+    expect "silent: $c -> allow" allow "$R" "$c"
+done
 expect "silent: echo of such a command is data -> allow" allow "$R" "echo 'git commit -m \"Ticket 05\"'"
 expect "silent: commits in the Workflow folder are not checked -> allow" allow "$WF" 'git commit -m "checkout-flow: Ticket 05 done, HANDOFF"'
 mkdir -p "$R/.scratch/checkout-flow"; echo n >"$R/.scratch/checkout-flow/n.md"
 expect "silent: git add -A && git commit takes an untracked .scratch file -> deny" deny "$R" 'git add -A && git commit -m "Fix it"' '.scratch'
+for c in 'env -u X git add -A && env -u X git commit -m "Fix it"' "bash -c 'git add -A' && git commit -m 'Fix it'"; do
+    expect "silent: $c takes an untracked .scratch file -> deny" deny "$R" "$c" '.scratch'
+done
+expect "silent: a commit with no git add leaves an untracked .scratch file alone -> allow" allow "$R" 'env -u X git commit -m "Fix it"'
 git -C "$R" add -f .scratch
 expect "silent: a staged .scratch file under a clean message -> deny" deny "$R" 'git commit -m "Fix it"' 'index file names .scratch/checkout-flow/n.md'
 git -C "$R" rm -rq --cached .scratch && rm -rf "$R/.scratch"
@@ -344,7 +360,8 @@ for c in '(cd x && git reset --hard)' 'env A=1 git reset --hard' 'if true; then 
          "docker exec app sh -c 'git fetch && git reset --hard origin/main'" "podman exec app sh -c 'cd x; git reset --hard'" \
          'pwsh -c "cd x; git reset --hard; ls"' 'powershell -Command "cd x; git reset --hard"' 'cmd /c "cd x && git reset --hard && dir"' \
          'env -u X git reset --hard' 'cmd /c git reset --hard' 'cmd.exe /d /C git -C x reset --hard' 'cmd //c git reset --hard' \
-         'env -u X cmd /c env -u Y git reset --hard' \
+         'env -u X cmd /c env -u Y git reset --hard' 'sudo git reset --hard' 'pwsh -NoProfile -Command git reset --hard' \
+         'pwsh -Command "git reset --hard" -File x.ps1' 'powershell "cd x; git reset --hard"' 'pwsh -File "$X" -Command "git reset --hard"' \
          "wsl bash -lc 'cd x && git reset --hard'" "fish -c 'cd x; git reset --hard'" \
          $'cat > n.md <<\'END-MD\'\ndon\'t\nEND-MD\ngit reset --hard' $'cat > n.md <<\\EOF\ndon\'t\nEOF\ngit reset --hard'; do
     wipes "$c" 'reset --hard'
@@ -373,6 +390,8 @@ for c in 'git stash push -m "tag"' 'git stash push -u -m "tag"' 'git stash push 
          'git status # then; git stash pop' $'cat > n.md <<\'EOF\'\ngit reset --hard\ngit stash clear\nEOF' \
          $'cat > n.md <<\'END-MD\'\ngit reset --hard\nEND-MD' 'ssh pc "git status && git log -3"' \
          'cmd /c git status' 'cmd /c git reset --soft HEAD~1' 'cmd /c echo git reset --hard' \
+         'pwsh -File x.ps1 -Command "git reset --hard"' 'env -u X powershell.exe -NoProfile -File x.ps1 "cd x; git stash pop"' \
+         'pwsh -NoProfile -Command git status' 'pwsh -Command echo git reset --hard' \
          "docker exec app sh -c 'git fetch && git status'" "ssh pc \"cd x && git commit -m 'a; git stash pop; b'\""; do
     keeps "$c"
 done
