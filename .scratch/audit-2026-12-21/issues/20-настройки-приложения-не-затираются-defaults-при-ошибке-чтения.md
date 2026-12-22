@@ -1,7 +1,8 @@
 # 20 — Настройки приложения не затираются defaults-ами, когда файл временно не читается
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:46Z
+Branch: audit-2026-12-21-20
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Хранение», находка storage-1
 
