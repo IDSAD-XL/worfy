@@ -490,6 +490,18 @@ describe('a Run over a queue of Epics and a Run that waited for its Orchestrator
     expect(screen.getByTestId('run-history-reason').textContent).toBe('stopped: start-refused: the Run was refused')
   })
 
+  // The Journal's words of the refusal (run-stopped `message`), from the Run span: masked there for a Linked machine (worfy-polish ticket 298).
+  it('says why a Run was refused: in the header, in the tooltip of its bar and in its details', async () => {
+    const message = 'worfy-demo already runs on the other Mac'
+    const facts = smallFacts({ run: { id: SMALL_RUN, startedAt: T('10:00'), stoppedAt: T('10:05'), live: false, outcome: 'failed', reason: 'start-refused', note: message }, waves: [], ticketEvents: [], work: [], waits: [] })
+    await show('p-1', [smallItem({ reason: 'start-refused' })], { [SMALL_RUN]: viewOf(facts) })
+    expect(screen.getByTestId('run-history-reason').textContent).toBe(`stopped: start-refused: the Run was refused: ${message}`)
+    const bar = document.querySelector<HTMLElement>('[data-span-id="run"]')
+    expect(bar?.title.split('\n').slice(-2)).toEqual(['Reason: start-refused: the Run was refused', message])
+    fireEvent.click(bar!)
+    expect(await screen.findByText(message, { selector: 'td' })).toBeTruthy()
+  })
+
   it('says in words that a queue stopped on its last Epic, which waits for the owner (worfy-autopilot-queue ticket 21)', async () => {
     const facts = smallFacts({ run: { id: SMALL_RUN, startedAt: T('10:00'), stoppedAt: T('10:05'), live: false, outcome: 'blocked', reason: 'waits-owner' }, waves: [], ticketEvents: [], work: [], waits: [] })
     await show('p-1', [smallItem({ reason: 'waits-owner' })], { [SMALL_RUN]: viewOf(facts) })
