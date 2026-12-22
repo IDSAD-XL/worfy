@@ -28,6 +28,7 @@
 //
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
+import { codexRequestWords } from '../../shared/agent/codex-request'
 import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
@@ -137,17 +138,17 @@ export interface AskNodeParts {
 
 const STOP_REASONS: ReadonlySet<string> = new Set(AUTOPILOT_STOP_REASONS)
 
-/** What an open request of a Session asks, in words: the question now, the command or action whole, or the network access Codex asks for. */
+/** What an open request of a Session asks, in words: the question now, the command or action whole, or what Codex asks for besides (codexRequestWords). */
 export function requestOf(event: OpenRequestEvent, now: number): AskSourceRequest {
   const at = event.at ?? now
   if (event.type === 'question_request') return { requestId: event.requestId, type: 'question', at, text: event.questions[0]?.question ?? '' }
-  const input = event.input as { command?: unknown; network?: { host?: unknown; protocol?: unknown } | null } | null
+  const input = event.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
   const asked = { requestId: event.requestId, type: 'permission' as const, at }
-  if (command !== null) return { ...asked, text: command, tool: event.toolName }
-  const text = event.title ?? event.description ?? event.toolName
-  const host = input?.network?.host
-  return typeof host === 'string' ? { ...asked, text, network: { host, protocol: String(input?.network?.protocol) } } : { ...asked, text }
+  const said = codexRequestWords(event.toolName, event.input)
+  const text = command ?? event.title ?? event.description ?? event.toolName
+  if (said !== null) return { ...asked, text, words: said.words }
+  return command === null ? { ...asked, text } : { ...asked, text, tool: event.toolName }
 }
 
 /**
@@ -201,7 +202,7 @@ const SUBSCRIBER_ID = 'asks'
 /** The hub's sources over the parts of the app (or a test's). */
 export function askSources(parts: AppAskParts): AsksHubSources {
   const log = parts.log ?? ((message: string, error: unknown) => console.warn(message, error))
-  /** The Project of a Session's cwd; cleared with the Project list. */
+  /** The Project of a Session's cwd; cleared with the Project list, a cwd's own at each `init` of a Session in it. */
   const projectOfCwd = new Map<string, string | null>()
   /** The Project of each Session seen, for an event that comes when it has left the registry. */
   const projectOfSession = new Map<string, string | null>()
@@ -393,6 +394,12 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           turns.delete(event.from)
         }
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
+        // The folder may be another repository's since it was last looked up (projectOfFolder): its former Project loses the Ask.
+        let former: string | null = null
+        if (info !== undefined && event.type === 'init') {
+          former = projectOfCwd.get(info.cwd) ?? null
+          projectOfCwd.delete(info.cwd)
+        }
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
         const projectId = projectOfSession.get(sessionId)
         if (event.type === 'state' && event.state === 'closed') {
@@ -405,6 +412,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         if (projectId === undefined) {
           if (!stopped) changed(null)
         } else tell(projectId)
+        if (former !== projectId) tell(former)
       }
 
       const onLine = (line: JournalEvent): void => {

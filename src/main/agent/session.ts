@@ -525,7 +525,7 @@ export class Session {
    * started again with `resume` first, once the process it closed has exited (begin()); the message
    * waits for the new process meanwhile.
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -540,15 +540,15 @@ export class Session {
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
-      this.queue.add(text, attachments, masking, own)
+      this.queue.add(text, attachments, masking, own, run)
       this.queue.pause()
       return 'queued'
     }
     if (this.stateValue === 'busy' || this.stateValue === 'needs_permission' || this.heldBack || this.holding) {
-      this.queue.add(text, attachments, masking, own)
+      this.queue.add(text, attachments, masking, own, run)
       return 'queued'
     }
-    this.deliver({ text, attachments, masking, own })
+    this.deliver({ text, attachments, masking, own, run })
     return 'sent'
   }
 
@@ -615,14 +615,16 @@ export class Session {
    * Messages sent while the process is still being started — begin() may wait seconds for the
    * process before it (ADR-0064) — have reached no process yet: they go too, first, as they were
    * sent before anything still queued. A held queue keeps them held with it.
+   * What an Autopilot run sent stays behind: the run follows this Session alone, and nobody would follow
+   * its turn in the next one (worfy-polish ticket 298).
    */
   handOverQueue(): { items: QueueEntry[]; paused: boolean } {
     if (this.closing) return { items: [], paused: false }
     // Taken only while the run has no handle: consume() hands them to the process once it has one.
     const sent = this.run?.waiting.splice(0) ?? []
     const queued = this.queue.takeAll()
-    if (sent.length === 0) return queued
-    return { items: [...sent.map((message) => ({ id: randomUUID(), ...message })), ...queued.items], paused: queued.paused }
+    const items = [...sent.map((message) => ({ id: randomUUID(), ...message })), ...queued.items].filter((message) => message.run === undefined)
+    return { items, paused: queued.paused }
   }
 
   /**

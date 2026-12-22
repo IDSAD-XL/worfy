@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
+import { isStdin, networkOf, networkWords, STDIN_WORDS } from '../../shared/agent/codex-request'
 import type { CanvasToolName } from '../../shared/canvas/tools'
 import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
@@ -16,9 +17,9 @@ import { useSessionLog } from './store'
 // `fileChange` shows the files, one per line, a file the change moves as `<from> → <to>` (worfy-polish ticket 266); any
 // other tool, one of an MCP server with the same field names too, shows its whole input as JSON. Under the input stands
 // what else the person allows with it (accessNotes): a shell call that asks to run outside the sandbox or in the
-// background, the domains it asks the sandbox to open (worfy-polish ticket 282), the host and protocol of a Codex request
-// for network access, the files a change deletes (ticket 284), each field worfy does not know. Whatever names what is
-// allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
+// background, the domains it asks the sandbox to open (worfy-polish ticket 282), that a Codex request is for input to a
+// command that runs already (ticket 295), the host and protocol of one for network access, the files a change deletes
+// (ticket 284), each field worfy does not know. Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
 // The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
 // refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
 // `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
@@ -250,7 +251,8 @@ const unknownFields = (record: Record<string, unknown>, known: ReadonlySet<strin
  * What a request asks for besides what its input shows, a line each:
  * - a shell call of Claude Code: to run outside the sandbox and in the background (any value but false: a form worfy does
  *   not know is not hidden), and the domains it asks the sandbox to open;
- * - a Codex command (approvalAsk of src/main/vendors/codex/approvals.ts): its network access;
+ * - a Codex command (approvalAsk of src/main/vendors/codex/approvals.ts): that it is input to a command that runs
+ *   already, also when Codex gives a reason and the title, which says it too, is not shown; its network access;
  * - a Codex file change: the files it deletes, which the list of files shows by their path only;
  * - of a command shown as one, each field worfy does not know. An input shown as JSON has them all.
  */
@@ -259,10 +261,10 @@ function accessNotes(toolName: string, input: unknown): AccessNote[] {
   if (record === null) return []
   const asCommand = commandOf(toolName, input) !== null
   if (toolName === 'commandExecution') {
-    const network = fields(record.network)
-    const named = typeof network?.host === 'string' ? [{ testId: 'permission-network', text: `Network access to ${visible(network.host)} (${visible(String(network.protocol))})` }] : []
-    const known = new Set(['command', 'cwd', ...(named.length > 0 ? ['network'] : [])])
-    return [...named, ...(asCommand ? unknownFields(record, known) : [])]
+    const stdin = isStdin(toolName, input)
+    const network = networkOf(toolName, input)
+    const known = new Set(['command', 'cwd', ...(stdin ? ['stdin'] : []), ...(network === null ? [] : ['network'])])
+    return [...(stdin ? [{ testId: 'permission-stdin', text: STDIN_WORDS }] : []), ...(network === null ? [] : [{ testId: 'permission-network', text: networkWords(network) }]), ...(asCommand ? unknownFields(record, known) : [])]
   }
   if (toolName === 'fileChange') {
     const deleted = (filesOf(toolName, input) ?? []).filter((_file, index) => fields(fields((record.changes as unknown[])[index])?.kind)?.type === 'delete')

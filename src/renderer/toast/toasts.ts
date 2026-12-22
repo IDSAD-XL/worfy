@@ -33,6 +33,11 @@ export interface ToastAction {
 
 interface ToastBase {
   readonly text: string
+  /**
+   * The real values behind Masking's placeholders in the text and the labels: ToastRegion.tsx shows them in their place,
+   * as the chat does (worfy-polish ticket 299). The toast itself, and what its buttons send, keep the placeholders.
+   */
+  readonly values?: ReadonlyMap<string, string>
   /** One toast per key: the same key replaces the toast. Without one every call adds a toast. */
   readonly key?: string
   /** Shown only while this Project is active; without one in every Project. */

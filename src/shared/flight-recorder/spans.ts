@@ -101,7 +101,7 @@ export interface Span {
   endSource: FactSource | null
   /** The lost source of a span whose details are gone. */
   lost: LostSource | null
-  /** NO_BOUNDARY_NOTE on a span of Stages no source separates; the source's note on work. */
+  /** NO_BOUNDARY_NOTE on a span of Stages no source separates; the source's note on work; why a Run was refused. */
   note: string | null
   /** `stage` only: the ids of the Pipeline Stages the span covers, in order. */
   stages: readonly string[]
@@ -525,6 +525,7 @@ export function buildTimeline(facts: RunFacts): Timeline {
     links: { run: runId },
     startSource: 'journal',
     endSource: runEnding.end === null ? null : 'journal',
+    note: run.note ?? null,
   })
   /** The end of the Run: nothing after it belongs to the Run. */
   const limit = runSpan.until

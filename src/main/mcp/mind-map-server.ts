@@ -46,9 +46,10 @@ import { appSaveSignal, saveAnswer } from '../product/save-signal'
 import { writeJsonFile } from '../storage/json-file'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
+import { projectForCwd } from '../projects/project-of-folder'
 import { projectStore, type StoredProject } from '../projects/store'
 import { cachedLinks } from '../remote-links'
-import { observeMessages, projectForCwd, repositoryRoot } from './canvas-server'
+import { observeMessages, repositoryRoot } from './canvas-server'
 import instructions from './agent-instructions-mind-map.md?raw'
 
 /** A refusal the agent reads; anything else thrown is a fault, answered the same way. */

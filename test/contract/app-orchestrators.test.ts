@@ -20,6 +20,7 @@ import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { CODEX_CAPABILITIES } from '../../src/main/vendors/codex/capabilities'
 import { codexSessions } from '../../src/main/vendors/codex/session'
+import type { OpenRequestEvent } from '../../src/shared/agent/events'
 import type { PipelineSnapshot, PipelineTicket } from '../../src/shared/ipc/pipeline'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
@@ -405,5 +406,18 @@ describe("the app builds the Orchestrator's status block from the Project's fact
     ]
     const facts = projectStatusFacts({ snapshot: snapshotOf([staged(2, 'done'), staged(3, 'queued'), staged(4, 'queued'), staged(5, 'queued')]), waveEpic: 'ep', requests: [], tickets })
     expect(facts.next).toBe('ticket 03: Parser')
+  })
+
+  // worfy-polish ticket 295: the words of the request's card and of its Ask.
+  it('words an open request of Codex by what it asks for: input to a running command, network access, a command', async () => {
+    const { projectStatusFacts } = await import('../../src/main/agent/app-orchestrators')
+    const asked = (input: unknown): string | undefined => {
+      const request = { type: 'permission_request', requestId: 'r1', subject: 's', toolName: 'commandExecution', toolUseId: null, input, title: 'Codex wants to run a command', description: null, blockedPath: null, suggestions: [], options: [{ id: 'accept', label: 'Accept', kind: 'allow' }] } as OpenRequestEvent
+      return projectStatusFacts({ snapshot: null, waveEpic: null, requests: [request], tickets: null }).ask?.((text) => text.replaceAll('demo', '‹WORD_1›'))
+    }
+    expect(asked({ command: 'demo', cwd: null, stdin: true })).toBe('permission: Input to a running command: ‹WORD_1›')
+    expect(asked({ command: null, cwd: null, network: { host: 'one\u202E.demo', protocol: 'https' } })).toBe('permission: Network access to one\\u202E.‹WORD_1› (https)')
+    expect(asked({ command: 'ls demo', cwd: null })).toBe('permission: commandExecution: ls ‹WORD_1›')
+    expect(asked({ command: null, cwd: null })).toBe('permission: Codex wants to run a command')
   })
 })

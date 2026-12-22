@@ -76,7 +76,8 @@ function stopWords(view: RunView, run: Span | undefined): string {
   if (view.timeline.live) return 'running'
   // A cut-off Run has no run-stopped line: the Journal just ends.
   if (run === undefined || run.end === null || run.outcome === 'cut-off') return 'no stop in the Journal'
-  return run.reason === null ? 'stopped' : `stopped: ${stopReasonText(run.reason)}`
+  // Why a start was refused is the Run's note (from-journal.ts); its bar and its details show it there.
+  return run.reason === null ? 'stopped' : `stopped: ${stopReasonText(run.reason)}${run.note === null ? '' : `: ${run.note}`}`
 }
 
 /**

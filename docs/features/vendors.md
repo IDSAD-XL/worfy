@@ -108,7 +108,10 @@ Code appears in the transcript, headed "Permission request". A command shows who
 an arrow and the new one; the files the change deletes stand once more under the list, `Deletes: <files>`. What the change
 writes in a file is in the row of the call, above the card. The head of the card names the files the same way, and so does the journal of an unattended run
 about a request it refused with Auto-approval off. A request for network access has a line with the host and the protocol,
-`Network access to <host> (<protocol>)`, with a command or without one. Hidden characters are spelled out as `\uXXXX`, as on
+`Network access to <host> (<protocol>)`, with a command or without one. A request to send input to a command that runs
+already has the line `Input to a running command`, and its title says "Codex wants to send input to a running command".
+Needs you, the notification and the Orchestrator's status block word these two the same way: `Input to a running command:
+<text>`, and for network access without a command its line. Hidden characters are spelled out as `\uXXXX`, as on
 every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,
 in its order:
 

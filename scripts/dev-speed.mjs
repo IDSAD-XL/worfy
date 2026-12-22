@@ -775,15 +775,26 @@ function guardRefusals(folder, options, root) {
   return { lines, byRule }
 }
 
-/** The Project's Autopilot Runs continued after a restart of worfy in the window (`run-continued`, ADR-0108). */
+/**
+ * The Project's Autopilot Runs continued after a restart of worfy in the window (`run-continued`, ADR-0108). One refused
+ * before it sent anything (`continue-refused`, the next line about it in the same Journal) did not go on.
+ */
 function journalContinued(folder, options, root) {
   const project = projectIdOf(root)
   let continued = 0
   let events = 0
   for (const file of filesOf(folder, '.jsonl')) {
+    /** Whether the last `run-continued` of the Journal is counted, and nothing has refused it. */
+    let counted = false
     for (const event of parseJournal(readFileSync(file, 'utf8')).events) {
       events++
-      if (event.kind === 'run-continued' && event.project === project && event.at >= options.sinceMs && event.at < options.untilMs) continued++
+      if (event.kind === 'run-continued') {
+        counted = event.project === project && event.at >= options.sinceMs && event.at < options.untilMs
+        if (counted) continued++
+      } else if (event.kind === 'continue-refused' && counted) {
+        counted = false
+        continued--
+      }
     }
   }
   return { events, continued }

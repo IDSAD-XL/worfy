@@ -1154,9 +1154,9 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
  * checks that row again (src/main/ipc/first-run.ts, registerRecheck). A folder in no Project tells nothing.
  */
 function appGithubFailure(cwd: string, reason: string): void {
-  void Promise.all([import('../../first-run/health-reports'), import('../../mcp/canvas-server'), import('../../projects/store')])
-    .then(([{ healthReports }, { projectForCwd }, { projectStore }]) => {
-      const project = projectForCwd(projectStore().list(), cwd)
+  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store')])
+    .then(([{ healthReports }, { projectOfFolder }, { projectStore }]) => {
+      const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) return
       healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, "Sign gh in as the Project's GitHub account, then start the Codex Session again")
     })

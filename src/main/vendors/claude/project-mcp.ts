@@ -103,6 +103,16 @@ export function claudeConfigKey(cwd: string, platform: NodeJS.Platform = process
   return platform === 'win32' ? key.replaceAll('\\', '/') : key
 }
 
+/**
+ * The git root that holds `folder`, as claudeConfigKey finds it, with the text of its `.git` when that is a file (a
+ * linked worktree, a submodule), null when it is a folder; null outside git. `folder` need not exist: a root above it counts.
+ */
+export function gitRootOf(folder: string, platform: NodeJS.Platform = process.platform, disk: KeyDisk = nodeDisk): { root: string; link: string | null } | null {
+  const path = platform === 'win32' ? win32 : posix
+  const root = gitRoot(path.resolve(folder), path, disk)
+  return root === null ? null : { root, link: disk.read(path.join(root, '.git')) }
+}
+
 /** The user's .claude.json as Claude Code started with `env` reads it: in CLAUDE_CONFIG_DIR when set, else in HOME. */
 function claudeJsonPath(env: Env): string {
   const path = process.platform === 'win32' ? win32 : posix

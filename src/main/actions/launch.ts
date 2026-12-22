@@ -562,9 +562,10 @@ export class ActionLauncher {
    * `named`: a run over named Tickets (worfy-flight-recorder ticket 21): the Wave takes only those.
    * `continuation`: worfy's line over a Wave that continues stuck Tickets (worfy-stuck-agents ticket 05), put on
    * the text by waveWithContinuation before the brief.
+   * `run`: the id of the run that sends it (SendOptions.run), by which it takes the Wave out of the queue when it stops.
    */
-  autopilotWave(projectId: string, epic: string, resume: readonly number[] = [], brief = false, named?: readonly number[], continuation?: string): Promise<AutopilotWaveResult> {
-    return this.sendWave(projectId, epic, true, resume, brief, named, continuation)
+  autopilotWave(projectId: string, epic: string, resume: readonly number[] = [], brief = false, named?: readonly number[], continuation?: string, run?: string): Promise<AutopilotWaveResult> {
+    return this.sendWave(projectId, epic, true, resume, brief, named, continuation, run)
   }
 
   /**
@@ -577,7 +578,7 @@ export class ActionLauncher {
     return namesWaveTickets(template) ? null : AUTOPILOT_TEMPLATE_HINT
   }
 
-  private async sendWave(projectId: string, epic: string, autopilot: boolean, resumable: readonly number[] = [], brief = false, named?: readonly number[], continuation?: string): Promise<AutopilotWaveResult> {
+  private async sendWave(projectId: string, epic: string, autopilot: boolean, resumable: readonly number[] = [], brief = false, named?: readonly number[], continuation?: string, run?: string): Promise<AutopilotWaveResult> {
     const root = this.deps.projectRoot(projectId)
     const [model, branch] = await Promise.all([this.model(root), this.deps.branch(root)])
     if (!model.epics.some((each) => each.epic === epic) && !model.tickets.some((each) => each.epic === epic)) throw new Error(`The Project has no Epic ${epic}`)
@@ -592,7 +593,7 @@ export class ActionLauncher {
     // The Epic, Ticket and branch names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
     session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
     // Autopilot's Wave is worfy's own: one whose turn never began is not left in the queue for a person (worfy-polish 279).
-    const delivery = session.send(text, [], { own: autopilot })
+    const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }) })
     this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
     // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
     return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }

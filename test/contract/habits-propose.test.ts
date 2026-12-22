@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HAIKU_MODEL_ID } from '../../src/main/vendors/claude/terminal-ai'
 import { habitsHandlers } from '../../src/main/ipc/habits'
-import { PROPOSE_SCHEMA, proposeHabit, proposePrompt, type ProposeDeps } from '../../src/main/habits/propose'
+import { ANSWER_MAX, CONTEXT_MAX, PROPOSE_SCHEMA, proposeHabit, proposePrompt, QUESTION_MAX, type ProposeDeps } from '../../src/main/habits/propose'
 import { HABIT_TEXT_MAX } from '../../src/shared/habits'
 import { habitsPropose } from '../../src/shared/ipc/habits'
 import type { OneShot, OneShotOptions } from '../../src/main/vendors/one-shot'
@@ -111,6 +111,18 @@ describe('the prompt', () => {
     expect(prompt).toContain('Bad: "Kill hung test processes and dev servers yourself and go on."')
   })
 
+  // worfy-polish ticket 300: on real Haiku the rule above alone put a pid, a migration number and a branch into the draft.
+  it('asks to leave out what will not come back, and to keep the names that stay', () => {
+    expect(prompt).toContain('Leave out what will not come back: a process id, the number of a migration, a version, the name of one branch or worktree')
+    expect(prompt).toContain('Keep a name that stays, such as a port of the project, a lock file')
+  })
+
+  it('asks for the wider rule of the answer, only when there is an answer', () => {
+    const rule = 'When the answer gives a wider rule than the question asks about, write that rule.'
+    expect(prompt).toContain(rule)
+    expect(proposePrompt({ question: QUESTION, answer: '  ' })).not.toContain(rule)
+  })
+
   // ADR-0126, Amendment 2026-12-21: a Habit reaches the model beside each message (a hook), the message itself unchanged.
   it('says the agent gets the instruction beside every message, not added to it', () => {
     expect(prompt).not.toContain('add to every message')
@@ -135,7 +147,9 @@ describe('the prompt', () => {
 
   it('cuts a very long question, answer and message', () => {
     const long = proposePrompt({ question: 'q'.repeat(5000), answer: 'a'.repeat(5000), context: 'c'.repeat(5000) })
-    expect(long.length).toBeLessThan(6000)
+    // Against the same prompt with one character of each: the rules' own length does not count.
+    const short = proposePrompt({ question: 'q', answer: 'a', context: 'c' })
+    expect(long.length - short.length).toBe(QUESTION_MAX - 1 + ANSWER_MAX - 1 + CONTEXT_MAX - 1 + 3)
   })
 })
 

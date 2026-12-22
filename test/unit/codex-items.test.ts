@@ -690,6 +690,18 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     expect(approvalAsk(asking({ networkApprovalContext: null }), command!.item).input).toEqual({ command: 'pnpm test', cwd: '/fake/project' })
   })
 
+  // worfy-polish ticket 295: what the card, the Ask, the note and the status block say of it is by `stdin`.
+  it('input to a command that runs: the title and the input say so; a request to run one, of an older Codex too, does not', () => {
+    const [command] = approvalsOf('approval')
+    const asking = (kind: string | undefined) => approvalAsk({ ...command!.request, params: { ...command!.request.params, kind } } as CodexApprovalRequest, command!.item)
+    expect(asking('writeStdin')).toMatchObject({ subject: 'pnpm test', title: 'Codex wants to send input to a running command' })
+    expect(asking('writeStdin').input).toEqual({ command: 'pnpm test', cwd: '/fake/project', stdin: true })
+    for (const kind of [undefined, 'command']) {
+      expect(asking(kind).title).toBe('Codex wants to run a command')
+      expect(asking(kind).input).toEqual({ command: 'pnpm test', cwd: '/fake/project' })
+    }
+  })
+
   it('a file change without its item or files is named by its item\'s id, with no answer for the Session; one of several files, and one asking for a folder', () => {
     const [, patch] = approvalsOf('approval')
     expect(approvalAsk(patch!.request, undefined)).toMatchObject({ subject: 'file changes (item patch_1)', input: { changes: [] }, options: UNNAMED_OPTIONS })

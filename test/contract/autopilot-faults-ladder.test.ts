@@ -202,8 +202,8 @@ describe('the continuation ladder of a Run (worfy-stuck-agents ticket 05)', () =
     expect(ofKind(first, 'ticket-set-aside')).toMatchObject([{ ticket: '01', cause: 'wave-unfinished', attempts: 2 }])
     expect(first.find((event) => event.kind === 'run-stopped')).toMatchObject({ reason: 'wave-unfinished' })
     // The set-aside went once, and nothing after it.
-    // The run's own message (worfy-polish ticket 279).
-    expect(sends.mock.calls.filter(([text]) => text === SET_ASIDE_01).map(([, , options]) => options)).toEqual([{ own: true }])
+    // The run's own message (worfy-polish ticket 279), marked with its id (ticket 298).
+    expect(sends.mock.calls.filter(([text]) => text === SET_ASIDE_01).map(([, , options]) => options)).toEqual([{ own: true, run: first[0]!.run }])
     sends.mockRestore()
     expect(h.messages().filter((text) => text === SET_ASIDE_01)).toHaveLength(1)
     expect(h.messages().at(-1)).toBe(SET_ASIDE_01)

@@ -33,6 +33,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
+import { codexRequestWords } from '../../shared/agent/codex-request'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
@@ -147,13 +148,15 @@ function epicLine(epic: string, snapshot: PipelineSnapshot | null): string {
   return [`${epic} ${String(done)}/${String(tickets.length)}`, ...(working.length === 0 ? [] : [working.join(', ')])].join(' · ')
 }
 
-/** An open request in words: the question asked now, or the command or action a permission is asked for, through `mask`. */
+/** An open request in words: the question asked now, or the command or action a permission is asked for, as its Ask words it (requestOf), through `mask`. */
 function requestText(request: OpenRequestEvent): (mask: Mask) => string {
   if (request.type === 'question_request') {
     const question = request.questions[0]?.question ?? ''
     return (mask) => `question: ${mask(question)}`
   }
   const { toolName } = request
+  const said = codexRequestWords(toolName, request.input)
+  if (said !== null) return (mask) => `permission: ${said.words(mask)}`
   const input = request.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
   if (command !== null) return (mask) => `permission: ${mask(toolName)}: ${mask(command)}`

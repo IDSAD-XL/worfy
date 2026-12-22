@@ -691,7 +691,8 @@ describe('from-journal: a Run that waits for its Orchestrator (worfy-autopilot-q
     )
     expect(journal.waits).toMatchObject([{ cause: 'orchestrator-busy', end: T('10:03') }])
     expect(journal.orchestratorMarks).toEqual([{ kind: 'human-input', at: T('10:03'), text: "Start now: the Orchestrator's turn and tasks were ended (pnpm test)" }])
-    expect(journal.run).toMatchObject({ reason: 'start-refused', outcome: 'failed' })
+    // Why it was refused only the Journal says (worfy-polish ticket 298).
+    expect(journal.run).toMatchObject({ reason: 'start-refused', outcome: 'failed', note: 'a dev build of worfy' })
   })
 
   it('leaves the Wait open, last seen at its last line, while the Run still waits', () => {

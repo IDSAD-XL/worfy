@@ -42,9 +42,9 @@ import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
-import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setErrorMasking, setSessionFolders } from '../link/caller'
+import { insideProjects, isRemoteCall, localProjectOf, setErrorMasking, setSessionFolders } from '../link/caller'
 import { appMaskingStore, type MaskingStore } from '../masking/store'
-import { projectForCwd } from '../mcp/canvas-server'
+import { projectOfFolder } from '../projects/project-of-folder'
 import { projectStore } from '../projects/store'
 import { leadsToRemote } from '../remote-links'
 import { claudeHome, dataRoot } from '../storage/paths'
@@ -119,7 +119,7 @@ export interface AttachDeps {
 /** The app's attachments: copies go to `<Project data folder>/attachments`, or `<data root>/attachments` outside every Project. */
 export const appAttachDeps: AttachDeps = {
   target: (cwd) => {
-    const project = projectForCwd(projectStore().list(), cwd)
+    const project = projectOfFolder(projectStore().list(), cwd)
     const dataDir = project ? projectStore().dataDir(project.id) : dataRoot()
     return { projectRoot: project?.path ?? null, cwd, attachmentsDir: join(dataDir, 'attachments') }
   },
@@ -164,7 +164,7 @@ export async function readEpicSpec(root: string, epic: string): Promise<string |
 
 /** The app's: its Projects, its one start from a chat, and the workflow as the Autopilot reads it. */
 export const appChatCommands: ChatCommandDeps = {
-  projectOf: (cwd) => projectForCwd(projectStore().list(), cwd)?.id ?? null,
+  projectOf: (cwd) => projectOfFolder(projectStore().list(), cwd)?.id ?? null,
   // Read at call time: src/main/ipc/autopilot.ts brings the whole Autopilot with it.
   start: async (request) => (await import('./autopilot')).sharedChatStarts().startFromChat(request),
   workflow: async (projectId) => (await readWorkflow({ root: projectStore().get(projectId).path, claudeHome: claudeHome(), env: harnessScriptEnv })).model,
@@ -242,12 +242,12 @@ function configured(change: SettingsChange): string {
  * message, when its turn among the Session's messages comes, right before the Session gets it.
  */
 /**
- * The folder the Allow writes of a Session in `cwd` queue under (allowMcpServer): the root of the Project that
- * holds it — a Session in a worktree under the Project's folder shares its main checkout's queue — or the
+ * The folder the Allow writes of a Session in `cwd` queue under (allowMcpServer): the root of its Project
+ * (projectOfFolder) — a Session in a worktree, wherever it lies, shares its main checkout's queue — or the
  * folder itself outside every Project.
  */
 export function allowQueueKey(cwd: string, projects: readonly { readonly path: string }[]): string {
-  return projects.find((each) => realInsideProjects(cwd, [each]) !== null)?.path ?? cwd
+  return projectOfFolder(projects, cwd)?.path ?? cwd
 }
 
 export function agentHandlers(

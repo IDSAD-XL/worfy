@@ -116,6 +116,7 @@ transcript отдельным вложением `hook_additional_context` ря�
       worfy доходит до модели вместе с `stage-lines.mjs`, как выглядит строка hook-а в живом чате, hook не
       срабатывает на `side_question`.
   - needs: mac stable
+  - evidence: test-run pass · live run on Claude Sonnet 5.6 with the Harness plugin: the model quoted both Habits and the Stage line of stage-lines.mjs, a Habit switched off was absent from the next message, side_question made 0 hook calls; the live stream shows no line of the worfy hook · mac dev · 29f64f63a
 - [ ] (вручную) Владелец на Stable: Habit «Если нужный порт занят — убей процесс на нём и продолжай, не спрашивая.» в
       Claude Session и в Codex Session; агент освобождает порт; сообщение владельца в чате — без фразы.
   - needs: mac stable
@@ -194,3 +195,10 @@ transcript отдельным вложением `hook_additional_context` ря�
   `src/shared/habits.ts` (`\p{Cf}`) и `test/contract/habits-store.test.ts`.
 - Не проверено здесь: живой Claude Code (hook вместе с `stage-lines.mjs`, строка hook-а в живом чате, `side_question`)
   и живой Codex (принимает ли 0.166.0 developer-элемент `inject_items` в этой форме) — ручные пункты.
+
+**Живая проверка, 2026-12-22 (Orchestrator, Claude Sonnet 5.6, main 29f64f63a, настоящий plugin Harness).** Модель
+процитировала оба Habit-а и Stage line от `stage-lines.mjs`, ответ следовал Habit-ам. Habit, выключенный перед вторым
+сообщением, в нём отсутствовал. В живом потоке события `hook_started` и `hook_response` даёт только command hook
+Harness: hook worfy строки в чате не показывает. В transcript-е два вложения `hook_additional_context`, текст сообщения
+без изменений. На `side_question` hook не сработал ни разу. Пункт 11 остаётся неотмеченным: это ручной пункт, его
+закрывает слово владельца, screenshot или видео.

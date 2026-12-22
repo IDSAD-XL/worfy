@@ -99,7 +99,8 @@ placeholder. The chip shows the text as it is saved.
 
 **Which Project.** The one whose root holds the Session's folder; for a folder outside every root, the one whose
 repository it is a git worktree of, wherever that worktree lies. A separate clone of the repository is not the Project. A Session
-that runs in such a worktree keeps its Project when the worktree is removed, until worfy is restarted.
+that runs in such a worktree keeps its Project when the worktree is removed, until worfy is restarted or another
+repository is made in that folder.
 
 **Who gets none.**
 
@@ -164,9 +165,9 @@ none of it.
 ### Implementation
 
 - `src/main/agent/app-registry.ts`: `sessionHabitsOf`, the one seam both Vendors read the Habits through: the Project
-  by the Session's folder among the Projects the Machine lists now (`projectOfFolder`, which `appSessionMasking` asks too,
-  so a Habit is masked by the Project it came from; the worktree's own git files say which repository it is of), the
-  Habits `messageHabits` picks, and the log line of one it refuses.
+  by the Session's folder among the Projects the Machine lists now (`projectOfFolder` in
+  `src/main/projects/project-of-folder.ts`, which `appSessionMasking` asks too, so a Habit is masked by the Project it
+  came from; the worktree's own git files say which repository it is of), the Habits `messageHabits` picks, and the log line of one it refuses.
 - `src/main/agent/session.ts`: every process of a Session reads its Habits at each prompt (`SessionStart.habits` in
   `src/main/vendors/session.ts`).
 - `src/main/vendors/claude/options.ts`: `habitHooks`, the `UserPromptSubmit` hook; one-shot requests
@@ -263,9 +264,11 @@ permission ("local actions are safe") is what the request is told not to write: 
 does not work. Nor a class of situations ("hung test processes"): the request is told to name the very thing the agent
 stopped on (the port, the lock file, the folder, the process by its role, as in "Kill the process that holds the test
 lock or blocks the test run yourself, and go on."), because in the experiment the class did not reach the case in front
-of the agent and the named thing did. When the model's phrase is not one line of 3 to 120 characters, it is not cut: the
-draft is the question itself, on one line, for the owner to rewrite. So it is when the request fails, takes more than a
-minute, or Claude Code is not there, and for a question or an answer longer than 20,000 characters.
+of the agent and the named thing did. What will not come back (a process id, a migration's number, a version, the name
+of one branch) is left out for its role, and an answer wider than the question gives the wider rule. When the model's
+phrase is not one line of 3 to 120 characters, it is not cut: the draft is the question itself, on one line, for the
+owner to rewrite. So it is when the request fails, takes more than a minute, or Claude Code is not there, and for a
+question or an answer longer than 20,000 characters.
 
 **Saving.** The Session view shows, and the chip's popover opens with the draft in its **+ New habit** field and the
 focus in it, whatever view the owner has gone to meanwhile. A draft never replaces a text the field holds: it then
@@ -279,8 +282,9 @@ shown in the Session view. **Discard draft** in the toast drops it; closing the 
 long as the window.
 
 **Masked values.** The request has no [Masking](masking.md) of its own: it carries the question and the answer as the
-agent of the Session has them, with placeholders such as `‹EMAIL_1›` in place of the hidden values. What the owner typed
-into the answer comes back into the draft as the owner's own words, in the window: a Habit is kept on this computer. A
+agent of the Session has them, with placeholders such as `‹EMAIL_1›` in place of the hidden values. It goes to Claude
+whatever the Vendor of the Session, so what a Codex Session asked, and what was answered there, goes to another Vendor.
+What the owner typed into the answer comes back into the draft as the owner's own words, in the window: a Habit is kept on this computer. A
 placeholder the agent wrote, in its question or in the option chosen, may come into the draft as it is: it means a value
 of that Session only, so the store refuses the draft while one stands in it: the popover names it and says why, and the
 owner writes what it stands for instead. A saved Habit goes to an agent through the Masking of the Project: its level,

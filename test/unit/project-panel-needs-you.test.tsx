@@ -16,6 +16,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
+import type { NeedsYouActions } from '../../src/renderer/project-panel/needs-you-actions'
 
 const screenState = vi.hoisted(() => ({ readOnly: null as string | null, collapsed: false, model: undefined as WorkflowModel | undefined }))
 
@@ -41,7 +42,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', async (original) => ({
 }))
 
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
-const { NeedsYou } = await import('../../src/renderer/project-panel/NeedsYou')
+const { NeedsYou, NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
 const { WORK_SECTIONS } = await import('../../src/renderer/project-panel/work-sections')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
@@ -52,6 +53,7 @@ const { useSessionLogs } = await import('../../src/renderer/session/store')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
 const { acceptQuestionEvent } = await import('../../src/renderer/session/question-toast')
 const { toasts } = await import('../../src/renderer/toast/toasts')
+const { useHabitAsks } = await import('../../src/renderer/session/habits-asks')
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -567,6 +569,83 @@ describe("the Orchestrator's own Ask, and the toast", () => {
     await click(line)
     expect(sent('orchestrator.open')).toEqual([{ projectId: 'alpha' }])
     expect(useNavigation.getState().view).toBe('session')
+  })
+})
+
+// worfy-polish ticket 299: the question comes with placeholders; this window shows the values, as the Session's chat does.
+describe('a question with masked values', () => {
+  const HOST = 'db.example.com'
+  const EMAIL = 'anna.made-up@example.com'
+  const TEXT = 'Who may read ‹HOST_1›?'
+  const MASKED = { ...DATABASE, question: TEXT, header: '‹HOST_1›', options: [{ label: 'All of ‹HOST_1›', description: '', preview: null }, DATABASE.options[1]!] }
+  const request = (requestId: string): AgentEvent => ({ type: 'question_request', requestId, toolUseId: `toolu_${requestId}`, questions: [MASKED] })
+  const values = (element: HTMLElement) => within(element).queryAllByTestId('masked-value').map((each) => [each.textContent, each.title])
+  const drafts = () => sent('habits.propose')
+
+  beforeEach(() => {
+    answers['agent.requests'] = () => ({ requests: [request('q-1')] })
+    answers['agent.maskingInput'] = () => ({ settings: null, values: { '‹HOST_1›': HOST, '‹EMAIL_1›': EMAIL } })
+    answers['habits.propose'] = () => ({ text: 'Send it to ‹EMAIL_1› about ‹HOST_1›.' })
+  })
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    useHabitAsks.setState({ projects: {}, drafts: [] })
+  })
+
+  it('shows them on its card and on the line of one not open, each with its name in the tooltip, and answers with the label as the agent wrote it', async () => {
+    await mount([question('s-1', 'q-1', TEXT), question(ORCHESTRATOR, 'q-2', TEXT)])
+    const card = within(section()!).getByTestId('question-card')
+    expect(within(card).getByTestId('question-text').textContent).toBe(`Who may read ${HOST}?`)
+    expect(values(card)).toEqual([[HOST, '‹HOST_1›'], [HOST, '‹HOST_1›'], [HOST, '‹HOST_1›']])
+    const line = lineOf(`session:${ORCHESTRATOR}:request:q-2`)
+    expect(values(line)).toEqual([[HOST, '‹HOST_1›']])
+    expect(within(line).getByRole('button').getAttribute('aria-label')).toBe(`Answer: Orchestrator. Who may read ${HOST}?`)
+    expect(sent('agent.maskingInput')).toEqual([{ sessionId: 's-1' }, { sessionId: ORCHESTRATOR }])
+    await click(within(card).getAllByTestId('question-option')[0]!)
+    await click(within(card).getByTestId('question-submit'))
+    expect(sent('agent.answerQuestion')).toEqual([{ sessionId: 's-1', requestId: 'q-1', answers: [{ selected: ['All of ‹HOST_1›'], other: null }] }])
+  })
+
+  it('without the request yet, the text of the Ask shows them too; a question without a placeholder asks for no table', async () => {
+    answers['agent.requests'] = () => ({ requests: [] })
+    await mount([question('s-1', 'q-1', TEXT), question('s-3', 'q-3')])
+    expect(within(lineOf('session:s-1:request:q-1')).getByRole('region').textContent).toBe(`Who may read ${HOST}?`)
+    expect(sent('agent.maskingInput')).toEqual([{ sessionId: 's-1' }])
+  })
+
+  it('a draft of a Habit gets the words the owner typed, and main the names alone', async () => {
+    act(() => useHabitAsks.setState({ projects: { alpha: 1 } }))
+    await mount([question('s-1', 'q-1', TEXT)])
+    emit('agent.event', { sessionId: 's-1', event: { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [TEXT]: 'mail ‹EMAIL_1›' } } })
+    await settle()
+    const card = within(section()!).getByTestId('question-card')
+    expect(within(card).getByTestId('question-answer-text').textContent).toBe(`mail ${EMAIL}`)
+    await click(within(card).getByTestId('dont-ask-again'))
+    expect(drafts()).toEqual([{ question: TEXT, answer: 'mail ‹EMAIL_1›' }])
+    // The name the agent wrote stays, as in the chat.
+    expect(useHabitAsks.getState().drafts.map((each) => each.text)).toEqual([`Send it to ${EMAIL} about ‹HOST_1›.`])
+  })
+
+  it('a question without a placeholder answered with a masked value shows it: the table is asked for then', async () => {
+    answers['agent.requests'] = () => ({ requests: [questionRequest('q-1')] })
+    await mount([question('s-1', 'q-1')])
+    expect(sent('agent.maskingInput')).toEqual([])
+    emit('agent.event', { sessionId: 's-1', event: { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: { [DATABASE.question]: 'ask ‹EMAIL_1›' } } })
+    await settle()
+    expect(within(section()!).getByTestId('question-answer-text').textContent).toBe(`ask ${EMAIL}`)
+  })
+
+  it('in a window of a Linked machine keeps the names and asks for no table', async () => {
+    window.history.replaceState(null, '', '/?machine=machine-a')
+    const asks = [question('s-1', 'q-1', TEXT), question(ORCHESTRATOR, 'q-2', TEXT)]
+    useSessionLogs.setState({ logs: {} })
+    emit('agent.event', { sessionId: 's-1', event: request('q-1') })
+    render(<NeedsYouList projectId="alpha" asks={asks} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={{} as NeedsYouActions} />)
+    await settle()
+    expect(within(screen.getByTestId('question-card')).getByTestId('question-text').textContent).toBe(TEXT)
+    expect(lineOf(`session:${ORCHESTRATOR}:request:q-2`).textContent).toContain(TEXT)
+    expect(values(section()!)).toEqual([])
+    expect(JSON.stringify(asked)).not.toContain('agent.masking')
   })
 })
 

@@ -107,6 +107,8 @@ export interface RunFact {
   outcome?: SpanOutcome
   /** The stop reason of `run-stopped` (`user-stop`, `no-ready-wave`, …). */
   reason?: string
+  /** `run-stopped` `message`: why a start was refused. Words of others, so it goes into the span's note, which is masked for a Linked machine. */
+  note?: string
 }
 
 /** A Wave of the Run (`wave-started` … `wave-finished`). */

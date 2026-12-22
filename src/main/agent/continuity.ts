@@ -3,7 +3,8 @@
 // record of ticket 03, src/shared/agent/live-sessions.ts) and, for each Session that was in a turn or had a queue:
 //
 // 1. A Session a Run owns (`runId`) is left alone: the Run continues it (ticket 06), as Auto-continue stays silent
-//    while a Run owns a Session (orchestrator-continue.ts). A scheduled run's Session has no record here at all
+//    while a Run owns a Session (orchestrator-continue.ts). The queue in its record is not the Run's (live-sessions.ts):
+//    it waits for the end of the Run, and goes back held (runQueuesApart, worfy-polish ticket 298). A scheduled run's Session has no record here at all
 //    (live-sessions.ts): its run continues it, unattended, after steps 2–4 of this list (runRestartChecks,
 //    worfy-schedules ticket 16).
 // 2. The unknown side effects (ticket 16, unknownSideEffects) come first: a call of the cut-off turn, or of an
@@ -411,6 +412,23 @@ const queueOnly = (record: LiveSession): boolean => record.kind === 'orchestrato
 const entriesOf = (record: LiveSession): number => record.queue.items.length
 
 /**
+ * The queue in the record of a Run put in a record apart, as one that waits (queueOnly), behind the one that waited
+ * already: the Run goes on with none of it, and a person's message is not lost with it (worfy-polish ticket 298).
+ */
+function runQueuesApart(records: readonly LiveSession[]): LiveSession[] {
+  const queued = (record: LiveSession): boolean => record.kind === 'orchestrator' && record.runId !== null && entriesOf(record) > 0
+  return records.flatMap((record): LiveSession[] => {
+    if (queueOnly(record) && records.some((each) => queued(each) && each.nodeId === record.nodeId)) return []
+    if (!queued(record)) return [record]
+    const waited = records.find((each) => queueOnly(each) && each.nodeId === record.nodeId)?.queue.items ?? []
+    return [
+      { ...record, queue: { items: [], held: false } },
+      { ...record, runId: null, state: 'idle', paused: true, queue: { items: [...waited, ...record.queue.items], held: true } },
+    ]
+  })
+}
+
+/**
  * The records of a Project, an Orchestrator's queue that waits (queueOnly) put before the queue of its record of a turn
  * of its own, held: one Session goes on once. The record of a Run stays apart: the Run goes on with none of it.
  */
@@ -623,7 +641,7 @@ export class Continuity {
         this.log(`worfy: ${LIVE_SESSIONS_FILE} of ${project.id} could not be read (${messageOf(error)}); no Session of it is continued`)
         continue
       }
-      for (const record of withWaiting(records)) {
+      for (const record of withWaiting(runQueuesApart(records))) {
         if (record.kind === 'orchestrator' && (inTurn(record) || record.runId !== null)) leftToRecord.add(project.id)
         try {
           outcomes.push(await this.one(project, record, startedAt, updatedAt))

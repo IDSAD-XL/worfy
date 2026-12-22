@@ -303,6 +303,8 @@ export function journalFacts(input: JournalInput): JournalFacts | null {
     run.reason = walked.stopped.reason
     const outcome = Object.hasOwn(STOP_OUTCOMES, walked.stopped.reason) ? (STOP_OUTCOMES as Record<string, SpanOutcome>)[walked.stopped.reason] : undefined
     if (outcome !== undefined) run.outcome = outcome
+    const note = text(events[stopIndex]?.message)
+    if (note !== undefined) run.note = note
   }
 
   // Where each restart of the Run began: the line before its run-continued (its run-suspended, or after a crash the last one).

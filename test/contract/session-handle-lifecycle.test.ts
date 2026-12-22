@@ -336,6 +336,29 @@ describe('a message to a Session in error waits for the process it closed', () =
     expect(r.messages(1)).toEqual(['hello'])
   })
 
+  // The run follows the Session it sent them to: in the next one nobody would follow their turn.
+  it("what an Autopilot run sent is not handed over, waiting or queued; a person's and another part's of worfy are (worfy-polish ticket 298)", async () => {
+    const processes = new FakeProcesses()
+    const r = rig(fixtures, 'turn', { throwOn: failOnResult, processes })
+    await vi.waitFor(() => expect(r.session.state).toBe('idle'))
+    r.session.send('hello')
+    await vi.waitFor(() => expect(r.session.state).toBe('error'))
+    r.session.send('/epic-wave 1', [], { own: true, run: 'run-1' })
+    r.session.send('look at this first')
+    r.session.send('Continue from where you stopped', [], { own: true, run: 'run-1' })
+    r.session.send('the Assistant passes on a message', [], { own: true })
+    expect(r.session.queued().items.map((item) => [item.text, item.run])).toEqual([
+      ['look at this first', undefined],
+      ['Continue from where you stopped', 'run-1'],
+      ['the Assistant passes on a message', undefined],
+    ])
+    expect(r.session.handOverQueue().items.map((item) => item.text)).toEqual(['look at this first', 'the Assistant passes on a message'])
+    expect(r.session.queued().items).toEqual([])
+    r.session.close()
+    processes.process(1).exit()
+    await r.session.exited()
+  })
+
   // Force stop (ADR-0050): a halted Session sends nothing more, and what it holds goes only on "Send queued".
   // A message that waits for the next process has reached none: the halt holds it in the queue, ahead of the
   // rest, so the relaunch hands it over held, and the next process does not get it on its own.

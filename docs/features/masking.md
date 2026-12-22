@@ -48,8 +48,10 @@ from a Linked machine, by the Session's own rules; the options picked are the ag
 An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. A
 text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real
 values never go. A Session whose folder is in no Project is not masked; a git worktree of a Project is in it, wherever
-the worktree lies, and stays in it for a Session that runs there when the worktree is removed. After a restart of worfy
-a removed worktree is in no Project; no Session goes on in one, as its folder is gone ([Sessions](sessions.md)).
+the worktree lies, and stays in it for a Session that runs there when the worktree is removed, until another repository
+is made in that folder. After a restart of worfy a removed worktree is in no Project. A Session whose folder is gone
+cannot be resumed ([Sessions](sessions.md)); one whose folder was left behind, or made again without git files, can be,
+and is not masked then.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
@@ -80,7 +82,9 @@ bare `@name` gives no hint.
 **In the chat.** The events of a Session carry the placeholders. The Transcript shows the real values in their place,
 with a dashed underline and the placeholder in the tooltip; «As the model saw it» above the log shows the placeholders.
 A question card shows them the same way: the question, its options and the answer, one typed into "Other" too, live and in
-the chat of a Product Session after a restart. The values come back after a restart of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
+the chat of a Product Session after a restart. So do that card and the line of its question in Needs you of the Project
+panel, and the toast of a question whose Session is not on screen, its buttons too. The values come back after a restart
+of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 "Masked values".
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
@@ -179,12 +183,13 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The list of Projects, the Work track and the Start Autopilot window for a Linked machine | `src/main/ipc/project-pulse.ts`, `src/main/ipc/work-track.ts`, `src/main/ipc/autopilot-prepare.ts` |
 | A run of the Flight Recorder for a Linked machine | `src/main/flight-recorder/linked.ts`, `src/main/ipc/runs.ts` |
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
-| The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
+| The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
 | Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/QuestionCard.tsx` |
+| Real values in Needs you and in the toast of a question | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/session/question-toast.ts`, `src/renderer/toast/ToastRegion.tsx` |
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
@@ -195,4 +200,5 @@ the three senders of live events and the views of Sessions in `test/contract/cli
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
 `test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field and the
 boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
-chat in `test/unit/masking-chat.test.tsx`, a question card in `test/unit/question-card.test.tsx`; the built app in `test/e2e/masking.spec.ts`.
+chat in `test/unit/masking-chat.test.tsx`, a question card and the toast of a question in `test/unit/question-card.test.tsx`, Needs you in
+`test/unit/project-panel-needs-you.test.tsx`; the built app in `test/e2e/masking.spec.ts`.
