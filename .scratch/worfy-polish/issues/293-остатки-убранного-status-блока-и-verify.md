@@ -1,7 +1,8 @@
 # 293 — Остатки после #3262: комментарий status-block.ts и recipes без bin/verify
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/278
 Blocked by: —
 Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2026-12-22
 
