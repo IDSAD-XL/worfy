@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
-import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit, type HabitScope, type HabitSource } from '../../shared/habits'
+import { HABIT_TEXT_MAX, MAX_ENABLED, messageHabits, type Habit, type HabitScope, type HabitSource } from '../../shared/habits'
 import { invoke, subscribe, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Popover } from '../theme/kit/Popover'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { SelectChevron } from '../theme/Select'
-import { chipShown, useHabitAsks } from './habits-asks'
+import { chipShown, dropHabitDraft, useHabitAsks, type HabitDraftAsk } from './habits-asks'
+import { useNavigation } from './navigation'
 import './habits-chip.css'
 
 // The chip «Habits · N» at the end of the pickers of the input field (worfy-habits ticket 06; the epic's spec, «What we do», 4,
-// and the owner's decision 3: Habits are made at the input field, not in the Project's settings). N counts the enabled
-// Habits the Session's Project sees: its own and those of every Project. A press opens a popover of the kit
+// and the owner's decision 3: Habits are made at the input field, not in the Project's settings). N counts the Habits a
+// message of the Session gets (messageHabits, src/shared/habits.ts): the enabled ones of its Project and of every
+// Project, at most MAX_ENABLED, without those whose text was made unfit in the file by hand. A press opens a popover of the kit
 // (theme/kit/Popover.tsx) with every Habit — its switch, its text edited in one line (Enter saves it), its scope (this
 // Project or every Project) and Remove — and a field for a new one that takes at most HABIT_TEXT_MAX characters. A
 // refusal of the store (a bad text, an eleventh enabled Habit) is shown as its text in the popover.
@@ -26,7 +28,9 @@ import './habits-chip.css'
 // field, through openAddHabit() (habits-asks.ts). «Don't ask this again» on a question of the agent (DontAskAgain.tsx,
 // ticket 07) opens it too, through openHabitDraft(), with the draft in that field: a Habit of this Project, from a
 // question. The draft is saved only by the owner's Enter, as anything typed there; a draft longer than HABIT_TEXT_MAX (the
-// question itself, when no phrase was drafted) takes edits that shorten it, and the store says why it is refused.
+// question itself, when no phrase was drafted) takes edits that shorten it, and the store says why it is refused. A draft
+// never replaces a text the field holds: it stands under the field until the owner takes or discards it, and one that
+// came while no chip of its Project was on the page is taken by the next one shown (worfy-polish 292).
 //
 // The chip stands inside the pickers (composer/Pickers.tsx), after Permissions, not as an item of the bar of its own: the
 // bar counts the pickers as 420 px wherever it breaks into lines (session.css, `.w-composer__item[data-item='Pickers']`),
@@ -49,16 +53,22 @@ const SCOPES: readonly SegmentOption<HabitScope>[] = [
   { value: 'all', label: 'All Projects', testId: 'habit-scope-all' },
 ]
 
+/** Why the message does not get an enabled Habit (messageHabits): the note of its row, and the reason in full. */
+interface Unsent {
+  note: string
+  why: string
+}
+
 interface RowProps {
   habit: Habit
-  /** Enabled, but past the first MAX_ENABLED enabled ones: the store leaves it out of the message (store.ts, enabledFor). */
-  over: string | null
+  /** Null for a Habit the message gets, and for one that is off. */
+  unsent: Unsent | null
   /** Resolves to whether the store did it; false too when another write was still on its way and this one was not sent. */
   write: (channel: 'habits.update' | 'habits.remove', change: { text?: string; enabled?: boolean; scope?: HabitScope }) => Promise<boolean>
 }
 
 /** One Habit: its switch, its text (saved with Enter, back to the saved one when the field loses the focus), its scope, Remove. */
-function HabitRow({ habit, over, write }: RowProps) {
+function HabitRow({ habit, unsent, write }: RowProps) {
   // An edit holds while the saved text is the one it was made over and until the store took it: a refused one stays for
   // another try.
   const [edit, setEdit] = useState<{ over: string; text: string } | null>(null)
@@ -76,7 +86,7 @@ function HabitRow({ habit, over, write }: RowProps) {
     })
   }
   return (
-    <li className="w-habits__row" data-testid="habit-row" data-id={habit.id} data-enabled={habit.enabled ? 'true' : 'false'} data-over={over === null ? undefined : 'true'} title={over ?? undefined}>
+    <li className="w-habits__row" data-testid="habit-row" data-id={habit.id} data-enabled={habit.enabled ? 'true' : 'false'} data-unsent={unsent === null ? undefined : 'true'} title={unsent?.why}>
       <input type="checkbox" className="w-habits__switch" checked={habit.enabled} aria-label={habit.enabled ? 'Turn off' : 'Turn on'} data-testid="habit-enabled" onChange={(event) => void write('habits.update', { enabled: event.target.checked })} />
       <input
         type="text"
@@ -86,7 +96,7 @@ function HabitRow({ habit, over, write }: RowProps) {
         title={habit.text}
         data-testid="habit-text"
         onChange={(event) => {
-          if (fits(event.target.value)) setEdit({ over: habit.text, text: event.target.value })
+          if (fits(event.target.value, draft)) setEdit({ over: habit.text, text: event.target.value })
         }}
         onKeyDown={onKey}
         onBlur={() => setEdit(null)}
@@ -96,9 +106,9 @@ function HabitRow({ habit, over, write }: RowProps) {
         }}
       />
       <Button variant="icon" className="w-habits__remove" aria-label="Remove habit" title="Remove" data-testid="habit-remove" icon="×" onClick={() => void write('habits.remove', {})} />
-      {over !== null ? (
-        <span className="w-habits__over" data-testid="habit-over">
-          {over}
+      {unsent !== null ? (
+        <span className="w-habits__unsent" data-testid="habit-unsent">
+          {unsent.note}
         </span>
       ) : null}
     </li>
@@ -158,21 +168,28 @@ function HabitsChip({ projectId }: { projectId: string }) {
     return () => cancelAnimationFrame(frame)
   }, [asks])
 
-  // A draft from a question of the agent (ticket 07) for this chip's Project: into the new Habit's field, not saved.
-  const draft = useHabitAsks((state) => state.draft)
-  const seenDraft = useRef(draft?.seq ?? 0)
-  const openDraft = useEffectEvent((text: string) => {
-    setFresh(text)
+  // The oldest draft from a question of the agent (ticket 07) that waits for this chip's Project: the popover opens for it
+  // once, when the Session view shows (the chip stays on the page under another view, and a popover over that one would
+  // have no field to stand at). It goes into the new Habit's field, not saved, when the field is empty; else it stays
+  // offered under the field.
+  const draft = useHabitAsks((state) => state.drafts.find((each) => each.projectId === projectId) ?? null)
+  const inView = useNavigation((state) => state.view === 'session')
+  const openedDraft = useRef(0)
+  const takeDraft = (taken: HabitDraftAsk): void => {
+    setFresh(taken.text)
     source.current = 'question'
+    dropHabitDraft(taken.seq)
+  }
+  const openDraft = useEffectEvent((waiting: HabitDraftAsk) => {
+    openedDraft.current = waiting.seq
+    if (fresh.trim() === '' || fresh === waiting.text) takeDraft(waiting)
     openChange(true)
   })
   useEffect(() => {
-    if (draft === null || draft.seq === seenDraft.current) return
-    seenDraft.current = draft.seq
-    if (draft.projectId !== projectId) return
-    const frame = requestAnimationFrame(() => openDraft(draft.text))
+    if (draft === null || !inView || draft.seq === openedDraft.current) return
+    const frame = requestAnimationFrame(() => openDraft(draft))
     return () => cancelAnimationFrame(frame)
-  }, [draft, projectId])
+  }, [draft, inView])
 
   /**
    * One write of the store, unless another one is on its way; a refusal is shown, and the list is read again either way.
@@ -207,11 +224,13 @@ function HabitsChip({ projectId }: { projectId: string }) {
     (channel, change) =>
       write(() => (channel === 'habits.remove' ? invoke('habits.remove', { projectId, id: habit.id }) : invoke('habits.update', { projectId, id: habit.id, ...change })), channel)
 
-  // The store gives a message the first MAX_ENABLED enabled Habits in the order of the list (store.ts, enabledFor); a
-  // Project added back may have more enabled, and those past the limit are marked.
-  const sent = new Set((habits ?? []).filter((habit) => habit.enabled).slice(0, MAX_ENABLED).map((habit) => habit.id))
-  const enabled = sent.size
-  const overNote = `not sent: over ${MAX_ENABLED}`
+  // What the message gets of the enabled ones: a Project added back may have more than MAX_ENABLED, and a file edited by
+  // hand a text that is refused; both are marked.
+  const { sent, over, refused } = messageHabits(habits ?? [])
+  const enabled = sent.length
+  const unsent = new Map<string, Unsent>()
+  for (const { id } of over) unsent.set(id, { note: `not sent: over ${MAX_ENABLED}`, why: `not sent: over ${MAX_ENABLED}` })
+  for (const { habit, problem } of refused) unsent.set(habit.id, { note: 'not sent: bad text', why: `not sent: ${problem}` })
   return (
     <span className="w-habits">
       <Popover
@@ -247,7 +266,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
         {habits !== null && habits.length > 0 ? (
           <ul className="w-habits__list">
             {habits.map((habit) => (
-              <HabitRow key={habit.id} habit={habit} over={habit.enabled && !sent.has(habit.id) ? overNote : null} write={rowWrite(habit)} />
+              <HabitRow key={habit.id} habit={habit} unsent={unsent.get(habit.id) ?? null} write={rowWrite(habit)} />
             ))}
           </ul>
         ) : null}
@@ -276,6 +295,34 @@ function HabitsChip({ projectId }: { projectId: string }) {
             {length(fresh)}/{HABIT_TEXT_MAX}
           </span>
         </div>
+        {draft !== null ? (
+          <div className="w-habits__draft" role="status" data-testid="habit-draft">
+            <span className="w-habits__draft-text" title={draft.text}>
+              Draft: {draft.text}
+            </span>
+            <Button
+              variant="link"
+              title="Replace the text in the field with the draft"
+              data-testid="habit-draft-use"
+              onClick={() => {
+                takeDraft(draft)
+                freshRef.current?.focus()
+              }}
+            >
+              Use draft
+            </Button>
+            <Button
+              variant="link"
+              data-testid="habit-draft-discard"
+              onClick={() => {
+                dropHabitDraft(draft.seq)
+                freshRef.current?.focus()
+              }}
+            >
+              Discard
+            </Button>
+          </div>
+        ) : null}
         {error !== null ? (
           <p className="w-habits__error" role="alert" data-testid="habits-error">
             {error}

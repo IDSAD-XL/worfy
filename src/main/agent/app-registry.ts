@@ -18,15 +18,17 @@
 // of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
 import { join } from 'node:path'
 import { app } from 'electron'
-import { habitTextProblem, MAX_ENABLED } from '../../shared/habits'
+import { messageHabits } from '../../shared/habits'
 import { appHabitStore, type HabitStore } from '../habits/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd } from '../mcp/canvas-server'
+import { realpathOrSelf } from '../projects/real-path'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore, type StoredProject } from '../projects/store'
 import { dataRoot } from '../storage/paths'
 import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
+import { claudeConfigKey } from '../vendors/claude/project-mcp'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
@@ -71,8 +73,18 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
 }
 
 /**
+ * The Project of a Session's folder: the one that holds it, else the one whose repository the folder is a linked git
+ * worktree of (worfy-polish 292), as the Session's canvas tools and its Node find it (projectOfSession,
+ * src/main/mcp/canvas-server.ts). The common git folder is read from the worktree's own files (claudeConfigKey), not
+ * asked of git: a message waits for the answer, and both Vendors read the Habits synchronously.
+ */
+function projectOfFolder(projects: readonly StoredProject[], cwd: string): StoredProject | undefined {
+  return projectForCwd(projects, cwd) ?? projectForCwd(projects, claudeConfigKey(realpathOrSelf(cwd)))
+}
+
+/**
  * The Masking of the app's Sessions (worfy-prompt-privacy ticket 03): the settings of the Project a Session's cwd is
- * in, read at each message, its own word list from the app's one Masking store, which keeps the tables too; the
+ * in (projectOfFolder, as for its Habits: a Habit is masked by the Project it came from), read at each message, its own word list from the app's one Masking store, which keeps the tables too; the
  * masked copies of attached files go to `<data root>/attachments/masked`.
  */
 export function appSessionMasking(): SessionMasking {
@@ -80,14 +92,14 @@ export function appSessionMasking(): SessionMasking {
   return {
     settings: (cwd) => {
       const projects = projectStore()
-      const project = projectForCwd(projects.list(), cwd)
+      const project = projectOfFolder(projects.list(), cwd)
       return project === undefined ? null : projectMaskingSettings(projects.dataDir(project.id), project.id, store)
     },
     store,
     copiesDir: join(dataRoot(), 'attachments', 'masked'),
     // «Always mask» of the input field (ticket 06): onto the own word list in the same store, as Project settings keep it.
     addOwnWord: (cwd, word) => {
-      const project = projectForCwd(projectStore().list(), cwd)
+      const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) throw new Error('the Session is in no Project, and has no own word list')
       writeProjectWords(store, project.id, [...store.words(project.id), word])
     },
@@ -96,27 +108,19 @@ export function appSessionMasking(): SessionMasking {
 
 /**
  * The owner's Habits of a Session (worfy-habits ticket 03), the one seam both Vendors read them through: the enabled
- * ones of the Project its cwd is in among the Projects the Machine lists now — a Project removed gives none, and its
- * file is not read —, at most MAX_ENABLED, read at each call. They are the first MAX_ENABLED enabled ones in the
- * store's order, as HabitStore.enabledFor gives them and the chip counts them. A Habit whose text habitTextProblem
- * refuses is then left out with a log line that names its id and the reason, never its text: the Habit files lie in
- * worfy's data folder, and a hand edit or an agent writing there could put a long or many-line "Habit" into them,
- * which the store reads as it is.
+ * ones of the Project its cwd is in (projectOfFolder) among the Projects the Machine lists now — a Project removed
+ * gives none, and its file is not read —, at most MAX_ENABLED, read at each call. messageHabits picks them, for the chip
+ * too. A Habit it refuses for its text is left out with a log line that names its id and the reason, never its text: the
+ * Habit files lie in worfy's data folder, and a hand edit or an agent writing there could put a long or many-line
+ * "Habit" into them, which the store reads as it is.
  */
 export function sessionHabitsOf(projects: () => readonly StoredProject[], store: Pick<HabitStore, 'list'>): SessionHabits {
   return (cwd) => {
-    const project = projectForCwd(projects(), cwd)
+    const project = projectOfFolder(projects(), cwd)
     if (project === undefined) return []
-    return store
-      .list(project.id)
-      .filter((habit) => habit.enabled)
-      .slice(0, MAX_ENABLED)
-      .filter((habit) => {
-        const problem = habitTextProblem(habit.text)
-        if (problem !== null) console.warn(`[habits] Habit ${habit.id} of Project ${project.id} is left out of the prompt: ${problem}`)
-        return problem === null
-      })
-      .map((habit) => habit.text.trim())
+    const { sent, refused } = messageHabits(store.list(project.id))
+    for (const { habit, problem } of refused) console.warn(`[habits] Habit ${habit.id} of Project ${project.id} is left out of the prompt: ${problem}`)
+    return sent.map((habit) => habit.text.trim())
   }
 }
 

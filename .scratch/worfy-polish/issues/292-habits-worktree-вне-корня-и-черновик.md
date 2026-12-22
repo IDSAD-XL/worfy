@@ -1,7 +1,8 @@
 # 292 — Habits: Session в worktree вне корня Project-а их не получает; черновик пропадает и стирает набранное
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/292
 Blocked by: —
 Source: отчёт PR #3264 (worfy-habits/09), дефекты кода, найденные при описании, 2026-12-22
 

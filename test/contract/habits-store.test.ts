@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HABIT_TEXT_MAX, MAX_ENABLED, type Habit } from '../../src/shared/habits'
+import { HABIT_TEXT_MAX, MAX_ENABLED, messageHabits, type Habit } from '../../src/shared/habits'
 import { HabitStore, habitsFile, type HabitPlaces } from '../../src/main/habits/store'
 import { habitsHandlers, type HabitsChange } from '../../src/main/ipc/habits'
 import { habitsAdd, habitsChanged, habitsList, habitsPropose, habitsRemove, habitsUpdate } from '../../src/shared/ipc/habits'
@@ -259,6 +259,51 @@ describe(`at most ${MAX_ENABLED} enabled Habits per Session`, () => {
     fill(habits, 0, MAX_ENABLED)
     const first = habits.list(ALPHA)[0]!
     expect(habits.updateHabit(ALPHA, first.id, { text: 'Own habit edited.', enabled: true }).text).toBe('Own habit edited.')
+  })
+})
+
+describe('more than 10 enabled: a Project removed and added back (worfy-polish 292)', () => {
+  /** Twelve enabled Habits of ALPHA in its file, h0 to h11. */
+  function twelve(): HabitStore {
+    mkdirSync(join(root, ALPHA), { recursive: true })
+    const saved = Array.from({ length: 12 }, (_, n): Habit => ({ id: `h${n}`, text: `Own habit ${n}.`, enabled: true, scope: 'project', source: 'typed', createdAt: `2026-12-20T10:00:${String(n).padStart(2, '0')}.000Z` }))
+    writeFileSync(habitsFile(join(root, ALPHA)), JSON.stringify({ version: 1, habits: saved }))
+    return store()
+  }
+  const sent = (habits: HabitStore): string[] => messageHabits(habits.list(ALPHA)).sent.map((habit) => habit.id)
+  const firstTen = Array.from({ length: 10 }, (_, n) => `h${n}`)
+
+  it('takes a new text of an enabled Habit, and the twelfth still reaches no message', () => {
+    const habits = twelve()
+    expect(habits.updateHabit(ALPHA, 'h3', { text: 'Own habit 3, edited.' }).text).toBe('Own habit 3, edited.')
+    expect(habits.updateHabit(ALPHA, 'h11', { text: 'Own habit 11, edited.' }).text).toBe('Own habit 11, edited.')
+    expect(habits.list(ALPHA)).toHaveLength(12)
+    expect(sent(habits)).toEqual(firstTen)
+  })
+
+  it('still refuses one more: a new one, one turned on, and one moved to a Project that is full without it', () => {
+    const habits = twelve()
+    expect(() => habits.addHabit(ALPHA, { text: 'The thirteenth habit.', scope: 'project', source: 'typed' })).toThrow(/at most 10 enabled Habits/)
+    habits.updateHabit(ALPHA, 'h11', { enabled: false })
+    expect(() => habits.updateHabit(ALPHA, 'h11', { enabled: true })).toThrow(/at most 10 enabled Habits/)
+    const own = habits.addHabit(BETA, { text: 'Beta own habit.', scope: 'project', source: 'typed' })
+    expect(() => habits.updateHabit(BETA, own.id, { scope: 'all' })).toThrow('Project "Alpha" already has 10 enabled')
+    expect(sent(habits)).toEqual(firstTen)
+  })
+})
+
+describe('a placeholder of Masking in the text (worfy-polish 292)', () => {
+  it('is refused with the reason while it stands there, in a new Habit and in a new text, every time', () => {
+    const habits = store()
+    const add = (text: string) => habits.addHabit(ALPHA, { text, scope: 'project', source: 'question' })
+    // Twice: the pattern of Masking is a global one, and a call must not leave its place to the next.
+    for (let n = 0; n < 2; n++) expect(() => add('Write to ‹EMAIL_1› without asking.')).toThrow(/^‹EMAIL_1› is a name Masking gave to a value in one Session.*write what it stands for/)
+    expect(readdirSync(root)).toEqual([])
+    const saved = add('Write to the release list without asking.')
+    expect(() => habits.updateHabit(ALPHA, saved.id, { text: 'Use ‹API_KEY_12› and go on.' })).toThrow(/^‹API_KEY_12› /)
+    expect(texts(habits.list(ALPHA))).toEqual(['Write to the release list without asking.'])
+    // Angle quotes that are no placeholder are ordinary text.
+    expect(add('Answer ‹yes› to the installer and go on.').text).toBe('Answer ‹yes› to the installer and go on.')
   })
 })
 

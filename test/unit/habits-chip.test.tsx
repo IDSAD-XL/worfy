@@ -183,10 +183,25 @@ describe('the chip «Habits · N»', () => {
     expect(chip().textContent).toBe('Habits · 10')
     await open()
     expect(screen.getByTestId('habits-summary').textContent).toBe('10/10 on')
-    const over = screen.getAllByTestId('habit-row').filter((each) => each.dataset['over'] === 'true')
+    const over = screen.getAllByTestId('habit-row').filter((each) => each.dataset['unsent'] === 'true')
     expect(over.map((each) => each.dataset['id'])).toEqual(['h11', 'h12'])
-    expect(over.map((each) => each.querySelector('[data-testid="habit-over"]')?.textContent)).toEqual(['not sent: over 10', 'not sent: over 10'])
-    expect(screen.getAllByTestId('habit-over')).toHaveLength(2)
+    expect(over.map((each) => each.querySelector('[data-testid="habit-unsent"]')?.textContent)).toEqual(['not sent: over 10', 'not sent: over 10'])
+    expect(screen.getAllByTestId('habit-unsent')).toHaveLength(2)
+  })
+
+  // worfy-polish 292: main leaves such a Habit out of the message, after it took the first 10. The same list of eleven
+  // gives the message nine in test/contract/habits-hook.test.ts («takes the first ten enabled Habits before …»).
+  it('does not count an enabled Habit whose text was made unfit in the file by hand, and its row says why', async () => {
+    habits = Array.from({ length: 11 }, (_, at) => habit(`h${at + 1}`, at === 3 ? 'x'.repeat(200) : `Enabled habit number ${at + 1}.`))
+    await mount()
+    expect(chip().textContent).toBe('Habits · 9')
+    await open()
+    expect(inRow('h4', 'habit-unsent').textContent).toBe('not sent: bad text')
+    expect(row('h4').title).toBe('not sent: A Habit is at most 120 characters; this one has 200.')
+    expect(inRow('h11', 'habit-unsent').textContent).toBe('not sent: over 10')
+    // The owner can shorten it in the field, though it stays past 120 for now.
+    fireEvent.change(inRow('h4', 'habit-text'), { target: { value: 'x'.repeat(150) } })
+    expect(inRow<HTMLInputElement>('h4', 'habit-text').value).toBe('x'.repeat(150))
   })
 })
 
