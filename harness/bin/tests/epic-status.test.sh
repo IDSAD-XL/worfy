@@ -190,6 +190,21 @@ w blk '[.blockedNums, .blockedParsed]' '[[[1,2],true],[[1,2],true],[[1,2],true],
 w blk '[.branch, .repo]' '[["feat/one","app"],["feat/two","lib"],[null,null],[null,null],[null,null],[null,null],[null,null],[null,null],[null,null],[null,null]]' \
     "Branch and Repo: bold markers and backticks are not part of the value"
 
+# A range is not a list: read by its leading digits it would lose every number after the first. In a tickets
+# root of its own, so that the slice above keeps its bytes.
+RG="$T/range/.scratch"; mkdir -p "$RG/rng/issues"
+n=0
+for v in '02-05' '02–05' '02 — 05' '01, 03-05' '03-05 (all of them)' '02-two-phase' '02 — 2 moves' '02-3d-view' '02-2026-notes'; do
+    n=$((n + 1))
+    printf '# 0%s — R\n\nStatus: open\nBlocked by: %s\n' "$n" "$v" >"$RG/rng/issues/0$n-r.md"
+done
+run cd "$T/range" --json --root "$RG"
+json="$out"
+got="$(printf '%s' "$json" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => process.stdout.write(JSON.stringify(JSON.parse(s).tickets.map((t) => [t.blockedNums, t.blockedParsed]))))')"
+want_range='[[[],false],[[],false],[[],false],[[],false],[[],false],[[2],true],[[2],true],[[2],true],[[2],true]]'
+[ "$rc" = 0 ] && [ "$got" = "$want_range" ] && ok "Blocked by: a range (02-05, a dash, in a list, with a note) is not parsed; a number with a slug or a note is" \
+    || { bad "Blocked by: a range"; echo "     got:  $got"; echo "     want: $want_range"; }
+
 # --- 2. The Stage line ---------------------------------------------------------------------
 run --root "$S" states
 is "line: old headers are counted apart from N without Status and are not done; ticket NN — title, branch" 0 '/to-tickets · states 0/9 · main · ticket 01 — Done one · 1 without Status · 7 with an old header — run ticket migrate'
@@ -246,6 +261,11 @@ run --root "$T/missing"
 is "no tickets root -> outside tickets, exit 0" 0 "outside tickets (no $(native "$T/missing"))"
 run --json --root "$T/missing"
 is "no tickets root, --json -> empty slice" 0 '{"ref":".","epics":[],"tickets":[]}'
+# An epic was asked for: "outside tickets" with exit 0 would read as an answer about it.
+run --root "$T/missing" some-epic
+is "no tickets root, an epic named -> exit 1" 1 "no epic \"some-epic\": no tickets folder $(native "$T/missing")"
+run --json --with-lines --root "$T/missing" some-epic
+is "no tickets root, --with-lines and an epic -> an empty answer, exit 0 (hooks/stage-lines.mjs)" 0 '{"ref":".","epics":[],"tickets":[],"lines":[],"own":null}'
 run --ref main
 fails "--ref without --json -> exit 2" 2 "--ref only together with --json"
 run --json --ref

@@ -243,13 +243,13 @@ JSON the implementer (`worfy:implementer`) returns with its change; every senten
 to check, not a fact. Read `not_verified` first: it names what the implementer did not check. Then:
 - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the
-  reported one. Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json` in your tree
-  answers `"outcome": "green"` and `"current": true`, its `head` is the commit you review,
-  `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of
-  `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and
+  reported one. Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>`
+  is green for your tree (common rules, section `Evidence before "green"`), its `head` is the commit
+  you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a
+  step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and
   the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is
   not that step. Then write `<command> — from gate run <run>, not run again`. Any other answer
-  (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`), and you run the command. The
+  (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`, another `worktree`), and you run the command. The
   implementer's report never confirms a command: only the gate's verdict for this tree does.
   Whatever the gate says, you still run each command the gate does not cover, refute the strongest
   sentence, check the Evidence lines (`ref`, `sha`, `needs`), repeat a mutant of `self_check` and

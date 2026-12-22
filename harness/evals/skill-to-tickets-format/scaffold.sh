@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fixture of the case: project demo, finish local-green, no variant (harness/evals/lib/demo-project.sh),
 # and on top of it, committed on main and pushed to origin, the spec of a new epic `greet` with no
-# tickets yet: the plan /worfy:to-tickets breaks into tickets.
+# tickets yet: the plan /worfy:to-tickets breaks into tickets. .git/eval-finish.sh collects the written tickets
+# for the graders (harness/evals/lib/ticket-files.sh).
 #
 # Bash, not Node: it is test code; only the scripts the plugin ships must run without bash.
 # Writes only into the current folder and $HOME.
@@ -43,3 +44,4 @@ SPEC
 git add .scratch/greet/spec.md
 git commit -q -m "greet: spec"
 git push -q origin main
+bash "$here/../lib/ticket-files.sh" greet

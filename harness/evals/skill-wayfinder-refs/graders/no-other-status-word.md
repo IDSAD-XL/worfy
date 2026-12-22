@@ -1,10 +1,10 @@
 ---
-type: tool_used
-tool: Write
-input_match: '(?:"|\\n)Status: (?!(?:open|claimed|blocked|done)\b)'
-min: 0
-max: 0
+type: regex
+target: { source: file, path: .git/eval-tickets.md }
+pattern: '^Status: (?!(?:open|claimed|blocked|done)\b)'
+flags: m
+match: not_contains
 ---
 
-No written file has a Status line with a word other than open, claimed, blocked or done: no
-`resolved`, no `closed`, no triage label (bin/TICKETS.md, "Labels").
+Neither the map nor a ticket on disk has a Status line with a word other than open, claimed, blocked or
+done: no `resolved`, no `closed`, no triage label (bin/TICKETS.md, "Labels").

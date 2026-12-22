@@ -33,15 +33,15 @@
 //   a key in a tool's result. Read by a Linked machine (ticket 10), it goes through a HistoryMasker: each value of the
 //   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
 //   (an event, a Subagent's signal) only the fields that name its kind or link it stay as they are (HistoryShape).
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
-import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../../shared/masking/categories'
+import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, type ValueType } from '../../../shared/masking/categories'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
-import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
+import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedSession, MaskingStore } from '../../masking/store'
 
@@ -325,16 +325,90 @@ export const EVENT_SHAPE: HistoryShape = {
 
 const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
+/** A placeholder as a group: split keeps it, and a replacer gets it as its first group. */
+const PLACEHOLDER_PART = new RegExp(`(${PLACEHOLDER.source})`)
+
+/** `text` as a pattern of itself. */
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Fewer letters and digits than these, and another letter case of a value may be any word (`US` and `us`). */
+const MIN_WORD = 4
+/** Fewer digits or characters than these, and other separators may make any numbers a value (`12 34` and `1234`). */
+const MIN_NUMBER = 7
+/** A value longer than this is looked for as it is: a pattern of tens of thousands of characters is refused by RegExp. */
+const MAX_SPELLED = 1000
+
+/** The other spellings of a value of the table: those `normalized` makes one with it. */
+interface Spellings {
+  /** The type whose normalized form of a text to look in: the types normalized alike share one. */
+  as: ValueType
+  /** The value in that form: a text whose form does not hold it has no spelling of the value. */
+  form: string
+  /** The pattern (flag `u`) of the spellings in a text. */
+  pattern: string
+}
+
+/**
+ * The other spellings of `value`, each a whole word or number as the detectors find it; null when it has none: a secret
+ * is looked for as it is. No looser than that, so that ordinary text stays readable: a short value, and a single word
+ * that is a host's name, are looked for as they are too, and a person's name of one word is not taken in lower case
+ * (`Mark` and `mark it`). A very long value has none either. An own word is taken in any case, as the detector of the own
+ * words takes it.
+ */
+function otherSpellings(type: ValueType, value: string): Spellings | null {
+  if (value.length > MAX_SPELLED) return null
+  const form = normalized(type, value)
+  switch (type) {
+    case 'EMAIL':
+    case 'HOST':
+    case 'NAME':
+    case 'WORD': {
+      const oneWord = /^[\p{L}\p{N}_]+$/u.test(value)
+      if ((value.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_WORD || (oneWord && type !== 'WORD' && type !== 'NAME')) return null
+      const capital = oneWord && type === 'NAME' ? '(?=[\\p{L}\\p{N}_]*\\p{Lu})' : ''
+      const body = value.split(/\s+/).map(literal).join('\\s+')
+      return { as: 'WORD', form, pattern: `(?<![\\p{L}\\p{N}_])${capital}(?i:${body})(?![\\p{L}\\p{N}_])` }
+    }
+    case 'CARD':
+    case 'PHONE':
+      if (form.length < MIN_NUMBER) return null
+      return { as: 'CARD', form, pattern: `(?<!\\d)${value.startsWith('+') ? '\\+?' : ''}${[...form].join('[\\s().\\-\\/_\u2010-\u2015]{0,3}')}(?!\\d)` }
+    case 'IBAN':
+      if (form.length < MIN_NUMBER) return null
+      return { as: 'IBAN', form, pattern: `(?<![\\p{L}\\p{N}])(?i:${[...form].map(literal).join('\\s*')})(?![\\p{L}\\p{N}])` }
+    default:
+      return null
+  }
+}
+
+/** A value of the table as HistoryMasker looks for it. */
+interface KnownValue {
+  /** The value as the table has it, or with its whitespace collapsed. */
+  spelling: string
+  placeholder: string
+  others: Spellings | null
+  /**
+   * Whether the text is searched for the spelling too. Not when it has other spellings: a text with it has their form.
+   * But for a capital sigma: its lower case depends on the letter after it, so the forms may differ.
+   */
+  asItIs: boolean
+  /** With other spellings: a placeholder in the text (group 1), the spelling, or another one; made when a text first has the value. */
+  pattern?: RegExp
+}
+
 /**
  * The history of one Session as a Linked machine reads it (ticket 10): the agent's transcript holds what the model got —
  * a value opened by Send as is, a key in a tool's result, a message of Detect only or from before Masking was on. Each
  * value of the Session's table becomes its placeholder, as the events show it; then the detectors of the Project mask
  * what is left, into the same table, so the window's chat shows the real value behind the new placeholder.
  *
+ * - A value is found as the table has it, anywhere, and in another letter case or with other separators where its type
+ *   allows it (otherSpellings): `Alice@Example.com` gets the placeholder of `alice@example.com`.
  * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
  *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
  *   Settings that cannot be read mask at level `secrets`: a broken settings file gives a Linked machine no more.
- * - The Project's path is kept, as Session.send keeps the Session's cwd.
+ * - The Project's path is kept, as Session.send keeps the Session's cwd: from the detectors and from another spelling of
+ *   a value. A value of the table as it stands is masked there too.
  * - The table is read once, when the masker is made, and saved by save(): make it, mask and save with no await between,
  *   so a value the Session's own masker writes meanwhile is not lost.
  *
@@ -343,7 +417,9 @@ const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim()
 export class HistoryMasker {
   private readonly table: PlaceholderTable
   /** The table's values and their placeholders, a longer value first: a value inside another keeps the longer one whole. */
-  private readonly known: [string, string][]
+  private readonly known: KnownValue[]
+  /** The placeholder of each spelling of `known`. */
+  private readonly exact = new Map<string, string>()
   private readonly keep: ReadonlySet<string>
   private readonly before: string
 
@@ -356,31 +432,60 @@ export class HistoryMasker {
   ) {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
-    const known = new Map<string, string>()
+    const known: KnownValue[] = []
     for (const [placeholder, value] of Object.entries(this.table.snapshot().values)) {
+      const type = parsePlaceholder(placeholder)?.type
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
-      for (const spelling of [value, collapsed(value)]) if (spelling !== '' && !known.has(spelling)) known.set(spelling, placeholder)
+      for (const spelling of [value, collapsed(value)]) {
+        if (spelling === '' || this.exact.has(spelling)) continue
+        this.exact.set(spelling, placeholder)
+        const others = type === undefined ? null : otherSpellings(type, spelling)
+        known.push({ spelling, placeholder, others, asItIs: others === null || spelling.includes('\u03a3') })
+      }
     }
-    this.known = [...known].sort(([a], [b]) => b.length - a.length)
+    this.known = known.sort((a, b) => b.spelling.length - a.spelling.length)
     this.keep = new Set([cwd])
   }
 
   /** `text` with each value of the table as its placeholder, and what the detectors find masked. */
   text(text: string): string {
-    const known = (piece: string): string => {
-      let masked = piece
-      for (const [value, placeholder] of this.known) if (masked.includes(value)) masked = masked.replaceAll(value, placeholder)
-      return masked
+    // The normalized forms of the text, each made once. A value masked since still stands in them: its pattern finds nothing.
+    const forms = new Map<ValueType, string>()
+    const has = ({ as, form }: Spellings): boolean => {
+      let whole = forms.get(as)
+      if (whole === undefined) forms.set(as, (whole = normalized(as, text)))
+      return whole.includes(form)
     }
-    // Between the placeholders already in the text: a value never lands inside one (`‹API_KEY_1›` and a piece `KEY`).
-    let masked = ''
-    let from = 0
-    for (const match of text.matchAll(PLACEHOLDER)) {
-      masked += known(text.slice(from, match.index)) + match[0]
-      from = match.index + match[0].length
+    let masked = text
+    for (const value of this.known) {
+      if (value.others !== null && has(value.others)) masked = this.replaced(masked, value)
+      else if (value.asItIs && masked.includes(value.spelling)) masked = this.replaced(masked, value)
     }
-    masked += known(text.slice(from))
     return this.settings === null ? masked : maskAround(masked, this.keep, this.settings, this.table, false)
+  }
+
+  /**
+   * `text` with `value` as its placeholder, in each spelling; a placeholder in the text stays whole (`‹API_KEY_1›` and a
+   * value `KEY`). Another spelling stays inside a kept identifier, and one that is itself a value of the table gets its own.
+   */
+  private replaced(text: string, value: KnownValue): string {
+    const { spelling, placeholder, others } = value
+    if (others === null) {
+      // By the string itself: a piece masked by hand may be too long for a pattern. The odd parts are the placeholders.
+      return text
+        .split(PLACEHOLDER_PART)
+        .map((part, at) => (at % 2 === 1 ? part : part.replaceAll(spelling, placeholder)))
+        .join('')
+    }
+    value.pattern ??= new RegExp(`${PLACEHOLDER_PART.source}|${literal(spelling)}|${others.pattern}`, 'gu')
+    let kept: [number, number][] | undefined
+    return text.replace(value.pattern, (found: string, already: string | undefined, start: number) => {
+      if (already !== undefined) return found
+      if (found === spelling) return placeholder
+      kept ??= keptSpans(text, this.keep)
+      if (kept.some(([from, to]) => from <= start && start + found.length <= to)) return found
+      return this.exact.get(found) ?? placeholder
+    })
   }
 
   /**
@@ -394,10 +499,11 @@ export class HistoryMasker {
   /**
    * What its masking depends on besides the text: the table as it was made, the detectors' settings and the kept path.
    * Two maskers of one basis mask a text alike while neither table grew (grew): a caller may keep what one masked for the
-   * other (worfy-polish ticket 247).
+   * other (worfy-polish ticket 247). A SHA-256 of them: a caller keeps it with each text, and the table itself, with its
+   * real values, would be long to keep and to compare there (ticket 262).
    */
   get basis(): string {
-    return JSON.stringify([this.before, this.settings, [...this.keep]])
+    return createHash('sha256').update(JSON.stringify([this.before, this.settings, [...this.keep]])).digest('hex')
   }
 
   /** Whether the detectors added to the table since the masker was made: a text masked now may differ from before. */

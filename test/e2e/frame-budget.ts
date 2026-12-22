@@ -303,6 +303,8 @@ function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
 export interface CpuSample {
   at: number
   processes: readonly { pid: number; type: string; seconds: number }[]
+  /** The CPU of the whole machine: the time of all its cores since it started, busy and in total. */
+  machine?: { busyMs: number; totalMs: number; cores: number }
 }
 
 /**
@@ -321,6 +323,12 @@ const PROCESS_NAMES: Readonly<Record<string, string>> = { Browser: 'main', Tab: 
  * A slow frame with no long task of the renderer's thread (a long animation frame with no blocking and no script)
  * reads by it: a busy GPU process; a busy renderer, that is short tasks of its thread or its compositor and raster
  * threads; or nothing busy at all, a frame that was not asked for.
+ *
+ * Then the share of the whole machine's cores that was busy, the app's processes among it (worfy-polish ticket 265).
+ * In the retry of push run 50757555497 a frame of 216.6 ms had 250 ms of tasks on the renderer's main thread and 12 ms
+ * of CPU in them, while the window's compositor and main ran on. The app's shares cannot tell what the thread waited for:
+ * a machine near 100 % had other programs on its cores; an idle one kept the thread waiting for memory or a lock, or it
+ * is a virtual machine, as the CI runner is, whose host took the core away: the share seen from inside does not show that.
  */
 function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
   const before = samples.filter((each) => each.at <= frame.startAt).at(-1)
@@ -335,7 +343,9 @@ function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
     used.set(name, (used.get(name) ?? 0) + end.seconds - start.seconds)
   }
   const shares = [...used].map(([name, seconds]) => ({ name, percent: Math.round(((seconds * 1000) / spanMs) * 100) })).sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
-  return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}`
+  const total = (after.machine?.totalMs ?? 0) - (before.machine?.totalMs ?? 0)
+  const machine = after.machine === undefined || before.machine === undefined || total <= 0 ? '' : `; the whole machine ${Math.round(((after.machine.busyMs - before.machine.busyMs) / total) * 100)} % of its ${after.machine.cores} cores`
+  return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}${machine}`
 }
 
 // ── what Chromium's own trace saw in a slow frame (worfy-polish ticket 214) ──
@@ -1065,19 +1075,27 @@ export interface MetricsElectron {
 
 /**
  * Runs in main (Playwright's evaluate sends its source text, so it uses nothing outside itself): samples the CPU of
- * every process of the app now and every `everyMs` until cpuInMain reads it. It reads the cumulative CPU time, not
- * `percentCPUUsage`, which every other caller of app.getAppMetrics (the memory indicator) restarts.
+ * every process of the app and of the whole machine now and every `everyMs` until cpuInMain reads it. It reads the
+ * cumulative CPU time, not `percentCPUUsage`, which every other caller of app.getAppMetrics (the memory indicator) restarts.
  */
 export function watchCpuInMain(electron: MetricsElectron, everyMs: number): void {
   const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
   const samples: CpuSample[] = []
+  const os = process.getBuiltinModule('node:os')
   const sample = (): void => {
     const processes: CpuSample['processes'][number][] = []
     for (const metric of electron.app.getAppMetrics()) {
       const seconds = metric.cpu.cumulativeCPUUsage
       if (seconds !== undefined) processes.push({ pid: metric.pid, type: metric.type, seconds })
     }
-    samples.push({ at: main.performance.timeOrigin + main.performance.now(), processes })
+    const cores = os.cpus()
+    const machine = { busyMs: 0, totalMs: 0, cores: cores.length }
+    for (const { times } of cores) {
+      const busy = times.user + times.nice + times.sys + times.irq
+      machine.busyMs += busy
+      machine.totalMs += busy + times.idle
+    }
+    samples.push({ at: main.performance.timeOrigin + main.performance.now(), processes, machine })
   }
   sample()
   main.__worfyCpu = { samples, timer: setInterval(sample, everyMs) }

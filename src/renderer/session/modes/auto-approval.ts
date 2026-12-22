@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import type { AutoApprovalState } from '../../../shared/ipc/auto-approve'
 import { failureReason } from '../../../shared/ipc/channels'
 import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
-import { invoke, readableReason, subscribe, windowMachine } from '../../ipc'
+import { invoke, readableReason, subscribe } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
+import { reasonFrom, useProjectMachine } from './project-machine'
 
 // Auto-approval of the Orchestrator's Project (worfy-auto-approve ticket 06), the group of three
 // positions — Off, Shadow, On — in the Modes menu (composer/Modes.tsx, worfy-retry ticket 12). It shows
@@ -19,7 +20,10 @@ import { showToast } from '../../toast/toasts'
 // debugging port open, main keeps the mode Off and refuses Shadow and On (any local process could script
 // this window then): the group shows Off, unavailable, with why and the saved mode. The same port open on
 // this Machine while its window shows a Linked machine: `linked.invoke` lets only Off out
-// (src/main/ipc/linked.ts), and the group is unavailable with why (`autoApproval.blockedHere`).
+// (src/main/ipc/linked.ts), and the group is unavailable with why (`autoApproval.blockedHere`). Why the group
+// is unavailable stands in the menu as text too, shorter than the tooltip and with what to do (worfy-polish
+// ticket 270): three greyed rows alone do not say it. Both name the Machine of the Project when it is not
+// this one (worfy-polish ticket 283, project-machine.ts).
 //
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
 
@@ -40,16 +44,33 @@ export const AUTO_APPROVAL_TITLES: Readonly<Record<AutoApprovalMode, string>> = 
 /** The line under each position in the menu. */
 export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Refuse every request', shadow: 'Refuse, and log what would pass', on: 'Answer by the Approval policy' }
 
-
-/** The tooltip while main keeps the mode Off: why, and what applies once the reason is gone. */
-export function blockedTitle(blocked: string, saved: AutoApprovalMode): string {
-  const why = `Auto-approval is off: ${blocked}, so any program on this Machine could turn it on.`
+/**
+ * The tooltip while main keeps the mode Off: why, and what applies once the reason is gone. `machine` — the
+ * name of the Linked machine the Project lives on; null — this Machine.
+ */
+export function blockedTitle(blocked: string, saved: AutoApprovalMode, machine: string | null): string {
+  const why = `Auto-approval is off: ${blocked}, so any program on ${machine ?? 'this Machine'} could turn it on.`
   return saved === 'off' ? why : `${why} The saved mode, ${AUTO_APPROVAL_LABELS[saved]}, applies once worfy starts without it.`
 }
 
 /** The tooltip in a window on a Linked machine while this Machine's worfy runs with a debugging port open. */
 export function blockedHereTitle(blocked: string): string {
   return `Auto-approval cannot be set from this Machine: ${blocked}, so any program on this Machine could set it through this window.`
+}
+
+/**
+ * The line in the menu while main keeps the mode Off: what is in the way, what to do, and the saved mode.
+ * `machine` — the name of the Linked machine the Project lives on, where worfy has to be restarted; null — this Machine.
+ */
+export function blockedReason(blocked: string, saved: AutoApprovalMode, machine: string | null): string {
+  const what = machine === null ? `${blocked}. Restart worfy` : `On ${machine} ${blocked}. Restart worfy there`
+  const why = `${what} without it to choose Shadow or On.`
+  return saved === 'off' ? why : `${why} The saved mode, ${AUTO_APPROVAL_LABELS[saved]}, applies again then.`
+}
+
+/** The line in the menu of a window on a Linked machine while this Machine's worfy runs with a debugging port open. */
+export function blockedHereReason(blocked: string): string {
+  return `On this Machine ${blocked}. Restart worfy here without it to set Auto-approval.`
 }
 
 const TOAST_KEY = 'auto-approval'
@@ -62,6 +83,8 @@ export interface AutoApproval {
   saved: AutoApprovalMode | null
   /** Why the positions cannot be chosen, as their tooltip; null when they can. */
   unavailable: string | null
+  /** The same as text in the menu, with what to do about it; null exactly when `unavailable` is. */
+  reason: string | null
   /** The mode is being read. */
   reading: boolean
   /** A write runs. */
@@ -79,7 +102,8 @@ type Shown = { projectId: string; state: AutoApprovalState } | { projectId: stri
 export function useAutoApproval(projectId: string): AutoApproval {
   // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
   const readOnly = useReadOnly()
-  const elsewhere = windowMachine() !== null
+  const machine = useProjectMachine()
+  const elsewhere = machine !== null
   const [shown, setShown] = useState<Shown>(undefined)
   /** Why this Machine lets no Shadow or On out to a Linked machine; null — nothing, or a window on this Machine. */
   const [blockedHere, setBlockedHere] = useState<string | null>(null)
@@ -129,12 +153,21 @@ export function useAutoApproval(projectId: string): AutoApproval {
     (current === undefined
       ? 'Reading the Auto-approval mode…'
       : 'error' in current
-        ? `Auto-approval is not available: ${current.error}`
+        ? `Auto-approval is not available: ${reasonFrom(current.error, machine)}`
         : current.state.blocked !== null
-          ? blockedTitle(current.state.blocked, current.state.saved)
+          ? blockedTitle(current.state.blocked, current.state.saved, machine)
           : blockedHere !== null
             ? blockedHereTitle(blockedHere)
             : null)
+  // The tooltip's text, but shorter and with what to do where a debugging port is in the way.
+  const reason =
+    readOnly !== null || state === null
+      ? unavailable
+      : state.blocked !== null
+        ? blockedReason(state.blocked, state.saved, machine)
+        : blockedHere !== null
+          ? blockedHereReason(blockedHere)
+          : null
 
   const write = async (mode: AutoApprovalMode): Promise<void> => {
     setWriting(mode)
@@ -161,6 +194,7 @@ export function useAutoApproval(projectId: string): AutoApproval {
     mode: writing ?? state?.mode ?? null,
     saved: state?.saved ?? null,
     unavailable,
+    reason,
     reading: current === undefined,
     busy: writing !== null,
     readOnly: readOnly !== null,

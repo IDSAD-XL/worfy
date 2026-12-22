@@ -310,13 +310,13 @@ done
 # Bans the translation must keep, one check each (a lost sentence is a lost rule).
 check "epic-wave: do not switch the global gh account" \
     has "$EW" "do not switch the global account without the owner's permission"
-# The verifier's gate (section 3) reads bin/verify --json after the gate, and only a green, current
-# answer is green; the exit codes stay as one fallback for a plugin copy without bin/verify.
-EW_GATE="$(awk -v RS= -v a='The gate'"'"'s answer is the JSON of `bin/verify --json` after it' 'index($0, a) {print; exit}' "$EW" | tr '\n' ' ' | tr -s ' ')"
+# The verifier's gate (section 3) reads bin/verify --json after the gate; what is green is defined in
+# the common rules alone.
+EW_GATE="$(awk -v RS= -v a='The gate'"'"'s answer is the JSON of `bin/verify --json -C <implementer worktree>` after it' 'index($0, a) {print; exit}' "$EW" | tr '\n' ' ' | tr -s ' ')"
 check "epic-wave: the verifier runs bin/verify --json after the gate" \
     bash -c 'f="$(tr -s " \n" " " <"$1")"; [[ "$f" == *"$2"*"$3"* ]]' _ "$EW" \
     'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?" # then:' \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?" # the gate'"'"'s answer: see below'
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <implementer worktree>; echo "EXIT=$?" # the gate'"'"'s answer: see below'
 check "epic-wave: the paragraph on the gate's answer is in section 3" test -n "$EW_GATE"
 # The whole paragraph, sentence by sentence and in this order: a condition that drops out, or a
 # sentence added against the rule ("a stale green counts when head matches"), fails the check.
@@ -325,29 +325,36 @@ while IFS= read -r p; do
     check "epic-wave: the gate's answer — '$p'" bash -c '[[ "$1" == *"$2"* ]]' _ "$EW_GATE" "$p"
     gate_all="${gate_all:+$gate_all }$p"
 done <<'EOF'
-The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is green only with `"outcome": "green"` and `"current": true` (exit `0`).
+The gate's answer is the JSON of `bin/verify --json -C <implementer worktree>` after it.
+What is green is defined in the common rules, section `Evidence before "green"`.
 `red` (exit `2`) — red.
 A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify` answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code: the verdict is `REJECTED: gate 3 — <the gate's reason line>`.
 It does not go back to the implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that reason, and a human fixes it.
-Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer.
+Any other `interrupted`, `stale`, `unverified` or `missing`, or an answer about another tree, is not green: no verdict rests on it and the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer.
 `none` — the gate does not cover the project: `commands.verify` and its exit code decide.
-Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0` **and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate] nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and `127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
 EOF
 check "epic-wave: the gate's answer is these sentences and nothing else, in this order" \
     bash -c '[ "$(printf "%s" "$1" | sed "s/^ //; s/ $//")" = "$2" ]' _ "$EW_GATE" "$gate_all"
 check "epic-wave: no verdict of the other platform takes a Russian green line any more" \
     bash -c '[ "$(tr -s " \n" " " <"$1" | grep -o "with a Russian word in place of \`green\`" | wc -l)" -eq 0 ]' _ "$EW"
-check "ship-ticket: the gate is green only when bin/verify answers green and current" \
+check "ship-ticket: the gate's answer is bin/verify's, and what is green is the common rules'" \
     bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* ]]' _ "$ST" \
-    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the same worktree.' \
-    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
-# overnight-fix-loop, section 1e: the same rule, and no exit code of a stopped gate as a rule.
+    'Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`, where `<worktree>` is the tree the gate ran in.' \
+    'What is green is defined in the common rules, section `Evidence before "green"`.'
+# overnight-fix-loop, section 1e: the same rule, and no exit code of a stopped gate as a rule. The block an agent
+# copies asks about the module tree, as the text above it says.
 OFL="$HARNESS/skills/overnight-fix-loop/SKILL.md"
-check "overnight-fix-loop 1e: the gate is green only when bin/verify answers green and current" \
+check "overnight-fix-loop 1e: the gate's answer is bin/verify's, and what is green is the common rules'" \
     bash -c 'f="$(tr "\n" " " <"$1" | tr -s " ")"; [[ "$f" == *"$2"* && "$f" == *"$3"* && "$f" == *"$4"* ]]' _ "$OFL" \
-    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"' \
-    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
-    'Any answer but green with `current: true`, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the exit code, no review, no PR, no merge.'
+    '"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <module tree>; echo "EXIT=$?"' \
+    'What is green is defined in the common rules, section `Evidence before "green"`.' \
+    'An answer about another tree, any answer but green, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the exit code, no review, no PR, no merge.'
+OFL_1E="$(awk '/^### 1e\. /{s=1; next} s && /^### /{exit} s && /^```bash$/{b=1; next} b && /^```$/{exit} b' "$OFL" | sed 's/[[:space:]]*#.*//')"
+check "overnight-fix-loop 1e: the block runs the gate, then bin/verify about the module tree, and nothing else" \
+    test "$OFL_1E" = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"
+"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <module tree>; echo "EXIT=$?"'
+check "overnight-fix-loop: the module's report carries the outcome, current and worktree of bin/verify" \
+    has "$OFL" 'the `outcome`, `current` and `worktree` of `bin/verify` (1e)'
 check "overnight-fix-loop: no exit code of a stopped gate, no \"wrote nothing\", no [gate] green rule" \
     bash -c '! grep -qwE "129|130|143|149" "$1" && ! grep -qF "wrote nothing" "$1" && ! grep -qF "[gate] green" "$1"' _ "$OFL"
 check "ship-ticket: mutations only in your own worktree or on copies" \
@@ -789,6 +796,9 @@ check "ship-ticket section 6: the agent's environment on Windows is named" in_ "
 check "epic-wave section 1: cross_machine_gate" in_ "$ew1" cross_machine_gate
 check "epic-wave section 1: with serve, /worfy:gate-queue before the preflight" in_ "$ew1" 'With `serve` — before the preflight, run skill `/worfy:gate-queue`'
 check "epic-wave section 1: the gate queue before the preflight" before "$ew1" '/worfy:gate-queue' 'bin/preflight" --epic <epic>'
+# A project that keeps no tickets has no epic to name: with a name the preflight is BLOCKED (preflight.test.sh, 4a').
+check "ship-ticket section 2: a project without tickets runs the preflight without --epic, said before the command" \
+    before "$(flat "$(section "$ST" 2)")" 'A project that keeps no tickets runs it without `--epic`: with a name the answer is `BLOCKED`.' 'bin/preflight" --epic <epic>'
 check "epic-wave section 1: the gate queue's table goes into the wave report" in_ "$ew1" 'Its table goes into the wave report (section 5)'
 for w in --force-with-lease --remove-label 'report: green' 'gh pr merge' 'isCrossRepository'; do
     check "epic-wave section 1: no serve pass block left ('$w')" bash -c '[[ "$1" != *"$2"* ]]' _ "$ew1" "$w"
@@ -1622,6 +1632,19 @@ check "README: the guarantee a depth lost is named" in_flat "$rd" \
 check "README: in a wave's gate the verifier keeps the checks of low depth" in_flat "$rd" \
     'the verifier, which at every depth checks the implementer'"'"'s report, keeps the checks of `low` depth and takes the place of one agent of the depth.'
 check "README: the depth line names the scale" in_flat "$rd" "$SCALE_LINE"
+
+# The implementer takes the lock through lib/e2e-lock.cjs, which checks that a holder is gone before it removes its lock:
+# no shell loop of the text removes one.
+E2E_MD="$HARNESS/skills/ship-ticket/implementer-e2e.md"
+check "ship-ticket: implementer-e2e.md removes no e2e lock (no rmdir)" lacks_re "$E2E_MD" 'rmdir|holder\.json|rm -'
+check "ship-ticket: implementer-e2e.md takes the lock through lib/e2e-lock.cjs, for 2 min at most" has "$E2E_MD" \
+    'node "${CLAUDE_PLUGIN_ROOT}/lib/e2e-lock.cjs" run "<workflow.e2e_lock>" --wait 120 -- <commands.e2e> <files>; echo "EXIT=$?"'
+check "ship-ticket: implementer-e2e.md says who takes over the lock of a gone holder" in_flat "$(cat "$E2E_MD")" \
+    'the command takes over the lock of a holder that no longer runs, and one older than 30 min, itself'
+# `profile --field`: a missing field is exit 4 with nothing on stdout, a null one prints `null` with exit 0.
+check "epic-wave: step-4-land.md names exit 4 for a missing workflow.ci_check" in_flat \
+    "$(cat "$(dirname "$EW_SRC")/step-4-land.md")" \
+    'the field missing: `profile --field` exits 4 with empty stdout; or `null`: it prints `null` with exit 0'
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"

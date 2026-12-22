@@ -285,6 +285,7 @@ EOF
     # (a) The cache holds the green of the clean tree at this HEAD; an edit of a tracked file makes
     # the script fail, and without a signal the run is red. A git diff HEAD that a signal ended
     # answers "no edits", and its fingerprint is the one of the clean tree.
+    # "HEAD -- ." names the git diff of the cache's fingerprint: that of the whole worktree has no path after `--`.
     mode ok; touched
     out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
     verdict "before a signal in git: a green of the clean tree, cached" "$R" '.outcome == "green"'
@@ -296,19 +297,20 @@ EOF
     before="$(statesum)"
     for sig in TERM INT; do
         want=143; [ "$sig" = INT ] && want=130
-        at "diff HEAD --" "group:$sig" "$R" node GATE_SCOPE=all
+        at "HEAD -- ." "group:$sig" "$R" node GATE_SCOPE=all
         untouched "SIG$sig to the group in git diff HEAD of the fingerprint" "$want" "$R" "$before"
         started "SIG$sig to the group in git diff HEAD of the fingerprint" ""
     done
-    at "diff HEAD --" group:TERM "$R" hook GATE_SCOPE=all
+    at "HEAD -- ." group:TERM "$R" hook GATE_SCOPE=all
     untouched "the hook command gate.sh, hook JSON on stdin, SIGTERM to the group in git diff HEAD" 143 "$R" "$before"
     # git ended alone: the gate did not get the signal and has no answer from git.
-    at "diff HEAD --" child "$R" node GATE_SCOPE=all
-    couldnt "git diff HEAD of the fingerprint ended by a signal the gate did not get" "$R" "$before" "git diff HEAD -- . was ended by the signal SIGTERM"
-    at "diff HEAD --" child+gate:TERM "$R" node GATE_SCOPE=all
+    at "HEAD -- ." child "$R" node GATE_SCOPE=all
+    couldnt "git diff HEAD of the fingerprint ended by a signal the gate did not get" "$R" "$before" \
+        "git diff --binary --no-ext-diff --no-textconv --no-color --no-renames HEAD -- . was ended by the signal SIGTERM"
+    at "HEAD -- ." child+gate:TERM "$R" node GATE_SCOPE=all
     untouched "git diff HEAD ended by SIGTERM, the gate's own SIGTERM 0.3 s later" 143 "$R" "$before"
     # The gate alone gets the signal, git answers well: the script must not start.
-    at "diff HEAD --" gate:TERM "$R" node GATE_SCOPE=all
+    at "HEAD -- ." gate:TERM "$R" node GATE_SCOPE=all
     untouched "SIGTERM to the gate alone in git diff HEAD" 143 "$R" "$before"
     started "SIGTERM to the gate alone in git diff HEAD" ""
     # The git diff of the worktree fingerprint (`tree` of the verdict file), right after the start marker.
@@ -316,7 +318,7 @@ EOF
     untouched "SIGTERM to the group in git diff of the worktree fingerprint" 143 "$R" "$before"
     at "diff --binary" child "$R" node GATE_SCOPE=all
     couldnt "git diff of the worktree fingerprint ended by a signal the gate did not get" "$R" "$before" \
-        "git diff --binary --no-ext-diff --no-textconv --no-color HEAD -- was ended by the signal SIGTERM"
+        "git diff --binary --no-ext-diff --no-textconv --no-color --no-renames HEAD -- was ended by the signal SIGTERM"
     # The script ran and failed; the gate gets the signal while it reads HEAD for the verdict file.
     at "rev-parse -q --verify HEAD" gate:TERM "$R" node GATE_SCOPE=all
     untouched "SIGTERM to the gate alone in git rev-parse HEAD of a red verdict" 143 "$R" "$before"
@@ -427,11 +429,11 @@ EOF
     before="$(statesum)"
     for sig in TERM INT; do
         want=143; [ "$sig" = INT ] && want=130
-        at "diff HEAD -- packages/a" "group:$sig" "$K" node GATE_SCOPE=all PATH="$npmlog"
+        at "HEAD -- packages/a" "group:$sig" "$K" node GATE_SCOPE=all PATH="$npmlog"
         untouched "two packages: SIG$sig to the group in git diff HEAD of the second, after the first script passed" "$want" "$K" "$before"
         started "two packages: SIG$sig to the group in git diff HEAD of the second" "check"
     done
-    at "diff HEAD -- packages/a" gate:TERM "$K" node GATE_SCOPE=all PATH="$npmlog"
+    at "HEAD -- packages/a" gate:TERM "$K" node GATE_SCOPE=all PATH="$npmlog"
     untouched "two packages: SIGTERM to the gate alone in git diff HEAD of the second" 143 "$K" "$before"
     started "two packages: SIGTERM to the gate alone in git diff HEAD of the second" "check"
     git -C "$K" checkout -q -- packages/a/package.json

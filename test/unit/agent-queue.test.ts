@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { MessageQueue } from '../../src/main/agent/queue'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
+import { HALT_TURN_MS } from '../../src/main/agent/session/process'
+import type { SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 
 const scriptsDir = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'fixtures', 'agent-scripts')
@@ -116,6 +118,23 @@ describe('Session queue', () => {
     h.registry.closeAll()
   })
 
+  it("a queued message of worfy's own stays its own through a hand-over: once it goes, unconfirmed() does not name it", async () => {
+    const h = harness('turn')
+    await idle(h.session)
+    h.session.hold()
+    expect(h.session.send('finish this Wave', [], { own: true })).toBe('queued')
+    expect(h.session.send('then push')).toBe('queued')
+    const taken = h.session.handOverQueue()
+    expect(taken.items.map((item) => item.own === true)).toEqual([true, false])
+    const next = harness('turn')
+    await idle(next.session)
+    next.session.adoptQueue(taken)
+    expect(next.session.unconfirmed()).toEqual([])
+    await vi.waitFor(() => expect(next.received()).toEqual(['finish this Wave', 'then push']))
+    h.registry.closeAll()
+    next.registry.closeAll()
+  })
+
   it('Interrupt stops the turn and the queue: nothing goes by itself until Send queued', async () => {
     const h = harness('interrupt')
     await idle(h.session)
@@ -204,6 +223,51 @@ describe('Session queue', () => {
     h.session.sendQueued()
     await vi.waitFor(() => expect(h.received()).toEqual(['go', 'new', 'waiting']))
     h.registry.closeAll()
+  })
+
+  it('Restart of a process that never began the turn of its message: the message is back in the queue, held, and in no process by itself', async () => {
+    vi.useFakeTimers()
+    try {
+      const sent: string[][] = []
+      // An agent that answers its start check and then nothing: no turn begins, and an interrupt ends none.
+      const silent = (): Promise<SessionHandle> => {
+        const got: string[] = []
+        sent.push(got)
+        const events = (async function* (): AsyncGenerator<AgentEvent> {
+          yield { type: 'account', loggedIn: true, subscriptionType: null, apiProvider: null, tokenSource: null }
+          await new Promise(() => undefined)
+        })()
+        const nothing = () => Promise.resolve()
+        return Promise.resolve({
+          send: ({ text }) => {
+            got.push(text)
+            return Promise.resolve()
+          },
+          interrupt: nothing,
+          close: () => undefined,
+          setModel: nothing,
+          setEffort: nothing,
+          setPermissionPreset: nothing,
+          models: () => Promise.resolve([]),
+          commands: () => Promise.resolve([]),
+          events,
+        })
+      }
+      const registry = new SessionRegistry({ start: silent, resume: silent })
+      const session = registry.start(cwd, undefined, () => undefined)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(session.send('hello')).toBe('sent')
+      const restarted = session.restart()
+      await vi.advanceTimersByTimeAsync(HALT_TURN_MS)
+      expect(await restarted).toMatchObject({ restarted: true })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(session.state).toBe('idle')
+      expect(session.queued()).toMatchObject({ items: [{ text: 'hello' }], paused: true })
+      expect(sent).toEqual([['hello'], []])
+      registry.closeAll()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('Send queued on a Session with nothing queued sends nothing', async () => {

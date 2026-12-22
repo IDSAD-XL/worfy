@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addClient } from '../../src/main/broadcast'
 import { registerIpc, type ModuleLoader } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-adapter'
@@ -17,8 +17,8 @@ import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompa
 import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
-/** The path of every readFileSync call, by the test and by the code under test. */
-const disk = vi.hoisted(() => ({ reads: [] as string[] }))
+/** The path of every readFileSync call, by the test and by the code under test; the calls for the path in `busy` throw its code. */
+const disk = vi.hoisted(() => ({ reads: [] as string[], busy: undefined as { path: string; code: string } | undefined }))
 
 const env = await vi.hoisted(async () => {
   // Before any module of main is imported: the store of the running app sits over dataRoot().
@@ -31,10 +31,14 @@ const env = await vi.hoisted(async () => {
 })
 
 vi.mock('node:fs', async (importOriginal) => {
-  // The real file system, with every readFileSync noted: "creating the store reads no disk" below.
+  // The real file system, with every readFileSync noted: "creating the store reads no disk" below. A file another
+  // program holds (an antivirus on Windows) is played by `disk.busy`.
   const actual = await importOriginal<typeof import('node:fs')>()
   const readFileSync = ((...args: Parameters<typeof actual.readFileSync>) => {
     disk.reads.push(String(args[0]))
+    if (disk.busy?.path === String(args[0])) {
+      throw Object.assign(new Error(`${disk.busy.code}: resource busy or locked, open '${disk.busy.path}'`), { code: disk.busy.code })
+    }
     return actual.readFileSync(...args)
   }) as typeof actual.readFileSync
   return { ...actual, default: { ...actual, readFileSync }, readFileSync }
@@ -910,21 +914,74 @@ describe('AppSettingsStore', () => {
 
   it('a write that fails changes nothing in memory and announces nothing', () => {
     const file = freshFile()
-    // A folder where the file should be: the rename over it fails.
+    const store = new AppSettingsStore(file)
+    expect(store.get()).toStrictEqual(DEFAULT_APP_SETTINGS)
+    // A folder where the file should be, made after the read: the rename over it fails.
     mkdirSync(file, { recursive: true })
-    // Reading a folder is an I/O error, not an unreadable file: the defaults, with a warning.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    try {
+    const events: AppSettings[] = []
+    store.on('changed', (state) => events.push(state))
+    expect(() => store.set({ interfaceScale: 1.2 })).toThrow()
+    expect(store.get()).toStrictEqual(DEFAULT_APP_SETTINGS)
+    expect(events).toEqual([])
+  })
+
+  describe('a file that is there but cannot be read now', () => {
+    const PROJECT = 'worfy-a2cd477b'
+    const text = JSON.stringify({ interfaceScale: 1.3, sidebar: { collapsed: { Library: true } }, revision: 7 })
+    let file = ''
+    let warn = vi.spyOn(console, 'warn')
+
+    beforeEach(() => {
+      file = freshFile()
+      writeFileSync(file, text)
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    })
+    afterEach(() => {
+      disk.busy = undefined
+      warn.mockRestore()
+    })
+
+    it.each(['EBUSY', 'EPERM', 'EACCES'])('%s: get answers the defaults, a change throws and leaves the file as it is', (code) => {
+      disk.busy = { path: file, code }
       const store = new AppSettingsStore(file)
       const events: AppSettings[] = []
       store.on('changed', (state) => events.push(state))
-      expect(() => store.set({ interfaceScale: 1.2 })).toThrow()
+      expect(store.get()).toStrictEqual(DEFAULT_APP_SETTINGS)
+      const refused = `${APP_SETTINGS_FILE} could not be read (${code}), so the change was not saved`
+      expect(() => store.set({ interfaceScale: 1.2 })).toThrow(refused)
+      expect(() => store.setAutoApproval(PROJECT, 'on')).toThrow(refused)
+      expect(() => store.setAutoContinue(PROJECT, true)).toThrow(refused)
       expect(store.get()).toStrictEqual(DEFAULT_APP_SETTINGS)
       expect(events).toEqual([])
+      // One warning, not one per question.
       expect(warn).toHaveBeenCalledOnce()
-    } finally {
-      warn.mockRestore()
-    }
+
+      disk.busy = undefined
+      expect(readFileSync(file, 'utf8')).toBe(text)
+      expect(readdirSync(join(file, '..'))).toEqual([APP_SETTINGS_FILE])
+    })
+
+    it('the settings of the file are back once it can be read again, and are read once from then on', () => {
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      expect(store.get()).toStrictEqual(DEFAULT_APP_SETTINGS)
+
+      disk.busy = undefined
+      disk.reads.length = 0
+      expect(store.get()).toMatchObject({ interfaceScale: 1.3, sidebar: { collapsed: { Library: true } }, revision: 7 })
+      store.get()
+      expect(disk.reads).toEqual([file])
+    })
+
+    it('a change made once the file can be read again keeps what the file holds', () => {
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      expect(() => store.set({ interfaceScale: 1.2 })).toThrow()
+
+      disk.busy = undefined
+      expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ interfaceScale: 1.2, sidebar: { collapsed: { Library: true } }, revision: 8 })
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ interfaceScale: 1.2, sidebar: { collapsed: { Library: true } }, revision: 8 })
+    })
   })
 
   it('creating a store reads no disk; the first get reads the file, once', () => {

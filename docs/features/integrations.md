@@ -223,7 +223,9 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   itself — one per Integration and Machine, shared by every Session that uses it. A Claude Code Session gets the server
   inside worfy's process, like `worfy-canvas`; a Codex Session reaches it on worfy's endpoint on `127.0.0.1` with the
   Session's token. The service's token never reaches the agent's process: not its arguments, not its environment, not
-  the files of Claude Code or Codex. Two accounts on one address are two servers with two names, so the limit of one
+  the files of Claude Code or Codex. A secret of the Integration that the service quotes back reads `[redacted]` in the
+  answer's texts, the text of a resource, `structuredContent` and `_meta`, and in an error, a token refreshed on the open
+  connection too. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
 - **The Machine owns it, the Project turns it on.** One sign-in serves every Project of the Machine that turns the
   Integration on. Which Integrations a Project uses, with their filter and the Autopilot tick, is worfy's own setting of
@@ -333,7 +335,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, `-2` on a clash, a name of Claude Code's taken. |
-| `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret. |
+| `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret, a secret the service quotes back hidden. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |

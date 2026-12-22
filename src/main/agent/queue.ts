@@ -23,6 +23,8 @@ export interface QueueEntry {
   attachments: readonly Attachment[]
   /** The input field's Masking choice (worfy-prompt-privacy ticket 06); `text` keeps the placeholders of Send as is. */
   masking?: CarriedMasking | undefined
+  /** worfy's own message, not a person's (SendOptions.own). */
+  own?: boolean | undefined
 }
 
 export class MessageQueue {
@@ -45,8 +47,8 @@ export class MessageQueue {
   }
 
   /** Puts a message at the end of the queue. */
-  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking): QueuedMessage {
-    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }) }
+  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false): QueuedMessage {
+    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}) }
     this.items = [...this.items, item]
     this.changed()
     return { id: item.id, text: messageText(text, attachments) }

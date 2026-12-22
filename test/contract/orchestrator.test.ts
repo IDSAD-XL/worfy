@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
-import { CostCounter, Orchestrators, orchestratorPlace } from '../../src/main/agent/orchestrator'
+import { CostCounter, ORCHESTRATOR_HAS_QUEUE, Orchestrators, orchestratorPlace } from '../../src/main/agent/orchestrator'
 import type { TranscriptFacts } from '../../src/main/agent/orchestrator-transcript'
 import { UNATTENDED_DENIED_MESSAGE } from '../../src/main/vendors/claude/session'
 import { SessionRegistry, type QueryFactory, type QueryRequest } from '../../src/main/agent/session'
@@ -104,8 +104,6 @@ interface HarnessOptions {
   record?: (call: FakeCall) => void
   /** What lets the `wait_release` lines of the scripts pass. */
   releases?: FakeReleases
-  /** The app builds the status block (OrchestratorDeps.statusByApp). */
-  statusByApp?: boolean
   /** The Project's facts of the built status block (OrchestratorDeps.statusFacts). */
   statusFacts?: (projectId: string) => ProjectStatusFacts
 }
@@ -142,7 +140,6 @@ function harness(options: HarnessOptions = {}) {
     },
     broadcast: (sessionId, event) => broadcast.push({ sessionId, event }),
     publish: (view) => published.push(view),
-    ...(options.statusByApp === undefined ? {} : { statusByApp: options.statusByApp }),
     ...(options.statusFacts === undefined ? {} : { statusFacts: options.statusFacts }),
   })
   const node = (): LayoutNode => {
@@ -162,6 +159,10 @@ function harness(options: HarnessOptions = {}) {
   const states = () => published.map((each) => each.state).filter((state, index, all) => index === 0 || all[index - 1] !== state)
   return { layout, registry, requests, broadcast, published, transcriptCalls, orchestrators, node, data, view, sessionId, states, known }
 }
+
+/** The Orchestrator's own answer `messageId` has gone through the hub (it applies an event before it broadcasts it). */
+const answered = (h: ReturnType<typeof harness>, messageId: string): boolean =>
+  h.broadcast.some((each) => each.event.type === 'text' && each.event.messageId === messageId)
 
 /** A layout.json with an Orchestrator Node whose data is `data`. */
 function savedNode(data: Record<string, unknown>): void {
@@ -218,7 +219,9 @@ describe('Orchestrator Node', () => {
     expect(opened.nodeId).toBe('orch')
     expect(h.transcriptCalls).toEqual([{ projectRoot: repo, sdkSessionId: 'sdk-saved' }])
     expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved'])
-    expect(opened).toMatchObject({ state: 'starting', model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL, costUsd: 0 })
+    expect(opened).toMatchObject({ state: 'starting', model: 'claude-sonnet-5', costUsd: 0 })
+    // The first view has the block of the transcript; the Session's first event builds the app's own.
+    expect(h.published[0]).toMatchObject({ state: 'starting', statusBlock: BLOCK_TERMINAL })
     await vi.waitFor(() => expect(h.view().state).toBe('idle'))
   })
 
@@ -234,16 +237,16 @@ describe('Orchestrator Node', () => {
 })
 
 describe('Orchestrator Session', () => {
-  it('shows state, model, cost and the last status block; keeps only the session id, the cost and the last reported total in the Node data', async () => {
+  it('shows state, model and cost; keeps only the session id, the cost and the last reported total in the Node data', async () => {
     const h = harness()
     const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
     await vi.waitFor(() => expect(h.view().state).toBe('idle'))
-    expect(h.view()).toMatchObject({ model: null, statusBlock: null, costUsd: 0, error: null })
+    expect(h.view()).toMatchObject({ model: null, costUsd: 0, error: null })
 
     // Turn 1 of the script holds the turn open after its answer until it is interrupted (a message
     // sent during a turn waits in the queue, ticket 19).
     h.registry.get(tempId).send('прогони волну 5')
-    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
     expect(h.view().state).toBe('busy')
     const sdkId = h.view().sessionId
     expect(sdkId).toMatch(/^[0-9a-f-]{36}$/)
@@ -253,16 +256,11 @@ describe('Orchestrator Session', () => {
     await vi.waitFor(() => expect(h.view().costUsd).toBe(0.0125))
     expect(h.view().state).toBe('idle')
 
-    // Turn 2: a subagent's block, a block in text Claude Code wrote itself, and an answer without
-    // one change nothing.
     h.registry.get(tempId).send('статус')
     await vi.waitFor(() => expect(h.view().costUsd).toBe(0.02))
-    expect(h.view().statusBlock).toBe(BLOCK_1)
-
-    // Turn 3: of two blocks, the last one.
     h.registry.get(tempId).send('статус')
     await vi.waitFor(() => expect(h.view().costUsd).toBe(0.03))
-    expect(h.view()).toMatchObject({ state: 'idle', error: null, sessionId: sdkId, model: 'claude-opus-5-5', costUsd: 0.03, statusBlock: BLOCK_3 })
+    expect(h.view()).toMatchObject({ state: 'idle', error: null, sessionId: sdkId, model: 'claude-opus-5-5', costUsd: 0.03 })
     expect(h.states()).toEqual(['starting', 'idle', 'busy', 'idle', 'busy', 'idle', 'busy', 'idle'])
     // The Layout keeps nothing that the transcript or the live Session already has.
     expect(h.data()).toStrictEqual({ sessionId: sdkId, costUsd: 0.03, reportedUsd: 0.03 })
@@ -279,7 +277,7 @@ describe('Orchestrator Session', () => {
     const first = harness()
     const { sessionId } = await first.orchestrators.open(PROJECT)
     first.registry.get(sessionId ?? '').send('one')
-    await vi.waitFor(() => expect(first.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(first, 'msg_orch_1')).toBe(true))
     void first.registry.get(sessionId ?? '').interrupt()
     await vi.waitFor(() => expect(first.view().costUsd).toBe(0.0125))
     const sdkId = first.view().sessionId
@@ -292,7 +290,8 @@ describe('Orchestrator Session', () => {
     const second = harness({ transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
     const reopened = await second.orchestrators.open(PROJECT)
     expect(second.requests.map((request) => request.resume)).toEqual([sdkId])
-    expect(reopened).toMatchObject({ state: 'starting', statusBlock: BLOCK_TERMINAL, model: 'claude-sonnet-5', costUsd: 0.0125 })
+    expect(reopened).toMatchObject({ state: 'starting', model: 'claude-sonnet-5', costUsd: 0.0125 })
+    expect(second.published[0]).toMatchObject({ state: 'starting', statusBlock: BLOCK_TERMINAL })
     second.registry.get(second.sessionId()).send('one')
     await vi.waitFor(() => expect(second.view().state).toBe('busy'))
     void second.registry.get(second.sessionId()).interrupt()
@@ -312,7 +311,7 @@ describe('Orchestrator Session', () => {
     expect(h.requests.map((request) => request.resume)).toEqual(['sdk-a'])
     h.registry.get(h.sessionId()).send('one')
     // Turn 1 of the script answers with its block after system/init and holds the turn open.
-    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
     // The next restart resumes 'sdk-b', not the older conversation; the cost is the resumed session's, not zero.
     expect(h.view().sessionId).toBe('sdk-b')
     expect(h.data()).toStrictEqual({ sessionId: 'sdk-b', costUsd: 1 })
@@ -352,7 +351,7 @@ describe('Orchestrator Session', () => {
     expect(first.data()).toStrictEqual({})
     expect(JSON.parse(readFileSync(settingsFile(), 'utf8'))).toStrictEqual({ nodes: { [first.node().id]: picked } })
     first.registry.get(sessionId ?? '').send('one')
-    await vi.waitFor(() => expect(first.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(first, 'msg_orch_1')).toBe(true))
     // Claude Code's next turn runs with the picked model.
     expect(first.view().model).toBe('sonnet')
     void first.registry.get(sessionId ?? '').interrupt()
@@ -423,7 +422,7 @@ describe('Orchestrator Session', () => {
       expect.arrayContaining([expect.stringContaining('could not read the saved settings'), expect.stringContaining('could not save the settings')]),
     )
     h.registry.get(h.sessionId()).send('one')
-    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
     warn.mockRestore()
   })
 
@@ -509,23 +508,19 @@ function messagesPerProcess(calls: readonly FakeCall[]): string[][] {
   return processes
 }
 
-// The status block worfy builds (worfy-adaptive-rules ticket 14): with statusByApp the hub builds the block from the
-// Project's facts and the Session's events, and the model's own block is never shown; without it the block is the
-// model's, as before. The facts are the test's own: main wires the real ones (ticket 15).
+// The status block worfy builds (worfy-adaptive-rules ticket 14): the hub builds the block from the Project's facts and
+// the Session's events, and the model's own block is never shown. The facts are the test's own: main wires the real
+// ones (ticket 15).
 describe('Orchestrator status block built by the app', () => {
-  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ticketStage: null, ask: 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
+  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ask: 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
   const BUILT = /^— Stage: demo · 1\/3 done · 02 claimed\n/
   /** Every status block the Node was shown, in order, without repeats. */
   const blocks = (h: ReturnType<typeof harness>) => h.published.map((each) => each.statusBlock).filter((block, index, all) => index === 0 || all[index - 1] !== block)
-  /** The Orchestrator's own answer `messageId` has gone through the hub (it applies an event before it broadcasts it). */
-  const answered = (h: ReturnType<typeof harness>, messageId: string) =>
-    h.broadcast.some((each) => each.event.type === 'text' && each.event.messageId === messageId)
 
   it('shows the block built from the facts and the Session; the blocks of the model answers never cover it', async () => {
     let facts = FACTS
     const asked: string[] = []
     const h = harness({
-      statusByApp: true,
       statusFacts: (projectId) => {
         asked.push(projectId)
         return facts
@@ -563,7 +558,7 @@ describe('Orchestrator status block built by the app', () => {
 
   it('opens a saved session with the block of its transcript until the first built one', async () => {
     savedNode({ sessionId: 'sdk-saved' })
-    const h = harness({ statusByApp: true, statusFacts: () => FACTS, transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
+    const h = harness({ statusFacts: () => FACTS, transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
     await h.orchestrators.open(PROJECT)
     expect(h.published[0]?.statusBlock).toBe(BLOCK_TERMINAL)
     await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
@@ -584,7 +579,7 @@ describe('Orchestrator status block built by the app', () => {
       [wait, init, started('1', 'Review the diff', 'reviewer', true), started('2', 'Map the code', 'scout', false), answer, JSON.stringify({ fake: 'wait_release', name: 'subagents' }), finished('2', 1), finished('1', 2), result, wait].join('\n'),
     )
     const releases = new FakeReleases()
-    const h = harness({ scripts, script: 'subagents', releases, statusByApp: true, statusFacts: () => FACTS })
+    const h = harness({ scripts, script: 'subagents', releases, statusFacts: () => FACTS })
     const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
     await vi.waitFor(() => expect(h.view().state).toBe('idle'))
     h.registry.get(tempId).send('прогони волну 5')
@@ -606,7 +601,7 @@ describe('Orchestrator status block built by the app', () => {
       join(scripts, 'bash.jsonl'),
       [wait, init, started('1', 'Map the code', 'local_agent', false), started('2', 'gate fast', 'local_bash', true), started('3', 'pnpm test', 'local_bash', false), answer, interrupt, result, wait].join('\n'),
     )
-    const h = harness({ scripts, script: 'bash', statusByApp: true, statusFacts: () => FACTS })
+    const h = harness({ scripts, script: 'bash', statusFacts: () => FACTS })
     const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
     await vi.waitFor(() => expect(h.view().state).toBe('idle'))
     h.registry.get(tempId).send('прогони волну 5')
@@ -626,7 +621,7 @@ describe('Orchestrator status block built by the app', () => {
       JSON.stringify({ type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: `toolu_${taskId}`, description, subagent_type: 'scout', is_backgrounded: backgrounded, task_type: 'local_agent', session_id: '{{session}}', uuid: `00000000-0000-4000-8016-${taskId.padStart(12, '0')}` })
     // The turn is interrupted while both run; no task-notification comes for either.
     writeFileSync(join(scripts, 'interrupted.jsonl'), [wait, init, started('1', 'Map the code', false), started('2', 'Review the diff', true), answer, interrupt, result, wait].join('\n'))
-    const h = harness({ scripts, script: 'interrupted', statusByApp: true, statusFacts: () => FACTS })
+    const h = harness({ scripts, script: 'interrupted', statusFacts: () => FACTS })
     const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
     await vi.waitFor(() => expect(h.view().state).toBe('idle'))
     h.registry.get(tempId).send('прогони волну 5')
@@ -642,7 +637,6 @@ describe('Orchestrator status block built by the app', () => {
     let broken = false
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const h = harness({
-      statusByApp: true,
       statusFacts: () => {
         if (broken) throw new Error('the Stage hub is gone')
         return FACTS
@@ -658,15 +652,6 @@ describe('Orchestrator status block built by the app', () => {
     expect(h.view().statusBlock).toBe(built)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the status facts'), expect.any(Error))
     warn.mockRestore()
-  })
-
-  it('without statusByApp shows the block of the answer even with facts at hand', async () => {
-    const h = harness({ statusFacts: () => FACTS })
-    const tempId = (await h.orchestrators.open(PROJECT)).sessionId ?? ''
-    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
-    expect(h.view().statusBlock).toBeNull()
-    h.registry.get(tempId).send('прогони волну 5')
-    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
   })
 
   describe('on Codex', () => {
@@ -714,7 +699,6 @@ describe('Orchestrator status block built by the app', () => {
         transcript: () => Promise.resolve(NO_FACTS),
         broadcast: () => undefined,
         publish: (view) => views.push(view),
-        statusByApp: true,
         statusFacts: () => FACTS,
       })
       const opened = await orchestrators.open(PROJECT)
@@ -869,7 +853,8 @@ describe('a saved session that cannot be resumed', () => {
     const h = harness({ transcript: () => null })
     const opened = await h.orchestrators.open(PROJECT)
     expect(h.requests.map((request) => request.resume)).toEqual([undefined])
-    expect(opened).toMatchObject({ costUsd: 0, statusBlock: null })
+    expect(opened).toMatchObject({ costUsd: 0 })
+    expect(h.published[0]?.statusBlock).toBeNull()
     expect(h.data()).toStrictEqual({ sessionId: null, costUsd: 0, reportedUsd: 0 })
     h.registry.get(h.sessionId()).send('one')
     await vi.waitFor(() => expect(h.data().sessionId).toMatch(/^[0-9a-f-]{36}$/))
@@ -880,7 +865,8 @@ describe('a saved session that cannot be resumed', () => {
     const h = harness({ transcript: () => new Error('EACCES: permission denied') })
     const opened = await h.orchestrators.open(PROJECT)
     expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved'])
-    expect(opened).toMatchObject({ costUsd: 1, statusBlock: null, model: null })
+    expect(opened).toMatchObject({ costUsd: 1, model: null })
+    expect(h.published[0]?.statusBlock).toBeNull()
     expect(h.data()).toStrictEqual({ sessionId: 'sdk-saved', costUsd: 1 })
   })
 
@@ -902,9 +888,38 @@ describe('a saved session that cannot be resumed', () => {
     expect(h.states()).not.toContain('error')
 
     h.registry.get(h.sessionId()).send('one')
-    await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
+    await vi.waitFor(() => expect(answered(h, 'msg_orch_1')).toBe(true))
     expect(h.data().sessionId).toBe(h.view().sessionId)
     expect(h.requests).toHaveLength(2)
+  })
+
+  it.each([
+    ['Claude Code', 'No conversation found with session ID: sdk-expired'],
+    ['Codex', 'no rollout found for thread id sdk-expired'],
+  ])('that %s refuses while messages wait: the new Session has them in their order, held, and Autopilot waits for them', async (_vendor, refusal) => {
+    savedNode({ sessionId: 'sdk-expired', costUsd: 2 })
+    let refuse: (error: Error) => void = () => undefined
+    const calls: FakeCall[] = []
+    const h = harness({ script: 'turn', record: (call) => calls.push(call), factory: (fake) => (request) => (request.resume === undefined ? fake(request) : new Promise((_, reject) => (refuse = reject))) })
+    await h.orchestrators.open(PROJECT)
+    const first = h.registry.get(h.sessionId())
+    expect(first.send('one')).toBe('sent')
+    expect(first.send('two')).toBe('queued')
+    await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+    refuse(new Error(refusal))
+    await vi.waitFor(() => expect(h.requests.map((request) => request.resume)).toEqual(['sdk-expired', undefined]))
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    const next = h.registry.get(h.sessionId())
+    expect(next).not.toBe(first)
+    expect(next.queued()).toMatchObject({ items: [{ text: 'one' }, { text: 'two' }], paused: true })
+    const sent = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
+    expect(sent()).toEqual([])
+    // A run finds the Orchestrator busy with the held queue alone, until the person sends or removes it.
+    expect(h.orchestrators.busy(PROJECT)).toEqual({ turn: false, queued: 2, tasks: [] })
+    await expect(h.orchestrators.setUnattended(PROJECT, true)).rejects.toThrow(ORCHESTRATOR_HAS_QUEUE)
+    next.sendQueued()
+    await vi.waitFor(() => expect(sent()).toEqual(['one', 'two']))
+    await vi.waitFor(() => expect(h.orchestrators.busy(PROJECT)).toBeNull())
   })
 
   it('a start that fails for another reason keeps the session: the Node shows the error', async () => {

@@ -3,8 +3,8 @@
 // Projects only, judged on real paths over a temporary folder with symbolic links.
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { join, sep, win32 } from 'node:path'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { insideProjects, isRemoteCall, realInsideProjects } from '../../src/main/link/caller'
 import { LinkSender } from '../../src/main/link/ipc-adapter'
 import { removeTestTree } from '../remove'
@@ -119,5 +119,94 @@ describe('the check of a call', () => {
     expect(insideProjects({ sender: window }, join(outside, 'secret.txt'), list, 'the file')).toBe(join(outside, 'secret.txt'))
     expect(insideProjects({ sender: window }, '/', list, 'the folder')).toBe('/')
     expect(read).toBe(0)
+  })
+})
+
+// On Windows realpath of `\\host\share\x` contacts the host and hands it the user's NTLM credentials, so
+// such a path is refused by its text (audit-2026-12-21 ticket 21). path.win32 and an in-memory
+// disk stand in for Windows, so these run on any system.
+describe('a UNC path under Windows rules', () => {
+  /** What realpath answers, by the lower-case path: a local Project, one on a share, one on a mapped drive. */
+  const disk: Record<string, string> = {
+    'c:\\repo': 'C:\\Repo',
+    'c:\\repo\\a.txt': 'C:\\Repo\\a.txt',
+    '\\\\?\\c:\\repo\\a.txt': 'C:\\Repo\\a.txt',
+    '\\\\nas\\work\\site': '\\\\nas\\work\\site',
+    '\\\\nas\\work\\site\\a.txt': '\\\\nas\\work\\site\\a.txt',
+    // A folder link on the share: the Project is listed by the link, its real path is the target.
+    '\\\\nas\\work\\current': '\\\\nas\\work\\v2',
+    '\\\\nas\\work\\current\\a.txt': '\\\\nas\\work\\v2\\a.txt',
+    'z:\\app': '\\\\nas\\apps\\app',
+    '\\\\nas\\apps\\app\\a.txt': '\\\\nas\\apps\\app\\a.txt',
+  }
+  const local = { path: 'C:\\Repo' }
+  const onShare = { path: '\\\\nas\\work\\site' }
+  const mapped = { path: 'Z:\\app' }
+  let asked: string[]
+  let caller: typeof import('../../src/main/link/caller')
+
+  beforeEach(async () => {
+    asked = []
+    const missing = (path: string): Error => Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' })
+    const native = (path: string): string => {
+      asked.push(path)
+      const answer = disk[win32.normalize(path).toLowerCase()]
+      if (answer === undefined) throw missing(path)
+      return answer
+    }
+    vi.resetModules()
+    vi.doMock('node:path', () => ({ ...win32, default: win32 }))
+    vi.doMock('node:fs', async (original) => ({
+      ...(await original<typeof import('node:fs')>()),
+      realpathSync: Object.assign(native, { native }),
+      lstatSync: (path: string) => {
+        asked.push(path)
+        return undefined
+      },
+    }))
+    caller = await import('../../src/main/link/caller')
+  })
+  afterEach(() => {
+    vi.doUnmock('node:path')
+    vi.doUnmock('node:fs')
+    vi.resetModules()
+  })
+
+  it.each([
+    '\\\\host\\share\\a.txt',
+    '//host/share/a.txt',
+    '\\/host\\share/a.txt',
+    '\\\\host',
+    '\\\\?\\UNC\\host\\share\\a.txt',
+    '//?/unc/host/share/a.txt',
+    '\\\\.\\UNC\\host\\share\\a.txt',
+    '\\??\\UNC\\host\\share\\a.txt',
+    '\\\\nas\\work\\site\\..\\..\\..\\host\\a.txt',
+    '\\\\nas\\work\\site-evil\\a.txt',
+  ])('%s is refused, and the file system is asked about nothing but the Project roots', (path) => {
+    const all = [local, onShare, mapped]
+    expect(() => caller.insideProjects({ sender: linkSender }, path, () => all, 'the file')).toThrow(`the file ${path} is outside the Projects of this Machine`)
+    expect(asked.filter((each) => !all.some((project) => project.path === each))).toEqual([])
+  })
+
+  it('a path inside a Project on a disk passes, with the `\\\\?\\` prefix of a disk too', () => {
+    expect(caller.realInsideProjects('C:\\Repo\\a.txt', [local])).toBe('C:\\Repo\\a.txt')
+    expect(caller.realInsideProjects('c:/repo/new.txt', [local])).toBe('C:\\Repo\\new.txt')
+    expect(caller.realInsideProjects('\\\\?\\C:\\Repo\\a.txt', [local])).toBe('C:\\Repo\\a.txt')
+    expect(caller.realInsideProjects('C:\\other\\a.txt', [local])).toBeNull()
+  })
+
+  it('a Project that lies on a share, by its UNC path or on a mapped drive, still holds its files', () => {
+    expect(caller.realInsideProjects('\\\\nas\\work\\site\\a.txt', [local, onShare])).toBe('\\\\nas\\work\\site\\a.txt')
+    expect(caller.realInsideProjects('//NAS/work/site/new.txt', [local, onShare])).toBe('\\\\nas\\work\\site\\new.txt')
+    expect(caller.realInsideProjects('\\\\nas\\work\\current\\a.txt', [{ path: '\\\\nas\\work\\current' }])).toBe('\\\\nas\\work\\v2\\a.txt')
+    // The real path of a file on Z: is a UNC path: the one a Linked machine got from an earlier answer.
+    expect(caller.realInsideProjects('\\\\nas\\apps\\app\\a.txt', [local, mapped])).toBe('\\\\nas\\apps\\app\\a.txt')
+  })
+})
+
+describe('two leading slashes on macOS and Linux', () => {
+  it.skipIf(windows)('are an ordinary path there: judged by its real path, as before', () => {
+    expect(realInsideProjects(`/${repo}/src/a.ts`, projects)).toBe(join(repo, 'src', 'a.ts'))
   })
 })

@@ -42,9 +42,10 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-async function harness(script: string | ((request: QueryRequest) => string), settingsHome?: string, scriptsDir = fixtures) {
+async function harness(script: string | ((request: QueryRequest) => string), settingsHome?: string, scriptsDir = fixtures, change: (request: QueryRequest) => QueryRequest = (request) => request) {
   const calls: FakeCall[] = []
-  const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), settingsHome }))
+  const factory = fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), settingsHome })
+  const registry = new SessionRegistry((request) => factory(change(request)))
   registries.push(registry)
   const handlers = new Map<string, Listener>()
   const ipc: IpcMainLike = { handle: (channel, listener) => handlers.set(channel, listener) }
@@ -274,6 +275,41 @@ describe('a permission request', () => {
     await h.ok('agent.permission', { sessionId: id, requestId: write?.requestId, decision: 'allow' })
     await vi.waitFor(() => expect(h.registry.get(id).state).toBe('idle'))
     expect(h.permissions().map((each) => each.toolName)).toEqual(['Bash', 'Bash', 'Write'])
+  })
+
+  // worfy-polish ticket 256: the second and the third call of the tool carry suppressAlwaysAllowRule, as Claude
+  // Code sets it when the call must have an answer of its own.
+  it('"Always allow" of a tool never answers its request that Claude Code says must not be remembered', async () => {
+    const scripts = join(cwd, 'scripts')
+    await mkdir(scripts)
+    const lines = (await readFile(join(fixtures, 'permission.jsonl'), 'utf8')).split('\n').filter((line) => line.trim() !== '')
+    const mcp = (n: number) => JSON.stringify({ fake: 'permission', toolName: 'mcp__github__create_issue', toolUseId: `toolu_fake_mcp_${n}`, input: { title: `issue ${n}` } })
+    const isCall = (line: string) => (JSON.parse(line) as { fake?: string }).fake === 'permission'
+    const at = lines.findIndex(isCall)
+    const rest = lines.filter((line) => !isCall(line))
+    await writeFile(join(scripts, 'mcp.jsonl'), [...rest.slice(0, at), mcp(1), mcp(2), mcp(3), mcp(4), ...rest.slice(at)].join('\n') + '\n')
+    const h = await harness('mcp', undefined, scripts, (request) => ({
+      ...request,
+      canUseTool: (tool, input, options) =>
+        request.canUseTool(tool, input, { ...options, suppressAlwaysAllowRule: options.toolUseID === 'toolu_fake_mcp_2' || options.toolUseID === 'toolu_fake_mcp_3' }),
+    }))
+    const id = await h.start()
+    await h.ok('agent.send', { sessionId: id, text: 'file the issues' })
+    await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(1))
+    await h.ok('agent.permission', { sessionId: id, requestId: h.ofType('permission_request')[0]?.requestId, decision: 'always_allow' })
+    for (const count of [2, 3]) {
+      await vi.waitFor(() => expect(h.ofType('permission_request')).toHaveLength(count))
+      const request = h.ofType('permission_request')[count - 1]
+      expect(request).toMatchObject({ input: { title: `issue ${count}` } })
+      expect(request?.options.map((option) => option.id)).toEqual(['allow', 'deny'])
+      expect((await h.call('agent.permission', { sessionId: id, requestId: request?.requestId, decision: 'always_allow' })).ok).toBe(false)
+      expect(h.registry.get(id).state).toBe('needs_permission')
+      await h.ok('agent.permission', { sessionId: id, requestId: request?.requestId, decision: count === 2 ? 'allow' : 'deny' })
+    }
+    // The fourth call may be remembered, and is: neither answer in between took the first one back.
+    await vi.waitFor(() => expect(h.registry.get(id).state).toBe('idle'))
+    expect(h.ofType('permission_request')).toHaveLength(3)
+    expect(h.permissions().map((each) => each.result.behavior)).toEqual(['allow', 'allow', 'deny', 'allow'])
   })
 
   it('in bypassPermissions Claude Code asks nothing', async () => {
@@ -575,6 +611,40 @@ describe('PermissionGate', () => {
     expect(await other).toEqual({ behavior: 'allow', updatedInput: { command: 'pwd' } })
     expect(gate.answer(ids[3] ?? '', 'deny')).toBe(true)
     expect(await write).toEqual({ behavior: 'deny', message: DENIED_MESSAGE })
+  })
+
+  it('a request with nothing to remember (`remember: null`) is neither answered from memory nor kept in it, even with an option that would be', async () => {
+    const events: AgentEvent[] = []
+    const gate = new PermissionGate((event) => events.push(event), () => undefined)
+    const ask = (remember?: string | null) =>
+      gate.ask({
+        subject: 'Tool',
+        ...(remember === undefined ? {} : { remember }),
+        toolName: 'Tool',
+        toolUseId: null,
+        input: {},
+        title: null,
+        description: null,
+        blockedPath: null,
+        suggestions: [],
+        options: [{ id: 'always', label: 'Always', kind: 'allow_always' }],
+        signal: new AbortController().signal,
+      })
+    const ids = () => events.flatMap((event) => (event.type === 'permission_request' ? [event.requestId] : []))
+    void ask(null)
+    void ask(null)
+    gate.answer(ids()[0] ?? '', 'always')
+    expect(gate.alwaysAllowed()).toEqual([])
+    expect(gate.pending).toBe(1)
+    void ask()
+    expect(ids()).toHaveLength(3)
+    gate.answer(ids()[2] ?? '', 'always')
+    expect(gate.alwaysAllowed()).toEqual(['Tool'])
+    expect(gate.pending).toBe(1)
+    void ask(null)
+    expect(ids()).toHaveLength(4)
+    expect(await ask()).toBe('always')
+    gate.cancelAll()
   })
 
   it('does not offer "Always allow" when Claude Code says it must not, and refuses that answer', async () => {

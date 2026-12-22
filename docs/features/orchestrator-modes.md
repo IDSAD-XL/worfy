@@ -22,8 +22,10 @@ in a run is on [Auto-approval](auto-approval.md), and how a run waits and retrie
   Home and End move through the items, Enter and Space choose, Esc closes the menu back to the button, Tab closes it.
   Choosing an item does not close the menu: it shows the new state.
 - An item whose state is still being read is unavailable with "Reading …" in its tooltip; one whose state could not be
-  read is unavailable with the reason. A write that did not go through shows a toast with the reason, and the item reads
-  the state again.
+  read is unavailable with the reason. While an item is unavailable, for these or any other reason, the reason also
+  stands as text in the menu, wrapped to the menu's width: under Eco mode, under the Auto-approval heading, under
+  Auto-continue. A screen reader reads it as the description of the item, or of each position of Auto-approval. A write
+  that did not go through shows a toast with the reason, and the item reads the state again.
 
 #### Eco mode
 
@@ -45,12 +47,13 @@ its own read of these fields: the menu shows the toast above, and the form refus
   of the Machine writes worfy's own state back over it.
 - While worfy runs with a debugging port or pipe (`--remote-debugging-port`, `--remote-debugging-pipe`) or the Node
   inspector (`--inspect`) open, Auto-approval is Off whatever is saved: any program on the Machine could script worfy's
-  window then. The menu shows Off, its three positions are unavailable, and their tooltip names the reason and the saved
-  mode, which applies again after a start without them. The saved mode cannot be changed from the menu meanwhile. The
-  packaged worfy has the Electron fuses RunAsNode and EnableNodeCliInspectArguments off (`electronFuses` in
-  `electron-builder.yml`): it ignores `--inspect` and its kin, `kill -USR1` opens no inspector (the signal ends worfy),
-  and `ELECTRON_RUN_AS_NODE=1` starts worfy, not a Node. A development run (`pnpm dev`) is the stock Electron and keeps
-  both.
+  window then. The menu shows Off and its three positions are unavailable. The text under the heading names the reason,
+  says to restart worfy without it, and names the saved mode unless that is Off; the tooltip of each position names the
+  reason and the saved mode too. The saved mode applies again after a start without them. The saved mode cannot be
+  changed from the menu meanwhile. The packaged worfy has the Electron fuses RunAsNode and EnableNodeCliInspectArguments
+  off (`electronFuses` in `electron-builder.yml`): it ignores `--inspect` and its kin, `kill -USR1` opens no inspector
+  (the signal ends worfy), and `ELECTRON_RUN_AS_NODE=1` starts worfy, not a Node. A development run (`pnpm dev`) is the
+  stock Electron and keeps both.
 - In an Autopilot run the mode decides the answer to a permission request: Off refuses it, Shadow refuses it and
   records what the approval policy would have done, On answers by the policy ([Auto-approval](auto-approval.md)).
 
@@ -127,8 +130,12 @@ its own read of these fields: the menu shows the toast above, and the form refus
   unavailable with the read-only hint; the Machine of the Project refuses such a write too. A change made on either
   Machine shows in an open menu on the other at once. A write whose answer did not come back shows a toast with the
   reason, and the item reads the state again; while that read fails, the item is unavailable with why.
-- While worfy on the Machine of the window runs with a debugging port or the Node inspector open, Auto-approval there
-  is unavailable with the reason, and only Off leaves that Machine; Eco mode and Auto-continue still change.
+- Why an item is unavailable names the Machine of the Project by its name — "On studio worfy runs with a debugging port
+  open …" — and says "this Machine" only of the Machine of the window. While the name is not known it is "the Machine of
+  the Project".
+- While worfy on the Machine of the window runs with a debugging port or the Node inspector open, Auto-approval there is
+  unavailable with the reason, in the menu and in the tooltips, and only Off leaves that Machine; Eco mode and
+  Auto-continue still change.
 - The countdown shows the wait of the Project's Orchestrator on its Machine. On a read-only window its buttons show and
   do nothing.
 
@@ -161,6 +168,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
 | The Modes button and menu | `src/renderer/session/composer/Modes.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
 | Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
+| How a reason names the Machine of the Project | `src/renderer/session/modes/project-machine.ts` |
 | Auto-continue, the setting and the wait's channels | `src/main/ipc/auto-continue.ts`, `src/shared/ipc/auto-continue.ts`, `src/main/settings/store.ts`, `src/shared/settings/app-settings.ts`, `src/renderer/session/modes/auto-continue.ts` |
 | Continuing a manual turn | `src/main/agent/orchestrator-continue.ts`, wired in `src/main/agent/app-orchestrators.ts` |
 | The plan of a retry and which error is temporary (shared with a run) | `src/shared/agent/continue-plan.ts`, `src/shared/agent/turn-failure.ts`, `src/main/autopilot/turn-retry.ts`, `src/main/autopilot/limits-wait.ts` |
@@ -177,7 +185,7 @@ state.
 
 | Test | Covers |
 |---|---|
-| `test/unit/modes-menu.test.tsx` | The Modes button and menu: only on the Orchestrator, the icons in a fixed order and a fixed width, the keyboard, Eco mode, Auto-approval and Auto-continue items, their reads, writes, toasts and unavailable states. |
+| `test/unit/modes-menu.test.tsx` | The Modes button and menu: only on the Orchestrator, the icons in a fixed order and a fixed width, the keyboard, Eco mode, Auto-approval and Auto-continue items, their reads, writes, toasts and unavailable states, the reason as text in the menu and the Machine it names. |
 | `test/contract/auto-continue-setting.test.ts` | The setting in `app-settings.json` and the countdown's channels: the run's wait before a manual one, the window's label, Retry now and Cancel to whoever waits, read-only access. |
 | `test/contract/orchestrator-continue.test.ts` | A manual turn: a 529 and one continuation with its lines, the switch off, a person's message during the wait, the switch turned off and the Session closed during it, a push without its result (also across a permission answered mid-turn), a turn the person interrupted, a message queued during the turn, a refusal by the Limits, two Projects, the app's wiring, an Autopilot run on the same Session, and the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (nothing sent, also when the timer fires). |
 | `test/contract/app-orchestrators-continue.test.ts` | The app's wiring on Codex: the windows as last read and the free read of the Limits reach the manual continuation. |

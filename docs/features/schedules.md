@@ -201,9 +201,9 @@ its `.scratch` are not. A Session without a person does not change its permissio
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
 **A push waits for the owner.** On Claude Code, `git push` and `gh pr create` of a run wait for the owner's Allow or Deny
-in park, in every Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses
-them. On Codex the Harness guard refuses them at once ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR
-comes only when the prompt asks for one and the owner allows the push.
+in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
+notification; no answer within 60 minutes refuses them. On Codex the Harness guard refuses them at once
+([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
 
 **After the run.** Needs you hands the Session to a person as it is, in its worktree: from then on it is an ordinary
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
@@ -227,7 +227,8 @@ those commits on a branch first. Only a window of this Machine has the button: t
 - A run goes at most 2 hours from its first start. Then worfy interrupts its turn and, a minute later, stops the Session
   if the turn has not ended: Timed out.
 - Three runs in a row that end Error or Timed out pause the Schedule "after 3 failed runs". Done, Needs you and
-  Interrupted end the row; Skipped and Missed lines neither count nor end it.
+  Interrupted end the row; Skipped and Missed lines neither count nor end it. Resume starts the count anew: the runs
+  that ended before it no longer count.
 - A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
   "Skipped: Project is paused". Run now goes.
 - While a run goes, worfy keeps the Machine from sleeping; between runs it does not.
@@ -237,7 +238,13 @@ those commits on a branch first. Only a window of this Machine has the button: t
 At the start of worfy and when the Machine wakes, the dates that passed since the last one dealt with are dealt with
 once each. When the latest of them is at most 6 hours old, it gets one catch-up run ("Catch-up for 07:40") and the
 others one line "Missed (N)". When it is older, the dates get one line "Missed (N)" and an Attention item, and no run
-starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake.
+starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake; dates that worfy has to try again keep
+the reason first found for them.
+
+A date whose run has no line yet when worfy quits (it waits for the run before it, or its checks still go) gets
+"Missed (1)", worfy closed, at the quit, and no catch-up later. When the checks still end before worfy is gone, the line
+of the run takes the place of that one: a date has one line in the history. A date that worfy could not deal with (its history or its
+line could not be read or written) stays due, and worfy tries it again a minute later.
 
 #### A restart of worfy
 
@@ -259,6 +266,7 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
 | worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | — | — |
 | worfy closed during a run for more than an hour | — | Interrupted | — | Yes |
+| worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
 | The Limits ran out during a run | The turn stands | Needs you | Yes | Yes |

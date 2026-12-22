@@ -249,6 +249,24 @@ tk "$T/ru" evidence demo 01 1 screenshot pass --ref '`../evidence/01-canvas.png`
 [ "$rc" -eq 0 ] && grep -qF -- "- evidence: screenshot pass · \`../evidence/01-canvas.png\` · mac dev · $SHA1 · scrub: 2026-11-04" "$RU/01-three-items.md" \
     && ok "a screenshot with --scrub and a PNG without metadata: the line is written" || bad "screenshot --scrub: exit $rc $(cat "$T/err")"
 fresh
+# The first path in backticks of a screenshot is a file that is there, not a symbolic link: the line says a person saw it.
+refuse "a screenshot that is not there" "no screenshot at ../evidence/01-none.png" \
+    1 screenshot pass --ref '`../evidence/01-none.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+refuse "a screenshot that is not there, a file after it" "no screenshot at ../evidence/01-none.png" \
+    1 screenshot pass --ref '`../evidence/01-none.png` and `../evidence/01-canvas.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+refuse "a screenshot that is a folder" "no screenshot at ../evidence" \
+    1 screenshot pass --ref '`../evidence`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+if ln -s "$EVD/01-canvas.png" "$EVD/01-link.png" 2>/dev/null && [ -L "$EVD/01-link.png" ]; then
+    refuse "a screenshot that is a symbolic link" "a screenshot is a file, not a symbolic link: ../evidence/01-link.png" \
+        1 screenshot pass --ref '`../evidence/01-link.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+else
+    echo "skip symbolic link case of a screenshot: no symbolic links here"
+fi
+rm -f "$EVD/01-link.png" # Git Bash without symbolic links copies the target instead
+# The words after the screenshot may be a command or a name in backticks, as in any other ref.
+tk "$T/ru" evidence demo 01 1 screenshot pass --ref '`../evidence/01-canvas.png` from `pnpm dev`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04 -n
+[ "$rc" -eq 0 ] && has "screenshot pass · \`../evidence/01-canvas.png\` from \`pnpm dev\`" \
+    && ok "a screenshot and a command in backticks after it: accepted" || bad "screenshot with a command: exit $rc $(cat "$T/err")"
 # Silent mode: a tickets root outside the repository publishes nothing, so its files are not checked.
 OUT="$T/outside/.scratch/demo"; mkdir -p "$OUT/issues" "$OUT/evidence"
 cp "$FX/ru/01-three-items.md" "$OUT/issues/01-three-items.md"; cp "$EVD/01-dirty.txt" "$OUT/evidence/01-dirty.txt"
@@ -282,6 +300,10 @@ cp "$FX/ru/01-three-items.md" "$SIL"
 tk "$T/sil" evidence demo 01 1 test-run pass --ref '`../evidence/01-dirty.txt` exit 0' --platform mac --sha "$SHA1"
 [ "$rc" -eq 0 ] && grep -qF -- "- evidence: test-run pass · \`../evidence/01-dirty.txt\` exit 0 · mac - · $SHA1" "$SIL" \
     && ok "Silent mode by the profile, Workflow folder a fresh git init: the file is not checked, the line is written" || bad "silent profile: exit $rc $(cat "$T/err")"
+cp "$FX/ru/01-three-items.md" "$SIL"
+tk "$T/sil" evidence demo 01 1 screenshot pass --ref '`../evidence/01-none.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+[ "$rc" -eq 2 ] && cmp -s "$SIL" "$FX/ru/01-three-items.md" && grep -qF "no screenshot at ../evidence/01-none.png" "$T/err" \
+    && ok "Silent mode: a screenshot that is not there is refused too" || bad "silent screenshot: exit $rc $(cat "$T/err")"
 cp "$FX/ru/01-three-items.md" "$SIL"
 tk "$T/sil" evidence demo 01 1 test-run pass --ref '`../evidence/01-dirty.txt` exit 0' --platform mac --sha "$SHA1" --root "$T/sil-wf/.scratch"
 [ "$rc" -eq 0 ] && grep -qF -- "- evidence: test-run pass · \`../evidence/01-dirty.txt\` exit 0 · mac - · $SHA1" "$SIL" \

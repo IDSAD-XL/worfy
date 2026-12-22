@@ -19,6 +19,7 @@
 // verdict without acting and without a line: auto.ts asks it so a condition that does not hold yet fills no journal.
 // A Session that queues the message (Session.send answers `queued`) gets it taken back, and the line says `busy`: a
 // queued message would go out later — after a restart — with no fresh look at the Session or the Limits.
+import type { Attachment } from '../../../shared/agent/attachments'
 import type { LimitsState } from '../../../shared/agent/limits'
 import type { SessionState } from '../../../shared/agent/events'
 import {
@@ -35,6 +36,7 @@ import {
 } from '../../../shared/assistant/actions'
 import type { DutyActionMode, ShownItem } from '../../../shared/assistant/duties'
 import { limitsCheck } from '../../agent/limits-gate'
+import type { SendOptions } from '../../agent/session/run'
 import type { ActionJournal } from './journal'
 
 /** What the closed list needs of a live Session (Session of src/main/agent/session.ts). */
@@ -45,7 +47,7 @@ export interface ActionTarget {
   /** Its live background tasks (Subagents, background commands). */
   backgroundTasks(): readonly unknown[]
   /** `queued`: the Session holds it for later (worfy quits, a turn is held back) — the closed list takes it back. */
-  send(text: string): 'sent' | 'queued'
+  send(text: string, attached?: readonly Attachment[], options?: SendOptions): 'sent' | 'queued'
   /** Its queue (Session.queued) and the removal of one message from it (Session.removeQueued). */
   queued(): { items: readonly { id: string; text: string }[] }
   removeQueued(id: string): boolean
@@ -144,7 +146,7 @@ export class ClosedList {
     const text = action === 'wake-orchestrator' ? WAKE_ORCHESTRATOR_TEXT : continueSessionText((verdict.wait as SessionLimitsWait).since, now)
     const session = this.deps.session(sessionId)
     try {
-      if (session?.send(text) === 'queued') {
+      if (session?.send(text, [], { own: true }) === 'queued') {
         // It would go out later — after a restart, say — with no fresh look at the Session or the Limits: taken back.
         const queued = session.queued().items.findLast((each) => each.text === text)
         if (queued !== undefined) session.removeQueued(queued.id)

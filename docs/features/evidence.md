@@ -67,7 +67,8 @@ lines reads `0 of m`, and nothing else changes for it.
   its `Repo:` lines) starts the ref with `[R] ` and takes the SHA from the HEAD of R's checkout. `-n` prints the line and writes nothing. The rest of the file,
   its byte order mark and its line ends included, stays as it was.
 - Refused with exit 2, nothing written: a line the grammar refuses, an item outside the section, a flag without its value,
-  a `screenshot` whose ref is a path and that has no `--scrub` ("check the pixels by eye first"), a `video` without
+  a `screenshot` whose ref is a path and that has no `--scrub` ("check the pixels by eye first"), a `screenshot` whose
+  first path in backticks, taken from the ticket's folder, leads to no file or to a symbolic link, a `video` without
   `--scrub`, and a `video` whose ref is not a `.webm` or `.mp4` file in `<epic>/evidence/` of the Tickets root with a PNG
   contact sheet `<name>.sheet.png` next to it, or whose clip or sheet is a symbolic link. An unknown flag is exit 1.
 - Refused with exit 1: the privacy check found something in a file a path in backticks of `--ref` leads to, or in the

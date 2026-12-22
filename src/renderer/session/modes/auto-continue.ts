@@ -4,6 +4,7 @@ import { invoke, readableReason, subscribe } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
+import { reasonFrom, useProjectMachine } from './project-machine'
 
 // Auto-continue of the Orchestrator's Project (worfy-retry ticket 02), the third item of the Modes menu
 // (composer/Modes.tsx). It shows whether main reads it on for the Project from app-settings.json of
@@ -12,7 +13,8 @@ import { showToast } from '../../toast/toasts'
 // only for a Project the person turned it on for. A change made in another window, or on another Machine,
 // shows at once (`autoContinue.changed`). A window that shows a Linked machine reads and writes the setting
 // of that Machine through the link (worfy-retry ticket 13): with full access the item changes it, with
-// read-only access it shows it, unavailable with the read-only hint. What the setting does — the retry of
+// read-only access it shows it, unavailable with the read-only hint. Why the item is unavailable names that
+// Machine, not "this Machine" (project-machine.ts), and stands in the menu as text too. What the setting does — the retry of
 // the Orchestrator's turn — is tickets 04–06; this item only keeps it.
 //
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
@@ -26,7 +28,7 @@ const TOAST_KEY = 'auto-continue'
 export interface AutoContinue {
   /** On or off as shown — the value being written while a write runs; null while it is not known. */
   on: boolean | null
-  /** Why the item cannot be used, as its tooltip; null when it can. */
+  /** Why the item cannot be used, as its tooltip and as text in the menu; null when it can. */
   unavailable: string | null
   /** The item's tooltip. */
   title: string
@@ -47,6 +49,7 @@ type Shown = { projectId: string; on: boolean } | { projectId: string; error: st
 export function useAutoContinue(projectId: string): AutoContinue {
   // A window that shows a Linked machine asks that Machine: the channels are `project` (src/renderer/ipc.ts).
   const readOnly = useReadOnly()
+  const machine = useProjectMachine()
   const [shown, setShown] = useState<Shown>(undefined)
   /** The value being written; null while no write runs. */
   const [writing, setWriting] = useState<boolean | null>(null)
@@ -99,7 +102,7 @@ export function useAutoContinue(projectId: string): AutoContinue {
   }
 
   const unavailable =
-    readOnly ?? (current === undefined ? 'Reading the Auto-continue setting…' : 'error' in current ? `Auto-continue is not available: ${current.error}` : null)
+    readOnly ?? (current === undefined ? 'Reading the Auto-continue setting…' : 'error' in current ? `Auto-continue is not available: ${reasonFrom(current.error, machine)}` : null)
   return {
     on: writing ?? read,
     unavailable,

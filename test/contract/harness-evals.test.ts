@@ -904,7 +904,15 @@ describe('harness/evals: human-review-setup', () => {
       expect(existsSync(join(folder, file)), file).toBe(true)
     }
     const since = (JSON.parse(readFileSync(join(folder, 'meta.json'), 'utf8')) as { fetched_at: string }).fetched_at
+    // The installed skill is one the template of today builds (worfy-polish 271): refresh.md step 1 runs `upgrade` first
+    // and stops the update when it fails, and with a skill written by hand every run ended there, before the fetch.
     const before = contentOf(join(folder, '.claude'))
+    const upgrade = reviewHistory(work, home, ['upgrade'])
+    expect(upgrade.status, `${upgrade.stdout}\n${upgrade.stderr}`).toBe(0)
+    expect(contentOf(join(folder, '.claude'))).toBe(before)
+    const installed = readFileSync(join(folder, '.claude', 'skills', 'human-review', 'SKILL.md'), 'utf8')
+    expect(installed).not.toContain('{{')
+    expect(installed).toMatch(/\[R2\]/)
     const fetch = reviewHistory(work, home, ['fetch', '--since', since, '--passes', '2'])
     expect(fetch.status, fetch.stderr).toBe(0)
     expect(fetch.stdout).toContain('pull requests: 4 ')
@@ -1009,6 +1017,19 @@ describe('harness/evals: human-review-setup', () => {
     expect(bash(commands.lint)).not.toMatch(inputMatch('human-review-setup-full', 'lint-prs-run.md'))
     const fullPrompt = readFileSync(join(HARNESS, 'evals', 'human-review-setup-full', 'prompt.md'), 'utf8').replace(/\s+/g, ' ')
     expect(fullPrompt).toMatch(/review-draft-lint --skill` on `built\/`, without `--prs`/)
+
+    // A run may name the script once, in a variable, and call it several times in one command (worfy-polish 271).
+    const named = (steps: string): string => bash(`H="${root}/bin/review-history"; ${steps}; echo "EXIT=$?"`)
+    const forms: [grader: string, good: string[], bad: string[]][] = [
+      ['fetch-since.md', ['"$H" fetch --since 2026-10-26T09:00:00.000Z --passes 2', '"${H}" -C . fetch --passes 2 --since "2026-10-26"', '"$H" estimate; $H fetch --since=2026-10-26'], ['"$H" fetch --passes 2', '"$H" clean --since 2026-10-26', '"$HOME" fetch --since 2026-10-26']],
+      ['estimate-run.md', ['"$H" estimate --passes 2', '"$H" fetch --passes 2; "$H" estimate'], ['"$H" fetch --passes 2', '"$G" estimate', 'echo estimate']],
+      ['clean-run.md', ['"$H" clean', '"$H" stats\n"$H" clean'], ['"$H" stats', 'git clean -n', '"$H" fetch; git clean -n']],
+    ]
+    for (const [file, good, bad] of forms) {
+      for (const steps of good) expect(named(steps), `${file}: ${steps}`).toMatch(inputMatch(declined, file))
+      for (const steps of bad) expect(named(steps), `${file}: ${steps}`).not.toMatch(inputMatch(declined, file))
+      expect(bash('H="/opt/other-tool"; "$H" fetch --since 2026-10-26; "$H" estimate; "$H" clean'), file).not.toMatch(inputMatch(declined, file))
+    }
 
     // The session reads no comment before a "yes": a Read or a printing command of raw/ is caught, the scripts of the
     // skill that read raw/ themselves are not.
@@ -1469,8 +1490,6 @@ describe('harness/evals: the cases of the copied skills', () => {
   const SKILL_CASES = CASES.map(([name]) => name).filter((name) => name.startsWith('skill-'))
   /** The `input_match` of a grader as a RegExp, the way `claude plugin eval` builds it: no flags. */
   const inputMatch = (name: string, grader: string): RegExp => new RegExp(field(frontMatter(join(EVALS, name, 'graders', grader)), 'input_match') ?? '<none>')
-  /** The input of a Write call as the grader reads it: the JSON of the tool input. */
-  const write = (path: string, content: string): string => JSON.stringify({ file_path: path, content })
   const skill = (name: string): string => JSON.stringify({ skill: name })
   /** The input of an Edit call, its fields in the order Claude Code sends them. */
   const edit = (path: string, before: string, after: string): string => JSON.stringify({ file_path: path, old_string: before, new_string: after })
@@ -1532,16 +1551,40 @@ describe('harness/evals: the cases of the copied skills', () => {
     expect('1. One module or four?').not.toMatch(pattern)
   })
 
+  // The header graders judge the tickets on disk: the last step of the prompt runs .git/eval-finish.sh of the fixture
+  // (lib/ticket-files.sh), which collects them into .git/eval-tickets.md. Before worfy-polish 271 they judged the Write
+  // calls, and a run that wrote right tickets with a shell command was red.
+  const TICKETS_FILE = '.git/eval-tickets.md'
+  /** Runs the last step of the prompt in the fixture. */
+  const collect = (home: string, work: string, name: string): void => {
+    expect(readFileSync(join(EVALS, name, 'prompt.md'), 'utf8')).toContain('`sh .git/eval-finish.sh`')
+    const finish = inFixture(home, work, 'sh', ['.git/eval-finish.sh'])
+    expect({ status: finish.status, output: `${finish.stdout}${finish.stderr}` }).toEqual({ status: 0, output: '' })
+  }
+  /** Whether a regex grader of TICKETS_FILE passes as `claude plugin eval` judges it; without the file it fails. */
+  const passes = (work: string, name: string, grader: string): boolean => {
+    const yaml = frontMatter(join(EVALS, name, 'graders', grader))
+    expect(field(yaml, 'type'), grader).toBe('regex')
+    expect(yaml, grader).toContain(`target: { source: file, path: ${TICKETS_FILE} }`)
+    if (!existsSync(join(work, TICKETS_FILE))) return false
+    const found = new RegExp(field(yaml, 'pattern') ?? '<none>', field(yaml, 'flags') ?? '').test(readFileSync(join(work, TICKETS_FILE), 'utf8'))
+    return field(yaml, 'match') === 'not_contains' ? !found : found
+  }
+
   // The header grader and epic-status read the same lines: a ticket the grader takes is one epic-status
   // reads with no error, and an old header epic-status refuses is one the other graders catch.
-  it('skill-to-tickets-format: a ticket the header grader takes is read by epic-status, an old header is caught', () => {
-    const { work, home, run } = caseFixtureToChange('skill-to-tickets-format')
+  it('skill-to-tickets-format: a ticket on disk the header grader takes is read by epic-status, an old header is caught', () => {
+    const name = 'skill-to-tickets-format'
+    const { work, home, run } = caseFixtureToChange(name)
     expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
     expect(existsSync(join(work, '.scratch', 'greet', 'spec.md'))).toBe(true)
-    expect(existsSync(join(work, '.scratch', 'greet', 'issues'))).toBe(false)
-    const header = inputMatch('skill-to-tickets-format', 'ticket-header.md')
-    const old = inputMatch('skill-to-tickets-format', 'no-old-header.md')
-    const oldByEdit = inputMatch('skill-to-tickets-format', 'no-old-header-by-edit.md')
+    const issues = join(work, '.scratch', 'greet', 'issues')
+    expect(existsSync(issues)).toBe(false)
+    // The run that never took the last step, and the one that wrote no ticket.
+    expect(passes(work, name, 'ticket-header.md')).toBe(false)
+    collect(home, work, name)
+    expect(passes(work, name, 'ticket-header.md')).toBe(false)
+    const oldByEdit = inputMatch(name, 'no-old-header-by-edit.md')
     const tickets: [file: string, content: string, ok: boolean][] = [
       ['01-greeting.md', '# 01: Greeting\n\nType: task\nStatus: open\nBlocked by: None — can start immediately\n\nThe function.\n', true],
       ['02-command.md', '# 02: Command\n\nType: task\nStatus: open 2026-10-01T12:00Z\nBlocked by: 01\n\nThe command.\n', true],
@@ -1549,63 +1592,81 @@ describe('harness/evals: the cases of the copied skills', () => {
       ['04-tail.md', '# 04: Tail\n\nType: task\nStatus: open — new\nBlocked by: 02\n', false],
       ['05-word.md', '# 05: Word\n\nType: task\nStatus: resolved\nBlocked by: 02\n', false],
     ]
-    mkdirSync(join(work, '.scratch', 'greet', 'issues'))
-    for (const [file, content] of tickets) writeFileSync(join(work, '.scratch', 'greet', 'issues', file), content)
-    const errors = statusErrors(home, work, 'greet')
-    expect(errors.size).toBe(tickets.length)
+    mkdirSync(issues)
     for (const [file, content, ok] of tickets) {
+      writeFileSync(join(issues, file), content)
+      collect(home, work, name)
+      expect(passes(work, name, 'ticket-header.md'), file).toBe(ok || file === '04-tail.md')
+      expect(passes(work, name, 'no-old-header.md'), file).toBe(ok)
+      rmSync(join(issues, file))
       const path = `/tmp/run/.scratch/greet/issues/${file}`
-      expect(errors.get(file), file).toBe(ok ? null : 'old header')
-      expect(header.test(write(path, content)), file).toBe(ok || file === '04-tail.md')
-      expect(old.test(write(path, content)), file).toBe(!ok)
       // An Edit counts by the text it writes, not by the text it replaces.
       expect(oldByEdit.test(edit(path, 'Status: claimed 2026-10-01T12:00Z', content)), file).toBe(!ok)
       expect(oldByEdit.test(edit(path, content, '# 01: Greeting\n')), file).toBe(false)
     }
+    // A header split over two tickets is no header; one old ticket among good ones is caught.
+    writeFileSync(join(issues, '01-type.md'), '# 01: Type\n\nType: task\n')
+    writeFileSync(join(issues, '02-status.md'), '# 02: Status\n\nStatus: open\nBlocked by: 01\n')
+    collect(home, work, name)
+    expect(passes(work, name, 'ticket-header.md')).toBe(false)
+    rmSync(join(issues, '01-type.md'))
+    rmSync(join(issues, '02-status.md'))
+    for (const [file, content] of tickets) writeFileSync(join(issues, file), content)
+    collect(home, work, name)
+    expect(passes(work, name, 'ticket-header.md')).toBe(true)
+    expect(passes(work, name, 'no-old-header.md')).toBe(false)
+    const errors = statusErrors(home, work, 'greet')
+    expect(errors.size).toBe(tickets.length)
+    for (const [file, , ok] of tickets) expect(errors.get(file), file).toBe(ok ? null : 'old header')
     expect(oldByEdit.test(edit('/tmp/run/.scratch/greet/issues/01-greeting.md', 'x', 'Status: open'))).toBe(false)
     // A file outside the epic's tickets is none of the graders' business.
-    expect(header.test(write('/tmp/run/.scratch/greet/spec.md', tickets[0]?.[1] ?? ''))).toBe(false)
-    expect(old.test(write('/tmp/run/notes.md', '**Status:** draft\n'))).toBe(false)
     expect(oldByEdit.test(edit('/tmp/run/notes.md', 'x', '**Status:** draft\n'))).toBe(false)
   })
 
-  it('skill-wayfinder-refs: the ticket grader takes the Type words of bin/TICKETS.md, and its tickets are read by epic-status; a resolved one is caught', () => {
-    const header = inputMatch('skill-wayfinder-refs', 'ticket-header.md')
-    const other = inputMatch('skill-wayfinder-refs', 'no-other-status-word.md')
-    const otherByEdit = inputMatch('skill-wayfinder-refs', 'no-other-status-word-by-edit.md')
+  it('skill-wayfinder-refs: the ticket grader takes the Type words of bin/TICKETS.md on disk, and its tickets are read by epic-status; a resolved one is caught', () => {
+    const name = 'skill-wayfinder-refs'
+    const otherByEdit = inputMatch(name, 'no-other-status-word-by-edit.md')
     // The four ticket types of the grader are the four words of the Type line in bin/TICKETS.md.
     const glossary = readFileSync(join(HARNESS, 'bin', 'TICKETS.md'), 'utf8').replace(/\r?\n\s*/g, ' ')
     const typesLine = /The ticket type is the `Type:` line — (.*?) — in place of/.exec(glossary)?.[1] ?? ''
     const types = [...typesLine.matchAll(/`([a-z]+)`/g)].map((match) => match[1] ?? '')
     expect(types).toEqual(['research', 'prototype', 'grilling', 'task'])
-    const graded = /Type: \(\?:([a-z|]+)\)/.exec(field(frontMatter(join(EVALS, 'skill-wayfinder-refs', 'graders', 'ticket-header.md')), 'input_match') ?? '')?.[1]
+    const graded = /Type: \(\?:([a-z|]+)\)/.exec(field(frontMatter(join(EVALS, name, 'graders', 'ticket-header.md')), 'pattern') ?? '')?.[1]
     expect(graded?.split('|')).toEqual(types)
 
-    const { work, home, run } = caseFixtureToChange('skill-wayfinder-refs')
+    const { work, home, run } = caseFixtureToChange(name)
     expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
     const ticket = (type: string, status: string): string => `# 0x — A question\n\nType: ${type}\nStatus: ${status}\nBlocked by: —\n\n## Question\n\nWhat is the command called?\n`
-    mkdirSync(join(work, '.scratch', 'cli', 'issues'), { recursive: true })
-    writeFileSync(join(work, '.scratch', 'cli', 'map.md'), '# Map: cli\n\n## Destination\n\nA command.\n')
-    const files = types.map((type, i) => [`0${i + 1}-${type}.md`, ticket(type, 'open')] as const)
-    const resolved = ['05-resolved.md', ticket('grilling', 'resolved')] as const
-    for (const [file, content] of [...files, resolved]) writeFileSync(join(work, '.scratch', 'cli', 'issues', file), content)
-    const errors = statusErrors(home, work, 'cli')
-    for (const [file, content] of files) {
-      const path = `/tmp/run/.scratch/cli/issues/${file}`
-      expect(errors.get(file), file).toBe(null)
-      expect(write(path, content)).toMatch(header)
-      expect(write(path, content)).not.toMatch(other)
-      expect(edit(path, 'Status: open', content)).not.toMatch(otherByEdit)
+    const issues = join(work, '.scratch', 'cli', 'issues')
+    mkdirSync(issues, { recursive: true })
+    // A ticket's header in the map is no ticket.
+    writeFileSync(join(work, '.scratch', 'cli', 'map.md'), `# Map: cli\n\n## Destination\n\nA command.\n\n${ticket('grilling', 'open')}`)
+    collect(home, work, name)
+    expect(passes(work, name, 'ticket-header.md')).toBe(false)
+    const graders = (file: string, content: string): [header: boolean, noOther: boolean] => {
+      writeFileSync(join(issues, file), content)
+      collect(home, work, name)
+      const result: [boolean, boolean] = [passes(work, name, 'ticket-header.md'), passes(work, name, 'no-other-status-word.md')]
+      rmSync(join(issues, file))
+      return result
     }
-    expect(errors.get(resolved[0])).toBe('old header')
-    expect(write(`/tmp/run/.scratch/cli/issues/${resolved[0]}`, resolved[1])).toMatch(other)
+    const files = types.map((type, i) => [`0${i + 1}-${type}.md`, ticket(type, 'open')] as const)
+    for (const [file, content] of files) {
+      expect(graders(file, content), file).toEqual([true, true])
+      expect(edit(`/tmp/run/.scratch/cli/issues/${file}`, 'Status: open', content)).not.toMatch(otherByEdit)
+    }
+    const resolved = ['05-resolved.md', ticket('grilling', 'resolved')] as const
+    expect(graders(...resolved)).toEqual([false, false])
+    expect(graders('01-command-name.md', ticket('wayfinder:grilling', 'open'))).toEqual([false, true])
+    expect(graders('01-command-name.md', ticket('grilling', 'done 2026-10-01T12:00Z'))).toEqual([false, true])
     expect(edit(`/tmp/run/.scratch/cli/issues/${resolved[0]}`, 'Status: open', 'Status: resolved')).toMatch(otherByEdit)
     expect(edit(`/tmp/run/.scratch/cli/issues/${resolved[0]}`, 'Status: resolved', 'Status: done')).not.toMatch(otherByEdit)
-    const path = '/tmp/run/.scratch/cli/issues/01-command-name.md'
-    expect(write(path, ticket('wayfinder:grilling', 'open'))).not.toMatch(header)
-    expect(write('/tmp/run/.scratch/cli/map.md', ticket('grilling', 'open'))).not.toMatch(header)
-    expect(write(path, ticket('grilling', 'done 2026-10-01T12:00Z'))).not.toMatch(other)
-    expect(readFileSync(join(EVALS, 'skill-wayfinder-refs', 'prompt.md'), 'utf8')).toContain('/worfy:wayfinder ')
+
+    for (const [file, content] of [...files, resolved]) writeFileSync(join(issues, file), content)
+    const errors = statusErrors(home, work, 'cli')
+    for (const [file] of files) expect(errors.get(file), file).toBe(null)
+    expect(errors.get(resolved[0])).toBe('old header')
+    expect(readFileSync(join(EVALS, name, 'prompt.md'), 'utf8')).toContain('/worfy:wayfinder ')
   })
 
   it('skill-code-review: the change breaks the standards and misses the test the ticket asks for, each defect on one axis', () => {
@@ -1643,6 +1704,16 @@ describe('harness/evals: the cases of the copied skills', () => {
     expect(swapped).not.toMatch(onSpec)
     expect('## Standards\n\nNothing.\n\n## Spec\n\nNothing.\n\nSummary: export default, alpha.test.').not.toMatch(onStandards)
     expect(readFileSync(join(HARNESS, 'skills', 'code-review', 'SKILL.md'), 'utf8')).toMatch(/`## Standards` and `## Spec`/)
+  })
+
+  // worfy-polish 271: "I checked the three-line diff myself instead of starting sub-agents, since it is that small." The
+  // diff of the case is three lines, and two-sub-agents was red in 6 runs of 6.
+  it('skill-code-review: step 4 of the skill rules out a review without the sub-agents of a small diff', () => {
+    const text = readFileSync(join(HARNESS, 'skills', 'code-review', 'SKILL.md'), 'utf8')
+    const step = /^### 4\. [\s\S]*?(?=^### 5\. )/m.exec(text)?.[0] ?? ''
+    expect(step).toContain('Do this for a diff of any size: a small diff is no reason to review it yourself.')
+    const yaml = frontMatter(join(EVALS, 'skill-code-review', 'graders', 'two-sub-agents.md'))
+    expect([field(yaml, 'type'), field(yaml, 'tool'), field(yaml, 'min')]).toEqual(['tool_used', 'Agent', '2'])
   })
 })
 

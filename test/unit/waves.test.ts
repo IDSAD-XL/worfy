@@ -123,6 +123,66 @@ describe('codeSection', () => {
     const markdown = '# t\n\n```md\n## Где в коде\n- `src/fake.ts`\n```\n\n## Где в коде\n- `src/real.ts`\n'
     expect(codeSection(markdown)).toEqual({ listed: true, files: ['src/real.ts'] })
   })
+
+  // The rules of harness/bin/TICKETS.md, "Trail" (audit-2026-12-21 ticket 13).
+  const trail = (...lines: string[]): string[] => codeSection(['# t', '', '## Where in code', '', ...lines].join('\n')).files
+
+  it('leaves out a read-only item, drops a line suffix, and takes no code word for a file', () => {
+    expect(trail('- Read only: `a/b.ts`', '- `src/x.ts:12` — what changes', '- `ready()` is called there')).toEqual(['src/x.ts'])
+  })
+
+  it('drops every form of a line suffix, and a suffix alone names no file', () => {
+    expect(trail('- `a/land:12-20`, `src/x.ts:7`, `src/x.ts:9`, `src/y.ts:12,30-31`, `:356`')).toEqual(['a/land', 'src/x.ts', 'src/y.ts'])
+  })
+
+  it('drops a line suffix written with a dash, as a text editor or a person puts it (worfy-polish ticket 275)', () => {
+    expect(trail('- `src/main/reader.ts:12–20`, `src/b.ts:7,12–20,30-31`, `src/c.ts:3—9`', '- `docs/a–b.md`')).toEqual(['src/main/reader.ts', 'src/b.ts', 'src/c.ts', 'docs/a–b.md'])
+  })
+
+  it('takes a span with a space, or with neither a slash nor a dot, for no file; a glob, a folder and a bare file name stay', () => {
+    expect(trail('- `pnpm test src/a.ts`, `PR_FIELDS`, `land:12`', '- `test/quarantine/**`, `docs/x/`, `package.json`, `harness/bin/land`')).toEqual([
+      'test/quarantine/**',
+      'docs/x/',
+      'package.json',
+      'harness/bin/land',
+    ])
+  })
+
+  it('leaves out the nested items of a read-only item, past a blank line too, and reads on at its own level', () => {
+    expect(
+      trail(
+        '- `src/before.ts`',
+        '- **Read-only (Linked machine):** `src/r1.ts`',
+        '  - `src/r2.ts`',
+        '',
+        '    1. `src/r3.ts`',
+        '- `src/after.ts`',
+        '  - read only, for the wording: `src/r4.ts`',
+        '  - `src/nested.ts`',
+        '- Read only: `src/r5.ts`',
+        '### Tests',
+        '  - `test/a.test.ts`',
+      ),
+    ).toEqual(['src/before.ts', 'src/after.ts', 'src/nested.ts', 'test/a.test.ts'])
+  })
+
+  it('counts the paths of an item that only looks like a read-only one', () => {
+    expect(trail('- Read-onlyness: `src/a.ts`', '- `src/b.ts` — read only: the header', '- Read only `src/c.ts`')).toEqual(['src/a.ts', 'src/b.ts', 'src/c.ts'])
+  })
+
+  it('knows the read-only words of every language the Harness knows', () => {
+    const words = (JSON.parse(readFileSync(join(import.meta.dirname, '../../harness/lib/input-words.json'), 'utf8')) as { trailReadOnly: string[] }).trailReadOnly
+    expect(words.length).toBeGreaterThan(0)
+    for (const word of words) expect(trail(`- ${word}: \`src/r.ts\``, '- `src/x.ts`'), word).toEqual(['src/x.ts'])
+  })
+
+  it('a ~~~ line inside a ``` block is text of the block: it does not close it', () => {
+    expect(trail('```md', '~~~', '- `src/fake.ts`', '```', '- `src/real.ts`')).toEqual(['src/real.ts'])
+  })
+
+  it('a shorter fence, or one with text after it, does not close a block', () => {
+    expect(trail('````md', '```', '- `src/fake.ts`', '````', '```', '```ts', '- `src/fake2.ts`', '```', '- `src/real.ts`')).toEqual(['src/real.ts'])
+  })
 })
 
 describe('ticket levels', () => {
@@ -235,6 +295,99 @@ describe('ready wave', () => {
     expect(filesOverlap('src/x.ts', 'src/')).toBe(true)
     expect(filesOverlap('src/', 'srcx/y.ts')).toBe(false)
     expect(filesOverlap('srcx/y.ts', 'src/')).toBe(false)
+  })
+
+  /** filesOverlap asked both ways: the answer does not depend on the side. */
+  const overlap = (a: string, b: string): boolean => {
+    const answer = filesOverlap(a, b)
+    expect(filesOverlap(b, a), `${b} against ${a}`).toBe(answer)
+    return answer
+  }
+
+  it.each([
+    ['test/quarantine/**', 'test/quarantine/a.ts'],
+    ['src/*.ts', 'src/a.ts'],
+    // A tail of /* or /** is the whole folder.
+    ['src/main/*', 'src/main/agent/run.ts'],
+    ['src/main/**', 'src/main/'],
+    ['src/main/**', 'src/main/agent/'],
+    ['src/', 'src/*.ts'],
+    // Several folders, or none, in the place of **.
+    ['src/**/*.css', 'src/renderer/canvas/a.css'],
+    ['src/**/*.css', 'src/a.css'],
+    ['harness/skills/*/SKILL.md', 'harness/skills/tdd/SKILL.md'],
+    ['test/a?.ts', 'test/ab.ts'],
+    // A list in braces, also nested and with a slash.
+    ['docs/{link,canvas}.md', 'docs/canvas.md'],
+    ['src/{main/{a,b},shared}/x.ts', 'src/main/b/x.ts'],
+    // Two globs that some file could both match.
+    ['src/a*.ts', 'src/*b.ts'],
+    ['src/*/x.ts', 'src/main/*.ts'],
+    ['src/{a,b}.ts', 'src/{b,c}.ts'],
+    // In doubt: a class, a range and an optional group are read as anything.
+    ['src/[ab].ts', 'src/a.ts'],
+    ['src/{1..3}.ts', 'src/2.ts'],
+    ['test/link.test.ts(x)', 'test/link.test.tsx'],
+    ['src/@(a|b).ts', 'src/a.ts'],
+    // A group with a slash in it crosses folders (worfy-polish ticket 275), also beside other text and as braces without a list.
+    ['src/@(main/a|b).ts', 'src/main/a.ts'],
+    ['src/@(main/a|b).ts', 'src/b.ts'],
+    ['src/x@(/main|y)/a.ts', 'src/x/main/a.ts'],
+    ['src/{main/a}.ts', 'src/main/a.ts'],
+    // A group in a group.
+    ['src/@(a|@(b|c)).ts', 'src/c.ts'],
+    ['src/@(a|+(b|@(c|d))).ts', 'src/bd.ts'],
+    ['src/@(a|@(main/b|c)).ts', 'src/main/b.ts'],
+    // A path from the root of the repository, written with ./
+    ['./src/a.ts', 'src/a.ts'],
+    ['././src/a.ts', './src/a.ts'],
+    ['src/./a.ts', 'src/a.ts'],
+    ['./src/', 'src/a.ts'],
+    ['./src/*.ts', 'src/a.ts'],
+    ['./', 'src/a.ts'],
+    ['./', 'src/*.ts'],
+  ])('filesOverlap: %s and %s share a file', (a, b) => {
+    expect(overlap(a, b)).toBe(true)
+  })
+
+  it.each([
+    ['test/quarantine/**', 'test/quarantine-notes.md'],
+    ['src/main/*', 'src/mainly/a.ts'],
+    ['src/*.ts', 'src/main/a.ts'],
+    ['src/*.ts', 'src/a.tsx'],
+    ['src/*.ts', 'src/a_ts'],
+    ['src/**/index.ts', 'src/main/myindex.ts'],
+    ['harness/skills/*/SKILL.md', 'harness/skills/tdd/more/SKILL.md'],
+    ['test/a?.ts', 'test/a.ts'],
+    ['docs/{link,canvas}.md', 'docs/links.md'],
+    ['src/a*.ts', 'src/b*.ts'],
+    ['src/{a,b}.ts', 'src/{c,d}.ts'],
+    ['src/*.ts', 'src/*.css'],
+    // What stands around a group still counts.
+    ['src/@(main/a|b)/x.ts', 'src/main/a/y.ts'],
+    ['src/@(a|@(b|c)).ts', 'src/c.css'],
+    ['src/@(a|@(b|c)).ts', 'src/main/c.ts'],
+    ['./src/a.ts', 'src/b.ts'],
+    ['../src/a.ts', 'src/a.ts'],
+    ['.src/a.ts', 'src/a.ts'],
+  ])('filesOverlap: %s and %s share none', (a, b) => {
+    expect(overlap(a, b)).toBe(false)
+  })
+
+  it('filesOverlap: a glob with more lists than are worth writing out counts as any file', () => {
+    expect(overlap(`src/${'{a,b}'.repeat(40)}.ts`, 'src/x.md')).toBe(true)
+  })
+
+  it('leaves out a Ticket whose file a glob of a Ticket in work holds', () => {
+    const wave = readyWave([ticket(1, { state: 'work', statusRaw: 'claimed', files: ['test/quarantine/**'] }), ticket(2, { files: ['test/quarantine/a.json', 'src/a.ts'] }), ticket(3, { files: ['src/b.ts'] })])
+    expect(wave.ready.map((r) => r.num)).toEqual([3])
+    expect(wave.waiting).toEqual([{ num: 2, reason: { kind: 'files', files: ['test/quarantine/a.json'], heldBy: [1] } }])
+  })
+
+  it('two Tickets that write one file in two ways do not go into one Wave (worfy-polish ticket 275)', () => {
+    const wave = readyWave([ticket(1, { files: ['src/@(main/a|b).ts'] }), ticket(2, { files: ['./src/main/a.ts'] }), ticket(3, { files: ['test/c.ts'] })])
+    expect(wave.ready.map((r) => r.num)).toEqual([1, 3])
+    expect(wave.waiting).toEqual([{ num: 2, reason: { kind: 'files', files: ['./src/main/a.ts'], heldBy: [1] } }])
   })
 
   it('takes a Ticket without a trail section and marks it', () => {

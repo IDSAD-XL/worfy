@@ -25,8 +25,8 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { join, resolve } from 'node:path'
-import { accepted, DEFAULT_DOC_HEADINGS, docHeadings, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from '../../shared/workflow/doc-headings'
-import { evidenceItems } from '../../shared/workflow/evidence'
+import { accepted, DEFAULT_DOC_HEADINGS, docHeadings, escapeRegExp, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from '../../shared/workflow/doc-headings'
+import { codeLines, evidenceItems } from '../../shared/workflow/evidence'
 import { manualChecks } from '../../shared/workflow/manual-checks'
 import { repoPageUrl } from '../github/remote'
 import { versionOf } from '../docs/watch'
@@ -283,37 +283,48 @@ function snapshotOf(json: unknown): EpicStatusSnapshot {
   return parsed.data
 }
 
-const FENCE = /^\s*(```|~~~)/
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
+/** The line suffix of a path in the trail section: `:12`, `:12-20`, `:12,30-31`; the hyphen may be a dash. */
+const LINE_SUFFIX = /:\d+(?:[-–—]\d+)?(?:,\d+(?:[-–—]\d+)?)*$/
+
+// shortcut: accepts the old Russian token, remove once harness/lib/input-words.json (trailReadOnly) no longer lists it.
+// A copy of the words of that file (test/unit/waves.test.ts compares them): this module imports no JSON (see storyEntry).
+const OTHER_READ_ONLY_WORDS = ['Только читать', 'Только чтение', 'Только для чтения']
+/** A read-only item of the trail section: a list item that starts with these words, maybe in bold, then anything up to a colon. */
+const READ_ONLY_ITEM = new RegExp(`^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\*\\*|__)?(?:Read[ -]only|${OTHER_READ_ONLY_WORDS.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])[^:]*:`, 'iu')
+
+const indentOf = (line: string): number => /^\s*/.exec(line)![0].length
 
 /**
- * The trail section of a Ticket (`heading`, `tickets.trail_section` of the Profile): the backticked
- * text of its list items, in order. `listed` is false when the Ticket has no such section; headings
- * inside code fences don't count.
+ * The trail section of a Ticket (`heading`, `tickets.trail_section` of the Profile): the files its list items name in
+ * backticks, in order, by the rules of harness/bin/TICKETS.md ("Trail"). A line suffix is dropped; a span with a space,
+ * or with neither `/` nor `.`, names no file; the paths of a read-only item and of its nested items do not count, nor
+ * does anything in a code block. `listed` is false when the Ticket has no such section.
  */
 export function codeSection(markdown: string, heading: string = DEFAULT_DOC_HEADINGS.trailSection): { listed: boolean; files: string[] } {
   const trail = sectionHeadings(accepted(heading, OLD_DOC_HEADINGS.trailSection))
-  let inFence = false
+  const isCode = codeLines()
   let inSection = false
   let listed = false
+  let readOnly: number | null = null // the indentation of the read-only item the line is in
   const files: string[] = []
   for (const raw of markdown.split('\n')) {
     const line = raw.replace(/\r$/, '')
-    if (FENCE.test(line)) {
-      inFence = !inFence
-      continue
-    }
-    if (inFence) continue
+    if (isCode(line)) continue
     const at = trail.at(line)
     if (at !== null) {
       inSection = at
       if (inSection) listed = true
+      readOnly = null
       continue
     }
-    if (!inSection || !LIST_ITEM.test(line)) continue
+    if (!inSection) continue
+    if (readOnly !== null && (line.trim() === '' || indentOf(line) > readOnly)) continue
+    readOnly = READ_ONLY_ITEM.test(line) ? indentOf(line) : null
+    if (readOnly !== null || !LIST_ITEM.test(line)) continue
     for (const match of line.matchAll(/`([^`]+)`/g)) {
-      const file = match[1]!.trim()
-      if (file && !files.includes(file)) files.push(file)
+      const file = match[1]!.trim().replace(LINE_SUFFIX, '')
+      if (/[/.]/.test(file) && !/\s/.test(file) && !files.includes(file)) files.push(file)
     }
   }
   return { listed, files }
@@ -399,17 +410,17 @@ const ticketFacts = (markdown: string, headings: DocHeadings): TicketFacts => {
  * The parse of each Ticket file read from a folder, kept by its path, mtime and size (worfy-perf ticket 07): a change
  * of one Ticket of a Project reads and parses that one file again, the others come from here. Each read of a Tickets
  * root keeps only the files it saw, so a deleted Ticket leaves with that read; a change of the Profile's headings
- * drops the root's files. The Tickets read from git objects of the main branch (ADR-0107) are not kept: a working-tree
+ * drops the root's files. A Ticket whose file cannot be read for a moment keeps the parse of its last good read
+ * (audit-2026-12-21 ticket 13): without files it would clash with no other Ticket. The Tickets read from git objects of the main branch (ADR-0107) are not kept: a working-tree
  * edit does not read them again at all.
  */
 export class TicketCache {
   private readonly roots = new Map<string, { headings: string; files: Map<string, FileStamp & { facts: TicketFacts }> }>()
 
-  /** The kept parse of `path` under `root` when the file's stamp is still `now`. */
-  get(root: string, headings: string, path: string, now: FileStamp): TicketFacts | null {
+  /** The Ticket files kept under `root`, by path: the stamp each had when it was read, and its parse. */
+  kept(root: string, headings: string): ReadonlyMap<string, FileStamp & { facts: TicketFacts }> {
     const kept = this.roots.get(root)
-    const file = kept?.headings === headings ? kept.files.get(path) : undefined
-    return file !== undefined && file.mtimeMs === now.mtimeMs && file.size === now.size ? file.facts : null
+    return kept?.headings === headings ? kept.files : new Map()
   }
 
   /** What one read of `root` saw: it replaces what was kept for the root. */
@@ -518,9 +529,10 @@ export async function enrichSnapshot(
     if (committed !== null) return committed.get(relUnder(scratch, path, paths)) ?? null
     return (await away(path)) ? null : fs.readText(path)
   }
-  const list = async (dir: string): Promise<string[]> => {
+  /** The names in a folder; `known` are the names to go by when it cannot be read. */
+  const list = async (dir: string, known: string[] = []): Promise<string[]> => {
     if (tree !== undefined) return tree.names(relUnder(scratch, dir, paths))
-    return (await away(dir)) ? [] : fs.readdir(dir).catch(() => [] as string[])
+    return (await away(dir)) ? [] : fs.readdir(dir).catch(() => known)
   }
   const headings = docHeadings(options.headings)
 
@@ -561,10 +573,17 @@ export async function enrichSnapshot(
     }),
   )
 
+  // From a folder, each Ticket file's parse is kept by its stamp (TicketCache); from the main branch, none is.
+  const cache = tree === undefined && fs.stat !== undefined ? (options.cache === undefined ? sharedTickets : options.cache) : null
+  const headingsKey = JSON.stringify(headings)
+  const kept = cache?.kept(scratch, headingsKey) ?? new Map<string, FileStamp & { facts: TicketFacts }>()
+  const seen = new Map<string, FileStamp & { facts: TicketFacts }>()
+
   const issueFiles = new Map<string, Map<string, string>>()
   for (const name of new Set(snapshot.tickets.map((ticket) => ticket.epic))) {
     const dir = paths.join(scratch, name, 'issues')
-    const entries = await list(dir)
+    const known = [...kept.keys()].filter((path) => paths.dirname(path) === dir).map((path) => paths.relative(dir, path))
+    const entries = await list(dir, known)
     const byKey = new Map<string, string>()
     for (const entry of entries) {
       const key = issueKey(entry)
@@ -573,10 +592,6 @@ export async function enrichSnapshot(
     issueFiles.set(name, byKey)
   }
 
-  // From a folder, each Ticket file's parse is kept by its stamp (TicketCache); from the main branch, none is.
-  const cache = tree === undefined && fs.stat !== undefined ? (options.cache === undefined ? sharedTickets : options.cache) : null
-  const headingsKey = JSON.stringify(headings)
-  const seen = new Map<string, FileStamp & { facts: TicketFacts }>()
   const factsOf = async (path: string): Promise<TicketFacts | null> => {
     if (cache === null || fs.stat === undefined) {
       const markdown = await read(path)
@@ -585,16 +600,18 @@ export async function enrichSnapshot(
     // The link check comes first, as for a read: a stat through a link to a share would contact that host.
     if (await away(path)) return null
     const now = await fs.stat(path)
-    const kept = now === null ? null : cache.get(scratch, headingsKey, path, now)
-    if (kept !== null) {
-      seen.set(path, { ...now!, facts: kept })
-      return kept
+    const last = kept.get(path)
+    const unchanged = last !== undefined && now !== null && last.mtimeMs === now.mtimeMs && last.size === now.size
+    const markdown = unchanged ? null : await fs.readText(path)
+    if (markdown === null) {
+      // Unchanged, or not readable now: the facts of the last good read stay, under the stamp of that read.
+      if (last !== undefined) seen.set(path, last)
+      return last?.facts ?? null
     }
-    const markdown = await fs.readText(path)
-    if (markdown === null) return null
     const facts = ticketFacts(markdown, headings)
     // Stamped before the read: a write between the two leaves an older stamp, and the next read parses the file again.
-    if (now !== null) seen.set(path, { ...now, facts })
+    // Without a stamp the facts are kept too, for a read that fails; NaN equals no mtime, so the file is read again.
+    seen.set(path, { ...(now ?? { mtimeMs: NaN, size: 0 }), facts })
     return facts
   }
 

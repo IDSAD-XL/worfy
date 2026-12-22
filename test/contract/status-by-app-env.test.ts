@@ -28,6 +28,7 @@ import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { withoutSessionVariables } from '../session-variables'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
@@ -69,7 +70,8 @@ beforeEach(() => {
       runtime: RUNTIME,
       appPath: REPO,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: 'turn', WORFY_CODEX_LOG: join(scratch, 'codex.log') },
+      // The run may itself be a gate an Orchestrator started, with WORFY_STATUS_BY_APP=1 in its environment.
+      env: { ...withoutSessionVariables(process.env), WORFY_CODEX_SCRIPT: 'turn', WORFY_CODEX_LOG: join(scratch, 'codex.log') },
       spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
         codexEnvs.push({ ...options.env })
         const child = spawn(scriptNode(), [...args], options)

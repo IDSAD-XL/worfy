@@ -6,7 +6,7 @@
 // The text has the form the model writes, so the Node shows it as before; findStatusBlock reads a four-line block back,
 // not a three-line one (it looks for four lines), which only the Node shows:
 //
-//   — Stage: <the epic-status line of the Session's Epic; with no Epic in play, the stage in words>
+//   — Stage: <the epic-status line of the Session's Epic; with no Epic in play, «no epic in play»>
 //   — Now: <the Subagents and background tasks at work by name, else since when the Session works or idles>
 //   — Next: <only when the next step is known: the next Ticket of the Wave plan, or the first free Ticket>
 //   — Waiting: <an open question or permission request, else a Ticket that waits for the owner, else "nothing">
@@ -18,8 +18,6 @@ import type { StatusBlock } from './status-block'
 export interface ProjectStatusFacts {
   /** The `epic-status` line of the Session's Epic: its Wave's, else the current branch's; null with no Epic in play. */
   epicLine: string | null
-  /** The Stage of the Session's Ticket in words, shown when no Epic is in play; null when none is known. */
-  ticketStage: string | null
   /** The open question or permission request of this Session, as worded for the owner; null when none is open. */
   ask: string | null
   /** A Ticket of the Epic whose `Waits:` names the owner, as "<NN> <title>"; null when none waits. */
@@ -49,7 +47,7 @@ export interface SessionStatusFacts {
 export type StatusFacts = ProjectStatusFacts & SessionStatusFacts
 
 /** A Project the app knows nothing about yet: no Epic, nothing asked, no next step. */
-export const NO_PROJECT_FACTS: ProjectStatusFacts = { epicLine: null, ticketStage: null, ask: null, ownerTicket: null, next: null }
+export const NO_PROJECT_FACTS: ProjectStatusFacts = { epicLine: null, ask: null, ownerTicket: null, next: null }
 
 /** The Stage with no Epic in play. */
 export const NO_EPIC = 'no epic in play'
@@ -73,9 +71,7 @@ function oneLine(value: string | null): string {
 
 function stageOf(facts: StatusFacts): string {
   const epic = oneLine(facts.epicLine)
-  if (epic !== '') return epic
-  const ticket = oneLine(facts.ticketStage)
-  return ticket === '' ? NO_EPIC : `${NO_EPIC} · ${ticket}`
+  return epic === '' ? NO_EPIC : epic
 }
 
 function nowOf(facts: StatusFacts): string {

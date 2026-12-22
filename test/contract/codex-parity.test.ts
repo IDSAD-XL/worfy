@@ -38,6 +38,7 @@ import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { approvePluginHooks, type HookRun } from '../fixtures/codex-app-server/hook-runner.mjs'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
+import { withoutSessionVariables } from '../session-variables'
 import { ms } from '../time-scale'
 
 const REPO = join(import.meta.dirname, '..', '..')
@@ -372,11 +373,10 @@ interface Project {
 }
 
 /**
- * Variables of the test's own environment that would point a hook at the machine's own Harness, gate, gh or qmd,
- * or change the rules it gives (WORFY_SESSION_KIND of a test run inside a Product Session, WORFY_STATUS_BY_APP inside an
- * Orchestrator whose status block worfy builds).
+ * Variables of the test's own environment that would point a hook at the machine's own Harness, gate, gh or qmd. Those
+ * that would change the rules it gives, of the worfy Session the run was started from, are withoutSessionVariables'.
  */
-const MACHINE_VARIABLES = /^(CLAUDE_|HARNESS_HOME$|EVAL_HARNESS_HOME$|GATE_|GH_TOKEN$|GITHUB_TOKEN$|QMD_|XDG_|WORFY_CODEX|WORFY_SESSION_KIND$|WORFY_STATUS_BY_APP$)/i
+const MACHINE_VARIABLES = /^(CLAUDE_|HARNESS_HOME$|EVAL_HARNESS_HOME$|GATE_|GH_TOKEN$|GITHUB_TOKEN$|QMD_|XDG_|WORFY_CODEX)/i
 
 /**
  * A registered project for one run: a linked git worktree with status.txt, whose first line is what its one
@@ -417,7 +417,7 @@ function project(name: string): Project {
   writeFileSync(profileBin, `process.stdout.write(${JSON.stringify(JSON.stringify({ name: 'fixture', session: { retro_reminder_after: 3 }, _resolved: { name: 'fixture', dir: profileDir } }))})\n`)
   const home = join(dir, 'home')
   mkdirSync(home)
-  const own = Object.fromEntries(Object.entries(process.env).filter(([key]) => !MACHINE_VARIABLES.test(key)))
+  const own = Object.fromEntries(Object.entries(withoutSessionVariables(process.env)).filter(([key]) => !MACHINE_VARIABLES.test(key)))
   const env: NodeJS.ProcessEnv = {
     ...own,
     WORFY_CODEX: 'fake',
@@ -739,7 +739,7 @@ describe('the rules contexts on Codex, against the additionalContextLimit Codex 
     }
     const covered = join(harnessHome, 'covered-profile.mjs')
     if (inProject) writeFileSync(covered, 'process.stdout.write("{}")\n')
-    const own = Object.fromEntries(Object.entries(process.env).filter(([key]) => !MACHINE_VARIABLES.test(key)))
+    const own = Object.fromEntries(Object.entries(withoutSessionVariables(process.env)).filter(([key]) => !MACHINE_VARIABLES.test(key)))
     const result = spawnSync(scriptNode(), [join(pluginRootOf(approvedHome), 'hooks', 'inject-rules.mjs'), part], {
       input: JSON.stringify({ hook_event_name: event, cwd: root }),
       env: { ...own, CLAUDE_PLUGIN_ROOT: REAL_PLUGIN_ROOT, HARNESS_HOME: harnessHome, ...(inProject ? { CLAUDE_PROFILE_BIN: covered } : {}) },

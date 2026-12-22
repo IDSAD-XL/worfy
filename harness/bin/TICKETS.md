@@ -228,6 +228,11 @@ copy; `not-verified` — the rest, with the reason: `no evidence`, `review only`
     or anything that starts with `--`; a plain `-` is a value);
   - exit 2 — a `screenshot` whose `--ref` has a path in backticks and no `--scrub <date>`: "a screenshot
     needs --scrub <date>: check the pixels by eye first";
+  - exit 2 — a `screenshot` whose first path in backticks (from the ticket's folder) is not a file that is
+    there ("no screenshot at <path>") or is a symbolic link ("a screenshot is a file, not a symbolic link:
+    <path>"): the picture's path comes first in `--ref`, a command or a name in backticks after it. A ref with
+    nothing in backticks names no file and is taken as it is. Checked in Silent mode too and with `-n`; lines
+    already in a ticket are read as before;
   - exit 2 — a `video` without `--scrub <date>`, always: "a video needs --scrub <date>: check every frame of
     its contact sheet first"; a `video` whose `--ref` has no path in backticks, whose first path is not a
     `.webm` or `.mp4` file (from the ticket's folder; `.mov`, `.m4v`, `.mkv` are refused — convert them) in
@@ -457,7 +462,8 @@ its own language, and its canonical form is the project's rule. The Stage line d
 **Blocked by**
 A ticket field. It is parsed into numbers only if EVERY item of the list starts with digits
 ("12, 14, 15", "01 — scaffold") or the whole value is a negation word ("none", "—", "None — can start
-immediately"). Otherwise the value is declared unparsed.
+immediately"). Otherwise the value is declared unparsed. A range ("02-05") is unparsed too: write every
+number, "02, 03, 04, 05".
 `blockedParsed` is kept apart from the list on purpose: "no blockers" and "the reader did not
 understand" both give an empty list of numbers but mean opposite things.
 Today six of ninety-eight on `main` are unparsed — and that is a list to sort out, not a defect of

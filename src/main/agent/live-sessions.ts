@@ -10,6 +10,10 @@
 // temporary `pending-…` id at its first init) its state and its owner move to the new id, and a view that comes
 // late with the old id is read as the new one. The record is keyed by the Node, which the rename does not change.
 //
+// A message shown as sent whose turn the agent has not begun (Session.unconfirmed, audit-2026-12-21 ticket 14) stands in
+// the record's queue, before the rest, and holds it: the file may be older than the process that got the message, and
+// a start after a crash must not send it a second time. Such a record is in no turn: there is none to continue.
+//
 // main is the only writer. Each change of a record is written at once, through a temporary file in the same folder
 // renamed over the target, so a crash mid-write leaves the old file or the new one, never half of one. One write
 // of a Project runs at a time: changes made meanwhile are written together after it, the latest state last. A
@@ -61,7 +65,7 @@ export interface LiveSessionsDeps {
   /** Gets every action of a person on a live Session (SessionRegistry.observeInput); answers the unsubscribe. */
   observeInput(listener: InputListener): () => void
   /** The live Session `sessionId` (SessionRegistry.get); null when it is gone. */
-  session(sessionId: string): (Pick<Session, 'sdkId' | 'unattended'> & { readonly account?: SessionAccount | null }) | null
+  session(sessionId: string): (Pick<Session, 'sdkId' | 'unattended'> & Partial<Pick<Session, 'unconfirmed'>> & { readonly account?: SessionAccount | null }) | null
   /** The Project's data folder; throws for a Project that is not in the list. */
   dirOf(projectId: string): string
   /** The clock, in milliseconds; tests pass a fixed one. */
@@ -288,6 +292,7 @@ export class LiveSessions {
       // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16).
       if (owner.kind === 'session-node' && session?.unattended === true) continue
       this.workedAgain(held, owner)
+      const unconfirmed = session?.unconfirmed?.() ?? []
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null
       records.push({
         nodeId: owner.nodeId,
@@ -296,13 +301,13 @@ export class LiveSessions {
         // The account the live Session runs under (worfy-accounts ticket 06), as its record keeps it.
         ...sessionAccountFields(session?.account),
         vendorSessionId: session?.sdkId ?? null,
-        state: track.state,
+        state: unconfirmed.length > 0 ? 'starting' : track.state,
         queue: {
-          items: track.queue.items.map((item) => {
-            const lines = attachmentLines(item.text)
+          items: [...unconfirmed, ...track.queue.items.map((item) => item.text)].map((text) => {
+            const lines = attachmentLines(text)
             return { text: lines.typed, files: lines.files, images: lines.images }
           }),
-          held: track.queue.paused,
+          held: track.queue.paused || unconfirmed.length > 0,
         },
         runId: run,
         lastEventAt: track.lastEventAt,

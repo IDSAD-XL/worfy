@@ -2907,6 +2907,14 @@
   font-size: var(--text-12);
   font-weight: 600;
 }
+/* Why an item cannot be chosen, under it or under the heading of the positions: the kit's note
+   (theme/kit/menu.css), which wraps to the width the items give the menu. `flex: none`: the note's basis of
+   100 % is for a row, the menu and the group are columns. */
+.w-modes__reason {
+  flex: none;
+  padding: 0 var(--space-2) var(--space-1);
+  overflow-wrap: anywhere;
+}
 .w-modes__separator {
   height: 1px;
   margin: var(--space-1) 0;

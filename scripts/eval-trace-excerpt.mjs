@@ -1,23 +1,30 @@
-// The trace excerpt of a failed run of `pnpm eval:harness` (worfy-polish ticket 251).
+// The excerpt of a failed run of `pnpm eval:harness` (worfy-polish tickets 251 and 271).
 //
 // `claude plugin eval` keeps no trace in its results: aggregate-result.json names each run's trace.jsonl in a
-// temporary folder that is gone when the call ends, so a run that failed a regex grader on the trace could not be
-// diagnosed. scripts/eval-harness.mjs passes --keep-temp to each call and, after it, calls writeTraceExcerpts: for
-// every run with a failed grader of `type: regex` and `target: trace` it writes the tool calls of the run that such a
-// grader reads — the `command` of every Bash call and the `file_path` of every Edit, Write and MultiEdit (the
-// `notebook_path` of a NotebookEdit), of the agent and of its subagents — into trace-excerpts.json next to
-// aggregate-result.json. Then removeKeptRuns removes the kept folders of all runs of the call.
+// temporary folder that is gone when the call ends, and a failed grader says only "pattern not found" or "called 0x",
+// so a red run could not be diagnosed. scripts/eval-harness.mjs passes --keep-temp to each call and, after it, calls
+// writeTraceExcerpts: every run with a failed grader of any type gets an entry in trace-excerpts.json next to
+// aggregate-result.json:
+//   steps   the tool calls of the agent and its subagents, in order: the `command` of a Bash call, the `file_path` of
+//           an Edit, Write and MultiEdit (the `notebook_path` of a NotebookEdit), the `skill` of a Skill call, the
+//           `subagent_type` and `description` of an Agent call; a call that failed or was refused has `error`, the
+//           text the agent got back;
+//   reply   the last message of the agent;
+//   files   the text of each file a failed grader reads (`target: { source: file }`), as the run left it, or null when
+//           the run left no such file.
+// Then removeKeptRuns removes the kept folders of all runs of the call.
 //
 // Every string of the excerpt is scrubbed (scrubber below) before it is written: the run's home folder and the
 // owner's home folder become `~`, the rest of the kept folder `<run>`, the temporary folder of this process
 // (/var/folders/…/T on macOS) `$TMPDIR`, and what harness/lib/privacy.cjs finds (a user
 // name in a home path, a host name, a UUID, an e-mail, a token, a word of the personal list) is masked by maskText.
-// The excerpt is capped: STEP_CHARS characters per string, the last MAX_STEPS steps per run, FILE_CHARS characters
-// per file — a run past the cap is listed with its failed graders and no steps.
-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+// The excerpt is capped: STEP_CHARS characters per string of a step, TEXT_CHARS for the reply and for each file, the
+// last MAX_STEPS steps per run, FILE_CHARS characters per excerpt file — a run past the cap is listed with its failed
+// graders and nothing else.
+import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, hostname, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import process from 'node:process'
 import { removeTree } from './remove-tree.mjs'
 
@@ -25,30 +32,28 @@ const privacy = createRequire(import.meta.url)('../harness/lib/privacy.cjs')
 
 export const EXCERPT_FILE = 'trace-excerpts.json'
 export const STEP_CHARS = 400
+export const TEXT_CHARS = 8000
 export const MAX_STEPS = 150
 export const FILE_CHARS = 512 * 1024
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
-/** The names of the graders of `testCase` (a case of aggregate-result.json) that are regex graders of the trace. */
-export function traceGraders(testCase) {
-  const graders = Array.isArray(testCase?.graders) ? testCase.graders : []
-  return new Set(
-    graders
-      .filter((g) => g?.type === 'regex' && (g.config?.target === 'trace' || g.config?.target?.source === 'trace'))
-      .map((g) => g.name),
-  )
+/** The file a grader of a case reads in the working folder of the run; '' when it reads something else. */
+function graderFile(grader) {
+  const target = grader?.config?.target
+  return target?.source === 'file' && typeof target.path === 'string' ? target.path : ''
 }
 
-/** Every run of `report` that failed a regex grader of the trace: { case, arm, run, failed, tracePath }. */
-export function failedTraceRuns(report) {
+/** Every run of `report` with a failed grader: { case, arm, run, failed, files, tracePath }. */
+export function failedRuns(report) {
   const found = []
   for (const testCase of Array.isArray(report?.cases) ? report.cases : []) {
-    const names = traceGraders(testCase)
-    if (names.size === 0) continue
-    for (const [arm, runs] of Object.entries(testCase.arms ?? {})) {
+    const reads = new Map((Array.isArray(testCase?.graders) ? testCase.graders : []).map((g) => [g?.name, graderFile(g)]))
+    for (const [arm, runs] of Object.entries(testCase?.arms ?? {})) {
       for (const [index, run] of (Array.isArray(runs) ? runs : []).entries()) {
-        const failed = (Array.isArray(run?.graders) ? run.graders : []).filter((g) => names.has(g?.name) && g.passed !== true).map((g) => g.name)
-        if (failed.length > 0) found.push({ case: testCase.name, arm, run: index, failed, tracePath: typeof run.tracePath === 'string' ? run.tracePath : '' })
+        const failed = (Array.isArray(run?.graders) ? run.graders : []).filter((g) => g && g.passed !== true).map((g) => g.name)
+        if (failed.length === 0) continue
+        const files = [...new Set(failed.map((name) => reads.get(name)).filter(Boolean))]
+        found.push({ case: testCase.name, arm, run: index, failed, files, tracePath: typeof run.tracePath === 'string' ? run.tracePath : '' })
       }
     }
   }
@@ -69,25 +74,74 @@ function readEvents(path) {
     })
 }
 
+/** The fields of a tool call the excerpt keeps, or null for a tool it leaves out (Read, Grep, …) unless it failed. */
+function stepFields({ name, input }) {
+  if (name === 'Bash') return { command: input?.command }
+  if (FILE_TOOLS.has(name)) return { file_path: input?.file_path ?? input?.notebook_path }
+  if (name === 'Skill') return { skill: input?.skill }
+  if (name === 'Agent') return { subagent_type: input?.subagent_type, description: input?.description }
+  return null
+}
+
+/** The text of a message content: a string, or the text blocks of a list. */
+const textOf = (content) =>
+  typeof content === 'string' ? content : (Array.isArray(content) ? content : []).flatMap((block) => (block?.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n')
+
 /**
- * The tool calls of a trace a regex grader of the trace reads: Bash commands and the paths of file edits, in order.
- * `who` is `agent` for a call of the session and `subagent` for one with a parent_tool_use_id.
+ * The tool calls of a trace, in order, and the last message of its agent: { steps, reply }. `who` is `agent` for a
+ * call of the session and `subagent` for one with a parent_tool_use_id; `error` is the answer to a call that failed
+ * or was refused, whatever its tool.
  */
-export function traceSteps(events) {
-  const steps = []
+export function readTrace(events) {
+  const calls = []
+  const byId = new Map()
+  let reply = ''
   for (const event of events) {
-    if (event?.type !== 'assistant' || !Array.isArray(event.message?.content)) continue
-    const who = event.parent_tool_use_id ? 'subagent' : 'agent'
-    for (const block of event.message.content) {
-      if (block?.type !== 'tool_use') continue
-      if (block.name === 'Bash' && typeof block.input?.command === 'string') steps.push({ who, tool: 'Bash', command: block.input.command })
-      else if (FILE_TOOLS.has(block.name)) {
-        const path = block.input?.file_path ?? block.input?.notebook_path
-        if (typeof path === 'string') steps.push({ who, tool: block.name, file_path: path })
+    const content = event?.message?.content
+    if (event?.type === 'assistant') {
+      if (!event.parent_tool_use_id) reply = textOf(content) || reply
+      for (const block of Array.isArray(content) ? content : []) {
+        if (block?.type !== 'tool_use') continue
+        const fields = Object.entries(stepFields(block) ?? {}).filter(([, value]) => typeof value === 'string')
+        const call = { kept: fields.length > 0, step: { who: event.parent_tool_use_id ? 'subagent' : 'agent', tool: block.name, ...Object.fromEntries(fields) } }
+        calls.push(call)
+        byId.set(block.id, call)
+      }
+    } else if (event?.type === 'user') {
+      for (const block of Array.isArray(content) ? content : []) {
+        const call = block?.type === 'tool_result' && block.is_error === true ? byId.get(block.tool_use_id) : undefined
+        if (call) Object.assign(call, { kept: true, step: { ...call.step, error: textOf(block.content) } })
       }
     }
   }
-  return steps
+  return { steps: calls.filter((call) => call.kept).map((call) => call.step), reply }
+}
+
+/**
+ * The text of the file `path` of the working folder of the run kept in `root`, or null when the run left none. claude
+ * plugin eval moves the home of a finished run into `sealed/` and leaves the kept folder 0500 and `sealed/` 000: both
+ * are opened for the read and get their modes back. A path or a link that leads out of the working folder is not read.
+ */
+function keptFile(root, path) {
+  const opened = []
+  try {
+    for (const dir of [root, join(root, 'sealed')]) {
+      const stat = lstatSync(dir, { throwIfNoEntry: false })
+      if (!stat?.isDirectory()) continue
+      chmodSync(dir, 0o700)
+      opened.unshift([dir, stat.mode & 0o777])
+    }
+    for (const work of [join(root, 'sealed', 'home', 'cwd'), join(root, 'home', 'cwd')]) {
+      if (!existsSync(join(work, path))) continue
+      const real = realpathSync(join(work, path))
+      if (real.startsWith(`${realpathSync(work)}${sep}`) && statSync(real).isFile()) return readFileSync(real, 'utf8')
+    }
+    return null
+  } catch {
+    return null
+  } finally {
+    for (const [dir, mode] of opened) chmodSync(dir, mode)
+  }
 }
 
 /** `path` as written, its real path when it exists, and each with and without the /private of macOS. */
@@ -123,7 +177,7 @@ export function scrubber({ homes = [], roots = [], temps = [], hostname: host = 
   }
 }
 
-const cut = (text) => (text.length > STEP_CHARS ? `${text.slice(0, STEP_CHARS)}… (${text.length} characters)` : text)
+const cut = (text, chars = STEP_CHARS) => (text.length > chars ? `${text.slice(0, chars)}… (${text.length} characters)` : text)
 
 /**
  * The kept folder of a run: the folder above out/ of its trace.jsonl; '' when the path is not absolute, has a `.` or
@@ -137,8 +191,8 @@ export function keptRoot(tracePath) {
 }
 
 /**
- * The excerpt of one failed run (failedTraceRuns): its steps scrubbed and cut, or `error` when its trace cannot be
- * read. `owner` is the home folder to write as `~` besides the run's own, `temp` the temporary folder to write as
+ * The excerpt of one failed run (failedRuns): its steps, last message and graded files scrubbed and cut, or `error`
+ * when its trace cannot be read. `owner` is the home folder to write as `~` besides the run's own, `temp` the temporary folder to write as
  * `$TMPDIR`, `host` and `deny` go to privacy.maskText.
  */
 export function runExcerpt(failed, { owner = homedir(), host = hostname(), deny = [], temp = tmpdir() } = {}) {
@@ -146,22 +200,31 @@ export function runExcerpt(failed, { owner = homedir(), host = hostname(), deny 
   if (!failed.tracePath || !existsSync(failed.tracePath)) return { ...head, error: 'no trace at its tracePath (was the call run without --keep-temp?)' }
   const root = keptRoot(failed.tracePath)
   const scrub = scrubber({ homes: root ? [join(root, 'sealed', 'home'), join(root, 'home'), owner] : [owner], roots: root ? [root] : [], temps: [temp], hostname: host, deny })
-  let steps
+  let trace
   try {
-    steps = traceSteps(readEvents(failed.tracePath))
+    trace = readTrace(readEvents(failed.tracePath))
   } catch (error) {
     return { ...head, error: `its trace could not be read: ${scrub(error instanceof Error ? error.message : String(error))}` }
   }
-  const shown = steps.slice(-MAX_STEPS).map((step) =>
-    step.tool === 'Bash' ? { who: step.who, tool: step.tool, command: cut(scrub(step.command)) } : { who: step.who, tool: step.tool, file_path: cut(scrub(step.file_path)) },
-  )
-  return { ...head, ...(steps.length > shown.length ? { omitted: steps.length - shown.length } : {}), steps: shown }
+  const { steps, reply } = trace
+  // `who` and `tool` are names of the excerpt and of Claude Code; every other field is a text of the run.
+  const shown = steps.slice(-MAX_STEPS).map(({ who, tool, ...texts }) => ({ who, tool, ...Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, cut(scrub(text))])) }))
+  const files = failed.files.map((path) => {
+    const text = root ? keptFile(root, path) : null
+    return [path, text === null ? null : cut(scrub(text), TEXT_CHARS)]
+  })
+  return {
+    ...head,
+    ...(steps.length > shown.length ? { omitted: steps.length - shown.length } : {}),
+    steps: shown,
+    reply: cut(scrub(reply), TEXT_CHARS),
+    ...(files.length > 0 ? { files: Object.fromEntries(files) } : {}),
+  }
 }
 
 /**
- * Writes trace-excerpts.json into `outputDir` for every run of its aggregate-result.json that failed a regex grader
- * of the trace. Returns { file, runs } or null when no run failed such a grader (no file then) or the report is
- * missing. `options`: { owner, host, deny } of runExcerpt; by default the home folder and host name of this machine
+ * Writes trace-excerpts.json into `outputDir` for every run of its aggregate-result.json with a failed grader.
+ * Returns { file, runs } or null when no run failed a grader (no file then) or the report is missing. `options`: { owner, host, deny } of runExcerpt; by default the home folder and host name of this machine
  * and the personal list of the Harness state folder `harnessHome`.
  */
 export function writeTraceExcerpts(outputDir, { harnessHome = process.env.HARNESS_HOME || join(homedir(), '.claude', 'worfy-harness'), ...options } = {}) {
@@ -171,7 +234,7 @@ export function writeTraceExcerpts(outputDir, { harnessHome = process.env.HARNES
   } catch {
     return null
   }
-  const failed = failedTraceRuns(report)
+  const failed = failedRuns(report)
   if (failed.length === 0) return null
   const deny = options.deny ?? privacy.personal(harnessHome).deny
   const runs = []
@@ -187,7 +250,7 @@ export function writeTraceExcerpts(outputDir, { harnessHome = process.env.HARNES
     runs.push(excerpt)
   }
   const file = join(outputDir, EXCERPT_FILE)
-  const note = 'The Bash commands and edited paths of each run that failed a regex grader of the trace (scripts/eval-trace-excerpt.mjs); home folders are ~, the kept run folder <run>, the temporary folder $TMPDIR, personal values masked.'
+  const note = 'The tool calls, the last message and the graded files of each run that failed a grader (scripts/eval-trace-excerpt.mjs); home folders are ~, the kept run folder <run>, the temporary folder $TMPDIR, personal values masked.'
   writeFileSync(file, `${JSON.stringify({ note, runs }, null, 2)}\n`)
   return { file, runs: runs.length }
 }

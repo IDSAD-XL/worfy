@@ -1,7 +1,9 @@
 # 257 — Eval-дети не наследуют `WORFY_STATUS_BY_APP` и `WORFY_SESSION_KIND`
 
 Type: bug
-Status: open
+Status: done 2026-12-22T04:39Z
+PR: #3248
+Branch: worfy-polish/257
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, находка (1), обе
 модели, sceptic подтвердил.
@@ -35,8 +37,14 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Ep
 ## Готово, когда
 
 - [ ] Test: `cleanEnv` убирает `WORFY_STATUS_BY_APP` и `WORFY_SESSION_KIND` и оставляет прочие переменные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts -t "run environment both"` exit 0 · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
+  - evidence: review pass · PR #3240 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Решение по `WORFY_EPIC` и `WORFY_GUARD_LOG` записано в «Итог» с причиной; если они в списке — test на них.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-session-variables.test.ts` exit 0 · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
+  - evidence: review pass · PR #3240 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Mutant: переменная выкинута из `SESSION_VARIABLES` — test красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-session-variables.test.ts` exit 1 on each of the eight mutants, exit 0 without them · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
+  - evidence: review pass · PR #3240 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -52,4 +60,27 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Ep
 
 ## Итог
 
-Заполняется при закрытии.
+`SESSION_VARIABLES` (`scripts/eval-run-env.mjs`) называет теперь все переменные `WORFY_*`, которые worfy даёт своим
+Session-ам, — их восемь, не две. `cleanEnv` убирает их из окружения детей всех платных eval-ов.
+
+- `WORFY_STATUS_BY_APP`, `WORFY_SESSION_KIND` — из-за них hook-и молчат или дают другие правила.
+- `WORFY_EPIC` — в списке: `harness/hooks/after-compact.mjs:390` выбирает по ней Epic, и eval case из Session Wave
+  увидел бы Epic этой Wave вместо Epic-а fixture-а.
+- `WORFY_GUARD_LOG` — в списке: `harness/hooks/guard.mjs:99` дописал бы отказы eval-детей в журнал Session, которая
+  запустила eval.
+- `WORFY_UNATTENDED`, `WORFY_SCHEDULED_RUN`, `WORFY_GUARD_DATA_DIR` — в списке: с ними guard отказывает там, где иначе
+  спросил бы или пропустил, и ответ case-а зависел бы от Session.
+- `WORFY_MCP_TOKEN` — в списке: token MCP-серверов worfy одной Codex Session (`src/main/vendors/codex/mcp.ts:326`),
+  eval-детям он не нужен.
+
+Новую переменную замечает `test/contract/eval-session-variables.test.ts`: он читает `src/main` и `src/shared` парсером
+TypeScript и требует, чтобы каждое имя `WORFY_*`, которое код может задать, было в `SESSION_VARIABLES` или в списке
+test-а «не для Session» с причиной. Имя, собранное на ходу, он не видит.
+
+Не убираются переменные без префикса `WORFY_`, которые Session тоже получает: `TMPDIR`, `GH_TOKEN`,
+`GIT_CONFIG_PARAMETERS`, `GIT_NO_LAZY_FETCH`. Ticket говорит о `WORFY_*`. `MACHINE_VARIABLES` не тронут.
+
+Mutant-ы: каждая из восьми переменных, выкинутая из списка, делает красными оба test-а; новая `WORFY_NEW_ONE` в
+`src/main/vendors/session.ts` (константой и ключом объекта) и переименованный `WORFY_MCP_TOKEN` — test-поиск.
+
+Локальный gate fast не запускался (решение Orchestrator-а 2026-12-22): полный прогон — CI.

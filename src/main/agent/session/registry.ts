@@ -168,6 +168,11 @@ export class SessionRegistry {
     return session
   }
 
+  /** The Vendor whose agent runs `session`, closed or not; undefined for a Session of another registry. */
+  vendorOf(session: Session): VendorId | undefined {
+    return this.vendors.get(session)
+  }
+
   list(): SessionInfo[] {
     return this.live().map((session) => session.info())
   }

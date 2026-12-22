@@ -89,8 +89,8 @@ export type PermissionOptionKind = z.infer<typeof permissionOptionKindSchema>
 /**
  * One answer a Vendor offers to a permission request, in its own words (ADR-0094 item 2): `id` goes
  * back to the Vendor through `agent.permission`, `label` is the button's text. Claude offers Allow,
- * Always allow this command / edits of this file / this host / this tool, and Deny
- * (src/main/vendors/claude/session.ts).
+ * Always allow with what it remembers (this command, edits of this file, host <host>, skill <name>,
+ * this tool…), and Deny (claudeAlwaysScope of src/main/vendors/claude/session.ts).
  */
 export const permissionOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1), kind: permissionOptionKindSchema })
 export type PermissionOption = z.output<typeof permissionOptionSchema>

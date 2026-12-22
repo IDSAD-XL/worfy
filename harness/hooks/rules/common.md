@@ -1,8 +1,7 @@
 # worfy Harness — common rules
 
-Rules for every session and every subagent. Only a Product Session and its subagents edit topic
-files in `docs/product/`; the orchestrator only moves an accepted draft and records an owner
-decision, the critic writes only `docs/product/critic/`.
+Only a Product Session and its subagents edit topic files in `docs/product/`; the orchestrator only
+moves an accepted draft and records an owner decision, the critic writes only `docs/product/critic/`.
 
 ## Plain language
 
@@ -33,25 +32,26 @@ The rest of plain language is the rules part `writing`.
   `set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"` and
   `<check> > <f> 2>&1; echo "EXIT=$?"; tail -n 40 <f>`.
 - The verdict is `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`, then
-  `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"`, not the diff: green only with
-  `"outcome": "green"` and `"current": true`; else not green and not done: report its `outcome` and
-  `reason`. Exit `127`: node is not on PATH; neither gate nor verify ran. `"outcome": "none"`:
-  nothing ran there; `commands.verify` and its exit code decide.
+  `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`, not the diff: green only
+  with `"outcome": "green"`, `"current": true` and that tree's `git worktree list` path as `worktree`;
+  else not green and not done: report its `outcome` and `reason`. Exit `127`: node is not on PATH;
+  neither ran. `"outcome": "none"`, or `unverified` with an unregistered project in `reason`: the exit
+  code of `commands.verify`, or of its own lint and tests, decides; say the gate did not run.
 - Nothing is "deployed" until the live endpoint has been hit and its answer pasted.
 - A subagent's `file:line` is a claim, not a fact. Re-read the line before repeating it.
 
 ## Context hygiene
 
-- Quote the minimal fragment; whole files stay out of main context.
-- Editing a file outside the `Edit` tool prints its whole contents back into context. Point edits
-  go through `Edit`; a sweep across many files is an agent's job.
+- Quote the minimal fragment, not whole files.
+- Point edits go through `Edit`: other ways print the whole file. A sweep across many files is an
+  agent's job.
 - After each phase, compress: keep conclusions, drop the trail.
 - After a compaction (the conversation replaced by its summary), re-read your ticket (an orchestrator:
   `${CLAUDE_PLUGIN_ROOT}/bin/epic-status` of its epic) and run `git status` before the next step. The
   summary may have dropped or bent a fact; the files have not.
-- Unbounded output gets filtered before it lands; delegate the run only when no filter does the job.
+- Unbounded output is filtered first; delegate the run only if none will do.
 - Quote a glob argument (`--include='*.ts'`): zsh stops at one that matches nothing.
-- Report to the user only what changed and what they need to decide.
+- Report to the user only what changed and what they must decide.
 
 ## Unattended runs
 

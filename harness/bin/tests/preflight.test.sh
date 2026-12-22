@@ -104,6 +104,18 @@ out="$(cd "$T/reg" && CLAUDE_SESSION_ID= node "$PF" --no-fetch --epic nope 2>&1)
 [ "$rc" -eq 1 ] && [[ "$(printf '%s\n' "$out" | tail -1)" == "BLOCKED: epic-status nope: "* ]] \
     && ok "--epic of a missing epic -> BLOCKED by epic-status, exit 1" || bad "--epic missing epic: exit $rc, out: ${out:0:400}"
 
+# 4a'. A registered project with no tickets folder at all: --epic is BLOCKED too, a run without an epic is GO as before.
+git -C "$T" init -q -b main empty && git -C "$T/empty" commit -q --allow-empty -m init
+git -C "$T/empty" remote add origin "$T/origin.git" && git -C "$T/empty" fetch -q origin
+git -C "$T/empty" reset -q --hard origin/main && git -C "$T/empty" rm -rq .scratch && git -C "$T/empty" commit -q -m "no tickets"
+printf '{"repos":[{"key":"t","match":"%s","profile":"t"}]}\n' "$T/empty" >"$T/empty.json"
+out="$(cd "$T/empty" && CLAUDE_GATE_CONFIG="$T/empty.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch --epic some-epic 2>&1)"; rc=$?
+[ ! -e "$T/empty/.scratch" ] && [ "$rc" -eq 1 ] && [[ "$(printf '%s\n' "$out" | tail -1)" == 'BLOCKED: epic-status some-epic: no epic "some-epic": no tickets folder '* ]] \
+    && ok "--epic without a tickets folder -> BLOCKED by epic-status, exit 1" || bad "--epic without a tickets folder: exit $rc, out: ${out:0:600}"
+out="$(cd "$T/empty" && CLAUDE_GATE_CONFIG="$T/empty.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | tail -1)" = GO ] && [[ "$out" == *"epics: outside tickets (no "* ]] \
+    && ok "no --epic, no tickets folder -> GO" || bad "no --epic, no tickets folder: exit $rc, out: ${out:0:600}"
+
 # 4b. A profile that still names an epic summary of its own (schema 1, a stale path) is not consulted.
 printf '{"schema":1,"name":"t","worktree":{"base":"origin/main"},"numbering":{"adr":null,"migrations":null},"docs":{"adr_dir":null},"tickets":{"epic_status":"/nonexistent/epic-status"}}\n' \
     >"$T/profiles/t/profile.json"
@@ -142,6 +154,15 @@ out="$(cd "$T/m/bare" && CLAUDE_GATE_CONFIG="$T/m.json" CLAUDE_SESSION_ID= node 
 [ "$rc" -eq 1 ] && [[ "$(printf '%s\n' "$out" | tail -1)" == "BLOCKED: "*"no ref origin/main"* ]] \
     && ok "worktree.base null, no origin/HEAD, no layout.repos -> origin/main (BLOCKED here)" \
     || bad "no hint for the base: exit $rc, out: ${out:0:500}"
+# The root as profile prints it on Windows, with backslashes: the repository's name is still its last part, so
+# layout.repos gives the base. A stand-in profile prints that root; git runs in the repository on disk.
+git -C "$T/m/bare" update-ref refs/remotes/origin/dev HEAD
+printf '%s\n' 'console.log(JSON.stringify({ worktree: { base: null }, layout: { repos: { worfy: { default_branch: "dev" } } }, _resolved: { repo_root: "C:\\work\\worfy", mode: "full" } }))' \
+    >"$T/win-profile.cjs"
+out="$(cd "$T/m/bare" && PREFLIGHT_PROFILE_BIN="$T/win-profile.cjs" CLAUDE_GATE_CONFIG="$T/m.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | tail -1)" = GO ] && [[ "$out" == *"origin/dev: "* ]] \
+    && ok "repo_root C:\\work\\worfy, layout.repos.worfy.default_branch dev -> base origin/dev, GO" \
+    || bad "Windows repo_root: exit $rc, out: ${out:0:500}"
 
 # 4d. Silent mode: the ADR numbers are counted from the files of the ADR directory in
 # the Workflow folder, not from git ls-tree of branches; a duplicate number there is BLOCKED, exit 1.

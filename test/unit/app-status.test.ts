@@ -10,7 +10,6 @@ const NINE_OH_FIVE = new Date(2026, 11, 18, 9, 5).getTime()
 
 const FULL: StatusFacts = {
   epicLine: 'demo · 2/5 done · 01 claimed · wave 2',
-  ticketStage: null,
   ask: 'Merge PR #12 now?',
   ownerTicket: '04 owner check of the export',
   next: 'Ticket 03 of wave 2',
@@ -60,9 +59,8 @@ describe('buildStatusBlock', () => {
     expect(idle.text.split('\n').at(-1)).toBe('— Waiting: nothing')
   })
 
-  it('without an Epic names the stage in words, with the Ticket stage when one is known', () => {
+  it('without an Epic names the stage in words', () => {
     expect(buildStatusBlock({ ...FULL, epicLine: null }).stage).toBe('no epic in play')
-    expect(buildStatusBlock({ ...FULL, epicLine: null, ticketStage: 'implementing' }).stage).toBe('no epic in play · implementing')
     expect(buildStatusBlock({ ...FULL, epicLine: '   ' }).stage).toBe('no epic in play')
   })
 

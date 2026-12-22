@@ -58,8 +58,8 @@ A start is refused in these cases. The reason shows in the button's tooltip and 
   mode takes the reason and the button away, and the start asks again. An agent's `autopilot_start` gets no such button:
   worfy starts its queue after the answer, and the Session that asked gets the refusal.
 
-A refused start writes no journal and does not keep the display on. "Start anyway" starts the run even though both runs
-will take the same Tickets. It is the only way past that refusal, and it holds for the whole run: an Epic added to
+A start refused by these checks writes no journal and does not keep the display on. "Start anyway" starts the run even
+though both runs will take the same Tickets. It is the only way past that refusal, and it holds for the whole run: an Epic added to
 its queue later is not asked about either. A Linked machine that is not connected, or that does
 not answer within 3 seconds, does not block a start: the chip "on <Machine>" names it in its tooltip. A Project without
 remote `origin` asks no one.
@@ -68,7 +68,10 @@ remote `origin` asks no one.
 start is not refused. The run begins at once, its journal opens with `run-started` and `orchestrator-busy`, and the status line says
 `waiting for the Orchestrator · 4 min`. The run sends its first Wave once the Orchestrator is free: the turn is over, the
 queue is empty, no background task lives, and after the last task ended a new turn has run to its end, or two minutes
-passed with no new turn. A message sent during the wait makes it longer. Then the checks above run again: a refusal at this moment stops the run with
+passed with no new turn. A message sent during the wait makes it longer. A held queue (after an Interrupt, a crash of
+the agent or a restart of worfy) counts too, and no turn empties it by itself: the run waits until the person presses
+"Send queued" or removes the messages with × in the chip "N queued", or presses **Start now**, which keeps them for the
+person's Session after the run. Then the checks above run again: a refusal at this moment stops the run with
 `start-refused` and the reason, in the journal and as a notice in the Session that asked from a chat. keep-awake starts
 only with the real start. **Stop** (and Force stop) on a waiting run cancels it: `start-cancelled`, the Orchestrator
 untouched. **Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background
@@ -330,7 +333,8 @@ address of remote `origin` ([ADR-0053](../adr/0053-several-screens-on-one-projec
 runs before it asks. So while both Machines answer, two starts of one key at once may both be refused, but do not both go. A Machine that
 is not connected, or gives no answer within 3 seconds, counts as `unasked`, and then both runs can go. The question goes whether or not
 access for Linked machines is on: the answer carries only the Epic and the key of each run. A queue asks about all its Epics at
-the start, and about each later Epic again when the run reaches it, as the other run may have started meanwhile.
+the start, and about each later Epic again when the run reaches it, as the other run may have started meanwhile. A run that
+[goes on after a restart of the app](autopilot-faults.md#after-a-restart-of-the-app) asks again too.
 
 **A queue in one run.** A run over several Epics is still one run: one journal, one Run mode, one Orchestrator taken
 once. The rule that moves it to the next Epic is a pure function of the stop reason and the Epic's Tickets

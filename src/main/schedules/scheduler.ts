@@ -11,17 +11,20 @@
 //   ON_TIME_MS late) is a run. At the start of main, on the system's `resume` and for a timer that came late: when the
 //   latest of them is at most CATCH_UP_MS old, one catch-up run for it and one line «Missed (N)» for the others; older,
 //   one line «Missed (N)» and an Attention item, and no run. Each date is dealt with once: the Schedule's handledUntil
-//   moves past it before its run starts. On `suspend` the timer stands until `resume`.
+//   moves past it before its run starts, and only once nothing can fail between that and its place in the queue, or its
+//   «Missed» line is written: a failure before leaves the date due, and it is tried again. On `suspend` the timer stands
+//   until `resume`. Dates tried again keep the reason first found for them («worfy closed», «Mac asleep»).
 // - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
-//   (worfy quits), starts nothing. A Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
-//   Project is paused» and no notification; a Run now (runNow, ticket 08), which a person clicks, goes. The rest is
+//   (worfy quits), starts nothing; at the quit such a date gets its line «Missed (1)», worfy closed. A run whose checks
+//   go on past the quit writes its own line in the place of that one: a date has one line. A Project that is paused
+//   (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped: Project is paused» and no notification; a Run now (runNow, ticket 08), which a person clicks, goes. The rest is
 //   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
 //   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
 // - A run goes at most RUN_LIMIT_MS from its start by the clock: then its turn is interrupted, and a minute later
 //   (TIMEOUT_GRACE_MS) it is stopped if the turn has not ended; the outcome is Timed out (ScheduledRuns.timeOut).
 // - FAILURES_TO_PAUSE runs in a row that ended Error or Timed out pause the Schedule «after 3 failed runs» with an
 //   Attention item and a notification. A Done, a Needs you or an Interrupted ends the row; a Skipped or a Missed line
-//   neither counts nor ends it: no run went.
+//   neither counts nor ends it: no run went. A Resume starts the count anew (Schedule.resumedAt).
 // - keep-awake of the type 'prevent-app-suspension' (as src/main/autopilot/power.ts holds one) for each run, from its
 //   start to its end, never between runs.
 // - A Schedule whose rule has no date left (Once, COUNT, UNTIL) is Finished once its last date is dealt with: the store
@@ -72,7 +75,8 @@ const BATCH = 500
 /** What the scheduler asks of the scheduled runs (ScheduledRuns, run.ts). */
 export interface SchedulerRuns {
   running(scheduleId: string): boolean
-  start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted>
+  /** `lineId`: the id of the run's line in the history; without it, a new one. */
+  start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number, lineId?: string): Promise<RunStarted>
   timeOut(scheduleId: string, graceMs?: number): Promise<void>
   afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted>
   tell(scheduleId: string, notice: Extract<RunNotice, { kind: 'missed-long' | 'paused-after-failures' }>, revision: string): void
@@ -172,11 +176,14 @@ const failed = (line: ScheduledRun): boolean => line.outcome?.kind === 'error' |
 /** Whether a line is a run that went (or tried to): a Skipped or a Missed one is not. */
 const ran = (line: ScheduledRun): boolean => line.outcome !== null && line.outcome.kind !== 'skipped' && line.outcome.kind !== 'missed'
 
-/** How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first). */
-export function failuresInRow(history: readonly ScheduledRun[]): number {
+/**
+ * How many runs in a row ended Error or Timed out, from the newest line of `history` (newest first); those that ended
+ * by `resumedAt`, the last Resume, do not count.
+ */
+export function failuresInRow(history: readonly ScheduledRun[], resumedAt = -Infinity): number {
   let count = 0
   for (const line of history) {
-    if (!ran(line)) continue
+    if (!ran(line) || (line.endedAt !== null && line.endedAt <= resumedAt)) continue
     if (!failed(line)) return count
     count += 1
   }
@@ -199,6 +206,13 @@ export class ScheduleScheduler {
   private queue: Promise<void> = Promise.resolve()
   /** How many launches of each Schedule wait their turn in the queue or are starting: Run now is refused meanwhile. */
   private readonly waiting = new Map<string, number>()
+  /**
+   * The dates dealt with whose launch is not over: stop() finds here those that have no line yet. `lineId` is the id of
+   * the date's one line, whoever writes it: stop() («Missed») or the run.
+   */
+  private readonly launching = new Set<{ scheduleId: string; plannedAt: number; lineId: string }>()
+  /** Why the dates of a Schedule from `first` on were missed, as first found: kept until they are dealt with. */
+  private readonly reasons = new Map<string, { first: number; reason: MissedReason }>()
   /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
   private failedAt: number | null = null
   private unsubscribe: (() => void) | null = null
@@ -267,12 +281,27 @@ export class ScheduleScheduler {
     }
   }
 
-  /** On will-quit: no timer any more; the runs under way go to their end. */
+  /**
+   * On will-quit: no timer any more; the runs under way go to their end. A date whose run waits its turn, or is checked
+   * before its line is written, gets its «Missed» line now: the process may be gone before its turn comes.
+   */
   stop(): void {
     this.started = false
     this.clear()
     this.unsubscribe?.()
     this.unsubscribe = null
+    const schedules = this.launching.size === 0 ? [] : this.list()
+    for (const { scheduleId, plannedAt, lineId } of this.launching) {
+      const schedule = schedules.find(({ id }) => id === scheduleId)
+      if (schedule === undefined || schedule.paused !== null) continue
+      try {
+        if (this.deps.store.history(scheduleId).some((line) => line.kind !== 'run now' && line.plannedAt === plannedAt)) continue
+        this.missed(schedule, plannedAt, 1, 'worfy closed', this.deps.now(), lineId)
+      } catch (error) {
+        this.log(`[schedules] ${scheduleId}: the date missed at the quit could not be written`, error)
+      }
+    }
+    this.launching.clear()
   }
 
   /** The Mac goes to sleep: the timer stands. */
@@ -423,31 +452,46 @@ export class ScheduleScheduler {
 
   /** The dates of one Schedule found due; answers whether a run was queued. */
   private dealWith(schedule: Schedule, { count, first, latest }: DueDates, now: number, from: TickSource): boolean {
-    // Dealt with before anything else: a date never gets a second run, whatever comes next.
-    this.deps.store.markHandled(schedule.id, latest)
+    // Dealt with only after what may fail (the history, the «Missed» line), or the date would be lost; and right before
+    // its run is queued, which cannot fail: a mark that fails queues nothing, so a date never gets a second run.
+    const handled = (): void => {
+      this.deps.store.markHandled(schedule.id, latest)
+      this.reasons.delete(schedule.id)
+    }
+    // A try after a failed one comes from the timer: the reason is the one its first try found.
+    const kept = this.reasons.get(schedule.id)
+    const reason: MissedReason = kept?.first === first ? kept.reason : from === 'start' ? 'worfy closed' : 'Mac asleep'
+    this.reasons.set(schedule.id, { first, reason })
     if (this.deps.store.stateOf(schedule) === 'Needs Accept') {
       // Its consent is gone, and the newest line says so already: one «consent lost» is enough until the next Accept.
       const [newest] = this.deps.store.history(schedule.id)
-      if (newest?.outcome?.kind === 'skipped' && newest.outcome.reason === 'consent lost') return false
+      if (newest?.outcome?.kind === 'skipped' && newest.outcome.reason === 'consent lost') {
+        handled()
+        return false
+      }
     }
     if (from === 'timer' && count === 1 && now - latest <= ON_TIME_MS) {
+      handled()
       this.enqueue(schedule, 'scheduled', latest)
       return true
     }
-    const reason: MissedReason = from === 'start' ? 'worfy closed' : 'Mac asleep'
     if (now - latest <= CATCH_UP_MS) {
       if (count > 1) this.missed(schedule, first, count - 1, reason, now)
+      handled()
       this.enqueue(schedule, 'catch-up', latest)
       return true
     }
     const line = this.missed(schedule, first, count, reason, now)
+    handled()
     this.deps.runs.tell(schedule.id, { kind: 'missed-long', count }, line.id)
     return false
   }
 
-  /** A line «Missed (N)». */
-  private missed(schedule: Schedule, first: number, count: number, reason: MissedReason, now: number): ScheduledRun {
-    const line: ScheduledRun = { ...emptyLine(first, 'scheduled'), endedAt: now, outcome: { kind: 'missed', reason, count } }
+  /** A line «Missed (N)»; dates tried again after a failed mark keep the one line they have, and its reason. */
+  private missed(schedule: Schedule, first: number, count: number, found: MissedReason, now: number, lineId?: string): ScheduledRun {
+    const written = this.deps.store.history(schedule.id).find((each) => each.outcome?.kind === 'missed' && each.plannedAt === first)
+    const reason = written?.outcome?.kind === 'missed' ? written.outcome.reason : found
+    const line: ScheduledRun = { ...emptyLine(first, 'scheduled', written?.id ?? lineId), endedAt: now, outcome: { kind: 'missed', reason, count } }
     this.deps.store.putRun(schedule.id, line)
     this.log(`[schedules] ${schedule.id}: missed ${count} (${reason})`)
     return line
@@ -455,20 +499,25 @@ export class ScheduleScheduler {
 
   /** Queues the run; it holds the count of flight() due() took, and gives it back once no run of it is under way. */
   private enqueue(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): void {
-    this.queue = this.inTurn(schedule, () => this.launch(schedule, kind, plannedAt)).then(
-      () => undefined,
-      (error: unknown) => this.log(`[schedules] ${schedule.id}: the run could not start`, error),
-    )
+    const date = { scheduleId: schedule.id, plannedAt, lineId: randomUUID() }
+    this.launching.add(date)
+    this.queue = this.inTurn(schedule, () => this.launch(schedule, kind, plannedAt, date.lineId))
+      .then(
+        () => undefined,
+        (error: unknown) => this.log(`[schedules] ${schedule.id}: the run could not start`, error),
+      )
+      .finally(() => this.launching.delete(date))
   }
 
   /**
    * One run: the pause of the Project (not for a Run now), keep-awake, the run, its 2 hours, the failures in a row at its
    * end. Answers whether the run is under way (then its end gives back the count of flight()); when it is not, why
-   * nothing was started at its turn, with no line written, or null when it wrote its line.
+   * nothing was started at its turn, with no line written, or null when it wrote its line. `lineId`: the id of the
+   * date's line (`launching`); a Run now has none.
    */
-  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<Launch> {
+  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number, lineId?: string): Promise<Launch> {
     // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
-    // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
+    // the person pause or delete the Schedule. The date stays dealt with (at a quit stop() wrote its line); nothing starts.
     if (!this.started) return { underWay: false, notStarted: QUITTING }
     const schedule = this.list().find((each) => each.id === due.id)
     if (schedule === undefined || schedule.paused !== null) {
@@ -476,11 +525,11 @@ export class ScheduleScheduler {
       return { underWay: false, notStarted: 'The schedule was paused or deleted before its run started' }
     }
     if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
-      this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
+      this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind, lineId), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
       return { underWay: false, notStarted: null }
     }
-    return this.underWay(schedule, () => this.deps.runs.start(schedule.id, kind, plannedAt))
+    return this.underWay(schedule, () => this.deps.runs.start(schedule.id, kind, plannedAt, lineId))
   }
 
   /**
@@ -521,9 +570,9 @@ export class ScheduleScheduler {
   private ended(scheduleId: string, line: ScheduledRun): void {
     if (!failed(line)) return
     try {
-      if (failuresInRow(this.deps.store.history(scheduleId)) < FAILURES_TO_PAUSE) return
       const before = this.deps.store.list().find((each) => each.id === scheduleId)
       if (before === undefined || before.paused !== null) return
+      if (failuresInRow(this.deps.store.history(scheduleId), before.resumedAt) < FAILURES_TO_PAUSE) return
       this.deps.store.pause(scheduleId, { kind: 'failures' })
       this.log(`[schedules] ${scheduleId}: paused after ${FAILURES_TO_PAUSE} failed runs`)
       this.deps.runs.tell(scheduleId, { kind: 'paused-after-failures' }, line.id)
@@ -540,8 +589,8 @@ export class ScheduleScheduler {
 }
 
 /** A line of history before anything happened to it. */
-function emptyLine(plannedAt: number, kind: ScheduledRun['kind']): ScheduledRun {
-  return { id: randomUUID(), plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+function emptyLine(plannedAt: number, kind: ScheduledRun['kind'], id: string = randomUUID()): ScheduledRun {
+  return { id, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
 }
 
 /** The system's sleep, as Electron's powerMonitor tells it. */

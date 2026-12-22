@@ -81,7 +81,7 @@ fails, "The Ticket file could not be read" shows with the reason, and the text r
 |---|---|
 | `Done` | Done Tickets, folded into one stack with their numbers until "Expand" opens it |
 | `Level 1`, `Level 2`, … | The rest, by dependency. Level 1 has no blocker that is not done, apart from blockers in `Needs attention` |
-| `Needs attention` | Tickets whose blocking cannot be read: a "Blocked by" that is not a list, is empty or is not there at all, a blocker outside the Epic, a cycle. The card's line names the reason |
+| `Needs attention` | Tickets whose blocking cannot be read: a "Blocked by" that is not a list (a range such as `02-05` is not one: write `02, 03, 04, 05`), is empty or is not there at all, a blocker outside the Epic, a cycle. The card's line names the reason |
 
 An arrow goes from a blocker to the Ticket it blocks. It is dashed while the blocker is not done, and pale until it lies on
 the lit chain of a hovered or selected Node. The arrow of a done blocker is solid and is drawn only while lit. An arrow is
@@ -120,7 +120,9 @@ with the prepared items of its Ticket, and the owner passes or fails it there.
   other members are all done counts as no cycle.
 - Every blocker is done in the checkout. A blocker done only in an unmerged worktree branch is not done yet.
 - No file of its trail section overlaps a held file. Tickets in work and Tickets done only in a branch hold their files,
-  and so does each Ticket already taken into this Wave, in number order. An entry that ends in `/` holds its whole folder.
+  and so does each Ticket already taken into this Wave, in number order. An entry that ends in `/`, `/*` or `/**` holds its
+  whole folder, and any other glob (`src/*.ts`, `docs/{link,canvas}.md`) holds what it matches. Two globs overlap when some
+  file could match both; a part worfy does not work out, such as `[ab]`, counts as any text, so in doubt the Ticket waits.
 - Its worktree branch, if it has one, was read. An open Ticket whose branch read failed may be claimed there: it is not in
   the Wave and holds its files until a read of the branch works.
 
@@ -187,9 +189,14 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   Without them the defaults are `## Where in code`, `## Done when` and `manual`, and the older Russian names are read too.
   A manual item's mark is read in three forms whatever the Profile names: the Profile's own, `manual` and the older
   Russian `вручную`. So `(manual)` is a manual item in a Project whose Profile names `вручную`, and the other way round.
+- **The files of the trail section** are read by the rules of the Harness (`harness/bin/TICKETS.md`, "Trail"): the paths,
+  folders and globs in backticks on its list items. A line suffix (`:12-20`) is dropped. A span with a space, or
+  with neither `/` nor `.` (`ready()`), is no file. An item that starts with `Read only` or `Read-only`, up to a colon,
+  names files the Ticket only reads: neither they nor those of its nested items count. Code blocks are skipped.
 - **Reads follow changes.** A file event under the Tickets root leads to one full `epic-status` after 300 ms of quiet, and
   at the latest 1 s after the first event of a series. worfy then reads and parses again only the Ticket files whose
-  mtime or size changed since its last read; the others keep their last parse. When the list is read from the main branch, a file event alone
+  mtime or size changed since its last read; the others keep their last parse. A Ticket file, or an Epic's folder of
+  them, that cannot be read for a moment keeps its last parse too, so its Ticket still holds its files. When the list is read from the main branch, a file event alone
   reads nothing again: the list is read again when that branch moves (a fetch, a merge). Reads never overlap. In Full mode the git refs and the worktree list
   are watched too, and only branches whose head moved are read again, all of them in one `epic-status` run (`--ref` once
   per branch); an older Harness that reads one branch a run gets one run per branch, four at a time, and so does a run
@@ -485,7 +492,8 @@ list, because it notified of it itself. A click on a Linked machine's note opens
 - **The branch of a Ticket** is its `Branch:` line, else `<epic>/<NN>`. Its head is the open PR's head, else the local branch's.
 - **Marks have two stores, both only read here.** They are the commit statuses of the PR's head commit, except in Silent mode
   and in Full mode with `workflow.finish` `local-green` and no `origin`, where they are in
-  `<Harness home>/runs/<project>/marks/<epic>-<NN>.json`. A broken file counts as no marks, and the log says why once. The
+  `<Harness home>/runs/<project>/marks/<epic>-<NN>.json`, with the number spelled as in the Ticket file's name (`007-x.md`:
+  `007`). A broken file counts as no marks, and the log says why once. The
   read of commit statuses carries no description, so a `skipped` mark there reads as `success`, and the stepper draws a skipped
   Check apart only from the file.
 - **Recomputing.** The Stages are computed on every change of a Ticket's fields (an edit of its text alone does not count)

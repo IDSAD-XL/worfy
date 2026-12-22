@@ -466,6 +466,27 @@ describe('a run accepted while the Orchestrator is busy waits for it (worfy-auto
     expect(h.messages(true)).toEqual([WAVE_1])
   })
 
+  it('waits for a held queue as well, though no turn will come of it by itself; once the person takes the message out, the run starts', async () => {
+    holdWaveTurn()
+    const h = harness({ unattended: 'autopilot-waves-held' })
+    const session = await personInTurn(h)
+    session.send('then this')
+    await session.interrupt()
+    h.releases.release('turn')
+    await until(() => session.state === 'idle', 'the interrupted turn to end')
+    expect(session.queued().paused).toBe(true)
+    expect(await h.autopilot.start(PROJECT, EPIC)).toMatchObject({ status: 'waiting', waitingFor: 'orchestrator', busy: { turn: false, queued: 1, tasks: [] } })
+    // Give a run that would not wait the time to start.
+    await new Promise((done) => setTimeout(done, 50))
+    expect(await h.kinds()).toEqual(['run-started', 'orchestrator-busy'])
+    expect(h.requests.map((request) => request.unattended)).toEqual([false])
+
+    session.removeQueued(session.queued().items[0]?.id ?? '')
+    await waveOne(h)
+    expect((await h.kinds()).slice(0, 4)).toEqual(['run-started', 'orchestrator-busy', 'orchestrator-free', 'wave-started'])
+    expect(h.messages(false)).toEqual(['how is it going?'])
+  })
+
   it('Stop cancels a waiting run: run-stopped start-cancelled; the Session was not started again and its queue is where it was', async () => {
     const h = harness()
     const session = await personInTurn(h)

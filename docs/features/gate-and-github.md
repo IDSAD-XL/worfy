@@ -70,7 +70,7 @@ scripts run only when `root_if` of the registry entry matches a changed path, or
 **The cache.** A package whose scripts all passed is remembered by a fingerprint: HEAD, the paths of the package and its
 workspace dependencies, the uncommitted diff of those paths and the content of its untracked files. The same fingerprint
 with the same scripts, on the same worktree and profile, is answered from the cache without running anything. Only green is
-cached, so a red script always runs again.
+cached, so a red script always runs again. A run during which the worktree changed adds nothing to the cache (see `tree` below).
 
 **The output.**
 
@@ -125,15 +125,26 @@ lies. The entry with the longest `match` prefix wins. Each worktree has a tag, t
 **Two kinds of record.** Markers hold a state across runs: `red-<key>-<tag>` and `unverified-<key>-<tag>`, read by the hook `Stop`
 and by worfy, and `nokey-<kind>-<tag>-<session>`, read by the hook. The verdict file `verdict-<tag>.json` is the outcome of the last
 run, a machine contract for worfy whose fields do not depend on the wording of the verdict lines: outcome, profile, worktree, key,
-head, exit code, time, reason (one line in English for `unverified` and `none`), timings, the run id `run`, and `tree`. `tree` is
+head, exit code, time, reason (one line in English for `unverified` and `none`, and for any outcome when the worktree changed during the run), timings, the run id `run`, and `tree`. `tree` is
 a fingerprint of what the worktree held as the run started: HEAD, uncommitted changes and untracked files git does not ignore.
 It is `null` with no commit yet, or when an untracked entry cannot be read as a file (a nested git repository, a file without
 read permission): such a verdict is never current. An untracked symbolic link counts by its target, as git records a link, and
 is never followed, so a broken one does not keep the worktree from a current verdict.
+
+**A worktree that changed during the run.** Right before it writes the outcome down, the Gate counts the fingerprint a second time and
+compares three things of each tracked and untracked file: its size, the time of its last write (mtime) and the time of its last change
+(ctime). A fingerprint that differs, or a file written or changed meanwhile, means that the scripts may have seen other content than `tree`
+names. Then `tree` is `null`, the reason is `the worktree changed during the run` with the first
+such file, and `bin/verify` answers `stale`. The times also catch a file edited and put back before the end, whose two fingerprints
+are equal, and the ctime catches it when the mtime was put back too (`cp -p`, `mv` of a backup over the file). They cannot tell such a file
+from one that a script wrote again with the same content or whose mode it set again, so a check script that does this to a tracked file on
+each run never gets a current verdict. A file that was created and removed during the run leaves no trace and does not count.
+
 A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
 stays only when another process holds it open on Windows, when a run was killed with SIGKILL, or when a run ended before that
-point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. One more marker is about the
-main branch of a repository, not a worktree: `main-red-<key>.json`. The gate does not write it. The Harness script `land` writes it
+point. That same run first writes its start marker `started-<tag>.json`, `{run, at}`, over the one of the run before. It also
+removes the marker and the verdict file of every other worktree that no longer exists; those of an existing one stay, whatever their
+age. One more marker is about the main branch of a repository, not a worktree: `main-red-<key>.json`. The gate does not write it. The Harness script `land` writes it
 each time it reads the CI push runs of the main branch and finds the branch red: the commit, the PR that broke it (or `null`), since
 when, the run's URL, the line it prints for the Orchestrator, and when the file was written. worfy can read it by the Project's root (`readMainRed` in `src/main/gate/state.ts`), under
 the same key as the gate's own markers. No screen shows it; the Autopilot reads it before it continues or sets aside a stuck
@@ -147,11 +158,16 @@ verdict's `green`, `red`, `unverified` or `none` only when that verdict is about
 
 - `interrupted`: a run began after the verdict and wrote none. Its start marker has another `run` and is not older than the verdict, or there is a marker and no verdict file.
 - `stale`: the verdict's `tree` is not the worktree's now, the verdict has no `tree`, it names another worktree, or it is of another profile than `--profile`.
-- `missing`: there is no verdict file and no start marker.
+- `missing`: there is no verdict file and no start marker, or the folder is not in a git worktree.
 
 So an older green after a stopped or killed run, or after an edit, is never green. `--json` prints
-`{outcome, current, run, at, head, steps, cached, reason, profile}`. `current` is true only when the worktree, the `tree` and the
+`{outcome, current, run, at, head, steps, cached, reason, profile, worktree}`. `current` is true only when the worktree, the `tree` and the
 start marker's `run` all match. The exit code is 0 for a current green, 2 for red and 3 for anything else.
+`worktree` is the root of the worktree the answer is about, as `git rev-parse --show-toplevel` prints it: the one that holds `<path>`, or the
+current folder without `-C`. It is `null` outside git. The Harness rules pass `-C <worktree>` and compare this field with the path
+`git worktree list` gives the worktree they check: an answer about another one is not green, like `stale`. What is green is defined once, in
+`harness/hooks/rules/common.md`; the agents and skills name that section. A folder without `.git` inside the main checkout is on no line of
+that list, although `git rev-parse --show-toplevel` answers there with the main checkout.
 
 **The launcher.** A hook command that named `node` would fail with 127 where node is not on the PATH, and the verdict of an earlier
 run would stay. So the hooks call `gate.sh`, which looks on the PATH, then in `/opt/homebrew/bin` and `/usr/local/bin`, then in
@@ -650,9 +666,12 @@ inactive, and its tooltip says why.
 1. The red marker of the worktree.
 2. The unverified marker.
 3. The verdict file. It is not taken when it is about another worktree or another commit than the worktree's HEAD now, so a new
-   commit sets an older verdict aside.
+   commit sets an older verdict aside. A green one shows only while `bin/verify` would answer `green` with `current: true`: its `run` is
+   the one of the start marker, and its `tree` is the fingerprint of the worktree now. After an edit without a commit, during a new run,
+   or for a file of an older Gate without these fields, the chip is `gate: no data`. Red and `unverified` show without that check.
 4. The last Gate line in the transcripts of the Sessions started in that worktree. It counts only from a Bash call that ran the Gate
-   about that worktree, or from hook output. A line quoted in a prompt or printed by another command does not count.
+   about that worktree, or from hook output. A line quoted in a prompt or printed by another command does not count. A green line
+   counts only when the Gate left neither a verdict file nor a start marker for the worktree, as a Gate older than these files does.
 
 A marker goes first because a run that checked nothing does not clear it: after a red run, "nothing ran" leaves the worktree red.
 
@@ -687,15 +706,15 @@ does not work (HTTP 401), gh without any token, or an organization's SAML enforc
 keyboard focus, opens a card with one line — the reason of the Project's [GitHub access](#github-access) row — and
 **Open Health check**, which opens Settings → Health. The failure goes to Health check too.
 
-**How fresh.** The renderer subscribes while the window has focus and the Project has a badge, with the Ticket branches in work; main
-sends the checks at once, and then only when they changed. Main reads them again when a file of the Gate's state changes (within 1
-second), when a transcript changes (at most once per 10 seconds: an agent may have committed or run the Gate), when the window gets
-focus or the branches change, and every 30 seconds in any case, which also finds a worktree or a branch changed by
-hand. A window without focus asks nothing, but for one answer when its first badge appears or the branches change. A Linked machine
-with a worfy that does not push is asked every 10 seconds while the window has focus. Each read
-reads the Gate's files and `git worktree list` again, while main lists the PRs with gh at most once per 60 seconds per folder asked,
-whatever the rate of reading: a change on GitHub shows within 90 seconds. After a failure the interval doubles, up to 32 minutes, and
-the first success brings it back to 60 seconds.
+**How fresh.** The renderer subscribes while the window has focus and the Project has a badge, with the Ticket branches in work; main sends
+the checks at once, and then only when they changed. Main reads them again when a file of the Gate's state changes (within 1 second), when
+a transcript changes (at most once per 10 seconds: an agent may have committed or run the Gate), when the window gets focus or the branches
+change, and every 30 seconds in any case, which also finds a worktree or a branch changed by hand. A window without focus asks nothing, but
+for one answer when its first badge appears or the branches change. A Linked machine with a worfy that does not push is asked every 10
+seconds while the window has focus. Each read reads the Gate's files and `git worktree list` again, and for each worktree whose green
+verdict names its HEAD and the last run it starts `git diff` and `git ls-files` for the fingerprint, without waiting for them in the main
+thread. Main lists the PRs with gh at most once per 60 seconds per folder asked, whatever the rate of reading: a change on GitHub shows
+within 90 seconds. After a failure the interval doubles, up to 32 minutes, and the first success brings it back to 60 seconds.
 
 **Old and many PRs.** One read lists the 100 latest PRs in any state. A branch of a Ticket that is in work or was claimed in a branch, and a
 worktree's branch that names a Ticket, are looked up on their own when not in that list: at most 10 such lookups per read, and at most
@@ -776,6 +795,7 @@ Paths are compared with either separator and without regard to letter case, and 
 | The IPC contract, and which worktree or PR a Ticket gets | `src/shared/ipc/checks.ts` |
 | Handlers, what `checks.get` accepts, the app's tracker | `src/main/ipc/checks.ts` |
 | Reading the Gate: registry key, markers, verdict file, transcripts, worktrees | `src/main/gate/state.ts` |
+| The fingerprint of a worktree, counted without blocking main | `src/main/gate/fingerprint.ts` |
 | Where the Gate's folder is | `src/main/harness/locate.ts` |
 | Reading gh: runner, account, tracker, CI and verdict | `src/main/github/prs.ts` |
 | The Project's GitHub account from its Profile | `src/main/workflow/profile.ts` |
@@ -805,6 +825,7 @@ the worktrees. The answer is parsed against its schema, so the extra fields of a
 - `test/unit/pipeline-board.test.tsx`: `Waits: N answers` on Human review only.
 - `test/unit/gate-state.test.ts`, `test/unit/gate-key-spelling.test.ts`, `test/contract/gate-key-agreement.test.ts`: reading the Gate,
   and the registry key agreeing with the Gate's resolver.
+- `test/contract/gate-verify-agreement.test.ts`: over one worktree, the app shows green exactly when `bin/verify` answers green and current.
 - `test/contract/github-prs.test.ts`: CI, the verdict, the tracker's intervals and lookups, the account and the token, what `checks.get` refuses.
 - `test/contract/link-access.test.ts`: `checks.get` from a Linked machine.
 - `test/unit/read-checks.test.ts`: the `in %TEMP%` mark.

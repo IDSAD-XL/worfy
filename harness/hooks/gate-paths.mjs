@@ -88,41 +88,54 @@ export function worktreeTag(worktree) {
 // {run, at} there as a run starts, and bin/verify compares it with the verdict file.
 export const startedFileName = (tag) => `started-${tag}.json`
 
+// The whole output of a git command in the worktree, or null when git failed or wrote more than the
+// limit. Throws when a signal ended git.
+const TREE_OUTPUT_MAX = 1024 ** 3
+function treeOutput(worktree, args, encoding) {
+    const run = spawnSync(git, ["-C", worktree, ...args], { encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: TREE_OUTPUT_MAX, windowsHide: true })
+    if (run.error?.code === "ENOBUFS") return null
+    if (run.signal) throw endedBySignal(`git ${args.join(" ")}`, run.signal)
+    return run.status === 0 ? run.stdout : null
+}
+
 // The fingerprint of what the worktree holds now: HEAD, every uncommitted change to a tracked file
-// (staged or not, a deletion too) and every untracked file git does not ignore, with its content —
-// what the cache of green runs hashes per package (gate.mjs, fingerprint), here for the whole
-// worktree. Binary changes go in whole (--binary), not as "Binary files differ", and no external diff
-// or text conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
+// (staged or not, a deletion too) and every untracked file git does not ignore, with its content.
+// Binary changes go in whole (--binary), not as "Binary files differ", and no external diff or text
+// conversion of the user's git config takes part. A SHA-1 in hex, or null when there is
 // nothing to fingerprint: no commit yet, a git that failed or wrote more than the limit, or an
 // untracked entry that is neither a symbolic link nor readable as a file — a nested git repository
 // git lists as `dir/`, a file without read permission. Such an entry's content would go in by its name
 // only, and an edit inside it would leave the fingerprint as it was. An untracked symbolic link goes in
 // by its target, as git records a link, and is never followed. The gate writes the fingerprint into the
 // verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
-// has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
+// has a current verdict.
+// With `paths` (git pathspecs from the root) it is the key of the cache of green runs (gate.mjs): only
+// what lies under these paths, and the paths themselves. Two things differ there. An untracked entry
+// that cannot be read as a file is left out instead of ending the count: a nested repository would keep
+// its package out of the cache for good. And an untracked symbolic link counts by the content of the
+// file it leads to, which the scripts read.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
-const TREE_OUTPUT_MAX = 1024 ** 3
-export function treeFingerprint(worktree) {
-    const out = (args, encoding) => {
-        const run = spawnSync(git, ["-C", worktree, ...args], { encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: TREE_OUTPUT_MAX, windowsHide: true })
-        if (run.error?.code === "ENOBUFS") return null
-        if (run.signal) throw endedBySignal(`git ${args.join(" ")}`, run.signal)
-        return run.status === 0 ? run.stdout : null
-    }
+// The worfy app counts the same fingerprint with a git it does not wait for; a contract test of the app
+// holds the two together. --no-renames: with `diff.renames=copies` in the user's config the patch would
+// depend on which unchanged files git takes for touched, not on the content alone.
+export function treeFingerprint(worktree, paths = null) {
+    const under = paths ?? []
+    const out = (args, encoding) => treeOutput(worktree, args, encoding)
     const head = out(["rev-parse", "--verify", "--quiet", "HEAD"], "utf8")?.trim()
     if (!head) return null
-    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--"], "buffer")
-    const others = out(["ls-files", "--others", "--exclude-standard", "-z"], "utf8")
+    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "HEAD", "--", ...under], "buffer")
+    const others = out(["ls-files", "--others", "--exclude-standard", "-z", "--", ...under], "utf8")
     if (diff === null || others === null) return null
     const hash = crypto.createHash("sha1")
     hash.update(`${head}\n`)
+    if (paths) hash.update(`scope: ${paths.join(" ")}\n`)
     hash.update(diff)
     for (const file of others.split("\0")) {
         if (!file) continue
         const where = path.join(worktree, file)
         let content
         try {
-            if (fs.lstatSync(where).isSymbolicLink()) {
+            if (!paths && fs.lstatSync(where).isSymbolicLink()) {
                 // A link is its target, as git records it: never followed, so a broken one is fine.
                 content = fs.readlinkSync(where, { encoding: "buffer" })
                 hash.update(`\0${file}\0link\0${content.length}\0`)
@@ -131,11 +144,39 @@ export function treeFingerprint(worktree) {
                 hash.update(`\0${file}\0file\0${content.length}\0`)
             }
         } catch {
+            if (paths) continue
             return null
         }
         hash.update(content)
     }
     return hash.digest("hex")
+}
+
+// When a file was last written or changed: its size, the time of the last write (mtime) and of the last
+// change of the file itself (ctime). A program can set the first time back (`cp -p`, `mv` of a backup
+// over the file), not the second. Empty for one that is gone, and for a
+// folder (a submodule, a nested repository), whose time says nothing of the files in it.
+function writeStamp(file) {
+    try {
+        const info = fs.lstatSync(file, { bigint: true })
+        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs} ${info.ctimeNs}`
+    } catch {
+        return ""
+    }
+}
+
+// The write stamps of every tracked file and every untracked one git does not ignore, by path; null
+// when git does not answer. A file edited and put back as it was has the content of before, so two
+// fingerprints do not tell, but another time: firstWritten finds it. Throws when a signal ended git.
+export function writeStamps(worktree) {
+    const files = treeOutput(worktree, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], "utf8")
+    return files === null ? null : new Map(files.split("\0").filter(Boolean).map((file) => [file, writeStamp(path.join(worktree, file))]))
+}
+
+// The first of these files written or removed since its stamp was taken, or null.
+export function firstWritten(worktree, stamps) {
+    for (const [file, stamp] of stamps) if (writeStamp(path.join(worktree, file)) !== stamp) return file
+    return null
 }
 
 // The path the registry knows a repository by: the folder that holds its common git directory.

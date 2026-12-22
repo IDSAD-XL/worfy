@@ -220,7 +220,9 @@ when its last screen leaves, so one opened only from that Linked machine ends wi
 **What no level opens:**
 
 - Anything outside the Projects of this Machine. A path is judged by its real path, so `..`, a symbolic link out of a
-  Project or another spelling of a folder does not pass.
+  Project or another spelling of a folder does not pass. On Windows a UNC or device path (`\\host\share\…`) outside
+  the Projects is refused by its text, before the file system is asked: asking would make Windows hand that host the
+  user's credentials. A Project that is itself on a share or a mapped drive stays reachable.
 - Actions that need this desktop: a native dialog or the OS shell.
 - The state of this screen: the active Project, the menu, Limits, the link settings and the pairing code.
 - A Project local to this Machine (the Demo project). A Linked machine does not see it, and a call that names it is

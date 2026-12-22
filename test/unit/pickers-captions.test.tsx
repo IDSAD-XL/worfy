@@ -331,7 +331,7 @@ describe('the line of a model switch in the model list', () => {
   })
 
   it('the default setting: no line under the model the Session runs (its init model), a line under the other', async () => {
-    await mountWith(ESTIMATE, CONTEXT, { model: null, init: 'claude-opus-5-5' })
+    await mountWith(ESTIMATE, CONTEXT, { model: null, init: 'claude-opus-5-6' })
     const { opus, sonnet, '': fallback } = rows()
     expect(opus?.title).toBe('')
     expect(opus?.textContent).toBe('Opus')

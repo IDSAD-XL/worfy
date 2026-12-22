@@ -238,7 +238,7 @@ export class OrchestratorContinue {
 
   private entry(projectId: string, sessionId: string, vendor: VendorId): Entry {
     const send = (id: string, text: string): void => {
-      this.deps.session(id).send(text)
+      this.deps.session(id).send(text, [], { own: true })
     }
     const timing = {
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
@@ -458,7 +458,7 @@ export class OrchestratorContinue {
 
   private send(entry: Entry, session: ReturnType<OrchestratorContinueDeps['session']>, text: string): boolean {
     try {
-      session.send(text)
+      session.send(text, [], { own: true })
       return true
     } catch (error) {
       console.warn(`[orchestrator] ${entry.projectId}: could not send the continuation`, error)

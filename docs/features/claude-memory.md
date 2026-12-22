@@ -170,9 +170,10 @@ Memory is written only in a Session with a person. Put the note into your report
 The user then decides what to keep and tells an agent to remember it in a Session of their own.
 
 - **What is refused.** Write, Edit, MultiEdit and NotebookEdit with a path in a memory folder, however it is spelled
-  (`..`, a relative path, a link, another letter case, Windows device paths and shares of this Machine); and a Bash or
-  PowerShell command whose text names a memory folder, also through `~`, `$HOME` and their Windows forms. The command is
-  not read further, so one that only reads a memory folder it names is refused too. The tools Read and Grep are not.
+  (`..`, a relative path, a link, another letter case, Windows device paths and shares of this Machine); and a command of
+  Bash, PowerShell or Monitor whose text names a memory folder, also through `~`, `$HOME` and their Windows forms. The
+  command is not read further, so one that only reads a memory folder it names is refused too. The tools Read and Grep
+  are not.
 - **Which folders.** The memory folder of every repository, not only the run's own.
 - **A stopped run.** Whether a person is at the Session is read at every tool call. When a stopped run gives its Session
   back to the user in the same process, memory is written there again at once.

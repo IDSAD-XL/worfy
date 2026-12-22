@@ -54,6 +54,12 @@ describe('manual checks of a Ticket', () => {
     expect(manualChecks(fenced)).toEqual([{ text: 'real', checked: false }])
   })
 
+  it('ends a code block only at its own fence: a ~~~ line inside a ``` block is text of the block', () => {
+    const inside = '~~~\n- [ ] (вручную) in a fence\n~~~\n- [ ] (вручную) still in it'
+    expect(manualChecks(ticket(`\`\`\`md\n${inside}\n\`\`\`\n- [ ] (вручную) real`))).toEqual([{ text: 'real', checked: false }])
+    expect(manualChecks(ticket('````md\n```\n- [ ] (вручную) in a fence\n```\n````\n- [ ] (вручную) real'))).toEqual([{ text: 'real', checked: false }])
+  })
+
   it('reads CRLF files', () => {
     const markdown = ticket('- [ ] (вручную) first,\n  second').replace(/\n/g, '\r\n')
     expect(manualChecks(markdown)).toEqual([{ text: 'first, second', checked: false }])

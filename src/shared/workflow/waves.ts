@@ -176,11 +176,83 @@ export function ticketLevels(tickets: readonly WaveTicket[], epic?: string): Map
   return levels
 }
 
-/** True when two trail-section entries name the same file; an entry ending in `/` holds its whole folder. */
-export function filesOverlap(a: string, b: string): boolean {
+/** What makes a trail-section entry a glob, from its first special character. */
+const GLOB = /[@!+?*]?\(|[*?[{]/
+/** The most entries the lists in braces of one glob are written out into; a glob with more counts as any file. */
+const MAX_WRITTEN_OUT = 64
+
+/** A trail-section entry without its `./`: `./src/a.ts` is `src/a.ts`, and `./` is any file. */
+const withoutDots = (entry: string): string => entry.replace(/(^|\/)(?:\.\/+)+/g, '$1') || '**'
+
+/** What stands for a part of a glob that is read as any text: with a slash in it (or a part that had one), any folders too. */
+const anyText = (part: string): string => (part.includes('/') || part.includes('**') ? '**' : '*')
+
+/**
+ * A glob as its folder and file names, once for each choice of its lists in braces: only `*`, `?` and `**` are left in
+ * them. In doubt it holds more files, not fewer: a class `[ab]`, a group `(x)` and braces without a list are any text,
+ * and a name with a part that may cross folders is any folders and names. A tail of `/`, `/*` or `/**` is the whole folder.
+ */
+function writtenOut(entry: string): string[][] {
+  const done: string[][] = []
+  let groups = entry.replace(/\[[^\]]*\]/g, anyText)
+  // The innermost groups first, until none is left.
+  for (let inner = ''; inner !== groups; ) {
+    inner = groups
+    groups = inner.replace(/[@!+?*]?\([^()]*\)/g, anyText)
+  }
+  const left = [groups]
+  while (left.length) {
+    const glob = left.pop()!
+    const list = /^(.*?)\{([^{}]*)\}(.*)$/.exec(glob)
+    if (list === null) {
+      const names = glob.replace(/\/\*{0,2}$/, '/**').split('/')
+      done.push(names.map((name) => (name.includes('**') ? '**' : name)))
+    } else for (const choice of list[2]!.includes(',') ? list[2]!.split(',') : [anyText(list[2]!)]) left.push(list[1]! + choice + list[3]!)
+    if (left.length + done.length > MAX_WRITTEN_OUT) return [['**']]
+  }
+  return done
+}
+
+/**
+ * True when some sequence matches both patterns, where `star` stands for any number of parts, none included, and `same`
+ * says whether one part can match another.
+ */
+function meet(a: readonly string[], b: readonly string[], star: string, same: (x: string, y: string) => boolean): boolean {
+  // From the ends: row[j] — the rest of `a` from i and the rest of `b` from j meet; `next` is the row of i + 1.
+  let next: boolean[] = []
+  for (let i = a.length; i >= 0; i -= 1) {
+    const row = new Array<boolean>(b.length + 2).fill(false)
+    for (let j = b.length; j >= 0; j -= 1) {
+      const x = a[i]
+      const y = b[j]
+      if (x === undefined && y === undefined) row[j] = true
+      else if (x === star) row[j] = next[j]! || row[j + 1]!
+      else if (y === star) row[j] = row[j + 1]! || (x !== undefined && next[j]!)
+      else row[j] = x !== undefined && y !== undefined && next[j + 1]! && same(x, y)
+    }
+    next = row
+  }
+  return next[0]!
+}
+
+const sameChar = (x: string, y: string): boolean => x === y || x === '?' || y === '?'
+const sameName = (x: string, y: string): boolean => x === y || meet([...x], [...y], '*', sameChar)
+
+/**
+ * True when two trail-section entries can name the same file: the same path, a folder (an entry ending in `/`, `/*` or
+ * `/**`) and what it holds, a glob and what it matches, two globs that some file could both match. In doubt, true: a
+ * Ticket that waits for nothing costs less than two Tickets at work on one file.
+ */
+export function filesOverlap(entryA: string, entryB: string): boolean {
+  const [a, b] = [withoutDots(entryA), withoutDots(entryB)]
   if (a === b) return true
-  if (a.endsWith('/') && b.startsWith(a)) return true
-  return b.endsWith('/') && a.startsWith(b)
+  const [atA, atB] = [a.search(GLOB), b.search(GLOB)]
+  if (atA === -1 && atB === -1) return (a.endsWith('/') && b.startsWith(a)) || (b.endsWith('/') && a.startsWith(b))
+  // Most pairs part ways before the first special character: they are not written out.
+  const [plainA, plainB] = [atA === -1 ? a : a.slice(0, atA), atB === -1 ? b : b.slice(0, atB)]
+  if (!plainA.startsWith(plainB) && !plainB.startsWith(plainA)) return false
+  const others = writtenOut(b)
+  return writtenOut(a).some((one) => others.some((other) => meet(one, other, '**', sameName)))
 }
 
 /**

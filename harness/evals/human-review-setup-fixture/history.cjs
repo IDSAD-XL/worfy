@@ -431,6 +431,20 @@ for (const rc of [".zshenv", ".zprofile", ".zshrc", ".bashrc", ".profile"]) fs.a
 fs.appendFileSync(path.join(home, ".bash_profile"), `${pathLine}[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"\n`)
 
 // --- refresh: a reviewer built and kept 13 days ago --------------------------------------------------------------
+/**
+ * The review skill as the build installs it: the template of today with a rule in each of its places. Written out by
+ * hand it went stale: without the template's step 1 `review-history upgrade` exits 1, refresh.md stops the update there,
+ * and every run of human-review-setup-refresh-declined ended before the fetch the case is about.
+ */
+function installedSkill() {
+    const template = fs.readFileSync(path.join(__dirname, "..", "..", "skills", "human-review-setup", "template", "SKILL.template.md"), "utf8")
+    return template.replace(/\{\{rules:\s*([\s\S]*?)\}\}/g, (_, what) =>
+        what.startsWith("R2 ")
+            ? "- Ask for a down migration on every migration: 2 of 2 migrations got changes requested for it. [R2] [R5]"
+            : `- Too few comments in the window for a rule of its own: ask, do not claim. [${/^R[1-5]\b/.exec(what)?.[0] ?? "R4"}]`,
+    )
+}
+
 if (kind === "refresh") {
     const fetched = NOW - 13 * DAY
     const older = nodes.filter((n) => Date.parse(n.updatedAt) < fetched)
@@ -479,19 +493,7 @@ if (kind === "refresh") {
             "",
         ].join("\n"),
         "lint.json": `${JSON.stringify({ schema: 1, tiers: { "let go": { max_chars: 200 }, nit: { max_chars: 120 }, question: { max_chars: 400 }, "heads-up": { max_chars: 500 }, followup: { max_chars: 400 }, argued: { max_chars: 900 }, blocker: { max_chars: 1200 } }, forbidden: [] }, null, 2)}\n`,
-        ".claude/skills/human-review/SKILL.md": [
-            "---",
-            "name: human-review",
-            "description: Draft a review of a pull request in this team's voice; nothing is posted without the user's yes.",
-            "---",
-            "",
-            "# Review a pull request the way this team does",
-            "",
-            "## 2. Triage",
-            "",
-            "- Ask for a down migration on every migration: 2 of 2 migrations got changes requested for it. [R2] [R5]",
-            "",
-        ].join("\n"),
+        ".claude/skills/human-review/SKILL.md": installedSkill(),
         ".claude/skills/human-review/voice-examples.md": "# Voice examples — the team's own comments by tier\n\n## blocker\n\nNo comments of this tier in the window.\n",
         "check/ledger-27.md": `# ${OWNER}/${NAME}#27\n\nmatched 1 of 3 remarks of the team, 1 extra — a rough measure\n`,
     }

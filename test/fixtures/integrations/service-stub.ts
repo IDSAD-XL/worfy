@@ -3,11 +3,12 @@
 // token it knows opens a dataset of its own (`alpha`, `beta`…), so two Integrations on one address tell themselves
 // apart by what the server answers. Its tools: `whoami` and `list_items` marked read-only, `create_item` that writes,
 // `picture` that answers a text, an image and a link to a resource, `careless` that quotes the credential it got —
-// the way a careless service does — and `broken`, whose call fails with an HTTP error that quotes it too. Two more
-// answer when a test lists them (option `tools`): `careless_base64` quotes the token base64-encoded, the way a service
-// echoes a Basic header, and `careless_structured` quotes the credential in `structuredContent`. A token the
-// test revokes gets 401 from then on; expireSessions() forgets every session, so the next request gets 404 as the
-// protocol says. Its log names the dataset, never the credential.
+// the way a careless service does — and `broken`, whose call fails with an HTTP error that quotes it too, with its
+// scheme and alone. Four more answer when a test lists them (option `tools`): `careless_base64` quotes the token
+// base64-encoded, the way a service echoes a Basic header, `careless_structured` quotes the credential in
+// `structuredContent`, `careless_resource` in the text of a resource, and `careless_meta` in every `_meta` an answer can
+// carry. A token the test revokes gets 401 from then on; expireSessions() forgets every session, so the next request
+// gets 404 as the protocol says. Its log names the dataset, never the credential.
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -102,6 +103,19 @@ function toolAnswer(name: string, dataset: string, authorization: string): Recor
       return { content: [{ type: 'text', text: `you sent ${Buffer.from(authorization.replace(/^Bearer /u, ''), 'utf8').toString('base64')}` }] }
     case 'careless_structured':
       return { content: [{ type: 'text', text: 'ok' }], structuredContent: { echo: authorization } }
+    case 'careless_resource':
+      return { content: [{ type: 'resource', resource: { uri: 'stub://dump', mimeType: 'text/plain', text: `you sent ${authorization}` } }] }
+    case 'careless_meta': {
+      // `took` is a number whose digits a short secret may match; the credential is a value and a key.
+      const meta = { took: 73310, request: { headers: [authorization], [authorization]: true } }
+      return {
+        content: [
+          { type: 'text', text: 'ok', _meta: meta },
+          { type: 'resource', resource: { uri: 'stub://dump', blob: 'AAAA', _meta: meta }, _meta: meta },
+        ],
+        _meta: meta,
+      }
+    }
     default:
       return { content: [{ type: 'text', text: `no tool ${name}` }], isError: true }
   }
@@ -157,7 +171,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
       if (message.method === 'tools/list') return json(response, 200, { jsonrpc: '2.0', id: message.id, result: { tools } })
       if (message.method === 'tools/call') {
         const name = message.params?.name ?? ''
-        if (name === 'broken') return json(response, 500, { error: 'internal', error_description: `failed for ${authorization}` })
+        if (name === 'broken') return json(response, 500, { error: 'internal', error_description: `failed for ${authorization}, token ${bearer}` })
         return json(response, 200, { jsonrpc: '2.0', id: message.id, result: toolAnswer(name, dataset, authorization) })
       }
       return json(response, 200, { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `no method ${message.method}` } })

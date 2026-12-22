@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { AUTO_APPROVAL_MODES, type AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { Menu, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../theme/kit/Menu'
@@ -23,6 +23,9 @@ import type { ComposerItemProps } from './index'
 // a Linked machine shows the modes of that Machine's Project (worfy-retry ticket 13): with full access
 // every item changes them there, with read-only access every item shows its state and is unavailable with
 // the read-only hint. A change made on either Machine shows in an open menu at once.
+// Why an item cannot be chosen stands as text in the menu — under the heading of Auto-approval
+// (worfy-polish ticket 270), under Eco mode and Auto-continue (ticket 283) — and describes the item, or
+// each position of Auto-approval, to a screen reader.
 
 /** Right of the pickers (Pickers.tsx, order 10), before the queue (Queue.tsx, order 20). */
 export const order = 15
@@ -70,12 +73,25 @@ function stateWords(state: IconState, item: { reading: boolean }): string {
   return item.reading ? 'being read' : 'not available'
 }
 
+/** Why an item cannot be chosen, as text in the menu; nothing when it can. The items it is about name it by `id`. */
+function Reason({ id, text }: { id: string; text: string | null }) {
+  if (text === null) return null
+  return (
+    <span id={id} className="w-kit-menu__note w-modes__reason">
+      {text}
+    </span>
+  )
+}
+
 /** The menu of the Orchestrator of Project `projectId`. */
 function ModesMenu({ projectId }: { projectId: string }) {
   const eco = useEcoMode(projectId)
   const auto = useAutoApproval(projectId)
   const cont = useAutoContinue(projectId)
   const [open, setOpen] = useState(false)
+  const ecoReasonId = useId()
+  const autoReasonId = useId()
+  const contReasonId = useId()
 
   const ecoState: IconState = eco.on === null ? 'unknown' : eco.on ? 'on' : 'off'
   const autoState: IconState = auto.mode ?? 'unknown'
@@ -112,12 +128,14 @@ function ModesMenu({ projectId }: { projectId: string }) {
         disabled={eco.unavailable !== null}
         aria-busy={eco.busy ? 'true' : undefined}
         title={eco.title}
+        aria-describedby={eco.unavailable === null ? undefined : ecoReasonId}
         data-read-only={eco.readOnly ? '' : undefined}
       >
         <span className="w-modes__check">{eco.on === true ? <CheckMark /> : null}</span>
         <span className="w-modes__item-label">Eco mode</span>
         <span className="w-modes__item-detail">Fewer agents, Sonnet</span>
       </MenuCheckboxItem>
+      <Reason id={ecoReasonId} text={eco.unavailable} />
       <MenuSeparator className="w-modes__separator" />
       <MenuRadioGroup
         heading="Auto-approval"
@@ -128,6 +146,7 @@ function ModesMenu({ projectId }: { projectId: string }) {
         className="w-modes__group"
         data-item="auto-approval"
       >
+        <Reason id={autoReasonId} text={auto.reason} />
         {AUTO_APPROVAL_MODES.map((mode) => (
           <MenuRadioItem
             key={mode}
@@ -136,6 +155,7 @@ function ModesMenu({ projectId }: { projectId: string }) {
             data-mode={mode}
             disabled={auto.unavailable !== null}
             title={auto.unavailable ?? AUTO_APPROVAL_TITLES[mode]}
+            aria-describedby={auto.reason === null ? undefined : autoReasonId}
             data-read-only={auto.readOnly ? '' : undefined}
           >
             <span className="w-modes__check">{autoChecked(mode) ? <CheckMark /> : null}</span>
@@ -153,12 +173,14 @@ function ModesMenu({ projectId }: { projectId: string }) {
         disabled={cont.unavailable !== null}
         aria-busy={cont.busy ? 'true' : undefined}
         title={cont.title}
+        aria-describedby={cont.unavailable === null ? undefined : contReasonId}
         data-read-only={cont.readOnly ? '' : undefined}
       >
         <span className="w-modes__check">{cont.on === true ? <CheckMark /> : null}</span>
         <span className="w-modes__item-label">Auto-continue</span>
         <span className="w-modes__item-detail">Retry after API errors and Limits</span>
       </MenuCheckboxItem>
+      <Reason id={contReasonId} text={cont.unavailable} />
     </Menu>
   )
 }

@@ -5,12 +5,16 @@
 #   - each path of gate.mjs: green (a fresh run and a cache hit), red, environment unavailable
 #     (the message of sh and the one of cmd.exe, a package manager that is not installed), the
 #     registry resolver crashed, not registered, the plan resolver crashed, nothing ran;
+#   - the worktree changed while the run went, also when it is back as it was: no `tree`, no cache entry;
 #   - what must not turn green: a red run repeated with no change, the second script of a
 #     profile and the second package of the plan failing, a package manager that cannot be
 #     started, an edit of a tracked file after a green run;
 #   - an error inside the gate leaves the nokey-broken marker that stop.mjs reads;
 #   - node not found: the answer is the one of the launcher gate.sh;
 #   - a worktree path with a space, a quote and a backslash still gives a parseable file;
+#   - what the cache counts of an untracked nested repository and of an untracked symbolic link;
+#   - the start marker and the verdict file of a worktree that is gone are removed, an old one of a
+#     worktree that is still there stays and its green stays current;
 #   - a second run overwrites the file; no temporary files are left in the state folder;
 #   - the verdict lines are English: «[gate] green (…)» («(cache)» on a hit), «[gate] red (…): … (passed: …)»,
 #     «[gate] nothing ran (…)», «[gate] not verified: …» and «[gate] not verified — environment unavailable:».
@@ -37,6 +41,26 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "
 else bad "an edit of a tracked file: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
 git -C "$R" checkout -q -- package.json
 
+# An untracked nested repository cannot be read as a file: the verdict has no `tree`, but the cache of
+# green runs leaves the entry out, or no run of its package would ever be a hit.
+git init -q "$R/nested" && echo n >"$R/nested/n.txt"
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+verdict "an untracked nested repository -> green, no tree" "$R" '.outcome == "green" and .tree == null'
+if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"*" (cache)"* ]]; then ok "an untracked nested repository: the second green run is a cache hit"
+else bad "an untracked nested repository: a cache hit expected (rc=$rc, out: ${out:0:300})"; fi
+rm -rf "$R/nested"
+# An untracked symbolic link: the scripts read the file it leads to, so an edit there misses the cache.
+if [ "$WIN" -eq 1 ]; then echo "skip the symbolic link check: Git Bash copies the file instead of making a link"; else
+    echo one >"$T/linked.txt"; ln -s "$T/linked.txt" "$R/link.txt"
+    out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"
+    echo two >"$T/linked.txt"
+    out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "$out" != *"(cache)"* ]]; then ok "an edit of the file an untracked link leads to misses the cache"
+    else bad "an edit behind an untracked link: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
+    rm -f "$R/link.txt"
+fi
+
 # --- 1b. The run id, the fingerprint of the worktree and the start marker ---------------------
 # Two fields came later under version 1: `run`, the id of the run, the one of the start marker
 # started-<tag>.json the run wrote as it began, and `tree`, the fingerprint of the worktree as it
@@ -58,6 +82,78 @@ verdict "the same content again -> the same tree, another run" "$R" '.tree == $t
 touched
 out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 verdict "an untracked file changed -> another tree" "$R" '.tree != $tree and (.tree | test("^[0-9a-f]{40}$"))' --arg tree "$tree1"
+
+# --- 1c. The worktree changed during the run: a verdict without `tree` --------------------------------
+# The scripts of such a run may have seen other content than the fingerprint names, also when the
+# content is back before the run ends, or right after it. The outcome stays; `tree` is null and
+# `reason` says why, so bin/verify never takes the verdict for current, and the green cache gets no
+# entry: the next run runs the scripts again.
+VERIFY="$HOOKS/../bin/verify"
+# during <description> <what bash runs after the gate> <jq condition> [jq args...]: a run whose script is
+# $T/script.cjs, then the verdict file (outcome green, the condition), then bin/verify, once the
+# worktree is back as it was: stale.
+during() {
+    local d="$1" back="$2" cond="$3" answer; shift 3
+    touched; mode js
+    out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    mode ok
+    verdict "$d -> green, no tree, the reason" "$R" '.outcome == "green" and .exit == 0 and .tree == null and ('"$cond"')' "$@"
+    eval "$back"
+    answer="$(node "$VERIFY" --json -C "$R" 2>/dev/null)"
+    if printf '%s\n' "$answer" | jq -e '.outcome == "stale" and .current == false' >/dev/null 2>&1; then ok "$d -> bin/verify: stale"
+    else bad "$d: bin/verify stale expected: ${answer:0:300}"; fi
+}
+cat >"$T/script.cjs" <<'EOF'
+require("node:fs").appendFileSync("package.json", "\n")
+EOF
+during "a tracked file edited during the run and returned after it" 'git -C "$R" checkout -q -- package.json' \
+    '.reason == "the worktree changed during the run: package.json"'
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("package.json")
+fs.appendFileSync("package.json", "\n")
+fs.writeFileSync("package.json", was)
+EOF
+during "a tracked file edited and returned during the run" : '.reason == "the worktree changed during the run: package.json"'
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("n.txt")
+fs.appendFileSync("n.txt", "\n")
+fs.writeFileSync("n.txt", was)
+EOF
+during "an untracked file edited and returned during the run" : '.reason == "the worktree changed during the run: n.txt"'
+# Put back with the time of its last write kept, as `cp -p` and `sed -i` with a backup do. That time is
+# made a whole second first, so that utimesSync gives back exactly the same one.
+whole_second() { node -e 'const t = Math.floor(Date.now() / 1000) - 60; require("node:fs").utimesSync(process.argv[1], t, t)' "$R/package.json"; }
+whole_second
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("package.json")
+const { atime, mtime } = fs.statSync("package.json")
+fs.appendFileSync("package.json", "\n")
+fs.writeFileSync("package.json", was)
+fs.utimesSync("package.json", atime, mtime)
+EOF
+during "a tracked file returned with its write time, as cp -p does" : '.reason == "the worktree changed during the run: package.json"'
+whole_second
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+fs.renameSync("package.json", "package.json.bak")
+fs.writeFileSync("package.json", "edited")
+fs.renameSync("package.json.bak", "package.json")
+EOF
+during "a tracked file moved away and moved back, as after sed -i with a backup" : '.reason == "the worktree changed during the run: package.json"'
+mode ok
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "$out" != *"(cache)"* ]]; then ok "the run after it runs the scripts again, not the cache"
+else bad "the run after a changed worktree: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
+if node "$VERIFY" --json -C "$R" >/dev/null 2>&1; then ok "a run that left the worktree alone -> bin/verify: green, current"
+else bad "a run that left the worktree alone: $(node "$VERIFY" --json -C "$R" 2>&1 | head -c 300)"; fi
+# No file is written here, only HEAD moves: the second fingerprint alone tells it.
+cat >"$T/script.cjs" <<'EOF'
+require("node:child_process").execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "during"])
+EOF
+during "a commit made during the run and taken back after it" 'git -C "$R" reset -q --soft HEAD~1' '.reason == "the worktree changed during the run"'
 
 # --- 1a. No commit yet: no fingerprint, so never a cache hit -----------------------------
 # A project right after `git init` has no HEAD: its fingerprint is empty, there is no cache file,
@@ -131,6 +227,17 @@ fi
 out="$(cd "$K" && PATH="$npmok" GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): k/packages/a:check (cache: k/.:check)"* ]]; then ok "one package from the cache, one run: the «[gate] green (fast): … (cache: …)» line"
 else bad "one package from the cache, one run: rc=$rc, out: ${out:0:300}"; fi
+# The green of a package is the green of its own paths: a change outside them, in a tracked file or in
+# an untracked one, leaves packages/a in the cache. The scope of the root is the whole repository.
+elsewhere() { # $1 = what changed outside packages/a since the last green run
+    out="$(cd "$K" && PATH="$npmok" GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): k/.:check (cache: k/packages/a:check)"* ]]; then ok "$1 outside a package: the package comes from the cache, the root runs"
+    else bad "$1 outside a package: rc=$rc, out: ${out:0:300}"; fi
+}
+echo >>"$K/package.json"
+elsewhere "an edit of a tracked file"
+echo 1 >"$K/n.txt"
+elsewhere "an untracked file"
 # A package manager that is there but cannot be started has checked nothing: that is not a
 # script that passed.
 echo 1 >"$N/n.txt"
@@ -521,6 +628,31 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green"* ]] && [ ! -e "$STATE/nokey-b
 else bad "a green run after an error inside the gate: rc=$rc, markers: $(ls "$STATE" | grep "^nokey-broken-$(tag "$R")" | tr '\n' ' '), out: ${out:0:200}"; fi
 rm -f "$STATE/nokey-broken-$(tag "$R")-anon" "$STATE/nokey-broken-$(tag "$R")-other"
 
+
+# --- 9c. The files of a worktree that is gone -------------------------------------------
+# Every run removes the start marker and the verdict file of the worktrees that no longer exist, and
+# never by age: an old marker of a worktree that is still there keeps its green current.
+for w in gone kept; do
+    git -C "$R" worktree add -q --detach "$T/wt-$w" HEAD
+    out="$(cd "$T/wt-$w" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    verdict "a linked worktree ($w) -> its own green verdict" "$T/wt-$w" '.outcome == "green"'
+done
+GONE="$(tag "$T/wt-gone")"; KEPT="$(tag "$T/wt-kept")"
+node -e 'const t = Date.now() / 1000 - 30 * 24 * 3600; for (const f of process.argv.slice(1)) require("node:fs").utimesSync(f, t, t)' \
+    "$STATE/started-$KEPT.json" "$STATE/verdict-$KEPT.json"
+echo '{"version":1}' >"$STATE/verdict-00000000.json"; echo '{}' >"$STATE/started-00000000.json"   # names no worktree
+git -C "$R" worktree remove --force "$T/wt-gone"
+if [ -f "$STATE/started-$GONE.json" ] && [ -f "$STATE/verdict-$GONE.json" ]; then ok "a removed worktree: its files are there until the next run"
+else bad "a removed worktree: its files are gone before the next run"; fi
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+if [ ! -e "$STATE/started-$GONE.json" ] && [ ! -e "$STATE/verdict-$GONE.json" ]; then ok "the next run removes the start marker and the verdict file of a worktree that is gone"
+else bad "files of a worktree that is gone are left: $(ls "$STATE" | grep "$GONE" | tr '\n' ' ')"; fi
+if [ -f "$STATE/started-$KEPT.json" ] && node "$VERIFY" --json -C "$T/wt-kept" >/dev/null 2>&1; then ok "a start marker of 30 days ago whose worktree is there stays: bin/verify still answers green"
+else bad "an old marker of a worktree that is there: $(node "$VERIFY" --json -C "$T/wt-kept" 2>&1 | head -c 300)"; fi
+if [ -f "$STATE/started-00000000.json" ] && [ -f "$STATE/verdict-00000000.json" ]; then ok "a verdict file that names no worktree stays, with its marker"
+else bad "a verdict file that names no worktree was removed"; fi
+rm -f "$STATE/started-00000000.json" "$STATE/verdict-00000000.json"
+git -C "$R" worktree remove --force "$T/wt-kept"
 
 # --- 9d. The current folder was deleted -------------------------------------------------
 # Not a git folder any more: exit 0 and silence, as outside git. Windows does not let a folder

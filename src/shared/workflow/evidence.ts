@@ -125,7 +125,7 @@ function parseNeeds(text: string): { needs: EvidenceNeeds } | { error: string } 
  * indentation and three or more ` or ~, and closes only with a line of the same character, at least as long,
  * followed by nothing but spaces and tabs. True for a fence line and for a line inside a block.
  */
-function codeLines(): (line: string) => boolean {
+export function codeLines(): (line: string) => boolean {
   let open = ''
   return (line) => {
     const fence = FENCE.exec(line)

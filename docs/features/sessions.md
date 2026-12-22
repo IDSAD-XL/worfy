@@ -37,7 +37,12 @@ in the Project's data folder). When worfy starts again after a quit, an Update, 
 goes on by itself: the Orchestrator and Session Nodes alike, on Claude Code or Codex. It gets one message that worfy
 restarted and cut off its turn, which Subagents became Interrupted and their Tickets, and a request to check what each
 command already did before repeating it. The original message is not sent again. The queue comes back as it was, and a
-held queue stays held. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
+held queue stays held. A message that was shown as sent while the agent's process was still starting, or that the process
+had not begun a turn on, counts as the first of the queue. After a quit that found it before any process got it, it goes
+like the rest of the queue. Otherwise nobody can tell whether the agent took it, so the queue comes back held, and nothing
+goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
+Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
+start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
 appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. A Session that a
 scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
 hour, the cap, a previous process), unattended and under the run's own
@@ -55,14 +60,19 @@ A Session does not go on by itself in these cases:
   session, sends no message, and brings the queue back held;
 - its agent had not named its session yet, so there is nothing to resume. Continue then starts a new conversation, sends
   no message, and brings the queue back held;
-- its start failed. The reason is the error of the start, and Continue tries again.
+- its start failed. The reason is the error of the start, and Continue tries again;
+- it started but refused what it was given, for example because it closed at that moment. Continue then sends no message
+  and brings the queue back held.
 
 A previous Claude Code process that the dead worfy left behind is waited for, then killed, before the Session goes on. A
 Session Node that does not go on shows the chip **Interrupted by restart**, with the reason in its tooltip, and
 **Continue**. Continue resumes the Session and sends the same message; the Session view then shows
 `worfy: not continued: …` with the reason, then the line above. Resuming the Session from History instead drops that
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-An Orchestrator that does not go on is only logged. One whose agent had not named its session yet gets its queue back,
+A Session Node that the user started by hand before worfy decided on it gets no message, and its queue comes back held.
+An Orchestrator that does not go on is only logged, and gets its queue back, held. While it cannot (it does not open,
+another program runs its session, an Autopilot run has it) the queue waits in `live-sessions.json` for the lift of a pause,
+the end of the run or the next start of worfy. One whose agent had not named its session yet gets its queue back,
 held, and no message.
 
 In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
@@ -220,8 +230,13 @@ the queue, cancels open permission requests and questions, and asks Claude Code 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
-message waits for the new process. An Orchestrator relaunched meanwhile hands that message to its new Session with the
-queue.
+message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
+to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
+began. worfy does not send it again by itself. In an unattended Session (an Autopilot or a scheduled run) it does not go to
+the queue: a notice line says that it was not sent again, and the run decides what follows. The same notice stands for worfy's own message ("continue"): it is not left in the queue. An
+Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
+conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
+order, held: they were written for the old conversation, so the person decides whether to send them.
 
 **Closing.** The user cannot close a Session in `busy`: "The Session is in a turn: Interrupt it before closing". Closing a live
 Session Node's Session keeps the Node, and the Node then offers Resume. A message sent to such a Node resumes it first, and
@@ -310,6 +325,11 @@ The lists below are Claude Code's; a Codex Session's, and its permission request
 owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
+  The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session reports it runs on — its last
+  `system/init`, else the model its view names, as the header does: Claude Code may label `opus` "Opus 5.5" while it
+  runs `claude-opus-5-6`, and the row then reads "Opus 5.6"; only the family and version change ("Opus (1M context)"
+  reads "Opus 5.6 (1M context)"). Before the Session names a model, while a just picked model waits for the next
+  `system/init`, for a model of another family and for an id of another form, the row keeps Claude Code's label.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
   own model is a Haiku, the Session asks for Sonnet. A picked model shows in the header at once.
 - Effort: low, medium, high, xhigh, max, as far as the model supports them. A slider sends the choice after 600 ms of rest
@@ -321,14 +341,33 @@ The choice is saved per Node. A damaged saved field falls back to its default.
 **Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
 
 - Allow: this one call.
-- Always allow: this operation, for the rest of this Session. The button says what it remembers. Bash and PowerShell:
-  "Always allow this command", the exact command string; another command of the same tool asks again. Edit, MultiEdit,
-  Write and NotebookEdit: "Always allow edits of this file", that tool on that file path. WebFetch: "Always allow this
-  host", the host of the URL. Any other tool (MCP tools, WebSearch, Task and the rest): "Always allow this tool", the tool
-  by its name, since its input names no one stable target. A shell or file call whose input has no command or path
-  offers no Always allow. It also settles other open requests of the same operation, not those of another command or
-  file. It survives a crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the
-  user's settings. A remembered answer cannot be taken back during the Session.
+- Always allow: this operation, for the rest of this Session. The button says what it remembers:
+  - Bash, PowerShell and Monitor with a command: "Always allow this command", that tool with the exact command string;
+    another command asks again. A call with `dangerouslyDisableSandbox` is another operation than the same command in the
+    sandbox: its button says "Always allow this command without sandbox", and neither covers the other. So is a call with
+    another list of `allowed_domains`.
+  - WebFetch and Monitor of a WebSocket (`ws`): "Always allow host <host>", that tool on that host and port. The button names
+    the host the URL leads to: for `https://github.com@evil.example.org/x` it is `evil.example.org`. A long host is shown by its
+    end. A URL with no host, or one that does not parse, is remembered by itself: "Always allow URL <URL>".
+  - Edit, MultiEdit, Write and NotebookEdit: "Always allow edits of this file", that tool on that file path.
+  - Skill: "Always allow skill <name>", that skill with exactly these arguments, or with none. SendMessage: "Always allow
+    messages to <agent>", text messages to that agent.
+  - MCP tools and Claude Code's tools that run no code of their own (Read, Glob, Grep, WebSearch, the task list and the like):
+    "Always allow this tool", the tool by its name, since its input names no one stable target. Agent and Task too: the tools
+    a Subagent on this machine calls are asked about themselves.
+
+  Everything else offers no Always allow and asks each time: a tool worfy does not know, a tool that runs or schedules code
+  of its own (REPL, Workflow, CronCreate, RemoteTrigger), a plan to approve (ExitPlanMode), an Agent or Task that runs
+  remotely (`isolation: "remote"`), a message that approves a plan or a shutdown, a call with no command, path, URL, skill or
+  agent, and a Bash, PowerShell, Monitor or Skill call whose input has a field or a form worfy does not know. So does a
+  request on which Claude Code says Always allow must not be offered, even when the same operation was always allowed before.
+
+  The folder the shell stands in is not part of a remembered command: Always allow of `rm -rf build` also covers the same
+  text after a `cd` to another folder. `cd x` and `cd x && rm -rf build` are commands of their own and ask.
+
+  Always allow also settles other open requests of the same operation, not those of another command or file. It survives a
+  crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the user's settings. A
+  remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
@@ -829,6 +868,7 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   Session over the fake agent.
 - `test/contract/orchestrator.test.ts`, `test/contract/orchestrator-relaunch.test.ts`, `test/contract/node-sessions.test.ts`,
   `test/contract/permissions.test.ts`.
+- `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks.
 - `test/contract/sessions-vendor.test.ts`: the Vendor of a Node and of a Project, Claude Code on the fake agent and Codex on
   the fake app-server, and what the Vendor list of "New session" offers.
 - `test/contract/codex-sessions-on-canvas.test.ts`: the Codex threads of a Project's root and worktrees on the fake
@@ -928,7 +968,7 @@ nothing is left. Hidden entries survive a restart, up to the latest 20 000 per S
 
 The answer has to fit one link message. When it does not, the texts of results and answers are cut, first to 1000 characters,
 then to 200, then to the summary line, and the answer says that it was truncated. With read-only access, Hide does not show.
-The status lines are not in that answer: the Linked machine gets the Session's events as a window of this Machine does and
+The status lines are not in that answer: the Linked machine gets the Session's events, masked ([Masking](masking.md)), and
 draws the same lines from them, from the next step after it connected.
 
 ### How it works

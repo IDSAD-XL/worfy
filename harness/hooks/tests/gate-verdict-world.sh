@@ -46,7 +46,7 @@ verdict() {
         and (.head == null or (.head | test("^[0-9a-f]{40}$")))
         and (.exit | type == "number")
         and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))
-        and (if (.outcome | IN("unverified", "none")) then (.reason | type == "string" and length > 0 and (contains("\n") | not)) else .reason == null end)
+        and (if (.outcome | IN("unverified", "none")) then (.reason | type == "string" and length > 0 and (contains("\n") | not)) else (.reason == null or (.reason | startswith("the worktree changed during the run"))) end)
         and ('"$cond"')' "$f" >/dev/null 2>&1; then
         ok "$d"
     else
@@ -62,7 +62,7 @@ verdict() {
 # termparent sends SIGTERM to the gate and ends well. wait0 and wait1 write the name of the script
 # to $T/started and wait for SIGTERM or SIGINT, on which they end with code 0 or 1; left alone
 # they end with code 7 after ten seconds. logok and logbad write the name down and pass or fail;
-# hold waits as hold.pl below says. On Windows the file is a .cmd: node starts nothing else there
+# hold waits as hold.pl below says; js runs $T/script.cjs by node, in the folder the script runs in. On Windows the file is a .cmd: node starts nothing else there
 # without an interpreter, and a .cmd knows no signals.
 if [ "$WIN" -eq 1 ]; then
     PM="$T/fakepm.cmd"
@@ -76,6 +76,7 @@ if "%m%"=="envbad" (echo sh: tool: command not found& exit /b 127)
 if "%m%"=="envbad-cmd" (echo 'tool' is not recognized as an internal or external command,& exit /b 1)
 if "%m%"=="mixed" (echo sh: tool: command not found& echo Tests 1 failed& exit /b 1)
 if "%m%"=="big" goto big
+if "%m%"=="js" (node "%~dp0script.cjs"& exit /b)
 exit /b 1
 :big
 node -e "process.stdout.write(('x'.repeat(99) + '\n').repeat(20000))"
@@ -101,6 +102,7 @@ case "\$(cat "$T/mode")" in
     wait1) trap 'exit 1' TERM INT; echo "\$2" >>"$T/started"; i=0; while [ \$i -lt 10 ]; do sleep 1; i=\$((i + 1)); done; exit 7 ;;
     logok) echo "\$2" >>"$T/started"; exit 0 ;;
     logbad) echo "\$2" >>"$T/started"; echo "Tests 1 failed"; exit 1 ;;
+    js) exec node "$T/script.cjs" ;;
     hold) exec perl "$T/hold.pl" "$T/in-slow" "$T/go" ;;
 esac
 exit 1

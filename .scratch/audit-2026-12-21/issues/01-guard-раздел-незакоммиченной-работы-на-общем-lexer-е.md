@@ -1,7 +1,9 @@
 # 01 — Guard: раздел незакоммиченной работы читает команду общим lexer-ом, `git stash clear` под запретом
 
 Type: task
-Status: open
+Status: done 2026-12-22T04:39Z
+PR: #3248
+Branch: audit-2026-12-21-w1/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Guard hook-а Harness», находки harness-hooks-1, harness-hooks-2, harness-hooks-3, harness-hooks-6, harness-hooks-7, harness-hooks-8
 
@@ -48,9 +50,17 @@ Guard защищает от промахов агента, а не от враж
 - [ ] Test: каждая форма — `(cd x && git reset --hard)`, `env A=1 git reset --hard`,
       `if true; then git reset --hard; fi`, `git --no-pager reset --hard`, `bash -c "git reset --hard"`,
       `git -C "/a b" reset --hard` — получает отказ (exit 2). До исправления они проходят: exit записан в PR.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git stash clear` и `git stash push -u` без `-m` — отказ; `git stash push -m "tag"` — проходит.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git restore --staged .` — проходит; `git checkout -- :/` — отказ.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git commit -m "x; git stash pop is refused"` — проходит.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Прежние случаи `guard-silent.test.sh` — без правки ожиданий; gate fast зелёный.
 
 ## Тесты
@@ -61,3 +71,21 @@ Guard защищает от промахов агента, а не от враж
 
 - `harness/hooks/guard.mjs` — раздел незакоммиченной работы: `segments`, `normalizeGit`, `inspect`, `WIPES_ALL`, stash
 - `harness/hooks/tests/guard-silent.test.sh` — test-ы раздела
+
+## Итог
+
+- Раздел 1 guard-а судит простые команды, которые даёт `firstOf` (общий `lex`, `pastKeywords`, `pastRunners`, рекурсия
+  в `$( … )`, `-c` и `eval`); своих `segments` и `normalizeGit` больше нет. Все формы из ticket-а получают отказ.
+- Отказ — это ответ `permissionDecision: "deny"` при exit 0, а не exit 2, как сказано в ticket-е: так guard отвечает во всех
+  разделах.
+- `git stash clear`, `git stash push` без сообщения, `git checkout -- :/` под запретом; `git restore --staged .` и текст в
+  кавычках проходят. Неэкранированная подстановка в двойных кавычках (`"$(git reset --hard)"`) — отказ: shell её исполняет.
+- Проверенные разрешённые формы — таблица `keeps` в `harness/hooks/tests/guard-silent.test.sh`. На 285 командах корпусов
+  guard-pipe решения до и после совпали.
+- Ветка — `audit-2026-12-21-w1/01`: имя `audit-2026-12-21/01` git не создаёт, пока есть ветка `audit-2026-12-21`.
+- Скрипт в кавычках для `ssh`, `docker`, `podman`, `pwsh`, `powershell`, `cmd`, `wsl` и `fish` судится как команда: его
+  исполняет shell. Прежний отказ остался, и теперь его получает и `ssh host "cd x && git reset --hard"`, который раньше
+  проходил. Для остальных программ текст в кавычках — данные.
+- `git restore --staged --work .` — отказ (сокращение `--worktree`). Тело heredoc-а с тегом `\EOF` или `'END-MD'` общий lexer
+  теперь тоже вырезает, поэтому апостроф в нём не прячет следующую команду.
+- Не менялось: `git stash -q` и `git stash -- <path>` проходят, `git stash -u -m <имя>` получает отказ, как раньше.

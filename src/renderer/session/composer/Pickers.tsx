@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import type { AgentEvent } from '../../../shared/agent/events'
 import type { ModelOption, SettingsChange } from '../../../shared/agent/settings'
 import { invoke } from '../../ipc'
 import { useReadOnly } from '../../projects/useProjects'
@@ -6,7 +7,10 @@ import { Habits } from '../HabitsChip'
 import { Popover } from '../../theme/kit/Popover'
 import { Select, SelectChevron, type SelectOption } from '../../theme/Select'
 import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../cache-lines'
-import { useSessionControls } from '../store'
+import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
+import { headerModel } from '../header-facts'
+import { useSessionNodeViews } from '../node-sessions'
+import { useSessionControls, useSessionLog } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
 
@@ -370,8 +374,53 @@ function EffortPicker({ effort, efforts, order, disabled, configure }: EffortPic
   )
 }
 
+/** A model id of the form `claude-<family>-<major>[-<minor>][-<date>][[…]]`: its family and version. */
+const MODEL_ID = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[[^\]]*\])?$/u
+/** A family alias of the picker (`opus`, `sonnet[1m]`): its family. */
+const ALIAS = /^(opus|sonnet|haiku)(?:\[[^\]]*\])?$/u
+
+/**
+ * The label of the picked alias's row by the model the Session reports it runs on (worfy-polish ticket 263): Claude
+ * Code may label `opus` «Opus 5.5» while it runs claude-opus-5-6. The name comes from the id by one rule
+ * (claude-opus-5-6 → «Opus 5.6») and replaces the family, with its version when the label has one, in the SDK's label,
+ * keeping the rest of it («Opus (1M context)» → «Opus 5.6 (1M context)»). The SDK's label stays while the Session has
+ * named no model, for a model of another family and for an id of another form.
+ */
+function runningLabel(row: ModelOption, running: string | null): string {
+  const alias = row.value === null ? null : ALIAS.exec(row.value)
+  const id = running === null ? null : MODEL_ID.exec(running)
+  if (alias === null || id === null || alias[1] !== id[1]) return row.displayName
+  const family = (id[1] ?? '').replace(/^./u, (first) => first.toUpperCase())
+  const name = `${family} ${id[2] ?? ''}${id[3] === undefined ? '' : `.${id[3]}`}`
+  const named = new RegExp(`\\b${family}(?: \\d+(?:\\.\\d+)?)?\\b`, 'iu')
+  return named.test(row.displayName) ? row.displayName.replace(named, name) : name
+}
+
+/** The model the Session's last system/init named; null before one. */
+function lastInitModel(events: readonly AgentEvent[]): string | null {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event?.type === 'init') return event.model
+  }
+  return null
+}
+
+/**
+ * The model the Session runs on as far as it told: none while a pick waits for the system/init that confirms it
+ * (store.ts, `modelPick`), since until then the Session runs the model before the pick; else the last init's in the
+ * window's log, else its view's — after a reload of the window, or once the init left the log — as the header names it.
+ */
+function useRunningModel(sessionId: string | null, pick: { model: string | null } | null): string | null {
+  const { events } = useSessionLog(sessionId)
+  const orchestrators = useOrchestratorViews()
+  const nodes = useSessionNodeViews()
+  if (sessionId === null || pick !== null) return null
+  const view = [...Object.values(orchestrators), ...Object.values(nodes)].find((each) => each.sessionId === sessionId)
+  return headerModel(null, lastInitModel(events), view?.model ?? null)
+}
+
 export default function Pickers({ sessionId }: ComposerItemProps) {
-  const { settings } = useSessionControls(sessionId)
+  const { settings, modelPick } = useSessionControls(sessionId)
   const { models, refresh: refreshModels } = useModels(sessionId)
   const { capabilities, refresh: refreshCapabilities } = useCapabilities(sessionId)
   const refresh = () => {
@@ -386,6 +435,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   const { projectId } = useSessionProject(sessionId)
   const facts = useCacheFacts(projectId, sessionId)
   const cache = useCacheState(sessionId, facts)
+  const running = useRunningModel(sessionId, modelPick)
   // A capability the Vendor lacks: the picker is inactive, and its tooltip says why. A Product Session's
   // field shows no pickers (worfy-product-session ticket 19), and main refuses another model for it.
   const modelReason = capabilities?.modelSwitchStable === false ? capabilities.unsupported.modelSwitchStable : undefined
@@ -405,7 +455,9 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
 
   const model = settings?.model ?? null
   // A saved model Claude Code no longer lists still shows as picked.
-  const rows = model !== null && !models.some((row) => row.value === model) ? [...models, { value: model, displayName: model, efforts: [] }] : models
+  const listed = model !== null && !models.some((row) => row.value === model) ? [...models, { value: model, displayName: model, efforts: [] }] : models
+  // The picked alias's row names the model the Session runs on, once the Session told it.
+  const rows = listed.map((row) => (row.value !== null && row.value === model ? { ...row, displayName: runningLabel(row, running) } : row))
   // Under each model the Session does not run on: what a switch to it re-reads (worfy-limits-ledger ticket 11). Not
   // under the default, whose model the window does not know, nor under the model the Session runs (switchLine compares
   // with it, so the default setting puts no line there), nor in a Session of another Vendor.

@@ -13,6 +13,8 @@
 //   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside (`set-aside/`) and the
 //   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
 //   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
+// - A file that cannot be removed (no permission; on Windows, open in another program) stops nothing: a warning, the
+//   other files are read, and the next start judges it again by the same rules and tries again.
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -259,7 +261,7 @@ export class SavedIndex implements IndexAnswers {
       const [stamp, fileId] = await Promise.all([statOf(transcript).catch(() => null), fileIdOf(transcript)])
       if (stamp === null || fileId === null || stamp.mtimeMs < this.now() - HORIZON_MS) {
         // Gone, or out of every window the ledger reads: nothing to read on.
-        removeFile(path)
+        this.remove(path)
         continue
       }
       const restored: { cache: CacheName; kept: Kept }[] = []
@@ -343,6 +345,20 @@ export class SavedIndex implements IndexAnswers {
     }
   }
 
+  /**
+   * Removes a saved file at a start; false, with a warning, when it cannot be removed now. Thrown out of the load, that
+   * would fail this question and every one after it.
+   */
+  private remove(path: string): boolean {
+    try {
+      removeFile(path)
+      return true
+    } catch (error) {
+      this.warn(`worfy: a file of the transcript index was not removed, the next start tries again: ${basename(path)}: ${error instanceof Error ? error.message : String(error)}`)
+      return false
+    }
+  }
+
   /** Moves a saved file that cannot be trusted out of the way, under a name not taken yet; the index builds it anew. */
   private setAside(path: string, why: string): void {
     const folder = join(this.folder, 'set-aside')
@@ -354,7 +370,7 @@ export class SavedIndex implements IndexAnswers {
       const now = new Date(this.now())
       utimesSync(aside, now, now)
     } catch {
-      removeFile(path)
+      if (!this.remove(path)) return
     }
     this.warn(`worfy: a file of the transcript index was set aside (${why}): ${basename(path)}`)
   }

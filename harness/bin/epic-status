@@ -34,8 +34,8 @@
 //   --ref reads the root from git; a root outside a git repository (a project of several repositories whose
 //   tickets live in their common directory above them) — refusal with exit 3, not an empty answer.
 //
-// Exit codes: 0 — answered; 1 — no such epic, or a ticket could not be read; 2 — bad arguments;
-// 3 — --ref could not be read (no such ref, root outside git, Silent mode); the exit code of
+// Exit codes: 0 — answered; 1 — no such epic (also when there is no tickets root at all), or a ticket could not
+// be read; 2 — bad arguments; 3 — --ref could not be read (no such ref, root outside git, Silent mode); the exit code of
 // `ticket root` when the root could not be determined.
 //
 // Source of truth: <tickets root>/<epic>/issues/NN-slug.md.
@@ -299,6 +299,9 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const NONE = re(`^(${["[Nn]one", "NONE", ...INPUT.blockedByNone.map(escRe), "n/a", "N/A", "-", "—", "–"].join("|")})$`)
 const HEAD_CUT = re(String.raw`[ \t]*(—|–|\(|\.|,|-).*$`, "s")
 const AND = re([";", ...INPUT.blockedByAnd.map((w) => String.raw`[ \t]+${escRe(w)}[ \t]+`)].join("|"), "g")
+// A range of ticket numbers: two numbers joined by a dash, with spaces around it only when nothing follows. A slug
+// ("02-two-phase", "02-3d-view") and a note ("02 — 2 moves") are not one.
+const RANGE = re("^[0-9]+(?:(?:-|–|—)[0-9]+(?![0-9A-Za-z_-])|[ \\t]*(?:-|–|—)[ \\t]*[0-9]+[ \\t]*$)")
 // Control characters are ALWAYS stripped: raw, they break both the line and JSON.
 const clean = (x) => x.replace(/[\x01-\x1f\x7f]/g, " ")
 const jstr = (x) => '"' + clean(x).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"'
@@ -433,12 +436,13 @@ function parse(epic, file, text) {
         else {
             // Separators: comma, semicolon and the word "and" of lib/input-words.json. A blocker is the
             // leading digits of a list item: "08 — all the moves" counts, "Package for the lawyer" does not, and
-            // it breaks the parse of the whole value — a quietly wrong answer is worse than a refusal.
+            // it breaks the parse of the whole value — a quietly wrong answer is worse than a refusal. So does a
+            // range, "02-05": its leading digits alone would lose 03, 04 and 05.
             let okAll = true
             for (let tok of v.replace(AND, ",").split(",")) {
                 tok = tok.replace(/^[ \t]+/, "")
                 if (tok === "") continue
-                const d = /^[0-9]+/.exec(tok)
+                const d = RANGE.test(tok) ? null : /^[0-9]+/.exec(tok)
                 if (d) bn.push(String(Number(d[0])))
                 else okAll = false
             }
@@ -871,7 +875,7 @@ function main() {
     }
 
     // --- the line ----------------------------------------------------------------------------
-    if (!isDir(scratch)) {
+    if (rest.length === 0 && !isDir(scratch)) {
         out(B(`outside tickets (no ${scratch})`) + "\n")
         finish(0)
     }
@@ -879,6 +883,11 @@ function main() {
         let epic = rest[0]
         if (epic.endsWith("/")) epic = epic.slice(0, -1)
         epic = epic.slice(epic.lastIndexOf("/") + 1)
+        // An epic was asked for: exit 0 here would read as an answer about it (preflight --epic said GO).
+        if (!isDir(scratch)) {
+            out(B(`no epic "${epic}": no tickets folder ${scratch}`) + "\n")
+            finish(1)
+        }
         if (!isDir(scratch + "/" + epic)) {
             out(B(`no epic "${epic}" in ${scratch}`) + "\n")
             finish(1)

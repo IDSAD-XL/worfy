@@ -18,8 +18,9 @@ A Card is a small app on the canvas: one self-contained HTML file with inline or
 Every call returns a Promise. A Card can read the workflow but never change it.
 
 - `worfy.data.get()` — the Card's own saved JSON value, or `null` before the first save.
-- `worfy.data.set(value)` — replaces it with any JSON value up to 1 MB. It survives restarts;
-  `localStorage` is not needed.
+- `worfy.data.set(value)` — replaces it with any JSON value up to 1 MB and 200 levels of nested
+  arrays and objects; a bigger or deeper one is refused. It survives restarts; `localStorage` is
+  not needed.
 - `worfy.ask(text)` — asks the user to send `text` (up to 10 000 characters) to the Session that
   last edited the Card, or to the Orchestrator when that Session is not running. The user sees a
   dialog and decides. Resolves `{sent: true}`, or `{sent: false, canceled: true}` when the user

@@ -166,8 +166,6 @@ if (bash && !cmd.trim()) ok()
 // commands), not calls.
 const noHeredoc = cmd.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?^\s*\1\s*$/gm, " <<data>> ")
 
-const unquoted = noHeredoc.replace(/'[^']*'/g, " ").replace(/"[^"]*"/g, " ")
-
 // The leading word of the command — skipping environment assignments and wrappers.
 const leadingWord = (s) => {
     for (const t of s.trim().split(/\s+/)) {
@@ -183,14 +181,6 @@ const leadingWord = (s) => {
 const TEXT_ONLY =
     /^(grep|rg|ack|ag|cat|echo|printf|sed|awk|less|head|tail|find|jq|wc|diff|comm|bat|column|sort|uniq)$/
 const textual = TEXT_ONLY.test(leadingWord(noHeredoc))
-
-// `git -C <path>` and `git -c k=v` do not change the nature of the action — strip them.
-const normalizeGit = (s) =>
-    s
-        .replace(/\bgit\s+((?:-C\s+\S+|-c\s+\S+|--git-dir=\S+|--work-tree=\S+)\s+)+/g, "git ")
-        .replace(/[ \t]+/g, " ")
-
-const segments = (s) => s.split(/;|&&|\|\||\||\n/)
 
 // --- 0. Codex: an interactive shell of an agent of the Harness ------------------
 // A command whose first stage reads the session's input as commands: a shell, a language
@@ -248,49 +238,60 @@ const HOWTO =
     "`git stash list --format='%H %gs'` and bring it back with `git stash apply <sha>`.\n" +
     "If the edits really must be thrown away — tell the user so and give the command to them."
 
-const WIPES_ALL = (a) => a === "." || a === "./" || a === "*"
+// `:/` is the root of the repository, from any folder of it.
+const WIPES_ALL = (a) => [".", "./", "*", ":/", ":/."].includes(a)
 
-const inspect = (form) => {
-    for (const seg of segments(form)) {
-        const t = seg.trim().split(/\s+/).filter(Boolean)
-        if (t[0] !== "git") continue
-        const sub = t[1]
-        const args = t.slice(2)
+// Programs that hand a quoted word to a shell, here or on another machine: `ssh pc 'cd x && git …'`, `cmd /c "…"`.
+const RUNS_QUOTED = /^(ssh|docker|podman|pwsh|powershell|cmd|wsl|fish)$/
 
-        if ((sub === "checkout" || sub === "restore") && args.some(WIPES_ALL))
-            return (
-                "`git " +
-                sub +
-                "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
-            )
-
-        if (sub === "reset" && args.some((a) => a === "--hard"))
-            return "`git reset --hard` wipes both the index and the working tree."
-
-        if (sub === "clean" && args.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a)))
-            return "`git clean` with the force flag deletes untracked files irreversibly."
-
-        if (sub === "stash") {
-            const first = args[0]
-            if (first === "pop" || first === "drop")
-                return (
-                    "The stash stack is shared with all worktrees: `" +
-                    first +
-                    "` may take someone else's entry."
-                )
-            const BARE = ["-u", "--include-untracked", "-k", "--keep-index", "-a", "--all", "save"]
-            if (!first || BARE.includes(first))
-                return "A bare `git stash` puts an unnamed entry onto the stack shared by all worktrees."
+// The reason a simple command (its words past keywords and wrappers) destroys uncommitted work, or null. firstOf reads
+// the line with the shared lexer: quoted text is one word, and a subshell, an `if`, a `$( … )`, a shell's -c script and
+// eval's words are read as commands; so is each word with a space of a RUNS_QUOTED program. Not runOf, scriptOf or
+// firstOf's `wide` here: they read constants the top level has not reached yet, and the hook would die before any
+// section judged the command.
+// Not read, as lexical as the rest of the guard: sudo, a program named through a variable, a heredoc fed to a shell.
+function destroysWork(w) {
+    const prog = programName(w[0] ?? "")
+    if (RUNS_QUOTED.test(prog)) {
+        for (const word of w.slice(1)) {
+            const found = /\s/.test(word) ? firstOf(word, destroysWork, false) : null
+            if (found) return found
         }
+        return null
+    }
+    if (prog !== "git") return null
+    // git's own options before the subcommand, as gitPush skips them
+    let i = 1
+    while (i < w.length && w[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(w[i]) ? 2 : 1
+    const sub = w[i]
+    const args = w.slice(i + 1)
+
+    // `restore --staged` without --worktree only takes files off the index: the edits stay. In a cluster of short
+    // options (`-qS`) the letters after `s` are its value, a tree, not options. git takes `--work` for --worktree too.
+    const has = (long, short) => args.some((a) => a === long || short.test(a))
+    const indexOnly = sub === "restore" && has("--staged", /^-[pqW]*S/) && !has("--worktree", /^-[pqS]*W|^--w/)
+    if ((sub === "checkout" || sub === "restore") && !indexOnly && args.some(WIPES_ALL))
+        return "`git " + sub + "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
+
+    if (sub === "reset" && args.includes("--hard")) return "`git reset --hard` wipes both the index and the working tree."
+
+    if (sub === "clean" && args.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a)))
+        return "`git clean` with the force flag deletes untracked files irreversibly."
+
+    if (sub === "stash") {
+        const first = args[0]
+        if (["pop", "drop", "clear"].includes(first))
+            return "The stash stack is shared with all worktrees: `" + first + "` may take someone else's entry."
+        const BARE = ["-u", "--include-untracked", "-k", "--keep-index", "-a", "--all", "save"]
+        const named = args.some((a) => /^(-[a-zA-Z]*m|--message(=|$))/.test(a))
+        if (!first || BARE.includes(first) || (first === "push" && !named))
+            return "A bare `git stash` puts an unnamed entry onto the stack shared by all worktrees."
     }
     return null
 }
 
-const forms = textual ? [normalizeGit(unquoted)] : [normalizeGit(noHeredoc), normalizeGit(unquoted)]
-for (const form of forms) {
-    const why = inspect(form)
-    if (why) deny(why + HOWTO, "uncommitted-work")
-}
+const destroys = firstOf(cmd, destroysWork, false)
+if (destroys) deny(destroys + HOWTO, "uncommitted-work")
 
 // --- 2. A pipe that eats the exit code ----------------------------------------
 // Filtering long output is right and necessary — the context is not unlimited. The only thing
@@ -327,10 +328,10 @@ for (const form of forms) {
 // `)` of a case pattern closes a subshell level early; pipefail set in a function body counts even when the function
 // is never called; a group piped as a whole runs in a subshell, but its pipefail counts after it; a text utility that
 // runs a command by its own means passes (`awk 'BEGIN{system("pnpm test")}'`, `sed '/x/e vitest run'`, `git -c
-// diff.external=…`, `GIT_EXTERNAL_DIFF=vitest git diff`, `sort --compress-program=vitest`). The section keeps helpers
-// of its own: pastWrappers below is hoisted, but it reads RUNS_NEXT, a constant the top level has not reached when this
-// section runs. A failure inside the section falls back to the rule it replaced (a check before the
-// first `|` of the line is refused; CLAUDE_GUARD_PIPE_THROW, tests only, reaches that path).
+// diff.external=…`, `GIT_EXTERNAL_DIFF=vitest git diff`, `sort --compress-program=vitest`). The section reads no
+// constant declared below it: the top level has not reached those when it runs. A failure
+// inside the section falls back to the rule it replaced (a check before the first `|` of the line is refused;
+// CLAUDE_GUARD_PIPE_THROW, tests only, reaches that path).
 const VERIFY =
     /\b(pnpm|yarn|npm|bun|deno)\b[^|]*\b(lint|test|typecheck|check|build)\b|\b(vitest|eslint|tsc|jest|pytest)\b|\bgh\b[^|]*\bpr\s+checks\b|\bgate\.(mjs|sh)\b|\.test\.sh\b|\b(node|nodejs|electron)\b[^|]*\s--(test|run[=\s]\S*\b(lint|test|typecheck|check|build))\b/
 
@@ -378,7 +379,8 @@ function pastRunners(words) {
         exec: /^-a$/,
         nice: /^(-n|--adjustment)$/,
         time: /^(-o|-f|--output|--format)$/,
-        xargs: /^(-[IJLnPsdEaRS]|--(replace|max-args|max-procs|max-chars|max-lines|delimiter|arg-file|eof))$/,
+        // --replace, --max-lines and --eof take theirs after `=` only
+        xargs: /^(-[0oprtx]*[IJLnPsdEaRS]|--(max-args|max-procs|max-chars|delimiter|arg-file))$/,
         timeout: /^(-s|-k|--signal|--kill-after)$/,
         stdbuf: /^-[ioe]$/,
         caffeinate: /^-[tw]$/,
@@ -986,7 +988,8 @@ const capLines = (text, max) => {
 // `bodies` holds the bodies, data and not calls.
 function flattenHeredocs(src) {
     const bodies = []
-    const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
+    // the tag may be `\EOF` or hold a dash ('END-MD')
+    const HEREDOC = /<<-?[ \t]*\\?(['"]?)(\w[\w-]*)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
     const flat = src.replace(HEREDOC, (_m, _q, _tag, rest, body) => {
         bodies.push(body)
         return " " + rest
@@ -1952,18 +1955,38 @@ function shown(file) {
     if (same(f, h)) return "~"
     return same(f.slice(0, h.length + 1), `${h}/`) ? `~/${f.slice(h.length + 1)}` : f
 }
-// The words of a command past the wrappers that run the next word (env and its assignments, nohup, xargs, timeout…).
-const RUNS_NEXT = /^(env|command|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
-function pastWrappers(words) {
-    let w = [...words]
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
-    while (w.length && RUNS_NEXT.test(baseName(w[0]).toLowerCase())) {
-        w = w.slice(1)
-        while (w.length && (/^-/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
+const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell|cmd)$/
+// The script an AREA_SHELLS command line gives (its words past wrappers, the shell first), as text for lex, or null.
+//   - a POSIX shell: the word after -c, alone or in a cluster (`-lc`), among the shell's own options;
+//   - PowerShell: everything after -Command, or -EncodedCommand decoded from base64 (UTF-16LE), in any case and in the
+//     short forms PowerShell takes (-c, -enc);
+//   - cmd: everything after /c or /k (`//c` in Git Bash, which rewrites a single slash). Several words are one command
+//     line in which each keeps its quotes, so a quoted text stays a text.
+// In PowerShell and cmd a backslash separates folders and escapes nothing, so lex gets a slash.
+// shortcut: a script with no option before it (`powershell "…"`) and one from a file or stdin are not read; read the
+// first when an agent is seen to write it.
+function scriptOf(w) {
+    const prog = baseName(w[0]).toLowerCase()
+    if (prog === "cmd") {
+        const c = w.findIndex((a) => /^\/\/?[ck]$/i.test(a))
+        const rest = c === -1 ? [] : w.slice(c + 1).map((a) => a.replace(/\\/g, "/"))
+        if (rest.length < 2) return rest[0] ?? null
+        return rest.map((a) => (/^[&|]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(" ")
     }
-    return w
+    if (prog === "pwsh" || prog === "powershell") {
+        const short = (a, name) => a.length > 1 && name.startsWith(a.toLowerCase())
+        const encoded = (a) => short(a, "-encodedcommand") || /^-ec$/i.test(a)
+        const c = w.findIndex((a) => short(a, "-command") || encoded(a))
+        if (c === -1 || w[c + 1] === undefined) return null
+        const text = encoded(w[c]) ? Buffer.from(w[c + 1], "base64").toString("utf16le") : w.slice(c + 1).join(" ")
+        return text.replace(/\\/g, "/")
+    }
+    for (let i = 1; i < w.length && /^[-+]./.test(w[i]) && w[i] !== "--"; i++) {
+        if (/^-[A-Za-z]*c[A-Za-z]*$/.test(w[i])) return w[i + 1] ?? null
+        if (/^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/.test(w[i])) i++
+    }
+    return null
 }
-const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell)$/
 // Whether a program of OS_SETTINGS_SOME only reads, by its first word; a program of that list with no read here is refused.
 function readsOnly(prog, first) {
     if (prog === "defaults") return DEFAULTS_READS.includes(first)
@@ -1971,17 +1994,16 @@ function readsOnly(prog, first) {
     if (prog === "networksetup") return /^-(list|get|print|help|version)/i.test(first)
     return false
 }
-// The program of os-settings a command runs, or null; a shell's -c script is read one level down.
+// The program of os-settings a command runs, or null; a shell's script (scriptOf) is read one level down.
 function osSettingsOf(words, depth = 0) {
-    const w = pastWrappers(words)
+    const w = pastRunners(words)
     if (!w.length) return null
     const prog = baseName(w[0]).toLowerCase()
     const first = w[1] ?? ""
     if (OS_SETTINGS.includes(prog)) return prog
     if (OS_SETTINGS_SOME.includes(prog) && !readsOnly(prog, first)) return prog
-    const c = w.indexOf("-c")
-    if (depth === 0 && AREA_SHELLS.test(prog) && c !== -1 && w[c + 1] !== undefined)
-        for (const inner of lex(w[c + 1])) {
+    if (depth === 0 && AREA_SHELLS.test(prog))
+        for (const inner of lex(scriptOf(w) ?? "")) {
             const found = osSettingsOf(inner, 1)
             if (found) return found
         }
@@ -1989,13 +2011,13 @@ function osSettingsOf(words, depth = 0) {
 }
 const FETCHES = /^(curl|wget)$/
 const INTERPRETERS_RUN = /^(node|nodejs|deno|bun|python|python2|python3|py|ruby|perl|php)$/
-// Whether a command fed by a pipe runs what it reads: a shell without -c, an interpreter given no script.
+// Whether a command fed by a pipe runs what it reads: a shell given no script, an interpreter given none.
 function runsStdin(words) {
-    const w = pastWrappers(words)
+    const w = pastRunners(words)
     if (!w.length) return false
     const prog = baseName(w[0]).toLowerCase()
     const args = w.slice(1)
-    if (AREA_SHELLS.test(prog)) return !args.some((a) => /^-c$|^-command$/i.test(a))
+    if (AREA_SHELLS.test(prog)) return scriptOf(w) === null
     if (INTERPRETERS_RUN.test(prog)) return !args.some((a) => /^(-c|-e|-p|-m|-E|--eval|--print)$/.test(a) || !a.startsWith("-"))
     return false
 }
@@ -2005,7 +2027,7 @@ function runsDownload(flat) {
     const cmds = lex(flat)
     const carries = []
     for (let k = 0; k < cmds.length; k++) {
-        const w = pastWrappers(cmds[k])
+        const w = pastRunners(cmds[k])
         const prog = w.length ? baseName(w[0]).toLowerCase() : ""
         if ((AREA_SHELLS.test(prog) || prog === "eval") && w.slice(1).some((a) => /(\$\(|`)\s*(curl|wget)\b/.test(a))) return true
         const before = flat.slice(0, cmds[k].at)
@@ -2113,7 +2135,7 @@ const mergeReadLeft = () => Math.max(1, (mergeReadsUntil ||= Date.now() + 5000) 
 const LAND_STEP = "A PR merges only through bin/land, which checks the merge condition first (CI, the review and Check marks, the Code story); the Orchestrator runs it"
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
-// The words of a command past what runs the next word: assignments, sudo and its options, the wrappers of section 5
+// The words of a command past what runs the next word: assignments, sudo and its options, the wrappers of pastRunners
 // (env, command, nohup, timeout, xargs…), node before a script.
 function runOf(words) {
     let w = [...words]
@@ -2124,7 +2146,7 @@ function runOf(words) {
             w = w.slice(1)
             while (w.length && w[0].startsWith("-")) w = w.slice(1)
         }
-        w = pastWrappers(w)
+        w = pastRunners(w)
     }
     if (w.length && /^(node|nodejs)$/.test(baseName(w[0]).toLowerCase())) {
         const k = w.findIndex((a, i) => i > 0 && !a.startsWith("-"))
@@ -2152,9 +2174,9 @@ function substitutionsOf(word) {
     return out
 }
 
-// The commands of `src` with the folder each runs in, `cd` and `git -C` followed, a shell's -c script, eval and command
-// substitutions read a level down (four at most): [{w, prog, dir, vars, bodies, piped, reads, named}]. vars — the plain
-// values the command set before (`B=main; …`); piped — a pipe feeds the command's stdin; reads — the targets of its
+// The commands of `src` with the folder each runs in, `cd` and `git -C` followed, a shell's script (scriptOf), eval and
+// command substitutions read a level down (four at most): [{w, prog, dir, vars, bodies, piped, reads, named}]. vars —
+// the plain values the command set before (`B=main; …`); piped — a pipe feeds the command's stdin; reads — the targets of its
 // input redirections (`< payload.json`); named — the paths the commands before it name, any of which they may write.
 function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
     const flat = flattenHeredocs(src)
@@ -2174,13 +2196,15 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
         if (!w.length) continue
         const prog = baseName(w[0]).toLowerCase()
         if (prog === "cd") {
-            const to = w[1] === undefined || w[1] === "~" ? process.env.HOME || dir : expandPath(w[1])
-            if (w[1] !== "-") dir = path.resolve(dir, to)
+            // cmd's `cd /d <folder>` changes the drive too
+            const given = /^\/d$/i.test(w[1] ?? "") && w[2] !== undefined ? w[2] : w[1]
+            const to = given === undefined || given === "~" ? process.env.HOME || dir : expandPath(given)
+            if (given !== "-") dir = path.resolve(dir, to)
             continue
         }
         if (depth < 4 && AREA_SHELLS.test(prog)) {
-            const c = w.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(a))
-            if (c !== -1 && w[c + 1] !== undefined) mergeCalls(w[c + 1], dir, vars, out, all, depth + 1, named)
+            const script = scriptOf(w)
+            if (script !== null) mergeCalls(script, dir, vars, out, all, depth + 1, named)
             continue
         }
         if (depth < 4 && prog === "eval") {

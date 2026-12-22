@@ -311,6 +311,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       step.push(line.trim())
     }
     expect(step).toEqual([
+      'timeout-minutes: 42',
       'shell: pwsh',
       'env:',
       'FILES: ${{ steps.shard.outputs.files }}',
@@ -449,6 +450,22 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     // three shards of about 19 min of tests each, the limit unchanged.
     expect(E2E_SHARDS['macos-e2e']).toBe(3)
     expect(readFileSync(join(REPO, 'playwright.config.ts'), 'utf8')).toMatch(/^const E2E_WORKERS = process\.platform === 'darwin' && !process\.env\.CI \? 3 : 1$/m)
+  })
+
+  it.each(['macos-e2e', 'windows-e2e'])('ends a stuck %s run in its own step, after the globalTimeout of Playwright and before the limit of the job', (name) => {
+    // worfy-polish ticket 265: a job cancelled at its own limit skips the step that keeps test-results/ (if: failure()),
+    // while a step that ran out of time is a failed one. The 45 min of the job stay as they are. windows-e2e: ticket 285.
+    const e2e = job(name)
+    const step = e2e.slice(e2e.indexOf('      - name: Run the e2e tests, one shard'))
+    const stepMinutes = Number(step.find((line) => /^ {8}timeout-minutes: /.test(line))?.split(': ')[1])
+    const globalMinutes = Number(/globalTimeout: process\.env\.CI \? (\d+) \* 60_000 : 0/.exec(readFileSync(join(REPO, 'playwright.config.ts'), 'utf8'))?.[1])
+    const jobMinutes = Number(e2e.find((line) => /^ {4}timeout-minutes: /.test(line))?.split(': ')[1])
+    expect(jobMinutes).toBe(45)
+    // The step also builds the app before Playwright starts its clock (17–84 s measured on macOS), the job sets up
+    // before it (36–121 s there, 57–117 s on Windows).
+    expect(stepMinutes).toBeGreaterThanOrEqual(globalMinutes + 2)
+    expect(stepMinutes).toBeLessThanOrEqual(jobMinutes - 3)
+    expect(step.findIndex((line) => line.includes('if: failure()'))).toBeGreaterThan(step.findIndex((line) => /^ {8}timeout-minutes: /.test(line)))
   })
 
   it('pastes no expression into a command: values reach the shell through env', () => {
