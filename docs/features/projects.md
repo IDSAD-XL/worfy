@@ -523,7 +523,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   to the Orchestrator of the Project.
 - "Remove from list" acts at once, without a question. The Project leaves the list. If it was the active one, the first of
   the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there. Its Orchestrator closes, and
-  so do the shells of its [Terminals](terminal.md). The repository and the Harness Profile are not touched, so the Project's
+  so do the shells of its [Terminals](terminal.md). Its other Sessions stay open and are masked on by the settings it had
+  last ([Masking](masking.md)). The repository and the Harness Profile are not touched, so the Project's
   paths stay in the gate registry: connecting the same folder again, alone or as one repository of a folder above several,
   is refused with "already in the gate registry".
 - "Remove project…" is there only on the rows of this Machine. It also takes the Project out of this Machine's Harness, so
@@ -531,7 +532,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   entries with their paths, the agents' marks in `runs/<profile>/`, the qmd collections the Profile names (one that another
   Profile names stays) and an empty default Workflow folder. It lists what stays: the repositories and every file in them,
   the tickets, spec, ADRs and state file in a Full mode repository, a Workflow folder the person chose, and worfy's settings
-  of the Project. "Remove project" closes the Project's Orchestrator and its Sessions, stops worfy's watch of its tickets
+  of the Project. "Remove project" closes the Project's Orchestrator and its Sessions, those in a git worktree outside its
+  folder too, stops worfy's watch of its tickets
   and documents, runs `project-connect --remove <profile>`, then takes the Project out of the list, and watches again
   whatever the answer. The watch stops because a Silent mode Workflow folder lies in the Profile folder, and Windows
   refuses to rename a folder while a watch holds a folder inside it. "Remove from list" in the same dialog does what the menu row of that name does.
@@ -551,7 +553,7 @@ holds worfy up. Removing the Project from the list does not end its pause.
   counts as done only when no registry entry of that Profile is left. Another listed Project inside the removed one's
   folder shares its Profile: its Orchestrator is held closed during the removal, and it stays in the list without a
   Profile, which the dialog and the notice after the removal say. A listed Project inside the folder that has a Profile
-of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open,
+of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
   Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
 

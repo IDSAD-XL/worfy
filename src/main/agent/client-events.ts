@@ -28,7 +28,7 @@ import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import type { EventSink, Session, SessionRegistry } from './session'
-import { EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
+import { EVENT_SHAPE, historyMaskers, newMaskingMemory, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -93,7 +93,7 @@ function linkedMasking(sessions: MaskedSessions & { masking: SessionMasking }, s
   const id = own?.id ?? null
   const store = id === null ? waiting : sessions.masking.store
   const named = { vendor, id: id ?? '' }
-  const masker = historyMaskers({ settings: sessions.masking.settings, store }, session.cwd)(named)
+  const masker = historyMaskers({ settings: (cwd) => sessions.masking.settings(cwd, own?.masker.memory), store }, session.cwd)(named)
   return { masker, values: Object.values(store.table(named).snapshot().values) }
 }
 
@@ -139,6 +139,9 @@ function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner:
   }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
   const table = tables.find((each) => Object.keys(each.snapshot().values).length > 0) ?? new PlaceholderTable()
+  // A closed Session's memory is gone with it: what is left is whether it had a table (MaskingMemory).
+  const read = settings
+  settings = (at) => read(at, newMaskingMemory(Object.keys(table.snapshot().values).length > 0))
   return historyMaskers({ settings, store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: id ?? '' })
 }
 

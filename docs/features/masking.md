@@ -49,9 +49,21 @@ An attached text file is masked into a copy, and the agent gets the copy's path;
 text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real
 values never go. A Session whose folder is in no Project is not masked; a git worktree of a Project is in it, wherever
 the worktree lies, and stays in it for a Session that runs there when the worktree is removed, until another repository
-is made in that folder. After a restart of worfy a removed worktree is in no Project. A Session whose folder is gone
-cannot be resumed ([Sessions](sessions.md)); one whose folder was left behind, or made again without git files, can be,
-and is not masked then.
+is made in that folder.
+
+**When the Project leaves the list.** A live Session goes on masking until it ends by the settings and own words its
+Project had last, those saved after its last message included; a Restart of its process and a change of the model keep
+that. They serve this Session only: a new Session in the folder is in no Project and is not masked. "Always mask" is
+refused there, as there is no Project whose word list to add to. When the Project is listed again, its settings count
+again. A listed Project around the former one, such as the one whose folder holds its repository, masks the Session too:
+each category and own word of either counts, and the shield shows the stronger level. That holds when a git worktree the
+Session runs in is removed, before or after its Project left the list, and when the Project around leaves the list as
+well. Another repository made in the folder of a removed worktree gets nothing of the former Project.
+
+**Resume in a folder of no Project.** After a restart of worfy a removed worktree is in no Project. A Session whose
+folder is gone cannot be resumed ([Sessions](sessions.md)); one whose folder was left behind, or made again without git
+files, can be. If values were masked in it before (it has a table), it is masked by the default of a new Project, with no
+own words; if not, it is not masked. The same holds for a finished Session whose Project left the list.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
@@ -194,7 +206,8 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
-`test/contract/masking-send.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+`test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
+`test/contract/masking-project-gone.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
