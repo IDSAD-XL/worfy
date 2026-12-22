@@ -144,7 +144,7 @@ Code: `src/main/agent/orchestrator.ts:714-718` · key lines: 715, 716, 717
 - Почему здесь: review нашёл, что блок склеивается в одну строку раньше Masking. Факты есть только у того, кто строит блок.
 - Без него: вопрос с таблицей `password,id,login` и строкой под ней ушёл бы с паролем: в одной строке таблицу не узнать.
 - Требование: [Что делаем](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#что-делаем)
-- Риски и пробелы test-ов: факты привязаны к объекту view; копия view маскируется готовой строкой. Все пути приложения отдают сам объект.
+- Риски и пробелы test-ов: факты привязаны к объекту view; копия view маскируется готовой строкой. Все пути приложения отдают сам объект, а построенный блок пишет только `setView`, вместе с фактами.
 
 ## 8. Уведомление о переносе файла
 
@@ -198,7 +198,7 @@ function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenR
 
 ## 10. Masking не сработал
 
-Code: `test/contract/linked-texts.test.ts:282-292` · key lines: 285, 289, 291
+Code: `test/contract/linked-texts.test.ts:288-298` · key lines: 291, 295, 297
 
 ```ts
   it('a text that cannot be masked does not go: a Linked machine reads a line without it, and the rest of the list', async () => {
@@ -226,9 +226,9 @@ Code: `test/contract/linked-texts.test.ts:282-292` · key lines: 285, 289, 291
 
 ## 12. Как проверено
 
-- 47 test-файлов изменённых модулей и их прямых пользователей — exit 0.
-- `--repeats 9`: девять изменённых test-файлов, 422 test-а — exit 0. `test/unit/notify.test.ts` при повторе был красным до worfy-polish/291, он в этом же PR.
-- 28 mutant-ов второго круга — каждый красный; один сначала выжил, под него дописана проверка значения на двух строках.
+- 48 test-файлов изменённых модулей и их прямых пользователей — exit 0.
+- `--repeats 9`: девять изменённых test-файлов — exit 0; после третьего круга ещё раз три изменённых в нём файла, 112 test-ов — exit 0. `test/unit/notify.test.ts` при повторе был красным до worfy-polish/291, он в этом же PR.
+- 28 mutant-ов второго круга и 10 третьего — каждый красный; один сначала выжил, под него дописана проверка значения на двух строках.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя

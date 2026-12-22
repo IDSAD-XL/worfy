@@ -34,6 +34,7 @@ Audit 11 закрывает живые события Session-а: Linked machine
       разрешения, вопрос, варианты ответа; местный клиент получает значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/masking-link.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · 25ef5d1f2f0baf0d4dc59889c9a6aef70291e319
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/client-events-senders.test.ts test/contract/orchestrator.test.ts test/contract/linked-texts.test.ts --repeats 9` exit 0 · mac - · 9cec57a75d90c8bfadae57d12407c0f0b7037da2
 - [ ] Test: уведомление на Linked machine — с именами, показанное здесь — со значениями; виды `result`,
       `permission_request` и вопрос.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/unit/notify.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
@@ -45,6 +46,7 @@ Audit 11 закрывает живые события Session-а: Linked machine
       значениями здесь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/client-events-senders.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · 25ef5d1f2f0baf0d4dc59889c9a6aef70291e319
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/client-events-senders.test.ts test/contract/orchestrator.test.ts test/contract/linked-texts.test.ts --repeats 9` exit 0 · mac - · 9cec57a75d90c8bfadae57d12407c0f0b7037da2
 - [ ] Test: ошибка masking — текста на Linked machine нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/client-events-senders.test.ts` exit 0 · mac - · 922726fe38088a019bc0b7d27fd3675ec0a3d86a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · 25ef5d1f2f0baf0d4dc59889c9a6aef70291e319
@@ -72,6 +74,8 @@ Audit 11 закрывает живые события Session-а: Linked machine
 - Status block для Linked machine собирается заново из фактов, из которых построен (`Orchestrators.statusBlockThrough`):
   каждый текст маскируется до склейки в одну строку. Иначе таблица или значение на двух строках уходили как есть. Блок
   из transcript-а маскируется тем текстом, который написала model.
+  Построенный блок пишет только `setView`, вместе с его фактами: показать блок без них нельзя.
+- Имя инструмента и команда в Ask маскируются по отдельности: иначе таблицу в начале команды не узнать.
 - Настройки Project-а не читаются — текст без Session не уходит: слова владельца известны только из них.
 - Уведомление о переносе файла (пункт из worfy-polish/284) называет старый и новый путь; длинный путь обрезан с начала,
   после маскировки. Test: `test/contract/linked-texts.test.ts`, «of a file change that waits».
