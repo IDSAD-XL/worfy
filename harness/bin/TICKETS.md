@@ -507,7 +507,9 @@ folder that holds this file's `bin/`.
   `Type: task`. A new ticket is `Status: open`.
 - **Blocking**: the `Blocked by: NN, NN` line, parsed as **Blocked by** above.
 - **Frontier**: the **Unblocked** tickets of the epic in `open` state, first by number wins:
-  `"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" <epic>` lists them (`--json` for every field).
+  take them from `"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --json` — the tickets of every epic, so filter by
+  `epic`, then by `state`, `blockedParsed` and `blockedNums`. `epic-status <epic>` prints one Stage line, which
+  names only the first ticket that is not done.
 - **Claim**: `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" claim <epic> <NN>` before any work; it writes the
   Status line, which no one edits by hand. The claim is the Status line, not an assignee. A ticket another
   session claimed with a branch is refused (exit 1, its branch and time named): leave it, or take it over with

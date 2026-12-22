@@ -226,10 +226,11 @@ When the Workflow folder is a git repository of its own, it gets a local commit,
 A wave is the tickets that can be worked in parallel: no `Blocked by` on tickets not yet shipped and no shared
 paths in `F tickets.trail_section`. Two tickets with a shared file go either into different waves or into one ticket. At most one ticket with a
 migration per wave: all sessions share the migration number. The table goes into `spec.md`, section "Waves",
-one row per ticket; the columns `| Ticket | Files (trail section) | Migration (yes/no) | Wave |` are the contract
-for the skill `worfy:epic-wave`; a single ticket is carried by the skill from `F workflow.ticket_skill` (a bare schema 1
-value such as `ship-ticket` means the plugin skill `worfy:ship-ticket`). In a project without
-migrations the "Migration" column is "no" everywhere.
+as `worfy:to-tickets` writes it: the header `| Wave | Tickets | Why |`, then one row `| <wave> | <tickets> | <why> |`
+per wave, counted from 1, ticket numbers joined by a comma and a space (`05, 06`). `worfy:epic-wave` runs row N on
+"run wave N of epic X". A ticket's files stay in its `F tickets.trail_section`; a ticket with a migration is named in
+"Why". A single ticket is carried by the skill from `F workflow.ticket_skill` (a bare schema 1
+value such as `ship-ticket` means the plugin skill `worfy:ship-ticket`).
 
 A one-page HTML report — through an Artifact, last, and only when a human will read it (skipped in a
 scheduled run): topics, under each the findings with a link to the ticket, the verdict and the severity;

@@ -49,7 +49,9 @@ The critic folder, by the mode of the profile:
 - The plan itself, and every ticket of its epic: `<tickets root>/<epic>/issues/*.md`. A spec, a map
   and their tickets are read as `${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md`, section "Wayfinding
   operations", says: the `Blocked by:` line is the only blocking a ticket has, and
-  `${CLAUDE_PLUGIN_ROOT}/bin/epic-status <epic>` shows which tickets are open, done and unblocked.
+  `${CLAUDE_PLUGIN_ROOT}/bin/epic-status --json` shows which tickets are open, done and unblocked: one
+  object per ticket of every epic, with `epic`, `state` and `blockedNums`. `epic-status <epic>` prints
+  only the epic's Stage line.
 - The code and the documents the plan names: does the file, the function, the decision it relies on
   exist and say what the plan says it does?
 - The history: `git log`, closed tickets of other epics, ADRs of the project — has this been tried,

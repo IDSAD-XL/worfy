@@ -1580,5 +1580,30 @@ every unticked (`[ ]`) manual item of a `done` ticket of the project that no `ow
 A Fail opens a rework ticket by skill `owner-check`, as before.
 EOF
 
+# --- The Waves table of an audit and the frontier of an epic ------------------------------------
+# "run wave N of epic X" takes row N of the Waves table, so an audit's spec has one row per wave, in the row form
+# skill to-tickets writes. `epic-status <epic>` prints one Stage line; the tickets come from `epic-status --json`.
+WAVE_ROW="$(grep -oE '\| <wave> \|[^`]*\|' "$ROOT/skills/to-tickets/SKILL.md" | head -n 1)"
+AUDIT5="$(awk '/^## 5\. Waves/{s=1} s' "$ROOT/skills/continuous-audit/SKILL.md")"
+[ -n "$WAVE_ROW" ] && in_text "$AUDIT5" "one row \`$WAVE_ROW\` per wave" \
+    && ok "continuous-audit: the Waves table has the row of to-tickets, one per wave: $WAVE_ROW" \
+    || bad "continuous-audit: section 5 lacks the Waves row of to-tickets, one per wave: [$WAVE_ROW]"
+in_text "$AUDIT5" '| Wave | Tickets | Why |' && ! in_text "$AUDIT5" 'one row per ticket' && ! in_text "$AUDIT5" '| Ticket |' \
+    && ok "continuous-audit: the Waves header is that of to-spec, no table by ticket" \
+    || bad "continuous-audit: section 5 has no | Wave | Tickets | Why | header, or still a table by ticket"
+CRITIC_READS="$(awk '/^## What you read/{s=1; next} /^## /{s=0} s' "$ROOT/agents/critic.md")"
+FRONTIER="$(awk '/^- \*\*Frontier\*\*/{s=1; print; next} /^- /{s=0} s' "$ROOT/bin/TICKETS.md")"
+for where in "critic.md" "TICKETS.md, Frontier"; do
+    [ "$where" = critic.md ] && text="$CRITIC_READS" || text="$FRONTIER"
+    flat_text="$(printf '%s' "$text" | tr -s '\r\n ' ' ')"
+    printf '%s' "$flat_text" | grep -qE 'epic-status"? <epic>`? (lists|shows)' \
+        && bad "$where: says that epic-status <epic> lists the tickets" \
+        || ok "$where: does not say that epic-status <epic> lists the tickets"
+    printf '%s' "$flat_text" | grep -qE 'epic-status"? --json`' && in_text "$text" '`state`' && in_text "$text" '`blockedNums`' \
+        && printf '%s' "$flat_text" | grep -qE '`epic-status <epic>` prints (only|one) [^.]*Stage line' \
+        && ok "$where: the frontier comes from epic-status --json, epic-status <epic> is the Stage line" \
+        || bad "$where: no epic-status --json with state and blockedNums, or epic-status <epic> is not called the Stage line"
+done
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
