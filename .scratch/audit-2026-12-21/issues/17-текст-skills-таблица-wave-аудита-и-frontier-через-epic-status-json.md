@@ -1,7 +1,8 @@
 # 17 — Текст skills: таблица Wave аудита — строка на Wave; frontier Epic-а — через `epic-status --json`
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:31Z
+Branch: audit-2026-12-21-17
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Текст skills и агентов», находки skills-2, skills-3
 
@@ -30,7 +31,9 @@ Source: [spec.md](../spec.md), раздел «Текст skills и агенто�
 ## Готово, когда
 
 - [ ] Test текста: `continuous-audit/SKILL.md` описывает таблицу Wave теми же колонками, что `to-tickets/SKILL.md`.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · fbddcb7ffe82ac959e60887fc281345de89bb11e
 - [ ] Test текста: `critic.md` и `TICKETS.md` не говорят, что `epic-status <epic>` перечисляет Ticket-ы.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · fbddcb7ffe82ac959e60887fc281345de89bb11e
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -43,3 +46,13 @@ Source: [spec.md](../spec.md), раздел «Текст skills и агенто�
 - `harness/agents/critic.md` — как читать состояние Epic-а
 - `harness/bin/TICKETS.md` — определение frontier
 - `harness/bin/tests/agents-text.test.sh` — test-ы текста
+
+## Итог
+
+- `continuous-audit/SKILL.md`, раздел 5: таблица «Waves» — шапка `| Wave | Tickets | Why |`, строка на Wave в той же форме,
+  что пишет `to-tickets`. Колонок «Files» и «Migration» больше нет: файлы Ticket-а — в его разделе файлов, Ticket с
+  миграцией назван в «Why».
+- `critic.md` и `TICKETS.md` («Frontier»): Ticket-ы берутся из `epic-status --json`, `epic-status <epic>` описан как строка Stage.
+- Отличие от текста Ticket-а: `epic-status --json <epic>` имя Epic-а не учитывает и печатает Ticket-ы всех Epic-ов, поэтому
+  в тексте стоит `epic-status --json` с отбором по полю `epic`.
+- Test-ы — `harness/bin/tests/agents-text.test.sh`: 6 новых проверок, на прежнем тексте красные. Ответ gate fast — в описании PR.
