@@ -30,9 +30,9 @@ machine — второй компьютер того же владельца —
 
 - [ ] Contract test: Session с замаскированным значением в таблице; живое событие с этим значением на удалённом клиенте
       содержит placeholder, на локальном — значение. До исправления — значение на обоих (записано в PR).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · 27e6755b22f9ada2e5cec528268101ef22597a8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · b758149403403d8de7d38c02025d5a9862315a55
 - [ ] Contract test: то же для side answer и запроса permission.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · 27e6755b22f9ada2e5cec528268101ef22597a8d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · b758149403403d8de7d38c02025d5a9862315a55
 - [ ] `docs/features/masking.md:99` верна без правки; gate fast зелёный.
 
 ## Тесты
@@ -65,9 +65,18 @@ machine — второй компьютер того же владельца —
   Linked machine получает его целыми строками, на строку позже; строка маскируется вместе со всем блоком. Целый блок
   приходит событием `text` или `thinking`.
 - Маскируются также side answer и `agent.requests`, а с ними `agent.controls` (очередь) и ответы `agent.mcp`: те же
-  тексты, что в событиях `queue` и `mcp`. Вариант ответа, выбранный на Linked machine по замаскированной подписи,
-  переводится обратно в подпись агента: иначе Session его отвергала бы.
-- Не закрыто: `asks.changed` и `asks.get` (`src/main/ipc/asks.ts`) отдают Linked machine текст запроса permission и
-  вопроса без маскировки, `sessions.changed` и `orchestrator.changed` — текст ошибки Session. Файлы вне этого Ticket-а.
-  Пока они не закрыты, `docs/features/masking.md:99` верна для каналов `agent.*`, но не для всех каналов `project`.
+  тексты, что в событиях `queue` и `mcp`.
+- Имя, выбранное на Linked machine замаскированным, переводится обратно в настоящее: подпись варианта ответа и имя
+  MCP server-а (выключить, войти, Allow, Allow all). Иначе Session не нашла бы ни варианта, ни server-а. Когда два имени
+  после маскировки одинаковы, действие отклоняется с понятным сообщением: Session ничего не получает. Текст отказа
+  тоже маскируется. Из окна этой Machine имена идут как раньше.
+- Начатый текст хранится до конца блока. `result` убирает только текст самой Session: Subagent в фоне пишет дальше, и его
+  текст убирает его собственное завершение. Сообщение, отправленное, пока агент пишет, текст не обрывает: иначе остаток
+  разрезанного значения ушёл бы открытым (найдено при исправлении, есть test).
+- Не закрыто, файлы вне этого Ticket-а. Без маскировки на Linked machine идут: команда запроса permission и текст вопроса
+  в `asks.changed` и `asks.get` (`src/main/ipc/asks.ts`, `src/main/asks/sources.ts`); текст уведомлений link-а
+  (`src/main/notify.ts`); текст ошибки Session в `sessions.changed` и `orchestrator.changed`. На первые два Orchestrator
+  заводит отдельный Ticket.
+- Пункт 3 не отмечен. Фраза «no event and no `project` channel carries a real value» неверна, поэтому `masking.md`
+  исправлена: названо, что идёт с placeholder-ами и что пока нет. Gate fast не запускался: полный прогон делает CI.
 - Ветка — `audit-2026-12-21-11`: имя с `/` git не создаёт, пока есть ветка `audit-2026-12-21`.

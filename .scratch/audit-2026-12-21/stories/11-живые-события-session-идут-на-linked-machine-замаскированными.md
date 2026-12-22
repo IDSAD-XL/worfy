@@ -12,7 +12,7 @@ Kind: pr · Epic: audit-2026-12-21 · Ticket: 11 · PR: - · Language: ru
 
 ## 2. Один sink для трёх отправителей
 
-Code: `src/main/agent/client-events.ts:215-230` · key lines: 220, 224, 225
+Code: `src/main/agent/client-events.ts:241-256` · key lines: 246, 250, 251
 
 ```ts
 export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessions = sharedRegistry): EventSink {
@@ -41,7 +41,7 @@ export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessio
 
 ## 3. Ошибка маскировки не доходит до других клиентов
 
-Code: `src/main/agent/client-events.ts:124-142` · key lines: 127, 135, 139
+Code: `src/main/agent/client-events.ts:139-157` · key lines: 142, 150, 154
 
 ```ts
 export function sendToClients<C extends IpcContract[EventName]>(clients: Broadcast, channel: C, payload: Parameters<typeof emit<C>>[2], linked: () => typeof payload | null): void {
@@ -73,7 +73,7 @@ export function sendToClients<C extends IpcContract[EventName]>(clients: Broadca
 
 ## 4. Значение, разрезанное между двумя событиями
 
-Code: `src/main/agent/client-events.ts:196-211` · key lines: 199, 203, 206
+Code: `src/main/agent/client-events.ts:222-237` · key lines: 225, 229, 232
 
 ```ts
   next(sessionId: string, event: DeltaEvent, masking: () => LinkedMasking): DeltaEvent | null {
@@ -100,51 +100,46 @@ Code: `src/main/agent/client-events.ts:196-211` · key lines: 199, 203, 206
 - Требование: [Что делаем, п. 1](../issues/11-живые-события-session-идут-на-linked-machine-замаскированными.md#что-делаем)
 - Риски и пробелы test-ов: печатающийся текст на Linked machine отстаёт на строку. Блок маскируется с начала на каждой новой строке; на блоке в тысячи строк время не измерено.
 
-## 5. Выбранный вариант возвращается своим именем
+## 5. Выбранное имя возвращается настоящим
 
-Code: `src/main/agent/client-events.ts:109-118` · key lines: 112, 116
+Code: `src/main/agent/client-events.ts:110-114` · key lines: 111, 112, 113
 
 ```ts
-export function picksFromLinked(sessions: MaskedSessions, session: Session, requestId: string, picks: readonly QuestionPick[]): QuestionPick[] {
-  const index = session.openRequests().findIndex((request) => request.requestId === requestId)
-  const real = session.openRequests()[index]
-  const shown = requestsForLinked(sessions, session)[index]
-  if (real?.type !== 'question_request' || shown?.type !== 'question_request') return [...picks]
-  return picks.map((pick, question) => ({
-    ...pick,
-    selected: pick.selected.map((label) => real.questions[question]?.options[shown.questions[question]?.options.findIndex((option) => option.label === label) ?? -1]?.label ?? label),
-  }))
+function fromLinked(sessions: MaskedSessions, session: Session, name: string, real: readonly string[]): string {
+  const [found, ...others] = new Set(real.filter((each) => maskedForLinked(sessions, session, each, TEXT_SHAPE) === name))
+  if (others.length > 0) throw new Error(`${name} names more than one thing of this Session once masked: choose it in worfy on the Machine of the Session`)
+  return found ?? name
 }
 ```
 
-- Что делает: подпись варианта, которую Linked machine видела замаскированной, заменяет подписью агента.
-- Почему здесь: `formatAnswers` принимает только подписи агента и на другую бросает ошибку.
-- Без него: на вопрос, в варианте которого есть скрытое значение, с Linked machine нельзя было бы ответить.
+- Что делает: имя, которое Linked machine видела замаскированным, заменяет настоящим. Им пользуются `picksFromLinked` (подпись варианта ответа) и `serversFromLinked` (имя MCP server-а в `agent.mcpAction` и `agent.mcpAllowAll`). Два одинаковых после маскировки имени — отказ.
+- Почему здесь: Session ищет вариант и server по настоящему имени. Имена маскируются заново в момент ответа, поэтому server, который за это время исчез, просто не найдётся.
+- Без него: с Linked machine нельзя было бы выключить server, в имени которого есть слово из списка Project-а, или ответить на вопрос с таким вариантом.
 - Требование: [Готово, когда, п. 2](../issues/11-живые-события-session-идут-на-linked-machine-замаскированными.md#готово-когда)
 - Риски и пробелы test-ов: текст в поле Other не переводится обратно: placeholder, вписанный туда рукой, уйдёт агенту как есть.
 
 ## 6. Что сознательно не меняли
 
 - `masking.ts` и `model-line.ts`: их правит PR #3217.
-- `asks.changed`, `sessions.changed`, `orchestrator.changed`: другие каналы и файлы вне Ticket-а. Текст запроса permission уходит по `asks.changed` без маскировки; это записано в «Итог».
+- `asks.changed` и `asks.get`, уведомления link-а (`src/main/notify.ts`), ошибка Session в `sessions.changed` и `orchestrator.changed`: файлы вне Ticket-а. Эти тексты идут на Linked machine без маскировки; так сказано в `masking.md` и в «Итог».
 
 ## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts` — на коде `main` exit 1 (38 test-ов красные, значение есть на обоих клиентах), после правки exit 0, с `--repeats 9` тоже exit 0.
 - Каждый вид события в test-е обязателен по типу: новый вид не компилируется, пока его не добавят в список.
-- 14 mutant-ов, каждый exit 1.
-- Ответ `gate fast` — в описании PR: к моменту коммита gate ждал очереди.
+- 29 mutant-ов, каждый exit 1; среди них пять, которые пережили первый review.
+- `gate fast` не запускался: полный прогон на трёх системах делает CI.
 
 ## Проверить себя
 
 ### 1. Почему `delta` копится и тогда, когда Linked machine не подключена?
 Ответ: она может подключиться посреди значения. Без начала блока остаток ключа не узнал бы ни один detector, и он ушёл бы открытым текстом.
-Строки: `src/main/agent/client-events.ts:215-230`
+Строки: `src/main/agent/client-events.ts:241-256`
 
 ### 2. Хранилище Masking не отвечает. Что получат окно и Linked machine?
 Ответ: окно — событие как всегда, Linked machine — ничего; в log этой Machine появится строка.
-Строки: `src/main/agent/client-events.ts:124-142`
+Строки: `src/main/agent/client-events.ts:139-157`
 
 ### 3. Почему последняя целая строка блока придерживается?
 Ответ: значение из списка слов Project-а может продолжиться на следующей строке; отданную строку уже не вернуть.
-Строки: `src/main/agent/client-events.ts:196-211`
+Строки: `src/main/agent/client-events.ts:222-237`
