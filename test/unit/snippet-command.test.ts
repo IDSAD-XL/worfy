@@ -105,6 +105,27 @@ describe('a text that does not show what it runs has no Run', () => {
     expect(runnableText('if a\n\tthen b')).toBe(true)
   })
 
+  // The block does not wrap: what stands after a long gap is out of sight (audit-2026-12-21 ticket 19).
+  it.each([
+    ['300 spaces', ' '.repeat(300)],
+    ['16 spaces', ' '.repeat(16)],
+    ['16 tabs', '\t'.repeat(16)],
+    ['spaces and tabs in turn', ' \t'.repeat(8)],
+  ])('%s inside a line', (_name, gap) => {
+    for (const text of [`git status${gap}; echo x`, `ls\n  git status${gap}; echo x\nls`]) {
+      expect(runnableText(text)).toBe(false)
+      expect(command('bash', `${text}\n`)).toBeNull()
+      expect(command(null, `${text}\n`)).toBeNull()
+    }
+    expect(command('console', `$ git status${gap}; echo x\n`)).toBeNull()
+  })
+
+  it('an indent of any width and a gap of up to 15 are shown', () => {
+    expect(runnableText('for i in 1 2; do\n        echo $i\ndone')).toBe(true)
+    expect(runnableText(`${' '.repeat(16)}ls\n\n${' '.repeat(40)}ls\n${'\t'.repeat(16)}ls`)).toBe(true)
+    expect(runnableText(`ls${' '.repeat(15)}# list`)).toBe(true)
+  })
+
   it('a text longer than the limit has none', () => {
     expect(command('bash', 'a'.repeat(RUN_COMMAND_LIMIT))).not.toBeNull()
     expect(command('bash', 'a'.repeat(RUN_COMMAND_LIMIT + 1))).toBeNull()

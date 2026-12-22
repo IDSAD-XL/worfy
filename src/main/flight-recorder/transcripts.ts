@@ -20,7 +20,9 @@
 //   of a Ticket, gets that Ticket; any other is the Run's (`ticket: null`), so it never vanishes.
 // - Times: only the `timestamp` of the records; the time a file changed is never read.
 //
-// The lines come from `readLines` of the options, a streamed read of the whole file by default.
+// The lines come from `readLines` of the options, by default a streamed read of the whole file that keeps of each line
+// what the facts need (TranscriptCompactor) and holds no file's raw lines; a Subagent's file is parsed as soon as it is
+// read, and its lines are let go.
 // Whoever reads a live Run (src/main/usage/run-reads.ts) passes a `readLines` that reads its files on from where the
 // last read stopped (src/main/claude-home/tail.ts) and keeps the lines, and the `parses` of the Run
 // (TranscriptParses, ticket 27): each file's parse is kept from one read to the next and takes only the
@@ -113,7 +115,7 @@ export interface TranscriptReadOptions extends CanonicalOptions {
   env?: Env
   /** The Claude Code folders the transcripts are read from; those of the Machine for `env` (claudeHomes) by default. */
   homes?: readonly string[]
-  /** Where the lines come from: a streamed read of the whole file by default; ticket 17 tails. */
+  /** Where the lines come from: a streamed read of the whole file, compacted, by default (compactLines); ticket 17 tails. */
   readLines?: ReadLines
   /** The parses kept from the last read (ticket 27); none by default: every file is parsed whole. */
   parses?: TranscriptParses
@@ -160,7 +162,8 @@ function only(value: Json, fields: readonly string[]): Json {
 /**
  * Turns the lines of one transcript file, in file order, into the lines the facts are read from,
  * with only what from-transcript.ts reads: so a live Run keeps them in memory and parses them again
- * on each recompute at a fraction of the cost of the raw lines (worfy-flight-recorder ticket 17).
+ * on each recompute at a fraction of the cost of the raw lines (worfy-flight-recorder ticket 17), and a
+ * read of a Run that is over holds no transcript whole (compactLines).
  * Dropped: the input of every tool call but `Agent`, `Task` and `SendMessage`, the content and the
  * `toolUseResult` of their results (a file read, a command's output), thinking and image blocks,
  * the attachments but a queued command, the content of a queue operation but an enqueue, and the
@@ -231,7 +234,8 @@ interface Fed<P> {
  * The parses of a live Run's transcript files, kept from one read to the next (worfy-flight-recorder
  * ticket 27): a file whose lines come as the same array, grown, is parsed on from the lines it had
  * (ReadLines); another array — the first read, a file truncated or replaced — is parsed from its
- * start. A file the read does not look at again is let go at its end.
+ * start. A file the read does not look at again is let go at its end. With `keep` false nothing is
+ * kept, neither parse nor lines: for the one read of a Run that is over.
  */
 export class TranscriptParses {
   private readonly orchestrators = new Map<string, Fed<TranscriptParse>>()
@@ -240,6 +244,8 @@ export class TranscriptParses {
   private used = new Set<string>()
   /** How each file was parsed in the last read: from its start, or on from the last read, and how many lines. */
   readonly last = new Map<string, { from: 'start' | 'cursor'; lines: number }>()
+
+  constructor(private readonly keep = true) {}
 
   /** How many Orchestrator transcripts have a parse. */
   get size(): number {
@@ -286,23 +292,36 @@ export class TranscriptParses {
       return known.parse
     }
     const parse = make().append(lines)
-    parses.set(file, { lines, taken: lines.length, parse })
+    if (this.keep) parses.set(file, { lines, taken: lines.length, parse })
     if (told) this.last.set(file, { from: 'start', lines: lines.length })
     return parse
   }
 }
 
-/** The default line source: the file streamed line by line, so no single string holds it whole. */
-export const streamLines: ReadLines = async (file) => {
+/** What `take` makes of each line of a file, streamed line by line, so no single string holds it whole; null — the line is dropped. */
+async function streamed(file: string, take: (line: string) => string | null): Promise<string[] | null> {
   const lines: string[] = []
   try {
     const stream = createReadStream(file, { encoding: 'utf8' })
-    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) if (line !== '') lines.push(line)
+    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+      const taken = line === '' ? null : take(line)
+      if (taken !== null) lines.push(taken)
+    }
   } catch (error) {
     if (missing(error)) return null
     throw error
   }
   return lines
+}
+
+/** The lines of a file as they stand in it. */
+export const streamLines: ReadLines = (file) => streamed(file, (line) => line)
+
+/** The default line source: a transcript compacted as it is streamed; any other file (a Subagent's `.meta.json`, one JSON value) as it is. */
+const compactLines: ReadLines = (file) => {
+  if (!file.endsWith('.jsonl')) return streamLines(file)
+  const compactor = new TranscriptCompactor()
+  return streamed(file, (line) => compactor.line(line))
 }
 
 async function listDir(dir: string): Promise<string[]> {
@@ -361,14 +380,16 @@ async function subagentFiles(dir: string, session: string, ids: ReadonlySet<stri
     } catch {
       meta = null
     }
-    return lines !== null || metaLines !== null ? { id, file, meta, lines: lines ?? [] } : null
+    if (lines === null && metaLines === null) return null
+    // Parsed here, not once every file is read: the lines of the files read are not held while the others are.
+    return { id, meta, parse: parses.subagent(file, lines ?? []), usage: parses.responsesOf(file, lines ?? [], { session, subagent: id }) }
   })
   const files = new Map<string, { meta: unknown; parse: SubagentParse }>()
   const usage: (readonly UsageRecord[])[] = []
   for (const each of read) {
     if (each === null) continue
-    files.set(each.id, { meta: each.meta, parse: parses.subagent(each.file, each.lines) })
-    usage.push(parses.responsesOf(each.file, each.lines, { session, subagent: each.id }))
+    files.set(each.id, { meta: each.meta, parse: each.parse })
+    usage.push(each.usage)
   }
   return { files, usage }
 }
@@ -442,8 +463,8 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     return readHistoryTranscripts(run, options.history(vendor), options)
   }
   const platform = options.platform ?? process.platform
-  const readLines = options.readLines ?? streamLines
-  const parses = options.parses ?? new TranscriptParses()
+  const readLines = options.readLines ?? compactLines
+  const parses = options.parses ?? new TranscriptParses(false)
   parses.begin()
   // The Project's transcript folder in each Claude Code folder of the Machine (worfy-polish ticket 234): a Session is read
   // from the first that has it.

@@ -39,8 +39,10 @@
 //    held Wave in the Update state (WaveContinuation.hold), so a second restart during the pause holds both again.
 //
 // A Session Node that is not continued gets the chip «Interrupted by restart» and Continue (NodeSessions.interrupted):
-// Continue is Resume, then the same message and queue. An Orchestrator that is not continued is only logged: the
-// spec puts the chip on the Session Node.
+// Continue is Resume, then the same message and queue; so does one whose start failed. An Orchestrator that is not
+// continued is only logged: the spec puts the chip on the Session Node. A Session whose agent had not named its session
+// yet has nothing to resume (vendorSessionId null): its Node's Continue starts a new conversation with the queue, held,
+// and no message; an Orchestrator gets its queue back held, as one that waited for the lift of a pause.
 //
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
@@ -244,8 +246,11 @@ export interface RestartMark {
   at: number
   /** Why it was not continued, for the chip's tooltip. */
   reason: string
-  /** The session the restart cut off (its record's vendorSessionId): Continue resumes it when the Node keeps none. */
-  sessionId: string
+  /**
+   * The session the restart cut off (its record's vendorSessionId): Continue resumes it when the Node keeps none. Null
+   * when its agent had not named it yet: Continue then starts a new conversation.
+   */
+  sessionId: string | null
   delivery: RestartDelivery
 }
 
@@ -364,6 +369,8 @@ export const RUN_UNKNOWN_REASON = 'whether an Autopilot run owns the Orchestrato
 export const RUN_CUT_OFF_REASON = 'an Autopilot run a restart cut off waits for Resume or Discard'
 /** Why what was held does not go on at all. */
 export const RUN_TOOK_REASON = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
+/** Why a Session cut off before its agent named its session does not go on: there is nothing to resume. */
+const UNNAMED_REASON = 'its agent had not named its session yet'
 const WORKED_REASON = 'it has worked since, started by hand'
 const QUEUE_BACK_REASON = 'its queue of before the restart is back, held'
 
@@ -696,7 +703,6 @@ export class Continuity {
     const done = (outcome: ContinuityOutcome['outcome'], reason: string | null): ContinuityOutcome => ({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome, reason })
     // 1. A Run's Session: the Run continues it (ticket 06).
     if (record.runId !== null) return done('skipped', `the Run ${record.runId} owns it`)
-    if (record.vendorSessionId === null) return done('skipped', 'its agent had not named its session yet')
     const sessionId = record.vendorSessionId
     const queue = queueEntries(record.queue)
     const at = this.deps.clock(startedAt, startedAt)
@@ -713,26 +719,30 @@ export class Continuity {
       const back = from === null ? null : waitingOf(from)
       if (back !== null) this.keepQueue(back)
     }
-    if (queueOnly(record)) {
-      const back = waitingOf(record)
-      if (back === null) return done('skipped', 'it waits for nothing')
-      if (this.paused(project.id)) {
-        this.keepQueue(back)
-        return done('interrupted', PAUSED_REASON)
-      }
-      const reason = await this.giveBack(back)
-      return reason === null ? done('continued', null) : done('interrupted', reason)
-    }
-    // A Node that names another session than the one cut off: resuming either could send the message to the wrong
-    // session. The Node keeps the chip; Continue resumes its own session and sends nothing, its queue held.
-    const kept = record.kind === 'session-node' ? this.deps.keptSession(project.id, record.nodeId) : null
-    if (kept !== null && kept !== sessionId) {
-      const reason = `its Node names the session ${kept}, not ${sessionId} that the restart cut off`
+    /** The Session Node keeps the chip, and its Continue gives the queue alone, held: nothing is sent. */
+    const queueKept = (reason: string): ContinuityOutcome => {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
       const delivery: RestartDelivery = { text: null, queue: { ...queue, paused: true }, before: [`worfy: not continued: ${reason}`], after: [] }
       this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason, sessionId, delivery })
       return done('interrupted', reason)
     }
+    // Nothing to resume without a session: an Orchestrator gets its queue alone, as one that waited; a Node keeps it.
+    if (queueOnly(record) || (sessionId === null && record.kind === 'orchestrator')) {
+      const unnamed = queueOnly(record) ? null : UNNAMED_REASON
+      const back = waitingOf(record)
+      if (back === null) return done('skipped', unnamed ?? 'it waits for nothing')
+      if (this.paused(project.id)) {
+        this.keepQueue(back)
+        return done('interrupted', PAUSED_REASON)
+      }
+      const reason = (await this.giveBack(back)) ?? unnamed
+      return reason === null ? done('continued', null) : done('interrupted', reason)
+    }
+    if (sessionId === null) return queueKept(UNNAMED_REASON)
+    // A Node that names another session than the one cut off: resuming either could send the message to the wrong
+    // session. The Node keeps the chip; Continue resumes its own session and sends nothing, its queue held.
+    const kept = record.kind === 'session-node' ? this.deps.keptSession(project.id, record.nodeId) : null
+    if (kept !== null && kept !== sessionId) return queueKept(`its Node names the session ${kept}, not ${sessionId} that the restart cut off`)
 
     let reason: string | null = null
     let text: string | null = null
@@ -758,13 +768,14 @@ export class Continuity {
     }
 
     const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
+    /** The Session Node keeps the chip, and its Continue gives the message and the queue as they were. */
+    const chip = (why: string): void => {
+      if (record.kind !== 'session-node') return
+      const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${why}`], after }
+      this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: why, sessionId, delivery })
+    }
     if (reason !== null) {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      const chip = (why: string): void => {
-        if (record.kind !== 'session-node') return
-        const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${why}`], after }
-        this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: why, sessionId, delivery })
-      }
       chip(reason)
       if (held) {
         this.held.push({
@@ -785,7 +796,17 @@ export class Continuity {
     for (const continued of record.continuedAt) this.deps.noteContinued(record.nodeId, continued)
     this.deps.noteContinued(record.nodeId, lifted ? this.deps.now() : startedAt)
     if (record.kind === 'session-node') {
-      const session = await this.deps.node(project.id, record.nodeId, sessionId)
+      let session: ContinuedSession
+      try {
+        session = await this.deps.node(project.id, record.nodeId, sessionId)
+      } catch (error) {
+        // At a lift resume() marks the Node (Held.failed).
+        if (lifted) throw error
+        const why = messageOf(error)
+        this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${why}`)
+        chip(why)
+        return done('interrupted', why)
+      }
       // A Node the pause held keeps its delivery (interrupted), and its start has just given it.
       if (!lifted) deliverRestart(session, { text, queue, before: [], after })
       return done('continued', null)

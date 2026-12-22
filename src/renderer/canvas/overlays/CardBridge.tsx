@@ -46,8 +46,8 @@ function unwrap<T>(result: IpcResult<T>): T {
  * `session.ask` (worfy-link ticket 10; ADR-0053): the Machine of the Project prepares the question
  * and sends the message, this window's own Machine shows the dialog. In a window on a Linked machine
  * `invoke` sends askPrepare and askFinish there by their mark and keeps confirm here. A question the
- * user did not send — "Cancel", or a dialog that failed — is finished with `send: false`, so the
- * Card may ask again at once.
+ * user did not send — "Cancel", or a dialog that failed — is finished with `send: false`, so it
+ * stops waiting and the Card may ask again after a pause (ASK_PAUSE_MS, src/main/cards/ask.ts).
  */
 async function askThroughDialog(projectId: string, cardId: string, text: string): Promise<{ sent: boolean }> {
   const { askId, cardTitle, recipientLabel, message } = unwrap(await invoke('cardApi.askPrepare', { projectId, cardId, text }))

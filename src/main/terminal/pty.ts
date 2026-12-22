@@ -73,7 +73,7 @@ import { ShellTracker, type ShellEvent, type ShellState } from './osc'
 import { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
 import { integrationEnv, isZsh, newNonce, type AssistAdmission, type AssistDoor, type ShellIntegration } from './shell-integration'
 import type { PtyProcess, SpawnPty } from './pty-types'
-import { endDescendants, endShell, exitCodeKnown, killUnconnected, readsExitCode, spawnWindowsPty, stopOutputWorker, withoutConsoleHelper, type DescendantsVerdict, type StartedShell } from './windows-pty'
+import { endDescendants, endShell, exitCodeKnown, killUnconnected, quoted, readsExitCode, spawnWindowsPty, stopOutputWorker, withoutConsoleHelper, type DescendantsVerdict, type StartedShell } from './windows-pty'
 
 export { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
 export type { PtyProcess, SpawnPty } from './pty-types'
@@ -200,7 +200,7 @@ export function terminalShell(env: Readonly<Env>, setting?: TerminalShellSetting
  * The line typed into a shell so that `command` runs with `variables`, whatever the shell's own profile exports: a
  * .zshrc that sets CLAUDE_CONFIG_DIR runs after the process environment is in and would win over it. POSIX shells,
  * fish and Git Bash take `NAME='value' command`, a `'` written as `'\''`; PowerShell takes `$env:NAME = 'value';
- * command`, a `'` written as `''`. worfy starts no cmd.exe (ADR-0054). No variables — the command as it is. Throws for a
+ * command`, a single quote doubled (quoted). worfy starts no cmd.exe (ADR-0054). No variables — the command as it is. Throws for a
  * name that is not a plain variable name: it is typed into the shell as it is.
  */
 export function commandWithVariables(
@@ -213,7 +213,7 @@ export function commandWithVariables(
   for (const [name] of entries) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`${JSON.stringify(name)} is not a variable name`)
   if (entries.length === 0) return command
   if (platform === 'win32' && choice.gitBash !== true) {
-    return `${entries.map(([name, value]) => `$env:${name} = '${value.replaceAll("'", "''")}'; `).join('')}${command}`
+    return `${entries.map(([name, value]) => `$env:${name} = ${quoted(value)}; `).join('')}${command}`
   }
   return `${entries.map(([name, value]) => `${name}='${value.replaceAll("'", "'\\''")}' `).join('')}${command}`
 }

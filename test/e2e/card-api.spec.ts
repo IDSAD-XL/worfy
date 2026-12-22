@@ -126,10 +126,11 @@ test('a Card request that the worfy window posts to itself is ignored', async ()
   expect(existsSync(dataFile('c2'))).toBe(false)
 })
 
-test('session.ask: "Cancel" sends nothing and answers canceled; "Send" reaches the Orchestrator; workflow.get reads the worfy-mvp Tickets', async () => {
+test('session.ask: "Cancel" sends nothing, answers canceled and begins a pause of that Card; "Send" of another Card reaches the Orchestrator; workflow.get reads the worfy-mvp Tickets', async () => {
   launched = await launch()
   const { app, window } = launched
   const frame = await cardFrame(window, 'c2')
+  const other = await cardFrame(window, 'c1')
   const node = window.getByTestId('orchestrator-node')
   await expect(node.getByTestId('orchestrator-state')).toHaveText('idle')
 
@@ -159,11 +160,15 @@ test('session.ask: "Cancel" sends nothing and answers canceled; "Send" reaches t
   expect(await frame.evaluate("window.worfy.ask('Do not send this one')")).toEqual({ sent: false, canceled: true })
   const [canceled] = (await shownDialogs()) as { message: string; detail: string; buttons: string[] }[]
   expect(canceled?.buttons).toEqual(['Send', 'Cancel'])
-  expect(canceled?.message).toBe('Card "Board" wants to send a message to the Orchestrator.')
-  expect(canceled?.detail).toBe('Message from Card "Board" (c2):\n\nDo not send this one')
+  expect(canceled?.message).toBe('A Card wants to send a message to the Orchestrator.')
+  expect(canceled?.detail).toBe('Card: Board\n\nMessage from Card "Board" (c2):\n\nDo not send this one')
 
+  // The pause after "Cancel": the same Card is refused with no dialog, though the answer would be "Send". The pause
+  // is the Card's own, so the other Card asks at once; that it ends after 10 seconds is in test/contract/card-api.test.ts.
   await answerWith(0)
-  expect(await frame.evaluate("window.worfy.ask('Is ticket 07 done?')")).toEqual({ sent: true })
+  await expect(frame.evaluate("window.worfy.ask('Nor this one')")).rejects.toThrow(/asked too soon after a Cancel/)
+  expect(await shownDialogs()).toEqual([])
+  expect(await other.evaluate("window.worfy.ask('Is ticket 07 done?')")).toEqual({ sent: true })
   // The Orchestrator's turn on the fake agent: the message reached it. Its first turn holds until it is interrupted,
   // so the Node stays busy. (The status block is no sign of the turn: the app builds it as the Session starts,
   // worfy-adaptive-rules ticket 15.)
@@ -171,7 +176,7 @@ test('session.ask: "Cancel" sends nothing and answers canceled; "Send" reaches t
   // The turn runs, so every message sent before it has been given to the Session: only the one the
   // user sent. Had "Cancel" sent its text, that would be the first prompt and this one queued.
   expect(await window.evaluate(() => (globalThis as unknown as { prompts: string[] }).prompts)).toEqual([
-    'Message from Card "Board" (c2):\n\nIs ticket 07 done?',
+    'Message from Card "Counter" (c1):\n\nIs ticket 07 done?',
   ])
 
   const snapshot = (await frame.evaluate('window.worfy.workflow.get()')) as {
