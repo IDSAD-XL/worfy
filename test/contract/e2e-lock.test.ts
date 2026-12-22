@@ -1,5 +1,5 @@
 // The e2e lock as a command (harness/lib/e2e-lock.cjs run): an implementer runs its e2e files under it
-// (harness/skills/ship-ticket/implementer-e2e.md). A live holder keeps the lock, a dead or an old one loses it to
+// (harness/skills/ship-ticket/implementer-e2e.md), the Orchestrator the gate full of one PR (`--pr`). A live holder keeps the lock, a dead or an old one loses it to
 // exactly one waiter, a young folder without a holder is waited for, and the wait has a limit. Every test makes its own
 // folder with its own lock; the command under the lock is a small script that notes when two of them run at once.
 import { spawn } from 'node:child_process'
@@ -81,7 +81,21 @@ function job(w: World, name: string, { wait, exit = 0, go, env }: { wait?: numbe
 
 const has = (w: World, file: string): boolean => existsSync(join(w.dir, file))
 const touch = (w: World, file: string): void => writeFileSync(join(w.dir, file), '')
-const holderPid = (w: World): number => (JSON.parse(readFileSync(join(w.lock, 'holder.json'), 'utf8')) as { pid: number }).pid
+interface Holder {
+  pid: number
+  child?: number
+  what: string
+  prs?: number[]
+}
+const holderFile = (w: World): string => join(w.lock, 'holder.json')
+const holderOf = (w: World): Holder => JSON.parse(readFileSync(holderFile(w), 'utf8')) as Holder
+const holderPid = (w: World): number => holderOf(w).pid
+
+/** A young lock whose holder's pid runs no more. */
+function deadLock(w: World): void {
+  mkdirSync(w.lock)
+  writeFileSync(holderFile(w), JSON.stringify({ what: 'e2e', pid: NO_PID, host: hostname() }))
+}
 
 /** The empty lock folder an old holder left, last touched two hours ago. */
 function oldEmptyLock(w: World): void {
@@ -114,12 +128,56 @@ describe('e2e-lock run', () => {
 
   it('takes the lock of a dead pid over at once, however young', async () => {
     const w = world()
-    mkdirSync(w.lock)
-    writeFileSync(join(w.lock, 'holder.json'), JSON.stringify({ what: 'e2e', pid: NO_PID, host: hostname() }))
+    deadLock(w)
     const run = await job(w, 'next', { wait: 0 }).done
     expect(run.out).toContain(`is held by pid ${NO_PID}, which is not running — abandoned, removed`)
     expect(run.status).toBe(0)
     expect(existsSync(w.lock)).toBe(false)
+  })
+
+  // The runner is gone and its command goes on, as after a SIGKILL of the runner. Not killed here: on Windows node's
+  // children end with node. Its holder.json names a pid that runs no more in place of the runner's own.
+  it('keeps the lock of a killed runner while its command runs, and hands it over once the command has ended', async () => {
+    const w = world()
+    const runner = job(w, 'orphan', { go: 'go' })
+    await until('the pid of the command in holder.json', () => {
+      try {
+        return holderOf(w).child !== undefined
+      } catch {
+        return false // not written yet, or half written
+      }
+    })
+    await until('the command', () => has(w, 'orphan.started'))
+    writeFileSync(holderFile(w), JSON.stringify({ ...holderOf(w), pid: NO_PID }))
+    const late = await job(w, 'late', { wait: 0.5 }).done
+    expect(late.status).toBe(75)
+    expect(has(w, 'late.started')).toBe(false)
+    expect(holderPid(w)).toBe(NO_PID)
+    touch(w, 'go')
+    await runner.done
+    const next = await job(w, 'next', { wait: 0 }).done
+    expect(next.out).toContain(`is held by pid ${NO_PID}, which is not running — abandoned, removed`)
+    expect(next.status).toBe(0)
+    expect(has(w, 'overlap')).toBe(false)
+  })
+
+  it('names the PR and gate-full in holder.json with --pr, and hands the exit code of the gate on', async () => {
+    const w = world()
+    const run = cli(['run', w.lock, '--pr', '5', '--', 'node', w.job, w.dir, 'gate', '2', 'go'])
+    await until('the gate', () => has(w, 'gate.started'))
+    expect(holderOf(w)).toMatchObject({ prs: [5], what: 'gate-full', pid: run.pid })
+    touch(w, 'go')
+    expect((await run.done).status).toBe(2)
+    expect(existsSync(w.lock)).toBe(false)
+  })
+
+  it('says again and again that it waits', async () => {
+    const w = world()
+    mkdirSync(w.lock)
+    const waiting = job(w, 'next', { env: { WAVE_GATE_LOCK_TELL_S: '0.2' } })
+    await until('a third line', () => waiting.out().split('waiting for the e2e lock').length > 3)
+    rmdirSync(w.lock)
+    expect((await waiting.done).status).toBe(0)
   })
 
   it('takes an old empty folder over, and waits for a young one', async () => {
@@ -154,15 +212,18 @@ describe('e2e-lock run', () => {
     expect(has(w, 'next.started')).toBe(false)
   })
 
-  it('a waiter that saw the old folder does not remove the lock another has just taken in its place', async () => {
+  it.each([
+    ['an old folder', 'old', oldEmptyLock],
+    ['the lock of a dead pid', 'dead', deadLock],
+  ])('a waiter that saw %s does not remove the lock another has just taken in its place', async (_, point, leave) => {
     const w = world()
-    oldEmptyLock(w)
-    touch(w, 'hold-old')
+    leave(w)
+    touch(w, `hold-${point}`)
     const slow = job(w, 'slow', { env: { WAVE_GATE_PID_SYNC: w.dir } })
-    await until('the slow waiter at its stop point', () => has(w, `old-${slow.pid}`))
+    await until('the slow waiter at its stop point', () => has(w, `${point}-${slow.pid}`))
     const quick = job(w, 'quick', { go: 'go' })
     await until('the quick waiter', () => has(w, 'quick.started'))
-    touch(w, 'resume-old')
+    touch(w, `resume-${point}`)
     await until('the slow waiter waiting', () => slow.out().includes('waiting for the e2e lock') || has(w, 'slow.started'))
     expect(has(w, 'slow.started')).toBe(false)
     expect(holderPid(w)).toBe(quick.pid)
@@ -199,7 +260,7 @@ describe('e2e-lock run', () => {
 
   it('refuses a call it cannot read, and frees the lock when the command does not start', async () => {
     const w = world()
-    for (const args of [[], ['run', w.lock], ['run', w.lock, '--'], ['run', w.lock, '--wait', 'x', '--', 'node'], ['run', w.lock, '--wait', '--', 'node'], ['take', w.lock, '--', 'node']]) {
+    for (const args of [[], ['run', w.lock], ['run', w.lock, '--'], ['run', w.lock, '--wait', 'x', '--', 'node'], ['run', w.lock, '--wait', '--', 'node'], ['run', w.lock, '--pr', '0', '--', 'node'], ['run', w.lock, '--pr', 'x', '--', 'node'], ['run', w.lock, '--what', '5', '--', 'node'], ['take', w.lock, '--', 'node']]) {
       const run = await cli(args).done
       expect([args, run.status]).toEqual([args, 2])
       expect(run.out).toContain('usage: node e2e-lock.cjs run')

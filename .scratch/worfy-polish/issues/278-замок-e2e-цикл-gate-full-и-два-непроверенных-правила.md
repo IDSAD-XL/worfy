@@ -1,7 +1,8 @@
 # 278 — Замок e2e: gate full одного PR берёт его общей командой, два правила замка проверены test-ами
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/278
 Blocked by: —
 Source: review PR #3221 (audit-2026-12-21/18), 2026-12-22
 

@@ -236,7 +236,7 @@ if until_ok 30 grep -q "which is not running" "$W/out"; then finish "$wg" 120; e
 [ "$rc" = 0 ] && [ ! -e "$L" ] && [ ! -e "$L.takeover" ] && [ "$(gate_count)" = 1 ] \
     && ok "e2e lock: an old takeover token is removed and the dead lock taken" || bad "e2e lock old token: $rc, left [$(ls -d "$L"* 2>/dev/null)]: $(tail -3 "$W/out")"
 rm -rf "$L" "$L.takeover"; unset GATE_LOCK
-# a holder.json without this host is not judged by its pid: the one-PR block of skills/epic-wave writes no host, and
+# a holder.json without this host is not judged by its pid: a lock command in shell of an older Harness writes no host, and
 # in Git Bash its pid is not a Windows pid; a pid of another host means nothing here. The young lock is waited for.
 gone="$(node -e 'process.stdout.write(String(process.pid))')"
 for host in none elsewhere; do
