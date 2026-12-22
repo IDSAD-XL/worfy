@@ -338,15 +338,19 @@ for c in '(cd x && git reset --hard)' 'env A=1 git reset --hard' 'if true; then 
          'git --no-pager reset --hard' 'bash -c "git reset --hard"' "zsh -lc 'cd x && git reset --hard'" 'eval "git reset --hard"' \
          'git -C "/a b" reset --hard' 'git -c core.pager=cat -C /p reset --hard HEAD~1' 'git --git-dir /p/.git --work-tree /p reset --hard' \
          'git fetch && git reset --hard origin/main 2>&1 | tail -n 3' 'timeout -s KILL 5 git reset --hard' \
-         'for d in a b; do git -C "$d" reset --hard; done' 'echo "$(git reset --hard)"'; do
+         'for d in a b; do git -C "$d" reset --hard; done' 'echo "$(git reset --hard)"' \
+         'git reset -q --hard' 'git reset HEAD~1 --hard' '/usr/bin/git reset --hard' 'git.exe reset --hard' 'git --namespace x reset --hard'; do
     wipes "$c" 'reset --hard'
 done
 for c in 'git checkout .' 'git checkout HEAD -- .' 'git checkout -- "."' 'git checkout -- :/' 'git checkout -- :/.' 'git restore :/' \
-         'git restore --staged --worktree .' 'git restore -SW .' 'git restore -W --staged .' 'git restore -sSTABLE .'; do
+         'git restore --staged --worktree .' 'git restore -SW .' 'git restore -W --staged .' 'git restore -sSTABLE .' \
+         'git restore -qSW .' 'git checkout ./' 'git checkout -- *' 'git restore . src'; do
     wipes "$c" 'over the whole tree'
 done
+for c in 'git clean --force' 'git clean -d -f'; do wipes "$c" 'force flag'; done
 for c in 'git stash clear' 'git stash drop' '(cd x && git stash pop)'; do wipes "$c" "someone else's entry"; done
-for c in 'git stash' 'git stash -u' 'git stash save wip' 'git stash push' 'git stash push -u' 'git stash push -- src/a.ts'; do
+for c in 'git stash' 'git stash -u' 'git stash save wip' 'git stash push' 'git stash push -u' 'git stash push -- src/main.ts' \
+         'git stash --include-untracked' 'git stash -k' 'git stash --keep-index' 'git stash -a' 'git stash --all'; do
     wipes "$c" 'unnamed entry'
 done
 # What is safe stays allowed: a named stash and reading the stack, taking files off the index, one path, a soft reset,
