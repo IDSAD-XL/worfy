@@ -38,6 +38,7 @@ import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { PermissionCard } from '../session/PermissionCard'
 import { QuestionCard } from '../session/QuestionCard'
+import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { ensureAgentEvents, loadOpenRequests, useSessionLog } from '../session/store'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useAsks } from './asks-store'
@@ -65,11 +66,16 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
 /** The name of the work an Ask is of: the hub names a Session by its id, the window by its Node. */
 function useNameOf(projectId: string, orchestrator: ReadonlySet<string>): (ask: Ask) => string {
   const nodes = useLayout(projectId).state?.layout.nodes
+  // main's views, which sessionNodeOf reads here and in Continue: asked for, and the names drawn again as they come.
+  useEffect(() => {
+    ensureProject(projectId)
+  }, [projectId])
+  useSessionNodeViews()
   return (ask) => {
     if (ask.target.kind !== 'session') return ask.title
     if (orchestrator.has(ask.target.sessionId)) return 'Orchestrator'
     const id = ask.target.sessionId
-    const name = nodes?.find((node) => node.id === sessionNodeOf(nodes, id))?.data.name
+    const name = nodes?.find((node) => node.id === sessionNodeOf(projectId, nodes, id))?.data.name
     return typeof name === 'string' && name !== '' ? name : `Session ${id.slice(0, 8)}`
   }
 }

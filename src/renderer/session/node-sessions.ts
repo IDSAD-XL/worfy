@@ -98,6 +98,14 @@ export function useSessionNodeViewOf(projectId: string | undefined, sessionId: s
   return useViewsStore((store) => Object.values(store.byNode).find((view) => view.projectId === projectId && runs(view, sessionId)))
 }
 
+/**
+ * The Node of the Project that main's views give `sessionId`, by either id, a closed one too; undefined when none does.
+ * A Session cut off before Claude Code gave it an id is named here only: its Node's data has none (worfy-polish ticket 276).
+ */
+export function viewedNodeOf(projectId: string, sessionId: string): string | undefined {
+  return Object.values(useViewsStore.getState().byNode).find((view) => view.projectId === projectId && runs(view, sessionId))?.nodeId
+}
+
 /** Every view this window has, by Node; a new object on each change (notification-target.ts waits on it). */
 export function useSessionNodeViews(): Readonly<Record<string, SessionNodeView>> {
   return useViewsStore((store) => store.byNode)

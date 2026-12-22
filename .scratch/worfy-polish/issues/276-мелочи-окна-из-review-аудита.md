@@ -1,7 +1,8 @@
 # 276 — Мелочи окна из review аудита: Continue в Needs you, Run у snippet-а, настройки после сбоя чтения
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/276
 Blocked by: —
 Source: review PR #3226, #3228, #3232 и #3227 (audit-2026-12-21/10, 19, 20 и 12), 2026-12-22. Начинать после их merge.
 

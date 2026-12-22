@@ -43,6 +43,7 @@ const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectP
 const { NeedsYou } = await import('../../src/renderer/project-panel/NeedsYou')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
+const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
 const { useStartModal } = await import('../../src/renderer/autopilot/start-modal')
 const { toasts } = await import('../../src/renderer/toast/toasts')
@@ -119,7 +120,14 @@ beforeEach(() => {
     'sessions.start': () => ({ projectId: 'alpha', nodeId: 'node-2', vendor: 'claude', sessionId: 's-2', sdkSessionId: 's-2', state: 'starting', error: null, cwd: '/repos/alpha', model: null, version: 2 }),
     'layout.get': () => ({
       projectId: 'alpha',
-      layout: { nodes: [{ id: 'node-2', kind: 'session', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 's-2', name: 'Release notes' } }], viewport: { x: 0, y: 0, zoom: 1 } },
+      layout: {
+        nodes: [
+          { id: 'node-2', kind: 'session', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 's-2', name: 'Release notes' } },
+          // Cut off before Claude Code gave its Session an id: the data names none.
+          { id: 'node-9', kind: 'session', x: 400, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { origin: 'worfy', name: 'Fresh start' } },
+        ],
+        viewport: { x: 0, y: 0, zoom: 1 },
+      },
       revision: 1,
     }),
   }
@@ -276,6 +284,28 @@ describe('a Session in error and one a restart cut off', () => {
     await click(body().getByRole('button', { name: 'Continue' }))
     // As Continue of the Node on the Canvas (canvas/nodes/SessionNode.tsx): Resume, then the message main kept.
     expect(sent('sessions.start')).toEqual([{ projectId: 'alpha', nodeId: 'node-2' }])
+  })
+
+  // main's view names such a Session by a placeholder, and the Ask with it (src/main/agent/node-sessions.ts, interrupted).
+  it('a Session cut off before it had an id: its Node by main\'s view, for its name, Continue and Open Session', async () => {
+    const restart = { reason: 'Cut off more than an hour before the start', at: NOW - HOUR }
+    const view = { projectId: 'alpha', nodeId: 'node-9', vendor: 'claude', sessionId: 'starting-node-9', sdkSessionId: null, state: 'closed', error: null, cwd: '/repos/alpha', model: null, version: 1, restart }
+    act(() => {
+      acceptSessionNodeView(view as never)
+      // A Node of another Project never answers for this one.
+      acceptSessionNodeView({ ...view, projectId: 'beta', nodeId: 'node-b', sessionId: 'starting-node-b' } as never)
+    })
+    await mount(asksFrom({ sessions: [session('starting-node-9', { restart })] }))
+    expect(lines()[0]!.textContent).toContain('Fresh start')
+    await click(body().getByRole('button', { name: 'Continue' }))
+    expect(sent('sessions.start')).toEqual([{ projectId: 'alpha', nodeId: 'node-9' }])
+    await click(body().getByRole('button', { name: 'Open Session' }))
+    expect(useNavigation.getState().opened.alpha).toEqual({ projectId: 'alpha', nodeId: 'node-9' })
+
+    await next(asksFrom({ sessions: [session('starting-node-b', { restart })] }))
+    await click(body().getByRole('button', { name: 'Continue' }))
+    expect(sent('sessions.start')).toHaveLength(2)
+    expect(sent('sessions.start')[1]).toEqual({ projectId: 'alpha', nodeId: 'session:starting-node-b' })
   })
 
   it('a refused Continue says why', async () => {
