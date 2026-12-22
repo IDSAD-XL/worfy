@@ -653,18 +653,24 @@ describe('a start that fails after run-started (audit-2026-12-21 ticket 09)', ()
         },
       }
     })
+    // What the run holds is let go right after that write: a start that does not wait for it is there in the same turn of
+    // the event loop as the write itself.
+    const letGo = vi.spyOn(h.autopilot as unknown as { release(run: unknown, giveBack: boolean): Promise<void> }, 'release')
+    const given = vi.spyOn(h.orchestrators, 'setUnattended')
     const order: string[] = []
     const started = h.start().then((answer) => {
       order.push(`answered after ${h.kinds(1).at(-1)}`)
       return answer
     })
     await writing
-    // Time for a start that does not wait to answer.
-    await new Promise((done) => setTimeout(done, 20))
+    await new Promise((done) => setImmediate(done))
+    expect(letGo).not.toHaveBeenCalled()
     expect(order).toEqual([])
     write()
     expect(await started).toEqual({ refusal: 'the workflow watch cannot open' })
     expect(order).toEqual(['answered after run-stopped'])
+    // Then the Orchestrator goes back to the person.
+    expect(given.mock.calls.map(([, unattended]) => unattended)).toEqual([true, false])
     expect(h.autopilot.anyRunning()).toBe(false)
 
     const autopilot = h.restartApp()
