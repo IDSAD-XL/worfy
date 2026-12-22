@@ -1,15 +1,24 @@
 // e2e-lock — the shared lock of the commands that open Electron windows (the e2e lock of the profile,
 // workflow.e2e_lock), the check of a locked screen before them, and the release of the locks on a signal.
 // bin/wave-gate (gate full of a wave) and lib/gate-failures/rerun.mjs (the failed e2e tests run again one at a
-// time) take them from here, so both wait for each other and for the one-command lock of the project rules.
+// time) take them from here, so both wait for each other and for the one-command lock of the project rules. An
+// implementer runs its own e2e files under the lock with this file as a command (skills/ship-ticket/implementer-e2e.md):
+//
+//   node e2e-lock.cjs run <lock folder> [--wait <seconds>] -- <command> [<argument>...]
+//
+// It takes the lock, runs the command with the lock held, releases it and exits with the command's code (127 — it did
+// not start, 128 + n — ended by a signal). Not taken within --wait seconds (no --wait — no limit): the command does not
+// run, one line `e2e: deferred to gate full: <command>` and exit 75. A usage error is exit 2, a lock folder that cannot
+// be made is exit 1; both say so on stderr.
 //
 // The lock is a directory made by mkdir: the semantics of the shared one-command lock of the project rules.
-//   lock(dir, t, what, holder)  waits until the directory is made; t = { poll, stale, beat } in seconds. A lock older
-//                               than t.stale counts as abandoned and is removed; so is one whose holder.json names
-//                               this host and a pid that is not running, with no running "child" (deadHolder). While
-//                               it is held, a heartbeat touches the directory every t.beat seconds. holder — what goes
-//                               into <dir>/holder.json once the lock is taken (pid, started, host and since are added);
-//                               none (the main-branch lock of wave-gate) — no holder.json
+//   lock(dir, t, what, holder)  waits until the directory is made; t = { poll, stale, beat, wait } in seconds. A lock
+//                               older than t.stale counts as abandoned and is removed; so is one whose holder.json
+//                               names this host and a pid that is not running, with no running "child" (abandoned).
+//                               While it is held, a heartbeat touches the directory every t.beat seconds. holder — what
+//                               goes into <dir>/holder.json once the lock is taken (pid, started, host and since are
+//                               added); none (the main-branch lock of wave-gate) — no holder.json. Resolves to true, or
+//                               to false when t.wait is set and the lock is still held after that long
 //   unlock(dir)                 releases a lock this process holds; releaseLocks() — every one
 //   noteChild(pid)              the child a run starts while it holds a lock goes into the holder.json (null — ended)
 //   heldLocks()                 the directories this process holds
@@ -36,7 +45,7 @@
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
-const { spawnSync } = require("child_process")
+const { spawn, spawnSync } = require("child_process")
 
 const seconds = (name, dflt, env = process.env) => {
     const v = Number(env[name])
@@ -106,7 +115,7 @@ function startedAt(pid) {
 // Test-only: with WAVE_GATE_PID_SYNC=<folder> that holds `hold-<at>`, the check stops at the point `at`: it creates
 // `<at>-<pid>` there and waits for `resume-<at>`, up to 30 s. The point `alive`: the pid of the pid file was found
 // running, and when its process started is not asked yet. The point `stale`: the pid file was found stale, and its
-// takeover has not begun.
+// takeover has not begun. The point `old`: a lock was found older than its stale age, and its takeover has not begun.
 function stopPoint(at) {
     const dir = process.env.WAVE_GATE_PID_SYNC
     if (!dir || !fs.existsSync(path.join(dir, `hold-${at}`))) return
@@ -136,6 +145,7 @@ function holderAlive(pid, started) {
 const HOLDER = "holder.json"
 // holder — what goes into <dir>/holder.json once the lock is taken (the e2e lock); none for the main lock.
 async function lock(dir, t, what, holder) {
+    const until = Number.isFinite(t.wait) ? Date.now() + t.wait * 1000 : Infinity
     let told = false
     for (;;) {
         try {
@@ -144,26 +154,14 @@ async function lock(dir, t, what, holder) {
         } catch (e) {
             if (e.code !== "EEXIST") throw e
         }
-        const dead = deadHolder(dir)
-        if (dead && takeOver(dir, dead, what)) continue
-        let m
-        try {
-            m = fs.statSync(dir).mtimeMs
-        } catch {
-            continue // released between mkdir and stat
-        }
-        // a dead lock whose takeover token is held is another waiter's to remove, however old it is
-        if (!dead && (Date.now() - m) / 1000 > t.stale) {
-            say(`${what} ${dir} is older than ${t.stale} s — abandoned, removed`)
-            try {
-                fs.rmSync(path.join(dir, HOLDER), { force: true })
-                fs.rmdirSync(dir)
-            } catch {}
-            continue
-        }
+        const found = abandoned(dir, t)
+        if (found === undefined) continue // released between mkdir and stat
+        if (found && takeOver(dir, found, what)) continue
+        const left = (until - Date.now()) / 1000
+        if (left <= 0) return false
         if (!told) say(`waiting for ${what} ${dir}`)
         told = true
-        await sleep(t.poll)
+        await sleep(Math.min(t.poll, left))
     }
     if (holder) {
         const record = { ...holder, pid: process.pid, started: STARTED, host: os.hostname(), since: new Date().toISOString() }
@@ -183,6 +181,25 @@ async function lock(dir, t, what, holder) {
         }
     }, t.beat * 1000)
     held.set(dir, beat)
+    return true
+}
+// Why the lock may be taken over: its holder is gone (`text` — its holder.json) or it is older than t.stale (`mtime`).
+// null — it is held; undefined — it has just been released.
+function abandoned(dir, t) {
+    const dead = deadHolder(dir)
+    if (dead) return { text: dead.text, why: `is held by pid ${dead.pid}, which is not running` }
+    const mtime = mtimeOf(dir)
+    if (mtime === undefined) return undefined
+    if ((Date.now() - mtime) / 1000 <= t.stale) return null
+    stopPoint("old")
+    return { mtime, why: `is older than ${t.stale} s` }
+}
+function mtimeOf(dir) {
+    try {
+        return fs.statSync(dir).mtimeMs
+    } catch {
+        return undefined
+    }
 }
 // The holder.json of a lock whose holder is gone, or null. A holder stopped without its signal handlers
 // (SIGKILL; on Windows a kill from any other process, taskkill /F or Git Bash's kill) leaves its lock, and waiting
@@ -207,13 +224,14 @@ function deadHolder(dir) {
     if (record.child !== undefined && !gone(record.child, record.childStarted)) return null
     return { text, pid: record.pid }
 }
-// Takes the lock of a dead holder. Of two waiters only one may remove it, or the second removes the lock the first
+// Takes an abandoned lock over. Of two waiters only one may remove it, or the second removes the lock the first
 // has just made. A rename does not decide that on Windows: libuv renames through a handle it opened, and two renames
 // of one path both succeed, the second moving what the first has moved. So a waiter first makes
-// `<lock>.takeover` with mkdir, and under it reads the holder.json again: the lock goes only while it is still the
-// dead holder's. A token older than TAKEOVER_STALE_S is left by a waiter killed in those milliseconds and is removed.
-// false — another waiter takes the lock over right now: the caller waits as for a live lock.
-function takeOver(dir, dead, what) {
+// `<lock>.takeover` with mkdir, and under it looks at the lock again: it goes only while it is still the one found
+// abandoned, by the holder.json of a dead holder, by the mtime of an old lock (its holder's heartbeat moves it).
+// A token older than TAKEOVER_STALE_S is left by a waiter killed in those milliseconds and is removed.
+// false — another waiter takes the lock over right now, or it cannot be removed: the caller waits as for a live lock.
+function takeOver(dir, found, what) {
     const token = `${dir}.takeover`
     try {
         fs.mkdirSync(token)
@@ -225,12 +243,16 @@ function takeOver(dir, dead, what) {
         return false
     }
     try {
-        let got = null
-        try {
-            got = fs.readFileSync(path.join(dir, HOLDER), "utf8")
-        } catch {}
-        if (got !== dead.text) return true
-        say(`${what} ${dir} is held by pid ${dead.pid}, which is not running — abandoned, removed`)
+        if (found.text === undefined) {
+            if (mtimeOf(dir) !== found.mtime) return true
+        } else {
+            let got = null
+            try {
+                got = fs.readFileSync(path.join(dir, HOLDER), "utf8")
+            } catch {}
+            if (got !== found.text) return true
+        }
+        say(`${what} ${dir} ${found.why} — abandoned, removed`)
         fs.rmSync(path.join(dir, HOLDER), { force: true })
         // A waiter that is reading the removed holder.json right now keeps it in the directory on Windows until
         // it closes the file, and rmdir fails meanwhile.
@@ -242,7 +264,7 @@ function takeOver(dir, dead, what) {
                 if (e.code === "ENOENT") break
                 if (i === 50) {
                     say(`${what} ${dir} could not be removed: ${e.message}`)
-                    break
+                    return false
                 }
                 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
             }
@@ -373,3 +395,69 @@ module.exports = {
     stopPoint,
     unlock,
 }
+
+// --- as a command: run <lock folder> [--wait <seconds>] -- <command> [<argument>...] -----------------
+const USAGE = "usage: node e2e-lock.cjs run <lock folder> [--wait <seconds>] -- <command> [<argument>...]"
+const DEFERRED = 75
+const STOP_WAIT_MS = 5000
+// The command of an implementer is usually `pnpm …`, a .cmd file on Windows, and Node starts no .cmd without a shell:
+// there cmd.exe runs the words, each quoted when it holds a character cmd.exe reads.
+// shortcut: cmd.exe still expands %NAME% inside the quotes, redo when an e2e command carries a percent sign.
+function start([command, ...args]) {
+    const opts = { stdio: "inherit", windowsHide: true }
+    if (process.platform !== "win32") return spawn(command, args, opts)
+    const quoted = [command.replace(/\//g, "\\"), ...args].map((w) => (/^[\w.:\\/@=+-]+$/.test(w) ? w : `"${w.replace(/"/g, '""')}"`))
+    return spawn(quoted.join(" "), { ...opts, shell: true })
+}
+async function main(argv) {
+    const at = argv.indexOf("--")
+    const [verb, dir, ...flags] = at === -1 ? [] : argv.slice(0, at)
+    const command = argv.slice(at + 1)
+    const wait = flags.length === 0 ? undefined : flags[0] === "--wait" && flags.length === 2 && flags[1] !== "" ? Number(flags[1]) : NaN
+    if (verb !== "run" || !dir || command.length === 0 || (wait !== undefined && !(wait >= 0))) {
+        process.stderr.write(`${USAGE}\n`)
+        return 2
+    }
+    configure({ say: (msg) => process.stdout.write(`e2e-lock: ${msg}\n`) })
+    let child = null
+    let closed = Promise.resolve()
+    let stopping = false
+    onStopSignals({
+        stop: (sig) => stopChild(child, sig),
+        exit: (sig, n) => {
+            if (stopping) return
+            stopping = true
+            Promise.race([closed, sleep(STOP_WAIT_MS / 1000)]).then(() => process.exit(128 + n))
+        },
+    })
+    if (!(await lock(dir, { ...e2eTimings(), wait }, "the e2e lock", { what: "e2e" }))) {
+        process.stdout.write(`e2e: deferred to gate full: ${command.join(" ")} (the e2e lock ${dir} is still held after ${wait} s)\n`)
+        return DEFERRED
+    }
+    if (stopping) return DEFERRED
+    try {
+        child = start(command)
+        closed = new Promise((resolve) => {
+            child.on("error", (e) => {
+                process.stderr.write(`e2e-lock: ${command[0]} did not start: ${e.message}\n`)
+                resolve(127)
+            })
+            child.on("close", (code, signal) => resolve(code ?? 128 + (os.constants.signals[signal] || 0)))
+        })
+        if (child.pid) noteChild(child.pid)
+        return await closed
+    } finally {
+        child = null
+        unlock(dir)
+    }
+}
+if (require.main === module)
+    main(process.argv.slice(2)).then(
+        (code) => {
+            process.exitCode = code
+        },
+        (e) => {
+            process.stderr.write(`e2e-lock: ${e.message}\n`)
+            process.exitCode = 1
+        }
+    )

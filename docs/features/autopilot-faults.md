@@ -201,9 +201,10 @@ On a Linked machine, Resume and Discard need full access, as Start Autopilot doe
 **Locks.** worfy releases no lock of the cut-off Wave. The lock on a worktree (`worktree-lock` of the Harness) is
 advisory: it never blocks, it only tells a new session that another one marked itself in the tree within the last 60
 minutes. Its registry lives under `~/.claude`, and worfy does not write it (ADR-0005). The e2e lock of an implementer cut
-off in the middle of an e2e run is taken over by the next `wave-gate` run once it is older than 30 minutes. Another implementer
-never removes it: after 2 minutes of waiting it leaves its e2e files to the CI or the Gate full before the merge. The
-implementers of the continued Wave find their Tickets' worktrees as the cut-off Wave left them.
+off in the middle of an e2e run is taken over by the next run that takes the lock: another implementer's e2e run, or a Gate full of
+`wave-gate` where the Project has one (`workflow.merge_gate`). It is taken at once when the process its `holder.json` names no
+longer runs, else once it is older than 30 minutes. The implementers of the continued Wave find their Tickets' worktrees as
+the cut-off Wave left them.
 
 #### Unknown side effects
 
