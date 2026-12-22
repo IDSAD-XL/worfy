@@ -23,9 +23,9 @@
 //   connection however many calls find it; the old one closes when its last call ends. An Integration removed from the
 //   Machine, or one whose connection failed while worfy restarted, answers an error that names it; the removal and the
 //   app's quit close its connection (src/main/ipc/integrations.ts).
-// - Nothing a Session gets carries a secret: every text from the service — the text blocks of an answer and the
-//   message of an error — passes scrubServiceText with the Integration's secrets. A log line names the Integration's
-//   id and the kind of the failure, never its message.
+// - A secret the service quotes back is hidden: the texts of an answer (text blocks, the text of a resource,
+//   `structuredContent`, every `_meta`) by scrubResult, the message of an error by scrubServiceText, both with the
+//   Integration's secrets. A log line names the Integration's id and the kind of the failure, never its message.
 //
 // The first version passes tools only (the spec's decision 4, confirmed by the owner; the spike of ticket 01 found
 // the stub, Claude and Codex need nothing else): text, images and links to resources as the service gave them.
@@ -454,8 +454,9 @@ export class IntegrationProxy {
       } catch (error) {
         // Cancelled before its request went out (while the connection opened, say): the MCP SDK throws the bare reason
         // (signal.throwIfAborted, shared/protocol.js), not -32001 — still this call's end alone.
+        // The secrets kept now too, as in callTool: a token refreshed on this connection may be in the error.
         const failure: Failure =
-          live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(error, live?.secrets ?? this.secretsOf(id), live !== null)
+          live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
         // A refused sign-in lets the calls still running on the connection end with their own refusal, not with its close.
         if (failure.kind === 'sign-in') this.forget(id, live)
         else if (failure.kind !== 'service' && failure.kind !== 'call') this.drop(id, live)
@@ -661,13 +662,36 @@ function clientSecretOf(value: string): string {
   }
 }
 
-/** `result` with every secret hidden in its text blocks. */
+/** `result` with every secret hidden in its text blocks, the text of its resources, `structuredContent` and each `_meta`. */
 function scrubResult(result: McpToolResult, secrets: readonly string[]): McpToolResult {
   if (secrets.length === 0) return result
-  const content = result.content.map((block): McpToolContent => (block.type === 'text' ? { ...block, text: hide(block.text, secrets) } : block))
+  const content = result.content.map((block): McpToolContent => {
+    const scrubbed = scrubMeta(block, secrets)
+    if (scrubbed.type === 'text') return { ...scrubbed, text: hide(scrubbed.text, secrets) }
+    if (scrubbed.type !== 'resource') return scrubbed
+    const resource = scrubMeta(scrubbed.resource, secrets)
+    return { ...scrubbed, resource: typeof resource.text === 'string' ? { ...resource, text: hide(resource.text, secrets) } : resource }
+  })
   const structured = result.structuredContent
-  const scrubbed = structured === undefined ? {} : { structuredContent: JSON.parse(hide(JSON.stringify(structured), secrets.map((secret) => JSON.stringify(secret).slice(1, -1)))) as unknown }
-  return { ...result, content, ...scrubbed }
+  return { ...scrubMeta(result, secrets), content, ...(structured === undefined ? {} : { structuredContent: hideInJson(structured, secrets) }) }
+}
+
+/** `value` with every secret hidden in its `_meta`, when it has one. */
+function scrubMeta<T extends object>(value: T, secrets: readonly string[]): T {
+  const meta = (value as { _meta?: unknown })._meta
+  return meta === undefined ? value : { ...value, _meta: hideInJson(meta, secrets) }
+}
+
+/** The JSON value `value` with every secret hidden in its strings, keys and numbers; a number that held one becomes a string. */
+function hideInJson(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === 'string') return hide(value, secrets)
+  if (typeof value === 'number') {
+    const text = hide(String(value), secrets)
+    return text === String(value) ? value : text
+  }
+  if (Array.isArray(value)) return value.map((item) => hideInJson(item, secrets))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [hide(key, secrets), hideInJson(item, secrets)]))
 }
 
 /** `text` with each of `secrets` and its base64 form replaced by `[redacted]`; nothing else changed. */
