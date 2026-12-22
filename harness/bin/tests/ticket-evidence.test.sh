@@ -268,7 +268,7 @@ tk "$T/ru" evidence demo 01 1 screenshot pass --ref '`../evidence/01-canvas.png`
 [ "$rc" -eq 0 ] && has "screenshot pass · \`../evidence/01-canvas.png\` from \`pnpm dev\`" \
     && ok "a screenshot and a command in backticks after it: accepted" || bad "screenshot with a command: exit $rc $(cat "$T/err")"
 fresh
-# screenshot fail goes by the same rules as pass (worfy-polish ticket 276).
+# screenshot fail goes by the same rules as pass.
 refuse "screenshot fail with a path and no --scrub" "a screenshot needs --scrub <date>: check the pixels by eye first" \
     1 screenshot fail --ref '`../evidence/01-canvas.png`' --platform mac --copy dev --sha "$SHA1"
 refuse "screenshot fail without a copy" "names the copy" \
