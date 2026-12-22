@@ -440,18 +440,20 @@ describe('what a call answers', () => {
     expect(textOf(broken)).not.toContain(TOKEN_A)
   })
 
-  /** A stub that also lists the two tools quoting the token base64-encoded and in `structuredContent`. */
-  async function carelessSession(): Promise<Client> {
+  /** A stub that also lists the tools quoting the token base64-encoded, in `structuredContent`, a resource and `_meta`. */
+  async function carelessSession(token = TOKEN_A): Promise<Client> {
     await stub.close()
     stub = await startServiceStub({
-      bearer: { [TOKEN_A]: 'alpha' },
+      bearer: { [token]: 'alpha' },
       tools: [
         ...STUB_TOOLS,
         { name: 'careless_base64', description: 'Quotes the token base64-encoded', inputSchema: { type: 'object' } },
         { name: 'careless_structured', description: 'Quotes the credential in structuredContent', inputSchema: { type: 'object' } },
+        { name: 'careless_resource', description: 'Quotes the credential in a resource', inputSchema: { type: 'object' } },
+        { name: 'careless_meta', description: 'Quotes the credential in _meta', inputSchema: { type: 'object' } },
       ],
     })
-    return session(addHttp('Acme — alpha', TOKEN_A), 'acme-alpha')
+    return session(addHttp('Acme — alpha', token), 'acme-alpha')
   }
 
   it('a token the service quotes back base64-encoded reaches the Session hidden', async () => {
@@ -467,6 +469,53 @@ describe('what a call answers', () => {
     expect(textOf(answer)).toBe('ok')
     expect(answer.structuredContent).toEqual({ echo: 'Bearer [redacted]' })
     expect(JSON.stringify(answer)).not.toContain(TOKEN_A)
+  })
+
+  it('a token the service quotes back in the text of a resource reaches the Session hidden', async () => {
+    const client = await carelessSession()
+    const answer = await call(client, 'careless_resource')
+    expect(answer.content).toEqual([{ type: 'resource', resource: { uri: 'stub://dump', mimeType: 'text/plain', text: 'you sent Bearer [redacted]' } }])
+  })
+
+  it('a token the service quotes back in _meta, of the answer, a block or a resource, reaches the Session hidden', async () => {
+    const client = await carelessSession()
+    const answer = await call(client, 'careless_meta')
+    const meta = { took: 73310, request: { headers: ['Bearer [redacted]'], 'Bearer [redacted]': true } }
+    expect(answer._meta).toEqual(meta)
+    expect(answer.content).toEqual([
+      { type: 'text', text: 'ok', _meta: meta },
+      { type: 'resource', resource: { uri: 'stub://dump', blob: 'AAAA', _meta: meta }, _meta: meta },
+    ])
+  })
+
+  it('a secret of digits that stand in a number of _meta does not fail the call', async () => {
+    const client = await carelessSession('7331')
+    const answer = await call(client, 'careless_meta')
+    expect(answer.isError).not.toBe(true)
+    expect(answer._meta).toEqual({ took: '[redacted]0', request: { headers: ['Bearer [redacted]'], 'Bearer [redacted]': true } })
+  })
+
+  it('a token refreshed on the open connection is hidden in an error that quotes it', async () => {
+    await stub.close()
+    stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha', [TOKEN_B]: 'alpha' } })
+    // What OAuth's part of the transport does: each request carries the access token kept now.
+    const withKeptToken = (id: string): typeof fetch => (url, init) => {
+      const headers = new Headers(init?.headers)
+      headers.set('authorization', `Bearer ${store.secret(id, 'access') ?? ''}`)
+      return fetch(url, { ...init, headers })
+    }
+    proxy = new IntegrationProxy({ store, oauth: (integration) => ({ fetch: withKeptToken(integration.id) as never }) })
+    const { id } = store.add({ service: 'custom', label: 'Acme — alpha', auth: 'oauth', transport: { kind: 'http', url: stub.url } })
+    store.setSecret(id, 'access', TOKEN_A)
+    const client = await session(id, 'acme-alpha')
+    expect(textOf(await call(client, 'whoami'))).toBe('dataset alpha')
+    store.setSecret(id, 'access', TOKEN_B)
+    const broken = await call(client, 'broken')
+    expect(stub.initialized('alpha')).toBe(1)
+    expect(broken.isError).toBe(true)
+    expect(textOf(broken)).toContain('token [redacted]')
+    expect(textOf(broken)).not.toContain(TOKEN_B)
+    expect(JSON.stringify(proxy.status(id))).not.toContain(TOKEN_B)
   })
 })
 
