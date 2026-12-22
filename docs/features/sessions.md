@@ -258,6 +258,10 @@ folder its transcript records, or in the Project root when none is recorded. The
 | Started under another Vendor account than the Project's | Started under another account |
 | Its folder is gone | Folder no longer exists |
 
+A Session resumed in a folder of no Project, such as one left behind by a removed worktree after a restart of worfy, is
+masked by the default of a new Project when values were masked in it before, and not masked otherwise
+([Masking](masking.md)).
+
 A read-only Node turns live in place, keeping its id and position, and grows to the minimum live size. An archived Node
 comes back to the Canvas first. A locked Node is refused. Without a Node, a new Node appears.
 
