@@ -84,7 +84,8 @@ export default defineConfig({
   retries: CI_RETRIES,
   // test/e2e/failures-reporter.ts writes a failure record for each test that failed, with the argv
   // that runs it alone, into the file the Harness gate names in GATE_FAILURES_FILE; without it, nothing.
-  reporter: [['list'], ['./test/e2e/helpers.ts'], ['./test/e2e/flaky-reporter.ts'], ['./test/e2e/failures-reporter.ts'], ['json', { outputFile: jsonReport }]],
+  // test/e2e/started-reporter.ts names each test in the log of CI as it starts: the list reporter names it at its end.
+  reporter: [['list'], ['./test/e2e/helpers.ts'], ['./test/e2e/flaky-reporter.ts'], ['./test/e2e/failures-reporter.ts'], ['./test/e2e/started-reporter.ts'], ['json', { outputFile: jsonReport }]],
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

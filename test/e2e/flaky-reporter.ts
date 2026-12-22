@@ -9,7 +9,7 @@ import type { FullConfig, Reporter, Suite, TestCase } from '@playwright/test/rep
 import { reportFlaky, type FlakyTest } from '../flaky'
 
 /** The describe blocks around the test and the test itself, outermost first. */
-function testName(test: TestCase): string {
+export function testName(test: TestCase): string {
   const names = [test.title]
   for (let suite = test.parent; suite.type === 'describe'; suite = suite.parent!) names.unshift(suite.title)
   return names.join(' > ')
