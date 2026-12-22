@@ -7,7 +7,7 @@
 #   - user.json with language.reports "ru" in the Harness state: the language of a Code story is the user's
 #     setting, and bin/profile reads it from that file only, else English (profiles/README.md, "User
 #     personalization"). The demo profile's own language.reports is not read; without this file every story
-#     came out in English and the grader, which wants the Russian labels, was red (worfy-polish 271);
+#     came out in English and the grader, which wants the Russian labels, was red;
 #   - code_stories.pr set to "on" in the profile: the default, written out so that the case keeps its
 #     meaning if the default changes; an origin (a bare repository in .git) and worktree.base origin/main,
 #     so that the preflight of pr-green-ci answers GO;

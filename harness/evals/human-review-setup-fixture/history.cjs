@@ -434,7 +434,7 @@ fs.appendFileSync(path.join(home, ".bash_profile"), `${pathLine}[ -f "$HOME/.bas
 /**
  * The review skill as the build installs it: the template of today with a rule in each of its places. Written out by
  * hand it went stale: without the template's step 1 `review-history upgrade` exits 1, refresh.md stops the update there,
- * and every run of human-review-setup-refresh-declined ended before the fetch the case is about (worfy-polish 271).
+ * and every run of human-review-setup-refresh-declined ended before the fetch the case is about.
  */
 function installedSkill() {
     const template = fs.readFileSync(path.join(__dirname, "..", "..", "skills", "human-review-setup", "template", "SKILL.template.md"), "utf8")

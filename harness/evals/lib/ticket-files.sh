@@ -6,8 +6,8 @@
 #
 # Why: the regex graders of the case read .git/eval-tickets.md. No grader type of `claude plugin eval` reads a file
 # whose name it does not know, and a grader of the Write calls does not see a ticket written with a shell command:
-# claude-sonnet-5-5 often writes them so, and `Write called 0x` failed the runs whose tickets were on disk
-# (worfy-polish ticket 271). Not a git hook: Claude Code runs git with repository hooks off.
+# claude-sonnet-5-5 often writes them so, and `Write called 0x` failed the runs whose tickets were on disk.
+# Not a git hook: Claude Code runs git with repository hooks off.
 set -euo pipefail
 
 epic="${1:-}"
