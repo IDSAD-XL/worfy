@@ -1,7 +1,8 @@
 # 300 — Черновик Habit-а не называет то, что не повторится
 
 Type: task
-Status: open
+Status: done 2026-12-22T18:20Z
+PR: #3288
 Blocked by: 290
 Source: платная проверка worfy-habits/11, пункт 7, 2026-12-22
 
@@ -28,6 +29,7 @@ Prompt черновика (`proposePrompt`) просит назвать роль
 - [x] Проверка на настоящем Haiku, 12 вопросов по два раза: ни в одном черновике нет pid, номера миграции, версии и имени одной ветки или worktree.
   - evidence: test-run pass · live run on Claude Haiku 5.5, 12 questions twice: 24 of 24 drafts from the model, none names a pid, a migration number, a version or one branch or worktree · mac - · 53cd602e02dd5d6634c95b0d21f57116b18a5569
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3283 · - - · 6f641a6302467c37ce480a3a64835fe504ecc08d
 
 ## Где в коде
 

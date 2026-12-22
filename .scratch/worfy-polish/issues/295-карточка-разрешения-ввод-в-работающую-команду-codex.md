@@ -1,7 +1,8 @@
 # 295 — Карточка разрешения: ввод в работающую команду Codex назван своими словами
 
 Type: task
-Status: claimed 2026-12-22T17:10Z
+Status: done 2026-12-22T18:20Z
+PR: #3288
 Branch: worfy-polish/295
 Blocked by: 290
 Source: review PR #3272 (worfy-polish/282, 284), сосед вне diff-а, 2026-12-22
@@ -32,6 +33,7 @@ Codex просит разрешение не только на новую ком
 - [ ] Test: host со скрытым символом в Ask-е, status block-е и уведомлении показан как на карточке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts test/contract/app-orchestrators.test.ts test/unit/permission-card.test.tsx --repeats 9` exit 0 · mac - · 3cf0cb44fc3afd03c9181bf870c399fa34adae89
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3284 · - - · 6f641a6302467c37ce480a3a64835fe504ecc08d
 
 ## Где в коде
 

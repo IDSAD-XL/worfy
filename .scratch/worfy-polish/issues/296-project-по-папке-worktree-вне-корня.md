@@ -1,7 +1,8 @@
 # 296 — Project по папке: worktree вне корня находит свой Project везде
 
 Type: task
-Status: claimed 2026-12-22T17:09Z
+Status: done 2026-12-22T18:20Z
+PR: #3288
 Branch: worfy-polish/296
 Blocked by: 292
 Source: review PR #3273 (worfy-polish/292), соседние места, 2026-12-22
@@ -41,6 +42,7 @@ MCP-серверы canvas, mind map и browser уже спрашивают ко�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder.test.ts test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 0f67ef95ae29c302eeb6eafb7355ee7eb949be7e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder.test.ts test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 2c3124b5a9123887a397ca069348839dfe929066
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3285 · - - · 6f641a6302467c37ce480a3a64835fe504ecc08d
 
 ## Где в коде
 
