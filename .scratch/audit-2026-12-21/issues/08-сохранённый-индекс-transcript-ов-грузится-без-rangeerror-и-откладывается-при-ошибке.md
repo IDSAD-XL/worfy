@@ -1,7 +1,8 @@
 # 08 — Сохранённый индекс transcript-ов грузится без RangeError и откладывается при ошибке; cache-и Subagent-ов чистятся
 
 Type: task
-Status: claimed 2026-12-22T01:22Z
+Status: done 2026-12-22T12:33Z
+PR: #3214
 Branch: audit-2026-12-21-08
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находки transcript-5, transcript-4
