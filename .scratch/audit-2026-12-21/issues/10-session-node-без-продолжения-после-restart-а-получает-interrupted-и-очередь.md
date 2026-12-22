@@ -29,7 +29,9 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
 
 - [ ] Contract test: `node()` бросает при продолжении — Session Node с chip «Interrupted by restart», причина в
       tooltip, очередь и сообщение restart-а на hold. До исправления — отметки нет (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts` exit 0 · mac - · a36ef0496e5ce9069e5104025502f8803ce5d9eb
 - [ ] Unit test: запись без `vendorSessionId` с очередью из двух сообщений — очередь возвращена на hold.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/continuity-rules.test.ts` exit 0 · mac - · a36ef0496e5ce9069e5104025502f8803ce5d9eb
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -41,3 +43,19 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
 
 - `src/main/agent/continuity.ts` — продолжение Session Node, ветка «not continued», запись без `vendorSessionId`
 - `test/contract/continuity.test.ts`, `test/unit/continuity-rules.test.ts` — test-ы
+
+## Итог
+
+- Пункт 1: `deps.node` в `try`. Отказ (Resume отклонён, процесс не стартовал, Session закрылась сразу) даёт chip
+  «Interrupted by restart» с текстом ошибки; Continue отдаёт сообщение restart-а и очередь по одному разу. До правки
+  исход был `skipped`, отметки не было. При снятии паузы отметку, как и раньше, ставит `resume()`.
+- Очередь в пункте 1 хранится в отметке и возвращается такой, какой была: не стоявшая на hold идёт следом за сообщением
+  restart-а, как у прочих не продолженных.
+- Пункт 2: Session Node без `vendorSessionId` получает chip, Continue начинает новый разговор, очередь на hold, ничего
+  не отправляется. Orchestrator получает очередь обратно на hold; на паузе Project-а, при претензии Run-а или когда он не
+  открылся, очередь ждёт следующего случая и остаётся в `live-sessions.json`.
+- Вне списка файлов: `src/main/agent/node-sessions.ts`, одна строка. `sessionId` в view не может быть пустым, поэтому у
+  Node без session в нём стоит то же временное `starting-<node>`, что и при старте.
+- Не закрыто: в Project panel кнопка Continue ищет Node по id session и такой Node не находит (`in-work-sources.ts`,
+  `sessionNodeOf`): она показывает ошибку, данные не теряются, Continue на самом Node работает.
+- Ветка — `audit-2026-12-21-10`: имя `audit-2026-12-21/10` git не создаёт, пока есть ветка `audit-2026-12-21`.
