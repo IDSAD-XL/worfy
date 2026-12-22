@@ -2,6 +2,7 @@
 // <claude home>/projects, as src/main/claude-home/ reads them today — the list of a Project's
 // Sessions (ClaudeHomeRegistry.sessions) and a transcript's lines (tail.ts), parsed by the
 // transcript reader (src/shared/transcript/parse.ts).
+import { rm } from 'node:fs/promises'
 import { parseTranscriptLines } from '../../../shared/transcript/parse'
 import { FORK_REFUSALS } from '../../../shared/ipc/sessions'
 import type { HistoryPart, HistorySession } from '../history'
@@ -44,11 +45,20 @@ export const claudeHistory: HistoryPart = {
     // Images named by the hash of their copy, as the Session view reads them (src/main/ipc/claude-home.ts).
     return parseTranscriptLines(lines, { imageRef })
   },
-  async fork(id, cwd, messageUuid) {
+  async fork(id, cwd, messageUuid, keep) {
     // `local`, as Resume reads the Session (src/main/agent/node-sessions.ts): the caller may write in the Project.
     const path = await (await registry()).transcriptPath({ path: cwd, local: true }, id)
     if (path === null) throw new Error(FORK_REFUSALS.transcript)
-    const { forkTranscript } = await import('./fork')
-    return forkTranscript(path, id, messageUuid)
+    const [{ forkTranscript }, { forkFile }] = await Promise.all([import('./fork'), import('./fork-copy')])
+    const copyId = await forkTranscript(path, id, messageUuid)
+    try {
+      keep(copyId)
+    } catch (refusal) {
+      // The very file this fork wrote, next to its source: fork-copy.ts makes it new and never takes one that was there.
+      const file = forkFile(path, id, copyId)
+      if (file !== null) await rm(file, { force: true }).catch((error: unknown) => console.warn(`worfy: the transcript of a refused fork stays (Session ${copyId}):`, error))
+      throw refusal
+    }
+    return copyId
   },
 }

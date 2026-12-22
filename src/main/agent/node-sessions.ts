@@ -67,6 +67,7 @@ import {
 } from '../../shared/ipc/sessions'
 import { isArchived, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import type { LayoutChange } from '../layout/store'
+import type { MaskedSession, MaskingStore } from '../masking/store'
 import type { RegistryRoot } from '../claude-home/registry'
 import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
@@ -140,6 +141,8 @@ export interface ForkDeps {
   copier(vendor: VendorId): HistoryPart['fork']
   /** The live Session that runs the Vendor session, whoever started it (a Node, the Orchestrator). */
   live(sessionId: string): Pick<Session, 'settings' | 'unattended' | 'mcpTurnedOff'> | undefined
+  /** The Masking tables of the Sessions: the copy gets one of its own (worfy-polish ticket 304). */
+  tables: Pick<MaskingStore, 'copyTable' | 'dropTable'>
 }
 
 /** What a scheduled run starts its Session with (NodeSessions.startScheduled). */
@@ -494,6 +497,10 @@ export class NodeSessions {
    * copied. So only a Session of worfy is forked — a Session Node's or the Orchestrator's (a plain, attended Session
    * then) — as for one started elsewhere worfy knows no permission mode. Everything that may refuse comes before the
    * Node is made.
+   *
+   * The copy gets the Masking table of its source, whole (worfy-polish ticket 304): its history holds placeholders. A
+   * live source's is the saved one, as a Session that knows its id saves each value as it masks it. The table is read
+   * before anything is copied and saved before the Node is made; without it there is no fork.
    */
   async fork(projectId: string, sessionId: string, messageId: string): Promise<SessionNodeView> {
     const root = this.deps.projectPath(projectId)
@@ -513,10 +520,20 @@ export class NodeSessions {
       const live = this.deps.fork?.live(sessionId)
       const settings = (live?.unattended === false ? live.settings : this.deps.settings.read(projectId, node.id)) ?? DEFAULT_SETTINGS
       const mcpOff = live?.mcpTurnedOff() ?? []
+      const saveTable = this.tableCopy({ vendor, id: sessionId })
       // The picks are kept before there is a Node: one without its own would start in the default permission mode.
       const nodeId = randomUUID()
       this.deps.settings.write(projectId, nodeId, settings)
-      const copied = await copy(sessionId, root, messageId).catch((refusal: unknown) => {
+      const account = check === null ? null : check.account
+      const copied = await copy(sessionId, root, messageId, (copyId) => {
+        saveTable(copyId)
+        try {
+          this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copyId, ...sessionAccountFields(account) }, nodeId)
+        } catch (refusal) {
+          this.dropTable({ vendor, id: copyId })
+          throw refusal
+        }
+      }).catch((refusal: unknown) => {
         // No Node comes of it: its picks go too.
         try {
           this.deps.settings.remove(projectId, nodeId)
@@ -525,10 +542,31 @@ export class NodeSessions {
         }
         throw refusal
       })
-      const account = check === null ? null : check.account
-      this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied, ...sessionAccountFields(account) }, nodeId)
       return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, account, undefined, { settings, mcpOff })
     })
+  }
+
+  /** The Masking table of `source` as read now, to save for its fork; refused in words when it cannot be read, or then written. */
+  private tableCopy(source: MaskedSession): (copyId: string) => void {
+    const orRefuse = <T>(act: () => T): T => {
+      try {
+        return act()
+      } catch (cause) {
+        console.warn(`[sessions] could not copy the Masking table of ${source.id} for a fork`, cause)
+        throw new Error(FORK_REFUSALS.table, { cause })
+      }
+    }
+    const save = orRefuse(() => this.deps.fork?.tables.copyTable(source))
+    return (copyId) => orRefuse(() => save?.(copyId))
+  }
+
+  /** Drops the table of a fork that came to nothing. One that stays has no transcript: the store prunes it later. */
+  private dropTable(copy: MaskedSession): void {
+    try {
+      this.deps.fork?.tables.dropTable(copy)
+    } catch (error) {
+      console.warn(`[sessions] the Masking table of a refused fork stays until it is pruned (Session ${copy.id})`, error)
+    }
   }
 
   /**

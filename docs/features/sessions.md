@@ -305,7 +305,9 @@ the message included, and shows it. The source Session keeps its Node, transcrip
 closed or archived. The new Session starts with the model, effort and permission mode of the source and without the MCP
 servers turned off for it; the answers "Always allow" covers are not copied. The Orchestrator's fork is a plain Session;
 an Orchestrator under Autopilot runs in Autopilot's permission mode, and its fork starts with the picks saved for its Node
-instead. A transcript is copied outside the main process, so a long one does not hold the window; a refused fork leaves no
+instead. The new Session gets a copy of the source's table of masked values, so the chat shows them and a placeholder of
+the history keeps its meaning ([Masking](masking.md), "Fork from here"); when that table cannot be copied, the fork is
+refused. A transcript is copied outside the main process, so a long one does not hold the window; a refused fork leaves no
 Node and no file. A Session of another Vendor account than the Project's is refused with `A Session of another account
 cannot be forked`. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session started in a terminal
 or Claude desktop and a read-only Linked machine have no such icon. The latest message of a running Session gets it once
@@ -907,7 +909,8 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:
   its worker thread, one that dies or hangs, and the copy made from app.asar; `test/contract/session-fork-app.test.ts`: what the
-  app's Node Sessions fork with; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
+  app's Node Sessions fork with; `test/contract/session-fork-masking.test.ts`: the masked values of
+  the copy; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
 - `test/unit/transcript-actions.test.tsx`: the icons under a message.
 - `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
   `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.

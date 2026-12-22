@@ -53,6 +53,10 @@ export interface HistoryPart {
    * Session's id. The source stays as it is and no agent is started. Rejects in words of FORK_REFUSALS
    * (src/shared/ipc/sessions.ts), with nothing written, when there is no such transcript or no message to fork
    * from. A Vendor without it cannot fork.
+   *
+   * `keep` is told the new Session's id once its transcript is whole, before the fork is answered: what belongs to the
+   * copy is made there (worfy-polish ticket 304). When it throws, the driver removes the transcript it just made, and
+   * the fork rejects with that error.
    */
-  fork?(id: string, cwd: string, messageUuid: string): Promise<string>
+  fork?(id: string, cwd: string, messageUuid: string, keep: (copyId: string) => void): Promise<string>
 }
