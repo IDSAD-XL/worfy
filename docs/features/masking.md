@@ -72,6 +72,8 @@ the source has not used. From then on each has a table of its own, and neither c
 the copy that carries a placeholder ends with the line for the model (below), as the copy may lack the message that had
 it. When the table cannot be read or saved, the fork is refused with
 `The masked values of this Session could not be copied`, and there is no new Session, transcript or table.
+A table file set aside as damaged (below, "A damaged table file") holds no table any more: the fork then goes on
+without one, like its source.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is

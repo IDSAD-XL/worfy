@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { maskText } from '../../src/shared/masking/engine'
 import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
@@ -133,6 +134,19 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the table of a fork of a Session
     store.lineGiven(copy)
     expect(at(NOW).lineDue(copy)).toBe(false)
     expect(at(NOW).table(copy).snapshot()).toEqual(before)
+  })
+
+  it('is copied from a table with a field this version does not know: another version of worfy saved it, it is not damaged', () => {
+    sourceTable()
+    const file = maskingFile(root)
+    const saved = z.object({ version: z.number(), secrets: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(file, 'utf8')))
+    const secrets = Object.fromEntries(
+      Object.entries(saved.secrets).map(([key, entry]) => [key, JSON.stringify({ ...z.record(z.string(), z.unknown()).parse(JSON.parse(entry)), ofALaterVersion: true })]),
+    )
+    writeFileSync(file, JSON.stringify({ ...saved, secrets }))
+    expect(readFileSync(file, 'utf8')).toContain('ofALaterVersion')
+    at(NOW).copyTable(source)(copy.id)
+    expect(at(NOW).table(copy).valueOf('‹EMAIL_1›')).toBe(EMAIL)
   })
 })
 
