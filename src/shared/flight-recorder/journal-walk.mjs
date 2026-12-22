@@ -42,6 +42,7 @@ export const JOURNAL_KINDS = [
   'tasks-killed',
   'run-suspended',
   'run-continued',
+  'continue-refused',
   'unknown-side-effects',
   'side-effects-checked',
 ]

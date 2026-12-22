@@ -178,9 +178,12 @@ class FakeSession implements LaunchedSession {
   sdkId: string | null = null
   state: LaunchedSession['state'] = 'starting'
   readonly sent: string[] = []
+  /** Whether each message was sent as worfy's own (SendOptions.own). */
+  readonly own: boolean[] = []
   constructor(private readonly busy = false) {}
-  send(text: string): 'sent' | 'queued' {
+  send(text: string, _attached?: unknown, options: { own?: boolean } = {}): 'sent' | 'queued' {
     this.sent.push(text)
+    this.own.push(options.own === true)
     return this.busy ? 'queued' : 'sent'
   }
 }
@@ -463,6 +466,13 @@ describe('ActionLauncher.autopilotWave (ticket 30)', () => {
     expect(reads).toBe(1)
     expect(sent).toMatchObject({ text: '/epic-wave Ticket-ы 11, 23 эпика worfy-mvp', tickets: [11, 23], skipped: [{ num: 15, state: 'blocked' }] })
     expect(orchestrator.sent).toEqual(['/epic-wave Ticket-ы 11, 23 эпика worfy-mvp'])
+  })
+
+  it("the Wave of a run goes as worfy's own message, the Run wave of a person as the person's (worfy-polish ticket 279)", async () => {
+    const { launch, orchestrator } = launcher()
+    await launch.autopilotWave('p', 'worfy-mvp')
+    await launch.runWave('p', 'worfy-mvp')
+    expect(orchestrator.own).toEqual([true, false])
   })
 
   it('sends the Tickets a Stop interrupted first, when the run passes them (worfy-week ticket 17)', async () => {

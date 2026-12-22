@@ -209,6 +209,23 @@ describe('runCheckpoint, line by line', () => {
   })
 })
 
+describe('a continuation that was refused (worfy-polish ticket 287)', () => {
+  const start = line('demo', { kind: 'run-started' })
+  const cutAt = '2026-11-03T05:00:00.000Z'
+  const refused = line('demo', { kind: 'run-continued', after: 'quit' }) + line('demo', { kind: 'continue-refused', after: 'quit', cutAt, message: 'on Studio' })
+
+  it('leaves the Run cut off at the time and by the cause of the line, also after a later line of a mark', () => {
+    expect(runCheckpoint(events(start + refused))?.cutOff).toEqual({ after: 'quit', at: cutAt })
+    expect(runCheckpoint(events(start + refused + line('demo', { kind: 'side-effects-checked', ticket: '01' })))?.cutOff).toEqual({ after: 'quit', at: cutAt })
+  })
+
+  it('is over once the Run goes on: a crash after that is a cut of its own; a Discard ends the Run', () => {
+    const last = line('demo', { kind: 'run-continued', after: 'quit' })
+    expect(runCheckpoint(events(start + refused + last))?.cutOff).toEqual({ after: 'crash', at: events(last)[0]!.at })
+    expect(runCheckpoint(events(start + refused + line('demo', { kind: 'run-stopped', reason: 'discarded' })))?.cutOff).toBeNull()
+  })
+})
+
 describe('parseJournal and a later build', () => {
   it('skips a line of a kind it does not know and counts it, the lines around it read (risk 7)', () => {
     second = 0

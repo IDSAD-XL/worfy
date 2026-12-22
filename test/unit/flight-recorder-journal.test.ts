@@ -589,6 +589,24 @@ describe('from-journal: a Run continued after a restart (worfy-continuity ticket
     expect(facts.run).toMatchObject({ stoppedAt: at('10:20:00'), outcome: 'stopped' })
   })
 
+  it('a refused continuation: a Wait `restart` up to each run-continued, the second from the refusal on (worfy-polish ticket 287)', () => {
+    const facts = readRun([
+      ...fixture('suspended-mid-wave'),
+      after('10:05:00', 'run-continued', { after: 'quit' }),
+      after('10:05:01', 'orchestrator-busy', { turn: true, queued: 0, tasks: [] }),
+      after('10:06:00', 'orchestrator-free'),
+      after('10:06:01', 'continue-refused', { after: 'quit', cutAt: at('10:00:20'), message: 'on Studio' }),
+      after('11:00:00', 'run-continued', { after: 'quit' }),
+      after('11:10:00', 'run-stopped', { reason: 'user-stop' }),
+    ])
+    expect(facts.skipped).toBe(0)
+    expect(facts.waits.map(({ cause, start, end }) => ({ cause, start, end }))).toEqual([
+      { cause: 'restart', start: at('10:00:20'), end: at('10:05:00') },
+      { cause: 'orchestrator-busy', start: at('10:05:01'), end: at('10:06:00') },
+      { cause: 'restart', start: at('10:06:01'), end: at('11:00:00') },
+    ])
+  })
+
   it('cuts the Wave in work off where the restart began, and closes the waits the restart ended (background tasks, a busy Orchestrator, a gate queue); the Limits stay open', () => {
     const facts = readRun([
       ...fixture('suspended-limits-wait').slice(0, -1),

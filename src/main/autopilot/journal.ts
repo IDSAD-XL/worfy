@@ -62,10 +62,22 @@ export function onJournalLine(listener: (event: JournalEvent) => void): () => vo
   return () => lineListeners.delete(listener)
 }
 
+/** Whether the file ends inside a line. One that cannot be read counts as such: readers skip a blank line, never a glued one. */
+async function endsTorn(file: string): Promise<boolean> {
+  try {
+    const text = await readFile(file, 'utf8')
+    return text !== '' && !text.endsWith('\n')
+  } catch {
+    return true
+  }
+}
+
 /** One open run: appends its events to its file, in the order append() was called. */
 export class RunJournal {
   /** The previous append; the next one starts after it settles, so lines keep the call order. */
   private tail: Promise<void> = Promise.resolve()
+  /** The last write failed and may have left part of its line: the next one ends that part first (worfy-polish ticket 273). */
+  private failed = false
 
   constructor(
     readonly run: string,
@@ -77,8 +89,8 @@ export class RunJournal {
 
   /**
    * Appends one event as one line. Rejects, and writes nothing, when the event is outside the
-   * format; a failed write rejects this call only, the next append still runs. `epic`: the Epic the
-   * line is about, in a run over a queue of Epics (worfy-autopilot-queue ticket 14); the run's first when absent.
+   * format; a failed write rejects this call only, the next append still runs, on a line of its own. `epic`: the Epic
+   * the line is about, in a run over a queue of Epics (worfy-autopilot-queue ticket 14); the run's first when absent.
    */
   append(fields: JournalEventFields, epic: string = this.epic): Promise<void> {
     let line: string
@@ -94,7 +106,10 @@ export class RunJournal {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
     const write = this.tail.then(async () => {
-      await appendFile(this.file, line)
+      const newline = this.failed && (await endsTorn(this.file)) ? '\n' : ''
+      this.failed = true
+      await appendFile(this.file, `${newline}${line}`)
+      this.failed = false
       // The listeners hear the line as written: the parsed event, without the keys the format dropped.
       const event = JSON.parse(line) as JournalEvent
       for (const listener of lineListeners) {

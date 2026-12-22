@@ -171,9 +171,10 @@ export const autopilotStateSchema = z.object({
    * it was cut off (its last journal line), in milliseconds since the epoch; `after` what cut it off — a quit, an Update,
    * a shutdown, or `crash` when no line says. The state is `stopped` with the Run's `epic` and `run`; the status line
    * says `cut off by restart · 14:05`, and Resume (`autopilot.resume`) continues the Run, Discard (`autopilot.discard`)
-   * ends it. Absent otherwise.
+   * ends it. Absent otherwise. `goesOn`: nobody has to decide, the start of the app continues it by itself once the
+   * Linked machines had a moment to connect (worfy-polish ticket 287); Resume and Discard work meanwhile.
    */
-  cutOff: z.object({ at: z.number().int().nonnegative(), after: z.enum(CONTINUED_AFTER) }).optional(),
+  cutOff: z.object({ at: z.number().int().nonnegative(), after: z.enum(CONTINUED_AFTER), goesOn: z.literal(true).optional() }).optional(),
   /**
    * Unknown side effects (worfy-continuity ticket 07): the Tickets the Run left to a person because a call of their
    * implementer that may act outside the machine has no result — it may or may not have run. Each with its Epic, its
@@ -380,7 +381,7 @@ function runLine(
   options: StatusLineOptions,
 ): string | null {
   const at = (ms: number): string => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: options.timeZone }).format(ms)
-  if (state.status === 'stopped' && state.cutOff !== undefined) return `cut off by restart · ${at(state.cutOff.at)}`
+  if (state.status === 'stopped' && state.cutOff !== undefined) return `cut off by restart · ${at(state.cutOff.at)}${state.cutOff.goesOn === true ? ' · goes on' : ''}`
   if (state.status === 'running') {
     if (state.stopping === true) {
       const inWork = state.ticketsInWork ?? 0

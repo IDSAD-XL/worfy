@@ -100,6 +100,8 @@ interface StandIn {
   resumes: (readonly number[] | undefined)[]
   /** What the run sent the Session itself (Session.send): an idle Session starts a turn, a busy one queues it. */
   sent: string[]
+  /** Whether each of them was marked as worfy's own (SendOptions.own). */
+  own: boolean[]
   /** Tells the run its workflow changed (`workflow.changed`). */
   workflowChanged: () => void
   /** The notices of worfy's own the run showed in the Session (Session.notice). */
@@ -131,6 +133,7 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
     power: [],
     resumes: [],
     sent: [],
+    own: [],
     workflowChanged: () => undefined,
     notices: [],
     guardLog: null,
@@ -159,8 +162,9 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
     notice: (text) => {
       out.notices.push(text)
     },
-    send: (text) => {
+    send: (text, _attached, options) => {
       out.sent.push(text)
+      out.own.push(options?.own === true)
       if (out.state !== 'idle') {
         out.queue.push({ id: `sent-${out.sent.length}`, text })
         return 'queued'
@@ -1368,6 +1372,8 @@ describe('the gate queue before the run stops for want of a Wave (worfy-windows 
     await s.autopilot.start(PROJECT, EPIC)
     await settle()
     expect(s.sent).toEqual([GATE_TEXT])
+    // The run's own message: one whose process dies before the turn is not left to a person (worfy-polish ticket 279).
+    expect(s.own).toEqual([true])
     expect(calls).toEqual([PROJECT])
     expect(lines(s)).toEqual([{ kind: 'gate-queue', text: GATE_TEXT }])
     // The turn goes on: the run waits for its end, as for a Wave.
