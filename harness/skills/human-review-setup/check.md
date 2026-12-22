@@ -20,7 +20,7 @@ pull requests, `raw/reviewers.json`, `lint.json`, and the new skill in `.claude/
 ```
 
 `<PR>` is the repository name without the owner, a dash and the number: `web-412`. A page of an earlier run of
-the same pull request is replaced.
+the same pull request is replaced. Every one of these files is put as step 1 of SKILL.md says ("Writing there").
 
 With no `held_out` in `meta.json`, or an empty list (the window had fewer than 3 pull requests to hold out), there
 is nothing to check: tell the person the skill could not be checked on pull requests it has not seen, and go on to
@@ -98,13 +98,29 @@ load it either: the brief carries the skill instead. Each brief has:
   both shas written out, each starting with `cd "<checkout>" &&` and that folder in place of `<checkout>`: in a
   project of several repositories the Subagent's shell may start in another one, and its shell does not keep a
   `cd` from one command to the next;
-- the output file `<private folder>/raw/check/<PR>-draft.json`;
+- the output file `<private folder>/raw/check/<PR>-draft.json`, and the command that puts it, with the paths written
+  out — the only way it writes there, since the guard refuses a Write, an Edit or a redirection:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json <<'EOF'; echo "EXIT=$?"
+  <the draft>
+  EOF
+  ```
+
+  A text too long for one command (Windows allows 32 767 characters) goes to a file in the Subagent's own scratch
+  folder, outside the private folder; then this command puts it and deletes it, since it holds the colleagues' words:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json --from "<file>" && rm -f "<file>"; echo "EXIT=$?"
+  ```
+
 - the changes to the skill below, and these rules: the Subagent never reads `raw/` (it holds what the team said
-  on this pull request) and never reads `check/`; it writes only its output file.
+  on this pull request) and never reads `check/`; it writes only its output file, by one of those
+  commands, and the scratch file of the second.
 - only reading: the Subagent runs nothing but, in the folder of the checkout, `git diff "<base>" "<commit_id>"` (with `--stat` or `--shortstat` too),
-  `git show "<commit_id>:<path>"`, `git grep -n <pattern> "<commit_id>"` (with `-- <path>` too), and
-  `review-draft-lint` of step 7; besides those it only reads files — the files of the repository's standards
-  (`CLAUDE.md`, `AGENTS.md`) and the brief. It never runs the code of the repository: no build, no test, no package
+  `git show "<commit_id>:<path>"`, `git grep -n <pattern> "<commit_id>"` (with `-- <path>` too), the commands that put
+  its output file, and `review-draft-lint` of step 7; besides those it only reads files — the files of the
+  repository's standards (`CLAUDE.md`, `AGENTS.md`) and the brief. It never runs the code of the repository: no build, no test, no package
   manager (`npm`, `go`, `cargo`, `pip`, `make`…), no script of the repository, no checkout and no worktree. A
   draft is a reading of the change; what only a run would show becomes a question, as step 4 of the skill says of a
   candidate it could not check.
@@ -122,7 +138,8 @@ The Subagent follows the skill with these changes:
 - step 3: instead of `/worfy:code-review`, which needs a worktree, it reads the diff and the files at `commit_id`
   against the checklist of that step and the repository's own standards (`CLAUDE.md`, `AGENTS.md`);
 - step 7: the draft goes to the output file, with `payload.commit_id` set to `commit_id`, and passes
-  `review-draft-lint` with `<private folder>/lint.json`, as the skill says;
+  `review-draft-lint` with `<private folder>/lint.json`, as the skill says: put first, then checked, and put again
+  after a fix;
 - step 8: it stops at the draft, as in a session with no person. It posts nothing: no `gh api` call at all, and no
   `gh` command that writes.
 
@@ -150,7 +167,7 @@ team on later commits — a review or a thread on another `commit_id`, a convers
 apart (section 5). The draft's remarks: each item of `payload.comments` at its `path` and `line`, and
 `payload.body` when it is not empty, a general one.
 
-A short Node script over `raw/prs.jsonl` and the drafts, given `<next>` of each pull request, writes
+A short Node script over `raw/prs.jsonl` and the drafts, given `<next>` of a pull request, prints what is put at
 `raw/check/<PR>-pairs.json`: the remarks of both
 sides with their text, tier (the draft's own), length and place, and the candidate pairs:
 
@@ -163,8 +180,8 @@ sides with their text, tier (the draft's own), length and place, and the candida
 
 One judge Subagent per pull request, in the foreground. Its brief: the path of `raw/check/<PR>-pairs.json`, the
 seven tiers of `<plugin>/skills/human-review-setup/analyse.md` section 3 pasted in full, the output file
-`raw/check/<PR>-verdicts.json`, and the rule that no login goes into the output. It answers two things, for the
-candidate pairs and the remarks of the team:
+`raw/check/<PR>-verdicts.json` with the commands that put it, as in the brief of section 2, and the rule that no login
+goes into the output. It answers two things, for the candidate pairs and the remarks of the team:
 
 - for each candidate pair: are the two comments about the same problem — the same defect, risk or request, not the
   same words or the same place;
@@ -195,7 +212,7 @@ these PRs)".
 
 ## 5. The page of each pull request
 
-Write `<private folder>/check/<PR>.md`: its line of section 4 at the top, then one table, the team's comments on
+Put `check/<PR>.md`: its line of section 4 at the top, then one table, the team's comments on
 the left and the draft on the right:
 
 ```markdown
@@ -224,15 +241,14 @@ is a label of `raw/reviewers.json`, and a mention in a quote becomes `@someone`.
 and a short Node script finds none of the logins of `raw/reviewers.json` (case-insensitive) in the pages, with
 every `https://` address and every `<owner>/<repo>` of `repo` in `raw/prs.jsonl` taken out of the text first: the
 owner of a repository may be a reviewer too, and that name is part of each link and of the heading. A finding —
-fix the page and check again.
+put the fixed page and check again.
 
 ## 6. Record
 
-Write the result into `meta.json` under the key `check`: `{"at": "<ISO date>", "prs": [{"repo": "<owner>/<name>",
+Put the result in `meta.json` under the key `check`: `{"at": "<ISO date>", "prs": [{"repo": "<owner>/<name>",
 "number": <n>, "commit_id": "<sha>", "base": "<sha>", "matched": K, "team": N, "extra": M, "later": L}],
 "total": {"matched": K, "team": N, "extra": M}, "seen": false,
 "skipped": [{"repo": "<owner>/<name>", "number": <n>, "reason": "…"}]}`. `base` is `<base>` of section 1;
-`later` is the count of the comments on later commits; `seen` is `true` for a run after **Build again**. Change
-only this key; `review-history` keeps the keys of other writers.
+`later` is the count of the comments on later commits; `seen` is `true` for a run after **Build again**.
 
 Then go on to step 7 of SKILL.md.

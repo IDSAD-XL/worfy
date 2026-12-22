@@ -9,7 +9,8 @@ with the `research.md` of before, writes a new skill as a draft beside the insta
 rules it adds, changes and removes, checks the draft on 5 of the new pull requests, and replaces the installed
 files only when the person accepts. Until then everything new lies in `raw/`, and nothing else of the private
 folder changes but the record `review-history fetch --since` keeps in `meta.json` itself, and step 1 of the installed
-skill, which `review-history upgrade` brings up to the read-only step 1 of the template (step 1 below).
+skill, which `review-history upgrade` brings up to the read-only step 1 of the template (step 1 below). Every file
+below is put as step 1 of SKILL.md says ("Writing there").
 
 What it costs and who sees what are the same as for the first run (SKILL.md, the opening section): GitHub API
 points only until the person says "yes" to the estimate, then the texts of the new comments go to the vendor of
@@ -31,11 +32,15 @@ Step 1 of SKILL.md has given `_resolved.dir` and the private folder. Then:
   the person to build the reviewer again with `/worfy:human-review-setup` without `--refresh`, and stop.
 - **The Agent review section.** A reviewer built before worfy's Agent review has no part `### When worfy runs you
   for Agent review` in its step 8, and writes no draft through `bin/pr-review-draft` when worfy runs it for one. When
-  the installed `SKILL.md` has no line `### When worfy runs you for Agent review`, copy that part of the template
-  (`<plugin>/skills/human-review-setup/template/SKILL.template.md`, from its heading to the end of the file, the end of
-  step 8) to the end of the installed `SKILL.md`, word for word, and change nothing else of it. Like `upgrade`, it is a fix of the
-  installed skill, not part of the update: it stays on "Nothing new", on "no" and on **Reject**. Tell the person in one
-  line that the section was added.
+  the installed `SKILL.md` has no line `### When worfy runs you for Agent review`, add that part of the template, from its
+  heading to the end of the file, the end of step 8, word for word:
+
+  ```bash
+  set -o pipefail; { cat "<private folder>/.claude/skills/human-review/SKILL.md" && echo && sed -n '/^### When worfy runs you for Agent review/,$p' "<plugin>/skills/human-review-setup/template/SKILL.template.md"; } | "<plugin>/bin/review-history" put .claude/skills/human-review/SKILL.md; echo "EXIT=$?"
+  ```
+
+  Like `upgrade`, it is a fix of the installed skill, not part of the update: it stays on "Nothing new", on "no" and on
+  **Reject**. Tell the person in one line that the section was added.
 - The date the update reads from is the later of two dates of `meta.json`: `analysed_through`, which the last
   update the person accepted wrote (step 8), and `fetched_at`, the last whole read of the history, which a first
   run or a whole build again analysed. Compare them: a whole build after an update keeps the older
@@ -48,8 +53,8 @@ Tell the person the date: "pull requests updated since <date>".
 ## 2. Read the new pull requests and ask
 
 - **Fetch.** Run `"<plugin>/bin/review-history" fetch --since <date> --passes 2; echo "EXIT=$?"`. It reads, as
-  the first run's fetch does, only pull requests updated since `<date>` into `raw/`, and records this slice in
-  `meta.json` under `update`, leaving the history's counts as they were.
+  the first run's fetch does, only pull requests updated since `<date>` into `raw/`; this slice goes into
+  `meta.json` under `update`, and the history's counts stay as they were.
 - **Estimate.** Run `"<plugin>/bin/review-history" estimate --passes 2; echo "EXIT=$?"` and
   `"<plugin>/bin/review-history" stats; echo "EXIT=$?"`: numbers and links of the slice, no text of a comment.
   Do not open, read or search anything in `raw/` yourself before the person's "yes" below.
@@ -58,9 +63,10 @@ Tell the person the date: "pull requests updated since <date>".
   is new is a comment of the team written after `<date>`. Count them with a short Node script over
   `raw/prs.jsonl` that reads only `repo`, `number`, the `role`, the date (`submitted_at` of `reviews[]`,
   `created_at` of `threads[].comments[]` and of `comments[]`) and the length of `body` — the length only: it prints
-  no text. It prints the comments of `role` `team` with text dated after `<date>`, those of them at least 20
-  characters long, and the pull requests that have one; write them to `raw/refresh/new.json`
-  (`{"comments": N, "substantive": S, "prs": ["<repo>#<number>", …]}`).
+  no text. It counts the comments of `role` `team` with text dated after `<date>`, those of them at least 20
+  characters long, and the pull requests that have one. Put the counts at `raw/refresh/new.json`
+  (`{"comments": N, "substantive": S, "prs": ["<repo>#<number>", …]}`); the script prints the same line on stderr too, so
+  this session reads them without opening the file.
 - **Nothing new.** On `"comments": 0` in `raw/refresh/new.json` tell the person "No new pull request with a review
   of the team since <date>; the reviewer stays as it is", run `"<plugin>/bin/review-history" clean; echo "EXIT=$?"`
   and stop: no model reads anything, no token is spent. `pull requests: 0` in the estimate is the same case.
@@ -88,7 +94,7 @@ first run analysed them. The script reads the dates too, still no text. `commit_
 the commit the first review of the team after `<date>` saw, and step 7 counts only the team's comments after
 `<date>` as the team's remarks.
 
-Write them to `raw/refresh/held_out.json`, in the format of `held_out`, not into `meta.json`: a rejected update
+Put them at `raw/refresh/held_out.json`, in the format of `held_out`, not into `meta.json`: a rejected update
 leaves the held-out pull requests of the installed skill as they are. In this run, wherever analyse.md, write.md
 or check.md read `held_out` of `meta.json`, read `raw/refresh/held_out.json`.
 
@@ -96,13 +102,13 @@ or check.md read `held_out` of `meta.json`, read `raw/refresh/held_out.json`.
 
 Read `<plugin>/skills/human-review-setup/analyse.md` and follow it, with these changes:
 
-- Its section 1, item 1 does not apply: `research.md` stays where it is. Copy it to
-  `raw/refresh/research-before.md`.
+- Its section 1, item 1 does not apply: `research.md` stays where it is. Put a copy at
+  `raw/refresh/research-before.md`, with `--from`.
 - The team comments of the slice dated after `<date>` are the input, on the pull requests of `prs` in
   `raw/refresh/new.json`: a review with `submitted_at`, or a comment with `created_at`, before `<date>` was analysed
   by an earlier run, or was held out by it, and is left out — a pull request updated
   since may carry old comments too.
-- Section 6 writes `raw/refresh/research.md` instead of `<private folder>/research.md`, starting from a copy of
+- Section 6 puts `raw/refresh/research.md`, not `research.md`, starting from a copy of
   `raw/refresh/research-before.md`: every section keeps its number and its title — never renumber a section, the
   rules of the installed skill point at those numbers. A count of a section becomes the old count plus the new one,
   and a share is computed again from the counts; a median or a percentile of a length becomes the mean of the old
@@ -118,14 +124,14 @@ in place of `research.md`: the draft is built in `raw/skill/` and checked there 
 
 Its section 3 does not start from the template: `raw/analysis/` holds the slice only, and examples picked from it
 alone would drop every example of before and leave each tier the slice has no comment of empty. Instead, copy
-`<private folder>/.claude/skills/human-review/voice-examples.md` to `raw/skill/voice-examples.md`.
+`<private folder>/.claude/skills/human-review/voice-examples.md` to `raw/skill/voice-examples.md` with `put … --from`.
 
 First put its labels into the labels of this run. Every run gives `reviewer A`, `reviewer B`, … again, by the counts
 of its own window (analyse.md, section 1, item 3), and the `raw/reviewers.json` of the run that picked a kept example
 went with its `raw/`: so `reviewer A` of the installed file may be another person than `reviewer A` of
 `raw/reviewers.json`. A short Node script over `raw/skill/voice-examples.md`, `raw/prs.jsonl` and `raw/reviewers.json`
-relabels the kept examples; it prints labels only, never a login. Each distinct label of the file is one reviewer of
-an earlier run. A kept example whose link is a `url` of `raw/prs.jsonl` — a pull request of the slice that carries an
+relabels the kept examples: its stdout is the new file, which is put; on stderr it prints labels only, never a login.
+Each distinct label of the file is one reviewer of an earlier run. A kept example whose link is a `url` of `raw/prs.jsonl` — a pull request of the slice that carries an
 old comment — pairs its label with the label its author has in `raw/reviewers.json`, and every kept example with that
 label takes the label of this run. A label paired with two labels of this run counts as unpaired. A label with no
 pair becomes `<label> (before <date>)`, as `reviewer A (before 2026-10-01)`, with the `<date>` of step 1; a label
@@ -136,7 +142,7 @@ pull request of `raw/refresh/held_out.json` (the repository compared without cas
 request the team reviewed before `<date>` and again after it, and the installed file may quote that earlier review;
 step 7 pastes `raw/skill/voice-examples.md` into the brief of the Subagent that drafts the review of that very pull
 request, so the kept example would show it what the team said there. Section 3 of write.md leaves the held-out pull
-requests out of the new examples for the same reason. The Node script of the labels does it too, and prints the links
+requests out of the new examples for the same reason. The Node script of the labels does it too, and on stderr prints the links
 it dropped, never a text.
 
 Each tier keeps its earlier examples left after that and takes new ones from the slice, picked as section 3 says, up to 6; a tier
@@ -178,8 +184,8 @@ stay as they were, and the sections of `research.md` that are new. Then **Voice 
 example, and for each tier name the examples added and the ones dropped — the link, the reviewer label and the
 length, never the text, and for a dropped one of a held-out pull request the words "held out" — and the count kept. Name too the labels the kept examples changed, old → new, and each
 `(before …)` label with its tiers, saying that such a label may be the same person as another label of the tier and
-that the rule of a third and the line on one or two reviewers were checked in each group apart. Write the result to `raw/refresh/diff.md` and
-run `"<plugin>/bin/evidence-check" "<private folder>/raw/refresh/diff.md"; echo "EXIT=$?"`: no home folder path,
+that the rule of a third and the line on one or two reviewers were checked in each group apart.
+Put the result at `raw/refresh/diff.md` and run `"<plugin>/bin/evidence-check" "<private folder>/raw/refresh/diff.md"; echo "EXIT=$?"`: no home folder path,
 host name, email or token; and the Node script of write.md, section 5, finds none of the logins of
 `raw/reviewers.json` in it. A finding — fix and check again.
 
@@ -202,14 +208,12 @@ Show the person the diff of `raw/refresh/diff.md` — the **Added**, **Changed**
 the words "a rough measure", and the paths of the pages in `raw/refresh/check/`. Then ask: accept the update, or
 reject it.
 
-- **Accept** — first move the installed files aside, into `<private folder>/previous/` (create it with
-  `mkdir -p`), with the suffix `<stamp>` of this run, `YYYY-MM-DDTHH-MM-SS`: `.claude/skills/human-review/SKILL.md`
-  to `previous/SKILL-<stamp>.md`, `voice-examples.md` to `previous/voice-examples-<stamp>.md`, `research.md` to
-  `previous/research-<stamp>.md`, `lint.json` to `previous/lint-<stamp>.json`, and the folder `check/`, when there is
-  one, to `previous/check-<stamp>/`, so its pages of the skill before do not mix with the new ones. Then copy `raw/skill/SKILL.md` and
-  `raw/skill/voice-examples.md` into `.claude/skills/human-review/`, `raw/refresh/research.md` to `research.md`,
-  `raw/skill/lint.json` to `lint.json`, and the pages of `raw/refresh/check/` into `check/`. Record in `meta.json`,
-  changing only these keys: `held_out` — the content of `raw/refresh/held_out.json`; `check` — the content of
+- **Accept** — run `"<plugin>/bin/review-history" install --refresh; echo "EXIT=$?"`. It keeps the installed
+  `SKILL.md`, `voice-examples.md`, `research.md` and `lint.json` in `previous/`, each with the time of the call in its
+  name, and moves the folder `check/` to `previous/check-<stamp>/`, so its pages of the skill before do not mix with the
+  new ones. Then it puts `raw/skill/SKILL.md`, `raw/skill/voice-examples.md`, `raw/skill/lint.json` and
+  `raw/refresh/research.md` in their place, and the pages of `raw/refresh/check/` into `check/`. Then put these keys in
+  `meta.json`: `held_out` — the content of `raw/refresh/held_out.json`; `check` — the content of
   `raw/refresh/check.json`; `analysed_through` — `update.fetched_at` of `meta.json`, the time of this run's fetch,
   where the next update starts; `analysed_pull_requests` — the pull requests the reviewer now stands on: the
   value of before when `analysed_through` was later than `fetched_at`, else `counts.pull_requests`, plus the count

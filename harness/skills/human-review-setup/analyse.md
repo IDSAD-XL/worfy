@@ -7,7 +7,7 @@ The input is what `review-history fetch` wrote into the private folder (`<_resol
 output is `<private folder>/research.md`: sections `## R<n> — <title>`, each with numbers, shares and links to
 comments. The skill that step 5 writes takes every rule from one of these sections and ends the rule with
 `[R<n>]`, and `review-draft-lint --skill` checks that each such section exists — so the heading format below is
-exact.
+exact. Every file below is put as step 1 of SKILL.md says ("Writing there").
 
 A line of `raw/prs.jsonl` has `repo`, `number`, `url`, `title`, `additions`, `deletions`, `files` (paths),
 `reviews[]` (`id`, `url`, `state`, `body`, `submitted_at`, `commit_id`, `author`, `role`), `threads[]` (`id`, `path`,
@@ -25,13 +25,15 @@ author's comments on their own pull request are already gone.
 
 ## 1. Prepare (this session)
 
-1. Move an existing `research.md` to `<private folder>/previous/research-<YYYY-MM-DD>.md` first.
-2. Save the mechanical numbers: `"<plugin>/bin/review-history" stats > "<private folder>/raw/stats.json"; echo "EXIT=$?"`.
+1. Keep an existing `research.md` first:
+   `"<plugin>/bin/review-history" put previous/research-<YYYY-MM-DD>.md --from "<private folder>/research.md"; echo "EXIT=$?"`.
+2. Keep the mechanical numbers:
+   `set -o pipefail; "<plugin>/bin/review-history" stats | "<plugin>/bin/review-history" put raw/stats.json; echo "EXIT=$?"`.
    They are the lengths of substantive comments by percentile, the shares of review states, approvals without
    comments by size and by area, remarks repeated in different pull requests (`repeated_remarks`), threads
    outdated or resolved after a comment, and the reviewers' shares as labels. `stats` has no filter: its numbers
    include the `held_out` pull requests, while the numbers of the analysis (section 5) do not. research.md says so.
-3. Labels instead of logins: write `raw/reviewers.json`, a map from each team login (lower case) to
+3. Labels instead of logins: put `raw/reviewers.json`, a map from each team login (lower case) to
    `reviewer A`, `reviewer B`, … by the count `stats` uses — every review body with text, line comment and
    conversation comment of `role` `team`, substantive or not — most comments first, a tie by login in
    alphabetical order. So the labels match `reviewers.shares` of the stats, except that reviewers with equal
@@ -40,10 +42,11 @@ author's comments on their own pull request are already gone.
 4. Batches by area of code: the area of a pull request is its repository (when the window has several) and the
    top-level folder that holds most of its `files` (`.` for files at the root). An area with fewer than 3 pull
    requests joins one area `other`. One batch per area; an area with more than about 150 team comments splits by
-   date into batches of that size. Leave out every pull request of `held_out` in `meta.json`. Write the plan to
-   `raw/batches.json`: batch name, area, pull requests (`<repo>#<number>`).
+   date into batches of that size. Leave out every pull request of `held_out` in `meta.json`. Put the plan at
+   `raw/batches.json`: batch name, area, pull requests (`<repo>#<number>`). A batch name has only letters, digits,
+   `.`, `_` and `-` and starts with a letter or a digit (`root` for the area `.`).
 
-All of these files lie in `raw/`, so `review-history clean` deletes them with the colleagues' words.
+The files of items 2 to 4 lie in `raw/`, so `review-history clean` deletes them with the colleagues' words.
 
 ## 2. The Subagents
 
@@ -52,7 +55,22 @@ One Subagent per batch, several at a time, all in the foreground; wait for every
 - the path of `raw/prs.jsonl` and of `raw/reviewers.json`, and the pull requests of the batch — read only these,
   never one of `held_out`;
 - the tiers and the signals of sections 3 and 4 below, pasted in full (the Subagent has no other copy);
-- the output file `raw/analysis/<batch>.jsonl` and its format below;
+- the output file `raw/analysis/<batch>.jsonl`, its format below, and the command that puts it, with the paths written
+  out — the only way it writes there, since the guard refuses a Write, an Edit or a redirection:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl <<'EOF'; echo "EXIT=$?"
+  <the lines>
+  EOF
+  ```
+
+  A text too long for one command (Windows allows 32 767 characters) goes to a file in the Subagent's own scratch
+  folder, outside the private folder; then this command puts it and deletes it, since it holds the colleagues' words:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl --from "<file>" && rm -f "<file>"; echo "EXIT=$?"
+  ```
+
 - the rules: classify every comment of `role` `team` with text — review bodies, line comments, conversation
   comments; a review with an empty body is no comment (stats counts silent approvals); `context` comments
   only explain a thread; no login in the output, reviewers by their label only; the `url` of each line and every
