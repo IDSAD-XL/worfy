@@ -52,7 +52,7 @@ export interface StartedShell {
 export const HANGUP_TIMEOUT_MS = DESCENDANTS_TIMEOUT_MS + HANGUP_WAIT_MS
 
 /** A literal of PowerShell in single quotes: PowerShell takes U+2018–U+201B for a single quote as well, and a doubled one for one of it. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return `'${text.replace(/['\u2018-\u201B]/g, (quote) => quote + quote)}'`
 }
 
