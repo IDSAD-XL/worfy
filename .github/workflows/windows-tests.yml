@@ -123,6 +123,7 @@ jobs:
       # package.json pins the version and the sha512 of its tarball, so `corepack install` downloads
       # that one tarball, checks it against the hash and asks the registry nothing else: 9 to 14 s
       # on the runner, most of it unpacking.
+      # Three tries: a download the registry cut off ("terminated", run 51050973085) failed the job before any test.
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -130,7 +131,7 @@ jobs:
         shell: bash
         run: |
           corepack enable pnpm
-          corepack install
+          for try in 1 2 3; do corepack install && break; [ "$try" -lt 3 ] || exit 1; sleep 5; done
       # The Node of .nvmrc again, now with the pnpm store cache: the cache asks pnpm where its store
       # is, so it works only once pnpm is installed. The Node is already on the machine and is not downloaded.
       - uses: actions/setup-node@v7
@@ -209,7 +210,7 @@ jobs:
         shell: bash
         run: |
           corepack enable pnpm
-          corepack install
+          for try in 1 2 3; do corepack install && break; [ "$try" -lt 3 ] || exit 1; sleep 5; done
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

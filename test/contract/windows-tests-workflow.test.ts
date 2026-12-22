@@ -85,7 +85,7 @@ const does = (step: Step): string | string[] | undefined =>
   typeof step.uses === 'string' ? step.uses.replace(/@.*$/, '') : step.run
 
 const CHECK = 'node scripts/windows-test-list.mjs'
-const PNPM = ['corepack enable pnpm', 'corepack install']
+const PNPM = ['corepack enable pnpm', 'for try in 1 2 3; do corepack install && break; [ "$try" -lt 3 ] || exit 1; sleep 5; done']
 const INSTALL = 'pnpm install --frozen-lockfile'
 const RUN = ['test -n "$TEST_FILES"', 'node scripts/vitest-electron.mjs $TEST_FILES']
 const REFUSE = ['test -z "$TEST_FILES" || { echo "::error::mode full runs the whole suite and takes no list of files; leave files empty or choose mode files"; exit 1; }']
