@@ -480,7 +480,7 @@ describe('verdicts without a PR', () => {
 
   it('reads the marks file of Silent mode as the verdicts of a Ticket without a PR', async () => {
     const sha = SHA('silent')
-    const file = markFilePath(harnessHome, 'proj', 'e', 4)
+    const file = markFilePath(harnessHome, 'proj', 'e', '04')
     mkdirSync(join(file, '..'), { recursive: true })
     writeFileSync(file, JSON.stringify({ epic: 'e', num: 4, marks: [{ kind: 'review', verdict: 'failure', sha, at: T('10:30') }, { kind: 'check/windows', verdict: 'success', sha, at: T('11:00') }, { kind: 'review', verdict: 'success', sha, at: null }] }))
     const read = await readLocalVerdicts({ repo, tickets: one('e/04'), marksFile: { harnessHome, project: 'proj' } })
@@ -514,7 +514,7 @@ describe('verdicts without a PR', () => {
     branchWithCommit('e/10', '11:35', '11:36')
     git(T('11:40'), 'merge', '-q', '--ff-only', 'e/10')
     writeRun({ tag: 'aaaa1111', end: '10:40', worktree: repo, head })
-    const file = markFilePath(harnessHome, 'proj', 'e', 2)
+    const file = markFilePath(harnessHome, 'proj', 'e', '02')
     mkdirSync(join(file, '..'), { recursive: true })
     writeFileSync(file, JSON.stringify({ epic: 'e', num: 2, marks: [] }))
     const before = [treeState(harnessHome), treeState(repo)]

@@ -492,7 +492,8 @@ list, because it notified of it itself. A click on a Linked machine's note opens
 - **The branch of a Ticket** is its `Branch:` line, else `<epic>/<NN>`. Its head is the open PR's head, else the local branch's.
 - **Marks have two stores, both only read here.** They are the commit statuses of the PR's head commit, except in Silent mode
   and in Full mode with `workflow.finish` `local-green` and no `origin`, where they are in
-  `<Harness home>/runs/<project>/marks/<epic>-<NN>.json`. A broken file counts as no marks, and the log says why once. The
+  `<Harness home>/runs/<project>/marks/<epic>-<NN>.json`, with the number spelled as in the Ticket file's name (`007-x.md`:
+  `007`). A broken file counts as no marks, and the log says why once. The
   read of commit statuses carries no description, so a `skipped` mark there reads as `success`, and the stepper draws a skipped
   Check apart only from the file.
 - **Recomputing.** The Stages are computed on every change of a Ticket's fields (an edit of its text alone does not count)

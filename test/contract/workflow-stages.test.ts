@@ -277,7 +277,7 @@ describe('Stages in Full mode', () => {
 
 describe('Stages in Silent mode', () => {
   const silentProfile = (world: World): PipelineProfile => ({ name: 'atalaya', mode: 'silent', finish: null, pipeline: ATALAYA, pipelineReason: null, e2eLock: world.lock, repos: [] })
-  const markFile = (world: World, num: number) => markFilePath(world.harnessHome, 'atalaya', 'demo', num)
+  const markFile = (world: World, num: number) => markFilePath(world.harnessHome, 'atalaya', 'demo', String(num).padStart(2, '0'))
   const writeMarks = (world: World, num: number, marks: unknown) => {
     mkdirSync(join(world.harnessHome, 'runs', 'atalaya', 'marks'), { recursive: true })
     writeFileSync(markFile(world, num), typeof marks === 'string' ? marks : JSON.stringify({ epic: 'demo', num: String(num).padStart(2, '0'), marks }))
@@ -339,7 +339,7 @@ describe('Stages in Silent mode', () => {
 // keeps its agents' marks in the marks file of the Harness home, as Silent mode does.
 describe('Stages in Full mode with workflow.finish local-green', () => {
   const DEMO: PipelineStage[] = [{ kind: 'queued' }, { kind: 'implementing' }, { kind: 'agent-review' }, { kind: 'gate-merge' }, { kind: 'done' }]
-  const markFile = (world: World, num: number) => markFilePath(world.harnessHome, 'demo-project', 'demo', num)
+  const markFile = (world: World, num: number) => markFilePath(world.harnessHome, 'demo-project', 'demo', String(num).padStart(2, '0'))
   const writeMarks = (world: World, num: number, marks: unknown[]) => {
     mkdirSync(join(world.harnessHome, 'runs', 'demo-project', 'marks'), { recursive: true })
     writeFileSync(markFile(world, num), JSON.stringify({ epic: 'demo', num: String(num).padStart(2, '0'), marks }))
@@ -998,7 +998,7 @@ describe('a Ticket over several repositories (worfy-multi-repo-ticket 04, ADR-01
   })
 
   const writeMarks = (ws: Workspace, marks: { kind: string; verdict: string; sha: string; at?: string }[]) =>
-    writeFileSync(markFilePath(ws.harnessHome, 'atalaya', 'demo', 5), JSON.stringify({ epic: 'demo', num: '05', marks: marks.map((mark) => ({ at: REVIEWED_AT, ...mark })) }))
+    writeFileSync(markFilePath(ws.harnessHome, 'atalaya', 'demo', '05'), JSON.stringify({ epic: 'demo', num: '05', marks: marks.map((mark) => ({ at: REVIEWED_AT, ...mark })) }))
 
   /** A PR as the tracker gives it. */
   const tracked = (number: number, headSha: string, state: 'OPEN' | 'MERGED', checks: TrackedPull['checks'] = [], mergeCommit = '9'.repeat(40)): TrackedPull =>

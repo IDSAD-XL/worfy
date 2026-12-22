@@ -6,9 +6,10 @@
 //   such mark is on the head SHA. `skipped` is written there as `success` with the description
 //   `skipped`; the rollup carries no description, so it reads as `success` — the Stage passes either way.
 // - Silent mode — `<Harness home>/runs/<project>/marks/<epic>-<NN>.json`, the file `bin/ticket mark`
-//   appends to: `{epic, num, marks: [{kind, verdict, sha, at}]}`. A missing file is no marks; a broken
-//   one is no marks too, and the reason goes to the log once until it changes. Nothing is written.
-import { readFile } from 'node:fs/promises'
+//   appends to: `{epic, num, marks: [{kind, verdict, sha, at}]}`, `<NN>` spelled as in the Ticket file's
+//   name (`007-x.md`: `007`). A missing file is no marks; a broken one is no marks too, and the reason
+//   goes to the log once until it changes. Nothing is written.
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { markVerdictSchema, type MarkFact } from '../../shared/workflow/pipeline'
@@ -39,9 +40,24 @@ const markFileSchema = z.object({
   ),
 })
 
-/** The file `bin/ticket mark` keeps a Ticket's marks in, in Silent mode: the number as the Ticket file has it, two digits at least. */
-export const markFilePath = (harnessHome: string, project: string, epic: string, num: number): string =>
-  join(harnessHome, 'runs', project, 'marks', `${epic}-${String(num).padStart(2, '0')}.json`)
+/** The file `bin/ticket mark` keeps a Ticket's marks in, in Silent mode; `num` is the number as the Ticket file's name spells it. */
+export const markFilePath = (harnessHome: string, project: string, epic: string, num: string): string => join(harnessHome, 'runs', project, 'marks', `${epic}-${num}.json`)
+
+/**
+ * The spellings of `num` the marks files of the Epic are named by. The workflow model has the number only, so they come from
+ * the names in the folder: an Epic has one Ticket of a number, and `bin/ticket` refuses two. `05` is always among them and
+ * is not looked for there: the file system may match the Epic's name in another letter case.
+ */
+async function spellings(folder: string, epic: string, num: number): Promise<string[]> {
+  const usual = String(num).padStart(2, '0')
+  const names = await readdir(folder).catch(() => [] as string[])
+  const others = names.flatMap((name) => {
+    if (!name.startsWith(`${epic}-`) || !name.endsWith('.json')) return []
+    const digits = name.slice(epic.length + 1, -'.json'.length)
+    return /^\d+$/u.test(digits) && Number(digits) === num && digits !== usual ? [digits] : []
+  })
+  return [usual, ...others]
+}
 
 export interface SilentMarksOptions {
   harnessHome: string
@@ -57,9 +73,20 @@ export class SilentMarks {
 
   constructor(private readonly options: SilentMarksOptions) {}
 
-  /** The marks of one Ticket, oldest first. */
+  /** The marks of one Ticket, oldest first. Two files are left by a renamed Ticket file (`5-x.md` to `05-x.md`): both count. */
   async read(epic: string, num: number): Promise<MarkFact[]> {
-    const file = markFilePath(this.options.harnessHome, this.options.project, epic, num)
+    const { harnessHome, project } = this.options
+    const found: MarkFact[][] = []
+    for (const spelled of await spellings(join(harnessHome, 'runs', project, 'marks'), epic, num)) {
+      const marks = await this.readFile(markFilePath(harnessHome, project, epic, spelled))
+      if (marks.length > 0) found.push(marks)
+    }
+    if (found.length < 2) return found[0] ?? []
+    const time = (mark: MarkFact): number => Date.parse(mark.at ?? '') || 0
+    return found.flat().sort((a, b) => time(a) - time(b))
+  }
+
+  private async readFile(file: string): Promise<MarkFact[]> {
     let text: string
     try {
       text = await readFile(file, 'utf8')
