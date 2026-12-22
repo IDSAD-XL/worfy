@@ -36,9 +36,12 @@ Source: [spec.md](../spec.md), раздел «Permissions Codex», находк�
 
 - [ ] Unit test: после «Accept for this Session» на `ls` в `cwd` A тот же `ls` в `cwd` B спрашивает снова; тот же `ls`
       в A — из памяти.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
 - [ ] Unit test: тот же текст команды с `networkApprovalContext.host` другим, чем при принятии, и с `kind: writeStdin` —
       спрашивает снова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
 - [ ] Unit test: изменение тех же путей с непустым `grantRoot` после принятия без него — спрашивает снова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts` exit 0 · mac - · 76b44c509c63d26f7da29f7914d858b4ce5773cb
 - [ ] `docs/features/vendors.md` называет состав ключа; gate fast зелёный.
 
 ## Тесты
@@ -50,3 +53,16 @@ Source: [spec.md](../spec.md), раздел «Permissions Codex», находк�
 - `src/main/vendors/codex/approvals.ts` — `subject`/`remember` команды и изменения файлов
 - `test/unit/codex-items.test.ts` — test-ы запросов Codex
 - `docs/features/vendors.md` — раздел о permissions Codex
+
+## Итог
+
+- `approvalAsk` (`src/main/vendors/codex/approvals.ts`) задаёт `remember`. Команда: `kind` (без него — `command`), текст,
+  `cwd`, `environmentId`, host и protocol запроса сети. Изменение файлов: путь каждого файла, его `move_path` и
+  `grantRoot`. `subject` карточки прежний; unattended-путь не менялся.
+- `move_path` и `environmentId` добавлены по первому раунду review, в «Что делаем» их не было.
+- Codex 0.166.0 шлёт запрос сети с `command: null` и `cwd: null`: «Accept for this Session» на нём нет. Это сказано в
+  `docs/features/vendors.md` и закреплено test-ом.
+- Карточка не показывает новое место переименованного файла — worfy-polish 266.
+- `src/main/agent/permissions.ts` не тронут (файл worfy-polish 256); его комментарий «Codex's subject is the command or
+  the files already» устарел.
+- Ветка — `audit-2026-12-21-03`: имя `audit-2026-12-21/03` git не создаёт, пока есть ветка `audit-2026-12-21`.
