@@ -190,7 +190,7 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   A manual item's mark is read in three forms whatever the Profile names: the Profile's own, `manual` and the older
   Russian `вручную`. So `(manual)` is a manual item in a Project whose Profile names `вручную`, and the other way round.
 - **The files of the trail section** are read by the rules of the Harness (`harness/bin/TICKETS.md`, "Trail"): the paths,
-  folders and globs in backticks on its list items. A line suffix (`src/x.ts:12-20`) is dropped. A span with a space, or
+  folders and globs in backticks on its list items. A line suffix (`:12-20`) is dropped. A span with a space, or
   with neither `/` nor `.` (`ready()`), is no file. An item that starts with `Read only` or `Read-only`, up to a colon,
   names files the Ticket only reads: neither they nor those of its nested items count. Code blocks are skipped.
 - **Reads follow changes.** A file event under the Tickets root leads to one full `epic-status` after 300 ms of quiet, and
