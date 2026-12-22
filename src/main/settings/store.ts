@@ -55,7 +55,10 @@
 //
 // A file that is there but cannot be read now (EBUSY, EPERM: on Windows an antivirus or the indexer holds it) is not
 // an unreadable one: get() answers the defaults and keeps none of them, so the next call reads the file again, and a
-// change is refused until a read passes. A write over the defaults would lose what the file holds.
+// change is refused until a read passes. A write over the defaults would lose what the file holds. The first read that
+// passes after such an answer announces `changed`, so every window leaves the defaults (worfy-polish ticket 276); when
+// that read is the one of a change by set(), the change is refused too: a window made it over the defaults it showed (a
+// whole View button layout), and it would replace what the file holds.
 //
 // The file is read once, on first use; the store then answers from memory and every write puts the
 // whole state back. An edit of the file made outside worfy (by hand, or by an agent's shell command)
@@ -558,8 +561,8 @@ export function openOnFromEnv(env: Readonly<Record<string, string | undefined>>)
 
 export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   private value: AppSettings | undefined
-  /** Whether the log already says that the file cannot be read: get() is asked often. */
-  private warned = false
+  /** Whether the defaults were answered because the file could not be read; said in the log once, until a read passes. */
+  private defaultsAnswered = false
 
   /**
    * Over `file`, read on first use: creating the store does no I/O. `options.now` names the
@@ -572,7 +575,10 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
     super()
   }
 
-  /** The settings, read from the file on first use and kept from then on. Throws, keeping nothing, while the file cannot be read. */
+  /**
+   * The settings, read from the file on first use and kept from then on. Throws, keeping nothing, while the file cannot
+   * be read; the first read that passes after the defaults were answered announces `changed`.
+   */
   private load(): AppSettings {
     if (this.value !== undefined) return this.value
     const stored = readJsonFile(this.file, appSettingsFileSchema, this.options)
@@ -580,6 +586,10 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
     // copy() brings the windows to the form a write leaves them in, so a file written before the mark
     // existed reads as the same state it is next written as.
     this.value = stored === undefined ? defaultAppSettings() : copy(appSettingsSchema.parse(stored))
+    if (this.defaultsAnswered) {
+      this.defaultsAnswered = false
+      this.emit('changed', this.get())
+    }
     return this.value
   }
 
@@ -589,8 +599,8 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
       return this.load()
     } catch (error) {
       // Not a parse problem (those are set aside by readJsonFile) but an I/O one, such as no permission.
-      if (!this.warned) console.warn(`worfy: ${this.file} could not be read, the app settings are the defaults until it can be: ${error instanceof Error ? error.message : String(error)}`)
-      this.warned = true
+      if (!this.defaultsAnswered) console.warn(`worfy: ${this.file} could not be read, the app settings are the defaults until it can be: ${error instanceof Error ? error.message : String(error)}`)
+      this.defaultsAnswered = true
       return defaultAppSettings()
     }
   }
@@ -616,11 +626,15 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
    * Applies a change in parts, writes the file, then announces `changed`; answers the new state.
    * A change that changes nothing writes and announces nothing and keeps the revision. When the
    * write throws, the settings stay as they were. While the file cannot be read, a change throws and
-   * writes nothing. A change that leaves the Start window starting and ending at the same hour throws
+   * writes nothing; so does the first change after the defaults were answered for it, once the file is
+   * read again. A change that leaves the Start window starting and ending at the same hour throws
    * and changes nothing.
    */
   set(patch: AppSettingsPatch): AppSettings {
+    // With the file read, no window shows the defaults, even if a listener of that `changed` threw.
+    const madeOverDefaults = this.value === undefined && this.defaultsAnswered
     const current = this.changeable()
+    if (madeOverDefaults) throw new Error(`${basename(this.file)} could be read only now, so the change, made over the default settings, was not saved. Try again.`)
     const merged = merge(current, patch, (this.options.now?.() ?? new Date()).getTime())
     if (!startWindowValid(merged.autopilotRun)) throw new Error(START_WINDOW_SAME_HOURS)
     return this.write(current, merged)

@@ -36,7 +36,7 @@ export function inWorkActions(projectId: string): InWorkActions {
     },
     openSession: (sessionId) => {
       const nodes = currentLayout(projectId)?.nodes
-      const nodeId = sessionNodeOf(nodes, sessionId)
+      const nodeId = sessionNodeOf(projectId, nodes, sessionId)
       const node = nodes?.find((each) => each.id === nodeId)
       // As a double click on its Node: a Session worfy runs opens live (it is live: it is in the registry), one
       // started outside worfy read-only from its transcript; without a Node yet, read-only too.

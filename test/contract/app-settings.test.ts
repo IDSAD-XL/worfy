@@ -14,7 +14,7 @@ import { APP_SETTINGS_FILE, AppSettingsStore, openOnFromEnv } from '../../src/ma
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, openOnOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MAX, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
-import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
+import { DEFAULT_VIEW_BUTTONS, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
 /** The path of every readFileSync call, by the test and by the code under test; the calls for the path in `busy` throw its code. */
@@ -971,6 +971,64 @@ describe('AppSettingsStore', () => {
       expect(store.get()).toMatchObject({ interfaceScale: 1.3, sidebar: { collapsed: { Library: true } }, revision: 7 })
       store.get()
       expect(disk.reads).toEqual([file])
+    })
+
+    // worfy-polish ticket 276: a window that took the defaults hears of the file as soon as main has read it.
+    it('the first read that passes announces the settings of the file, once', () => {
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      const events: AppSettings[] = []
+      store.on('changed', (state) => events.push(state))
+      expect(store.autoContinue(PROJECT)).toBe(false)
+      expect(events).toEqual([])
+
+      disk.busy = undefined
+      const state = store.get()
+      expect(events).toStrictEqual([state])
+      expect(state).toMatchObject({ interfaceScale: 1.3, revision: 7 })
+      store.get()
+      expect(events).toHaveLength(1)
+      expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ interfaceScale: 1.2, revision: 8 })
+    })
+
+    it('a change made over the defaults is refused once the file can be read: it would replace what the file holds', () => {
+      const kept = JSON.stringify({ viewButtons: { header: ['session', 'canvas', 'schedules'], rail: ['acceptance', 'pull-requests'], footer: ['history', 'pipeline'] }, revision: 7 })
+      writeFileSync(file, kept)
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      const events: AppSettings[] = []
+      store.on('changed', (state) => events.push(state))
+      // A window sends a whole layout, made here from the defaults it was given.
+      const made: ViewButtons = { ...viewButtonsOf(store.get()), footer: ['schedules', 'history', 'pipeline'] }
+
+      disk.busy = undefined
+      expect(() => store.set({ viewButtons: made })).toThrow(`${APP_SETTINGS_FILE} could be read only now, so the change, made over the default settings, was not saved. Try again.`)
+      expect(readFileSync(file, 'utf8')).toBe(kept)
+      expect(events).toStrictEqual([store.get()])
+      expect(events[0]).toMatchObject(JSON.parse(kept))
+      // Made again over the settings of the file, it is taken.
+      expect(store.set({ viewButtons: made })).toMatchObject({ viewButtons: made, revision: 8 })
+    })
+
+    it('a listener that throws at that read does not leave the store refusing changes', () => {
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      store.get()
+      disk.busy = undefined
+      store.once('changed', () => {
+        throw new Error('a window went away')
+      })
+      store.get()
+      expect(store.get()).toMatchObject({ interfaceScale: 1.3, revision: 7 })
+      expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ interfaceScale: 1.2, sidebar: { collapsed: { Library: true } }, revision: 8 })
+    })
+
+    it('a change of one Project after the defaults keeps the file too, and is taken at once', () => {
+      disk.busy = { path: file, code: 'EBUSY' }
+      const store = new AppSettingsStore(file)
+      store.get()
+      disk.busy = undefined
+      expect(store.setAutoContinue(PROJECT, true)).toMatchObject({ interfaceScale: 1.3, autoContinue: { [PROJECT]: true }, revision: 8 })
     })
 
     it('a change made once the file can be read again keeps what the file holds', () => {

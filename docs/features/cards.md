@@ -174,7 +174,8 @@ returns its stop function at once, and a failed subscription is only written to 
 | `worfy.workflow.get()` | Gives a read-only snapshot of the Project's workflow |
 | `worfy.workflow.subscribe(listener)` | Calls `listener` with the snapshot now and on each change, and returns a function that stops it |
 
-A value over a limit is refused before anything is written, and the data saved before stays. The refusal of a value that is
+A value over a limit is refused before anything is written, and the data saved before stays. A part that stands in many
+places of the value counts in each of them, as JSON writes it. The refusal of a value that is
 too deep names the limit and the depth found; past about 3500 levels the page itself cannot send the value, and the error
 is the browser's `Maximum call stack size exceeded`. Data an older worfy saved deeper than 200 levels is still read; only
 the next `worfy.data.set` is held to the limit. Electron passes the window no more than about 1000 levels: for deeper data
