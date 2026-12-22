@@ -107,12 +107,16 @@ Code appears in the transcript, headed "Permission request". A command shows who
 <folder>`; a file change shows its files, one per line. The answers are Codex's, in its order:
 
 - Accept: this one request.
-- Accept for this Session: this request and the same command or files again, until the Session ends.
+- Accept for this Session: this request and the same one again, until the Session ends. A command is the same when its
+  text, its folder, its environment and its kind (a command, or input to a command that runs) are, and, when it asks for
+  network access, the host and the protocol. A file change is the same when it names the same files, moves each renamed
+  file to the same place, and asks for the same folder to write under for the rest of the Session, or none. When one of
+  these differs, Codex's request opens a card again.
 - Decline: refuses this request, and the turn goes on.
 - Decline and stop the turn: refuses it and stops the turn.
 
-A request whose command or files worfy cannot name offers no "Accept for this Session". Interrupt, closing the Session and a
-crash cancel an open request.
+A request whose command or files worfy cannot name offers no "Accept for this Session". A request for network access is one
+of these: Codex sends it without a command and a folder. Interrupt, closing the Session and a crash cancel an open request.
 
 **Slash menu of a Codex Session.** "/" opens the same menu as for Claude Code. It lists two commands the app server of Codex
 runs, `/compact` and `/review`, then the Codex skills that are enabled, each with its description. `/review` reviews the
