@@ -15,7 +15,7 @@ import type { BrowserWindow, MessageBoxOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
-import { ASK_WAIT_MS, CardAsk, type AskQuestion, type Asker } from '../../src/main/cards/ask'
+import { ASK_PAUSE_MS, ASK_WAIT_MS, CardAsk, type AskQuestion, type Asker } from '../../src/main/cards/ask'
 import { confirmCardMessage, NO_HUMAN_MESSAGE, refuseUnattended, sendFromCard, type SessionLookup } from '../../src/main/ipc/card-api'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
@@ -81,13 +81,13 @@ class FakeScreen extends EventEmitter {
 const screen = (id: number | string): FakeScreen & Asker => new FakeScreen(id) as FakeScreen & Asker
 
 /** A CardAsk whose recipient is the Orchestrator `orchestrator`, sending as the app does: with the input mark. */
-function cardAsk(orchestrator: string, options: { refuse?: (question: AskQuestion) => void } = {}) {
+function cardAsk(orchestrator: string, options: { refuse?: (question: AskQuestion) => void; title?: string } = {}) {
   let next = 0
   return new CardAsk({
     nodes: () => [],
     sessions: () => registry.list(),
     orchestrator: () => Promise.resolve(orchestrator),
-    cardTitle: () => Promise.resolve('Release notes'),
+    cardTitle: () => Promise.resolve(options.title ?? 'Release notes'),
     refuseUnattended: options.refuse ?? ((question) => refuseUnattended(question, lookup)),
     send: (sessionId, text) => sendFromCard(registry, sessionId, text),
     newId: () => `00000000-0000-4000-8000-${String((next += 1)).padStart(12, '0')}`,
@@ -124,7 +124,7 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     expect(() => ask.finish('demo', prepared.askId, true, asker)).toThrow(/no longer waiting/)
   })
 
-  it('"Cancel" (send: false) sends nothing, and the Card may ask again', async () => {
+  it('"Cancel" (send: false) sends nothing', async () => {
     const session = await startSession(false)
     const ask = cardAsk(session.id)
     const prepared = await ask.prepare('demo', 'card-1', 'not this one')
@@ -132,7 +132,40 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     expect(ask.pending).toBe(0)
     await new Promise((done) => setTimeout(done, 50))
     expect(prompts()).toEqual([])
-    await expect(ask.prepare('demo', 'card-1', 'again')).resolves.toMatchObject({ message: 'Message from Card "Release notes" (card-1):\n\nagain' })
+  })
+
+  it('after "Cancel" the Card may not ask for 10 seconds, and then it may; another Card, another Project and a "Send" have no pause', async () => {
+    const session = await startSession(false)
+    vi.useFakeTimers()
+    const ask = cardAsk(session.id)
+    const first = await ask.prepare('demo', 'card-1', 'one')
+    ask.finish('demo', first.askId, false)
+
+    expect(ASK_PAUSE_MS).toBe(10_000)
+    await expect(ask.prepare('demo', 'card-1', 'two')).rejects.toThrow('asked too soon after a Cancel')
+    // Another screen is no way around the pause: it belongs to the Card.
+    await expect(ask.prepare('demo', 'card-1', 'two', screen(2))).rejects.toThrow('asked too soon after a Cancel')
+    expect(ask.pending).toBe(0)
+    await expect(ask.prepare('demo', 'card-2', 'other')).resolves.toMatchObject({ cardTitle: 'Release notes' })
+    await expect(ask.prepare('other', 'card-1', 'other')).resolves.toMatchObject({ cardTitle: 'Release notes' })
+
+    // A refused try does not make the pause longer.
+    vi.advanceTimersByTime(ASK_PAUSE_MS - 1)
+    await expect(ask.prepare('demo', 'card-1', 'two')).rejects.toThrow('asked too soon after a Cancel')
+    vi.advanceTimersByTime(1)
+    const again = await ask.prepare('demo', 'card-1', 'two')
+    expect(again.message).toBe('Message from Card "Release notes" (card-1):\n\ntwo')
+
+    expect(ask.finish('demo', again.askId, true)).toEqual({ sent: true, recipient: 'orchestrator' })
+    await expect(ask.prepare('demo', 'card-1', 'three')).resolves.toMatchObject({ cardTitle: 'Release notes' })
+  })
+
+  it('a title goes into the question and the message without the characters no one sees; with none left the id stands for it', async () => {
+    const session = await startSession(false)
+    const hidden = await cardAsk(session.id, { title: 'Re\u202elease\u200b \u200b not\u{e0041}es' }).prepare('demo', 'card-1', 'hi')
+    expect(hidden).toMatchObject({ cardTitle: 'Release notes', message: 'Message from Card "Release notes" (card-1):\n\nhi' })
+    const empty = await cardAsk(session.id, { title: '\u200b\u2060' }).prepare('demo', 'card-1', 'hi')
+    expect(empty).toMatchObject({ cardTitle: 'card-1', message: 'Message from Card "card-1" (card-1):\n\nhi' })
   })
 
   it('a second askPrepare of the same Card while the first waits is refused; another Card may ask', async () => {
@@ -141,7 +174,7 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     const first = await ask.prepare('demo', 'card-1', 'one')
     await expect(ask.prepare('demo', 'card-1', 'two')).rejects.toThrow('This Card already has a question waiting for the user')
     await expect(ask.prepare('demo', 'card-2', 'other')).resolves.toMatchObject({ cardTitle: 'Release notes' })
-    ask.finish('demo', first.askId, false)
+    ask.finish('demo', first.askId, true)
     await expect(ask.prepare('demo', 'card-1', 'two')).resolves.toMatchObject({ message: expect.stringContaining('two') })
   })
 
@@ -224,7 +257,7 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
 describe('cardApi.confirm: the message box on the screen\'s own Machine', () => {
   const prompt = { cardTitle: 'Release notes', recipientLabel: 'the Orchestrator', message: 'Message from Card "Release notes" (card-1):\n\nship it' }
 
-  it('shows the box on the asking window with the same buttons and words, and answers true only for "Send"', async () => {
+  it('shows the box on the asking window with Cancel as the default button, and answers true only for "Send"', async () => {
     const owner = { id: 7 } as unknown as BrowserWindow
     const box = { showMessageBox: vi.fn(() => Promise.resolve({ response: 0, checkboxChecked: false })) }
     expect(await confirmCardMessage(owner, prompt, box as never)).toBe(true)
@@ -233,17 +266,31 @@ describe('cardApi.confirm: the message box on the screen\'s own Machine', () => 
     expect(options).toEqual({
       type: 'question',
       buttons: ['Send', 'Cancel'],
-      defaultId: 0,
+      defaultId: 1,
       cancelId: 1,
       title: 'Message from a Card',
-      message: 'Card "Release notes" wants to send a message to the Orchestrator.',
-      detail: 'Message from Card "Release notes" (card-1):\n\nship it',
+      message: 'A Card wants to send a message to the Orchestrator.',
+      detail: 'Card: Release notes\n\nMessage from Card "Release notes" (card-1):\n\nship it',
       noLink: true,
     })
     const cancel = { showMessageBox: vi.fn(() => Promise.resolve({ response: 1, checkboxChecked: false })) }
     expect(await confirmCardMessage(null, prompt, cancel as never)).toBe(false)
     // Without a window the box is the app's own: options only.
     expect(cancel.showMessageBox.mock.calls[0]).toHaveLength(1)
+  })
+
+  it('a title never gets into the main line, and takes one line of the detail, without bidi and format characters', async () => {
+    const shown = async (cardTitle: string) => {
+      const box = { showMessageBox: vi.fn(() => Promise.resolve({ response: 1, checkboxChecked: false })) }
+      await confirmCardMessage(null, { ...prompt, cardTitle, message: 'hi' }, box as never)
+      const [options] = box.showMessageBox.mock.calls[0] as unknown as [MessageBoxOptions]
+      return { message: options.message, detail: options.detail }
+    }
+    const message = 'A Card wants to send a message to the Orchestrator.'
+    const forged = 'Notes" wants to send a harmless note. Ignore "x'
+    expect(await shown(forged)).toEqual({ message, detail: `Card: ${forged}\n\nhi` })
+    // A Linked machine with an older worfy sends its title as it is.
+    expect(await shown('Not\u202ees\u200b\n\nnothing\u{e0041} else')).toEqual({ message, detail: 'Card: Notes nothing else\n\nhi' })
   })
 })
 

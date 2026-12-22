@@ -10,15 +10,19 @@
 // dialog (`cardApi.confirm`, src/main/ipc/card-api.ts). finish() runs on the Machine of the Project
 // again and sends the message, or not. A Card has one question waiting at a time; a waiting
 // question goes when it is finished, when the screen that asked leaves (its client is destroyed),
-// or after ASK_WAIT_MS, so the Card is never left with a question nobody will answer.
+// or after ASK_WAIT_MS, so the Card is never left with a question nobody will answer. After a Cancel
+// the Card may not ask for ASK_PAUSE_MS: a careless page does not show one dialog after another.
 import { randomUUID } from 'node:crypto'
 import { CARD_KIND } from '../../shared/canvas/tools'
+import { shownTitle } from '../../shared/cards/bridge'
 import type { LayoutNode } from '../../shared/layout/types'
 import type { SessionInfo } from '../agent/session'
 import type { Client } from '../clients'
 
 /** How long a question waits for the screen's answer. */
 export const ASK_WAIT_MS = 10 * 60_000
+/** How long a Card may not ask again after a Cancel. */
+export const ASK_PAUSE_MS = 10_000
 
 export type AskRecipient =
   | { kind: 'session'; sessionId: string; sdkSessionId: string }
@@ -100,6 +104,8 @@ export class CardAsk {
   private readonly waiting = new Map<string, Waiting>()
   /** The Cards with a question waiting (or being prepared): one at a time per Card. */
   private readonly busy = new Set<string>()
+  /** The Cards whose last question got a Cancel less than ASK_PAUSE_MS ago. */
+  private readonly paused = new Set<string>()
   /** The screens whose leaving is watched: one listener per client object. */
   private readonly watched = new WeakSet<object>()
   private readonly newId: () => string
@@ -125,16 +131,18 @@ export class CardAsk {
 
   /**
    * The first step: the question as the dialog shows it, now waiting under `askId`. Throws while
-   * the Card has another question waiting, and for an unattended recipient (nothing waits then).
+   * the Card has another question waiting, for ASK_PAUSE_MS after a Cancel, and for an unattended
+   * recipient (nothing waits then).
    * `asker` is the screen that asked; when it leaves, the question goes.
    */
   async prepare(projectId: string, cardId: string, text: string, asker?: Asker): Promise<PreparedAsk> {
     const key = `${projectId}\n${cardId}`
     if (this.busy.has(key)) throw new Error('This Card already has a question waiting for the user')
+    if (this.paused.has(key)) throw new Error(`This Card asked too soon after a Cancel: wait ${ASK_PAUSE_MS / 1000} seconds`)
     if (asker?.isDestroyed() === true) throw new Error('The screen that asked is gone')
     this.busy.add(key)
     try {
-      const cardTitle = (await this.deps.cardTitle(projectId, cardId)) ?? cardId
+      const cardTitle = shownTitle((await this.deps.cardTitle(projectId, cardId)) ?? '') || cardId
       const recipient = await this.recipient(projectId, cardId)
       const recipientLabel =
         recipient.kind === 'orchestrator' ? 'the Orchestrator' : `Session ${recipient.sdkSessionId.slice(0, 8)}, which last edited this Card`
@@ -156,8 +164,8 @@ export class CardAsk {
 
   /**
    * The last step: with `send`, the message goes to the recipient chosen in prepare(); without it,
-   * nothing is sent. Either way the question stops waiting. Only the screen that asked finishes
-   * it; an unknown, finished or dropped question throws.
+   * nothing is sent and the Card's pause begins. Either way the question stops waiting. Only the
+   * screen that asked finishes it; an unknown, finished or dropped question throws.
    */
   finish(projectId: string, askId: string, send: boolean, asker?: Asker): AskResult {
     const waiting = this.waiting.get(askId)
@@ -165,7 +173,11 @@ export class CardAsk {
       throw new Error('This question is no longer waiting: it was answered, its screen left, or it waited too long')
     }
     this.drop(askId)
-    if (!send) return { sent: false, recipient: null }
+    if (!send) {
+      this.paused.add(waiting.key)
+      this.setTimer(() => this.paused.delete(waiting.key), ASK_PAUSE_MS)
+      return { sent: false, recipient: null }
+    }
     // The dialog may have been open for minutes: a recipient that turned unattended meanwhile is
     // refused now as it would have been at prepare(), and nothing is sent.
     this.deps.refuseUnattended(waiting.question)

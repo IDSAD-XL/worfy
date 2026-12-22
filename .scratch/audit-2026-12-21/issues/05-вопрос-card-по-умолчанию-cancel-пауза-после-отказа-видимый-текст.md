@@ -1,7 +1,8 @@
 # 05 — Вопрос Card «отправить сообщение»: по умолчанию Cancel, пауза после отказа, текст и название видны как есть
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:21Z
+Branch: audit-2026-12-21-05
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находки cards-3, cards-2, cards-4; [ADR-0015](../../../docs/adr/0015-card-api-window-worfy-postmessage.md)
 
