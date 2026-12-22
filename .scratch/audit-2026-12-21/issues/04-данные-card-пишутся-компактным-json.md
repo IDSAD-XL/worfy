@@ -1,7 +1,8 @@
 # 04 — Данные Card пишутся тем же компактным JSON, по которому считается предел 1 MB
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:21Z
+Branch: audit-2026-12-21-04
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
 

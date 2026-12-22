@@ -113,6 +113,14 @@ describe('writeJsonFile', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toStrictEqual({ name: 'x', count: 1 })
   })
 
+  it('indents the file by two spaces, and writes it on one line with `compact`', () => {
+    writeJsonFile(file, schema, { name: 'x', count: 1 })
+    expect(readFileSync(file, 'utf8')).toBe('{\n  "name": "x",\n  "count": 1\n}\n')
+    writeJsonFile(file, schema, { name: 'x', count: 1 }, { compact: true })
+    expect(readFileSync(file, 'utf8')).toBe('{"name":"x","count":1}\n')
+    expect(readJsonFile(file, schema)).toStrictEqual({ name: 'x', count: 1 })
+  })
+
   it('refuses a value outside the schema and leaves the existing file as it was', () => {
     writeJsonFile(file, schema, { name: 'x', count: 1 })
     const before = readFileSync(file, 'utf8')
