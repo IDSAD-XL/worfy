@@ -1,7 +1,8 @@
 # 262 — Linked machine: одна строка basis маскировки вместо копии на каждый Subagent
 
 Type: chore
-Status: open
+Status: claimed 2026-12-22T04:40Z
+Branch: worfy-polish/262
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт VERIFIED по worfy-polish 247–250, Noted (Opus).
 

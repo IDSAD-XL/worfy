@@ -33,7 +33,7 @@
 //   a key in a tool's result. Read by a Linked machine (ticket 10), it goes through a HistoryMasker: each value of the
 //   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
 //   (an event, a Subagent's signal) only the fields that name its kind or link it stay as they are (HistoryShape).
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
@@ -394,10 +394,11 @@ export class HistoryMasker {
   /**
    * What its masking depends on besides the text: the table as it was made, the detectors' settings and the kept path.
    * Two maskers of one basis mask a text alike while neither table grew (grew): a caller may keep what one masked for the
-   * other (worfy-polish ticket 247).
+   * other (worfy-polish ticket 247). A SHA-256 of them: a caller keeps it with each text, and the table itself, with its
+   * real values, would be long to keep and to compare there (ticket 262).
    */
   get basis(): string {
-    return JSON.stringify([this.before, this.settings, [...this.keep]])
+    return createHash('sha256').update(JSON.stringify([this.before, this.settings, [...this.keep]])).digest('hex')
   }
 
   /** Whether the detectors added to the table since the masker was made: a text masked now may differ from before. */
