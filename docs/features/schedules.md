@@ -201,9 +201,9 @@ its `.scratch` are not. A Session without a person does not change its permissio
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
 **A push waits for the owner.** On Claude Code, `git push` and `gh pr create` of a run wait for the owner's Allow or Deny
-in park, in every Auto-approval mode, with an Attention item and a notification; no answer within 60 minutes refuses
-them. On Codex the Harness guard refuses them at once ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR
-comes only when the prompt asks for one and the owner allows the push.
+in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
+notification; no answer within 60 minutes refuses them. On Codex the Harness guard refuses them at once
+([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
 
 **After the run.** Needs you hands the Session to a person as it is, in its worktree: from then on it is an ordinary
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no

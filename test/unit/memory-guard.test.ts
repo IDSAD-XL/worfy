@@ -92,6 +92,17 @@ describe('the memory guard on the file system of this machine', () => {
     expect(memoryToolDecision('Grep', { pattern: 'x', path: memory }, unattended, host)).toEqual(allowed)
   })
 
+  // Monitor runs a shell command too (audit-2026-12-21 ticket 25).
+  it('judges the command of Monitor as Bash, and lets a Monitor of a WebSocket through', () => {
+    const folder = join(home, '.claude', 'projects', '-repo')
+    const monitor = (input: Record<string, unknown>, at: MemoryGuardPlace) => memoryToolDecision('Monitor', { description: 'x', timeout_ms: 1000, ...input }, at, host)
+    const write = `tail -f a.log > ${folder}/memory/a.md`
+    expect(monitor({ command: write }, unattended)).toEqual(refused)
+    expect(monitor({ command: write }, { ...unattended, attended: true })).toEqual(allowed)
+    expect(monitor({ command: 'tail -f a.log' }, unattended)).toEqual(allowed)
+    expect(monitor({ ws: { url: 'wss://example.com/feed' } }, unattended)).toEqual(allowed)
+  })
+
   // The known boundary (the ticket, item 6; ADR of ticket 06): a path the shell builds is not in the command's text.
   it('lets through a Bash write whose path comes from a variable or a `cd`: the known boundary', () => {
     const folder = join(home, '.claude', 'projects', '-repo')

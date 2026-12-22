@@ -24,8 +24,8 @@ interface ShellTool {
    * field not here may change what runs, so "Always allow" is not offered for a call that has one.
    */
   fields: ReadonlySet<string>
-  /** How the guards read the tool's `command`; null: the guards do not judge the tool, and its calls go through. */
-  guardedAs: Shell | null
+  /** How the guards read the tool's `command`. */
+  guardedAs: Shell
 }
 
 const SHELL_FIELDS = ['command', 'description', 'dangerouslyDisableSandbox', 'allowed_domains']
@@ -33,8 +33,9 @@ const SHELL_FIELDS = ['command', 'description', 'dangerouslyDisableSandbox', 'al
 const SHELL_TOOLS: ReadonlyMap<string, ShellTool> = new Map<string, ShellTool>([
   ['Bash', { fields: new Set([...SHELL_FIELDS, 'timeout', 'run_in_background']), guardedAs: 'bash' }],
   ['PowerShell', { fields: new Set([...SHELL_FIELDS, 'timeout', 'run_in_background']), guardedAs: 'powershell' }],
-  // "Always allow" knows Monitor (worfy-polish ticket 256); the guards do not judge it yet.
-  ['Monitor', { fields: new Set([...SHELL_FIELDS, 'timeout_ms']), guardedAs: null }],
+  // The SDK's types do not say which shell runs a Monitor's command on Windows: it is read as Bash there too. A Monitor
+  // may watch a WebSocket (`ws`) instead, and then has no command.
+  ['Monitor', { fields: new Set([...SHELL_FIELDS, 'timeout_ms']), guardedAs: 'bash' }],
 ])
 
 /** The input field that names the file `tool` writes; undefined when it is no file tool. */
@@ -43,5 +44,5 @@ export const fileToolField = (tool: string): string | undefined => (Object.hasOw
 /** The input fields worfy knows of the shell tool `tool`; undefined when it is none. */
 export const shellToolFields = (tool: string): ReadonlySet<string> | undefined => SHELL_TOOLS.get(tool)?.fields
 
-/** How a guard reads the `command` of `tool`; undefined when the guards do not judge it as a shell tool. */
-export const guardedShell = (tool: string): Shell | undefined => SHELL_TOOLS.get(tool)?.guardedAs ?? undefined
+/** How a guard reads the `command` of `tool`; undefined when it is no shell tool. */
+export const guardedShell = (tool: string): Shell | undefined => SHELL_TOOLS.get(tool)?.guardedAs
