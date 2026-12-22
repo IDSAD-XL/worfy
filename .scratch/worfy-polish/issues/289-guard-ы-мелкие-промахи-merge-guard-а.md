@@ -50,6 +50,7 @@ Source: review PR #3257 (audit-2026-12-21/24), четыре low и соседн�
   `guard-areas.test.sh`, `ticket mark` и `profile-set` — в `guard-marks.test.sh`.
 - Старый и новый guard сверены на всех командах test-ов: 2379 вызовов, 1421 разная команда. Из отказа в пропуск перешли только
   формы п. 1 и 2. 25 mutant-ов красные.
-- Вне Ticket-а: `silentCheck` не видит `git commit` за `env -u X`.
+- Вне Ticket-а: `silentCheck` не видит `git commit` за `env -u X`; `pwsh -File x.ps1 -Command "git reset --hard"` по-прежнему
+  получает отказ раздела 1, который читает каждое слово с пробелом. Оба — в 297.
 
 gate fast не запускался: полный run делает CI.
