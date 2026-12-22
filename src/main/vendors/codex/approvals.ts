@@ -67,8 +67,9 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
  *   kind (`command`, also when an older Codex names none, or `writeStdin`: input to a command that runs), the command,
  *   its folder and environment, and the host and protocol of a request for network access that names its command (one of
  *   Codex 0.166.0 names none);
- * - a file change: the subject is the files, in the order the item lists them; the input the changes. An answer for the
- *   Session remembers the files, where each one moves to (move_path) and the folder it asks writes under (grantRoot).
+ * - a file change: the subject is the files, in the order the item lists them, one that moves as `<from> → <to>`; the
+ *   input the changes. An answer for the Session remembers the files, where each one moves to (move_path) and the folder
+ *   it asks writes under (grantRoot).
  * One whose command or files neither the request nor its item names (an item worfy never saw) is named by
  * its item's id, so no key the gate remembered answers it, and is offered no answer for the Session.
  */
@@ -95,15 +96,15 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
     }
   }
   const changes = item?.type === 'fileChange' && Array.isArray(item.changes) ? item.changes : []
-  const paths = changes.map((change) => change.path)
   // Where each file is written: its path and, for an update that renames it, the new one.
-  const places = changes.map(({ path, kind }) => [path, kind.type === 'update' ? kind.move_path : null])
+  const places = changes.map(({ path, kind }) => [path, kind.type === 'update' ? kind.move_path : null] as const)
+  const files = places.map(([path, movePath]) => (typeof movePath === 'string' ? `${path} → ${movePath}` : path))
   const grantRoot = text(request.params.grantRoot)
   return {
     ...common,
-    subject: paths.length > 0 ? paths.join(', ') : `file changes (item ${request.params.itemId})`,
-    ...(paths.length > 0 ? { remember: rememberKey('fileChange', places, grantRoot) } : {}),
-    options: options(paths.length > 0),
+    subject: files.length > 0 ? files.join(', ') : `file changes (item ${request.params.itemId})`,
+    ...(files.length > 0 ? { remember: rememberKey('fileChange', places, grantRoot) } : {}),
+    options: options(files.length > 0),
     toolName: 'fileChange',
     input: { changes },
     title: 'Codex wants to change files',
