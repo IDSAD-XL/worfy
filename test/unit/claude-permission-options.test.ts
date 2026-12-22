@@ -285,6 +285,7 @@ describe('permission_request of Claude', () => {
     [
       'a Bash command in the sandbox',
       ['Bash', { command: 'npm test' }],
+      // unscaled: a field of the Bash input under test, not a limit of the test
       [['Bash', { command: 'npm test', dangerouslyDisableSandbox: false, allowed_domains: [], timeout: 1000, run_in_background: true }]],
       [
         ['Bash', { command: 'npm test', dangerouslyDisableSandbox: true }],
