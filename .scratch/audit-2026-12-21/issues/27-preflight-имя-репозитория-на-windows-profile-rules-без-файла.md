@@ -27,7 +27,9 @@ Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находки h
 ## Готово, когда
 
 - [ ] Test: `repo_root` вида `C:\work\worfy` и `layout.repos.worfy.default_branch: dev` — preflight берёт `dev`.
+  - evidence: test-run pass · `bash harness/bin/tests/preflight.test.sh` exit 0 · mac - · 322e5a98a244b877c3aa3943d5df7dc86f95bd87
 - [ ] Test: `profile --rules` без `rules.md` — exit 0, пустой stdout; header называет это.
+  - evidence: test-run pass · `bash harness/bin/tests/profile.test.sh` exit 0 · mac - · 322e5a98a244b877c3aa3943d5df7dc86f95bd87
 - [ ] gate fast зелёный.
 
 ## Тесты
