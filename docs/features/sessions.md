@@ -44,7 +44,9 @@ goes until "Send queued". That holds for a person's messages. When worfy's own m
 Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
 start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
 appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. Its queue, without
-what the run itself had put there, comes back, held, once no run owns the Orchestrator. A Session that a scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
+what the run itself had put there, comes back, held, once no run owns the Orchestrator. So does the queue that **Start
+now** put aside for the time of the run, before it, as those messages are older; worfy's own messages in that one do not
+come back. In a message of any queue a value opened with "Send as is" comes back as its placeholder. A Session that a scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
 hour, the cap, a previous process), unattended and under the run's own
 approval policy, never as an attended Session, and only while the run's 2 hours, counted from its first start, are not
 over; otherwise the run ends Interrupted, with a notification.
