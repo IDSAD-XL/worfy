@@ -14,8 +14,9 @@ import { useSessionLog } from './store'
 // Vendor (ticket 25): one that names a command and the folder it runs in shows the command whole and
 // the folder under it; one that lists file changes shows the files, one per line, a file the change
 // moves as `<from> → <to>` (worfy-polish ticket 266). The answer — the option's id — goes to main
-// with `agent.permission`; once the request is resolved (answered here, or refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An
-// option of kind `allow_always` covers what its label names (Claude: this command, file, host or tool;
+// with `agent.permission`; once the request is resolved (answered here, or refused by Interrupt or by
+// closing the Session) the card says how and its buttons are gone. An option of kind `allow_always`
+// covers what its label names (Claude: this command, file, host or tool;
 // Codex: the subject) until the end of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
 // the Project's list in Project settings, and the card says so.
