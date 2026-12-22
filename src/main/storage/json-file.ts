@@ -27,6 +27,14 @@ export interface ReadOptions {
   now?: () => Date
 }
 
+export interface WriteOptions {
+  /**
+   * Writes the JSON on one line. For a value whose limit counts its compact form: indentation grows with depth, and a
+   * deeply nested value would take hundreds of times its size on disk. Without it the file is indented by two spaces.
+   */
+  compact?: boolean
+}
+
 function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
@@ -89,7 +97,7 @@ let temporaryCounter = 0
  * Parses `value` with `schema` and writes the result to `file` atomically, creating its
  * directory. A value outside the schema throws before anything is written.
  */
-export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, value: z.input<S>): void {
+export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, value: z.input<S>, options: WriteOptions = {}): void {
   const parsed = schema.safeParse(value)
   if (!parsed.success) {
     throw new Error(`refusing to write ${file}: the value does not match its schema\n${z.prettifyError(parsed.error)}`)
@@ -100,7 +108,7 @@ export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, valu
   // Same directory as the target, so the rename never crosses a file system.
   const temporary = join(directory, `.${basename(file)}.${process.pid}.${temporaryCounter++}.tmp`)
   try {
-    writeFileSync(temporary, `${JSON.stringify(parsed.data, null, 2)}\n`)
+    writeFileSync(temporary, `${JSON.stringify(parsed.data, null, options.compact ? undefined : 2)}\n`)
     renameSync(temporary, file)
   } catch (error) {
     removeFile(temporary)

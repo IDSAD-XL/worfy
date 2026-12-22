@@ -7,7 +7,10 @@
 // - the same numbers as the path before the ticket (ledger-before-09.ts), in every scope, while the Run's files grow,
 //   are cut shorter, are replaced and the Run ends; and the same Work track;
 // - a worker that dies between two reads or in the middle of one: no line is lost or counted twice;
-// - a Run's file with no change told by the file system is not opened again.
+// - a Run's file with no change told by the file system is not opened again;
+// - a Run that is over (audit-2026-12-21 ticket 07): of the folder only the transcripts with its Waves' prompts are read
+//   whole, a transcript is compacted while it is streamed, and only the answers of the last Runs and of those a question
+//   waits for are kept.
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
@@ -19,7 +22,9 @@ import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import type { LedgerQuestion, RunSource } from '../../src/main/usage/ledger-view'
 import { LiveUsage } from '../../src/main/usage/live'
-import { RunReads } from '../../src/main/usage/run-reads'
+import { readRunTranscripts, streamLines, TranscriptCompactor } from '../../src/main/flight-recorder/transcripts'
+import { PROBE_BYTES } from '../../src/main/flight-recorder/wave-prompts'
+import { ENDED_RUNS_KEPT, RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
 import { inThread, WorkerIndex } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
@@ -37,6 +42,8 @@ import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 
 /** The files this thread opened to read, by every way the readers of transcripts use. */
 const opened = vi.hoisted(() => [] as string[])
+/** The files of them streamed whole, with their streams. */
+const streamed = vi.hoisted(() => [] as { path: string; stream: { bytesRead: number } }[])
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   const open: typeof real.open = (path, ...rest) => (opened.push(String(path)), real.open(path, ...rest))
@@ -45,7 +52,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
-  const createReadStream = ((path: never, ...rest: never[]) => (opened.push(String(path)), (real.createReadStream as (...each: never[]) => unknown)(path, ...rest))) as unknown as typeof real.createReadStream
+  const createReadStream = ((path: never, ...rest: never[]) => {
+    opened.push(String(path))
+    const stream = (real.createReadStream as (...each: never[]) => { bytesRead: number })(path, ...rest)
+    streamed.push({ path: String(path), stream })
+    return stream
+  }) as unknown as typeof real.createReadStream
   return { ...real, default: { ...real, createReadStream }, createReadStream }
 })
 
@@ -421,6 +433,126 @@ describe('the reads of a Run where the index runs', () => {
   })
 })
 
+describe('a Run that is over', () => {
+  const TEXT = '/worfy:epic-wave tickets 05 of epic shop'
+  /** A tool result as Claude Code writes it: of all its text the facts need nothing. */
+  const toolOutput = (session: string, at: number, chars: number): string =>
+    `${JSON.stringify({ type: 'user', sessionId: session, cwd: LEDGER_ROOT, timestamp: new Date(at).toISOString(), isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_read', content: 'x'.repeat(chars) }] } })}\n`
+
+  it('whose Wave names no Session reads whole only the transcript with the prompt of the Wave, and gives what a read of all of them gives', async () => {
+    const started = Date.parse('2026-03-03T09:00:00.000Z')
+    await appendFile(transcript(S1), `${JSON.stringify({ type: 'user', sessionId: S1, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: TEXT } })}\n`)
+    // Six more transcripts of the Project, over 1 MB each: 160 records of 8 KB, three hours apart, the Wave in their middle.
+    const others = Array.from({ length: 6 }, (_, n) => transcript(`ffff000${n}-0000-4000-8000-000000000077`))
+    for (const [n, file] of others.entries()) await put(file, Array.from({ length: 160 }, (_each, at) => toolOutput(`ffff000${n}`, started + (at - 80) * 3 * 3_600_000, 8_000)).join(''))
+    const ended = source(1, false)
+    const run = { ...ended.run, waves: ended.run.waves.map((wave) => ({ ...wave, session: undefined, text: TEXT })) }
+    const all = await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', readLines: streamLines })
+    expect(all.usage.length).toBeGreaterThan(3)
+
+    const bytes = new Map<string, number>()
+    const reads = new RunReads({
+      env: { WORFY_CLAUDE_HOME: claude },
+      tail: async (file, cursor, options) => {
+        const chunk = await readNewLines(file, cursor, options)
+        bytes.set(file, (bytes.get(file) ?? 0) + chunk.bytesRead)
+        return chunk
+      },
+    })
+    streamed.length = 0
+    expect(await reads.read({ ...ended, run }, 'linux')).toEqual(all)
+    expect(streamed.map(({ path }) => path).filter((path) => path.endsWith('.jsonl'))).toEqual([transcript(S1), subagentFile(S1, 'u1')])
+    // Of the others a few looks near the Wave's start.
+    for (const file of others) {
+      expect((await stat(file)).size).toBeGreaterThan(16 * PROBE_BYTES)
+      expect(bytes.get(file)).toBeLessThanOrEqual(4 * PROBE_BYTES)
+    }
+  })
+
+  it('is compacted while its transcript is streamed: the raw lines read and not compacted yet are a small part of the file', async () => {
+    // Windows may check the fixture out with CRLF, and the reader hands on a line without its end: LF here, to count its bytes by.
+    await writeFile(transcript(S1), (await readFile(transcript(S1), 'utf8')).replaceAll('\r\n', '\n'))
+    await appendFile(transcript(S1), Array.from({ length: 800 }, (_, n) => toolOutput(S1, Date.parse('2026-03-03T09:50:00.000Z') + n, 20_000)).join(''))
+    const { size } = await stat(transcript(S1))
+    expect(size).toBeGreaterThan(16_000_000)
+    streamed.length = 0
+    let taken = 0
+    let compacted = 0
+    let ahead = 0
+    const line = TranscriptCompactor.prototype.line
+    const spy = vi.spyOn(TranscriptCompactor.prototype, 'line').mockImplementation(function (this: TranscriptCompactor, raw) {
+      const reading = streamed.at(-1)!
+      if (reading.path === transcript(S1)) {
+        ahead = Math.max(ahead, reading.stream.bytesRead - taken)
+        taken += Buffer.byteLength(raw) + 1
+        compacted++
+      }
+      return line.call(this, raw)
+    })
+    try {
+      await new RunReads({ env: { WORFY_CLAUDE_HOME: claude } }).read(source(1, false), 'linux')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(compacted).toBeGreaterThan(800)
+    expect(taken).toBe(size)
+    expect(ahead).toBeLessThan(size / 8)
+  })
+
+  it('is found by a transcript the index was told nothing of', async () => {
+    const { files } = toldIndex()
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude }, fs: indexedAgentFs(files) })
+    const of = source(1, false)
+    const ask = (file: string) => reads.read({ ...of, file, run: { ...of.run, waves: of.run.waves.map((wave) => ({ ...wave, session: undefined, text: TEXT })) } }, 'linux')
+    expect((await ask('before')).lost).toContainEqual(expect.objectContaining({ kind: 'orchestrator-turn', source: 'transcript-deleted' }))
+    // Its event was lost: the names of the folder the index keeps are without it.
+    const session = 'ffff0008-0000-4000-8000-000000000078'
+    const prompt = { type: 'user', sessionId: session, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: TEXT } }
+    await put(transcript(session), `${JSON.stringify(prompt)}\n${response(session, 'msg_untold', '2026-03-03T09:10:00.000Z')}`)
+    const after = await ask('after')
+    expect(after.lost).toEqual([])
+    expect(after.usage.map((record) => record.id)).toEqual(['msg_untold'])
+    files.close()
+  })
+
+  it('keeps its answer until the question it was read for is answered, then among those of the last Runs asked for', async () => {
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude } })
+    const named = (file: string, isLive = false): RunSource => {
+      const of = source(1, isLive)
+      return { ...of, file, run: { ...of.run, waves: [] } }
+    }
+    const ask = (file: string, isLive = false) => reads.read(named(file, isLive), 'linux')
+    const answered = (...names: string[]) => reads.answered(names.map((file) => named(file)))
+    const names = Array.from({ length: ENDED_RUNS_KEPT + 6 }, (_, n) => `run-${n}`)
+    const going = ask('live', true)
+    const answers = names.map((name) => ask(name))
+    // Another question is answered meanwhile: these wait for theirs, however many they are.
+    const other = ask('other')
+    answered('other')
+    for (const [n, name] of names.entries()) expect(ask(name)).toBe(answers[n])
+    // Theirs is answered: all of them stay for the next read of the same period, and the one asked for before them goes.
+    answered(...names)
+    // Asked for again by a next question, they wait for its answer too.
+    for (const name of names) void ask(name)
+    void ask('other too')
+    answered('other too')
+    for (const [n, name] of names.entries()) expect(ask(name)).toBe(answers[n])
+    answered(...names)
+    const otherAgain = ask('other')
+    expect(otherAgain).not.toBe(other)
+    // The next question names one Run: the last ENDED_RUNS_KEPT asked for stay with it among them, and the live one.
+    expect(ask(names[0]!)).toBe(answers[0])
+    answered('live', names[0]!, 'other')
+    expect(ask('live', true)).toBe(going)
+    expect(ask(names[0]!)).toBe(answers[0])
+    expect(ask('other')).toBe(otherAgain)
+    const oldest = names.length - (ENDED_RUNS_KEPT - 2)
+    expect(ask(names[oldest]!)).toBe(answers[oldest])
+    expect(ask(names[oldest - 1]!)).not.toBe(answers[oldest - 1])
+    await Promise.all([going, other, otherAgain, ...answers])
+  })
+})
+
 describe('the questions of a Run through the port', () => {
   /** The question of the Run's ledger as the service posts it, its Run named `of`, and with no limits: no other transcript is read for it. */
   async function asked(of: RunSource): Promise<LedgerQuestion> {
@@ -448,6 +580,31 @@ describe('the questions of a Run through the port', () => {
     await port.ledgerView({ ...question, scope: { kind: 'period', period: WEEK }, runs: [], over: ['journal-of-the-run'] })
     opened.length = 0
     await port.readRun(source(3), 'linux')
+    expect(transcripts()).toContain(transcript(S1))
+    files.close()
+  })
+
+  it('the ledger of more finished Runs than are kept opens no transcript of theirs again, nor does the next read of them', async () => {
+    const { files } = toldIndex()
+    const port = inThread(files)
+    const question = await asked(source(1, false))
+    const sources = Array.from({ length: ENDED_RUNS_KEPT + 6 }, (_, n) => ({ ...source(1, false), file: `journal-${n}` }))
+    // Every Run of a question is read for its view, in the scope of a Run too, where no other transcript is.
+    const many = { ...question, runs: sources.map((of) => ({ ...question.runs[0]!, source: of })) }
+    for (const of of sources) await port.readRun(of, 'linux')
+    // The ledger of another Run is answered in between.
+    await port.readRun(source(1, false), 'linux')
+    await port.ledgerView(question)
+    opened.length = 0
+    expect((await port.ledgerView(many)).ledger.total.responses).toBeGreaterThan(0)
+    expect(transcripts()).toEqual([])
+    for (const of of sources) await port.readRun(of, 'linux')
+    await port.ledgerView(many)
+    expect(transcripts()).toEqual([])
+    // Another question answered, only the last ENDED_RUNS_KEPT are kept: the first ones are read again.
+    await port.readRun(source(1, false), 'linux')
+    await port.ledgerView(question)
+    await port.readRun(sources[0]!, 'linux')
     expect(transcripts()).toContain(transcript(S1))
     files.close()
   })

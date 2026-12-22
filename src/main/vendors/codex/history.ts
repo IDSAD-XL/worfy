@@ -27,6 +27,7 @@
 import { agentTurns } from '../../../shared/agent-turn/model'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { AgentTurnAnswer, TurnQuestion } from '../../../shared/ipc/claude-home'
+import { withoutModelLine } from '../../../shared/masking/model-line'
 import { mainThreadEvents, type TranscriptEntry } from '../../../shared/transcript/parse'
 import { isInsidePath, wholeTitle } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
@@ -76,7 +77,8 @@ function originOf(thread: Thread): HistorySession['origin'] {
 function titleOf(thread: Thread): string | null {
   const name = typeof thread.name === 'string' ? thread.name.trim() : ''
   if (name !== '') return wholeTitle(name)
-  const preview = typeof thread.preview === 'string' ? thread.preview.trim() : ''
+  // The preview is the text the model got: without the line Masking added for it (worfy-habits ticket 04).
+  const preview = typeof thread.preview === 'string' ? withoutModelLine(thread.preview.trim()) : ''
   return preview === '' ? null : wholeTitle(preview)
 }
 
@@ -91,15 +93,19 @@ export function codexHistorySessions(threads: readonly Thread[], root: string, p
   })
 }
 
-/** The text of a user's message: its text parts, and a skill it called by its `$name`. */
+/**
+ * The text of a user's message: its text parts, and a skill it called by its `$name`; without the line Masking added
+ * for the model (worfy-habits ticket 04).
+ */
 function userText(item: Extract<ThreadItem, { type: 'userMessage' }>): string {
-  return item.content
+  const text = item.content
     .flatMap((input) => {
       if (input.type === 'text') return [input.text]
       if (input.type === 'skill' && !item.content.some((each) => each.type === 'text' && each.text.includes(`$${input.name}`))) return [`$${input.name}`]
       return []
     })
     .join('\n')
+  return withoutModelLine(text)
 }
 
 const isoOf = (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)

@@ -9,10 +9,11 @@ export const SNIPPET_TERMINALS_LIMIT = 5
 
 /**
  * Whether the page shows all of `text`: no control character but a line break and a tab, no bidi or other format
- * character, nothing drawn as no character or as a space that the shell does not take for one.
+ * character, nothing drawn as no character or as a space that the shell does not take for one, and no gap of 16 or more
+ * spaces and tabs inside a line: the block does not wrap, so what follows a long gap is out of sight. An indent is no gap.
  */
 export function runnableText(text: string): boolean {
-  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/[^\P{C}\n\t]|\p{DI}|[^\P{Z} ]/u.test(text)
+  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/[^\P{C}\n\t]|\p{DI}|[^\P{Z} ]|\S[ \t]{16}/u.test(text)
 }
 
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh', 'shell'])

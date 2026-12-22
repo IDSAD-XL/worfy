@@ -61,6 +61,7 @@ import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionSettings } from '../../shared/agent/settings'
+import { withoutModelLine } from '../../shared/masking/model-line'
 import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
@@ -546,9 +547,13 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           echo: event.text,
         }
       default: {
-        if (event.type === 'notice' && event.kind === 'user' && log.echo !== null && event.text === log.echo) return { ...log, echo: null }
-        const appended = append(log, event, isHeld(sessionId))
-        const steps = stepsAfter(sessionId, appended.steps ?? log.steps, event)
+        // Claude Code's echo of the user's message holds what the model got: without the line Masking added for it,
+        // it compares with the `prompt` and shows as the person wrote it (worfy-habits ticket 04). The uncut text
+        // compares too: a message the person ended with the same sentence, the line given before, got none.
+        const shown: AgentEvent = event.type === 'notice' && event.kind === 'user' ? { ...event, text: withoutModelLine(event.text) } : event
+        if (event.type === 'notice' && shown.type === 'notice' && shown.kind === 'user' && log.echo !== null && (shown.text === log.echo || event.text === log.echo)) return { ...log, echo: null }
+        const appended = append(log, shown, isHeld(sessionId))
+        const steps = stepsAfter(sessionId, appended.steps ?? log.steps, shown)
         return {
           ...log,
           ...appended,

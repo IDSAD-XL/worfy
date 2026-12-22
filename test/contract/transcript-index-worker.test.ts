@@ -3,16 +3,18 @@
 // Node: it loads nothing of Electron, and its answers, cloned across the thread, are those of the readers reading every
 // file from its start. The app's own wiring (`?modulePath`) is checked by `pnpm build`.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { LedgerQuestion } from '../../src/main/usage/ledger-view'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
-import { inThread, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
+import { inThread, QUESTION_DEADLINE_MS, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
+import { readNewLines } from '../../src/main/claude-home/tail'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
 import { limitsStateSchema } from '../../src/shared/agent/limits'
@@ -66,6 +68,8 @@ async function snapshot(folder: string): Promise<string[]> {
 }
 
 let folders = 0
+/** A name no other test, and no repeat of this one, has used. */
+const fresh = (name: string): string => `${name}-${++folders}`
 /** A worker of the bundle over `home`, its index on disk in a folder of its own (`folder`). */
 const start = (home = claude, folder = join(base, `index-${++folders}`)) => () => new Worker(bundle, { workerData: { home, folder } })
 
@@ -105,11 +109,11 @@ describe('the worker thread of the transcript index', () => {
 
   it('saves its index on the app\'s quit, in its own folder, the Claude home only read', async () => {
     // The fixture written today: within what the index keeps on disk.
-    const home = await ledgerHome(base, 'claude-today')
+    const home = await ledgerHome(base, fresh('claude-today'))
     const today = new Date()
     for (const entry of await readdir(home, { recursive: true, withFileTypes: true })) if (entry.isFile()) await utimes(join(entry.parentPath, entry.name), today, today)
     const before = await snapshot(home)
-    const folder = join(base, 'index-saved')
+    const folder = join(base, fresh('index-saved'))
     const workerIndex = new WorkerIndex(start(home, folder))
     const index = workerIndex.port
     try {
@@ -125,7 +129,7 @@ describe('the worker thread of the transcript index', () => {
   })
 
   it('passes a reader\'s error back with its code', async () => {
-    const home = await ledgerHome(base, 'claude-folder')
+    const home = await ledgerHome(base, fresh('claude-folder'))
     await mkdir(join(home, 'projects', '-work-acme-shop', 'ffff0007-0000-4000-8000-000000000007.jsonl'))
     const workerIndex = new WorkerIndex(start(home))
     const index = workerIndex.port
@@ -180,7 +184,7 @@ describe.skipIf(build === null)('the worker file electron-vite builds for the ap
     expect(build!.worker).toMatch(/worker-[\w-]+\.js$/u)
     expect(existsSync(build!.worker)).toBe(true)
     const warnings: string[] = []
-    const workerIndex = new WorkerIndex(() => new Worker(build!.worker, { workerData: { home: claude, folder: join(base, 'index-built') } }))
+    const workerIndex = new WorkerIndex(() => new Worker(build!.worker, { workerData: { home: claude, folder: join(base, fresh('index-built')) } }))
     const port = withFallback(workerIndex.port, () => inThread(new TranscriptIndex({ home: claude })), (message) => warnings.push(message))
     try {
       const local = inThread(new TranscriptIndex({ home: claude }))
@@ -206,9 +210,9 @@ describe('the Subagents and Binding signals the worker reads (worfy-perf ticket 
   }
 
   it('gives the Subagent trees, their statuses and the Binding signals the readers before the ticket gave, the Claude home only read', async () => {
-    const fixture = await copyClaudeHome(join(base, 'agents-home'))
+    const fixture = await copyClaudeHome(join(base, fresh('agents-home')))
     // The heavy user of the budget test, smaller: a transcript of several chunks and its Subagents, a running one among them.
-    const heavy = writeHeavyUser(join(base, 'heavy'), { seed: 20261201, scale: 0.02 })
+    const heavy = writeHeavyUser(join(base, fresh('heavy')), { seed: 20261201, scale: 0.02 })
     const unknown = async (): Promise<'unknown'> => 'unknown'
     for (const home of [fixture, heavy.claudeHome]) {
       const before = await snapshot(home)
@@ -255,15 +259,16 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
   const OTHERS = { root: LEDGER_ROOT, since: '2026-03-01T00:00:00.000Z' }
 
   it('that quit after an answer is started again by the next question, which it answers', async () => {
-    const started: Worker[] = []
+    // Its exit is listened for from the start: it may come before the answer is looked at.
+    const started: Promise<unknown>[] = []
     const index = new WorkerIndex(() => {
       const worker = fake('once', { usage: [], unreadable: started.length })
-      started.push(worker)
+      started.push(once(worker, 'exit'))
       return worker
     }, 2_000)
     try {
       expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 0 })
-      await once(started[0]!, 'exit')
+      await started[0]
       expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 1 })
       expect(started).toHaveLength(2)
     } finally {
@@ -291,21 +296,69 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
     }
   })
 
-  it('that never answered and hangs leaves the index to this thread; one that answered once is never replaced by it', async () => {
-    const local = () => inThread(new TranscriptIndex({ home: claude }))
-    const warnings: string[] = []
-    const hung = withFallback(new WorkerIndex(() => fake('mute'), 300).port, local, (message) => warnings.push(message))
-    expect((await hung.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
-    expect(warnings).toHaveLength(1)
+  /** A worker that runs `code`, where `port` is its port to this thread. */
+  const running = (code: string) => new Worker(`const port = require('node:worker_threads').parentPort; ${code}`, { eval: true })
+  /** `starts` in turn behind the fallback, with what it did. */
+  const fallingBack = (starts: readonly (() => Worker)[], deadlineMs: number) => {
+    const seen = { started: 0, locals: 0, warnings: [] as string[] }
+    const index = new WorkerIndex(() => starts[seen.started++]!(), deadlineMs)
+    const local = () => {
+      seen.locals++
+      return inThread(new TranscriptIndex({ home: claude }))
+    }
+    return { index, seen, port: withFallback(index.port, local, (message) => seen.warnings.push(message)) }
+  }
 
+  // audit-2026-12-21 ticket 06: only a worker that could not be loaded leaves the index to this thread.
+  it.each<[how: string, first: () => Worker, deadlineMs: number, error: RegExp]>([
+    ['hangs', () => fake('mute'), 300, /did not answer otherProjects within 300 ms/u],
+    ['throws', () => running("port.postMessage({ ready: true }); port.on('message', () => { throw new Error('heap limit') })"), 10_000, /heap limit/u],
+    // The app's own worker.ts, which says itself that it loaded.
+    ['quits', () => new Worker(`require(${JSON.stringify(bundle)}); require('node:worker_threads').parentPort.on('message', () => process.exit(3))`, { eval: true, workerData: { home: claude, folder: null } }), 10_000, /exit code 3/u],
+  ])('that loaded and %s at its first question fails it; the next one starts another worker, never this thread', async (_how, first, deadlineMs, error) => {
+    const { index, port, seen } = fallingBack([first, () => fake('once', { usage: [], unreadable: 7 })], deadlineMs)
+    try {
+      const caught: unknown = await port.otherProjects(OTHERS, 'linux').catch((failed: unknown) => failed)
+      expect(caught).toBeInstanceOf(Error)
+      expect((caught as Error).message).toMatch(error)
+      expect(workerStopped(caught)).toBe(true)
+      expect(await port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 7 })
+      expect(seen).toEqual({ started: 2, locals: 0, warnings: [] })
+    } finally {
+      await index.close()
+    }
+  })
+
+  it.each<[how: string, first: () => Worker]>([
+    ['cannot be made', () => { throw new Error('no thread') }],
+    ['throws while it loads', () => running("throw new Error('no module')")],
+    ['quits while it loads', () => running('process.exit(1)')],
+  ])('that %s leaves the index to this thread, said once', async (_how, first) => {
+    const { port, seen } = fallingBack([first], 10_000)
+    expect((await port.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
+    expect((await port.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
+    expect(seen).toMatchObject({ started: 1, locals: 1 })
+    expect(seen.warnings).toHaveLength(1)
+  })
+
+  it('that is closed before its first message fails its question, and this thread does not answer it', async () => {
+    const { index, port, seen } = fallingBack([() => fake('mute')], 10_000)
+    const asked = port.otherProjects(OTHERS, 'linux').catch((failed: unknown) => failed)
+    await index.close()
+    expect(workerStopped(await asked)).toBe(true)
+    expect(seen).toEqual({ started: 1, locals: 0, warnings: [] })
+  })
+
+  it('that answered once is never replaced by this thread', async () => {
+    const local = () => inThread(new TranscriptIndex({ home: claude }))
     let starts = 0
     let locals = 0
-    const stopped: Worker[] = []
+    const stopped: Promise<unknown>[] = []
     const answered = withFallback(
       new WorkerIndex(() => {
         if (++starts > 1) throw new Error('the worker file is gone')
         const worker = fake('once')
-        stopped.push(worker)
+        stopped.push(once(worker, 'exit'))
         return worker
       }, 2_000).port,
       () => {
@@ -315,8 +368,102 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
       () => undefined,
     )
     await answered.otherProjects(OTHERS, 'linux')
-    await once(stopped[0]!, 'exit')
+    await stopped[0]
     await expect(answered.otherProjects(OTHERS, 'linux')).rejects.toThrow('the worker file is gone')
     expect(locals).toBe(0)
+  })
+})
+
+// audit-2026-12-21 ticket 06: with no fallback to this thread, a worker that was stopped must leave the next one better off.
+describe('the index on disk, when a worker is stopped in its work', () => {
+  const NOW = Date.parse(INPUT.now)
+  const OTHERS = { root: '/work/other/place', since: '2026-03-01T00:00:00.000Z' }
+
+  it('keeps what a first build longer than the deadline has read, so the workers after it finish the build', async () => {
+    const home = await ledgerHome(base, fresh('claude-slow'))
+    const folder = join(home, 'projects', '-work-acme-shop')
+    // 300 more transcripts, READ_MS each: two and a half deadlines of reading. Several are read at once, and even so the
+    // changes never pause for SETTLE_MS.
+    const READ_MS = 250
+    for (let n = 100; n < 400; n++) {
+      const copy = join(folder, `aaaa0${n}-0000-4000-8000-000000000000.jsonl`)
+      await copyFile(join(folder, `${S1}.jsonl`), copy)
+      await utimes(copy, NOW / 1000 - 3600, NOW / 1000 - 3600)
+    }
+    const expected = await inThread(new TranscriptIndex({ home, now: () => NOW })).otherProjects(OTHERS, 'linux')
+    const saves = join(base, fresh('index-slow'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW })
+    try {
+      /** The answer of one worker, or null when the deadline stopped it, with no flush; and the files it read. */
+      const worker = async () => {
+        const read: string[] = []
+        const deadline = Date.now() + QUESTION_DEADLINE_MS
+        let stopped = (): void => undefined
+        const stop = new Promise<null>((resolve) => (stopped = () => resolve(null)))
+        const index = new SavedIndex({
+          home,
+          folder: saves,
+          tail: async (file, cursor, options) => {
+            read.push(savedName(file, process.platform))
+            const chunk = await readNewLines(file, cursor, options)
+            if (Date.now() + READ_MS >= deadline) {
+              stopped()
+              return new Promise(() => undefined)
+            }
+            vi.advanceTimersByTime(READ_MS)
+            return chunk
+          },
+        })
+        const answer = await Promise.race([index.otherProjects(OTHERS, 'linux'), stop])
+        // Its thread is gone: what it was still reading sets no save off.
+        index.flush = () => undefined
+        index.close()
+        return { answer, read }
+      }
+      const first = await worker()
+      expect(first.answer).toBeNull()
+      const kept = await readdir(join(saves, 'files'))
+      expect(kept.length).toBeGreaterThan(0)
+      let last = await worker()
+      // The second one reads none of what the first saved, and goes on.
+      expect(last.read.filter((name) => kept.includes(name))).toEqual([])
+      expect(last.read.length).toBeGreaterThan(0)
+      for (let n = 0; n < 6 && last.answer === null; n++) last = await worker()
+      expect(last.answer).toEqual(expected)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sets aside the saved file whose load was cut off, so the next worker does not stop on it too', async () => {
+    const home = await ledgerHome(base, fresh('claude-cut'))
+    const folder = join(base, fresh('index-cut'))
+    const open = (now: () => number, warnings: string[] = []) => new SavedIndex({ home, folder, now, warn: (message) => warnings.push(message) })
+    const first = open(() => NOW)
+    const expected = await first.otherProjects(OTHERS, 'linux')
+    first.flush()
+    first.close()
+    const files = (await readdir(join(folder, 'files'))).length
+    expect(files).toBeGreaterThan(1)
+    // The clock is asked in the middle of a file's load: here the load ends, as when its worker runs out of memory.
+    const cut = open(() => {
+      throw new Error('stopped')
+    })
+    await expect(cut.otherProjects(OTHERS, 'linux')).rejects.toThrow('stopped')
+    cut.close()
+
+    const warnings: string[] = []
+    const next = open(() => NOW, warnings)
+    expect(await next.otherProjects(OTHERS, 'linux')).toEqual(expected)
+    next.flush()
+    next.close()
+    expect(warnings).toEqual([expect.stringMatching(/set aside \(its last load did not end\)/u)])
+    expect(await readdir(join(folder, 'set-aside'))).toHaveLength(1)
+    expect(await readdir(join(folder, 'files'))).toHaveLength(files)
+    // A load that ended leaves nothing to set aside.
+    const after = open(() => NOW, warnings)
+    await after.otherProjects(OTHERS, 'linux')
+    after.close()
+    expect(warnings).toHaveLength(1)
   })
 })
