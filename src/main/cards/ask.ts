@@ -10,15 +10,19 @@
 // dialog (`cardApi.confirm`, src/main/ipc/card-api.ts). finish() runs on the Machine of the Project
 // again and sends the message, or not. A Card has one question waiting at a time; a waiting
 // question goes when it is finished, when the screen that asked leaves (its client is destroyed),
-// or after ASK_WAIT_MS, so the Card is never left with a question nobody will answer.
+// or after ASK_WAIT_MS, so the Card is never left with a question nobody will answer. After a Cancel
+// the Card may not ask for ASK_PAUSE_MS: a careless page does not show one dialog after another.
 import { randomUUID } from 'node:crypto'
 import { CARD_KIND } from '../../shared/canvas/tools'
+import { shownTitle } from '../../shared/cards/bridge'
 import type { LayoutNode } from '../../shared/layout/types'
 import type { SessionInfo } from '../agent/session'
 import type { Client } from '../clients'
 
 /** How long a question waits for the screen's answer. */
 export const ASK_WAIT_MS = 10 * 60_000
+/** How long a Card may not ask again after a Cancel. */
+export const ASK_PAUSE_MS = 10_000
 
 export type AskRecipient =
   | { kind: 'session'; sessionId: string; sdkSessionId: string }
@@ -100,6 +104,13 @@ export class CardAsk {
   private readonly waiting = new Map<string, Waiting>()
   /** The Cards with a question waiting (or being prepared): one at a time per Card. */
   private readonly busy = new Set<string>()
+  /**
+   * The questions that waited too long and whose dialog has no answer yet, by id: a Cancel in such a
+   * dialog still begins the Card's pause.
+   */
+  private readonly expired = new Map<string, Waiting>()
+  /** The Cards that got a Cancel less than ASK_PAUSE_MS ago, each with the timer that ends its pause. */
+  private readonly paused = new Map<string, unknown>()
   /** The screens whose leaving is watched: one listener per client object. */
   private readonly watched = new WeakSet<object>()
   private readonly newId: () => string
@@ -125,16 +136,18 @@ export class CardAsk {
 
   /**
    * The first step: the question as the dialog shows it, now waiting under `askId`. Throws while
-   * the Card has another question waiting, and for an unattended recipient (nothing waits then).
+   * the Card has another question waiting, for ASK_PAUSE_MS after a Cancel, and for an unattended
+   * recipient (nothing waits then).
    * `asker` is the screen that asked; when it leaves, the question goes.
    */
   async prepare(projectId: string, cardId: string, text: string, asker?: Asker): Promise<PreparedAsk> {
     const key = `${projectId}\n${cardId}`
     if (this.busy.has(key)) throw new Error('This Card already has a question waiting for the user')
+    if (this.paused.has(key)) throw new Error(`This Card asked too soon after a Cancel: wait ${ASK_PAUSE_MS / 1000} seconds`)
     if (asker?.isDestroyed() === true) throw new Error('The screen that asked is gone')
     this.busy.add(key)
     try {
-      const cardTitle = (await this.deps.cardTitle(projectId, cardId)) ?? cardId
+      const cardTitle = shownTitle((await this.deps.cardTitle(projectId, cardId)) ?? '') || cardId
       const recipient = await this.recipient(projectId, cardId)
       const recipientLabel =
         recipient.kind === 'orchestrator' ? 'the Orchestrator' : `Session ${recipient.sdkSessionId.slice(0, 8)}, which last edited this Card`
@@ -144,7 +157,7 @@ export class CardAsk {
       // The screen may have left while the recipient was looked up.
       if (asker?.isDestroyed() === true) throw new Error('The screen that asked is gone')
       const askId = this.newId()
-      const timer = this.setTimer(() => this.drop(askId), ASK_WAIT_MS)
+      const timer = this.setTimer(() => this.expire(askId), ASK_WAIT_MS)
       this.waiting.set(askId, { key, projectId, question, asker, timer })
       if (asker !== undefined) this.watch(asker)
       return { askId, cardTitle, recipientLabel, message }
@@ -156,12 +169,15 @@ export class CardAsk {
 
   /**
    * The last step: with `send`, the message goes to the recipient chosen in prepare(); without it,
-   * nothing is sent. Either way the question stops waiting. Only the screen that asked finishes
-   * it; an unknown, finished or dropped question throws.
+   * nothing is sent and the Card's pause begins. Either way the question stops waiting. Only the
+   * screen that asked finishes it; an unknown, finished or dropped question throws. So does one that
+   * waited too long, but without `send` its Card's pause begins all the same.
    */
   finish(projectId: string, askId: string, send: boolean, asker?: Asker): AskResult {
-    const waiting = this.waiting.get(askId)
-    if (waiting === undefined || waiting.projectId !== projectId || (waiting.asker !== undefined && waiting.asker.id !== asker?.id)) {
+    const waiting = this.waiting.get(askId) ?? this.expired.get(askId)
+    const mine = waiting !== undefined && waiting.projectId === projectId && (waiting.asker === undefined || waiting.asker.id === asker?.id)
+    if (mine && !send) this.pause(waiting.key)
+    if (!mine || this.expired.delete(askId)) {
       throw new Error('This question is no longer waiting: it was answered, its screen left, or it waited too long')
     }
     this.drop(askId)
@@ -178,6 +194,20 @@ export class CardAsk {
     return this.waiting.size
   }
 
+  /** The Card may not ask for ASK_PAUSE_MS from now, whatever is left of an earlier pause. */
+  private pause(key: string): void {
+    if (this.paused.has(key)) this.clearTimer(this.paused.get(key))
+    this.paused.set(key, this.setTimer(() => this.paused.delete(key), ASK_PAUSE_MS))
+  }
+
+  /** The question waited too long: the Card may ask again, and its open dialog can no longer send. */
+  private expire(askId: string): void {
+    const waiting = this.waiting.get(askId)
+    if (waiting === undefined) return
+    this.drop(askId)
+    this.expired.set(askId, waiting)
+  }
+
   private drop(askId: string): void {
     const waiting = this.waiting.get(askId)
     if (waiting === undefined) return
@@ -192,6 +222,7 @@ export class CardAsk {
     this.watched.add(asker)
     asker.once('destroyed', () => {
       for (const [askId, waiting] of [...this.waiting]) if (waiting.asker === asker) this.drop(askId)
+      for (const [askId, waiting] of [...this.expired]) if (waiting.asker === asker) this.expired.delete(askId)
     })
   }
 }

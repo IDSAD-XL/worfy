@@ -379,7 +379,8 @@ long, as the PR badges do. With nothing new no file is read and nothing is sent 
 - A worker that stopped is asked once more; when that fails too, the next step, 5 seconds later, asks again. When the
   worker cannot start at all, the index runs in the main process, and the timeline is made there.
 - The threads of a run on Codex are read whole in the main process: see "A run on Codex" above.
-- A run that is over is read whole, once per computation, and kept nowhere. What was kept of a live run goes when it
+- A run that is over is read whole, once per computation, and kept nowhere. Of each transcript only what the timeline
+  needs is held while it is read, never the whole file. What was kept of a live run goes when it
   stops and when no window holds it open.
 
 ### Implementation

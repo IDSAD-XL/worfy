@@ -34,6 +34,9 @@ Source: [spec.md](../spec.md), раздел «Guards Product Session и schedule
    `isolation` проходит, как сейчас.
 3. `memory-guard.ts:60` держит ту же таблицу shell-инструментов; если 261 ещё не свёл таблицы, memory guard — вне
    ticket-а (запись в память через Monitor — не тот промах, от которого он защищает).
+4. `gh pr checkout` (и `gh pr co`) переключает branch, а guard его пропускает: добавить в `GH_PR_WRITES` (review PR #3213).
+5. `< list xargs git add` проходит: файл перенаправления ввода `<` читается как программа; пропускать его, как файл `>`
+   (`simpleCommands`, review PR #3213).
 
 ## Готово, когда
 

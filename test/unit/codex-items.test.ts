@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
+import { PermissionGate } from '../../src/main/agent/permissions'
 import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
 import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
@@ -629,6 +630,7 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     const [command] = approvalsOf('approval')
     expect(approvalAsk(command!.request, command!.item)).toEqual({
       subject: 'pnpm test',
+      remember: expect.any(String),
       toolName: 'commandExecution',
       toolUseId: 'cmd_1',
       input: { command: 'pnpm test', cwd: '/fake/project' },
@@ -644,6 +646,7 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     const [, patch] = approvalsOf('approval')
     expect(approvalAsk(patch!.request, patch!.item)).toEqual({
       subject: '/fake/project/README.md',
+      remember: expect.any(String),
       toolName: 'fileChange',
       toolUseId: 'patch_1',
       input: { changes: [{ path: '/fake/project/README.md', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-old\n+new\n' }] },
@@ -675,6 +678,103 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     const two = { type: 'fileChange', id: 'patch_1', status: 'inProgress', changes: [{ path: 'a.md', kind: { type: 'add' }, diff: '' }, { path: 'b.md', kind: { type: 'delete' }, diff: '' }] } as unknown as ThreadItem
     const grant = { ...patch!.request, params: { ...patch!.request.params, grantRoot: '/outside' } } as CodexApprovalRequest
     expect(approvalAsk(grant, two)).toMatchObject({ subject: 'a.md, b.md', blockedPath: '/outside', options: OPTIONS })
+  })
+
+  describe('what "Accept for this Session" covers, on the Session\'s gate', () => {
+    type Params = Record<string, unknown>
+    type Approval = [request: CodexApprovalRequest, item: ThreadItem | undefined]
+
+    const command = (params: Params): Approval => {
+      const [found] = approvalsOf('approval')
+      return [{ ...found!.request, params: { ...found!.request.params, command: 'ls', cwd: '/work/a', ...params } } as CodexApprovalRequest, found!.item]
+    }
+    const patch = (params: Params, paths: readonly string[] = ['a.md', 'b.md']): Approval => {
+      const [, found] = approvalsOf('approval')
+      const item = { type: 'fileChange', id: 'patch_1', status: 'inProgress', changes: paths.map((path) => ({ path, kind: { type: 'add' }, diff: '' })) } as unknown as ThreadItem
+      return [{ ...found!.request, params: { ...found!.request.params, ...params } } as CodexApprovalRequest, item]
+    }
+
+    const moved = (movePath: string | null, path = 'a.md'): Approval => {
+      const item = { type: 'fileChange', id: 'patch_1', status: 'inProgress', changes: [{ path, kind: { type: 'update', move_path: movePath }, diff: '' }] } as unknown as ThreadItem
+      return [patch({})[0], item]
+    }
+
+    /** Whether `later` opens a card of its own after `accepted` was accepted for the Session. */
+    function asksAgain(accepted: Approval, later: Approval): boolean {
+      const cards: string[] = []
+      const gate = new PermissionGate(
+        (event) => {
+          if (event.type === 'permission_request') cards.push(event.requestId)
+        },
+        () => {},
+      )
+      const { signal } = new AbortController()
+      void gate.ask({ ...approvalAsk(...accepted), signal })
+      expect(cards).toHaveLength(1)
+      gate.answer(cards[0]!, 'acceptForSession')
+      void gate.ask({ ...approvalAsk(...later), signal })
+      return cards.length === 2
+    }
+
+    it('a command: the same one in the same folder, not in another', () => {
+      expect(asksAgain(command({}), command({}))).toBe(false)
+      expect(asksAgain(command({}), command({ itemId: 'cmd_2', reason: 'Another reason.', startedAtMs: 5 }))).toBe(false)
+      expect(asksAgain(command({}), command({ cwd: '/work/b' }))).toBe(true)
+      expect(asksAgain(command({}), command({ command: 'ls -la' }))).toBe(true)
+    })
+
+    it('a command: not network access, nor another host or protocol of it', () => {
+      const network = (host: string, protocol = 'https') => command({ networkApprovalContext: { host, protocol } })
+      expect(asksAgain(network('one.example'), network('one.example'))).toBe(false)
+      expect(asksAgain(network('one.example'), network('two.example'))).toBe(true)
+      expect(asksAgain(network('one.example'), network('one.example', 'http'))).toBe(true)
+      expect(asksAgain(command({}), network('one.example'))).toBe(true)
+      expect(asksAgain(network('one.example'), command({}))).toBe(true)
+      expect(asksAgain(command({}), command({ networkApprovalContext: null }))).toBe(false)
+    })
+
+    it('a request for network access as Codex 0.166.0 sends it, without a command and a folder: no answer for the Session', () => {
+      const network = { itemId: 'network#local#https#one.example#443#1', command: null, cwd: null, networkApprovalContext: { host: 'one.example', protocol: 'https' } }
+      const ask = approvalAsk(command(network)[0], undefined)
+      expect(ask).toMatchObject({ subject: 'a command (item network#local#https#one.example#443#1)', input: { command: null, cwd: null }, options: UNNAMED_OPTIONS })
+      expect(ask).not.toHaveProperty('remember')
+    })
+
+    it('a command: not in another environment', () => {
+      expect(asksAgain(command({ environmentId: 'one' }), command({ environmentId: 'one' }))).toBe(false)
+      expect(asksAgain(command({ environmentId: 'one' }), command({ environmentId: 'two' }))).toBe(true)
+      expect(asksAgain(command({ environmentId: null }), command({ environmentId: 'two' }))).toBe(true)
+      expect(asksAgain(command({ environmentId: undefined }), command({ environmentId: null }))).toBe(false)
+    })
+
+    it('a command: not input to a command that runs; a request without a kind (an older Codex) is a command', () => {
+      expect(asksAgain(command({ kind: 'command' }), command({ kind: 'writeStdin' }))).toBe(true)
+      expect(asksAgain(command({ kind: undefined }), command({ kind: 'writeStdin' }))).toBe(true)
+      expect(asksAgain(command({ kind: undefined }), command({ kind: 'command' }))).toBe(false)
+    })
+
+    it('a file change: the same files, not with a folder to write under, nor with another one', () => {
+      expect(asksAgain(patch({}), patch({ itemId: 'patch_2' }))).toBe(false)
+      expect(asksAgain(patch({}), patch({ grantRoot: '/outside' }))).toBe(true)
+      expect(asksAgain(patch({ grantRoot: '/outside' }), patch({ grantRoot: '/outside' }))).toBe(false)
+      expect(asksAgain(patch({ grantRoot: '/outside' }), patch({ grantRoot: '/other' }))).toBe(true)
+      expect(asksAgain(patch({ grantRoot: null }), patch({ grantRoot: '  ' }))).toBe(false)
+      expect(asksAgain(patch({}), patch({}, ['a.md', 'c.md']))).toBe(true)
+    })
+
+    it('a file change: not when a file moves to another place', () => {
+      expect(asksAgain(moved(null), moved(null))).toBe(false)
+      expect(asksAgain(moved(null), moved('/outside/b.md'))).toBe(true)
+      expect(asksAgain(moved('/outside/b.md'), moved('/outside/c.md'))).toBe(true)
+      expect(asksAgain(moved('/outside/b.md'), moved('/outside/b.md'))).toBe(false)
+      expect(asksAgain(moved('/outside/b.md'), moved(null))).toBe(true)
+    })
+
+    it('never the other kind of approval, and never two lists of files that only read the same', () => {
+      expect(asksAgain(command({ command: 'a.md' }), patch({}, ['a.md']))).toBe(true)
+      expect(asksAgain(patch({}, ['a, b']), patch({}, ['a', 'b']))).toBe(true)
+      expect(asksAgain(moved(null, 'a,b'), moved('b,', 'a'))).toBe(true)
+    })
   })
 
   it('knows the two approvals and no other request', () => {

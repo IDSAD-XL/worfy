@@ -23,7 +23,9 @@ Every call returns a Promise. A Card can read the workflow but never change it.
 - `worfy.ask(text)` — asks the user to send `text` (up to 10 000 characters) to the Session that
   last edited the Card, or to the Orchestrator when that Session is not running. The user sees a
   dialog and decides. Resolves `{sent: true}`, or `{sent: false, canceled: true}` when the user
-  says no. The message arrives as `Message from Card "<title>" (<id>):` followed by the text.
+  says no. The message arrives as `Message from Card "<title>" (<id>):` followed by the text. The
+  Promise rejects for a text with invisible, control or bidi characters (a no-break space and an
+  emoji with a variation selector or a zero-width joiner too), and for 10 seconds after a no.
 - `worfy.workflow.get()` — a read-only snapshot of the Project: `{epics: [{epic, title}],
   tickets: [{epic, num, title, state, blockedBy, wave, gate, pr, ci}], error}`. `state` is
   `open | work | blocked | done | none`; `wave` is null for done or in-work Tickets; `gate`,

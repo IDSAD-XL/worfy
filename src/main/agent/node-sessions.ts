@@ -414,7 +414,8 @@ export class NodeSessions {
       nodeId,
       vendor,
       ...(kind === undefined ? {} : { kind }),
-      sessionId: saved,
+      // Without a session to resume, the placeholder a start has before its Session has an id (launch).
+      sessionId: saved ?? `starting-${nodeId}`,
       sdkSessionId: saved,
       state: 'closed',
       error: null,

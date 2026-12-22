@@ -4,7 +4,7 @@
 // judgePush and then waits for the owner on the Session's gate; once the Session is given to a person, a push of theirs
 // is never put to the run's judgePush and never parked. A Session worfy continues after a restart (ADR-0108) gets the
 // run's freshly opened launch, so its push waits for the owner again.
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -72,12 +72,12 @@ function policy(): ScheduleApproval & { pushes: ApprovalRequest[] } {
   }
 }
 
-function setup() {
+function setup(scriptsDir = AGENT_SCRIPTS) {
   const calls: FakeCall[] = []
   // Claude Code runs the PreToolUse hooks sessionOptions() gives it; the fake agent runs the same ones.
   const claude = claudeSessions(
     fakeQueryFactory({
-      scriptsDir: AGENT_SCRIPTS,
+      scriptsDir,
       script: 'schedule-push',
       record: (call) => calls.push(call),
       preToolUse: (request) => Promise.resolve(fakePreToolUse(sessionOptions({ cwd: request.cwd, env: {}, runtime, unattended: request.unattended === true, ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }) }).hooks)),
@@ -128,6 +128,24 @@ describe('a scheduled run on Claude Code: the push hook', () => {
     expect(approval.pushes).toHaveLength(1)
     expect(h.answer(session, 1, 'deny')).toBe(true)
     await vi.waitFor(() => expect(h.permissions()).toHaveLength(2), { timeout: WAIT_MS })
+  })
+
+  // The value of `-u` is not the program (audit-2026-12-21 ticket 02).
+  it('a push behind a wrapper with an option value, `env -u X git push`, waits for the owner and is refused on Deny', async () => {
+    const scripts = join(scratch, 'agent-scripts')
+    mkdirSync(scripts)
+    writeFileSync(join(scripts, 'schedule-push.jsonl'), readFileSync(join(AGENT_SCRIPTS, 'schedule-push.jsonl'), 'utf8').replaceAll('git push -u origin HEAD', 'env -u X git push'))
+    const h = setup(scripts)
+    const approval = policy()
+    const session = await canvasRunSessions(h.nodes)({ projectId: PROJECT, cwd: worktree, vendor: 'claude', model: 'claude-opus-5-5', launch: scheduleLaunch(approval), text: 'Audit.' })
+    h.follow(session)
+
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.requests()[0]).toMatchObject({ toolName: 'Bash', parked: { rule: 'git-push' } })
+    expect(approval.pushes).toEqual([expect.objectContaining({ input: expect.objectContaining({ command: 'env -u X git push' }) })])
+    expect(h.answer(session, 0, 'deny')).toBe(true)
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.permissions()[0]?.result).toMatchObject({ behavior: 'deny', message: expect.stringContaining(PUSH_DENIED_MESSAGE) })
   })
 
   it("a Session continued after a restart gets the run's freshly opened launch: its push waits for the owner again", async () => {

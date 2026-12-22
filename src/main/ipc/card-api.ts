@@ -7,6 +7,7 @@
 // recipient Session runs unattended (Autopilot, worfy-daily ticket 02) no one would answer it:
 // askPrepare refuses before any dialog, and the Session's subscribers get a `refused_dialog` event.
 import { BrowserWindow, dialog, type Dialog } from 'electron'
+import { shownTitle } from '../../shared/cards/bridge'
 import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm, cardApiDataGet, cardApiDataSet, type CardPrompt } from '../../shared/ipc/card-api'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
@@ -46,17 +47,18 @@ export function refuseUnattended(question: AskQuestion, session: SessionLookup =
 
 /**
  * The confirmation of `session.ask`: a message box on the window that asked, on the Machine of that
- * window. Button 0 is "Send"; true only for it.
+ * window. Button 0 is "Send"; true only for it. Cancel is the default button, so a stray Enter sends
+ * nothing. The title is the Card's own words: it stays out of the main line, which is worfy's.
  */
 export async function confirmCardMessage(owner: BrowserWindow | null, prompt: CardPrompt, box: Pick<Dialog, 'showMessageBox'> = dialog): Promise<boolean> {
   const options = {
     type: 'question' as const,
     buttons: ['Send', 'Cancel'],
-    defaultId: 0,
+    defaultId: 1,
     cancelId: 1,
     title: 'Message from a Card',
-    message: `Card "${prompt.cardTitle}" wants to send a message to ${prompt.recipientLabel}.`,
-    detail: prompt.message,
+    message: `A Card wants to send a message to ${prompt.recipientLabel}.`,
+    detail: `Card: ${shownTitle(prompt.cardTitle)}\n\n${prompt.message}`,
     noLink: true,
   }
   const { response } = owner ? await box.showMessageBox(owner, options) : await box.showMessageBox(options)

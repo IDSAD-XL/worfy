@@ -160,6 +160,28 @@ describe('card bridge protocol: the operations', () => {
     expect(parseCardRequest(message).ok).toBe(false)
   })
 
+  it.each([
+    ['a zero-width space', '\u200b'],
+    ['a tag character', '\u{e0041}'],
+    ['a right-to-left override', '\u202e'],
+    ['a bidi isolate', '\u2066'],
+    ['ESC', '\u001b'],
+    ['a Hangul filler', '\u3164'],
+    ['a no-break space', '\u00a0'],
+  ])('session.ask: a text with %s is refused, by the bridge and by main: the dialog would not show it', (_name, char) => {
+    const text = `Ship ${char}07?`
+    const parsed = parseCardRequest(request('session.ask', { text }))
+    expect(parsed).toMatchObject({ ok: false, requestId: 'r1' })
+    expect(!parsed.ok && parsed.error).toMatch(/characters the dialog does not show/)
+    expect(cardApi.cardApiAskPrepare.input.safeParse({ projectId: PROJECT, cardId: 'c1', text }).success).toBe(false)
+  })
+
+  it('session.ask: an ordinary text goes as it is, with line breaks, tabs, letters of any script and emoji, up to the limit', () => {
+    for (const text of ['Ship 07?\n\n\t- “да”, 進む\n\t- done 🚀', 'x'.repeat(ASK_TEXT_LIMIT)]) {
+      expect(parseCardRequest(request('session.ask', { text }))).toEqual({ ok: true, request: request('session.ask', { text }) })
+    }
+  })
+
   it('data.set: 1 MB of JSON is taken, one byte more is refused', () => {
     expect(parseCardRequest(request('data.set', { value: jsonOfBytes(CARD_DATA_LIMIT_BYTES) })).ok).toBe(true)
     const over = parseCardRequest(request('data.set', { value: jsonOfBytes(CARD_DATA_LIMIT_BYTES + 1) }))
@@ -549,6 +571,7 @@ describe('session.ask', () => {
     expect(lastEditorOf(layout.get(PROJECT).layout.nodes, 'c1')).toBe('session-b')
 
     let answer = false
+    const timers: (() => void)[] = []
     const ask = new CardAsk({
       nodes: (projectId) => layout.get(projectId).layout.nodes,
       sessions: () => registry.list(),
@@ -556,12 +579,16 @@ describe('session.ask', () => {
       cardTitle: () => Promise.resolve('Clock'),
       refuseUnattended: () => undefined,
       send: (sessionId, text) => registry.get(sessionId).send(text),
+      setTimer: (run) => timers.push(run),
+      clearTimer: () => undefined,
     })
     expect(await askOnce(ask, PROJECT, 'c1', 'Is 07 done?', () => answer)).toEqual({ sent: false, recipient: null })
     await tick()
     expect(received.get('session-a')).toEqual(['write the card'])
     expect(received.get('session-b')).toEqual(['write the card'])
 
+    // The pause after a Cancel passes.
+    timers.at(-1)?.()
     answer = true
     expect(await askOnce(ask, PROJECT, 'c1', 'Is 07 done?', () => answer)).toEqual({ sent: true, recipient: 'session' })
     await vi.waitFor(() => expect(received.get('session-b')).toEqual(['write the card', askMessage('Clock', 'c1', 'Is 07 done?')]))

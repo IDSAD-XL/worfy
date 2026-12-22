@@ -184,14 +184,20 @@ send requests to any https address, so a Card can send the snapshot out. This is
 the Project's own agent, which has network tools of its own, so the Card reaches nothing the agent could not. The snapshot is
 built in `src/renderer/canvas/card-bridge.ts` and the network rule is the CSP in `src/main/cards/protocol.ts`.
 
-**Messages to a Session.** `worfy.ask` opens a dialog titled `Message from a Card`, with the buttons `Send` and `Cancel`. The
-dialog names the Card and the recipient and shows the exact text. Nothing is sent without `Send`. The result is
+**Messages to a Session.** `worfy.ask` opens a dialog titled `Message from a Card`, with the buttons `Send` and `Cancel`.
+`Cancel` is the default button, so a stray Enter sends nothing. The main line names only the recipient. Below it the dialog
+shows the Card's title on a line of its own and the exact text. Nothing is sent without `Send`. The result is
 `{sent: true}`, or `{sent: false, canceled: true}` for any other answer.
 
 - **The recipient** is the Session that last edited the Card, if it is live in worfy. Otherwise it is the Project's
   Orchestrator, which worfy opens if it is not running. The Card cannot choose the recipient.
 - **The message** arrives as `Message from Card "<title>" (<id>):`, then an empty line and the text. Without a title the id
-  takes its place.
+  takes its place. Control, bidi and other invisible characters are taken out of the title.
+- **Only visible text.** A text with a character the dialog would not show is refused: a control character other than a line
+  break or a tab, a bidi or other format character, or a space other than the ordinary one. An emoji built with such a
+  character, as a zero-width joiner or a variation selector, is refused too.
+- **A pause after `Cancel`.** For 10 seconds after an answer other than `Send`, or a dialog that failed, a new
+  `worfy.ask` of the same Card is refused without a dialog.
 - **One question per Card.** A second `worfy.ask` is refused while the first waits. A question stops waiting when it is
   answered, when the window that asked goes away, or after 10 minutes.
 - **An unattended recipient.** A Session run by Autopilot has nobody to answer the dialog. The call is refused without a
