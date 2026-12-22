@@ -227,6 +227,17 @@ fi
 out="$(cd "$K" && PATH="$npmok" GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): k/packages/a:check (cache: k/.:check)"* ]]; then ok "one package from the cache, one run: the «[gate] green (fast): … (cache: …)» line"
 else bad "one package from the cache, one run: rc=$rc, out: ${out:0:300}"; fi
+# The green of a package is the green of its own paths: a change outside them, in a tracked file or in
+# an untracked one, leaves packages/a in the cache. The scope of the root is the whole repository.
+elsewhere() { # $1 = what changed outside packages/a since the last green run
+    out="$(cd "$K" && PATH="$npmok" GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): k/.:check (cache: k/packages/a:check)"* ]]; then ok "$1 outside a package: the package comes from the cache, the root runs"
+    else bad "$1 outside a package: rc=$rc, out: ${out:0:300}"; fi
+}
+echo >>"$K/package.json"
+elsewhere "an edit of a tracked file"
+echo 1 >"$K/n.txt"
+elsewhere "an untracked file"
 # A package manager that is there but cannot be started has checked nothing: that is not a
 # script that passed.
 echo 1 >"$N/n.txt"
