@@ -35,6 +35,7 @@ Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #325
 - [ ] Test: автоматическое продолжение коротко (предел назван) ждёт первого соединения с Linked machine; без Linked machine
       не ждёт ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-first-connection.test.ts --repeats 9` exit 0 · mac - · ca8ac3dedb6555704c1c3b08192b4495d5cd8c44
 - [ ] `docs/features/autopilot-faults.md` описывает эти случаи.
   - evidence: commit pass · worfy-polish/287, 279: describe the runs that stay cut off and the messages of a dead process · - - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] CI PR-а зелёный.
