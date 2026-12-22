@@ -174,7 +174,7 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
       return 'sent'
     },
   }
-  const model = (): WorkflowModel => ({ root: '/repo', epics: [{ epic: EPIC, hasSpec: true, hasMap: false }], tickets: out.tickets.map((each) => ({ ...each })), error: null, branchErrors: [] }) as unknown as WorkflowModel
+  const model = (): WorkflowModel => ({ root: '/repo', epics: [...new Set([EPIC, ...out.tickets.map((each) => each.epic)])].map((epic) => ({ epic, hasSpec: true, hasMap: false })), tickets: out.tickets.map((each) => ({ ...each })), error: null, branchErrors: [] }) as unknown as WorkflowModel
   let sent = 0
   const deps: AutopilotDeps = {
     projectRoot: () => '/repo',
@@ -205,10 +205,10 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
       observeInput: () => () => undefined,
     },
     waves: {
-      autopilotWave: (_projectId, _epic, resume, _brief, _named, _continuation, run): Promise<AutopilotWaveResult> => {
+      autopilotWave: (_projectId, epic, resume, _brief, _named, _continuation, run): Promise<AutopilotWaveResult> => {
         out.resumes.push(resume)
         const resumed = (resume ?? []).filter((num) => out.tickets.some((each) => each.num === num && each.state === 'work'))
-        const tickets = [...resumed, ...readyWave(out.tickets, EPIC).ready.map((entry) => entry.num)]
+        const tickets = [...resumed, ...readyWave(out.tickets, epic).ready.map((entry) => entry.num)]
         const text = `/epic-wave ${tickets.join(' ')}`
         const delivery = out.deliveries.shift() ?? 'sent'
         sent += 1
@@ -530,6 +530,75 @@ describe('a run that stops takes its own messages out of the queue, and no other
     await settle()
     expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped' })
     expect(s.queue.map((item) => item.id)).toEqual(KEPT)
+  })
+
+  const PERSON = { id: 'person', text: 'and look at the logs' }
+
+  it("the gate queue behind a person's turn waits with the id of the run, and leaves the queue as the run stops", async () => {
+    const s = standIn()
+    s.deps.waves.autopilotGateQueue = () => Promise.resolve('/worfy:gate-queue')
+    done(s, 1, 2, 3)
+    s.state = 'busy'
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    expect(s.queue).toEqual([{ id: 'sent-1', text: '/worfy:gate-queue', run: 'run-1' }])
+    s.queue.push(PERSON)
+    await s.autopilot.forceStop(PROJECT)
+    expect(s.queue).toEqual([PERSON])
+  })
+
+  // A turn under way as the timer fires ends the wait with nothing sent; one a person starts while `resumed` is written does not.
+  it("the continuation after a retry behind a person's turn waits with the id of the run, and leaves the queue as the run stops", async () => {
+    const timers: (() => void)[] = []
+    const s: StandIn = standIn({
+      retry: {
+        enabled: () => true,
+        send: (sessionId, text, run) => void s.deps.registry.get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) }),
+        now: () => 0,
+        schedule: (_at, fire) => {
+          timers.push(fire)
+          return () => undefined
+        },
+        random: () => 0.5,
+      },
+      journal: () =>
+        Promise.resolve({
+          run: 'run-1',
+          append: (fields) => {
+            s.journal.push(fields)
+            if (fields.kind === 'resumed') s.state = 'busy'
+            return Promise.resolve()
+          },
+        }),
+    })
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    s.emit({ ...(result() as object), isError: true, text: null, error: 'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}' } as unknown as AgentEvent)
+    await settle()
+    expect(s.journal.map((line) => line.kind)).toEqual(['wave-started', 'turn-retry'])
+    timers.at(-1)!()
+    await settle()
+    expect(s.queue).toEqual([{ id: 'sent-1', text: expect.stringMatching(/^The previous turn ended with a temporary API error/u), run: 'run-1' }])
+    s.queue.push(PERSON)
+    await s.autopilot.forceStop(PROJECT)
+    expect(s.queue).toEqual([PERSON])
+  })
+
+  // The cycle of the first Epic stops and the run goes on: what the run queues for the next Epic is not a stopped run's.
+  it("the first Wave of the next Epic, behind a person's turn, stays in the queue", async () => {
+    const s = standIn()
+    s.tickets = [t(1, 'open'), { ...t(7, 'open'), epic: 'demo-b' }]
+    await s.autopilot.start(PROJECT, EPIC, { epics: [EPIC, 'demo-b'] })
+    await settle()
+    done(s, 1)
+    s.deliveries.push('queued')
+    s.emit(result())
+    s.emit({ type: 'prompt', text: 'how is it going?' })
+    await settle()
+    expect(s.journal.map((line) => line.kind)).toContain('epic-started')
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', epic: 'demo-b' })
+    expect(s.queue).toEqual([{ id: 'queued-2', text: '/epic-wave 7', run: 'run-1' }])
+    expect(s.removed).toEqual([])
   })
 })
 
