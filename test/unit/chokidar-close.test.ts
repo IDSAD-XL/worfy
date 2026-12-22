@@ -86,8 +86,7 @@ describe('closeForGood gives the event loop back while it closes (worfy-polish t
       if (closing) setImmediate(turn)
     }
     setImmediate(turn)
-    await closeForGood(watcher)
-    closing = false
+    await closeForGood(watcher).finally(() => (closing = false))
     expect(log.filter((entry) => entry.startsWith('close-'))).toHaveLength(count)
     // Two closers fill a slice, on a loaded machine too: never more than two of them between two turns. A turn may
     // come before the first one: the folder's own handle closes ahead of them and can fill a slice alone.
