@@ -6,8 +6,17 @@ import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ESTIMATE_RUNS, journalDir, listRuns, onJournalLine, openRun, readRecentRuns, readRun, reopenRun } from '../../src/main/autopilot/journal'
+import type { AutopilotDeps } from '../../src/main/autopilot/run'
 import { JOURNAL_EVENT_KINDS, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { removeTestTree } from '../remove'
+import { faultRun, PROJECT as FAULT_PROJECT, type FaultRun } from './autopilot-faults-setup'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  dialog: { showMessageBox: () => Promise.reject(new Error('no dialog in this test')) },
+  powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
+}))
 
 // node:fs/promises as it is, except that readFile and appendFile are spies: two tests make one
 // call fail, the way a file removed mid-listing or a full disk would.
@@ -251,6 +260,86 @@ describe('openRun and append', () => {
     const read = await readRun(journal.run)
     expect(read?.events.map((event) => event.kind)).toEqual(['run-started', 'resumed', 'run-continued'])
     expect(read?.skipped).toBe(1)
+  })
+})
+
+describe('a stop the run cannot write to its journal (audit-2026-12-21 ticket 09)', () => {
+  const NOT_WRITTEN = "The stop of the Run could not be written to its journal: the next start of worfy may continue the Run"
+  const full = (): Error => Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+  const appendFile = vi.mocked(fsp.appendFile).getMockImplementation()!
+
+  /** The first `times` writes of a `kind` line fail as on a full disk: half of the line is in the file. */
+  function failWrites(kind: string, times: number): void {
+    let left = times
+    vi.mocked(fsp.appendFile).mockImplementation(async (file, data, options) => {
+      if (left === 0 || typeof data !== 'string' || !data.includes(`"kind":"${kind}"`)) return appendFile(file, data, options)
+      left -= 1
+      await appendFile(file, data.slice(0, data.length / 2), options)
+      throw full()
+    })
+  }
+
+  afterEach(() => {
+    vi.mocked(fsp.appendFile).mockImplementation(appendFile)
+  })
+
+  const started = async (): Promise<FaultRun> => {
+    const h = faultRun({ marks: 'none', prs: false })
+    expect(await h.start()).toEqual({ refusal: null })
+    return h
+  }
+  const cutOff = async (h: FaultRun): Promise<boolean> => (await h.restartApp().continueCutOff(FAULT_PROJECT)).cutOff !== undefined || h.kinds(1).includes('run-continued')
+
+  it('run-stopped: written again on a line of its own after a failed write; the next start of the app does not continue the Run', async () => {
+    const h = await started()
+    failWrites('run-stopped', 1)
+    expect(await h.autopilot.forceStop(FAULT_PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-force-stop', message: null })
+    expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'user-force-stop' }])
+    expect(await cutOff(h)).toBe(false)
+  })
+
+  it('run-stopped: after a second failed write the message of the stopped state says so', async () => {
+    const h = await started()
+    failWrites('run-stopped', 2)
+    expect(await h.autopilot.forceStop(FAULT_PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-force-stop', message: NOT_WRITTEN })
+    expect(h.kinds(1)).not.toContain('run-stopped')
+    // As the message says: the journal reads as cut off.
+    expect(await cutOff(h)).toBe(true)
+  })
+
+  it('run-suspended: written again after a failed write; after a second one the message says so', async () => {
+    const quit = async (h: FaultRun): Promise<void> => {
+      h.autopilot.suspendAll()
+      await h.autopilot.recordQuit('update')
+    }
+    const once = await started()
+    failWrites('run-suspended', 1)
+    await quit(once)
+    expect(once.journal(1).at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'update' })
+    expect(once.state().message).toBeNull()
+
+    const twice = await started()
+    failWrites('run-suspended', 2)
+    await quit(twice)
+    expect(twice.kinds(1)).not.toContain('run-suspended')
+    expect(twice.state().message).toBe(NOT_WRITTEN)
+  })
+
+  it('a start that fails after run-started: its error says that the stop is not written, after the reason', async () => {
+    const h = faultRun({ marks: 'none', prs: false })
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
+    failWrites('run-stopped', 2)
+    expect(await h.start()).toEqual({ refusal: `the workflow watch cannot open. ${NOT_WRITTEN}` })
+  })
+
+  it('another line that cannot be written is not written again, and the state does not speak of it', async () => {
+    const h = await started()
+    failWrites('session-error', 1)
+    const run = h.autopilot as unknown as { runs: Map<string, unknown>; write: (run: unknown, fields: JournalEventFields) => Promise<void> }
+    await run.write(run.runs.get(FAULT_PROJECT), { kind: 'session-error', session: null, message: 'lost' })
+    expect(h.kinds(1)).not.toContain('session-error')
+    expect((await h.autopilot.forceStop(FAULT_PROJECT)).message).toBeNull()
   })
 })
 

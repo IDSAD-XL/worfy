@@ -793,6 +793,12 @@ export class RunningElsewhere extends Error {
 /** What a start is refused with once the app quits while the start asked the Linked machines. */
 export const QUITTING_MESSAGE = 'worfy is quitting: Autopilot does not start'
 
+/** What a run says when its `run-stopped` or `run-suspended` could not be written, after `message`, its own words, if any. */
+function stopUnwrittenText(message: string | null): string {
+  const text = 'The stop of the Run could not be written to its journal: the next start of worfy may continue the Run'
+  return message === null ? text : `${message.replace(/\.$/u, '')}. ${text}`
+}
+
 /** What a run over worfy's own repository is refused with on a development build. */
 export const SELF_PROJECT_MESSAGE =
   'Autopilot does not run on worfy itself from a development build: its agents would rebuild the app the run lives in. Run it from the stable copy (pnpm install:stable).'
@@ -962,6 +968,8 @@ class Run {
   suspendedWait: { kind: RunWaitKind; until: string | null } | null = null
   /** Set once `run-suspended` is written: no line of the run follows it in this app (Autopilot.write). */
   sealed = false
+  /** Set once `run-stopped` or `run-suspended` could not be written twice: the state's message says so (stopUnwrittenText). */
+  stopUnwritten = false
   /** The run's retries after a temporary API error; null when the app gave no Auto-continue (AutopilotDeps.retry). */
   retry: TurnRetry | null = null
   /** The id of the retry wait last begun (TurnRetry.wait): Retry now sends its continuation (worfy-retry ticket 07). */
@@ -1430,8 +1438,9 @@ export class Autopilot {
           return this.snapshot(run)
         }
       } catch (error) {
-        await this.release(run, true)
-        throw error
+        // In the run's order: an end of its Session that came meanwhile is journaled first.
+        await run.enqueue(() => this.startFailed(run, error))
+        throw run.stopUnwritten ? new Error(stopUnwrittenText(messageOf(error)), { cause: error }) : error
       }
       this.runs.set(projectId, run)
       this.starting.delete(projectId)
@@ -1441,6 +1450,20 @@ export class Autopilot {
     } finally {
       this.starting.delete(projectId)
     }
+  }
+
+  /**
+   * A start failed after the run took the Orchestrator (take): `run-stopped` with `start-refused` and why, since a
+   * journal without it reads as cut off and the next start of the app would continue a run that never began
+   * (checkpoint.ts); then all the run holds is let go. Nothing when its Session failed or closed meanwhile: that end
+   * wrote its own `run-stopped` and let everything go. The start itself throws the error, so no stopped state is kept.
+   */
+  private async startFailed(run: Run, error: unknown): Promise<void> {
+    if (run.cycle.phase === 'stopped') return
+    // An event of its Session that still waits in the run's order writes no second end.
+    run.cycle = step(run.cycle, { type: 'stop', reason: 'start-refused' }).state
+    await this.write(run, { kind: 'run-stopped', reason: 'start-refused', message: clipLastText(messageOf(error)) })
+    await this.release(run, true)
   }
 
   /** The policy the run's unattended Session is launched with; none without Auto-approval in the app. */
@@ -4381,7 +4404,11 @@ export class Autopilot {
     return run.guardRead
   }
 
-  /** One line of the run's journal; `epic`: the Epic it is about, the one the run is on when absent. */
+  /**
+   * One line of the run's journal; `epic`: the Epic it is about, the one the run is on when absent. A line that cannot
+   * be written is lost, but `run-stopped` and `run-suspended` are tried once more: without them the journal reads as cut
+   * off by a crash (checkpoint.ts). A second failure goes into the state's message (stopUnwritten).
+   */
   private async write(run: Run, fields: JournalEventFields, epic = run.epic): Promise<void> {
     // After run-suspended nothing more: it is the run's last line until a start continues it.
     if (run.journal === null || run.sealed) return
@@ -4389,6 +4416,15 @@ export class Autopilot {
       await run.journal.append(fields, epic)
     } catch (error) {
       console.error(`[autopilot] ${run.projectId}: could not write ${fields.kind} to the journal`, error)
+      if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended') return
+      try {
+        // Opened anew: a first write that left half a line (a full disk) is ended there, so this one is a line of its own.
+        const journal = this.deps.reopenJournal === undefined ? run.journal : await this.reopen(run.journal.run)
+        await journal.append(fields, epic)
+      } catch (again) {
+        console.error(`[autopilot] ${run.projectId}: could not write ${fields.kind} to the journal the second time`, again)
+        run.stopUnwritten = true
+      }
     }
   }
 
@@ -4421,7 +4457,7 @@ export class Autopilot {
       ...(windowReason === undefined ? {} : { windowReason }),
       ...(retry === null ? {} : { retry }),
       reason: run.done ? run.cycle.reason : null,
-      message: run.message,
+      message: run.stopUnwritten ? stopUnwrittenText(run.message) : run.message,
       resumable: run.done ? resumableOf(run) : [],
       ...marksField(run.marks),
       ...(run.running && run.continuation !== null && run.cycle.asked === undefined
