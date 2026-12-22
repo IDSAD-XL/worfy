@@ -118,6 +118,7 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
   })
 
   it("the continuations after a Limits wait and after a retry go to the Session as worfy's own messages (worfy-polish ticket 279)", () => {
+    stand.session.send.mockClear()
     deps().limits!.send('orchestrator-session', 'the Limits are back')
     deps().retry!.send('orchestrator-session', 'try again')
     expect(stand.session.send.mock.calls).toEqual([
@@ -167,6 +168,8 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
   })
 
   it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
+    stand.projects.listeners.clear()
+    stand.heldMayGo.mockClear()
     stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
     const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
     const lifted = vi.spyOn(sharedAutopilot(), 'pauseLifted').mockResolvedValue({} as never)
