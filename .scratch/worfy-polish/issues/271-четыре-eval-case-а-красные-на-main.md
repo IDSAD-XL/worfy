@@ -50,6 +50,7 @@ run-ов, а grader печатает лишь «pattern not found».
   - evidence: commit pass · worfy-polish/271: the red eval cases judge the result, and a failed run leaves what the diagnosis needs · - - · 478b58436beb82dc00330e193a04a18c46afdff0
 - [x] Шесть case-ов (все, кроме `human-review-setup-full`) проходят порог 0.8 на main двумя прогонами подряд; седьмой
   переходит в worfy-polish/286: его держит красным guard самого Harness-а.
+  - evidence: test-run pass · eval-harness: skill-wayfinder-refs 1.00 twice (3 runs each) on this branch; the other five 1.00 twice, on PR #3261 and on batch #3248 · mac - · 5f68546697a0964402c5217cc4eb254a1cda301a
 - [x] Для каждого изменённого grader-а есть mutant: испорченный текст skill-а или неверный файл даёт красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-story.test.ts test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
 - [x] Порог 0.8 и число run-ов не изменены.
