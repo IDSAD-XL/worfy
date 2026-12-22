@@ -74,7 +74,7 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
 
 /**
  * The Project of a Session's folder: the one that holds it, else the one whose repository the folder is a linked git
- * worktree of (worfy-polish 292), as the Session's canvas tools and its Node find it (projectOfSession,
+ * worktree of (worfy-polish 292), as the canvas tools of the Session find it (projectOfSession,
  * src/main/mcp/canvas-server.ts). The common git folder is read from the worktree's own files (claudeConfigKey), not
  * asked of git: a message waits for the answer, and both Vendors read the Habits synchronously.
  */
