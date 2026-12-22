@@ -698,7 +698,9 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
         expect(answer).toMatchObject({ ok: true, value: { servers: [{ name: 'acme-jira' }, { name: 'wiki' }], error: expect.stringContaining(`acme-jira`) } })
         expect(leaks([answer])).toEqual([KEY])
       }
-      expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki']])
+      // Nothing is looked up for a window: what it names is what the Session gets.
+      await b.window('agent.mcpAction', { sessionId: SESSION.id, name: '‹WORD_1›-jira', action: 'turn-off' })
+      expect(got).toEqual([['acme-jira'], ['acme-jira'], ['acme-jira', 'wiki'], ['‹WORD_1›-jira']])
     })
 
     it('two servers that look alike once masked: a Linked machine is refused, and nothing is done', async () => {

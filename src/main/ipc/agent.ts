@@ -290,7 +290,7 @@ export function agentHandlers(
       return await act()
     } catch (error) {
       if (!isRemoteCall(event)) throw error
-      throw new Error(maskedForLinked(registry(), session, error instanceof Error ? error.message : String(error), TEXT_SHAPE))
+      throw new Error(maskedForLinked(registry(), session, error instanceof Error ? error.message : String(error), TEXT_SHAPE), { cause: error })
     }
   }
   /** The MCP servers a caller names, as the Session has them: a Linked machine was shown their names masked. */
