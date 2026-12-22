@@ -279,7 +279,7 @@ describe('the research.md format against review-draft-lint --skill', () => {
     // Numbered from R1 with no gap.
     expect(numbers).toEqual(numbers.map((_, i) => i + 1))
     const dir = join(root, 'skill')
-    mkdirSync(dir)
+    mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'research.md'), s)
     const rules = numbers.map((n) => `- A rule drawn from section ${n}. [R${n}]`)
     writeFileSync(join(dir, 'SKILL.md'), ['---', 'name: human-review', 'description: Fixture.', '---', '', '## 2. Triage', '', ...rules, ''].join('\n'))
@@ -371,7 +371,7 @@ describe('the template of the generated skill', () => {
     expect(Object.keys(draft)).toEqual(['payload', 'tiers', 'body_tier'])
     expect(seven).toContain('review-draft-lint "<tmp>/review-<n>.json" --rules "<private folder>/lint.json"')
     const dir = join(root, 'draft')
-    mkdirSync(dir)
+    mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'draft.json'), example)
     writeFileSync(join(dir, 'lint.json'), lintTemplate)
     const run = runLint([join(dir, 'draft.json'), '--rules', join(dir, 'lint.json')])
@@ -1111,7 +1111,7 @@ describe('a skill written by write.md from a made-up research.md', () => {
 
   function build(name: string, skillText: string, examplesText: string): string {
     const dir = join(root, name)
-    mkdirSync(dir)
+    mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'research.md'), research)
     writeFileSync(join(dir, 'SKILL.md'), skillText)
     writeFileSync(join(dir, 'voice-examples.md'), examplesText)
@@ -1267,9 +1267,11 @@ describe('the fixes of the live run (worfy-human-review 13)', () => {
      * clone as `git clone --depth 1` makes it: of main only, one commit deep.
      */
     const shallowClone = (name: string): { clone: string; head: string } => {
-      const origin = join(dir, `${name}-origin`)
-      const clone = join(dir, `${name}-clone`)
-      mkdirSync(origin, { recursive: true })
+      mkdirSync(dir, { recursive: true })
+      const own = mkdtempSync(join(dir, `${name}-`))
+      const origin = join(own, 'origin')
+      const clone = join(own, 'clone')
+      mkdirSync(origin)
       const ok = (cwd: string, ...args: string[]): string => {
         const r = git(cwd, ...args)
         expect(r.status, `${args.join(' ')}: ${r.out}`).toBe(0)
