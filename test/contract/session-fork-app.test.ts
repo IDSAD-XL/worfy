@@ -1,10 +1,11 @@
 // What the app's Node Sessions fork with (src/main/agent/app-node-sessions.ts, worfy-polish ticket 180): the copy of the
-// Vendor's own driver, and the source as it runs in the app's registry, so a fork takes the permission mode of now and
+// Vendor's own driver, and the source as it runs in the app's registry and the app's Masking store, so a fork takes the permission mode of now and
 // the MCP servers turned off there. The class itself is caught at its construction; test/contract/session-fork.test.ts
 // has what it does with them.
 import { describe, expect, it, vi } from 'vitest'
 import { sharedNodeSessions } from '../../src/main/agent/app-node-sessions'
 import type { NodeSessionsDeps } from '../../src/main/agent/node-sessions'
+import { appMaskingStore } from '../../src/main/masking/store'
 import { vendorDriver } from '../../src/main/vendors/registry'
 
 const app = vi.hoisted(() => ({ deps: [] as unknown[], live: { unattended: false } }))
@@ -34,6 +35,8 @@ describe("the app's Node Sessions", () => {
     expect(fork?.copier('codex')).toBeUndefined()
     expect(fork?.live('runs')).toBe(app.live)
     expect(fork?.live('ended')).toBeUndefined()
+    // The one store the Sessions themselves mask with: another would drop what they wrote.
+    expect(fork?.tables).toBe(appMaskingStore())
   })
 
   it("keep and drop a Node's picks in one store", () => {

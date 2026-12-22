@@ -1,7 +1,9 @@
 # 304 — Fork from here копирует таблицу Masking
 
 Type: task
-Status: open
+Status: done 2026-12-22T22:45Z
+PR: #3296
+Branch: worfy-polish/304
 Blocked by: 301
 Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-22
 
@@ -26,15 +28,64 @@ Masking остаётся у прежнего id. В transcript-е копии с�
 ## Готово, когда
 
 - [ ] Contract test сначала воспроизводит следствия на Claude Code и на Codex, если его driver умеет fork.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: прежний placeholder в копии раскрывается, новое значение получает свободный номер, таблица источника не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: копия в папке без Project-а маскируется, как Resume (301).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: ошибка таблицы — отказ, без Node и без лишних файлов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Mutant-ы (не копируется; копируется ссылкой; ошибка проглочена) — test-ы красные.
+  - evidence: test-run pass · `python3 mut.py` 18 mutants, each run of the tests exit 1 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] `docs/features/masking.md` и `docs/features/sessions.md` говорят об этом.
+  - evidence: commit pass · docs: worfy-polish/304, line breaks of the two feature pages · - - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3295 · - - · 518294fb56244e282b5536992244f6053fd6dbbc
 
 ## Где в коде
 
 - `src/main/agent/node-sessions.ts` — `fork`
 - `src/main/masking/store.ts`
 - `src/main/agent/session/masking.ts`
+
+## Итог
+
+Дефект есть: все три следствия воспроизведены на Claude Code, test-ы на прежнем коде красные
+(`test/contract/session-fork-masking.test.ts`). Правило про чужие placeholder-ы второе следствие не закрывало: номер
+занимает только placeholder из текста, который прошёл через Masking, а историю копии worfy через него не проводит.
+Codex: driver не умеет fork, отказ прежний, таблица не создаётся.
+
+Теперь копия получает свою таблицу: прежний placeholder раскрывается, новое значение берёт свободный номер, в папке без
+Project-а копия маскируется, как Resume. Ошибка таблицы — отказ «The masked values of this Session could not be copied».
+
+Решения по местам, которые Ticket оставил:
+
+- **Источник, который идёт сейчас.** В памяти таблица ждёт, только пока у Session-и нет id, а без id её Node нельзя
+  выбрать для fork-а. С id каждое значение сохраняется в момент маскирования, поэтому сохранённая таблица и есть
+  последняя. Архивный источник — то же. У источника без таблицы копия её тоже не имеет, всё как раньше.
+- **Таблица копируется целиком**, даже если копия кончается раньше. Лишние значения лежат на той же машине в том же
+  файле, к модели не идут, а номера источника не выдаются заново. Обрезать значило бы искать в transcript-е, что ещё
+  нужно, и терять значение при ошибке.
+- **Строка о placeholder-ах для модели.** Копия может кончиться до сообщения, в котором она была, а непустая таблица
+  означала «строка уже дана». Поэтому первое маскированное сообщение копии несёт строку. Если в истории копии она уже
+  есть, модель увидит её второй раз; один раз на копию, и после рестарта она не повторяется.
+- **Порядок.** Таблица источника читается до копирования: не читается — не создано ничего. Затем transcript, таблица
+  копии, Node, процесс. Запись таблицы или Node не удались — driver удаляет transcript, который только что создал,
+  таблица и сохранённые настройки убираются, источник цел байт в байт.
+- **Почему transcript всё же удаляется.** Временный файл с переименованием тоже пришлось бы удалять из той же папки, и
+  для этого worker должен ждать ответа main. Удаляется только файл, который создал этот вызов: `fork-copy.ts` создаёт его
+  новым и чужой не берёт. Не удалился — строка в log-е без значений, причина отказа прежняя.
+- **Чистка.** Таблица копии сохранена заново, час её не трогают, дальше она живёт по transcript-у копии, а не источника.
+  Если после отказа таблицу не удалось убрать, transcript-а у неё нет, и та же чистка её заберёт (`FRESH_MS`).
+- **Повреждённая запись** таблицы (не читается или от более новой версии) — тоже отказ, а не «таблицы нет». Если же
+  повреждён весь файл, worfy, как и раньше, откладывает его и начинает пустой: тогда fork идёт как без таблицы.
+- **Секреты.** Значения не попадают ни в log, ни в текст ошибки, ни в события; test смотрит их все.
+
+Вне «Где в коде», с согласия Orchestrator-а: `src/main/vendors/history.ts` и `src/main/vendors/claude/history.ts` (id копии
+известен только после записи, а её путь знает только driver), `src/shared/ipc/sessions.ts` (текст отказа).
+
+Осталось: между записью transcript-а и таблицы проходят миллисекунды (по замеру reviewer-а 2 ms на 1 000 записей, 120 ms на 120 000). Linked machine, которая прочла бы историю копии ровно
+тогда, получит её по категориям Project-а, но не по таблице. Сбой запуска процесса после создания Node, как и раньше,
+оставляет Node закрытым; таблица у него есть.
+
+gate fast не запускался: полный run делает CI. Собранное приложение локально не открывалось.
