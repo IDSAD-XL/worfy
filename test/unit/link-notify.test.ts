@@ -13,6 +13,7 @@ import type { AgentEvent } from '../../src/shared/agent/events'
 import type { Frame } from '../../src/main/link/messages'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL } from '../app-url'
+import { NO_MASKING } from '../no-masking'
 import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ windows: [] as unknown[] }))
@@ -127,6 +128,7 @@ function notifications(machine: Machine, open: (note: Note) => void = () => unde
   const opened: Note[] = []
   const stop = installNotifications(
     {
+      ...NO_MASKING,
       observe: (each) => {
         listener = each
         return () => undefined
@@ -258,6 +260,27 @@ describe('a note of a Session of the Project machine on a Linked machine', () =>
     onA.event('s1', result('while on'))
     await until(() => onB.shown.length === 1)
     expect(onB.notes().map((note) => note.body)).toEqual(['while on'])
+  })
+
+  it('a note is made once for all the Linked machines that get it, and not at all while none does (worfy-polish ticket 272)', () => {
+    const sent: unknown[] = []
+    const levels: Record<string, 'all' | 'off'> = { b: 'off', c: 'off' }
+    const service = {
+      registerMessage: () => undefined,
+      linkedMachines: () => [{ id: 'b' }, { id: 'c' }],
+      settings: { levelOf: (id: string) => levels[id] },
+      isConnected: () => true,
+      sendMessage: (id: string, _message: unknown, payload: unknown) => sent.push([id, payload]),
+    }
+    const note = { title: 'alpha', body: 'Done', sessionId: 's1', projectRoot: null }
+    const make = vi.fn(() => note)
+    const link = new LinkNotes(service as unknown as ConstructorParameters<typeof LinkNotes>[0])
+    link.send(make)
+    expect(make).not.toHaveBeenCalled()
+    levels.b = levels.c = 'all'
+    link.send(make)
+    expect(make).toHaveBeenCalledTimes(1)
+    expect(sent).toEqual([['b', note], ['c', note]])
   })
 
   it('without a connection B gets nothing, and once connected again it gets no old note', async () => {
@@ -442,6 +465,7 @@ describe('the note of a Ticket that waits, over the link (worfy-pipeline ticket 
     const keys = new Map(projects.map((project) => [project.path, project.key]))
     const stop = installNotifications(
       {
+        ...NO_MASKING,
         observe: (each) => {
           listener = each
           return () => undefined
@@ -648,6 +672,7 @@ describe('the note of a Ticket over the link: whom it reaches, and the app\'s li
     const shown: TicketNote[] = []
     const stop = installNotifications(
       {
+        ...NO_MASKING,
         observe: (each) => {
           listener = each
           return () => undefined

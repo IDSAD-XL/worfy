@@ -154,6 +154,7 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
       if (id !== SESSION.id) throw new Error(`No Session ${id}`)
       return session
     },
+    find: (id: string) => (id === SESSION.id ? session : undefined),
     list: () => [{ sessionId: SESSION.id, cwd: session.cwd, state: 'idle' as const }],
     noteInput: () => undefined,
     masking: { settings: () => ({ level: 'secrets', ownWords: answers.ownWords }), store, copiesDir: join(root, 'masked') },
@@ -644,6 +645,51 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     expect((await b.linked('agent.answerQuestion', answer(['no such option']))).ok).toBe(true)
     expect((await b.window('agent.answerQuestion', answer([`the ${TOKEN}`]))).ok).toBe(true)
     expect(b.answered).toEqual([`the ${TOKEN}`, 'no such option', `the ${TOKEN}`].map((each) => ({ requestId: 'q1', picks: [{ selected: [each], other: null }] })))
+  })
+
+  describe('an answer typed on a Linked machine (worfy-polish ticket 272)', () => {
+    const typed = (other: string) => ({ sessionId: SESSION.id, requestId: 'q1', answers: [{ selected: [], other }] })
+    const placeholderOf = async (b: Bench): Promise<string> => {
+      const shown = JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))
+      return shown.match(/the (‹API_KEY_\d+›)/u)![1]!
+    }
+
+    it('reaches the agent with the value where it names one the question holds, as if it was typed here', async () => {
+      const b = await started()
+      b.answers.requests = [question]
+      const name = await placeholderOf(b)
+      expect((await b.linked('agent.answerQuestion', typed(`use ${name}, not ${keyPlaceholder}; ${name} is newer`))).ok).toBe(true)
+      expect((await b.window('agent.answerQuestion', typed(`use ${name}`))).ok).toBe(true)
+      expect(b.answered).toEqual([
+        { requestId: 'q1', picks: [{ selected: [], other: `use ${TOKEN}, not ${KEY}; ${TOKEN} is newer` }] },
+        // A window shows the values: what the person of this Machine types is theirs, whatever it looks like.
+        { requestId: 'q1', picks: [{ selected: [], other: `use ${name}` }] },
+      ])
+    })
+
+    it('keeps the placeholder of a value that is hidden from the agent: written so by the agent itself, or not in the question', async () => {
+      const b = await started()
+      b.answers.requests = [{ ...question, questions: [{ question: `Is ${keyPlaceholder} the live key?`, header: '', multiSelect: false, options: [{ label: 'yes', description: '', preview: null }] }] }]
+      const text = `${keyPlaceholder} is, mail ${emailPlaceholder}, ask ‹API_KEY_77›`
+      expect((await b.linked('agent.answerQuestion', typed(text))).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [], other: text }] }])
+    })
+
+    it('finds its value though the own word list changed since the question was shown', async () => {
+      const b = await started()
+      b.answers.ownWords = ['Nightjar']
+      b.answers.requests = [{ ...question, questions: [{ question: 'Tell Nightjar?', header: '', multiSelect: false, options: [{ label: 'Nightjar', description: '', preview: null }, { label: 'Kestrel', description: '', preview: null }] }] }]
+      expect(JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))).toContain('Tell ‹WORD_1›?')
+      b.answers.ownWords = ['Kestrel']
+      const answer = (selected: string[], other: string | null) => ({ sessionId: SESSION.id, requestId: 'q1', answers: [{ selected, other }] })
+      // Shown as a name then, shown as it is then: both reach the Session as the agent wrote them.
+      expect((await b.linked('agent.answerQuestion', answer(['‹WORD_1›'], '‹WORD_1› knows'))).ok).toBe(true)
+      expect((await b.linked('agent.answerQuestion', answer(['Kestrel'], null))).ok).toBe(true)
+      expect(b.answered).toEqual([
+        { requestId: 'q1', picks: [{ selected: ['Nightjar'], other: 'Nightjar knows' }] },
+        { requestId: 'q1', picks: [{ selected: ['Kestrel'], other: null }] },
+      ])
+    })
   })
 
   it('a label two options share once masked is refused, and the Session gets no guess', async () => {

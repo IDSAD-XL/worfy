@@ -877,7 +877,7 @@ export class ScheduledRuns {
           revision,
         })
       }
-      if (notify) this.deps.notify({ title: schedule.name, body: text, sessionId })
+      if (notify) this.deps.notify({ title: schedule.name, body: text, sessionId, ...(sessionId === null || project === null ? {} : { root: project.root }) })
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: could not tell of ${notice.kind}`, error)
     }

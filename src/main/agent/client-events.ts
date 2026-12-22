@@ -11,11 +11,16 @@
 // A `delta` is a piece of a text still being written, and a value may be cut between two of them, so no piece is masked
 // alone (LinkedBlocks): a Linked machine gets the text by whole lines, masked from the start of the block, the last line
 // held back. The `text` or `thinking` event that ends the block carries all of it.
+//
+// What is told of a Session outside its events goes the same way (worfy-polish ticket 272): an Ask, a notification, the
+// error on a view (textForLinked). Such a text stands in a line beside others, so when its masking fails the line still
+// goes, with NOT_SHOWN in the text's place.
 import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
-import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
+import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
@@ -26,7 +31,7 @@ import { EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, t
 export type Broadcast = (send: (target: EventTarget) => void) => void
 
 /** What the live Sessions of a registry are masked with. */
-export type MaskedSessions = Pick<SessionRegistry, 'get' | 'vendorOf' | 'masking'>
+export type MaskedSessions = Pick<SessionRegistry, 'get' | 'find' | 'vendorOf' | 'masking'>
 
 const record = (keep: readonly string[], nested: Readonly<Record<string, HistoryShape>> = {}): HistoryShape => ({ keep: new Set(keep), nested })
 /** The shape of an event only a live Session sends: what EVENT_SHAPE keeps, and `keep` and `nested` of its own. */
@@ -98,6 +103,67 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
   return masked
 }
 
+/** What a Linked machine reads in place of a text that could not be masked. */
+export const NOT_SHOWN = 'Not shown here: worfy could not mask this text'
+
+/** Whose text it is: the Session's id, null for a text of no Session, and its folder, which names the Project; null when not known. */
+export interface TextOwner {
+  id: string | null
+  cwd: string | null
+}
+
+/** Words of worfy's own around a text of someone else, which goes through `mask`. */
+export type Words = (mask: (text: string) => string) => string
+
+/**
+ * What masks a text of `owner`. A live Session's is masked as its events are, by the table in memory too while the
+ * Session has no id. A closed one's by the table the store keeps under its id, whichever Vendor's; a text of no Session
+ * by the detectors of the Project alone. What the detectors find in those two is not saved: no chat shows it.
+ */
+function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner: TextOwner): HistoryMasker {
+  const { id, cwd } = owner
+  const live = id === null ? undefined : sessions.find(id)
+  if (live !== undefined) return linkedMasking(sessions, live).masker
+  if (cwd === null) throw new Error('the folder of the Session is not known')
+  if (id?.startsWith('pending-') === true) throw new Error('the Session closed before it had an id, and its table went with it')
+  const { settings, store } = sessions.masking
+  const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
+  const table = tables.find((each) => Object.keys(each.snapshot().values).length > 0) ?? new PlaceholderTable()
+  return historyMaskers({ settings, store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: id ?? '' })
+}
+
+/** `words` about `owner` as a Linked machine gets them: the text in them masked, or NOT_SHOWN when that fails. */
+export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words: Words): string {
+  try {
+    if (!masks(sessions)) return words((text) => text)
+    const masker = maskerOf(sessions, owner)
+    const text = words((each) => masker.text(each))
+    masker.save()
+    return text
+  } catch (error) {
+    console.warn('[masking] a text was not sent to a Linked machine', error)
+    return NOT_SHOWN
+  }
+}
+
+/** The texts of a Session Node's or an Orchestrator's view that are not worfy's own. */
+interface ViewTexts {
+  error: string | null
+  statusBlock?: string | null
+  restart?: { at: number; reason: string } | undefined
+}
+
+/** `view` of the Session `owner` as a Linked machine gets it: its error, its status block and why a restart cut it off, masked. */
+export function viewForLinked<V extends ViewTexts>(sessions: MaskedSessions, owner: TextOwner, view: V): V {
+  const masked = (text: string): string => textForLinked(sessions, owner, (mask) => mask(text))
+  return {
+    ...view,
+    error: view.error === null ? null : masked(view.error),
+    ...(view.statusBlock == null ? {} : { statusBlock: masked(view.statusBlock) }),
+    ...(view.restart === undefined ? {} : { restart: { ...view.restart, reason: masked(view.restart.reason) } }),
+  }
+}
+
 /** The open requests of `session` as a Linked machine gets them. */
 export const requestsForLinked = (sessions: MaskedSessions, session: Session): OpenRequestEvent[] =>
   session.openRequests().map((request) => maskedForLinked(sessions, session, request, shapeOf(request)))
@@ -114,15 +180,33 @@ function fromLinked(sessions: MaskedSessions, session: Session, name: string, re
 }
 
 /**
- * The answers a Linked machine gave to the question request `requestId` with the labels the agent offered: it picked among
- * masked ones (requestsForLinked), and the Session takes only its own.
+ * `text` a person wrote on a Linked machine about `request`, with the real value in place of each placeholder that hid one
+ * there: the agent wrote that value in the request itself, so its answer gives it nothing new. A placeholder the agent
+ * wrote itself stands for a value hidden from it, and one the request does not show may do so: both stay.
+ */
+function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenRequestEvent, text: string): string {
+  if (!masks(sessions) || text.match(PLACEHOLDER) === null) return text
+  const { masker } = linkedMasking(sessions, session)
+  const shown = JSON.stringify(masker.masked(request, shapeOf(request)))
+  masker.save()
+  const written = JSON.stringify(request)
+  return text.replace(PLACEHOLDER, (placeholder) => (shown.includes(placeholder) && !written.includes(placeholder) ? (masker.valueOf(placeholder) ?? placeholder) : placeholder))
+}
+
+/**
+ * The answers a Linked machine gave to the question request `requestId` as the agent wrote the question: the labels it
+ * offered — the Linked machine picked among masked ones (requestsForLinked), and the Session takes only its own — and the
+ * values the typed answer names (openedAnswer).
  */
 export function picksFromLinked(sessions: MaskedSessions, session: Session, requestId: string, picks: readonly QuestionPick[]): QuestionPick[] {
   const request = session.openRequests().find((each) => each.requestId === requestId)
   if (request?.type !== 'question_request') return [...picks]
   return picks.map((pick, index) => {
     const labels = request.questions[index]?.options.map((option) => option.label) ?? []
-    return { ...pick, selected: pick.selected.map((label) => fromLinked(sessions, session, label, labels)) }
+    return {
+      selected: pick.selected.map((label) => fromLinked(sessions, session, label, labels)),
+      other: pick.other === null ? null : openedAnswer(sessions, session, request, pick.other),
+    }
   })
 }
 

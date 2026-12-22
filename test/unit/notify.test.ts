@@ -18,6 +18,7 @@ import type { StageSubscriber } from '../../src/main/workflow/stages'
 import type { WorkflowSubscriber } from '../../src/main/workflow/watch'
 import type { Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL } from '../app-url'
+import { NO_MASKING } from '../no-masking'
 
 const electron = vi.hoisted(() => ({
   shown: [] as { title: string; body: string }[],
@@ -399,7 +400,7 @@ describe('the Machine of a Project and its Linked machines (worfy-link ticket 13
     const opened: Note[] = []
     const notifier = new Notifier(
       { focused: () => focused, show: (note, click) => shown.push({ note, click }), open: (note) => opened.push(note), now: () => now },
-      { send: (note) => sent.push(note) },
+      { send: (note) => sent.push(note()), sessions: NO_MASKING },
     )
     return {
       notifier,
@@ -487,6 +488,7 @@ describe('Electron notifications', () => {
     withQuietWindows(undefined, () => {
       const stop = installNotifications(
         {
+          ...NO_MASKING,
           observe: (listener) => {
             listener('s1', result())
             electron.focused = {}
@@ -563,6 +565,7 @@ describe('Electron notifications', () => {
     const windowNotes: string[] = []
     const stop = installNotifications(
       {
+        ...NO_MASKING,
         observe: (each) => {
           sink = each
           return () => (sink = null)
@@ -602,7 +605,7 @@ describe('Electron notifications', () => {
 
   it('feeds the registry watchers’ live Sessions to the notifier until stopped', () => {
     const listeners = new Set<(root: string, live: readonly LiveSession[]) => void>()
-    const stop = installNotifications({ observe: () => () => undefined }, listeners, {
+    const stop = installNotifications({ ...NO_MASKING, observe: () => () => undefined }, listeners, {
       focused: () => false,
       show: (note) => electron.shown.push({ title: note.title, body: note.body }),
       open: () => undefined,
@@ -1441,7 +1444,7 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
     }
     const shown: TicketNote[] = []
     const deps = { focused: () => false, show: (note: TicketNote) => shown.push(note), open: vi.fn(), now: () => 1 }
-    const stop = installNotifications({ observe: () => () => undefined }, new Set(), undefined, undefined, { hub, projects: () => [{ path: ROOT }], deps })
+    const stop = installNotifications({ ...NO_MASKING, observe: () => () => undefined }, new Set(), undefined, undefined, { hub, projects: () => [{ path: ROOT }], deps })
     await Promise.resolve()
     await Promise.resolve()
     expect(hub.open).toHaveBeenCalledWith(ROOT, expect.objectContaining({ id: 'waits-notify' }))
@@ -1504,7 +1507,7 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
       appHubs.projects = [{ path: ROOT }]
       const deps = { focused: () => false, show: vi.fn(), open: vi.fn(), now: () => 1 }
       // The sources src/main/index.ts passes, over the app's hubs (both replaced by the mocks above).
-      const stop = installNotifications({ observe: () => () => undefined }, new Set(), undefined, undefined, { ...appWaitsSources(), deps })
+      const stop = installNotifications({ ...NO_MASKING, observe: () => () => undefined }, new Set(), undefined, undefined, { ...appWaitsSources(), deps })
       await vi.advanceTimersByTimeAsync(3 * 60_000)
       expect(appHubs.workflowOpens).toEqual([ROOT])
       expect(appHubs.stageOpens).toEqual([])
@@ -2046,7 +2049,7 @@ describe('a Ticket that waits, across the Linked machines (worfy-pipeline ticket
       machines: () => ({ self: 'Mac', linked: [] }),
     }
     const hub = { open: vi.fn(async (root: string) => model(root)), close: vi.fn(async () => true) }
-    const stop = installNotifications({ observe: () => () => undefined }, new Set(), undefined, link, { hub, projects: () => [], deps: { focused: () => false, show: () => undefined, open: () => undefined, now: () => 1 } })
+    const stop = installNotifications({ ...NO_MASKING, observe: () => () => undefined }, new Set(), undefined, link, { hub, projects: () => [], deps: { focused: () => false, show: () => undefined, open: () => undefined, now: () => 1 } })
     expect(handlers.size).toBe(1)
     stop()
     expect(handlers.size).toBe(0)

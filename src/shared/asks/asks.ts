@@ -165,7 +165,7 @@ export interface AskSourceRequest {
 export interface ProductTurn {
   /** The topic of the Session. */
   topic: string
-  /** The first lines of its last message. */
+  /** Its last message, whole: the Ask shows its first lines (firstLines). */
   lastMessage: string
   /** When its last turn ended; null while a turn goes on. */
   turnEndedAt: number | null
@@ -306,6 +306,28 @@ export function answerSent(sent: TicketAnswerSent | undefined, ticket: Pick<Tick
 /** How many Asks the owner owes: «N need you» on the Project card and on the Work tab. A «Sent» one is not counted. */
 export const needYouCount = (asks: readonly Pick<Ask, 'sent'>[]): number => asks.filter((ask) => ask.sent?.state !== 'sent').length
 
+/**
+ * How the text of an Ask is made for one reader (worfy-polish ticket 272). `words` gives the whole text, with what is not
+ * worfy's own in it — the agent's, a Ticket's, an error — passed through the function it takes: a Linked machine's list
+ * masks that (src/main/asks/linked.ts). The cut to ASK_TEXT_MAX comes after: a value cut in two would not be found.
+ */
+export type AskWords = (target: AskTarget, words: (mask: (text: string) => string) => string) => string
+
+/** The text as a window of this Machine shows it: as it is, cut. */
+const plainWords: AskWords = (_target, words) => clip(words((text) => text))
+
+/** How many lines of a Product Session's last message its Ask shows. */
+const PRODUCT_LINES = 3
+
+/** The first lines of a message that hold text, on one line. */
+export const firstLines = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .slice(0, PRODUCT_LINES)
+    .join(' ')
+
 /** A text cut to ASK_TEXT_MAX characters, with «…» when cut. */
 function clip(text: string): string {
   const chars = Array.from(text)
@@ -323,11 +345,14 @@ function statusTime(at: string | null | undefined): number | null {
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
-/** An Ask before its verb is set and its text cut. */
-type Draft = Omit<Ask, 'verb'>
+/**
+ * An Ask before its verb is set and its text made. A text that is a string is worfy's own words and reaches every reader
+ * as it is; any other is a function, which passes what others wrote through `mask` (AskWords).
+ */
+type Draft = Omit<Ask, 'verb' | 'text'> & { text: string | ((mask: (text: string) => string) => string) }
 
-/** The Asks of one Project, in the order of the list (see the table at the top). */
-export function asksOf(sources: AskSources): Ask[] {
+/** The Asks of one Project, in the order of the list (see the table at the top), their texts made by `words`. */
+export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[] {
   const drafts: Draft[] = []
   const push = (draft: Draft): number => drafts.push(draft)
 
@@ -337,22 +362,23 @@ export function asksOf(sources: AskSources): Ask[] {
         id: `session:${session.id}:request:${request.requestId}`,
         kind: request.type === 'question' ? 'session-question' : 'permission',
         title: session.title,
-        text: request.text,
+        text: (mask) => mask(request.text),
         since: request.at,
         target: { kind: 'session', sessionId: session.id, requestId: request.requestId },
         answerHere: true,
         sent: null,
       })
     }
-    if (session.error !== null) {
-      push({ id: `session:${session.id}:error`, kind: 'session-error', title: session.title, text: session.error.text, since: session.error.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
+    const { error, restart, product } = session
+    if (error !== null) {
+      push({ id: `session:${session.id}:error`, kind: 'session-error', title: session.title, text: (mask) => mask(error.text), since: error.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
     }
-    if (session.restart !== null) {
-      push({ id: `session:${session.id}:restart`, kind: 'session-cut-off', title: session.title, text: session.restart.reason, since: session.restart.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
+    if (restart !== null) {
+      push({ id: `session:${session.id}:restart`, kind: 'session-cut-off', title: session.title, text: (mask) => mask(restart.reason), since: restart.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
     }
-    if (session.product !== null && productWaits(session.product)) {
-      const { topic, lastMessage, turnEndedAt } = session.product
-      push({ id: `session:${session.id}:product`, kind: 'product-session', title: session.title, text: lastMessage === '' ? topic : `${topic}: ${lastMessage}`, since: turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
+    if (product !== null && productWaits(product)) {
+      const { topic, lastMessage, turnEndedAt } = product
+      push({ id: `session:${session.id}:product`, kind: 'product-session', title: session.title, text: (mask) => [mask(topic), firstLines(mask(lastMessage))].filter((part) => part !== '').join(': '), since: turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
     }
   }
 
@@ -364,12 +390,13 @@ export function asksOf(sources: AskSources): Ask[] {
     }
     const stop = last?.stop ?? null
     if (last !== null && stop !== null && stopAsks(stop.reason) && !sources.dismissedRuns.includes(last.id)) {
-      const words = STOP_REASON_WORDS[stop.reason]
+      const { detail } = stop
+      const reason = STOP_REASON_WORDS[stop.reason]
       push({
         id: `run:${last.id}:failed`,
         kind: 'run-failed',
         title: last.epic,
-        text: stop.detail === null || stop.detail === '' ? words : `${words}: ${stop.detail}`,
+        text: detail === null || detail === '' ? reason : (mask) => `${reason}: ${mask(detail)}`,
         since: stop.at,
         target: { kind: 'run', runId: last.id, epic: last.epic },
         answerHere: true,
@@ -381,7 +408,7 @@ export function asksOf(sources: AskSources): Ask[] {
         id: `ticket:${left.epic}/${nn(left.ticket)}:side-effects`,
         kind: 'side-effects',
         title: titleOf(sources.tickets, left.epic, left.ticket),
-        text: `Calls without a result: ${left.actions.join('; ')}`,
+        text: (mask) => `Calls without a result: ${left.actions.map(mask).join('; ')}`,
         since: left.at,
         target: { kind: 'ticket', epic: left.epic, num: left.ticket },
         answerHere: true,
@@ -405,7 +432,7 @@ export function asksOf(sources: AskSources): Ask[] {
       id: `ticket:${ticket.epic}/${nn(ticket.num)}:answer`,
       kind: 'ticket',
       title: ticket.title,
-      text: asked ?? `${ticket.epic} ${nn(ticket.num)} — ${ticket.title}`,
+      text: asked == null ? `${ticket.epic} ${nn(ticket.num)} — ${ticket.title}` : (mask) => mask(asked),
       since: statusTime(ticket.statusAt),
       target: { kind: 'ticket', epic: ticket.epic, num: ticket.num },
       answerHere: true,
@@ -426,7 +453,7 @@ export function asksOf(sources: AskSources): Ask[] {
         id: `schedule:${schedule.id}:paused`,
         kind: 'schedule-paused',
         title: schedule.name,
-        text: outcome?.kind === 'error' ? outcome.reason : 'Paused after 3 failed runs',
+        text: outcome?.kind === 'error' ? (mask) => mask(outcome.reason) : 'Paused after 3 failed runs',
         since: schedule.lastRun?.endedAt ?? schedule.lastRun?.plannedAt ?? null,
         target: { kind: 'view', view: 'schedules', scheduleId: schedule.id },
         answerHere: true,
@@ -456,7 +483,7 @@ export function asksOf(sources: AskSources): Ask[] {
   return drafts
     .map((draft, at) => ({ draft, at }))
     .sort((a, b) => rank(a.draft) - rank(b.draft) || bySince(a.draft, b.draft) || a.at - b.at)
-    .map(({ draft }) => ({ ...draft, verb: ASK_VERB_OF[draft.kind], text: clip(draft.text) }))
+    .map(({ draft }) => ({ ...draft, verb: ASK_VERB_OF[draft.kind], text: typeof draft.text === 'string' ? clip(draft.text) : words(draft.target, draft.text) }))
 }
 
 /** The place of a kind in the list: the questions and permission requests of Sessions share the first. */

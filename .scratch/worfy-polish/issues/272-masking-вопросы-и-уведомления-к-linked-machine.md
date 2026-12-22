@@ -1,7 +1,8 @@
 # 272 — Masking: вопросы агента и уведомления уходят на Linked machine без имён вместо значений
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T05:06Z
+Branch: worfy-polish/272
 Blocked by: —
 Source: review PR #3230 (audit-2026-12-21/11), 2026-12-22. Начинать после merge этого PR-а: он вводит общее место,
 где событие клиента маскируется.

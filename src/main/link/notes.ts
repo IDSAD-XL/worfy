@@ -15,7 +15,8 @@
 // The note is the service message `note` of the link (src/main/link/messages.ts), not an IPC
 // channel: it is not in the list of channels open to Linked machines (ipc-adapter.ts). It carries
 // what the banner says and which Session a click opens; the receiver takes the sender's Machine
-// from the connection, never from the message. A Machine that is not connected misses the note:
+// from the connection, never from the message. What it quotes of the agent is masked by the caller (notify.ts), which makes
+// the note only when a Machine gets it. A Machine that is not connected misses the note:
 // nothing is kept for it, so no old notification comes after it is back. A received note is shown
 // and goes no further: a Machine only sends notes about its own Sessions.
 //
@@ -89,11 +90,15 @@ export class LinkNotes implements NoteLink, TicketLink {
     })
   }
 
-  /** Sends `note` to every connected Linked machine this Machine shares its Projects with. */
-  send(note: SharedNote): void {
-    const payload = { title: note.title, body: note.body, sessionId: note.sessionId, projectRoot: note.projectRoot }
+  /** Sends the note `make` gives, asked once, to every connected Linked machine this Machine shares its Projects with. */
+  send(make: () => SharedNote): void {
+    let payload: SharedNote | undefined
     for (const machine of this.service.linkedMachines()) {
       if (this.service.settings.levelOf(machine.id) === 'off' || !this.service.isConnected(machine.id)) continue
+      if (payload === undefined) {
+        const { title, body, sessionId, projectRoot } = make()
+        payload = { title, body, sessionId, projectRoot }
+      }
       try {
         this.service.sendMessage(machine.id, noteMessage, payload)
       } catch (error) {

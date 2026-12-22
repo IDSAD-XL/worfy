@@ -47,7 +47,6 @@ import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
 import { appNow } from '../clock'
-import { emit } from '../ipc/index'
 import { layoutStore } from '../layout/store'
 import { projectHolds } from '../projects/holds'
 import { readProjectSettings } from '../projects/settings'
@@ -67,7 +66,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { everyClientSink } from './client-events'
+import { everyClientSink, sendToClients, viewForLinked } from './client-events'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
@@ -206,6 +205,18 @@ export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot:
   }
 }
 
+/**
+ * An Orchestrator's view as a Linked machine gets it (worfy-polish ticket 272): the error its Session stopped with and its
+ * status block, masked. Until its Session runs the view names none, and shows the status block of the one the Node keeps:
+ * that one's table masks it.
+ */
+export function orchestratorViewForLinked(view: OrchestratorView): OrchestratorView {
+  const project = projectStore().find(view.projectId)
+  const node = project === undefined || view.sessionId !== null ? undefined : layoutStore().get(project.id).layout.nodes.find((each) => each.id === view.nodeId)
+  const saved = node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
+  return viewForLinked(sharedRegistry(), { id: view.sessionId ?? saved, cwd: project?.path ?? null }, view)
+}
+
 /** The app's Orchestrators, made on first use. */
 export function sharedOrchestrators(): Orchestrators {
   if (shared === null) {
@@ -260,7 +271,7 @@ export function sharedOrchestrators(): Orchestrators {
         }
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.orchestrator(view))
-        toEveryWindow((target) => emit(target, orchestratorChanged, view))
+        sendToClients(toEveryWindow, orchestratorChanged, view, () => orchestratorViewForLinked(view))
       },
     })
   }

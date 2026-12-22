@@ -391,6 +391,11 @@ export class HistoryMasker {
     return shaped(value, shape, (text) => this.text(text))
   }
 
+  /** The real value behind `placeholder` in the Session's table, the values this masker found included; undefined for another's. */
+  valueOf(placeholder: string): string | undefined {
+    return this.table.valueOf(placeholder)
+  }
+
   /**
    * What its masking depends on besides the text: the table as it was made, the detectors' settings and the kept path.
    * Two maskers of one basis mask a text alike while neither table grew (grew): a caller may keep what one masked for the
