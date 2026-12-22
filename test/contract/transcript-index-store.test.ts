@@ -341,6 +341,106 @@ describe('the transcript index on disk', () => {
     expect(next.of(S1_FILE(claude)).length).toBeGreaterThan(0)
   })
 
+  // worfy-polish ticket 281: the first file that failed ended the save, and the rest were no longer known as unsaved.
+  it.each([0, 1, 2])('a saved file that cannot be written (number %i of three) stays unsaved, and the others are saved; the next flush writes it', async (failing) => {
+    const { claude, folder } = await savedOnce()
+    const files = join(folder, 'files')
+    const warnings: string[] = []
+    const next = saved(claude, folder, warnings)
+    await next.ask()
+    const project = join(claude, 'projects', '-work-acme-shop')
+    const grown = [S1_FILE(claude), join(project, S1, 'subagents', 'agent-u1.jsonl'), join(`${project}--claude-worktrees-05`, `${S5}.jsonl`)]
+    const targets = grown.map((file) => join(files, savedName(file, process.platform)))
+    const grow = async (id: string): Promise<void> => {
+      for (const file of grown) {
+        await appendFile(file, line(id))
+        await utimes(file, WRITTEN, WRITTEN)
+      }
+      await next.ask()
+    }
+    // A folder in the place of the saved file: no file is renamed over it, on any system.
+    const target = targets[failing]!
+    await rm(target)
+    await mkdir(join(target, 'in the way'), { recursive: true })
+    const texts = async (): Promise<string[]> => Promise.all(targets.filter((each) => each !== target).map((each) => readFile(each, 'utf8')))
+    const before = await texts()
+    await grow('msg_one')
+    next.index.flush()
+    const after = await texts()
+    for (const [index, text] of after.entries()) expect(text).not.toBe(before[index])
+    expect(warnings).toEqual([expect.stringMatching(new RegExp(`not saved, the next save tries again: ${basename(grown[failing]!)}: `, 'u'))])
+    expect((await readdir(files)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    // Again and again, with changes and without: no second line, and the others are saved still.
+    next.index.flush()
+    await grow('msg_two')
+    next.index.flush()
+    for (const [index, text] of (await texts()).entries()) expect(text).not.toBe(after[index])
+    expect(warnings).toHaveLength(1)
+
+    // Nothing changed since: the file is written because it was still unsaved.
+    removeTestTree(target)
+    next.index.flush()
+    next.index.close()
+    expect(warnings).toHaveLength(1)
+    const restarted = saved(claude, folder)
+    expect(await restarted.ask()).toEqual(await fromTheStart(claude))
+    expect(restarted.reads).toEqual([])
+  })
+
+  it('files that cannot be saved are one line in the log, and a file that fails anew after it was saved is another', async () => {
+    const name = `home-${++homes}`
+    const claude = await ledgerHome(base, name)
+    const folder = join(base, `${name}-index`)
+    const warnings: string[] = []
+    const first = saved(claude, folder, warnings)
+    await first.ask()
+    // A file in the place of the folder of the index: none of its files can be written.
+    await writeFile(folder, '')
+    first.index.flush()
+    first.index.flush()
+    expect(warnings).toEqual([expect.stringMatching(/^worfy: \d+ files of the transcript index were not saved, the next save tries again: /u)])
+    await rm(folder)
+    first.index.flush()
+    expect((await readdir(join(folder, 'files'))).length).toBeGreaterThan(4)
+    expect(warnings).toHaveLength(1)
+
+    const target = join(folder, 'files', savedName(S1_FILE(claude), process.platform))
+    await rm(target)
+    // Saved, it is not written again until it changes.
+    first.index.flush()
+    expect(await readdir(join(folder, 'files'))).not.toContain(basename(target))
+    await mkdir(join(target, 'in the way'), { recursive: true })
+    await appendFile(S1_FILE(claude), line('msg_grown'))
+    await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+    await first.ask()
+    first.index.flush()
+    first.index.close()
+    expect(warnings).toHaveLength(2)
+    expect(warnings[1]).toContain(`${S1}.jsonl`)
+  })
+
+  it('the saved file of a transcript out of the horizon that cannot be removed does not stop the save of the others', async () => {
+    const { claude, folder } = await savedOnce()
+    const files = join(folder, 'files')
+    const warnings: string[] = []
+    const next = new SavedIndex({ home: claude, folder, now: () => Date.parse(NOW) + HORIZON_MS, warn: (message) => warnings.push(message) })
+    // Every transcript is out of the horizon by now: nothing is loaded, all is read again, and every saved file goes.
+    const names = await readdir(files)
+    const stale = join(files, savedName(S1_FILE(claude), process.platform))
+    held.add(stale)
+    await next.otherProjects({ root: LEDGER_ROOT, since: '2026-01-01T00:00:00.000Z' }, 'linux')
+    for (const name of names) await writeFile(join(files, name), '{}')
+    next.flush()
+    const left = await readdir(files)
+    expect(left).toContain(basename(stale))
+    expect(left.length).toBeLessThan(names.length / 2)
+    expect(warnings.filter((text) => text.includes('not saved'))).toHaveLength(1)
+    held.clear()
+    next.flush()
+    next.close()
+    expect(await readdir(files)).toEqual(left.filter((name) => name !== basename(stale)))
+  })
+
   it('saves no parse of a file last written before HORIZON_MS', async () => {
     const claude = await ledgerHome(base, 'home-old')
     const folder = join(base, 'home-old-index')

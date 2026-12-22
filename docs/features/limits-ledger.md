@@ -215,6 +215,8 @@ its transcript is the same file (`dev:ino`); one that does not parse is moved to
 again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
 are removed at a start once older than 3 days. A file that cannot be removed (no permission, or open in another program on
 Windows) does not stop the read: a warning goes to the log, the other files are loaded, and the next start tries again.
+A file that cannot be saved does not stop the save of the others: it waits for the next save, with one line in the log
+until it is saved.
 Nothing is written in the Claude home.
 
 A last line with no line end is being written: it waits for its line end. When its file has not changed for a minute and
