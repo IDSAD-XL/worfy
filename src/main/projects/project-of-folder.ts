@@ -1,6 +1,6 @@
 // The Project of a folder: the one lookup of main (worfy-polish 292 and 296). A Session's cwd is in the Project whose
 // root holds it, or is a git worktree of the Project's repository that lies elsewhere. Which places still go by the path
-// alone, and why, is in the Ticket (.scratch/worfy-polish/issues/296-*.md, «Итог»).
+// alone, and why, is in the result section of the Ticket worfy-polish 296.
 //
 // One module, so one memory of removed worktrees for every place that asks. It starts no process and imports no feature
 // of the app, so every module of main can import it without a cycle.
