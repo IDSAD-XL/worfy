@@ -78,7 +78,7 @@ only with the real start. **Stop** (and Force stop) on a waiting run cancels it:
 untouched. **Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background
 tasks, journals them as `tasks-killed` with the reason `start-now`, and starts the run at once. The checks above run
 first, so Start now can also end the run with `start-refused`. The messages of the queue
-are not sent to the run: they come back, held, to the person's Session after the run
+are not sent to the run: they come back, held, to the person's Session after the run, also when worfy quits during it
 ([ADR-0099](../adr/0099-run-waits-for-orchestrator.md)).
 
 On the Canvas the status line of a waiting run has **Start now** and **Cancel** beside it. **Cancel** cancels the run at

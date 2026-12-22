@@ -1,7 +1,8 @@
 # 302 — Очередь человека, отложенная Start now, переживает выход из приложения
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T20:25Z
+Branch: worfy-polish/302
 Blocked by: 298
 Source: review PR #3286 (worfy-polish/298), сосед вне diff-а, 2026-12-22
 

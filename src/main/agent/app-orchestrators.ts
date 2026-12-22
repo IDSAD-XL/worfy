@@ -330,6 +330,7 @@ export function sharedOrchestrators(): Orchestrators {
         tellLiveSessions((live) => live.orchestrator(view))
         sendToClients(toEveryWindow, orchestratorChanged, view, () => orchestratorViewForLinked(view))
       },
+      setAside: (aside) => tellLiveSessions((live) => live.setAside(aside)),
     })
   }
   return shared
