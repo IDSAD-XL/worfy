@@ -284,8 +284,8 @@ function snapshotOf(json: unknown): EpicStatusSnapshot {
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
-/** The line suffix of a path in the trail section: `:12`, `:12-20`, `:12,30-31`. */
-const LINE_SUFFIX = /:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/
+/** The line suffix of a path in the trail section: `:12`, `:12-20`, `:12,30-31`; the hyphen may be a dash. */
+const LINE_SUFFIX = /:\d+(?:[-–—]\d+)?(?:,\d+(?:[-–—]\d+)?)*$/
 
 // shortcut: accepts the old Russian token, remove once harness/lib/input-words.json (trailReadOnly) no longer lists it.
 // A copy of the words of that file (test/unit/waves.test.ts compares them): this module imports no JSON (see storyEntry).

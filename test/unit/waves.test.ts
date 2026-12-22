@@ -135,6 +135,10 @@ describe('codeSection', () => {
     expect(trail('- `a/land:12-20`, `src/x.ts:7`, `src/x.ts:9`, `src/y.ts:12,30-31`, `:356`')).toEqual(['a/land', 'src/x.ts', 'src/y.ts'])
   })
 
+  it('drops a line suffix written with a dash, as a text editor or a person puts it (worfy-polish ticket 275)', () => {
+    expect(trail('- `src/main/reader.ts:12–20`, `src/b.ts:7,12–20,30-31`, `src/c.ts:3—9`', '- `docs/a–b.md`')).toEqual(['src/main/reader.ts', 'src/b.ts', 'src/c.ts', 'docs/a–b.md'])
+  })
+
   it('takes a span with a space, or with neither a slash nor a dot, for no file; a glob, a folder and a bare file name stay', () => {
     expect(trail('- `pnpm test src/a.ts`, `PR_FIELDS`, `land:12`', '- `test/quarantine/**`, `docs/x/`, `package.json`, `harness/bin/land`')).toEqual([
       'test/quarantine/**',
@@ -325,6 +329,23 @@ describe('ready wave', () => {
     ['src/{1..3}.ts', 'src/2.ts'],
     ['test/link.test.ts(x)', 'test/link.test.tsx'],
     ['src/@(a|b).ts', 'src/a.ts'],
+    // A group with a slash in it crosses folders (worfy-polish ticket 275), also beside other text and as braces without a list.
+    ['src/@(main/a|b).ts', 'src/main/a.ts'],
+    ['src/@(main/a|b).ts', 'src/b.ts'],
+    ['src/x@(/main|y)/a.ts', 'src/x/main/a.ts'],
+    ['src/{main/a}.ts', 'src/main/a.ts'],
+    // A group in a group.
+    ['src/@(a|@(b|c)).ts', 'src/c.ts'],
+    ['src/@(a|+(b|@(c|d))).ts', 'src/bd.ts'],
+    ['src/@(a|@(main/b|c)).ts', 'src/main/b.ts'],
+    // A path from the root of the repository, written with ./
+    ['./src/a.ts', 'src/a.ts'],
+    ['././src/a.ts', './src/a.ts'],
+    ['src/./a.ts', 'src/a.ts'],
+    ['./src/', 'src/a.ts'],
+    ['./src/*.ts', 'src/a.ts'],
+    ['./', 'src/a.ts'],
+    ['./', 'src/*.ts'],
   ])('filesOverlap: %s and %s share a file', (a, b) => {
     expect(overlap(a, b)).toBe(true)
   })
@@ -342,6 +363,13 @@ describe('ready wave', () => {
     ['src/a*.ts', 'src/b*.ts'],
     ['src/{a,b}.ts', 'src/{c,d}.ts'],
     ['src/*.ts', 'src/*.css'],
+    // What stands around a group still counts.
+    ['src/@(main/a|b)/x.ts', 'src/main/a/y.ts'],
+    ['src/@(a|@(b|c)).ts', 'src/c.css'],
+    ['src/@(a|@(b|c)).ts', 'src/main/c.ts'],
+    ['./src/a.ts', 'src/b.ts'],
+    ['../src/a.ts', 'src/a.ts'],
+    ['.src/a.ts', 'src/a.ts'],
   ])('filesOverlap: %s and %s share none', (a, b) => {
     expect(overlap(a, b)).toBe(false)
   })
@@ -354,6 +382,12 @@ describe('ready wave', () => {
     const wave = readyWave([ticket(1, { state: 'work', statusRaw: 'claimed', files: ['test/quarantine/**'] }), ticket(2, { files: ['test/quarantine/a.json', 'src/a.ts'] }), ticket(3, { files: ['src/b.ts'] })])
     expect(wave.ready.map((r) => r.num)).toEqual([3])
     expect(wave.waiting).toEqual([{ num: 2, reason: { kind: 'files', files: ['test/quarantine/a.json'], heldBy: [1] } }])
+  })
+
+  it('two Tickets that write one file in two ways do not go into one Wave (worfy-polish ticket 275)', () => {
+    const wave = readyWave([ticket(1, { files: ['src/@(main/a|b).ts'] }), ticket(2, { files: ['./src/main/a.ts'] }), ticket(3, { files: ['test/c.ts'] })])
+    expect(wave.ready.map((r) => r.num)).toEqual([1, 3])
+    expect(wave.waiting).toEqual([{ num: 2, reason: { kind: 'files', files: ['./src/main/a.ts'], heldBy: [1] } }])
   })
 
   it('takes a Ticket without a trail section and marks it', () => {
