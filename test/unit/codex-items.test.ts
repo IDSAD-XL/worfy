@@ -694,6 +694,11 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
       return [{ ...found!.request, params: { ...found!.request.params, ...params } } as CodexApprovalRequest, item]
     }
 
+    const moved = (movePath: string | null, path = 'a.md'): Approval => {
+      const item = { type: 'fileChange', id: 'patch_1', status: 'inProgress', changes: [{ path, kind: { type: 'update', move_path: movePath }, diff: '' }] } as unknown as ThreadItem
+      return [patch({})[0], item]
+    }
+
     /** Whether `later` opens a card of its own after `accepted` was accepted for the Session. */
     function asksAgain(accepted: Approval, later: Approval): boolean {
       const cards: string[] = []
@@ -728,6 +733,20 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
       expect(asksAgain(command({}), command({ networkApprovalContext: null }))).toBe(false)
     })
 
+    it('a request for network access as Codex 0.166.0 sends it, without a command and a folder: no answer for the Session', () => {
+      const network = { itemId: 'network#local#https#one.example#443#1', command: null, cwd: null, networkApprovalContext: { host: 'one.example', protocol: 'https' } }
+      const ask = approvalAsk(command(network)[0], undefined)
+      expect(ask).toMatchObject({ subject: 'a command (item network#local#https#one.example#443#1)', input: { command: null, cwd: null }, options: UNNAMED_OPTIONS })
+      expect(ask).not.toHaveProperty('remember')
+    })
+
+    it('a command: not in another environment', () => {
+      expect(asksAgain(command({ environmentId: 'one' }), command({ environmentId: 'one' }))).toBe(false)
+      expect(asksAgain(command({ environmentId: 'one' }), command({ environmentId: 'two' }))).toBe(true)
+      expect(asksAgain(command({ environmentId: null }), command({ environmentId: 'two' }))).toBe(true)
+      expect(asksAgain(command({ environmentId: undefined }), command({ environmentId: null }))).toBe(false)
+    })
+
     it('a command: not input to a command that runs; a request without a kind (an older Codex) is a command', () => {
       expect(asksAgain(command({ kind: 'command' }), command({ kind: 'writeStdin' }))).toBe(true)
       expect(asksAgain(command({ kind: undefined }), command({ kind: 'writeStdin' }))).toBe(true)
@@ -743,9 +762,18 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
       expect(asksAgain(patch({}), patch({}, ['a.md', 'c.md']))).toBe(true)
     })
 
+    it('a file change: not when a file moves to another place', () => {
+      expect(asksAgain(moved(null), moved(null))).toBe(false)
+      expect(asksAgain(moved(null), moved('/outside/b.md'))).toBe(true)
+      expect(asksAgain(moved('/outside/b.md'), moved('/outside/c.md'))).toBe(true)
+      expect(asksAgain(moved('/outside/b.md'), moved('/outside/b.md'))).toBe(false)
+      expect(asksAgain(moved('/outside/b.md'), moved(null))).toBe(true)
+    })
+
     it('never the other kind of approval, and never two lists of files that only read the same', () => {
       expect(asksAgain(command({ command: 'a.md' }), patch({}, ['a.md']))).toBe(true)
       expect(asksAgain(patch({}, ['a, b']), patch({}, ['a', 'b']))).toBe(true)
+      expect(asksAgain(moved(null, 'a,b'), moved('b,', 'a'))).toBe(true)
     })
   })
 

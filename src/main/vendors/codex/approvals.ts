@@ -56,7 +56,7 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 
 /**
  * What "Accept for this Session" of an approval remembers (PermissionAsk.remember): `parts`, which tell the
- * approval from another one. JSON keeps the parts apart, whatever text they hold.
+ * approval from another one. JSON keeps the parts apart, whatever text they hold, and writes an absent one as null.
  */
 const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(parts)
 
@@ -65,9 +65,10 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
  * `item/started` gave it — a file change request names no file itself, its item does.
  * - a command: the subject is the command; the input its command and folder. An answer for the Session remembers the
  *   kind (`command`, also when an older Codex names none, or `writeStdin`: input to a command that runs), the command,
- *   its folder and the host and protocol of a request for network access;
+ *   its folder and environment, and the host and protocol of a request for network access that names its command (one of
+ *   Codex 0.166.0 names none);
  * - a file change: the subject is the files, in the order the item lists them; the input the changes. An answer for the
- *   Session remembers the files and the folder it asks writes under (grantRoot).
+ *   Session remembers the files, where each one moves to (move_path) and the folder it asks writes under (grantRoot).
  * One whose command or files neither the request nor its item names (an item worfy never saw) is named by
  * its item's id, so no key the gate remembered answers it, and is offered no answer for the Session.
  */
@@ -81,11 +82,11 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
   if (request.method === 'item/commandExecution/requestApproval') {
     const command = text(request.params.command) ?? (item?.type === 'commandExecution' ? text(item.command) : null)
     const cwd = text(request.params.cwd) ?? (item?.type === 'commandExecution' ? text(item.cwd) : null)
-    const { kind, networkApprovalContext: network } = request.params
+    const { kind, environmentId, networkApprovalContext: network } = request.params
     return {
       ...common,
       subject: command ?? `a command (item ${request.params.itemId})`,
-      ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, network?.host ?? null, network?.protocol ?? null) }),
+      ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, environmentId, network?.host, network?.protocol) }),
       options: options(command !== null),
       toolName: 'commandExecution',
       input: { command, cwd },
@@ -95,11 +96,13 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
   }
   const changes = item?.type === 'fileChange' && Array.isArray(item.changes) ? item.changes : []
   const paths = changes.map((change) => change.path)
+  // Where each file is written: its path and, for an update that renames it, the new one.
+  const places = changes.map(({ path, kind }) => [path, kind.type === 'update' ? kind.move_path : null])
   const grantRoot = text(request.params.grantRoot)
   return {
     ...common,
     subject: paths.length > 0 ? paths.join(', ') : `file changes (item ${request.params.itemId})`,
-    ...(paths.length > 0 ? { remember: rememberKey('fileChange', paths, grantRoot) } : {}),
+    ...(paths.length > 0 ? { remember: rememberKey('fileChange', places, grantRoot) } : {}),
     options: options(paths.length > 0),
     toolName: 'fileChange',
     input: { changes },
