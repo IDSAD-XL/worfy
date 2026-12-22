@@ -54,7 +54,8 @@
 //   head     — the SHA of HEAD, or null;
 //   exit     — the exit code of this run (green 0, red 2, unverified 0 or 3, none 0);
 //   at       — the time of the run, UTC, ISO 8601 without fractions (2026-10-07T12:00:00Z);
-//   reason   — one line in English for "unverified" and "none", else null;
+//   reason   — one line in English for "unverified" and "none", and for any outcome when the worktree
+//              changed during the run (see `tree`), else null;
 //   total_ms — how long the run took, in whole milliseconds (see "The timings" below), or null
 //              when the run ended before the hook input was read;
 //   steps    — [{ step, package, script, ms, exit }]: each script the run started, in order;
@@ -64,7 +65,12 @@
 //   tree     — the fingerprint of what the worktree held as the run started: HEAD, uncommitted changes
 //              and untracked files git does not ignore (treeFingerprint in gate-paths.mjs), or null
 //              when there is none (no commit yet, or an untracked entry that cannot be read as a file,
-//              such as a nested git repository).
+//              such as a nested git repository). Null too when the worktree changed during the run: the
+//              gate counts the fingerprint again right before it writes the outcome down, and looks
+//              whether a file was written meanwhile, even with the same content — edited and put
+//              back, or written anew by a script. What the scripts saw is then unknown: `reason` says
+//              «the worktree changed during the run» and names the first such file, and no package
+//              of the run gets an entry in the green cache.
 // `run` and `tree` came later than the rest, under the same version: a reader that does not know
 // them reads the file as before. The file gate.sh writes without node carries neither.
 //
@@ -191,7 +197,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { cachedTimes, cacheTimeRecord, playwrightFailures, pruneLogs, runLogDir, stepLine, timingLine, writeScriptLog, writeTimings } from "./gate-log.mjs"
-import { endedBySignal, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag } from "./gate-paths.mjs"
+import { endedBySignal, firstWritten, gateConfigFile, gateStateDir, harnessHome, repositoryRoot, startedFileName, treeFingerprint, worktreeRoot, worktreeTag, writeStamps } from "./gate-paths.mjs"
 import { git as GIT } from "./eval-env.cjs"
 
 const WINDOWS = process.platform === "win32"
@@ -252,7 +258,9 @@ let changed = [] // paths changed relative to the merge-base, plus the worktree 
 let verdictFile = ""
 // The id of this run in the start marker and the verdict file, made as the tail of a temporary file name is.
 const RUN = `${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-let tree = null // the fingerprint of the worktree as the run started (treeFingerprint), for the verdict file
+let tree = null // the fingerprint of the worktree as the run started (treeFingerprint), for the verdict file; null once the worktree is found changed during the run
+let stamps = null // when each file of the worktree was last written, as the run started (writeStamps)
+let disturbed = null // why the verdict is not about the worktree as the run started, in English; set by `settle`
 let verdictWritten = false
 let head = null // the SHA of HEAD for the verdict file, read by `settle`
 let settled = false // the outcome is about to be written down: a signal no longer stops the run
@@ -292,6 +300,16 @@ async function stopIfTold(childSignal) {
 // holds even if the code between `settle` and the return of main ever waits for something.
 async function settle(exit) {
     head = gitText("rev-parse", "-q", "--verify", "HEAD") || null
+    if (tree !== null) {
+        // Both: the fingerprint tells a change that is still there, the time of the last write one
+        // that was undone before the run ended.
+        const same = treeFingerprint(repo) === tree
+        const written = firstWritten(repo, stamps)
+        if (!same || written !== null) {
+            tree = null
+            disturbed = `the worktree changed during the run${written === null ? "" : `: ${written}`}`
+        }
+    }
     await stopIfTold()
     outcomeCode = exit
     settled = true
@@ -377,6 +395,7 @@ const gitText = (...args) => {
 // Writes <state>/verdict-<tag>.json (see the header). A failed write changes nothing else: the
 // markers, the line and the code stay; the exit handler in main removes the previous file.
 function writeVerdict(outcome, exit, reason) {
+    const why = [reason, disturbed].filter(Boolean).join("; ")
     const verdict = {
         version: 1,
         outcome,
@@ -386,7 +405,7 @@ function writeVerdict(outcome, exit, reason) {
         head,
         exit,
         at: utcNow(),
-        reason: reason ? reason.replaceAll("\n", " ") : null,
+        reason: why ? why.replaceAll("\n", " ") : null,
         total_ms: totalMs ?? (began === null ? null : Math.round(performance.now() - began)),
         steps,
         cached: cachedSteps,
@@ -999,7 +1018,8 @@ async function main() {
     // The start marker, then what the worktree holds as the run starts: bin/verify tells by them a
     // run that began and wrote no verdict, and a verdict about other content than the worktree's now.
     writeStarted()
-    tree = treeFingerprint(repo)
+    stamps = writeStamps(repo)
+    tree = stamps && treeFingerprint(repo)
 
     const canon = repositoryRoot(repo)
     if (!canon) return 0
@@ -1235,7 +1255,9 @@ async function main() {
     await settle(failedLabels ? 2 : 0)
     // Only after `settle`: a run stopped before it writes no cache entry. And whatever the outcome:
     // a package whose scripts all passed is green for its fingerprint, even when another package
-    // of the same run is red.
+    // of the same run is red. A worktree that changed during the run gives no entry: its scripts may
+    // have seen other content than the fingerprint names, and the next run would call that green.
+    if (disturbed !== null) greens.length = 0
     // The time of each script goes next to the entry, for a later cache hit to print.
     for (const [cacheFile, fp, wsSteps] of greens) {
         writeMarker(cacheFile, `${fp}\n`)

@@ -1,7 +1,8 @@
 # 259 — Ответ gate-а в приложении по тем же правилам, что `bin/verify`, и fingerprint в конце run-а
 
 Type: bug
-Status: open
+Status: claimed 2026-12-22T03:34Z
+Branch: worfy-polish/259
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, Consider: gate.mjs
 (Opus) и src/main/gate/state.ts (Opus, вне diff-а).
@@ -66,4 +67,19 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Ep
 
 ## Итог
 
-Заполняется при закрытии.
+Приложение показывает green из файла только тогда, когда `bin/verify` ответил бы `green` и `current: true`.
+
+- **Правило — contract test, не общий модуль** (пункт 5). `treeFingerprint` в Harness ждёт git синхронно, main process так
+  нельзя; поэтому `src/main/gate/fingerprint.ts` считает то же асинхронно, а `test/contract/gate-verify-agreement.test.ts`
+  после настоящего run-а gate-а сравнивает оба ответа в 15 случаях. `harness/bin/verify` не менялся.
+- **Второго fingerprint-а мало.** Файл, изменённый и возвращённый до конца run-а, даёт два равных fingerprint-а. Поэтому gate
+  ещё запоминает размер и время записи каждого tracked и untracked файла и сверяет их в конце. Причина в verdict-е называет
+  первый такой файл. Цена: скрипт проверки, который на каждом run-е переписывает tracked файл тем же содержимым, не получит
+  current verdict, пока не перестанет это делать.
+- **Кэш green.** Run, во время которого worktree изменился, в кэш ничего не пишет: иначе следующий run ответил бы из кэша
+  green с `current: true` о содержимом, которого test-ы не видели.
+- **Transcript-ы.** Строка `[gate] green` считается, только если gate не оставил для worktree ни verdict-а, ни start marker-а
+  (gate старше этих файлов). Red и unverified из transcript-а читаются как раньше.
+- **Стоимость чтения.** git запускается только для green, у которого совпали HEAD и `run`: `git diff` и `git ls-files`
+  одновременно, main их не ждёт; `.git/index` они не переписывают (ADR-0110).
+- **Старый Harness.** Файл без `run` и `tree` читается: red и unverified показываются, green — нет, как у `bin/verify` (`stale`).

@@ -88,6 +88,16 @@ export function worktreeTag(worktree) {
 // {run, at} there as a run starts, and bin/verify compares it with the verdict file.
 export const startedFileName = (tag) => `started-${tag}.json`
 
+// The whole output of a git command in the worktree, or null when git failed or wrote more than the
+// limit. Throws when a signal ended git.
+const TREE_OUTPUT_MAX = 1024 ** 3
+function treeOutput(worktree, args, encoding) {
+    const run = spawnSync(git, ["-C", worktree, ...args], { encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: TREE_OUTPUT_MAX, windowsHide: true })
+    if (run.error?.code === "ENOBUFS") return null
+    if (run.signal) throw endedBySignal(`git ${args.join(" ")}`, run.signal)
+    return run.status === 0 ? run.stdout : null
+}
+
 // The fingerprint of what the worktree holds now: HEAD, every uncommitted change to a tracked file
 // (staged or not, a deletion too) and every untracked file git does not ignore, with its content —
 // what the cache of green runs hashes per package (gate.mjs, fingerprint), here for the whole
@@ -101,14 +111,10 @@ export const startedFileName = (tag) => `started-${tag}.json`
 // verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
 // has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
-const TREE_OUTPUT_MAX = 1024 ** 3
+// The worfy app counts the same fingerprint with a git it does not wait for (src/main/gate/fingerprint.ts);
+// test/contract/gate-verify-agreement.test.ts holds the two together.
 export function treeFingerprint(worktree) {
-    const out = (args, encoding) => {
-        const run = spawnSync(git, ["-C", worktree, ...args], { encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: TREE_OUTPUT_MAX, windowsHide: true })
-        if (run.error?.code === "ENOBUFS") return null
-        if (run.signal) throw endedBySignal(`git ${args.join(" ")}`, run.signal)
-        return run.status === 0 ? run.stdout : null
-    }
+    const out = (args, encoding) => treeOutput(worktree, args, encoding)
     const head = out(["rev-parse", "--verify", "--quiet", "HEAD"], "utf8")?.trim()
     if (!head) return null
     const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--"], "buffer")
@@ -136,6 +142,31 @@ export function treeFingerprint(worktree) {
         hash.update(content)
     }
     return hash.digest("hex")
+}
+
+// When a file was last written: its size and modification time. Empty for one that is gone, and for a
+// folder (a submodule, a nested repository), whose time says nothing of the files in it.
+function writeStamp(file) {
+    try {
+        const info = fs.lstatSync(file, { bigint: true })
+        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs}`
+    } catch {
+        return ""
+    }
+}
+
+// The write stamps of every tracked file and every untracked one git does not ignore, by path; null
+// when git does not answer. A file edited and put back as it was has the content of before, so two
+// fingerprints do not tell, but another time: firstWritten finds it. Throws when a signal ended git.
+export function writeStamps(worktree) {
+    const files = treeOutput(worktree, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], "utf8")
+    return files === null ? null : new Map(files.split("\0").filter(Boolean).map((file) => [file, writeStamp(path.join(worktree, file))]))
+}
+
+// The first of these files written or removed since its stamp was taken, or null.
+export function firstWritten(worktree, stamps) {
+    for (const [file, stamp] of stamps) if (writeStamp(path.join(worktree, file)) !== stamp) return file
+    return null
 }
 
 // The path the registry knows a repository by: the folder that holds its common git directory.

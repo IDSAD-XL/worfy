@@ -5,6 +5,7 @@
 #   - each path of gate.mjs: green (a fresh run and a cache hit), red, environment unavailable
 #     (the message of sh and the one of cmd.exe, a package manager that is not installed), the
 #     registry resolver crashed, not registered, the plan resolver crashed, nothing ran;
+#   - the worktree changed while the run went, also when it is back as it was: no `tree`, no cache entry;
 #   - what must not turn green: a red run repeated with no change, the second script of a
 #     profile and the second package of the plan failing, a package manager that cannot be
 #     started, an edit of a tracked file after a green run;
@@ -58,6 +59,50 @@ verdict "the same content again -> the same tree, another run" "$R" '.tree == $t
 touched
 out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 verdict "an untracked file changed -> another tree" "$R" '.tree != $tree and (.tree | test("^[0-9a-f]{40}$"))' --arg tree "$tree1"
+
+# --- 1c. The worktree changed during the run: a verdict without `tree` --------------------------------
+# The scripts of such a run may have seen other content than the fingerprint names, also when the
+# content is back before the run ends, or right after it. The outcome stays; `tree` is null and
+# `reason` says why, so bin/verify never takes the verdict for current, and the green cache gets no
+# entry: the next run runs the scripts again.
+VERIFY="$HOOKS/../bin/verify"
+# during <description> <what bash runs after the gate> <jq condition> [jq args...]: a run whose script is
+# $T/script.cjs, then the verdict file (outcome green, the condition), then bin/verify, once the
+# worktree is back as it was: stale.
+during() {
+    local d="$1" back="$2" cond="$3" answer; shift 3
+    touched; mode js
+    out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+    mode ok
+    verdict "$d -> green, no tree, the reason" "$R" '.outcome == "green" and .exit == 0 and .tree == null and ('"$cond"')' "$@"
+    eval "$back"
+    answer="$(node "$VERIFY" --json -C "$R" 2>/dev/null)"
+    if printf '%s\n' "$answer" | jq -e '.outcome == "stale" and .current == false' >/dev/null 2>&1; then ok "$d -> bin/verify: stale"
+    else bad "$d: bin/verify stale expected: ${answer:0:300}"; fi
+}
+cat >"$T/script.cjs" <<'EOF'
+require("node:fs").appendFileSync("package.json", "\n")
+EOF
+during "a tracked file edited during the run and returned after it" 'git -C "$R" checkout -q -- package.json' \
+    '.reason == "the worktree changed during the run: package.json"'
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("package.json")
+fs.appendFileSync("package.json", "\n")
+fs.writeFileSync("package.json", was)
+EOF
+during "a tracked file edited and returned during the run" : '.reason == "the worktree changed during the run: package.json"'
+mode ok
+out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "$out" != *"(cache)"* ]]; then ok "the run after it runs the scripts again, not the cache"
+else bad "the run after a changed worktree: a fresh run expected (rc=$rc, out: ${out:0:300})"; fi
+if node "$VERIFY" --json -C "$R" >/dev/null 2>&1; then ok "a run that left the worktree alone -> bin/verify: green, current"
+else bad "a run that left the worktree alone: $(node "$VERIFY" --json -C "$R" 2>&1 | head -c 300)"; fi
+# No file is written here, only HEAD moves: the second fingerprint alone tells it.
+cat >"$T/script.cjs" <<'EOF'
+require("node:child_process").execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "during"])
+EOF
+during "a commit made during the run and taken back after it" 'git -C "$R" reset -q --soft HEAD~1' '.reason == "the worktree changed during the run"'
 
 # --- 1a. No commit yet: no fingerprint, so never a cache hit -----------------------------
 # A project right after `git init` has no HEAD: its fingerprint is empty, there is no cache file,
