@@ -12,10 +12,12 @@
 // - A live Run with a Wave that names no Session is tailed too: the times of its prompt are searched near the Wave's
 //   start (src/main/flight-recorder/wave-prompts.ts), and no transcript but the Run's own is kept. One whose files did
 //   not change is not computed again (`facts`): its answer has a version, which grows with the lines read.
-// - A Run that is over is read whole, each transcript from its start.
+// - A Run that is over is read whole, each transcript of it from its start, compacted as it is streamed. For a Wave that
+//   names no Session the times of its prompt are searched near its start, as for a live Run.
 // - The ledger's answer is kept by its version (RunSource) and serves every question of that version or an earlier one: a
-//   Run that is over is read once while its Journal stays the same and the worker lives, a live one at most once per read
-//   of the ledger, whatever number of questions that read asks and whatever other reads go on beside it.
+//   Run that is over is read once while its Journal stays the same, the worker lives and it is among the last
+//   ENDED_RUNS_KEPT asked for, a live one at most once per read of the ledger, whatever number of questions that read asks
+//   and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
 import { readNewLines, type TailCursor } from '../claude-home/tail'
@@ -28,6 +30,16 @@ import { plainAgentFs, type AgentFs } from './transcript-index/agents'
 
 /** How long a live Run's files are trusted to be as the index keeps them, with no event telling otherwise. */
 export const LOOK_AGAIN_MS = 60_000
+
+/**
+ * How many Runs that are over keep their answer, the last ones asked for. A read of the ledger asks for every Run of its
+ * period, for each first by readRun and then by ledgerView, and the longest period is a Month: 64 is two Runs on each of
+ * its days. An answer holds a record per model response of its Run, so with no limit the worker's memory grew with every
+ * period looked at.
+ * shortcut: a period with more Runs than this reads each of them anew for both questions, redo with a pin for the Runs of
+ * the read going on once a Project has such a Month.
+ */
+export const ENDED_RUNS_KEPT = 64
 
 /** The files of the Runs as the readers here see them. */
 export interface RunFs extends AgentFs {
@@ -176,7 +188,7 @@ const thread = (): string => `${Date.now().toString(36)}-${Math.random().toStrin
 export class RunReads {
   /** The tails of the live Runs, by Journal file. */
   private readonly tails = new Map<string, Tail>()
-  /** The ledger's last answer of each Run, by Journal file. */
+  /** The ledger's last answer of each Run, by Journal file, the one asked for last at the end. */
   private readonly answers = new Map<string, { version: number; live: boolean; answer: Promise<RunTranscripts> }>()
   private readonly fs: RunFs
   private readonly thread = thread()
@@ -189,9 +201,15 @@ export class RunReads {
   /** What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. */
   read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     const known = this.answers.get(source.file)
-    if (known !== undefined && known.version >= source.version) return known.answer
+    this.answers.delete(source.file)
+    if (known !== undefined && known.version >= source.version) {
+      this.answers.set(source.file, known)
+      return known.answer
+    }
     const answer = this.compute(source, platform)
     this.answers.set(source.file, { version: source.version, live: source.live, answer })
+    const ended = [...this.answers].filter(([, { live }]) => !live)
+    for (const [file] of ended.slice(0, Math.max(0, ended.length - ENDED_RUNS_KEPT))) this.answers.delete(file)
     answer.catch(() => {
       if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
     })
@@ -203,11 +221,11 @@ export class RunReads {
     return this.ofTail(file, this.tailAt(file), run, platform)
   }
 
-  /** What the transcripts of a Run hold, read whole; the prompts of its Waves searched near their starts. Nothing is kept. */
+  /** What the transcripts of a Run hold, read whole and compacted; the prompts of its Waves searched near their starts. Nothing is kept. */
   whole(run: TranscriptRun, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.fs.begin?.()
     const prompts = new WavePrompts(this.fs, this.options.tail)
-    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, readLines: streamLines, prompts: (prompt) => prompts.times(prompt) })
+    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, prompts: (prompt) => prompts.times(prompt) })
   }
 
   /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */
@@ -231,7 +249,7 @@ export class RunReads {
   private async compute({ file, live, run }: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     if (!live) {
       this.tails.delete(file)
-      return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform })
+      return this.whole(run, platform)
     }
     const tail = this.tailAt(file)
     tail.ledger = true

@@ -1,7 +1,8 @@
 # 07 — Законченный Run читается по prompt-ам Wave-ов и через `TranscriptCompactor`
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:22Z
+Branch: audit-2026-12-21-07
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находки transcript-2, transcript-3, transcript-6
 

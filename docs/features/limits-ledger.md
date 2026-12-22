@@ -161,7 +161,7 @@ the forecast does not use it.
 | `src/main/usage/other-projects.ts` | The responses of the other folders of the Claude home: numbers only, no names. |
 | `src/main/usage/live.ts` | The Codex responses worfy saw live, in memory for 8 days. |
 | `src/main/usage/service.ts` | `LedgerService`: the sources only the main process reads (the Canvas, the runs' journals, `limits.json`, `usage.json`, the Bindings), sent as a question. |
-| `src/main/usage/run-reads.ts` | The transcripts of the runs, read where the ledger is counted: a live run's tailed, a run that is over read whole once. |
+| `src/main/usage/run-reads.ts` | The transcripts of the runs, read where the ledger is counted: a live run's tailed, a run that is over read whole once, the answers of the last 64 of them kept. |
 | `src/main/usage/ledger-view.ts` | The scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss, counted from a question and the transcripts: in the transcript index's worker in the app. |
 | `src/shared/ipc/ledger.ts`, `src/main/ipc/ledger.ts` | The channels `ledger.read` and `ledger.cache`, and the shape of their answers. |
 | `src/renderer/flight-recorder/LimitsBlock.tsx` | Where the Limits went in Run history. |
@@ -222,9 +222,11 @@ transcript read to its end (`.jsonl`) and the small `.meta.json` of each Subagen
 changed; with no file of the run changed its transcripts are not read again. They are kept while the run goes on, even
 through reads of a period it is not in, and let go when the run stops, when its journal is deleted or when its read
 fails. A worker that dies takes them with it, and the next read starts over from the files' start, so no line is lost or
-counted twice. A run that is over is read whole once, and that answer is kept while its journal stays the same and the
-worker lives. Reads of several scopes at once read a live run at most once each. A live run with a Wave that names no
-Session is tailed too. A read of a scope asked again while it is still being counted, and so `ledger.cache`
+counted twice. A run that is over is read whole once, each line cut down to what the ledger needs as it is read, and that
+answer is kept while its journal stays the same, the worker lives and the run is among the last 64 finished ones asked
+for. Reads of several scopes at once read a live run at most once each. A live run with a Wave that names no
+Session is tailed too; for such a Wave of any run the prompt is searched near the Wave's start, and no transcript
+without it is read whole. A read of a scope asked again while it is still being counted, and so `ledger.cache`
 for one Session, waits for that read and gets its answer.
 
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads. The
@@ -246,7 +248,7 @@ limit.
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
 | `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
-| `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a transcript with no change is not opened; two scopes read at once count each line once. |
+| `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a transcript with no change is not opened; two scopes read at once count each line once. A run that is over: only the transcript with its Wave's prompt is read whole, it is cut down while it is streamed, and one answer more than the limit lets the oldest go. |
 | `test/contract/ledger-app-signals.test.ts` | The app's ledger reads the Binding signals of the transcript the worker named, and looks none up. |
 | `test/contract/main-thread-budget.test.ts` | The ledger of the heavy user with a live run, through the worker, within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |
 | `test/unit/limits-share.test.tsx` | The chips' words, and how often a turn's end reads the snapshot. |

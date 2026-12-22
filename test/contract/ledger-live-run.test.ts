@@ -7,7 +7,9 @@
 // - the same numbers as the path before the ticket (ledger-before-09.ts), in every scope, while the Run's files grow,
 //   are cut shorter, are replaced and the Run ends; and the same Work track;
 // - a worker that dies between two reads or in the middle of one: no line is lost or counted twice;
-// - a Run's file with no change told by the file system is not opened again.
+// - a Run's file with no change told by the file system is not opened again;
+// - a Run that is over (audit-2026-12-21 ticket 07): of the folder only the transcripts with its Waves' prompts are read
+//   whole, a transcript is compacted while it is streamed, and the answers of the last Runs only are kept.
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
@@ -19,7 +21,9 @@ import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import type { LedgerQuestion, RunSource } from '../../src/main/usage/ledger-view'
 import { LiveUsage } from '../../src/main/usage/live'
-import { RunReads } from '../../src/main/usage/run-reads'
+import { readRunTranscripts, streamLines, TranscriptCompactor } from '../../src/main/flight-recorder/transcripts'
+import { PROBE_BYTES } from '../../src/main/flight-recorder/wave-prompts'
+import { ENDED_RUNS_KEPT, RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
 import { inThread, WorkerIndex } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
@@ -37,6 +41,8 @@ import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 
 /** The files this thread opened to read, by every way the readers of transcripts use. */
 const opened = vi.hoisted(() => [] as string[])
+/** The files of them streamed whole, with their streams. */
+const streamed = vi.hoisted(() => [] as { path: string; stream: { bytesRead: number } }[])
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   const open: typeof real.open = (path, ...rest) => (opened.push(String(path)), real.open(path, ...rest))
@@ -45,7 +51,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
-  const createReadStream = ((path: never, ...rest: never[]) => (opened.push(String(path)), (real.createReadStream as (...each: never[]) => unknown)(path, ...rest))) as unknown as typeof real.createReadStream
+  const createReadStream = ((path: never, ...rest: never[]) => {
+    opened.push(String(path))
+    const stream = (real.createReadStream as (...each: never[]) => { bytesRead: number })(path, ...rest)
+    streamed.push({ path: String(path), stream })
+    return stream
+  }) as unknown as typeof real.createReadStream
   return { ...real, default: { ...real, createReadStream }, createReadStream }
 })
 
@@ -418,6 +429,91 @@ describe('the reads of a Run where the index runs', () => {
     const [first, second] = await Promise.all([reads.read(source(3), 'linux'), reads.read(source(4), 'linux')])
     expect(second).toEqual(first)
     expect(second).toEqual(await new RunReads({ env: { WORFY_CLAUDE_HOME: claude } }).read(source(1), 'linux'))
+  })
+})
+
+describe('a Run that is over', () => {
+  const TEXT = '/worfy:epic-wave tickets 05 of epic shop'
+  /** A tool result as Claude Code writes it: of all its text the facts need nothing. */
+  const toolOutput = (session: string, at: number, chars: number): string =>
+    `${JSON.stringify({ type: 'user', sessionId: session, cwd: LEDGER_ROOT, timestamp: new Date(at).toISOString(), isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_read', content: 'x'.repeat(chars) }] } })}\n`
+
+  it('whose Wave names no Session reads whole only the transcript with the prompt of the Wave, and gives what a read of all of them gives', async () => {
+    const started = Date.parse('2026-03-03T09:00:00.000Z')
+    await appendFile(transcript(S1), `${JSON.stringify({ type: 'user', sessionId: S1, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: TEXT } })}\n`)
+    // Six more transcripts of the Project, over 1 MB each: 160 records of 8 KB, three hours apart, the Wave in their middle.
+    const others = Array.from({ length: 6 }, (_, n) => transcript(`ffff000${n}-0000-4000-8000-000000000077`))
+    for (const [n, file] of others.entries()) await put(file, Array.from({ length: 160 }, (_each, at) => toolOutput(`ffff000${n}`, started + (at - 80) * 3 * 3_600_000, 8_000)).join(''))
+    const ended = source(1, false)
+    const run = { ...ended.run, waves: ended.run.waves.map((wave) => ({ ...wave, session: undefined, text: TEXT })) }
+    const all = await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', readLines: streamLines })
+    expect(all.usage.length).toBeGreaterThan(3)
+
+    const bytes = new Map<string, number>()
+    const reads = new RunReads({
+      env: { WORFY_CLAUDE_HOME: claude },
+      tail: async (file, cursor, options) => {
+        const chunk = await readNewLines(file, cursor, options)
+        bytes.set(file, (bytes.get(file) ?? 0) + chunk.bytesRead)
+        return chunk
+      },
+    })
+    streamed.length = 0
+    expect(await reads.read({ ...ended, run }, 'linux')).toEqual(all)
+    expect(streamed.map(({ path }) => path).filter((path) => path.endsWith('.jsonl'))).toEqual([transcript(S1), subagentFile(S1, 'u1')])
+    // Of the others a few looks near the Wave's start.
+    for (const file of others) {
+      expect((await stat(file)).size).toBeGreaterThan(16 * PROBE_BYTES)
+      expect(bytes.get(file)).toBeLessThanOrEqual(4 * PROBE_BYTES)
+    }
+  })
+
+  it('is compacted while its transcript is streamed: the raw lines read and not compacted yet are a small part of the file', async () => {
+    await appendFile(transcript(S1), Array.from({ length: 800 }, (_, n) => toolOutput(S1, Date.parse('2026-03-03T09:50:00.000Z') + n, 20_000)).join(''))
+    const { size } = await stat(transcript(S1))
+    expect(size).toBeGreaterThan(16_000_000)
+    streamed.length = 0
+    let taken = 0
+    let compacted = 0
+    let ahead = 0
+    const line = TranscriptCompactor.prototype.line
+    const spy = vi.spyOn(TranscriptCompactor.prototype, 'line').mockImplementation(function (this: TranscriptCompactor, raw) {
+      const reading = streamed.at(-1)!
+      if (reading.path === transcript(S1)) {
+        ahead = Math.max(ahead, reading.stream.bytesRead - taken)
+        taken += Buffer.byteLength(raw) + 1
+        compacted++
+      }
+      return line.call(this, raw)
+    })
+    try {
+      await new RunReads({ env: { WORFY_CLAUDE_HOME: claude } }).read(source(1, false), 'linux')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(compacted).toBeGreaterThan(800)
+    expect(taken).toBe(size)
+    expect(ahead).toBeLessThan(size / 8)
+  })
+
+  it('keeps its answer among those of the last Runs asked for: one more lets the oldest go, never a live one', async () => {
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude } })
+    const ask = (name: string, isLive = false) => {
+      const of = source(1, isLive)
+      return reads.read({ ...of, file: name, run: { ...of.run, waves: [] } }, 'linux')
+    }
+    const going = ask('live', true)
+    const answers = Array.from({ length: ENDED_RUNS_KEPT }, (_, n) => ask(`run-${n}`))
+    // All of them are kept; asked for again, run-0 is the last one asked for and run-1 the oldest.
+    for (let n = 1; n < ENDED_RUNS_KEPT; n++) expect(ask(`run-${n}`)).toBe(answers[n])
+    expect(ask('run-0')).toBe(answers[0])
+    const more = ask('one more')
+    expect(ask('one more')).toBe(more)
+    expect(ask('run-0')).toBe(answers[0])
+    expect(ask('run-2')).toBe(answers[2])
+    expect(ask('live', true)).toBe(going)
+    expect(ask('run-1')).not.toBe(answers[1])
+    await Promise.all([going, more, ...answers])
   })
 })
 
