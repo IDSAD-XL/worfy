@@ -233,7 +233,7 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
     })
     expect(text('4111-1111-1111-1111, 4111111111111111 and 4111 1111 1111 1111')).toBe('‹CARD_1›, ‹CARD_1› and ‹CARD_1›')
     expect(text('call +1-415-555-2671 or 1.415.555.2671')).toBe('call ‹PHONE_1› or ‹PHONE_1›')
-    expect(text('iban GB82WEST12345698765432.')).toBe('iban ‹IBAN_1›.')
+    expect(text('iban GB82WEST12345698765432, gb82 west 123456 987654 32.')).toBe('iban ‹IBAN_1›, ‹IBAN_1›.')
     // The digits inside a longer number are another number.
     expect(text('id 94111111111111111, 41111111111111112')).toBe('id 94111111111111111, 41111111111111112')
   })
