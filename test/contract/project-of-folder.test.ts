@@ -102,6 +102,18 @@ describe('a worktree removed since its Project was found', () => {
     expect(projectOfFolder([{ path: repo }], beside)).toEqual({ path: repo })
   })
 
+  it('keeps it for a folder of the worktree that a Session made a repository of', () => {
+    const repo = repository('repo')
+    const inside = join(worktree(repo, 'beside'), 'sample')
+    mkdirSync(inside)
+    expect(projectOfFolder([{ path: repo }], inside)).toBeDefined()
+    git(inside, 'init', '-q')
+    expect(projectOfFolder([{ path: repo }], inside)).toEqual({ path: repo })
+    // With the worktree gone the folder is that repository and nothing else.
+    removeTestTree(join(root, 'beside', '.git'))
+    expect(projectOfFolder([{ path: repo }], inside)).toBeUndefined()
+  })
+
   it.each([
     ['a new repository', () => repository('beside')],
     ['a worktree of another repository', () => worktree(repository('other'), 'beside')],

@@ -751,9 +751,9 @@ When that Project cannot be opened, an error toast says why.
   start a new process. Interrupt and a model change also go to the running query.
 - **A Session's Project comes from its folder.** It is the Project whose root holds the folder, of nested ones the
   deepest; for a folder outside every root, the one whose repository it is a git worktree of, wherever that worktree
-  lies. A separate clone of the repository is not the Project. The Habits, Masking, the Vendor account and its Limits,
-  the Integrations, the folder of the attachments, an Autopilot command typed in the chat, the Assistant's items and
-  "Needs you" all go by it. The worktree's own files say which repository it is of, so no git process runs. A Session
+  lies. A separate clone of the repository is not the Project. The Habits, Masking, the Limits of the Project's Vendor
+  account and a change of that account, the Integrations, the folder of the attachments, an Autopilot command typed in
+  the chat, the Assistant's items and "Needs you" all go by it. The worktree's own files say which repository it is of, so no git process runs. A Session
   whose worktree is removed keeps its Project until worfy restarts, or until another repository is made in that folder.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),

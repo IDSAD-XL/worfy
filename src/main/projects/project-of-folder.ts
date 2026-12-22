@@ -44,16 +44,20 @@ interface FoundWorktree {
   folder: string
   worktree: string
   /** The text of the worktree's `.git` file. */
-  link: string | null
+  link: string
 }
 
 /** The folders found through their git files, by the cwd they were asked for with. */
 const foundWorktrees = new Map<string, FoundWorktree>()
 
-/** Whether another repository stands now where `found` was: in the worktree's own folder, not above it. */
+/**
+ * Whether another repository stands now where `found` was: in the worktree's own folder, not above it. While the worktree
+ * itself is there, a repository made inside it changes nothing, as one inside a Project's root does not.
+ */
 function isAnotherRepository(found: FoundWorktree): boolean {
+  if (gitRootOf(found.worktree)?.link === found.link) return false
   const now = gitRootOf(found.folder)
-  return now !== null && isInsidePath(now.root, found.worktree) && now.link !== found.link
+  return now !== null && isInsidePath(now.root, found.worktree)
 }
 
 /**
@@ -80,7 +84,7 @@ export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: s
   const linked = projectForCwd(projects, claudeConfigKey(folder))
   if (linked !== undefined) {
     const git = gitRootOf(folder)
-    if (git !== null) foundWorktrees.set(cwd, { project: linked.path, folder, worktree: git.root, link: git.link })
+    if (git !== null && git.link !== null) foundWorktrees.set(cwd, { project: linked.path, folder, worktree: git.root, link: git.link })
     return linked
   }
   const found = foundWorktrees.get(cwd)

@@ -165,9 +165,9 @@ none of it.
 ### Implementation
 
 - `src/main/agent/app-registry.ts`: `sessionHabitsOf`, the one seam both Vendors read the Habits through: the Project
-  by the Session's folder among the Projects the Machine lists now (`projectOfFolder` in `src/main/projects/project-of-folder.ts`, which
-  `appSessionMasking` asks too, so a Habit is masked by the Project it came from; the worktree's own git files say which
-  repository it is of), the Habits `messageHabits` picks, and the log line of one it refuses.
+  by the Session's folder among the Projects the Machine lists now (`projectOfFolder` in
+  `src/main/projects/project-of-folder.ts`, which `appSessionMasking` asks too, so a Habit is masked by the Project it
+  came from; the worktree's own git files say which repository it is of), the Habits `messageHabits` picks, and the log line of one it refuses.
 - `src/main/agent/session.ts`: every process of a Session reads its Habits at each prompt (`SessionStart.habits` in
   `src/main/vendors/session.ts`).
 - `src/main/vendors/claude/options.ts`: `habitHooks`, the `UserPromptSubmit` hook; one-shot requests

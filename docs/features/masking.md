@@ -48,8 +48,9 @@ from a Linked machine, by the Session's own rules; the options picked are the ag
 An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. A
 text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real
 values never go. A Session whose folder is in no Project is not masked; a git worktree of a Project is in it, wherever
-the worktree lies, and stays in it for a Session that runs there when the worktree is removed, until another repository is made in that
-folder. After a restart of worfy a removed worktree is in no Project; no Session goes on in one, as its folder is gone ([Sessions](sessions.md)).
+the worktree lies, and stays in it for a Session that runs there when the worktree is removed, until another repository
+is made in that folder. After a restart of worfy a removed worktree is in no Project; no Session goes on in one, as its
+folder is gone ([Sessions](sessions.md)).
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is

@@ -40,3 +40,32 @@ MCP-серверы canvas, mind map и browser уже спрашивают ко�
 
 - `src/main/mcp/canvas-server.ts` — `projectForCwd`
 - места из списка выше
+
+## Итог
+
+- Поиск Project-а по папке живёт в одном файле, `src/main/projects/project-of-folder.ts`: `projectOfFolder` (путь, потом
+  git-файлы worktree, потом память об удалённом worktree) и `projectForCwd` (только путь; переехала из
+  `src/main/mcp/canvas-server.ts`). Память одна на всё приложение, git не запускается. `projectOfFolder` читает диск
+  дальше пути, только если папка не лежит ни в одном Project-е.
+- Перешли на `projectOfFolder`:
+  - Limits Session-а и plan Claude-аккаунта (`appClaudeAccountOfCwd`);
+  - смена account-а Project-а: какие Session-ы она называет и останавливает, и как их зовёт;
+  - папка вложений, Autopilot-команда из chat-а, очередь записей Allow для MCP-серверов (`allowQueueKey`; Ticket её не
+    называл);
+  - Integrations у Claude и у Codex, строка GitHub access в Health check, список «Product Session may also write here»;
+  - `projectOfPath` (`src/main/assistant/core/sources.ts`; Ticket его не называл): items и правила Assistant-а и «Needs
+    you». До этого вопрос Session-а из такого worktree в «Needs you» не попадал.
+- Память об удалённом worktree кончается, когда в его папке появился другой репозиторий: свой `.git` или worktree чужого
+  репозитория. Папка, созданная заново без git, Project сохраняет: в неё пишет ещё живая Session, и Masking не должен
+  выключиться. «Needs you» держит свой кеш по папке и перечитывает его на каждом `init` Session-а.
+- Остались с поиском по пути:
+  - MCP-серверы canvas, browser и mind map: сами спрашивают у git корень репозитория. Замена меняет поведение: worktree
+    submodule-а у них без Project-а, а удалённый worktree нашёлся бы по памяти;
+  - `projectOfFolder` в `src/main/github/github-health.ts`: получает корень репозитория Project-а, а не папку Session-а;
+  - `src/main/link/caller.ts` (`localProjectOf`, `realInsideProjects`): граница доступа Linked machine, судит каждый путь
+    вызова, а не только папку Session-а; менять её надо отдельно;
+  - `src/main/projects/remove.ts` (`closeInside`): «Remove project» закрывает Session-ы по папке. Session в worktree вне
+    корня остаётся открытой, уже без Project-а. Это закрытие чужой работы, решение не для этого Ticket-а.
+- Session в submodule-е внутри worktree вне корня Project-а по-прежнему не получает.
+
+gate fast не запускался: полный run делает CI. Собранное приложение локально не открывалось.
