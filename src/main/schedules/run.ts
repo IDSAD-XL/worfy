@@ -581,10 +581,11 @@ export class ScheduledRuns {
   /**
    * Runs the Schedule for the date `plannedAt` (of a Run now: the click): its line is written as it starts, or as the
    * date is skipped. Resolves once the Session started, or the run ended before it could; `ended` with the last line.
+   * `lineId`: the id of that line, when the caller may have written one for the date already; the run's takes its place.
    */
-  async start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted> {
+  async start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number, lineId: string = randomUUID()): Promise<RunStarted> {
     const schedule = this.deps.store.get(scheduleId)
-    const line: ScheduledRun = { id: randomUUID(), plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+    const line: ScheduledRun = { id: lineId, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
     if (this.busy.has(scheduleId)) return this.skipped(schedule, null, line, { kind: 'skipped', reason: 'previous run still in progress' })
     this.busy.add(scheduleId)
     try {
