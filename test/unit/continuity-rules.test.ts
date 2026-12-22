@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CONTINUE_CAP,
   CONTINUE_WITHIN_MS,
+  Continuity,
   continuityRule,
   cutOffTurn,
   interruptedSubagents,
@@ -15,12 +16,14 @@ import {
   restartCause,
   restartSubagents,
   runRestartChecks,
+  type ContinuityDeps,
   type ContinuityProject,
   type RestartCheckDeps,
 } from '../../src/main/agent/continuity'
 import { restartText } from '../../src/shared/agent/continue-plan'
-import type { LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { unknownSideEffects } from '../../src/shared/agent/unknown-side-effects'
+import { makeRunId } from '../../src/shared/autopilot/journal'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
 
 const MINUTE = 60_000
@@ -174,6 +177,95 @@ describe('queueEntries: the queue as it comes back', () => {
       { text: 'thanks', attachments: [] },
     ])
     expect(new Set(queue.items.map((item) => item.id)).size).toBe(2)
+  })
+})
+
+describe('a record whose agent had not named its session yet', () => {
+  const PROJECT: ContinuityProject = { id: 'demo', root: '/projects/demo', dataDir: '/data/projects/demo' }
+  const RUN = makeRunId(new Date(START), 'abcdef')
+  const REASON = 'its agent had not named its session yet'
+  const message = (text: string) => ({ text, files: [], images: [] })
+  const UNNAMED: LiveSession = { ...RECORD, vendorSessionId: null, queue: { items: [message('the docs'), message('the tests')], held: false } }
+
+  function start(records: readonly LiveSession[]) {
+    const state = { paused: false, opens: true }
+    const given: unknown[] = []
+    const session = { send: (text: string) => given.push(text), notice: () => undefined, adoptQueue: (queue: Parameters<ContinuityDeps['interrupted']>[2]['delivery']['queue']) => given.push({ texts: queue.items.map((item) => item.text), paused: queue.paused }) }
+    const deps = {
+      projects: () => [PROJECT],
+      liveFile: () => 'live-sessions.json',
+      readFile: () => Promise.resolve(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: records })),
+      transcript: vi.fn(() => Promise.resolve(null)),
+      previous: vi.fn(() => Promise.resolve(null)),
+      exited: () => Promise.resolve(true),
+      kill: () => undefined,
+      orchestrator: vi.fn(() => (state.opens ? Promise.resolve(session) : Promise.reject(new Error('it does not open')))),
+      node: vi.fn(() => Promise.reject(new Error('there is nothing to resume'))),
+      keptSession: () => null,
+      interrupted: vi.fn<ContinuityDeps['interrupted']>(),
+      noteContinued: vi.fn(),
+      updatedAt: () => Promise.resolve(null),
+      now: () => START,
+      clock: () => '14:05',
+      log: () => undefined,
+      paused: () => state.paused,
+      hold: vi.fn<NonNullable<ContinuityDeps['hold']>>(),
+      release: vi.fn<NonNullable<ContinuityDeps['release']>>(),
+    } satisfies ContinuityDeps
+    return { state, given, deps, made: new Continuity(deps) }
+  }
+
+  it('a Session Node with two messages in its queue: the mark with both, held, and nothing to send or resume', async () => {
+    const { deps, made } = start([UNNAMED])
+    expect(await made.run()).toMatchObject([{ nodeId: 'node-1', outcome: 'interrupted', reason: REASON }])
+    expect(deps.interrupted).toHaveBeenCalledTimes(1)
+    expect(deps.interrupted).toHaveBeenCalledWith('demo', 'node-1', {
+      at: START,
+      reason: REASON,
+      sessionId: null,
+      delivery: { text: null, queue: { items: [expect.objectContaining({ text: 'the docs' }), expect.objectContaining({ text: 'the tests' })], paused: true, lostImages: 0 }, before: [`worfy: not continued: ${REASON}`], after: [] },
+    })
+    expect(deps.node).not.toHaveBeenCalled()
+    expect(deps.noteContinued).not.toHaveBeenCalled()
+  })
+
+  it('an Orchestrator gets its queue back held and no message; one without a queue is not opened', async () => {
+    const { given, deps, made } = start([{ ...UNNAMED, kind: 'orchestrator' }])
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: REASON }])
+    expect(given).toEqual([{ texts: ['the docs', 'the tests'], paused: true }])
+    expect(deps.interrupted).not.toHaveBeenCalled()
+    expect(made.heldProjects()).toEqual([])
+
+    const empty = start([{ ...UNNAMED, kind: 'orchestrator', queue: { items: [], held: false } }])
+    expect(await empty.made.run()).toMatchObject([{ outcome: 'skipped', reason: REASON }])
+    expect(empty.deps.orchestrator).not.toHaveBeenCalled()
+  })
+
+  it('an Orchestrator of a paused Project, or one that does not open: its queue waits, in the record too, and is given once', async () => {
+    for (const [change, reason] of [[{ paused: true }, 'the Project is paused'], [{ opens: false }, 'it does not open']] as const) {
+      const { state, given, deps, made } = start([{ ...UNNAMED, kind: 'orchestrator' }])
+      Object.assign(state, change)
+      expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason }])
+      expect(given).toEqual([])
+      expect(deps.hold).toHaveBeenCalledWith('demo', expect.objectContaining({ state: 'idle', queue: { items: UNNAMED.queue.items, held: true } }))
+      Object.assign(state, { paused: false, opens: true })
+      await made.resume('demo')
+      await made.resume('demo')
+      expect(given).toEqual([{ texts: ['the docs', 'the tests'], paused: true }])
+    }
+  })
+
+  it('a queue of an Orchestrator that waited through a restart, its session never named, still comes back', async () => {
+    const { given, made } = start([{ ...UNNAMED, kind: 'orchestrator', state: 'idle', queue: { ...UNNAMED.queue, held: true }, paused: true }])
+    expect(await made.run()).toMatchObject([{ outcome: 'continued', reason: null }])
+    expect(given).toEqual([{ texts: ['the docs', 'the tests'], paused: true }])
+  })
+
+  it('a Session a Run owns is left to the Run, its queue too', async () => {
+    const { given, deps, made } = start([{ ...UNNAMED, kind: 'orchestrator', runId: RUN }])
+    expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: `the Run ${RUN} owns it` }])
+    expect(given).toEqual([])
+    expect(deps.orchestrator).not.toHaveBeenCalled()
   })
 })
 

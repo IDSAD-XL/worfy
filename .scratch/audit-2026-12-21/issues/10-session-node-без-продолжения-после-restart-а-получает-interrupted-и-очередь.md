@@ -1,7 +1,8 @@
 # 10 — Session Node, которую не удалось продолжить после restart-а, получает «Interrupted by restart» и сохраняет очередь
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:21Z
+Branch: audit-2026-12-21-10
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Session-ы и restart», находки session-3, session-4
 
