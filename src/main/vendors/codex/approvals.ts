@@ -63,8 +63,9 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
 /**
  * The permission request of an approval, without its signal. `item`: the item the request is about, as
  * `item/started` gave it — a file change request names no file itself, its item does.
- * - a command: the subject is the command; the input its command and folder and, for a request for network access, its
- *   host and protocol (`network`), which the card names. An answer for the Session remembers the kind (`command`, also
+ * - a command: the subject is the command; the input its command and folder, for input to a command that runs
+ *   `stdin: true`, and for a request for network access its host and protocol (`network`); what these two ask for is
+ *   worded in src/shared/agent/codex-request.ts. An answer for the Session remembers the kind (`command`, also
  *   when an older Codex names none, or `writeStdin`: input to a command that runs), the command, its folder and
  *   environment, and the host and protocol of a request for network access that names its command (one of Codex 0.166.0
  *   names none);
@@ -85,14 +86,15 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
     const command = text(request.params.command) ?? (item?.type === 'commandExecution' ? text(item.command) : null)
     const cwd = text(request.params.cwd) ?? (item?.type === 'commandExecution' ? text(item.cwd) : null)
     const { kind, environmentId, networkApprovalContext: network } = request.params
+    const stdin = kind === 'writeStdin'
     return {
       ...common,
       subject: command ?? `a command (item ${request.params.itemId})`,
       ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, environmentId, network?.host, network?.protocol) }),
       options: options(command !== null),
       toolName: 'commandExecution',
-      input: { command, cwd, ...(network ? { network: { host: network.host, protocol: network.protocol } } : {}) },
-      title: 'Codex wants to run a command',
+      input: { command, cwd, ...(stdin ? { stdin } : {}), ...(network ? { network: { host: network.host, protocol: network.protocol } } : {}) },
+      title: stdin ? 'Codex wants to send input to a running command' : 'Codex wants to run a command',
       blockedPath: null,
     }
   }

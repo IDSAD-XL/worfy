@@ -684,7 +684,8 @@ cost in its tooltip as `API-equivalent`) and its status block.
   - `Now` — the Subagents and background tasks at work by name, else since when the Session works or idles.
   - `Next` — the first Ticket of that Epic that is ready to be taken, as Autopilot picks a Wave
     (`ticket 04: Cache cleanup`). No line while no Ticket of the Epic is ready, or no Epic is named.
-  - `Waiting` — the oldest open question or permission request of the Orchestrator's Session, else the first Ticket of
+  - `Waiting` — the oldest open question or permission request of the Orchestrator's Session (one of Codex for input to a
+    running command or for network access as its card says it: [Vendors](vendors.md)), else the first Ticket of
     the Epic that waits for the owner (`owner: Ticket 03`), else `nothing`.
   The Orchestrator's process starts with `WORFY_STATUS_BY_APP=1`, so the Harness knows worfy builds this block. The
   first block is built as the Session starts, so a resumed Orchestrator does not show the block of its transcript.

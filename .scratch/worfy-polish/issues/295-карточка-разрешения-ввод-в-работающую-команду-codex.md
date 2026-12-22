@@ -1,7 +1,8 @@
 # 295 — Карточка разрешения: ввод в работающую команду Codex назван своими словами
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T17:10Z
+Branch: worfy-polish/295
 Blocked by: 290
 Source: review PR #3272 (worfy-polish/282, 284), сосед вне diff-а, 2026-12-22
 

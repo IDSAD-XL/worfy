@@ -335,7 +335,7 @@ describe('the permission card', () => {
   })
 
   describe('what a request asks for besides its command', () => {
-    const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-network', 'permission-background', 'permission-deletes', 'permission-field']
+    const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-stdin', 'permission-network', 'permission-background', 'permission-deletes', 'permission-field']
     /** The notes of the card of a call, in the order the card shows them. */
     async function notesOf(toolName: string, input: unknown): Promise<string[]> {
       const view = await renderTranscript([request({ toolName, input, subject: toolName, options: CODEX_OPTIONS })])
@@ -403,6 +403,15 @@ describe('the permission card', () => {
       expect(await notesOf('commandExecution', { command: null, cwd: null, network: { host: 'one\u202E.example', protocol: 'socks5Tcp' } })).toEqual(['Network access to one\\u202E.example (socks5Tcp)'])
       expect(await notesOf('commandExecution', { command: 'ls', cwd: '/work/alpha' })).toEqual([])
       expect(await notesOf('mcp__demo__tool', { network })).toEqual([])
+    })
+
+    // worfy-polish ticket 295: a card with Codex's reason does not show the title, which says it too.
+    it('a Codex request for input to a running command says so', async () => {
+      const network = { host: 'one.example', protocol: 'https' }
+      expect(await notesOf('commandExecution', { command: 'y', cwd: '/work/alpha', stdin: true })).toEqual(['Input to a running command'])
+      expect(await notesOf('commandExecution', { command: 'y', cwd: '/work/alpha', stdin: true, network })).toEqual(['Input to a running command', 'Network access to one.example (https)'])
+      expect(await notesOf('commandExecution', { command: 'y', cwd: '/work/alpha', stdin: 'x' })).toEqual(['stdin: "x"'])
+      expect(await notesOf('Bash', { command: 'y', stdin: true })).toEqual(['stdin: true'])
     })
   })
 

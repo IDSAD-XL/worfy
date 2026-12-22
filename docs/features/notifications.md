@@ -25,7 +25,10 @@ both: a speech card next to its rail icon and a system notification titled "worf
 
 A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is
 the command, for a file change of Codex that moves a file it is the old and the new path, each cut at its start to 50
-characters, with the number of the other files, and for another tool it is the input as JSON. A Session whose folder is not known yet is titled "Session".
+characters, with the number of the other files, and for another tool it is the input as JSON. A Codex request that is not to
+run its command says what it asks for in place of the tool and the input: "Input to a running command: `<text>`" or "Network
+access to `<host>` (`<protocol>`)", hidden characters spelled out as `\uXXXX`; parked, "Input to a running command" or
+"Network access" alone. A Session whose folder is not known yet is titled "Session".
 
 The rules:
 
