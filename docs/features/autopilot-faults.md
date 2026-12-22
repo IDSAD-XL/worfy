@@ -191,9 +191,10 @@ When worfy starts, the newest cut-off run of each Project goes on by itself, und
    with the Harness's hooks not approved, the run is refused as a start is, and stays cut off with that reason. So it is
    while the same Epic of the same repository, or a later Epic of the run's queue, runs or is starting on a Linked
    machine or in another Project of this Machine: nothing is written to the journal, and Resume works once that run has
-   ended. A run started with **Start anyway** goes on past it. When two Machines continue the same Epic at the same
-   moment, both may be refused, and Resume on one of them goes on. A Linked machine that is not connected, or does not
-   answer within 3 seconds, holds nothing, as at a start, so both runs can go on then.
+   ended. A run whose **Start anyway** did go past another run (`override` in `run-started`) goes on past it. When two
+   Machines continue the same Epic at the same moment, both may be refused, and Resume on one of them goes on. A Linked
+   machine that is not connected (yet, right after the start of the app), or does not answer within 3 seconds, holds
+   nothing, as at a start, so both runs can go on then.
 
 **The hour rule.** A run cut off more than an hour ago does not go on by itself. Neither does a run that already went on
 by itself twice within the last hour (two `run-continued` lines), so a continuation that brings the app down does not
