@@ -11,7 +11,7 @@ Harness home, а это защищённая область. Guard спраши�
 
 ## 2. Закрытый список имён
 
-Code: `harness/bin/review-history:114-128` · key lines: 128
+Code: `harness/bin/review-history:116-130` · key lines: 130
 
 ```js
 const PUT_NAMES = [
@@ -39,7 +39,7 @@ const PUT_NAMES = [
 
 ## 3. Symlink на пути
 
-Code: `harness/bin/review-history:282-289` · key lines: 286
+Code: `harness/bin/review-history:289-296` · key lines: 293
 
 ```js
 function pathIn(R, name) {
@@ -60,7 +60,7 @@ function pathIn(R, name) {
 
 ## 4. Одна запись
 
-Code: `harness/bin/review-history:1052-1072` · key lines: 1059, 1063
+Code: `harness/bin/review-history:1057-1079` · key lines: 1065, 1070
 
 ```js
 function cmdPut(opts, R, f) {
@@ -69,8 +69,10 @@ function cmdPut(opts, R, f) {
     if (name.startsWith("raw/") && !fs.existsSync(f.raw)) throw fail(`no ${f.raw}: run review-history fetch first`)
     const bytes = readText(opts.from)
     const text = bytes.toString("utf8")
+    // A batch with no comments is an empty .jsonl; one that had lines and gets none is a command that failed before the pipe.
+    const mayBeEmpty = name.endsWith(".jsonl") && !fs.statSync(file, { throwIfNoEntry: false })?.size
+    if (!text.trim() && !mayBeEmpty) throw fail(`no text for ${name}: ${opts.from ?? "stdin"} is empty`)
     if (name.endsWith(".jsonl")) text.split("\n").forEach((line, i) => line.trim() && parsed(line, `${name}: line ${i + 1}`))
-    else if (!text.trim()) throw fail(`no text for ${name}: ${opts.from ?? "stdin"} is empty`)
     if (name === "meta.json") {
         const value = parsed(text, name)
         const keys = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : []
@@ -88,17 +90,17 @@ function cmdPut(opts, R, f) {
 
 - Что делает: берёт текст из stdin или файла, проверяет его и заменяет файл целиком; в `meta.json` меняет только ключи skill-а.
 - Почему здесь: Ticket называет stdin и файл; `meta.json` добавлен, потому что шаги 2, 6 и 7 пишут в него свои ключи.
-- Без него: упавшая первая половина pipe-а затёрла бы файл пустым текстом, а запись после `clean` вернула бы `raw/`.
+- Без него: упавшая первая половина pipe-а затёрла бы файл пустым текстом (и непустой `.jsonl` тоже), а запись после `clean` вернула бы `raw/`.
 - Требование: [Что делаем](../issues/286-human-review-setup-пишет-приватную-папку-через-review-history.md#что-делаем)
 - Риски и пробелы test-ов: содержимое `.md` не проверяется, это делают `review-draft-lint` и `evidence-check`.
 
 ## 5. Установка черновика
 
-Code: `harness/bin/review-history:1074-1097` · key lines: 1086, 1089, 1092
+Code: `harness/bin/review-history:1091-1115` · key lines: 1092, 1106, 1109
 
 ```js
 function cmdInstall(opts, R, f) {
-    const stamp = now().toISOString().slice(0, 19).replace(/:/g, "-")
+    const stamp = freeStamp(R)
     const files = [
         ["raw/skill/SKILL.md", ".claude/skills/human-review/SKILL.md"],
         ["raw/skill/voice-examples.md", ".claude/skills/human-review/voice-examples.md"],
@@ -118,12 +120,13 @@ function cmdInstall(opts, R, f) {
         fs.renameSync(check, checkBefore)
     }
     for (const x of files) writeText(x.to, fs.readFileSync(x.from))
-    if (opts.refresh && fs.existsSync(pages)) for (const page of fs.readdirSync(pages)) writeText(pathIn(R, `check/${page}`), fs.readFileSync(pathIn(R, `raw/refresh/check/${page}`)))
+    const isPage = new RegExp(`^${PR}\\.md$`)
+    if (opts.refresh && fs.existsSync(pages)) for (const page of fs.readdirSync(pages).filter((n) => isPage.test(n))) writeText(pathIn(R, `check/${page}`), fs.readFileSync(pathIn(R, `raw/refresh/check/${page}`)))
     return opts.json ? { installed: files.map((x) => x.to), stamp } : `installed the draft in ${f.dir}; the files before, if any: previous/*-${stamp}`
 }
 ```
 
-- Что делает: сохраняет прежние файлы в `previous/` и ставит на их место черновик; с `--refresh` меняет и `research.md`, и `check/`.
+- Что делает: сохраняет прежние файлы в `previous/` под свободным именем и ставит на их место черновик; с `--refresh` меняет и `research.md`, и `check/`.
 - Почему здесь: в Ticket-е такой команды нет; `put` не убирает файлов, а при обновлении старая папка `check/` должна уйти целиком.
 - Без него: страницы проверки прежнего skill-а смешались бы с новыми.
 - Требование: [Что делаем](../issues/286-human-review-setup-пишет-приватную-папку-через-review-history.md#что-делаем)
@@ -131,7 +134,7 @@ function cmdInstall(opts, R, f) {
 
 ## 6. Одно правило для всех шагов
 
-Code: `harness/skills/human-review-setup/SKILL.md:54-72` · key lines: 56
+Code: `harness/skills/human-review-setup/SKILL.md:54-74` · key lines: 56
 
 ````markdown
 **Writing there.** Only `review-history` writes into the private folder, in every step, in the files the steps name
@@ -151,15 +154,17 @@ EOF
 
 `<name>` is the path in the private folder as these texts give it (`raw/batches.json`, `research.md`); another name is
 refused. The file is written whole, its folder made: to change a file, put its whole new text. `put meta.json` takes a
-JSON object with only the keys to change and keeps the rest. On exit 1 or 2 of `put` or `install` fix what its line
-names and run it again.
+JSON object with only the keys to change and keeps the rest. When EXIT is not 0, the file is not good, whatever `put`
+printed: fix what the error names and put it again; the same for `install`. The third form is for a text too long for
+a command (Windows allows 32 767 characters): write it to a file in your own scratch folder, outside the private
+folder, and delete it once it is put, since it holds the colleagues' words.
 ````
 
 - Что делает: называет единственный способ записи и запрещает остальные; остальные файлы skill-а ссылаются на этот абзац.
 - Почему здесь: шаг 1 описывает приватную папку, и его читают и сборка, и `--refresh`.
 - Без него: агент выбрал бы Write или `>` и остановился на отказе guard-а.
 - Требование: [Что делаем](../issues/286-human-review-setup-пишет-приватную-папку-через-review-history.md#что-делаем)
-- Риски и пробелы test-ов: выполнит ли модель правило, покажет только платный run; здесь он не запускался.
+- Риски и пробелы test-ов: выполнит ли модель правило, видно только в платном run-е; на 1d2264dbd он дал 1.00, на правках после review не повторялся.
 
 ## 7. Команды текстов против настоящего guard-а
 
@@ -189,18 +194,18 @@ done
 - `bash harness/bin/tests/review-history.test.sh` — exit 0; `bash harness/hooks/tests/guard-private-folder.test.sh` — exit 0.
 - `node scripts/vitest-electron.mjs test/contract/harness-human-review-setup.test.ts test/contract/harness-evals.test.ts` — exit 0.
 - Цепочка от `fetch` до `install` выполнена на fixture case-а `full` в zsh и в bash, без модели.
-- 13 mutant-ов — все красные. gate fast не запускался: полный run — CI. Платные run-ы делает Orchestrator.
+- Mutant-ы красные: 13 в первом круге, 26 после review. gate fast не запускался: полный run — CI. Платные run-ы сделал Orchestrator на 1d2264dbd: 1.00 в каждом.
 
 ## Проверить себя
 
-### 1. Почему `put` отказывает на пустом тексте, но принимает пустой `.jsonl`?
-Ответ: пустой stdin обычно значит, что команда перед pipe-ом упала; а у batch-а без комментариев пустой файл — верный ответ.
-Строки: `harness/bin/review-history:1052-1072`
+### 1. Почему `put` отказывает на пустом тексте, но принимает новый пустой `.jsonl`?
+Ответ: пустой stdin обычно значит, что команда перед pipe-ом упала; а у batch-а без комментариев пустой файл — верный ответ. Если в файле уже есть строки, пустой текст — отказ.
+Строки: `harness/bin/review-history:1057-1079`
 
 ### 2. Почему для установки понадобилась отдельная команда?
 Ответ: `put` только пишет; при обновлении прежние файлы надо сохранить, а старую папку `check/` убрать целиком.
-Строки: `harness/bin/review-history:1074-1097`
+Строки: `harness/bin/review-history:1091-1115`
 
 ### 3. Что защищает папку, если guard пропускает `review-history`?
 Ответ: закрытый список имён и отказ на symlink в самом script-е; любую другую запись guard по-прежнему останавливает.
-Строки: `harness/bin/review-history:114-128`
+Строки: `harness/bin/review-history:116-130`

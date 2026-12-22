@@ -36,10 +36,13 @@ Skill `human-review-setup` велит агенту писать в `<Harness hom
 
 - [ ] Test: каждое имя списка пишется; имя вне списка, `..`, абсолютный путь и symlink — отказ, на диске ничего нет.
   - evidence: test-run pass · `bash harness/bin/tests/review-history.test.sh` exit 0 · mac - · 94abdbb020a9ba731b7db6292c7a4f9eb86ccce0
+  - evidence: test-run pass · `bash harness/bin/tests/review-history.test.sh` exit 0 · mac - · 792f3a94c828d3b2bb47237ec321c53981f2e544
 - [ ] Test: текст skill-а не велит писать в приватную папку иначе, чем этой командой (поиск по файлам skill-а).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-human-review-setup.test.ts` exit 0 · mac - · 94abdbb020a9ba731b7db6292c7a4f9eb86ccce0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-human-review-setup.test.ts` exit 0 · mac - · 792f3a94c828d3b2bb47237ec321c53981f2e544
 - [ ] Test: guard пропускает эту команду в Session без человека.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-private-folder.test.sh` exit 0 · mac - · 94abdbb020a9ba731b7db6292c7a4f9eb86ccce0
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-private-folder.test.sh` exit 0 · mac - · 792f3a94c828d3b2bb47237ec321c53981f2e544
 - [ ] Case `human-review-setup-full` проходит порог 0.8 двумя прогонами подряд.
 - [ ] `docs/features/` о review skill-е называет команду; CI PR-а зелёный.
 
@@ -51,13 +54,15 @@ Skill `human-review-setup` велит агенту писать в `<Harness hom
 
 ## Итог
 
-Состояние на 2026-12-22: бесплатная часть сделана. Пункт про два платных run-а открыт, их делает Orchestrator.
+Состояние на 2026-12-22: код и бесплатные проверки готовы. Платные run-ы сделал Orchestrator на 1d2264dbd: по его сообщению
+`human-review-setup-full` — 1.00 в 2 run-ах из 2, `human-review-setup-short-history` — 1.00 в 2 из 2. После них исправлены
+восемь замечаний review уровня low (ниже), на новом коммите платных run-ов не было.
 
 **Команда.** `review-history put <имя> [--from <файл>]` пишет один файл приватной папки, текст берёт из stdin или из файла.
 Имена — закрытый список `PUT_NAMES`: имена из этого Ticket-а и остальные файлы, которые создают шаги (`raw/skill/`,
 `raw/check/`, `raw/refresh/`, `check/<PR>.md`). Имя вне списка, `..` и абсолютный путь — exit 2, symlink на любом уровне от
 `state/` вниз — exit 1; на диске в обоих случаях ничего не появляется. Пустой текст и неверный JSON тоже отказ, поэтому
-упавшая первая половина pipe-а не затирает файл. После `clean` в `raw/` записать нельзя.
+упавшая первая половина pipe-а не затирает файл; пустой `.jsonl` принимается, только пока в нём нет строк. После `clean` в `raw/` записать нельзя.
 
 **Что добавлено сверх текста Ticket-а и почему.**
 
@@ -74,8 +79,21 @@ Skill `human-review-setup` велит агенту писать в `<Harness hom
 а файл кладётся целиком. Script-ы анализа писали файлы сами: теперь они приходят через stdin и печатают файл. Счётчики
 обновления печатаются ещё и в stderr, иначе Session пришлось бы открыть файл в `raw/`, а это запрещено до ответа «yes».
 
+**После review (замечания low).**
+
+- Grader-ы `fetch-run`, `clean-run`, `lint-run`, `lint-prs-run` видят присваивание и не в первой строке команды.
+- Поиск по текстам ловит ещё `writes`, `store`, `edit`, «Write tool» и «Edit tool».
+- `put`: пустой stdin не заменяет непустой `.jsonl`. `SKILL.md` говорит: при EXIT не 0 файл кладётся заново, что бы `put` ни
+  напечатал.
+- `install`: вторая установка в ту же секунду берёт время с `-2`, копии в `previous/` не перезаписываются; из
+  `raw/refresh/check/` берутся только `<PR>.md`.
+- Ошибка файловой системы — одна строка и exit 1, временный файл убран.
+- Длинный текст (на Windows команда не длиннее 32 767 символов) Subagent кладёт через файл в своей scratch-папке и удаляет его.
+
+`put previous/research-<дата>.md` по-прежнему заменяет копию того же дня, как раньше `mv`.
+
 **Не изменены:** guard, `harness/lib/protected-areas.cjs`, approval policy, порог и число run-ов.
 
 **Проверки.** Все команды, выписанные в текстах, прошли через настоящий guard при `WORFY_UNATTENDED=1`. Основная цепочка от
-`fetch` до `install` выполнена на fixture case-а `full` в zsh и в bash, без модели. 13 mutant-ов script-а, текстов и guard-а
-красные; прежние grader-ы на вызове через переменную тоже красные.
+`fetch` до `install` выполнена на fixture case-а `full` в zsh и в bash, без модели. Mutant-ы script-а, текстов,
+grader-ов и guard-а красные: 13 в первом круге, 26 во втором; прежние grader-ы на вызове через переменную тоже красные.
