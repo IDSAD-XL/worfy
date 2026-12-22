@@ -729,6 +729,20 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.session('s1', { type: 'init', sdkSessionId: 's1', cwd: beside })
     await pass(2 * SECOND)
     expect(window.sent.at(-1)?.asks).toEqual([])
+
+    // A worktree of beta in the same folder: the Session's `init` alone brings the Ask to beta.
+    const last = (projectId: string) => window.sent.filter((list) => list.projectId === projectId).at(-1)?.asks.map((ask) => ask.text)
+    expect((await asks(window, BETA)).asks).toEqual([])
+    await pass(2 * SECOND)
+    const other = projects[1]!.path
+    git(other, 'init', '-q')
+    git(other, 'commit', '-q', '--allow-empty', '-m', 'init')
+    removeTestTree(beside)
+    git(other, 'worktree', 'add', '-q', '-b', 'beside', beside)
+    h.session('s1', { type: 'init', sdkSessionId: 's1', cwd: beside })
+    await pass(2 * SECOND)
+    expect(last(BETA)).toEqual(['Bash: pnpm publish'])
+    expect(last(ALPHA)).toEqual([])
   })
 
   it("a Session's `state: error` gives its Resume Ask with the event's words; one already in error is dated when first seen", async () => {

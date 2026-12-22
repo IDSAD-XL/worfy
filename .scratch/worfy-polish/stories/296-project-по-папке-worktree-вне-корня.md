@@ -13,7 +13,7 @@ Limits такой Session шли первому account-у, смена account-�
 
 ## 2. Одна функция и одна память
 
-Code: `src/main/projects/project-of-folder.ts:80-97` · key lines: 84, 87, 92
+Code: `src/main/projects/project-of-folder.ts:82-100` · key lines: 86, 89, 95
 
 ```ts
 export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string): P | undefined {
@@ -28,7 +28,8 @@ export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: s
   }
   const found = foundWorktrees.get(cwd)
   if (found === undefined) return undefined
-  if (isAnotherRepository(found)) {
+  const movedLink = folder !== found.folder && existsSync(folder)
+  if (movedLink || isAnotherRepository(found)) {
     foundWorktrees.delete(cwd)
     return undefined
   }
@@ -36,15 +37,15 @@ export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: s
 }
 ```
 
-- Что делает: ищет Project по пути; не нашла — по git-файлам worktree; нет и их — по памяти, пока Project в списке и папку не занял другой репозиторий.
+- Что делает: ищет Project по пути; не нашла — по git-файлам worktree; нет и их — по памяти, пока Project в списке, папку не занял другой репозиторий и ссылка ведёт туда же.
 - Почему здесь: Ticket просит одну функцию из 292; она переехала из `app-registry.ts` в свой файл: `app-registry.ts` импортирует драйверы Vendor-ов, и драйверу нельзя импортировать его обратно (ADR-0094).
 - Без него: у каждого места был бы свой поиск и своя память.
 - Требование: [Что делаем](../issues/296-project-по-папке-worktree-вне-корня.md#что-делаем)
-- Риски и пробелы test-ов: память живёт до рестарта worfy; Session в submodule-е внутри worktree вне корня Project-а не получает, как и раньше.
+- Риски и пробелы test-ов: память живёт до рестарта worfy: Session, чья папка осталась без git-файлов, после него продолжится без Project-а и без Masking; Session в submodule-е внутри worktree вне корня Project-а не получает, как и раньше.
 
 ## 3. Когда память больше не верна
 
-Code: `src/main/projects/project-of-folder.ts:57-61` · key lines: 58, 60
+Code: `src/main/projects/project-of-folder.ts:58-62` · key lines: 59, 61
 
 ```ts
 function isAnotherRepository(found: FoundWorktree): boolean {
@@ -111,16 +112,21 @@ Code: `src/main/assistant/core/sources.ts:58-59` · key lines: 59
 
 ## 7. Кеш «Needs you» не переживает папку
 
-Code: `src/main/asks/sources.ts:395-398` · key lines: 397
+Code: `src/main/asks/sources.ts:395-403` · key lines: 399, 400
 
 ```ts
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
-        // The folder may be another repository's since a Session before this one ran in it (projectOfFolder).
-        if (info !== undefined && event.type === 'init') projectOfCwd.delete(info.cwd)
+        // The folder may be another repository's since it was last looked up (projectOfFolder): its former Project loses the Ask.
+        let former: string | null = null
+        if (info !== undefined && event.type === 'init') {
+          former = projectOfCwd.get(info.cwd) ?? null
+          projectOfCwd.delete(info.cwd)
+        }
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
+        const projectId = projectOfSession.get(sessionId)
 ```
 
-- Что делает: на `init` Session-а забывает Project её папки и ищет его заново.
+- Что делает: на `init` Session-а забывает Project её папки и ищет его заново; прежний Project ниже по функции узнаёт, что его список изменился.
 - Почему здесь: «Needs you» держит свой кеш по папке; прежний Project остался бы в нём и после того, как общая память его забыла.
 - Без него: вопрос из нового репозитория в той же папке попал бы в «Needs you» прежнего Project-а.
 - Требование: [Что делаем](../issues/296-project-по-папке-worktree-вне-корня.md#что-делаем)
@@ -137,6 +143,7 @@ Code: `src/main/asks/sources.ts:395-398` · key lines: 397
 
 - `node scripts/vitest-electron.mjs test/contract/project-of-folder.test.ts test/contract/project-of-folder-places.test.ts test/contract/asks-hub.test.ts --repeats 9` — exit 0.
 - Те же test-ы мест до перехода на общую функцию — exit 1, 11 красных.
+- Mutant-ы выбора между несколькими Project-ами (первый в списке вместо найденного или самого глубокого, старая запись памяти), переставленной ссылки и порядка в кеше «Needs you» — красные.
 - Mutant «поиск только по пути» на каждом из 11 мест и 7 mutant-ов памяти и кеша — все красные.
 - Test-ы затронутых модулей, 141 файл — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
@@ -144,11 +151,11 @@ Code: `src/main/asks/sources.ts:395-398` · key lines: 397
 
 ### 1. Worktree удалили, а папку создали заново без git. Чей это Project и почему?
 Ответ: прежний: другого репозитория там нет, а живая Session продолжает писать в папку, и Masking не должен выключиться.
-Строки: `src/main/projects/project-of-folder.ts:57-61`
+Строки: `src/main/projects/project-of-folder.ts:58-62`
 
 ### 2. Почему память проверяется, только когда не помогли ни путь, ни git-файлы?
 Ответ: пока worktree на месте, его файлы точнее памяти; память нужна только папке, которая уже ничего о себе не скажет.
-Строки: `src/main/projects/project-of-folder.ts:80-97`
+Строки: `src/main/projects/project-of-folder.ts:82-100`
 
 ### 3. Что получит Session в worktree чужого репозитория, которого нет в списке Project-ов?
 Ответ: null, то есть Limits первого account-а и ничего от Project-ов.
