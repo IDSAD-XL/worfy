@@ -8,6 +8,9 @@ import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FILE_COPY_LIMIT_BYTES, fileTooLarge, imageTooLarge, tooManyAttachments, type Attachment, type AttachmentSource } from '../../src/shared/agent/attachments'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+// Each test imports the field anew (mount), after its window's address is set. This first import compiles the field and all
+// it imports, 8 s of work on a loaded Mac, while the file loads; the imports in the tests then find it compiled.
+import '../../src/renderer/session/MessageInput'
 import type { MessageInputHandle } from '../../src/renderer/session/MessageInput'
 
 const M = 'machine-m'
@@ -236,11 +239,16 @@ describe('an image attached in the field', () => {
   const chips = () => screen.queryAllByTestId('attachment-chip')
   const thumbnails = () => screen.queryAllByTestId('attachment-thumbnail')
 
+  /** Attaches `files` and waits until the field shows them: a chip for each, and in an image's its picture. */
   async function attach(files: File[]) {
     await act(async () => {
       input.current?.drop(files)
     })
-    await vi.waitFor(() => expect(chips()).toHaveLength(files.length))
+    // The field makes a picture's URL in an effect: until the effect has run, the chip shows an icon.
+    await vi.waitFor(() => {
+      expect(chips()).toHaveLength(files.length)
+      expect(thumbnails().filter((each) => each.querySelector('img') === null)).toEqual([])
+    })
   }
 
   it('is an <img> from a blob: URL of its own bytes, in a square thumbnail; a document is a chip', async () => {
@@ -284,8 +292,10 @@ describe('an image attached in the field', () => {
     await act(async () => {
       fireEvent.keyDown(field, { key: 'Enter' })
     })
-    await vi.waitFor(() => expect(chips()).toHaveLength(0))
-    expect([...revoked].sort()).toEqual(['blob:worfy/1', 'blob:worfy/2'])
+    await vi.waitFor(() => {
+      expect(chips()).toHaveLength(0)
+      expect([...revoked].sort()).toEqual(['blob:worfy/1', 'blob:worfy/2'])
+    })
   })
 
   it('the field taken off the screen revokes the URLs it made', async () => {

@@ -175,16 +175,19 @@ afterEach(() => {
   removeTestTree(sb.root)
 })
 
-/** A Harness copy of `version` from harness/ (without its tests), declaring `dependencies`. */
+// What a build leaves out of the app's copy: the Harness's tests and evals. The evals are three quarters of the files of
+// harness/, and one test copies the Harness up to six times (its bundles, the installed copy, each Update).
+const { HARNESS_NOT_BUNDLED } = (await import(join(REPO, 'electron.vite.config.ts'))) as { HARNESS_NOT_BUNDLED: string[] }
+
+/** The Harness copy of a build (electron.vite.config.ts) with `version`, declaring `dependencies`. */
 function makeBundle(version: string, dependencies: string[] = []): string {
   const source = join(REPO, 'harness')
   const target = join(sb.root, `bundle-${version}-${dependencies.length}`)
-  const tests = [join('bin', 'tests'), join('hooks', 'tests')]
   cpSync(source, target, {
     recursive: true,
     filter: (path) => {
       const inside = relative(source, path)
-      return !path.endsWith(`${sep}.DS_Store`) && !tests.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
+      return !path.endsWith(`${sep}.DS_Store`) && !HARNESS_NOT_BUNDLED.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
     },
   })
   const manifestPath = join(target, '.claude-plugin', 'plugin.json')

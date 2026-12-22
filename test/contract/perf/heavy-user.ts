@@ -18,7 +18,7 @@
 // Every file is written in pieces (the transcript through writeBigTranscript's own loop), never as
 // one string of its whole size.
 import { appendFile } from 'node:fs/promises'
-import { appendFileSync, closeSync, mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { projectDirName } from '../../../src/main/claude-home/registry'
 import { writeBigTranscript } from '../../big-transcript'
@@ -123,27 +123,27 @@ class Counter {
   }
 }
 
-/** One Subagent's transcript: a prompt, tool calls with results and, unless it still runs, a final answer. */
+/**
+ * One Subagent's transcript: a prompt, tool calls with results and, unless it still runs, a final answer. Written in one
+ * call: a call for each record made 70 000 of them for the 1700 Subagents, the largest part of the fixture's time.
+ */
 function writeSubagent(path: string, agentId: string, sessionId: string, cwd: string, next: () => number, at: number, running: boolean): number {
   const records = 6 + Math.floor(next() * 30)
-  const fd = openSync(path, 'w')
-  let bytes = 0
-  try {
-    const base = { isSidechain: true, sessionId, agentId, cwd }
-    bytes += writeSync(fd, line({ ...base, type: 'user', uuid: `${agentId}-p`, timestamp: iso(at), message: { role: 'user', content: `Work on ${sentence(next, 12)}` } }))
-    for (let n = 0; n < records; n++) {
-      const when = iso(at + (n + 1) * 2000)
-      const tool = `${agentId}-t${n}`
-      bytes += writeSync(fd, line({ ...base, type: 'assistant', uuid: `${tool}-c`, timestamp: when, message: { id: `msg_${tool}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: tool, name: 'Bash', input: { command: `echo ${n}` } }], usage: { input_tokens: 1, output_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 0 } } }))
-      bytes += writeSync(fd, line({ ...base, type: 'user', uuid: `${tool}-r`, timestamp: when, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: sentence(next, 40 + Math.floor(next() * 120)) }] } }))
-    }
-    if (!running) {
-      bytes += writeSync(fd, line({ ...base, type: 'assistant', uuid: `${agentId}-end`, timestamp: iso(at + (records + 1) * 2000), message: { id: `msg_${agentId}_end`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: `Done: ${sentence(next, 20)}` }] } }))
-    }
-  } finally {
-    closeSync(fd)
+  const text: string[] = []
+  const base = { isSidechain: true, sessionId, agentId, cwd }
+  text.push(line({ ...base, type: 'user', uuid: `${agentId}-p`, timestamp: iso(at), message: { role: 'user', content: `Work on ${sentence(next, 12)}` } }))
+  for (let n = 0; n < records; n++) {
+    const when = iso(at + (n + 1) * 2000)
+    const tool = `${agentId}-t${n}`
+    text.push(line({ ...base, type: 'assistant', uuid: `${tool}-c`, timestamp: when, message: { id: `msg_${tool}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: tool, name: 'Bash', input: { command: `echo ${n}` } }], usage: { input_tokens: 1, output_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 0 } } }))
+    text.push(line({ ...base, type: 'user', uuid: `${tool}-r`, timestamp: when, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: sentence(next, 40 + Math.floor(next() * 120)) }] } }))
   }
-  return bytes
+  if (!running) {
+    text.push(line({ ...base, type: 'assistant', uuid: `${agentId}-end`, timestamp: iso(at + (records + 1) * 2000), message: { id: `msg_${agentId}_end`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: `Done: ${sentence(next, 20)}` }] } }))
+  }
+  const whole = text.join('')
+  writeFileSync(path, whole)
+  return Buffer.byteLength(whole)
 }
 
 /** The heavy user under `root` (an empty folder of the test). */
