@@ -11,19 +11,19 @@ Start now забирает очередь у остановленной Session 
 
 ## 2. Каждое изменение отложенной очереди сразу известно записи
 
-Code: `src/main/agent/orchestrator.ts:645-651` · key lines: 649, 650
+Code: `src/main/agent/orchestrator.ts:645-651` · key lines: 648, 649, 650
 
 ```ts
-  private setKept(entry: Entry, items: readonly QueueEntry[]): void {
+  private keep(entry: Entry, queue: readonly QueueEntry[]): void {
+    if (queue.length === 0) return
     const { projectId, nodeId, vendor, account, savedSessionId } = entry
-    if (items.length === 0 && !this.kept.has(projectId)) return
-    if (items.length === 0) this.kept.delete(projectId)
-    else this.kept.set(projectId, items)
-    this.deps.setAside?.({ projectId, nodeId, vendor, account, sessionId: savedSessionId, items })
+    const aside: SetAside = { projectId, nodeId, vendor, account, sessionId: savedSessionId, items: [...(this.kept.get(projectId)?.items ?? []), ...queue] }
+    this.kept.set(projectId, aside)
+    this.deps.setAside?.(aside)
   }
 ```
 
-- Что делает: меняет отложенную очередь Project-а и в том же синхронном шаге сообщает о ней.
+- Что делает: добавляет очередь остановленной Session к отложенной и в том же синхронном шаге сообщает о ней; `forgetKept` ниже так же сообщает, что её больше нет.
 - Почему здесь: Ticket называет в этом файле `entry.kept`; поле стало Map-ом по Project-у, потому что запись об открытом Orchestrator-е исчезает вместе с закрытой Session.
 - Без него: очереди нет ни в одной Session, и записывать её некому.
 - Требование: [Что делаем](../issues/302-очередь-отложенная-start-now-переживает-выход.md#что-делаем)
@@ -102,18 +102,18 @@ Code: `src/main/agent/live-sessions.ts:372-384` · key lines: 376, 383
 
 ## 6. Возврат человеку снимает запись
 
-Code: `src/main/agent/orchestrator.ts:1089-1090` · key lines: 1089, 1090
+Code: `src/main/agent/orchestrator.ts:1098-1099` · key lines: 1098, 1099
 
 ```ts
-    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)
+    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)?.items
     if (kept !== undefined) queue = { items: [...kept, ...queue.items], paused: true }
 ```
 
-- Что делает: ставит отложенную очередь первой в очередь Session, которую получает человек; из памяти и записи она уходит только после того, как Session её приняла (`setKept(entry, [])` ниже).
+- Что делает: ставит отложенную очередь первой в очередь Session, которую получает человек; из памяти и записи она уходит только после того, как Session её приняла (`forgetKept` ниже).
 - Почему здесь: здесь очередь возвращалась и раньше; раньше она забывалась до запуска Session.
 - Без него: при неудачном запуске очередь пропала бы, а без снятия записи следующий старт вернул бы её второй раз.
 - Требование: [Готово, когда](../issues/302-очередь-отложенная-start-now-переживает-выход.md#готово-когда)
-- Риски и пробелы test-ов: возврат Session на ходу идёт через `giveKept`, он покрыт отдельным test-ом.
+- Риски и пробелы test-ов: возврат Session на ходу идёт через `giveKept`; отказ Session принять очередь проверен на обоих путях.
 
 ## 7. Чтение не менялось
 
@@ -135,7 +135,7 @@ Code: `src/main/agent/continuity.ts:424-428` · key lines: 424, 427
 
 ## 8. Как проверено «один раз»
 
-Code: `test/contract/app-orchestrators-set-aside.test.ts:195-199` · key lines: 196, 198
+Code: `test/contract/app-orchestrators-set-aside.test.ts:201-205` · key lines: 202, 204
 
 ```ts
 function alwaysOnce(text: string): void {
@@ -156,13 +156,14 @@ function alwaysOnce(text: string): void {
 - Формат `live-sessions.json`: прежняя версия читает новый файл, новая — прежний.
 - Собственные сообщения worfy в очереди самой Session: ограничение из Ticket-а `audit-2026-12-21` 14.
 - Start now, пока Session прошлого Run-а ждёт возврата: очередь человека оказывается на hold в Session нового Run-а, как на main.
+- Project убран из списка: очередь забывается, но его папка данных уже недоступна, и файл остаётся. Если worfy выйдет до того, как Project вернётся и откроется, следующий старт вернёт очередь на hold. Обычная очередь на main ведёт себя так же.
 
 ## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/app-orchestrators-set-aside.test.ts` — exit 1 до правки (7 из 8), exit 0 после.
 - `node scripts/vitest-electron.mjs test/contract/app-orchestrators-set-aside.test.ts test/unit/live-sessions.test.ts test/contract/continuity.test.ts --repeats 9` — exit 0.
 - Test-ы модулей и их прямых пользователей (61 файл) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
-- 15 mutant-ов, среди них «не пишется», «возвращается дважды», «порядок обратный», — все красные.
+- 19 mutant-ов, среди них «не пишется», «возвращается дважды», «порядок обратный», — все красные.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
@@ -177,4 +178,4 @@ function alwaysOnce(text: string): void {
 
 ### 3. Почему очередь снимается с учёта после передачи Session, а не до?
 Ответ: Session может не запуститься или отказать; тогда очередь остаётся и в памяти, и в файле.
-Строки: `src/main/agent/orchestrator.ts:1089-1090`
+Строки: `src/main/agent/orchestrator.ts:1098-1099`
