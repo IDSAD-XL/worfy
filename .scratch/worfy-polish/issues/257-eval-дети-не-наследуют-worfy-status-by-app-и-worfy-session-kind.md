@@ -36,8 +36,11 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Ep
 ## Готово, когда
 
 - [ ] Test: `cleanEnv` убирает `WORFY_STATUS_BY_APP` и `WORFY_SESSION_KIND` и оставляет прочие переменные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts -t "run environment both"` exit 0 · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
 - [ ] Решение по `WORFY_EPIC` и `WORFY_GUARD_LOG` записано в «Итог» с причиной; если они в списке — test на них.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-session-variables.test.ts` exit 0 · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
 - [ ] Mutant: переменная выкинута из `SESSION_VARIABLES` — test красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/eval-session-variables.test.ts` exit 1 on each of the eight mutants, exit 0 without them · mac - · ce7a6cd40762009e7a05a33539a31573e85d1c05
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
