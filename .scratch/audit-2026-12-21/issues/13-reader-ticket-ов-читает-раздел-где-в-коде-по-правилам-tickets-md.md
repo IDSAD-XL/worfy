@@ -1,7 +1,8 @@
 # 13 — Reader Ticket-ов читает раздел «Где в коде» по правилам `TICKETS.md`; glob пересекается с файлами
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:21Z
+Branch: audit-2026-12-21-13
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Workflow: Ticket-ы и Wave-ы», находки workflow-1, workflow-2, workflow-7
 
