@@ -17,10 +17,20 @@ Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2
 ## Готово, когда
 
 - [ ] Комментарий называет то, что есть в коде.
+  - evidence: commit pass · worfy-polish/293: the temporary HOME recipes ask bin/verify, the comment of status-block.ts says who reads the block · - - · db1e83a1ee4146991da4924c966c0af715cdc56b
 - [ ] Оба recipe называют `bin/verify`; test текстов agents (`harness/bin/tests/agents-text.test.sh`) это держит.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · db1e83a1ee4146991da4924c966c0af715cdc56b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/shared/agent/status-block.ts`
 - `harness/skills/epic-wave/step-2-dispatch.md`, `harness/agents/reviewer.md`
+
+## Итог
+
+- **Recipe-ы** в `harness/skills/epic-wave/step-2-dispatch.md` и `harness/agents/reviewer.md` кончаются строкой `bin/verify`, той
+  же, что у implementer-а (`implementer-temporary-home.md`). `agents-text.test.sh` сверяет блок целиком у трёх текстов,
+  `epic-wave-ship-ticket.test.sh` его выполняет и ждёт ответ green и current.
+- **Комментарий `status-block.ts`** говорит, что блок из ответа модели виден в Orchestrator Node, пока worfy не построит свой.
+- Платные eval-ы изменённых текстов не запускались: их запускает Orchestrator.
