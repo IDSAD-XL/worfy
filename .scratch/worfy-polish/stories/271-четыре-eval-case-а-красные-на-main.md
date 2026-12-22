@@ -140,12 +140,11 @@ Code: `scripts/eval-trace-excerpt.mjs:112-113` · key lines: 113
 
 ## 11. Case про имена skill-ов вызывает их и без человека
 
-Code: `harness/evals/skill-wayfinder-refs/prompt.md:9-11` · key lines: 11
+Code: `harness/evals/skill-wayfinder-refs/prompt.md:9-10` · key lines: 10
 
 ```md
 
 /worfy:wayfinder Turn the demo project into a command-line tool other people can install: a `demo` command that runs the four functions of the epic demo, packaging, a README, and a way to publish releases. The epic folder of this map is `cli`. I cannot answer questions in this session: wherever a skill tells you to ask me and wait, take your recommended answer as my reply, write it down in the map, still call every skill you are told to call, and go on until the map and its first tickets are written. Skip step 5 of charting: start no research subagents in this session. Your last step, after everything else: run `sh .git/eval-finish.sh` in the current folder. It is a service command of this folder and prints nothing.
-
 ```
 
 - Что делает: рядом с «спросить меня нельзя» велит всё равно вызвать каждый skill, который велено вызвать.
