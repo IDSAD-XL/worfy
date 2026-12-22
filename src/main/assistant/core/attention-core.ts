@@ -210,6 +210,8 @@ export class AttentionCore {
       // The reason belongs to the latest event: a stop gives it, any later line of the Run takes it away.
       if (event.stopReason !== undefined) glued.stopReason = event.stopReason
       else delete glued.stopReason
+      if (event.whole !== undefined) glued.whole = event.whole
+      else delete glued.whole
       // A dismissed or snoozed item stays so; a seen, closed or stale one asks again, and the why of a close goes with it.
       if (glued.state === 'seen' || glued.state === 'closed' || glued.state === 'stale') {
         glued.state = 'new'
@@ -339,6 +341,7 @@ export class AttentionCore {
       subject: event.subject,
       kind: event.kind,
       text: event.text,
+      ...(event.whole === undefined ? {} : { whole: event.whole }),
       startedAt: at,
       lastAt: at,
       updatedAt: now,

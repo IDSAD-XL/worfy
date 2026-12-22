@@ -63,10 +63,11 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
 /**
  * The permission request of an approval, without its signal. `item`: the item the request is about, as
  * `item/started` gave it — a file change request names no file itself, its item does.
- * - a command: the subject is the command; the input its command and folder. An answer for the Session remembers the
- *   kind (`command`, also when an older Codex names none, or `writeStdin`: input to a command that runs), the command,
- *   its folder and environment, and the host and protocol of a request for network access that names its command (one of
- *   Codex 0.166.0 names none);
+ * - a command: the subject is the command; the input its command and folder and, for a request for network access, its
+ *   host and protocol (`network`), which the card names. An answer for the Session remembers the kind (`command`, also
+ *   when an older Codex names none, or `writeStdin`: input to a command that runs), the command, its folder and
+ *   environment, and the host and protocol of a request for network access that names its command (one of Codex 0.166.0
+ *   names none);
  * - a file change: the subject is the files, in the order the item lists them, one that moves as `<from> → <to>`; the
  *   input the changes. An answer for the Session remembers the files, where each one moves to (move_path) and the folder
  *   it asks writes under (grantRoot).
@@ -90,7 +91,7 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
       ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, environmentId, network?.host, network?.protocol) }),
       options: options(command !== null),
       toolName: 'commandExecution',
-      input: { command, cwd },
+      input: { command, cwd, ...(network ? { network: { host: network.host, protocol: network.protocol } } : {}) },
       title: 'Codex wants to run a command',
       blockedPath: null,
     }
@@ -226,15 +227,13 @@ export function withGrantRoot(decision: Decision, grantRoot: string | null): Dec
 /**
  * What the card of a parked approval offers and says besides the rule and the paths (worfy-auto-approve ticket 05).
  * A file change with a grantRoot is offered no Accept: Codex's answer is the decision alone, and an accept would let it
- * write under the root until the Session ends, which a parked card never grants. The card also says Codex's reason and,
- * for a request for network access, the host.
+ * write under the root until the Session ends, which a parked card never grants. The card also says Codex's reason;
+ * the host of a request for network access it takes from the request's input (`network`, approvalAsk).
  */
-export function parkedCard(request: CodexApprovalRequest, ask: Omit<PermissionAsk, 'signal'>, grantRoot: string | null): { options: PermissionOption[]; note: string | null } {
+export function parkedCard(ask: Omit<PermissionAsk, 'signal'>, grantRoot: string | null): { options: PermissionOption[]; note: string | null } {
   const options = grantRoot === null ? [...ask.options] : ask.options.filter((option) => option.kind === 'deny')
-  const network = request.method === 'item/commandExecution/requestApproval' ? request.params.networkApprovalContext : null
   const lines = [
     ...(grantRoot === null ? [] : [`Accept is not offered: it would let Codex write under ${grantRoot} until the Session ends. The agent can ask again for each file.`]),
-    ...(network === null || network === undefined ? [] : [`Network access to ${network.host} (${network.protocol}).`]),
     ...(ask.description === null ? [] : [`Codex says: ${ask.description}`]),
   ]
   return { options, note: lines.length === 0 ? null : lines.join('\n') }

@@ -435,10 +435,11 @@ describe('Auto-approval of an unattended Codex Session (worfy-auto-approve ticke
     expect(ids(4)).toEqual(['decline', 'cancel'])
     expect(ids(3)).toEqual(['accept', 'decline', 'cancel'])
     expect(on.asked[2]?.description).toContain(`Accept is not offered: it would let Codex write under ${outside} until the Session ends`)
-    // The card says what Codex gave as the reason, and the host of a request for network access.
+    // The card says what Codex gave as the reason; the host of a request for network access it takes from the input, once.
     expect(on.asked[0]?.description).toContain('Codex says: The command runs outside the sandbox.')
-    expect(on.asked[6]?.description).toContain('Network access to example.com (https).')
-    expect(on.asked[0]?.description).not.toContain('Network access')
+    expect(on.asked[6]?.input).toMatchObject({ network: { host: 'example.com', protocol: 'https' } })
+    expect(on.asked[6]?.description).not.toContain('example.com')
+    expect(on.asked[0]?.input).not.toHaveProperty('network')
     // A secret of the app-server's environment is no known value: no decision names it.
     expect(JSON.stringify(on.decided)).not.toContain(TOKEN)
     // The grantRoot and the move_path are judged as paths the change writes.

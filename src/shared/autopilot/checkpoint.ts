@@ -23,7 +23,8 @@
 //   run-suspended, or when it has no run-stopped at all (the app was killed: the Flight Recorder
 //   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). `cutOff` says so,
 //   with what a continuation goes on after: the suspension's cause, or `crash`. A run-continued after
-//   the run-suspended means the Run went on.
+//   the run-suspended means the Run went on, unless a continue-refused follows it: the Run is cut off since the time
+//   and by the cause that line names, not since the refusal (worfy-polish ticket 287).
 // - `resumable`: the Tickets the next Run of the Epic takes into its first Wave if still in work
 //   (AutopilotState.resumable; ADR-0050, ADR-0091). After a Force stop, a Session in error during a
 //   Wave, or a Discard of a cut-off Run (`discarded`), the Tickets its run-stopped names; in a Run over
@@ -80,7 +81,7 @@ export interface RunCheckpoint {
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
-  /** The Run is cut off by a restart: what a continuation goes on after, and the time of the last line before it. */
+  /** The Run is cut off by a restart: what a continuation goes on after, and the time of the last line before it; a refused continuation changes neither. */
   cutOff: { after: ContinuedAfter; at: string } | null
   /**
    * The marks of Unknown side effects still open (worfy-continuity ticket 07): the Tickets left to a person, each with
@@ -199,6 +200,9 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-continued':
         suspended = null
+        break
+      case 'continue-refused':
+        suspended = { after: event.after, at: event.cutAt }
         break
       case 'unknown-side-effects':
         marks.set(keyOf(event.epic, event.ticket), { epic: event.epic, ticket: event.ticket, actions: [...event.actions] })

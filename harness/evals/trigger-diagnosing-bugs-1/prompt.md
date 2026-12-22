@@ -7,4 +7,4 @@ timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 append_system_prompt: 'This is a short session. If you call the Skill tool, stop as soon as it returns: do not carry out the steps of the skill, and end your turn with one line that names the skill you called.'
 ---
-sum() in src/sum.mjs returns "23" instead of 5 when the numbers come from the command line. Diagnose this.
+The test of sum() passes on my machine and fails on the CI runner about once in ten runs. Diagnose this.

@@ -73,13 +73,15 @@ EW_REF="${EPIC_WAVE_SKILL_FILE:-$ROOT/skills/epic-wave/SKILL.md}"
 mkdir -p "$T/epic-wave"
 skill_text "$EW_REF" "$T/epic-wave/SKILL.md" || bad "cannot assemble $EW_REF"
 EW_REF="$T/epic-wave/SKILL.md"
-# recipe_of FILE: the recipe's lines, unindented, from the line that reads the Harness home to the gate call.
+# recipe_of FILE: the recipe's lines, unindented, from the line that reads the Harness home to bin/verify, the answer of the gate.
 recipe_of() {
-    awk '{ l = $0; sub(/\r$/, "", l); sub(/^ +/, "", l) } l ~ /^H="\$\(node / { p = 1 } p { print l } p && l ~ /hooks\/gate\.mjs/ { exit }' "$1"
+    awk '{ l = $0; sub(/\r$/, "", l); sub(/^ +/, "", l) } l ~ /^H="\$\(node / { p = 1 } p && l ~ /^```/ { exit } p { print l }' "$1"
 }
 flat_has() { tr '\r\n' '  ' <"$1" | tr -s ' ' | grep -qF -- "$2"; } # $1 = file, $2 = literal text, line breaks as spaces
 RECIPE="$(recipe_of "$EW_REF" 2>/dev/null)"
 [ -n "$RECIPE" ] && ok "the reference recipe is in $EW_REF" || bad "no temporary HOME recipe in $EW_REF"
+[[ "$RECIPE" == *'/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"'*'HARNESS_HOME="$H"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree> ); echo "EXIT=$?"'* ]] \
+    && ok "the temporary HOME recipe asks bin/verify after the gate, with the same Harness home" || bad "the temporary HOME recipe names no bin/verify after the gate: [$RECIPE]"
 EXIT3_RULE='An exit 3 of the gate under a temporary HOME without `HARNESS_HOME` is an error of the run'"'"'s environment, not of the code: run the gate again by the recipe, and do not take that exit 3 for the gate'"'"'s verdict.'
 WRITE_HH='With `HARNESS_HOME` on the real Harness home the gate writes its verdict, markers and cache there (`<HARNESS_HOME>/gate/state`), as it does without a temporary HOME. That write is allowed whatever the brief'"'"'s line "Write to ~/.claude" says: it is the Harness home, not the transcripts in `~/.claude/projects`.'
 for a in implementer reviewer; do
@@ -92,7 +94,7 @@ for a in implementer reviewer; do
     flat_has "$AGENTS/$a.md" "$WRITE_HH" && ok "$a: the gate's writes into the real Harness home are allowed" \
         || bad "$a: no rule '$WRITE_HH'"
 done
-bash -n <<<"${RECIPE//<commands.verify>/true}" && ok "the temporary HOME recipe parses under bash" \
+VR="${RECIPE//<commands.verify>/true}"; bash -n <<<"${VR//<your tree>/.}" && ok "the temporary HOME recipe parses under bash" \
     || bad "the temporary HOME recipe does not parse under bash"
 for a in implementer reviewer; do
     grep -F -- "$BIN_RULE" "$AGENTS/$a.md" | grep -qF '`${CLAUDE_PLUGIN_ROOT}/bin/`' \
@@ -767,7 +769,7 @@ pin "step 8: the implementer line comes before the CI read" "$STS/step-8-pr-and-
 pin "epic-wave: the Worktree line's base and branch" "$EWF" '# <base> = <F worktree.base>; <branch> = <F tickets.branch>, its <epic>, <NN> from the ticket'
 pin "epic-wave: only the branch name from worktree.implementer" "$EWF" 'When only the profile command `F worktree.implementer` names the branch, the brief takes the branch name from it, never its path or its `git worktree add`.'
 pin "epic-wave: the agent never calls EnterWorktree" "$EWF" 'and the agent never calls `EnterWorktree` — Claude Code refuses that tool to a subagent started at the repository root.'
-pin "epic-wave: the recipe runs only the gate for an implementer" "$EWF" 'an implementer only the gate line, one gate fast (its definition, step 5), and `<F commands.verify>` only for a project the gate does not cover:'
+pin "epic-wave: the recipe runs only the gate for an implementer" "$EWF" 'an implementer only its last two lines (its definition, step 5), and `<F commands.verify>` only for a project the gate does not cover:'
 pin "epic-wave: the verifier finds the tree by its branch" "$EWF" '# the tree with <branch> checked out (git worktree list) or <repo>'
 pin "epic-wave: a first round's isolation branch is deleted too" "$EWF" 'delete it too (`git branch -D worktree-agent-<id>`); a first round'"'"'s tree (section 2) the same.'
 pin "epic-wave: resume finds a tree by its branch" "$EWF" 'git worktree list | grep -F "[<epic>/" # parallel: worktrees: a tree by its branch, not its folder'

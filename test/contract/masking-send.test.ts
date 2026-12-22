@@ -6,6 +6,7 @@
 //   unchanged;
 // - every event of the Session (`prompt` and the agent's answers) carries only placeholders;
 // - the line for the model about placeholders goes with the first masked message of the Session, and only with it;
+// - what is typed into "Other" of a question is masked as a message is, a picked label is not;
 // - Masking off: the text reaches the driver as before, and nothing is written to the store;
 // - Autopilot (faultRun, autopilot-faults-setup.ts): the Epic's, a Ticket's and a branch's name and the Project's path
 //   in the Wave's message stay as they are although each holds a word of the own list, the key and the own word
@@ -102,16 +103,18 @@ function codexTurnTexts(log: string): string[] {
 }
 
 /** One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. */
-function harness(vendor: VendorId, masking: MaskingSettings | null) {
+function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCRIPT) {
   const store = new MaskingStore(join(scratch, 'data', 'masking', 'store.json'))
   const copiesDir = join(scratch, 'data', 'attachments', 'masked')
   const claudeTexts: string[] = []
+  const permissions: unknown[] = []
   const claude = claudeSessions(
     fakeQueryFactory({
       scriptsDir: AGENT_SCRIPTS,
-      script: SCRIPT,
+      script,
       record: (call) => {
         if (call.kind === 'message') claudeTexts.push(call.text)
+        if (call.kind === 'permission') permissions.push(call.result)
       },
     }),
   )
@@ -149,7 +152,7 @@ function harness(vendor: VendorId, masking: MaskingSettings | null) {
   }
   /** The Session's table as the store keeps it, under the Vendor's id of the Session. */
   const table = () => store.table({ vendor, id: session.sdkId ?? session.id })
-  return { registry, session, store, copiesDir, events, sent, turn, table }
+  return { registry, session, store, copiesDir, events, sent, turn, table, answered: () => permissions }
 }
 
 type Harness = ReturnType<typeof harness>
@@ -250,6 +253,38 @@ describe.each(['claude', 'codex'] as const)('Session.send masks every text for t
     expect(h.sent()).toEqual([`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›\n\nAttached files: ${file.path}`])
     expect(h.table().snapshot()).toEqual({ values: {}, foreign: [] })
     expect(() => statSync(join(scratch, 'data', 'masking', 'store.json'))).toThrow()
+  })
+})
+
+describe('an answer typed into "Other" of a question (worfy-polish ticket 290)', () => {
+  /** A Session that has asked its question; answers what the agent was given for it. */
+  async function asked(masking: MaskingSettings) {
+    const h = harness('claude', masking, 'question')
+    h.session.send('which one')
+    await vi.waitFor(() => expect(h.events.some((event) => event.type === 'question_request')).toBe(true), { timeout: ANSWER_MS })
+    const request = h.events.find((event) => event.type === 'question_request')!
+    const answer = async (selected: string[], other: string | null): Promise<unknown> => {
+      expect(h.session.answerQuestion(request.requestId, [{ selected, other }])).toBe(true)
+      await vi.waitFor(() => expect(h.events.some((event) => event.type === 'result')).toBe(true), { timeout: ANSWER_MS })
+      return h.answered().map((given) => Object.values((given as { updatedInput: { answers: Record<string, string> } }).updatedInput.answers))
+    }
+    return { h, answer }
+  }
+
+  it('reaches the agent masked by the rules of the Session, in every event too, and its values stay in the Session’s table', async () => {
+    const { h, answer } = await asked(SECRETS)
+    expect(await answer([], `/${CLIENT}: ${KEY} of ${CLIENT}`)).toEqual([[`/‹WORD_1›: ${MASKED_KEY} of ‹WORD_1›`]])
+    const all = JSON.stringify(h.events)
+    for (const value of [KEY, CLIENT, MODEL_LINE]) expect(all).not.toContain(value)
+    expect(all).toContain(MASKED_KEY)
+    expect(h.table().valueOf(MASKED_KEY)).toBe(KEY)
+  })
+
+  it('a picked label reaches the agent as it wrote it, and an answer goes as typed with Masking off', async () => {
+    const picked = await asked({ level: 'secrets', ownWords: ['sqlite'] })
+    expect(await picked.answer(['SQLite'], null)).toEqual([['SQLite']])
+    const off = await asked({ level: 'off' })
+    expect(await off.answer([], `use ${KEY}`)).toEqual([[`use ${KEY}`]])
   })
 })
 

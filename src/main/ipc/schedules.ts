@@ -5,7 +5,8 @@
 // A Linked machine (its calls pass only `schedules.list`, `schedules.history` and, with full access, `schedules.pause`:
 // src/main/link/ipc-adapter.ts) sees the Schedules of the Projects it sees: those of the list that are not kept on this
 // Machine only (`localOnly`, as in `projects.list`). Any other Schedule does not exist for it. The link's own filter
-// reads the Project a call names, and these calls name a Schedule, so the filter is here.
+// reads the Project a call names, and these calls name a Schedule, so the filter is here. What a Schedule or a line of its
+// history quotes goes there masked (worfy-polish ticket 290): the prompt, and why a run failed, was skipped or waits.
 import {
   NEXT_RUNS,
   schedulesAccept,
@@ -23,7 +24,10 @@ import {
   type ScheduleView,
 } from '../../shared/ipc/schedules'
 import { nextOccurrences, parseRule } from '../../shared/schedules/recurrence'
-import { pausedFrom, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { pausedFrom, SCHEDULE_PROMPT_MAX, SCHEDULE_REASON_MAX, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions, type TextOwner } from '../agent/client-events'
+import { cutMasked } from '../agent/session/masking'
 import { toEveryWindow } from '../broadcast'
 import { appNow } from '../clock'
 import { isRemoteCall } from '../link/caller'
@@ -33,10 +37,14 @@ import { projectStore } from '../projects/store'
 import { scheduleStore, type ScheduleStore } from '../schedules/store'
 import { defineHandler, emit, type HandlerModule } from './index'
 
+type TextsOf = (owner: TextOwner) => LinkedText
+
 export interface SchedulesDeps {
   store: () => ScheduleStore
   /** The Projects of this Machine; `localOnly` — never seen by a Linked machine. */
-  projects: () => readonly { readonly id: string; readonly localOnly?: true }[]
+  projects: () => readonly { readonly id: string; readonly path: string; readonly localOnly?: true }[]
+  /** The live Sessions, whose Masking a Linked machine's answer goes through. */
+  sessions: () => MaskedSessions
   /** The name of the Linked machine with this id. */
   machineName: (machineId: string) => string | undefined
   /** Run now through the scheduler of the app (runScheduleNow, src/main/schedules/app.ts; ticket 08). */
@@ -77,6 +85,25 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
     }
   }
 
+  /** `text` masked, then cut again to the `max` its schema takes: a name may be longer than the value it hides. */
+  const masked = (textsOf: TextsOf, owner: TextOwner, text: string, max: number): string => cutMasked(textsOf(owner)((mask) => maskedQuote(mask, text)), max)
+
+  /** `run` with its texts masked: by the table of its Session, else by the detectors of the Project at `cwd`. */
+  const runForLinked = (textsOf: TextsOf, cwd: string | null, run: ScheduledRun): ScheduledRun => {
+    const { outcome } = run
+    const text = (words: string): string => masked(textsOf, { id: run.sessionId, cwd }, words, SCHEDULE_REASON_MAX)
+    if (outcome?.kind === 'needs-you' || outcome?.kind === 'error') return { ...run, outcome: { ...outcome, reason: text(outcome.reason) } }
+    if (outcome?.kind === 'skipped' && outcome.detail !== undefined) return { ...run, outcome: { ...outcome, detail: text(outcome.detail) } }
+    return run
+  }
+
+  const pathOf = (projectId: string): string | null => deps.projects().find(({ id }) => id === projectId)?.path ?? null
+
+  const viewForLinked = (textsOf: TextsOf, view: ScheduleView): ScheduleView => {
+    const cwd = pathOf(view.projectId)
+    return { ...view, prompt: masked(textsOf, { id: null, cwd }, view.prompt, SCHEDULE_PROMPT_MAX), lastRun: view.lastRun === null ? null : runForLinked(textsOf, cwd, view.lastRun) }
+  }
+
   const viewOf = (schedule: Schedule): ScheduleView => ({
     ...schedule,
     state: store().stateOf(schedule),
@@ -86,11 +113,18 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
   })
 
   return [
-    defineHandler(schedulesList, (_input, { event }) => ({ schedules: seenBy(event).map(viewOf), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone })),
+    defineHandler(schedulesList, (_input, { event }) => {
+      const views = seenBy(event).map(viewOf)
+      const schedules = isRemoteCall(event) ? linkedAnswer(deps.sessions(), (textsOf) => views.map((view) => viewForLinked(textsOf, view))) : views
+      return { schedules, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
+    }),
 
     defineHandler(schedulesHistory, ({ id }, { event }) => {
       refuseUnseen(event, id)
-      return { runs: store().history(id) }
+      const runs = store().history(id)
+      if (!isRemoteCall(event)) return { runs }
+      const cwd = pathOf(store().get(id).projectId)
+      return { runs: linkedAnswer(deps.sessions(), (textsOf) => runs.map((run) => runForLinked(textsOf, cwd, run))) }
     }),
 
     defineHandler(schedulesPause, ({ id }, { event }) => {
@@ -158,6 +192,7 @@ announceSchedules(scheduleStore())
 export default schedulesHandlers({
   store: scheduleStore,
   projects: () => projectStore().list(),
+  sessions: sharedRegistry,
   machineName: (machineId) => appLinkService()?.linkedMachines().find(({ id }) => id === machineId)?.name,
   // Loaded at the first Run now: the scheduler's module brings the Sessions and the notifications with it.
   runNow: async (scheduleId) => (await import('../schedules/app')).runScheduleNow(scheduleId),

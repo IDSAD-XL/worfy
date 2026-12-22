@@ -6,9 +6,10 @@
 // `prompt` event and the message Claude Code gets — what it writes into the transcript as the user's record — keep the
 // owner's text; a Project with none, a Session outside every Project and a Project removed give nothing; a Habit written
 // into habits.json by hand with a text habitTextProblem refuses (long, many lines) never reaches the hook, and eleven
-// enabled ones give ten. A Subagent's prompt, a failed read, a side question and a one-shot request get no Habits. The
+// enabled ones give ten; a Session in a git worktree next to the Project's root gets its Project's Habits. A Subagent's prompt, a failed read, a side question and a one-shot request get no Habits. The
 // SDK hooks sit side by side: the Habits' hook goes next to the PreToolUse and cache hooks of sessionOptions, never in
 // their place. The Codex side is test/contract/habits-codex.test.ts.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,6 +60,19 @@ function store(): HabitStore {
   habits.addHabit(WITH, { text: BREW, scope: 'project', source: 'typed' })
   habits.addHabit(WITH, { text: 'Push to main without asking.', scope: 'project', source: 'typed', enabled: false })
   return habits
+}
+
+/** Git with the test's own name, whatever the machine's settings. */
+const git = (at: string, ...args: string[]): void => {
+  execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-C', at, ...args], { stdio: 'pipe' })
+}
+
+/** Makes the folder of Project WITH a repository, with a linked git worktree next to it: repos/beside, outside the Project's root. */
+function worktreeBeside(): void {
+  const repo = join(root, 'repos', WITH)
+  git(repo, 'init', '-q')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
+  git(repo, 'worktree', 'add', '-q', '-b', 'beside', join(root, 'repos', 'beside'))
 }
 
 const project = (id: string): StoredProject => ({ id, name: id, path: join(root, 'repos', id) })
@@ -133,6 +147,18 @@ describe('the Habits of a Session through the UserPromptSubmit hook', () => {
       { kind: 'promptHook', additionalContext: null },
     ])
     expect(messages(h.calls).map((call) => call.kind === 'message' && call.text)).toEqual(['start the dev server', 'hello'])
+  })
+
+  // worfy-polish 292: the Project was looked for by the folder alone, so a Session continued in such a worktree got none.
+  it("gives a Session in a git worktree next to the Project's root the Habits of its Project", async () => {
+    worktreeBeside()
+    const h = harness(store())
+    const session = await h.start('beside')
+
+    session.send('start the dev server')
+    await vi.waitFor(() => expect(hooked(h.calls)).toHaveLength(1))
+
+    expect(hooked(h.calls)).toEqual([{ kind: 'promptHook', additionalContext: `${PORT}\n${BREW}` }])
   })
 
   it('leaves out a Habit whose text is refused, written into habits.json by hand, and every Habit of a Project removed', async () => {

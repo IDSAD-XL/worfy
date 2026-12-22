@@ -267,6 +267,31 @@ rm -f "$EVD/01-link.png" # Git Bash without symbolic links copies the target ins
 tk "$T/ru" evidence demo 01 1 screenshot pass --ref '`../evidence/01-canvas.png` from `pnpm dev`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04 -n
 [ "$rc" -eq 0 ] && has "screenshot pass · \`../evidence/01-canvas.png\` from \`pnpm dev\`" \
     && ok "a screenshot and a command in backticks after it: accepted" || bad "screenshot with a command: exit $rc $(cat "$T/err")"
+fresh
+# screenshot fail goes by the same rules as pass.
+refuse "screenshot fail with a path and no --scrub" "a screenshot needs --scrub <date>: check the pixels by eye first" \
+    1 screenshot fail --ref '`../evidence/01-canvas.png`' --platform mac --copy dev --sha "$SHA1"
+refuse "screenshot fail without a copy" "names the copy" \
+    1 screenshot fail --ref '`../evidence/01-canvas.png`' --platform mac --sha "$SHA1" --scrub 2026-11-04
+refuse "screenshot fail that is not there" "no screenshot at ../evidence/01-none.png" \
+    1 screenshot fail --ref '`../evidence/01-none.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+tk "$T/ru" evidence demo 01 1 screenshot fail --ref '`../evidence/01-canvas.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+[ "$rc" -eq 0 ] && grep -qF -- "- evidence: screenshot fail · \`../evidence/01-canvas.png\` · mac dev · $SHA1 · scrub: 2026-11-04" "$RU/01-three-items.md" \
+    && ok "screenshot fail with --scrub and its file: the line is written" || bad "screenshot fail: exit $rc $(cat "$T/err")"
+fresh
+# -n runs the checks too: a refusal is a refusal, and neither the file nor a line for it comes out.
+refuse_dry() { # refuse_dry <what> <exit> <grep text> <args…>
+    local what="$1" want="$2" text="$3"; shift 3
+    tk "$T/ru" evidence demo 01 "$@" -n
+    if [ "$rc" -eq "$want" ] && grep -qF -- "$text" "$T/err" && ! has "- evidence:" && ! has "(-n: file not touched)" \
+        && cmp -s "$RU/01-three-items.md" "$FX/ru/01-three-items.md"; then ok "refused with -n: $what"
+    else bad "refusal with -n, $what: exit $rc, stdout: $(cat "$T/out"), stderr: $(cat "$T/err")"; fresh; fi
+}
+refuse_dry "unknown kind" 2 "kind is one of" 1 lint pass --ref x --platform mac --sha "$SHA1"
+refuse_dry "item past the section" 2 "no item 4" 4 test-run pass --ref x --platform mac --sha "$SHA1"
+refuse_dry "a screenshot that is not there" 2 "no screenshot at ../evidence/01-none.png" \
+    1 screenshot pass --ref '`../evidence/01-none.png`' --platform mac --copy dev --sha "$SHA1" --scrub 2026-11-04
+refuse_dry "a file with a home path" 1 "home-path" 1 test-run pass --ref '`../evidence/01-dirty.txt` exit 0' --platform mac --sha "$SHA1"
 # Silent mode: a tickets root outside the repository publishes nothing, so its files are not checked.
 OUT="$T/outside/.scratch/demo"; mkdir -p "$OUT/issues" "$OUT/evidence"
 cp "$FX/ru/01-three-items.md" "$OUT/issues/01-three-items.md"; cp "$EVD/01-dirty.txt" "$OUT/evidence/01-dirty.txt"

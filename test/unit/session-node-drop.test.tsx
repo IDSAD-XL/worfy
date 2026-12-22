@@ -260,7 +260,8 @@ describe('a file dropped on the Node of a Session worfy runs', () => {
       await vi.waitFor(() => expect(chips()).toHaveLength(2))
       const [image, file] = chips()
       expect(image?.classList.contains('w-attachment-thumb')).toBe(true)
-      expect(image?.querySelector('img')?.getAttribute('src')).toBe('blob:node/1')
+      // The picture comes a render after its chip, once its URL is made.
+      await vi.waitFor(() => expect(image?.querySelector('img')?.getAttribute('src')).toBe('blob:node/1'))
       // main's image block carried 'AAAA': three zero bytes.
       expect([...new Uint8Array(await made[0]!.arrayBuffer())]).toEqual([0, 0, 0])
       expect(file?.classList.contains('w-attachment')).toBe(true)

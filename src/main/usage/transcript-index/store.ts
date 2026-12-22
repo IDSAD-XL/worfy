@@ -15,6 +15,8 @@
 //   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 // - A file that cannot be removed (no permission; on Windows, open in another program) stops nothing: a warning, the
 //   other files are read, and the next start judges it again by the same rules and tries again.
+// - A file that cannot be saved (no space; on Windows, open in another program) does not stop the save of the others: it
+//   stays unsaved for the next save, with one warning until it is saved.
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -125,6 +127,8 @@ export class SavedIndex implements IndexAnswers {
   private readonly warn: (message: string) => void
   /** The transcript files whose parses changed since they were last saved, by path. */
   private readonly unsaved = new Map<string, { dir: string; name: string }>()
+  /** Those of them whose last save failed: each was warned of, and is not again until it is saved. */
+  private readonly refused = new Set<string>()
   private firstUnsaved: number | null = null
   /** Names the saved file being loaded; there at a start — the last load ended in that file (its worker died). */
   private readonly loading: string
@@ -156,32 +160,58 @@ export class SavedIndex implements IndexAnswers {
     return this.index.sessionFiles(...args)
   }
 
-  /** Saves now the files whose parses changed: each written whole, then renamed over its old state. */
+  /** Saves now the files whose parses changed; one that cannot be saved stays unsaved, for the next flush. Never throws. */
   flush(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
     this.firstUnsaved = null
     const horizon = this.now() - HORIZON_MS
-    const changed = [...this.unsaved.values()]
-    this.unsaved.clear()
+    // The files that fail for the first time, and why the first of them did.
+    const failed: string[] = []
+    let why = ''
+    for (const [path, { dir, name }] of [...this.unsaved]) {
+      try {
+        this.write(dir, name, horizon)
+        this.unsaved.delete(path)
+        this.refused.delete(path)
+      } catch (error) {
+        if (this.refused.has(path)) continue
+        this.refused.add(path)
+        if (failed.length === 0) why = `${name}: ${error instanceof Error ? error.message : String(error)}`
+        failed.push(name)
+      }
+    }
+    if (failed.length === 0) return
+    this.warn(`worfy: ${failed.length === 1 ? 'a file of the transcript index was' : `${failed.length} files of the transcript index were`} not saved, the next save tries again: ${why}`)
+  }
+
+  /** Saves the parses of one transcript file: written whole, then renamed over their old state; none left — removed. */
+  private write(dir: string, name: string, horizon: number): void {
     mkdirSync(this.files, { recursive: true })
-    for (const { dir, name } of changed) {
-      const path = join(dir, name)
-      const target = join(this.files, savedName(path, this.platform))
-      const parses: SavedParse[] = []
-      for (const cache of CACHES) {
-        const kept = this.cacheOf(cache).entry(dir, name)
-        if (kept === undefined || kept.mtimeMs < horizon) continue
-        const saved = this.saved(cache, kept)
-        if (saved !== null) parses.push(saved)
-      }
-      if (parses.length === 0) {
-        removeFile(target)
-        continue
-      }
-      const temporary = `${target}.${process.pid}.tmp`
+    const target = join(this.files, savedName(join(dir, name), this.platform))
+    const parses: SavedParse[] = []
+    for (const cache of CACHES) {
+      const kept = this.cacheOf(cache).entry(dir, name)
+      if (kept === undefined || kept.mtimeMs < horizon) continue
+      const saved = this.saved(cache, kept)
+      if (saved !== null) parses.push(saved)
+    }
+    if (parses.length === 0) {
+      removeFile(target)
+      return
+    }
+    const temporary = `${target}.${process.pid}.tmp`
+    try {
       writeFileSync(temporary, JSON.stringify({ version: INDEX_VERSION, dir, name, parses } satisfies SavedFile))
       renameSync(temporary, target)
+    } catch (error) {
+      try {
+        // On a full disk the half written files of a whole save would take the space that is left.
+        removeFile(temporary)
+      } catch {
+        // Not there, or not to be removed now: a start removes it once it is old (removeOld).
+      }
+      throw error
     }
   }
 
@@ -210,16 +240,8 @@ export class SavedIndex implements IndexAnswers {
     const now = this.now()
     this.firstUnsaved ??= now
     if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + SAVE_AT_LEAST_MS - now)))
+    this.timer = setTimeout(() => this.flush(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + SAVE_AT_LEAST_MS - now)))
     this.timer.unref?.()
-  }
-
-  private save(): void {
-    try {
-      this.flush()
-    } catch (error) {
-      this.warn(`worfy: the transcript index was not saved: ${error instanceof Error ? error.message : String(error)}`)
-    }
   }
 
   private load(): Promise<void> {

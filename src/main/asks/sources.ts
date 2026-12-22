@@ -60,18 +60,6 @@ const TOPIC_TOOLS: ReadonlySet<string> = new Set(MIND_MAP_TOOL_NAMES.map((name) 
 /** The topic of a Product Session that has named none yet. */
 export const NO_TOPIC = 'No topic yet'
 
-/** How many lines of a Product Session's last message its Ask shows. */
-const PRODUCT_LINES = 3
-
-/** The first lines of a message that hold text, on one line. */
-export const firstLines = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .slice(0, PRODUCT_LINES)
-    .join(' ')
-
 /** What the hub folded of a Product Session's events: all of ProductTurn but what is read at a build. */
 interface ProductFold {
   topic: string | null
@@ -149,14 +137,17 @@ export interface AskNodeParts {
 
 const STOP_REASONS: ReadonlySet<string> = new Set(AUTOPILOT_STOP_REASONS)
 
-/** What an open request of a Session asks, in words: the question now, or the command or action whole. */
+/** What an open request of a Session asks, in words: the question now, the command or action whole, or the network access Codex asks for. */
 export function requestOf(event: OpenRequestEvent, now: number): AskSourceRequest {
   const at = event.at ?? now
   if (event.type === 'question_request') return { requestId: event.requestId, type: 'question', at, text: event.questions[0]?.question ?? '' }
-  const input = event.input as { command?: unknown } | null
+  const input = event.input as { command?: unknown; network?: { host?: unknown; protocol?: unknown } | null } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  const text = command !== null ? `${event.toolName}: ${command}` : (event.title ?? event.description ?? event.toolName)
-  return { requestId: event.requestId, type: 'permission', at, text }
+  const asked = { requestId: event.requestId, type: 'permission' as const, at }
+  if (command !== null) return { ...asked, text: command, tool: event.toolName }
+  const text = event.title ?? event.description ?? event.toolName
+  const host = input?.network?.host
+  return typeof host === 'string' ? { ...asked, text, network: { host, protocol: String(input?.network?.protocol) } } : { ...asked, text }
 }
 
 /**
@@ -177,10 +168,10 @@ export function runOf(events: readonly JournalEvent[]): AskSourceRun | null {
   return events.reduce(runAfter, { id: first.run, epic: first.epic, stop: null })
 }
 
-/** The parts of the Autopilot state an Ask is made from. */
+/** The parts of the Autopilot state an Ask is made from; a cut-off Run that goes on by itself asks nobody (worfy-polish ticket 287). */
 export function autopilotParts(state: AutopilotState | null): Pick<AskSourceAutopilot, 'cutOff' | 'unknownSideEffects'> {
   if (state === null) return { cutOff: null, unknownSideEffects: [] }
-  const cutOff = state.cutOff !== undefined && state.run !== undefined && state.run !== null && state.epic !== null ? { runId: state.run, epic: state.epic, at: state.cutOff.at, after: state.cutOff.after } : null
+  const cutOff = state.cutOff !== undefined && state.cutOff.goesOn !== true && state.run !== undefined && state.run !== null && state.epic !== null ? { runId: state.run, epic: state.epic, at: state.cutOff.at, after: state.cutOff.after } : null
   return { cutOff, unknownSideEffects: (state.unknownSideEffects ?? []).map(({ epic, ticket, actions }) => ({ epic, ticket, actions, at: null })) }
 }
 
@@ -253,7 +244,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
     return {
       topic: fold.topic ?? NO_TOPIC,
-      lastMessage: firstLines(fold.lastMessage),
+      lastMessage: fold.lastMessage,
       turnEndedAt: fold.turnEndedAt,
       subagents,
       background: tasks.length - subagents,

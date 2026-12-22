@@ -187,7 +187,7 @@ must not touch the real home folder: "Write to ~/.claude" is `forbidden` and the
 write under HOME (a real Claude Code, the Agent SDK, an installer, a tool's cache or config), or the
 run must not read the developer's own shell rc files. `no` — the agent runs with its own HOME. With
 `yes` the agent runs its checks by this recipe (the agents `worfy:implementer` and
-`worfy:reviewer` carry the same one): an implementer only the gate line, one gate fast (its
+`worfy:reviewer` carry the same one): an implementer only its last two lines (its
 definition, step 5), and `<F commands.verify>` only for a project the gate does not cover:
 
 ```bash
@@ -196,6 +196,7 @@ T="$(mktemp -d)"; TW="$(cd "$T" && { pwd -W 2>/dev/null || pwd; })"   # TW: the 
 : > "$T/.zshenv"; : > "$T/.zprofile"; : > "$T/.zshrc"   # without them zsh -ilc waits for the new-user prompt
 ( export HOME="$T" USERPROFILE="$TW"; <commands.verify> ); echo "EXIT=$?"
 ( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"
+( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree> ); echo "EXIT=$?"   # the HOME of the gate: git reads its ignore rules there
 ```
 
 `H` is the Harness home as the Harness scripts resolve it — `HARNESS_HOME`, else `EVAL_HARNESS_HOME`

@@ -3,18 +3,20 @@
 // sources — the same as the autopilot_start dialog's (appAutopilotStarter) and the Autopilot button's
 // estimate (autopilot.estimate): the Project list, a fresh workflow read, the run journals, the app's
 // Limits and the windows of the Orchestrator's Vendor, Settings → Autopilot; and the Orchestrator's
-// saved Session (its Node's data in the Layout) and what keeps it busy (Orchestrators.busy).
+// saved Session (its Node's data in the Layout) and what keeps it busy (Orchestrators.busy), masked for a Linked machine
+// (worfy-polish ticket 290).
 import { budgetFromSettings } from '../../shared/autopilot/budget'
 import { vendorLimitsOf } from '../../shared/autopilot/budget-window'
 import { autopilotPrepare } from '../../shared/ipc/autopilot-prepare'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
-import { sharedOrchestrators } from '../agent/app-orchestrators'
+import { autopilotPrepareForLinked, sharedOrchestrators } from '../agent/app-orchestrators'
 import { appProjectLimits } from '../agent/project-limits'
 import { readRecentRuns } from '../autopilot/journal'
 import { prepareAutopilot, type PrepareSources } from '../autopilot/prepare'
 import { harnessScriptEnv } from '../harness/script-env'
 import { layoutStore } from '../layout/store'
+import { isRemoteCall } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { appSettingsStore } from '../settings/store'
 import { claudeHome } from '../storage/paths'
@@ -50,8 +52,13 @@ const appSources: PrepareSources = {
 }
 
 /** The handler over `sources`; tests pass their own. */
-export function autopilotPrepareHandlers(sources: PrepareSources = appSources): HandlerModule {
-  return [defineHandler(autopilotPrepare, (input) => prepareAutopilot(sources, input))]
+export function autopilotPrepareHandlers(sources: PrepareSources = appSources, forLinked: typeof autopilotPrepareForLinked = autopilotPrepareForLinked): HandlerModule {
+  return [
+    defineHandler(autopilotPrepare, async (input, { event }) => {
+      const answer = await prepareAutopilot(sources, input)
+      return isRemoteCall(event) ? forLinked(answer) : answer
+    }),
+  ]
 }
 
 export default autopilotPrepareHandlers() satisfies HandlerModule

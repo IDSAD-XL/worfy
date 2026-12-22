@@ -35,14 +35,14 @@ import { basename, join } from 'node:path'
 import type { WebContents } from 'electron'
 import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, storeImages, type AttachTarget } from '../agent/attachments'
-import { CONTROLS_SHAPE, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast } from '../agent/client-events'
+import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
 import { closeRefusal } from '../agent/resume'
 import type { Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
-import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setSessionFolders } from '../link/caller'
+import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setErrorMasking, setSessionFolders } from '../link/caller'
 import { appMaskingStore, type MaskingStore } from '../masking/store'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectStore } from '../projects/store'
@@ -254,7 +254,7 @@ export function agentHandlers(
   registry: () => SessionRegistry,
   attachments: AttachDeps = appAttachDeps,
   clients: Broadcast = toEveryWindow,
-  projects: () => readonly { readonly path: string }[] = () => projectStore().list(),
+  projects: () => readonly NamedProject[] = () => projectStore().list(),
   chat: ChatCommandDeps = appChatCommands,
   /** `bin/profile-set`, for Allow; the app's (profileSetRunner) when absent. */
   profileSet: () => ProfileSetRunner = () => profileSetRunner(claudeHome(), harnessScriptEnv),
@@ -271,6 +271,8 @@ export function agentHandlers(
       return null
     }
   })
+  // And what masks the error of a Linked machine's call, of any domain (worfy-polish ticket 290).
+  setErrorMasking((input, error) => errorTextForLinked(registry(), projects(), input, error))
   // The messages of one Session reach it in the order they were sent, though checking the
   // attachments of one takes longer than checking another's.
   const lastSend = new WeakMap<Session, Promise<unknown>>()
@@ -513,8 +515,8 @@ export function agentHandlers(
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, answers === null ? 'declined a question' : 'answered a question')
       return refusedForCaller(event, session, () => {
-        const picks = answers !== null && isRemoteCall(event) ? picksFromLinked(registry(), session, requestId, answers) : answers
-        return { answered: session.answerQuestion(requestId, picks) }
+        if (answers === null || !isRemoteCall(event)) return { answered: session.answerQuestion(requestId, answers) }
+        return { answered: session.answerQuestion(requestId, picksFromLinked(registry(), session, requestId, answers), { masked: true }) }
       })
     }),
   ]

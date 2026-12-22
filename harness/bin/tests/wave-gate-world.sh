@@ -55,7 +55,7 @@ mt() { node -e 'try{process.stdout.write(String(Math.floor(require("fs").statSyn
 # last line the stand-in appended to $STAND_IN_PARENTS, and Git Bash reaches a native process by that pid only
 # through Windows. Not with kill -f -W: when its target outlives the signal by 200 ms it walks the Windows processes
 # by the parent pid each recorded at its start and sends SIGKILL to every MSYS process-group leader it meets, those
-# of other tests too (KILL_F in wave-gate-heartbeat.test.sh). Win32_Process.Terminate ends that one process
+# of other tests too (KILL_F in wave-gate.test.sh). Win32_Process.Terminate ends that one process
 # (TerminateProcess) with the exit code kill -f gave it: 128 + the signal, 137 for KILL (wave-gate-merge.test.sh).
 if [ -f "$GATE_DIR/kill$n" ]; then
   if [ -s "${STAND_IN_PARENTS:-}" ]; then
@@ -262,7 +262,7 @@ descendants() {
 # SIGTERM, and with SIGKILL 2 s later; rc says which it took, and the case fails instead of hanging the file. Its
 # whole tree goes with it (the gate, git, a heartbeat): the tree is read before the run is signalled, since its
 # children lose their parent once it ends, gets SIGTERM with it, and what of it still runs 2 s later gets SIGKILL
-# (kill -KILL by MSYS pid, never through Windows with kill -f: KILL_F in wave-gate-heartbeat.test.sh). In Git Bash a
+# (kill -KILL by MSYS pid, never through Windows with kill -f: KILL_F in wave-gate.test.sh). In Git Bash a
 # process of the tree that exec'ed a native program (git) and waits for it is ended by the runtime through the same
 # walk of Windows processes as kill -f (dosig in the runtime's exceptions.cc); the SIGTERM above takes that path
 # already.

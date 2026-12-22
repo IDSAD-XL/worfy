@@ -7,13 +7,41 @@ export const RUN_COMMAND_LIMIT = 8000
 /** The most Snippet terminals of one Session, the ended ones not closed yet among them. */
 export const SNIPPET_TERMINALS_LIMIT = 5
 
+/** The narrowest gap inside a line that may put what follows it out of sight, in columns. */
+const LONG_GAP = 16
+/** The columns between two tab stops of the page: no style sets `tab-size`, so the browser's own. */
+const TAB_COLUMNS = 8
+
+/**
+ * Whether a line has a gap of LONG_GAP or more columns of spaces and tabs with text after it. Neither an indent nor the
+ * spaces at the end of a line are a gap: they put nothing out of sight. Every character counts as one column, so the
+ * first tab after a wide one (an emoji, a CJK letter) may be a few columns off.
+ */
+function hasLongGap(text: string): boolean {
+  return text.split('\n').some((line) => {
+    let column = 0
+    /** The column after the last character that is no space; null in the indent. */
+    let textEnd: number | null = null
+    for (const char of line) {
+      if (char === ' ') column += 1
+      else if (char === '\t') column += TAB_COLUMNS - (column % TAB_COLUMNS)
+      else {
+        if (textEnd !== null && column - textEnd >= LONG_GAP) return true
+        column += 1
+        textEnd = column
+      }
+    }
+    return false
+  })
+}
+
 /**
  * Whether the page shows all of `text`: no control character but a line break and a tab, no bidi or other format
- * character, nothing drawn as no character or as a space that the shell does not take for one, and no gap of 16 or more
- * spaces and tabs inside a line: the block does not wrap, so what follows a long gap is out of sight. An indent is no gap.
+ * character, nothing drawn as no character or as a space that the shell does not take for one, and no long gap inside a
+ * line (hasLongGap): the block does not wrap, so what follows such a gap is out of sight.
  */
 export function runnableText(text: string): boolean {
-  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/[^\P{C}\n\t]|\p{DI}|[^\P{Z} ]|\S[ \t]{16}/u.test(text)
+  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/[^\P{C}\n\t]|\p{DI}|[^\P{Z} ]/u.test(text) && !hasLongGap(text)
 }
 
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh', 'shell'])

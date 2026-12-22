@@ -96,6 +96,13 @@ interrupts the turn (up to 15 seconds), closes the Claude Code process and with 
 and gives the Orchestrator back to the person. Worktrees and branches stay. A message a person queued stays, held, in the
 new Session's queue. The Wave and the stop message leave the queue.
 
+**The agent's process dies before it begins a turn.** The run stops with `session-error`, and the message the process had
+taken is not sent again by itself. A person's message goes back to the front of the queue, held, with what waited behind it,
+and stands in the person's Session after the run until **Send queued**. What the run itself sent (the Wave command, the gate
+queue, a set-aside, the stop message, a continuation after a wait) does not go back to that queue, so no Wave goes after
+the run has ended: the next run sends its own. One exception: a continuation after a wait that still stood in the queue
+behind a person's message, not taken by the process yet, stays there, held, with that message.
+
 The next run of the same Epic takes the Tickets interrupted by a Force stop into its first Wave, if they are still in work
 (claimed, or open with a worktree branch whose read failed, which may hold the claim), even when nothing else is ready. So it does after a run that stopped with `session-error` during a Wave: the implementers
 died with the Orchestrator's process, and a Ticket one of them claimed stays `claimed`. The first Wave command of the next run
@@ -146,7 +153,10 @@ app was killed. A cut-off run leaves nothing resumable until it is continued or 
 A start that fails after its `run-started` (the watch of the workflow cannot open, for example) writes `run-stopped` with
 `start-refused` and the error in `message`, so the next start of the app does not continue a run that never began.
 
-A `run-stopped` or `run-suspended` that cannot be written is tried once more. When the second write fails too, the run's
+A journal line that cannot be written whole (a full disk) is lost alone: when half of it is in the file, the next line
+ends it first and starts on a line of its own.
+
+A `run-stopped`, `run-suspended` or `continue-refused` that cannot be written is tried once more. When the second write fails too, the run's
 message says "The stop of the Run could not be written to its journal: the next start of worfy may continue the Run": in
 the status line's tooltip, or in the error of the start that failed.
 
@@ -156,6 +166,11 @@ names the Wave, its Tickets in work and the open wait with its end time. `run-co
 writes `run-suspended` (see Quitting the app above), and the run that goes on writes `run-continued` (see [after a restart of
 the app](#after-a-restart-of-the-app)). A build older than the one
 that introduced these lines skips them and counts them as unreadable, as it does with any line of a kind it does not know.
+
+`continue-refused` (`after`, `cutAt`, `message`) follows a `run-continued` that was refused before it sent anything (see
+[a continuation that fails](#after-a-restart-of-the-app)). `cutAt` and `after` are the time and the cause of the restart
+that cut the run off, and `message` says why the continuation was refused. The run reads as cut off since `cutAt`, not
+since the refusal. A build older than this line skips it and takes the run as cut off by a crash at the line before.
 
 **Discard** writes `run-stopped` with the reason `discarded` into the cut-off run's journal, with the Tickets of its Wave in work.
 Those Tickets become `resumable`, as after a Force stop, except a Ticket held for unknown side effects: Discard reads the
@@ -193,8 +208,26 @@ When worfy starts, the newest cut-off run of each Project goes on by itself, und
    machine or in another Project of this Machine: nothing is written to the journal, and Resume works once that run has
    ended. A run whose **Start anyway** did go past another run (`override` in `run-started`) goes on past it. When two
    Machines continue the same Epic at the same moment, both may be refused, and Resume on one of them goes on. A Linked
-   machine that is not connected (yet, right after the start of the app), or does not answer within 3 seconds, holds
-   nothing, as at a start, so both runs can go on then.
+   machine that is not connected, or does not answer within 3 seconds, holds nothing, as at a start, so both runs can
+   go on then. Right after the start of the app no Linked machine is connected yet, so the runs that go on by themselves
+   first wait until each one is, for 5 seconds at most and once for all Projects. With no Linked machine they wait for
+   nothing, and Resume never waits. The journals of all Projects are read before the wait. During it a run that will go on
+   shows `cut off by restart · 14:05 · goes on`, with Resume and Discard beside it and no toast or Ask: either of the two
+   decides at once, and the run does not go on by itself after that. A start of another run in its Project is refused, also
+   when it comes before the journals are read: such a start reads its Project's journal first. In a Project added
+   after the start of the app that start finds the cut-off run, and the run waits for Resume or Discard: it does not go on
+   by itself.
+
+**A continuation that fails** leaves the run cut off, with the error in its status line and Resume and Discard beside it.
+This holds for an error before the first line, such as a journal that cannot be opened, and for a refusal after
+`run-continued`: the same Epic began elsewhere while the run waited for a busy Orchestrator, or the Orchestrator could not
+be taken. No `run-stopped` is written then but `continue-refused`, so a Resume goes on once the cause is gone. The time and
+the cause of the cut stay those of the restart, also after further restarts: a run cut off five hours ago, resumed and
+refused, waits for a person at the next start of the app. Each `run-continued` counts for the hour rule, a refused one too.
+An error toast says why the run did not go on, also when the refusal comes after the wait for the Orchestrator. A quit
+while the refusal is written waits for that line. A quit during the checks, while the calls
+of the cut-off Wave are read or while the journal is opened leaves the journal as it was, and the next start of the app
+decides anew.
 
 **The hour rule.** A run cut off more than an hour ago does not go on by itself. Neither does a run that already went on
 by itself twice within the last hour (two `run-continued` lines), so a continuation that brings the app down does not
@@ -207,7 +240,7 @@ a second Discard during a Discard.
 
 **A paused Project.** A cut-off run of a [paused Project](projects.md#the-pause-of-a-project) does not go on by itself either: it stays cut off with
 "The Project is paused: the Run goes on when the Project is resumed", and Resume and Discard work. When the pause is
-lifted it goes on as above. A second restart during the pause decides by the hour rule anew. A run under way is not
+lifted it goes on as above, after what is left of the wait for the Linked machines. A second restart during the pause decides by the hour rule anew. A run under way is not
 touched by the pause: it sends its next Waves, and its own Stop ends it.
 
 On a Linked machine, Resume and Discard need full access, as Start Autopilot does: `autopilot.resume` and
@@ -324,7 +357,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `user-stop` | Stop autopilot. |
 | `user-force-stop` | Force stop. |
 | `start-cancelled` | Cancel, Stop or Force stop while the run waited for the Orchestrator. |
-| `start-refused` | A check refused when the Orchestrator became free, or the start failed after the run took the Orchestrator. The reason is in the journal's `message`. |
+| `start-refused` | A check refused when the Orchestrator became free, or the start failed after the run took the Orchestrator. The reason is in the journal's `message`. A run continued after a restart does not end so: it [stays cut off](#after-a-restart-of-the-app). |
 | `app-quit` | The app quit, in a build before the quit suspended runs. A quit now writes `run-suspended` instead. |
 | `discarded` | A person discarded a run that a restart of the app cut off. `tickets` names its Wave in work, which the next run takes along. |
 
@@ -389,11 +422,11 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/contract/autopilot-retry.test.ts` | The retry after an API error with Auto-continue off and on: a 500 and one continuation, 529 until `cap` with the pauses of the plan, a 400, a push without its result and the secrets of its command, the Limits (also during the wait), a background task's turn, Stop (also a second one while stopping), Force stop, the quit and the switch turned off during the wait; the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (`turn-error`, `limits-timeout`, nothing sent; a Cancel queued behind the continuation finds nothing and the run goes on). |
 | `test/contract/codex-auto-continue.test.ts` | Auto-continue on a Codex Orchestrator on the fake app-server, in a run and in a manual turn: `serverOverloaded` and one continuation, an error Codex retries by itself, `vendor-quota`, a Subagent call without its result (`in-flight`), and the windows read again at the reset of a manual Limits wait. |
 | `test/unit/autopilot-invariants.test.ts` | The recovery rules over the journals of `test/fixtures/autopilot-faults/`: a good run breaks none, and each rule catches a broken copy made for it. A run suspended in the middle of a Wave, in the wait for the Limits or for the Start window, a run killed without an end, a discarded run and a Force stop break none either. |
-| `test/unit/autopilot-checkpoint.test.ts` | The checkpoint over those fixtures, each with its state and whether it is cut off; a run over a queue with every line the checkpoint reads; what a Project's journals leave resumable, run after run; a line of a kind a later build writes is skipped and counted; a marked Ticket that is not resumable until `side-effects-checked`, the included Tickets until a Wave carries them, and a mark that goes on to the next run of the Epic. |
+| `test/unit/autopilot-checkpoint.test.ts` | The checkpoint over those fixtures, each with its state and whether it is cut off; a run over a queue with every line the checkpoint reads; what a Project's journals leave resumable, run after run; a line of a kind a later build writes is skipped and counted; a marked Ticket that is not resumable until `side-effects-checked`, the included Tickets until a Wave carries them, a mark that goes on to the next run of the Epic, and a refused continuation, which keeps the time and the cause of the cut. |
 | `test/contract/autopilot-checkpoint.test.ts` | A Force stop in the middle of Wave 1, then a restart of the app (a new `Autopilot` over the same journals): the next run of the Epic takes the interrupted Tickets from the journal. A run cut off by a crash leaves none. |
 | `test/contract/autopilot-faults-api.test.ts` | Fault scenarios of the model API: an API 500, a 529 in the middle of a streamed answer (not taken for the Limits) and a dropped connection stop the run with `turn-error`, and a new start sends its Wave command once; Limits that refuse the turn of Wave 2 make the run wait and resume after the reset with one continuation, and Wave 1 does not go again. |
 | `test/contract/autopilot-faults-retry.test.ts` | The same Fault scenarios of the model API with Auto-continue on: an API 500, a 529 in the middle of a streamed answer and a dropped connection give `turn-retry`, one continuation and `resumed`, and the run goes on; five 529 in a row end with `retry-refused` `cap`, and a `git push` without its result with `retry-refused` `in-flight`, both then `turn-error`; Limits that refuse the turn of Wave 2 by the 7-day window, with no 5-hour one, make the run wait for that reset. The rules I1–I10 below hold in each. |
-| `test/contract/autopilot-faults-process.test.ts` | Fault scenarios of the processes: Claude Code of the Orchestrator dies while both implementers work (`session-error`, and a new start goes to a new Session, its first Wave naming the Ticket still `claimed` by the dead implementer along with the ready one); an implementer fails and its Ticket stays `claimed` (the run waits the settle time, then continues it in the next Wave) or goes back to `open` (the next Wave holds only that Ticket). |
+| `test/contract/autopilot-faults-process.test.ts` | Fault scenarios of the processes: Claude Code of the Orchestrator dies while both implementers work (`session-error`, and a new start goes to a new Session, its first Wave naming the Ticket still `claimed` by the dead implementer along with the ready one); it dies before it begins a turn (the person's messages stay in the queue, held; the Wave command and the continuation after a retry do not, and no Wave goes after the run); an implementer fails and its Ticket stays `claimed` (the run waits the settle time, then continues it in the next Wave) or goes back to `open` (the next Wave holds only that Ticket). |
 | `test/contract/autopilot-faults-ladder.test.ts` | Fault scenarios of the continuation ladder: a Ticket left `claimed` is continued and brought to `done`; one still `claimed` after 2 continuations is set aside, the Orchestrator blocks it with `Waits: owner`, and the run goes on to the next Epic of its queue; a set-aside the Orchestrator does not carry out ends with `wave-unfinished`; a red main stops the run with `main-red` and no continuation; `no-progress` goes the same ladder. |
 | `test/contract/autopilot-faults-github.test.ts` | Fault scenarios on the GitHub side: the gh stub's `hang` mode; gh hangs for the whole run (the Waves go on, and the stop waits no longer than the limit of the last read); gh answers 502 (the next read comes after the doubled interval); a merge conflict (the run stops with `blocked-tickets`, and a new run does not take the blocked Ticket). |
 | `test/contract/autopilot-faults-codex.test.ts` | Fault scenarios on a Codex Orchestrator: a failed turn stops the run with `turn-error`; an app-server that exits in the middle of a Wave gives `session-error`, and a new run starts in a new Session; a Ticket still `claimed` after 2 continuations is set aside and the run goes on to the next Epic. |
@@ -404,9 +437,10 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/contract/autopilot-background.test.ts` | Among the background-task scenarios: the quit in its real order (suspend, halt, records) journals the tasks of a stopped run that still waits for them, and of a Session it gave back, as `tasks-killed`, never `orchestrator-returned`, and lets keep-awake go. |
 | `test/unit/update-quit.test.ts` | Restart now of an Update quits through the coordinator with the cause `update`, not with Electron's own quit. |
 | `test/e2e/autopilot-quit.spec.ts` | A quit in the built app while the Wave's `git push` has no result: the window Quitting worfy names the command with the time left, Quit now quits at once, and the journal ends with `run-suspended`. It saves the window in the light and the dark theme to `test-results/e2e/snapshots/04-quitting-worfy/`. |
-| `test/contract/autopilot-faults-restart.test.ts` | A run continued after a restart of the app: a quit in the middle of a Wave and a crash (the same id and journal, `run-continued`, one new Wave with the cut-off Tickets resumed, the cut-off Wave not sent again); a quit during the wait for the Limits (the wait goes on to its end time, nothing goes before it); the third start within the hour (`cut off by restart`, the start refused, Resume); Discard (`run-stopped` `discarded`, and the next run takes the Tickets along); an implementer cut in `gh pr merge` (its Ticket is held out of the Wave); an implementer cut in `git push` (`unknown-side-effects` with the Ticket and the command, the mark in the state, a Force stop that leaves it out of `resumable` and Checked, include that puts it back); Checked, include while the continued run goes on (the next Wave takes the Ticket as resumed); the same Epic, or a later one of the queue, running on a Linked machine (the run stays cut off, its journal as it was, and a later Resume goes; a run started with Start anyway goes on); Discard during a Resume, and Resume during a Discard (refused). |
-| `test/unit/autopilot-restart.test.ts` | The hour rule and its cap, the first state of a continued run, the line `cut off by restart · 14:05`, and which Tickets a transcript holds, each with the calls that hold it. |
-| `test/unit/autopilot-cut-off-line.test.tsx` | The line of a run cut off by the hour rule: Resume and Discard, the toast, the inactive Autopilot button, and no buttons with read-only access on a Linked machine. |
+| `test/contract/autopilot-faults-restart.test.ts` | A run continued after a restart of the app: a quit in the middle of a Wave and a crash (the same id and journal, `run-continued`, one new Wave with the cut-off Tickets resumed, the cut-off Wave not sent again); a quit during the wait for the Limits (the wait goes on to its end time, nothing goes before it); the third start within the hour (`cut off by restart`, the start refused, Resume); Discard (`run-stopped` `discarded`, and the next run takes the Tickets along); an implementer cut in `gh pr merge` (its Ticket is held out of the Wave); an implementer cut in `git push` (`unknown-side-effects` with the Ticket and the command, the mark in the state, a Force stop that leaves it out of `resumable` and Checked, include that puts it back); Checked, include while the continued run goes on (the next Wave takes the Ticket as resumed); the same Epic, or a later one of the queue, running on a Linked machine (the run stays cut off, its journal as it was, and a later Resume goes; a run started with Start anyway goes on); Discard during a Resume, and Resume during a Discard (refused); a continuation refused after its wait (`continue-refused`, the first time and cause of the cut after another restart, the hour rule over refused starts, a quit while it is written, a line that cannot be written); two Projects with a Linked machine that is off (one wait, both runs known during it, a start refused, Resume and Discard meanwhile). |
+| `test/unit/link-first-connection.test.ts` | The wait of the runs that go on by themselves for the first connection: none without a Linked machine or when the link failed to start, until each Linked machine is connected, and the limit. |
+| `test/unit/autopilot-restart.test.ts` | The hour rule and its cap, the first state of a continued run, the line `cut off by restart · 14:05` and its `· goes on`, and which Tickets a transcript holds, each with the calls that hold it. |
+| `test/unit/autopilot-cut-off-line.test.tsx` | The line of a run cut off by the hour rule: Resume and Discard, the toast, the toast of a refusal that comes later, no toast for a run that goes on by itself, the inactive Autopilot button, and no buttons with read-only access on a Linked machine. |
 | `test/e2e/autopilot-faults.spec.ts` | Fault scenarios in the built app: the app killed with SIGKILL in the middle of a Wave and started again (the same run goes on with `run-continued` after `crash` and one new Wave command, 01 resumed and 02); the same kill while the implementer of 01 runs `gh pr merge 41 --squash` without a result (the run goes on with 02 only, the journal has `unknown-side-effects`, 01 shows the mark with the call in its tooltip and the toast, and «Checked, include» writes `side-effects-checked` and takes the mark away); a run cut off for the third time within the hour (the line with Resume and Discard, nothing sent, Resume continues it; it saves the line in the light and the dark theme to `test-results/e2e/snapshots/autopilot-cut-off-by-restart/`); GitHub out of reach for the whole run (both Waves go through, and `gh` was only read). |
 
 **Fault scenarios.** A fault scenario is a test that injects one fault into a run on the fake agent over a temporary Project — a

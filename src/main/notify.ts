@@ -31,7 +31,9 @@
 // Linked machines (worfy-link ticket 13): the Machine of a Project decides what to notify about, as
 // above, and hands each note to two places — its own display, and the connected Linked machines it
 // shares its Projects with (src/main/link/notes.ts). Its own focus does not hold the note back from
-// them. Every Machine shows a note by its own rules (NoteDisplay): the focus of its own worfy
+// them. What the note quotes of the agent goes to them masked, as the live events of the Session do, and is shown here as
+// it is (textForLinked, src/main/agent/client-events.ts; worfy-polish ticket 272); so does the reason a Ticket's note
+// carries (ticket 290). Every Machine shows a note by its own rules (NoteDisplay): the focus of its own worfy
 // window, and its own 10 s per Session, counted by Machine and Session. Nothing of that passes
 // between Machines, and neither does the OS's Focus mode ("do not disturb"): each Machine shows the
 // banner of its own OS, so its own Focus applies to it. worfy has no switch of its own for it. A
@@ -88,7 +90,9 @@ import type { PrInboxRow, PrInboxSnapshot } from '../shared/ipc/pr-inbox'
 import type { GateQueueRead } from './github/gate-queue'
 import { same } from './github/inbox-groups'
 import { notifyOpen } from '../shared/ipc/notify'
+import { textForLinked, type MaskedSessions, type TextOwner, type Words } from './agent/client-events'
 import type { SessionRegistry } from './agent/session'
+import { cutMasked, endMasked } from './agent/session/masking'
 import { createFocusCheck, foregroundPid } from './foreground'
 import { emit } from './ipc/index'
 import { workflowHub } from './ipc/workflow'
@@ -103,6 +107,9 @@ import { installWaitsNotifications, type WaitsHub } from './workflow/waits-notif
 export const NOTIFY_INTERVAL_MS = 10_000
 
 const BODY_LIMIT = 160
+
+/** The most characters of each path of a moved file in a note: both fit into BODY_LIMIT with the words around them. */
+const MOVED_PATH_LIMIT = 50
 
 /** A notification as the Machine of its Session decides on it, and as it goes to Linked machines. */
 export interface SharedNote {
@@ -158,8 +165,8 @@ export interface SharedTicketNote {
 
 /** Where the notes of this Machine's Tickets go besides its own display (src/main/link/notes.ts). */
 export interface TicketLink {
-  /** Sends a Ticket's note to the Linked machines `to` names, every one for 'all', of those that may get it. */
-  sendTicket(note: SharedTicketNote, to: 'all' | readonly string[]): void
+  /** Sends the Ticket's note `note` gives to the Linked machines `to` names, every one for 'all', of those that may get it; not asked while none may. */
+  sendTicket(note: () => SharedTicketNote, to: 'all' | readonly string[]): void
   /** Calls `handler` with each Ticket's note a Linked machine sends; answers the function that stops it. */
   receiveTicket(handler: (machineId: string, note: SharedTicketNote) => void): () => void
   /** This Machine's name (null before the link started) and the Linked machines', as Settings → Machines shows them. */
@@ -207,8 +214,11 @@ export interface PrInboxNoteDeps {
 
 /** Where the notes of this Machine's Sessions go besides its own display (src/main/link/notes.ts). */
 export interface NoteLink {
-  /** Hands a note this Machine decided on to the Linked machines that may see it. */
-  send(note: SharedNote): void
+  /**
+   * Hands a note this Machine decided on to the Linked machines that may see it. `note` makes it, its texts masked, and
+   * is asked at most once, when there is such a Machine.
+   */
+  send(note: () => SharedNote): void
   /** Calls `handler` with each note a Linked machine sends; answers the function that stops it. */
   receive(handler: (machineId: string, note: SharedNote) => void): () => void
 }
@@ -237,18 +247,56 @@ function unlessFocused(focused: boolean | Promise<boolean>, then: () => void): v
     .catch((error: unknown) => console.warn(`[notify] a notification was not shown: ${error instanceof Error ? error.message : String(error)}`))
 }
 
-const clip = (text: string): string => {
+const clip = (text: string, cut = (line: string, max: number): string => line.slice(0, max)): string => {
   const line = text.trim().replace(/\s+/g, ' ')
-  return line.length > BODY_LIMIT ? `${line.slice(0, BODY_LIMIT - 1)}…` : line
+  return line.length > BODY_LIMIT ? `${cut(line, BODY_LIMIT - 1)}…` : line
 }
 
-/** A request's input in one line: the command of Bash, the input as JSON otherwise. */
-function inputLine(toolName: string, input: unknown): string {
+/**
+ * The first file a Codex file change moves, as `<from> → <to>`, and how many more files it changes; null when it moves
+ * none (src/main/vendors/codex/approvals.ts, approvalAsk). A long path keeps its end, so the note names where the file goes.
+ */
+function movedLine(toolName: string, input: unknown, mask: (text: string) => string): string | null {
+  const changes = toolName === 'fileChange' ? (input as { changes?: unknown } | null)?.changes : undefined
+  if (!Array.isArray(changes)) return null
+  const files = changes as ({ path?: unknown; kind?: { move_path?: unknown } | null } | null)[]
+  for (const file of files) {
+    const [from, to] = [file?.path, file?.kind?.move_path]
+    if (typeof from !== 'string' || typeof to !== 'string') continue
+    const named = [from, to].map((path) => {
+      const masked = mask(path)
+      return masked.length <= MOVED_PATH_LIMIT ? masked : `…${endMasked(masked, MOVED_PATH_LIMIT - 1)}`
+    })
+    const more = files.length - 1
+    return `${named.join(' → ')}${more === 0 ? '' : ` and ${more} more ${more === 1 ? 'file' : 'files'}`}`
+  }
+  return null
+}
+
+/**
+ * A request's input in one line, through `mask`: the command of Bash, a moved file (movedLine), the input as JSON
+ * otherwise. The JSON escapes a line break in a value, so each string is masked before it is written, and the whole
+ * after: a key is a string too.
+ */
+function inputLine(toolName: string, input: unknown, mask: (text: string) => string): string {
+  const moved = movedLine(toolName, input, mask)
+  if (moved !== null) return moved
   if (toolName === 'Bash' && typeof input === 'object' && input !== null) {
     const command = (input as Record<string, unknown>).command
-    if (typeof command === 'string') return command
+    if (typeof command === 'string') return mask(command)
   }
-  return JSON.stringify(input) ?? ''
+  const json = JSON.stringify(input, (_key, value: unknown) => (typeof value === 'string' ? mask(value) : value)) as string | undefined
+  return json === undefined ? '' : mask(json)
+}
+
+/** A text of a note: worfy's own words, or a function that puts what others wrote in them through `mask`. */
+type NoteText = string | Words
+
+/** What a note of a Session says, and whose texts it quotes (TextOwner's folder; null: not known). */
+interface SaidNote extends Omit<SharedNote, 'title' | 'body'> {
+  title: NoteText
+  body: NoteText
+  cwd: string | null
 }
 
 /** The key of a Session in NoteDisplay: its Machine (empty for this one) and its id. */
@@ -311,8 +359,8 @@ export class Notifier {
 
   constructor(
     deps: NotifyDeps,
-    /** The Linked machines that get this Machine's notes too; none when absent. */
-    private readonly link?: Pick<NoteLink, 'send'>,
+    /** The Linked machines that get this Machine's notes too, and the Sessions whose Masking those notes go by; none when absent. */
+    private readonly link?: Pick<NoteLink, 'send'> & { sessions: MaskedSessions },
     /**
      * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): the run tells of it itself
      * (scheduleNote), so its turns and requests give no note here. Absent: none.
@@ -327,7 +375,8 @@ export class Notifier {
    * machines, as a note of that Session.
    */
   scheduleNote(note: ScheduleNote & { sessionId: string }): void {
-    this.notify({ title: note.title, body: clip(note.body), sessionId: note.sessionId, projectRoot: null })
+    const cwd = note.root ?? this.cwds.get(note.sessionId) ?? null
+    this.notify({ title: note.title, body: (mask) => mask(note.body), sessionId: note.sessionId, projectRoot: null, cwd })
   }
 
   /** A note a Linked machine decided on (src/main/link/notes.ts): shown here by this Machine's rules, sent nowhere. */
@@ -337,6 +386,7 @@ export class Notifier {
 
   /** One event of a Session worfy runs. */
   sessionEvent(sessionId: string, event: AgentEvent): void {
+    const tell = (body: NoteText): void => this.notify({ title: this.titleOf(sessionId), body, sessionId, projectRoot: null, cwd: this.cwds.get(sessionId) ?? null })
     if ((event.type === 'result' || event.type === 'permission_request' || event.type === 'question_request') && this.scheduled(sessionId)) return
     switch (event.type) {
       case 'renamed':
@@ -348,20 +398,19 @@ export class Notifier {
       case 'result': {
         if (event.interrupted) return
         const said = event.isError ? event.error : event.text
-        this.notify({ title: this.titleOf(sessionId), body: said !== null && said.trim() !== '' ? clip(said) : 'Finished its turn', sessionId, projectRoot: null })
+        tell(said !== null && said.trim() !== '' ? (mask) => mask(said) : 'Finished its turn')
         return
       }
-      case 'permission_request':
-        this.notify({
-          title: this.titleOf(sessionId),
-          body: clip(event.parked === undefined ? `Needs permission: ${event.toolName} ${inputLine(event.toolName, event.input)}` : `Parked: ${event.toolName} in ${this.titleOf(sessionId)}`),
-          sessionId,
-          projectRoot: null,
-        })
+      case 'permission_request': {
+        const { toolName, input, parked } = event
+        tell(parked === undefined ? (mask) => `Needs permission: ${mask(toolName)} ${inputLine(toolName, input, mask)}` : (mask) => `Parked: ${mask(toolName)} in ${this.titleOf(sessionId)}`)
         return
-      case 'question_request':
-        this.notify({ title: this.titleOf(sessionId), body: clip(`Asks: ${event.questions[0]?.question ?? ''}`), sessionId, projectRoot: null })
+      }
+      case 'question_request': {
+        const question = event.questions[0]?.question ?? ''
+        tell((mask) => `Asks: ${mask(question)}`)
         return
+      }
       case 'state':
         if (event.state === 'closed') {
           this.cwds.delete(sessionId)
@@ -382,7 +431,8 @@ export class Notifier {
       const before = this.external.get(key)
       this.external.set(key, session.status)
       if (before === 'busy' && session.status === 'idle') {
-        this.notify({ title: session.name ?? basename(session.cwd), body: 'Finished its turn', sessionId: session.sessionId, projectRoot })
+        const { name, cwd, sessionId } = session
+        this.notify({ title: name === undefined ? basename(cwd) : (mask) => mask(name), body: 'Finished its turn', sessionId, projectRoot, cwd })
       }
     }
     for (const key of [...this.external.keys()]) {
@@ -403,9 +453,15 @@ export class Notifier {
   }
 
   /** A note this Machine decided on: shown here by its own rules, and sent to the Linked machines whatever they are. */
-  private notify(note: SharedNote): void {
-    this.display.show(note)
-    this.link?.send(note)
+  private notify(note: SaidNote): void {
+    const { title, body, cwd, ...rest } = note
+    const here = (text: NoteText): string => (typeof text === 'string' ? text : text((quoted) => quoted))
+    this.display.show({ title: here(title), body: clip(here(body)), ...rest })
+    const { link } = this
+    if (link === undefined) return
+    const owner: TextOwner = { id: rest.sessionId, cwd }
+    const there = (text: NoteText): string => (typeof text === 'string' ? text : textForLinked(link.sessions, owner, text))
+    link.send(() => ({ title: there(title), body: clip(there(body), cutMasked), ...rest }))
   }
 }
 
@@ -457,6 +513,8 @@ export class TicketNotes {
   constructor(
     private readonly display: { show(note: TicketNote): void },
     private readonly link: Partial<TicketLink> | undefined,
+    /** What masks the body for a Linked machine: a Blocked reason or a title may quote a value. */
+    private readonly sessions: MaskedSessions,
     private readonly projects: () => readonly ListedProject[],
     /** The match key of a Project (src/main/autopilot/origin.ts); read with git by default. */
     private readonly matchKey: (root: string, id: string) => Promise<string> = readProjectMatchKey,
@@ -506,10 +564,11 @@ export class TicketNotes {
       (match) =>
         // The texts are clipped as a Session's note is, and the wait goes as a hash: a long Blocked
         // reason (part of the key of a wait without a Status time) would put the note outside the schema.
-        link.sendTicket?.(
-          { title: clip(note.title), body: clip(note.body), project: { id, name: name ?? id, match }, epic: note.ticket.epic, num: note.ticket.num, wait: sha256(note.wait) },
-          to.linked,
-        ),
+        link.sendTicket?.(() => {
+          // Masked whole, then clipped; the title is worfy's own words.
+          const body = textForLinked(this.sessions, { id: null, cwd: project.path }, (mask) => mask(note.body))
+          return { title: clip(note.title), body: clip(body, cutMasked), project: { id, name: name ?? id, match }, epic: note.ticket.epic, num: note.ticket.num, wait: sha256(note.wait) }
+        }, to.linked),
       (error: unknown) => this.warn(`[waits-notify] ${note.ticket.epic} ${note.ticket.num}: the note did not go to the Linked machines`, error),
     )
     return true
@@ -938,6 +997,8 @@ export interface ScheduleNote {
   title: string
   body: string
   sessionId: string | null
+  /** The Project's root, with a Session: its Masking hides the values of an error on a Linked machine, the Session closed by then. */
+  root?: string
 }
 
 let scheduleNotes: ((note: ScheduleNote) => void) | null = null
@@ -982,7 +1043,7 @@ export function appWaitsSources(): WaitsSources {
  * too (TicketNotes). Answers the function that stops them.
  */
 export function installNotifications(
-  registry: Pick<SessionRegistry, 'observe'>,
+  registry: Pick<SessionRegistry, 'observe'> & MaskedSessions,
   liveSessions: Set<(projectRoot: string, live: readonly LiveSession[]) => void>,
   deps: NotifyDeps = electronNotifyDeps,
   link?: NoteLink & Partial<TicketLink>,
@@ -994,11 +1055,11 @@ export function installNotifications(
   let stopWaits: (() => void) | undefined
   let stopTickets: (() => void) | undefined
   if (waits !== undefined) {
-    const tickets = new TicketNotes(new NoteDisplay<TicketNote>(waits.deps ?? electronNotifyDeps), link, waits.projects, waits.matchKey)
+    const tickets = new TicketNotes(new NoteDisplay<TicketNote>(waits.deps ?? electronNotifyDeps), link, registry, waits.projects, waits.matchKey)
     stopWaits = installWaitsNotifications(waits.hub, waits.projects, tickets)
     stopTickets = link?.receiveTicket?.((machineId, note) => void tickets.receive(machineId, note))
   }
-  const notifier = new Notifier(deps, link, isRunSession)
+  const notifier = new Notifier(deps, link === undefined ? undefined : { send: (note) => link.send(note), sessions: registry }, isRunSession)
   const notes = (note: ScheduleNote): void => {
     const { sessionId } = note
     if (sessionId === null) showWindowNote(windows, { title: note.title, body: clip(note.body), sessionId: null })

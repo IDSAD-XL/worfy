@@ -12,7 +12,6 @@ import { sessionsChanged, type SessionNodeView } from '../../shared/ipc/sessions
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, rootPath, type RegistryRoot } from '../claude-home/registry'
-import { emit } from '../ipc/index'
 import { layoutStore } from '../layout/store'
 import { readProjectSettings } from '../projects/settings'
 import { appSaveSignal } from '../product/save-signal'
@@ -22,7 +21,7 @@ import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { vendorDriver } from '../vendors/registry'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { appNarrator } from './app-narrator'
-import { everyClientSink } from './client-events'
+import { everyClientSink, sendToClients, viewForLinked } from './client-events'
 import { NodeSessions, signInRefusal, type KnownSessions } from './node-sessions'
 import { appSessionAccount } from './project-limits'
 import { SessionSettingsStore } from './session-settings'
@@ -37,6 +36,12 @@ export function onSessionNodeView(listener: (view: SessionNodeView) => void): ()
   viewListeners.add(listener)
   return () => void viewListeners.delete(listener)
 }
+
+/**
+ * A Session Node's view as a Linked machine gets it (worfy-polish ticket 272): the error the Session stopped with, and why
+ * a restart cut it off, masked.
+ */
+export const nodeViewForLinked = (view: SessionNodeView): SessionNodeView => viewForLinked(sharedRegistry(), { id: view.sdkSessionId ?? view.sessionId, cwd: view.cwd }, view)
 
 type VendorSessions = (projectRoot: RegistryRoot) => Promise<KnownSessions>
 let sources: { claude: ClaudeHomeRegistry; known: Record<VendorId, VendorSessions> } | null = null
@@ -100,7 +105,7 @@ export function sharedNodeSessions(): NodeSessions {
       publish: (view) => {
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.node(view))
-        toEveryWindow((target) => emit(target, sessionsChanged, view))
+        sendToClients(toEveryWindow, sessionsChanged, view, () => nodeViewForLinked(view))
         for (const listener of viewListeners) {
           try {
             listener(view)

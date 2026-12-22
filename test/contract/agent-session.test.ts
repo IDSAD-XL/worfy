@@ -257,15 +257,22 @@ describe('agent channels on the fake agent', () => {
     })
   }
 
-  it('an unattended Session whose process dies before the turn keeps no message of the run in its queue, and says so', async () => {
+  it('an unattended Session whose process dies before the turn drops the message of the run, and says so; a message of the person comes back, held', async () => {
     const h = await harness('crash-before-init')
     const events: AgentEvent[] = []
     const session = h.registry.start(cwd, undefined, (_id, event) => events.push(event), undefined, { unattended: true })
     await vi.waitFor(() => expect(session.state).toBe('idle'))
-    session.send('/epic-wave demo 1')
+    session.send('/epic-wave demo 1', [], { own: true })
     await vi.waitFor(() => expect(session.state).toBe('error'))
     expect(session.queued().items).toEqual([])
     expect(ofType(events, 'notice').map((notice) => notice.text)).toEqual([expect.stringContaining('it was not sent again')])
+
+    session.send('how is it going?')
+    session.send('then push')
+    expect(session.unconfirmed()).toEqual(['how is it going?'])
+    await vi.waitFor(() => expect(session.queued().paused).toBe(true))
+    expect(session.queued()).toMatchObject({ items: [{ text: 'how is it going?' }, { text: 'then push' }], paused: true })
+    expect(ofType(events, 'notice')).toHaveLength(1)
   })
 
   it("worfy's own message whose process dies before the turn is not kept for the person to send; a message of the person queued behind it is, held", async () => {

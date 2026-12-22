@@ -43,6 +43,7 @@ const stand = vi.hoisted(() => ({
     state: 'busy',
     backgroundTasks: () => [{ taskId: 'task_impl_0001' }],
     queued: () => ({ items: [] }),
+    send: vi.fn(),
   },
   launcher: {
     autopilotWave: vi.fn((_projectId: string, _epic: string, _resume: readonly number[], brief: boolean) => Promise.resolve({ text: brief ? 'with brief' : 'without' })),
@@ -116,6 +117,16 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
     ])
   })
 
+  it("the continuations after a Limits wait and after a retry go to the Session as worfy's own messages (worfy-polish ticket 279)", () => {
+    stand.session.send.mockClear()
+    deps().limits!.send('orchestrator-session', 'the Limits are back')
+    deps().retry!.send('orchestrator-session', 'try again')
+    expect(stand.session.send.mock.calls).toEqual([
+      ['the Limits are back', [], { own: true }],
+      ['try again', [], { own: true }],
+    ])
+  })
+
   it('the Harness is the one found on the machine, read on each call', () => {
     expect(deps().harness()).toBe('plugin')
     stand.harness = 'legacy'
@@ -157,10 +168,19 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
   })
 
   it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
+    stand.projects.listeners.clear()
+    stand.heldMayGo.mockClear()
     stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
     const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
     const lifted = vi.spyOn(sharedAutopilot(), 'pauseLifted').mockResolvedValue({} as never)
+    // The journals of all of them are read before the first one goes on, which may wait (worfy-polish ticket 287).
+    const read = vi.spyOn(sharedAutopilot(), 'readCutOffs').mockImplementationOnce(() => {
+      expect(continued).not.toHaveBeenCalled()
+      return Promise.resolve()
+    })
     await continueCutOffRuns()
+    expect(read.mock.calls).toEqual([[['demo-00000183', 'demo-00000050']]])
+    read.mockRestore()
     expect(continued.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     expect(lifted).not.toHaveBeenCalled()
     // Whether a Run has a claim on the Orchestrator is known of each from here on.

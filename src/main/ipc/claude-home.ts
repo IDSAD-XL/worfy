@@ -24,9 +24,9 @@
 // The history a Linked machine reads is masked (worfy-prompt-privacy ticket 10, HistoryMasker in
 // src/main/agent/session/masking.ts): the events of `claudeHome.transcript` (a Codex thread's too) and
 // `claudeHome.subagentTranscript`, the texts of `claudeHome.subagents` and its push (an Agent tool's result, a
-// Subagent's answer, a Codex tree), the titles of `claudeHome.sessions`, the snippets and titles of
-// `claudeHome.search`, and the text `claudeHome.transcriptFind` counts in. A window of this Machine reads
-// it as it is: its chat shows the real values through the `local` table channel (ticket 08). The texts of
+// Subagent's answer, a Codex tree), the titles of `claudeHome.sessions` and the names of the live Sessions in it and in
+// `claudeHome.live` (worfy-polish ticket 290), the snippets and titles of `claudeHome.search`, and the text
+// `claudeHome.transcriptFind` counts in. A window of this Machine reads it as it is: its chat shows the real values through the `local` table channel (ticket 08). The texts of
 // `claudeHome.subagents` come whole from the readers and are cut to their limits here, after masking for a Linked
 // machine and as they are for a window.
 import { resolve } from 'node:path'
@@ -604,7 +604,25 @@ export function claudeHomeHandlers(
     const checked = await projectRootOf(event, root, projects, (at) => registry.worktrees(at), 'the Project root')
     return { path: root, gitAt: checked }
   }
-  const liveOf = async (projectRoot: string, event: { readonly sender?: unknown }): Promise<{ live: LiveSession[] }> => ({ live: await registry.live(await rootOf(projectRoot, event)) })
+  /**
+   * The live Sessions of a terminal, for a Linked machine each with its name masked by its table, as its title in the
+   * history is (worfy-polish ticket 290): the name is the person's, or one Claude Code made of the first prompt.
+   */
+  const liveFor = (maskers: ((session: MaskedSession) => HistoryMasker) | null, live: LiveSession[]): LiveSession[] => {
+    if (maskers === null) return live
+    return live.map((session) => {
+      if (session.name === undefined) return session
+      const masker = maskers(sessionOf('claude', session.sessionId))
+      const name = masker.text(session.name)
+      masker.save()
+      return { ...session, name }
+    })
+  }
+  const liveOf = async (projectRoot: string, event: { readonly sender?: unknown }): Promise<{ live: LiveSession[] }> => {
+    const root = await rootOf(projectRoot, event)
+    const maskers = await maskersFor(event, root)
+    return { live: liveFor(maskers, await registry.live(root)) }
+  }
   const subagentsOf = async (root: RegistryRoot, sessionId: string, path: string | null, caller: { readonly sender?: unknown }): Promise<SubagentsAnswer> => {
     const maskers = await maskersFor(caller, root)
     let answer: SubagentsAnswer
@@ -711,9 +729,10 @@ export function claudeHomeHandlers(
       // A title is the first prompt when the Session has no other: for a Linked machine, masked by its Session's table.
       const titled = (history: HistorySession[]): HistorySession[] =>
         history.map((session) => (session.title === undefined ? session : { ...session, title: maskedTitle(maskers, session.vendor, session.sessionId, session.title) }))
-      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, history: titled(claude.history) }
+      const live = liveFor(maskers, claude.live)
+      if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, live, history: titled(claude.history) }
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
-      return { ...claude, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
+      return { ...claude, live, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
     }),
     defineHandler(claudeHomeLive, ({ projectRoot }, { event }) => liveOf(projectRoot, event)),
     defineHandler(claudeHomeWatchLive, livePush.watch),

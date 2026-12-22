@@ -399,11 +399,15 @@ export function directToLoopback(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out
 }
 
-/** The paths a `fileChange` tool_use of the Codex driver (items.ts, toolUse) writes. */
+/** The paths a `fileChange` tool_use of the Codex driver (items.ts, toolUse) writes: each change's own and the one it moves the file to. */
 function writtenPaths(event: Extract<AgentEvent, { type: 'tool_use' }>): string[] {
   if (event.name !== 'fileChange') return []
   const changes = (event.input as { changes?: unknown } | null)?.changes
-  return Array.isArray(changes) ? changes.flatMap((change: unknown) => (typeof (change as { path?: unknown } | null)?.path === 'string' ? [(change as { path: string }).path] : [])) : []
+  if (!Array.isArray(changes)) return []
+  return changes.flatMap((change: unknown) => {
+    const { path, kind } = (change ?? {}) as { path?: unknown; kind?: { move_path?: unknown } | null }
+    return [path, kind?.move_path].filter((each) => typeof each === 'string')
+  })
 }
 
 /**

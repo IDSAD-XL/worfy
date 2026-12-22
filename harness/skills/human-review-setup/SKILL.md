@@ -32,7 +32,7 @@ skill it writes would not load there: say so and stop.
 done, 1 — failed (the rate limit after three retries, a `gh` error), 2 — usage, 3 — not available (no
 registered project, no `origin` on GitHub, no `gh`, no access to the repository). On 1 or 3 show its one
 stderr line, run `"${CLAUDE_PLUGIN_ROOT}/bin/review-history" clean; echo "EXIT=$?"` — a `raw/` an earlier
-command of this run wrote is already on disk — and stop.
+command of this run wrote is already on disk — and stop. `put` and `install` are the exception: step 1.
 
 ## 1. The profile and the private folder
 
@@ -51,12 +51,34 @@ This skill adds `research.md` (step 4), `lint.json` and the review skill itself 
 `.claude/skills/human-review/` (step 5), and `check/`, the drafts of the check beside the team's comments
 (step 6). Logins of colleagues appear in `ignore.json` and in `raw/` only.
 
+**Writing there.** Only `review-history` writes into the private folder, in every step, in the files the steps name
+and in a Subagent. The folder is a protected area of the Harness: its guard asks the person about any other write, and
+refuses it in a session without one. So no Write or Edit tool, redirection, `cp`, `mv` or `mkdir` there, and no script
+that writes there: a script comes on stdin and prints the file. To put a file in these texts means one of:
+
+```bash
+set -o pipefail; node - "<private folder>" <<'EOF' | "${CLAUDE_PLUGIN_ROOT}/bin/review-history" put <name>; echo "EXIT=$?"
+<a Node script that prints the file>
+EOF
+"${CLAUDE_PLUGIN_ROOT}/bin/review-history" put <name> <<'EOF'; echo "EXIT=$?"
+<the text of the file>
+EOF
+"${CLAUDE_PLUGIN_ROOT}/bin/review-history" put <name> --from "<a file>"; echo "EXIT=$?"
+```
+
+`<name>` is the path in the private folder as these texts give it (`raw/batches.json`, `research.md`); another name is
+refused. The file is written whole, its folder made: to change a file, put its whole new text. `put meta.json` takes a
+JSON object with only the keys to change and keeps the rest. When EXIT is not 0, the file is not good, whatever `put`
+printed: fix what the error names and put it again; the same for `install`. The third form is for a text too long for
+a command (Windows allows 32 767 characters): write it to a file in your own scratch folder, outside the private
+folder, and delete it once it is put, since it holds the colleagues' words.
+
 ## Update: `--refresh`
 
 With the argument `--refresh` the reviewer is built already and gets updated: run step 1 above, then read
 `${CLAUDE_PLUGIN_ROOT}/skills/human-review-setup/refresh.md` and follow it instead of steps 2 to 7. It reads with
 `review-history fetch --since` only the pull requests updated since the last analysis, asks the same "yes" after
-the estimate, analyses them together with the `research.md` of before, writes the new skill as a draft in `raw/`,
+the estimate, analyses them together with the `research.md` of before, puts the new skill as a draft in `raw/`,
 shows the rules it adds, changes and removes, each with its `[R<n>]`, checks the draft on 5 of the new pull
 requests, and replaces the installed files only when the person accepts. Without `--refresh` a skill built
 before is replaced by a whole new build, as below.
@@ -131,9 +153,8 @@ does not grade the skill on answers it has already seen:
 - pick them with a short Node script over `raw/prs.jsonl` that reads only `repo`, `number`, `updated_at`,
   `files`, `reviews[].state`, `reviews[].role`, `reviews[].commit_id`, and the `role` and `substantive` of
   `reviews[]`, `threads[].comments[]` and `comments[]` — never a `body`: it prints no text;
-- record them in `meta.json` under the key `held_out`: `[{"repo": "<owner>/<name>", "number": <n>,
-  "commit_id": "<sha>"}]`, where `commit_id` is the commit the first review of the team saw. Change only
-  this key; `review-history` keeps the keys of other writers.
+- put them in `meta.json` under the key `held_out`: `{"held_out": [{"repo": "<owner>/<name>", "number": <n>,
+  "commit_id": "<sha>"}]}`, where `commit_id` is the commit the first review of the team saw.
 
 ## 3. Too little history
 
@@ -158,9 +179,9 @@ team by tier and theme, and the results with the numbers of `review-history stat
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/human-review-setup/write.md` at this step and follow it: fill the template
 `${CLAUDE_PLUGIN_ROOT}/skills/human-review-setup/template/` from `research.md`, every rule ending with `[R<n>]`,
-check it with `review-draft-lint --skill` until it is clean, then write `SKILL.md` and `voice-examples.md` into
-`<private folder>/.claude/skills/human-review/` and `lint.json` next to `research.md`. A skill written before
-moves to `previous/` first.
+check it with `review-draft-lint --skill` until it is clean, then `review-history install` puts `SKILL.md` and
+`voice-examples.md` into `<private folder>/.claude/skills/human-review/` and `lint.json` next to `research.md`, and
+keeps the files installed before in `previous/`.
 
 ## 6. Check it on the held-out pull requests
 
@@ -178,7 +199,7 @@ words "a rough measure", and the paths of the pages in `<private folder>/check/`
 the team really said. A check that could not run says so. Then ask: keep, build again, or refuse.
 
 - **Keep** — run `"${CLAUDE_PLUGIN_ROOT}/bin/review-history" clean; echo "EXIT=$?"` to delete `raw/`, and
-  record the date in `meta.json` under the key `kept_at` (ISO date; change only this key).
+  put the ISO date in `meta.json` under the key `kept_at`.
 - **Build again** — take the person's remarks on the rules and on the pages of the check, and run steps 5 and 6
   again with them: in step 5 the remarks are one more input — a rule the person rejects is dropped, a change they
   ask for is made, as long as every rule still ends with `[R<n>]` of a section of `research.md` that supports
@@ -186,10 +207,11 @@ the team really said. A check that could not run says so. Then ask: keep, build 
   marked "after the person saw these PRs", as `check.md` writes it. Then this step again.
 - **Refuse** — delete the private folder and nothing else, with one command and its literal path:
   `rm -rf "<_resolved.dir>/state/human-review"`, with `<_resolved.dir>` written out in full as step 1 printed it,
-  not a shell variable, and nothing after the path. Say what was deleted.
+  not a shell variable, and nothing after the path. The guard asks the person about it once more. Say what was
+  deleted.
 
-Record the choice in `meta.json` under the key `decision`: `{"choice": "keep" | "build again", "at": "<ISO
-date>"}` (change only this key); after **Refuse** there is no `meta.json` left to record it in.
+Put the choice in `meta.json` under the key `decision`: `{"choice": "keep" | "build again", "at": "<ISO
+date>"}`; after **Refuse** there is no `meta.json` left for it.
 
 Without an answer, do what **Keep** does for `raw/` (run `clean`) and leave the rest as it is: the
 colleagues' raw words never outlive the run.

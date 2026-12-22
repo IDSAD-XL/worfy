@@ -178,6 +178,7 @@ Rules of evidence:
   : > "$T/.zshenv"; : > "$T/.zprofile"; : > "$T/.zshrc"   # without them zsh -ilc waits for the new-user prompt
   ( export HOME="$T" USERPROFILE="$TW"; <commands.verify> ); echo "EXIT=$?"
   ( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"
+  ( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree> ); echo "EXIT=$?"   # the HOME of the gate: git reads its ignore rules there
   ```
   `H` is the Harness home as the Harness scripts resolve it — `HARNESS_HOME`, else
   `EVAL_HARNESS_HOME` of an eval run, else `.claude/worfy-harness` in the home folder — read before

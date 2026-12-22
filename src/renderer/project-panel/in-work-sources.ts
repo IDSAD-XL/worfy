@@ -16,6 +16,7 @@ import { useClaudeHome } from '../claude-home/useClaudeHome'
 import { invoke, subscribe } from '../ipc'
 import { usePipeline } from '../pipeline/usePipeline'
 import { useProjects } from '../projects/useProjects'
+import { viewedNodeOf } from '../session/node-sessions'
 import { useWorkflow } from '../workflow/useWorkflow'
 import type { InWorkInput, InWorkSession, InWorkSubagent } from './in-work'
 import type { WorkSectionProps } from './work-sections'
@@ -106,7 +107,7 @@ export function useInWorkInput({ projectId, sessionId, claudeSessionId }: Pick<W
   return { model, snapshot, autopilotEpic, subagents, sessions }
 }
 
-/** The Node that shows a Session of the Project: the one that names it, else its Session Node. */
-export function sessionNodeOf(nodes: readonly { id: string; data: Record<string, unknown> }[] | undefined, sessionId: string): string {
-  return nodes?.find((node) => node.data.sessionId === sessionId)?.id ?? sessionNodeId(sessionId)
+/** The Node that shows a Session of the Project: the one that names it, the one main runs it on, else its Session Node. */
+export function sessionNodeOf(projectId: string, nodes: readonly { id: string; data: Record<string, unknown> }[] | undefined, sessionId: string): string {
+  return nodes?.find((node) => node.data.sessionId === sessionId)?.id ?? viewedNodeOf(projectId, sessionId) ?? sessionNodeId(sessionId)
 }

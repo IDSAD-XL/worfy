@@ -178,7 +178,7 @@ function SessionCutOff({ projectId, ask, actions }: { projectId: string; ask: As
   if (ask.target.kind !== 'session') return null
   const { sessionId } = ask.target
   const resume = async (): Promise<string | null> => {
-    const result = await invoke('sessions.start', { projectId, nodeId: sessionNodeOf(nodes, sessionId) })
+    const result = await invoke('sessions.start', { projectId, nodeId: sessionNodeOf(projectId, nodes, sessionId) })
     return result.ok ? null : `Not continued: ${failureReason('sessions.start', result.error)}`
   }
   return (

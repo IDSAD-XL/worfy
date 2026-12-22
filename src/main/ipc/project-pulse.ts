@@ -5,8 +5,12 @@
 //
 // A Linked machine sees no Project kept on this Machine only (`localOnly`), as in `projects.list`
 // (src/main/ipc/projects.ts, visibleTo): neither in the answer nor in any event after it. The link's own event
-// filter (src/main/link/ipc-adapter.ts, localProjectIn) looks at the top of a payload only, so the filter is here.
+// filter (src/main/link/ipc-adapter.ts, localProjectIn) looks at the top of a payload only, so the filter is here. The
+// name of each live Session goes to it masked, in the answer and in the events, as `claudeHome.live` gives it
+// (worfy-polish ticket 290).
 import { projectPulseChanged, projectPulseGet, type ProjectPulseState } from '../../shared/ipc/project-pulse'
+import { sharedRegistry } from '../agent/app-registry'
+import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
 import { isRemoteCall } from '../link/caller'
 import { ProjectPulseHub, type PulseSources } from '../claude-home/pulse'
 import { ClaudeHomeRegistry, processGoneNow } from '../claude-home/registry'
@@ -26,8 +30,26 @@ function without(state: ProjectPulseState, hidden: ReadonlySet<string>): Project
   return { projects: state.projects.filter((project) => !hidden.has(project.projectId)) }
 }
 
-/** The handlers over a hub; tests pass their own hub and list of local-only Projects. */
-export function projectPulseHandlers(hub: () => Pick<ProjectPulseHub, 'subscribe' | 'unsubscribe'>, localOnly: () => ReadonlySet<string> = appLocalOnly): HandlerModule {
+/** The handlers over a hub; tests pass their own hub, list of local-only Projects, Sessions and Projects. */
+export function projectPulseHandlers(
+  hub: () => Pick<ProjectPulseHub, 'subscribe' | 'unsubscribe'>,
+  localOnly: () => ReadonlySet<string> = appLocalOnly,
+  sessions: () => MaskedSessions = sharedRegistry,
+  projects: () => readonly { readonly id: string; readonly path: string }[] = () => projectStore().list(),
+): HandlerModule {
+  /** The state with the name of each live Session masked by its table: the person's words, or Claude Code's of the first prompt. */
+  const masked = (state: ProjectPulseState): ProjectPulseState => {
+    const paths = new Map(projects().map(({ id, path }) => [id, path]))
+    return linkedAnswer(sessions(), (textsOf) => ({
+      projects: state.projects.map((project) => ({
+        ...project,
+        live: project.live.map((session) => {
+          const { name } = session
+          return name === undefined ? session : { ...session, name: textsOf({ id: session.sessionId, cwd: paths.get(project.projectId) ?? null })((mask) => mask(name)) }
+        }),
+      })),
+    }))
+  }
   /** The client holding each id leaves the hub when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void hub().unsubscribe(id))
   return [
@@ -36,7 +58,7 @@ export function projectPulseHandlers(hub: () => Pick<ProjectPulseHub, 'subscribe
       if (client === undefined) throw new Error('projectPulse.get: the call came from no client')
       if (!holders.hold(client)) throw new Error('projectPulse.get: the client is gone')
       // Read at every answer and event: a Project may be made local-only while the client is subscribed.
-      const shown = isRemoteCall(event) ? (state: ProjectPulseState) => without(state, localOnly()) : (state: ProjectPulseState) => state
+      const shown = isRemoteCall(event) ? (state: ProjectPulseState) => masked(without(state, localOnly())) : (state: ProjectPulseState) => state
       const state = await hub().subscribe(client.id, (next) => {
         if (!client.isDestroyed()) emit(client, projectPulseChanged, shown(next))
       })

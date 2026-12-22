@@ -7,7 +7,7 @@
 // sets) playing test/fixtures/codex-scripts/habits.jsonl: three turns, and one `thread/inject_items` expected before the
 // second (habits-compact.jsonl: a compaction before the third, and another inject after it). What worfy sent is read from the fake's log (WORFY_CODEX_LOG): a request the script does not expect where it
 // comes is logged as well, so an inject too many shows up in the log.
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -115,6 +115,19 @@ function store(): HabitStore {
   return habits
 }
 
+/** Git with the test's own name, whatever the machine's settings. */
+const git = (at: string, ...args: string[]): void => {
+  execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-C', at, ...args], { stdio: 'pipe' })
+}
+
+/** Makes the folder of Project WITH a repository, with a linked git worktree next to it: repos/beside, outside the Project's root. */
+function worktreeBeside(): void {
+  const repo = join(root, 'repos', WITH)
+  git(repo, 'init', '-q')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
+  git(repo, 'worktree', 'add', '-q', '-b', 'beside', join(root, 'repos', 'beside'))
+}
+
 /** A Codex Session of `project` over the real registry, its Habits from `habits` through the app's seam. */
 async function codexSession(habits: HabitStore, project: string, script = 'habits', masking: SessionMasking | null = null) {
   const { part, log } = codexPart(script)
@@ -200,6 +213,19 @@ describe('the Habits of a Codex Session', () => {
     // The owner's text goes to Codex as it is, in the `prompt` event as well.
     expect(turnTexts(h.log)).toEqual(['start the dev server', 'and the worker too', 'now the tests'])
     expect(h.events.flatMap((event) => (event.type === 'prompt' ? [event.text] : []))).toEqual(['start the dev server', 'and the worker too', 'now the tests'])
+  })
+
+  // worfy-polish 292: the same for a git worktree next to the Project's root.
+  it("tells a thread in a git worktree next to the Project's root the Habits of its Project, and a change of them", async () => {
+    worktreeBeside()
+    const habits = store()
+    const h = await codexSession(habits, 'beside')
+
+    expect(requests(h.log).find((each) => each.method === 'thread/start')?.params?.developerInstructions).toBe(codexHabitsText([PORT, BREW]))
+    await h.turn('start the dev server')
+    habits.updateHabit(WITH, habits.list(WITH).find((habit) => habit.text === PORT)?.id ?? '', { enabled: false })
+    await h.turn('again')
+    expect(injected(h.log)).toEqual([developer(codexHabitsText([BREW]))])
   })
 
   it('starts a thread without Habits with no developerInstructions, and tells it the first Habit turned on before the next turn', async () => {

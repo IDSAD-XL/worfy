@@ -232,9 +232,10 @@ forgotten. The next message starts a new process that continues the same convers
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
 message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
 to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
-began. worfy does not send it again by itself. In an unattended Session (an Autopilot or a scheduled run) it does not go to
-the queue: a notice line says that it was not sent again, and the run decides what follows. The same notice stands for worfy's own message ("continue"): it is not left in the queue. An
-Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
+began. worfy does not send it again by itself. The same holds for a person's message in an Autopilot run: it stands in the
+Session the person gets back after the run. worfy's own message ("continue", the Wave command of an Autopilot run, its
+continuation after a wait) that the process had taken does not go back to the queue: a notice line says that it was
+not sent again. An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
 conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.
 
@@ -281,8 +282,8 @@ transcript, an answer to `/btw`, a question card, a document, a comment of a pul
 What runs is the text as shown, whole, in the folder of the Session (its worktree, or the root of the Project). Of a
 `console` or `shellsession` block it is the lines after `$ `, without it; such a block whose command goes on in the next
 line has no Run. A block with a control, bidi or invisible character, or over 8000 characters, has none either,
-nor one with 16 or more spaces or tabs in a row inside a line, where the rest of the command would be out of sight; an
-indent does not count.
+nor one with a gap of 16 or more columns of spaces and tabs inside a line, where the rest of the command would be out of
+sight; a tab counts up to the next eighth column, and neither an indent nor the spaces at the end of a line count.
 
 The line over the terminal has the command, `running` or the exit code, Stop (Ctrl+C; pressed again, it ends the shell) or
 Run again, Collapse and Close. Collapse hides the output and stops nothing. The terminal takes keys, a `sudo` password for
@@ -369,6 +370,17 @@ The choice is saved per Node. A damaged saved field falls back to its default.
   crash of the process, but not a restart of worfy or Resume. worfy never writes a rule to the user's settings. A
   remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
+
+The card shows the command of Bash, PowerShell and Monitor whole, and the whole input of any other tool of Claude Code or of
+an MCP server as JSON, also when that input has a field named `command` or `changes`. Under a command stands what else the
+call asks for: "Asks to run outside the sandbox" for one with `dangerouslyDisableSandbox`, "Asks the sandbox to open:
+<domains>" with every entry of its `allowed_domains`, "Runs in the background" for one with `run_in_background`, and
+`<field>: <value>` for each field worfy does not know. A call without them has no such line. The card leaves out the time
+limit of the call (`timeout`, `timeout_ms`), which allows nothing more. A Monitor of a WebSocket has no command, so its
+input shows as JSON. Hidden characters — control,
+format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths, the domains and
+the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
+it wrote it.
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.

@@ -209,7 +209,8 @@ chosen bar is not highlighted, and the panel opens only with the pointer.
 A window on a Linked machine opens the Work track of a Project of that Machine while "Linked machines can work with my
 Projects" is on. It is read on the Machine the Project is on, from that Machine's sources. Reading changes nothing, so
 read-only access is enough. A Day or a Week that holds now is followed there too, and its changes come over the link;
-access turned off lets the period go. Open in Sequence of the Span panel shows no turn there: the turn of a Session is
+access turned off lets the period go. The names of Sessions and Subagents and why a source has no data go there masked
+([Masking](masking.md)). Open in Sequence of the Span panel shows no turn there: the turn of a Session is
 not read over the link ([Transcripts and usage](transcripts-and-usage.md)).
 
 ### How it works

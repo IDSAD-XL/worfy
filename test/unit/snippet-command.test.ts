@@ -120,6 +120,27 @@ describe('a text that does not show what it runs has no Run', () => {
     expect(command('console', `$ git status${gap}; echo x\n`)).toBeNull()
   })
 
+  // worfy-polish ticket 276: nothing stands after the spaces at the end of a line.
+  it.each([' '.repeat(16), ' '.repeat(300), '\t'.repeat(20), ' \t'.repeat(9)])('spaces and tabs at the end of a line hide nothing: %j', (tail) => {
+    expect(command('bash', `git status${tail}\nls${tail}\n`)).toBe(`git status${tail}\nls${tail}`)
+    expect(command('console', `$ git status${tail}\n`)).toBe(`git status${tail}`)
+    // A tail that is really hidden stays without Run, on any line.
+    expect(runnableText(`ls${tail}\ngit status${tail}; echo x`)).toBe(false)
+  })
+
+  it('a tab is as wide as the page draws it: up to the next eighth column', () => {
+    // «ls» ends at column 2: the tabs lead to 8 and 16, a gap of 14; a third one makes it 22.
+    expect(runnableText('ls\t\t# list')).toBe(true)
+    expect(runnableText('ls\t\t\t# list')).toBe(false)
+    // From column 8 two tabs are 16 columns.
+    expect(runnableText('git push\t\t# list')).toBe(false)
+    expect(runnableText('git push\t       # list')).toBe(true)
+    expect(runnableText('git push\t        # list')).toBe(false)
+    // The columns are counted in the line, not in the text, and an emoji is one character of it.
+    expect(runnableText('echo a\nls\t\t# list')).toBe(true)
+    expect(runnableText('echo 🙂🙂\t        x')).toBe(true)
+  })
+
   it('an indent of any width and a gap of up to 15 are shown', () => {
     expect(runnableText('for i in 1 2; do\n        echo $i\ndone')).toBe(true)
     expect(runnableText(`${' '.repeat(16)}ls\n\n${' '.repeat(40)}ls\n${'\t'.repeat(16)}ls`)).toBe(true)

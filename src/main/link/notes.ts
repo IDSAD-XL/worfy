@@ -15,7 +15,8 @@
 // The note is the service message `note` of the link (src/main/link/messages.ts), not an IPC
 // channel: it is not in the list of channels open to Linked machines (ipc-adapter.ts). It carries
 // what the banner says and which Session a click opens; the receiver takes the sender's Machine
-// from the connection, never from the message. A Machine that is not connected misses the note:
+// from the connection, never from the message. What it quotes of the agent is masked by the caller (notify.ts), which makes
+// the note only when a Machine gets it. A Machine that is not connected misses the note:
 // nothing is kept for it, so no old notification comes after it is back. A received note is shown
 // and goes no further: a Machine only sends notes about its own Sessions.
 //
@@ -89,11 +90,15 @@ export class LinkNotes implements NoteLink, TicketLink {
     })
   }
 
-  /** Sends `note` to every connected Linked machine this Machine shares its Projects with. */
-  send(note: SharedNote): void {
-    const payload = { title: note.title, body: note.body, sessionId: note.sessionId, projectRoot: note.projectRoot }
+  /** Sends the note `make` gives, asked once, to every connected Linked machine this Machine shares its Projects with. */
+  send(make: () => SharedNote): void {
+    let payload: SharedNote | undefined
     for (const machine of this.service.linkedMachines()) {
       if (this.service.settings.levelOf(machine.id) === 'off' || !this.service.isConnected(machine.id)) continue
+      if (payload === undefined) {
+        const { title, body, sessionId, projectRoot } = make()
+        payload = { title, body, sessionId, projectRoot }
+      }
       try {
         this.service.sendMessage(machine.id, noteMessage, payload)
       } catch (error) {
@@ -110,15 +115,19 @@ export class LinkNotes implements NoteLink, TicketLink {
   }
 
   /**
-   * Sends a Ticket's note to the Linked machines `to` names (every one for 'all'), of those this
-   * Machine shares its Projects with (as `send`) and that accept `ticket-note` (ADR-0079).
+   * Sends the Ticket's note `make` gives, asked once, to the Linked machines `to` names (every one for 'all'), of those
+   * this Machine shares its Projects with (as `send`) and that accept `ticket-note` (ADR-0079).
    */
-  sendTicket(note: SharedTicketNote, to: 'all' | readonly string[]): void {
-    // Field by field: whatever else the caller's object holds stays here.
-    const payload = { title: note.title, body: note.body, project: { id: note.project.id, name: note.project.name, match: note.project.match }, epic: note.epic, num: note.num, wait: note.wait }
+  sendTicket(make: () => SharedTicketNote, to: 'all' | readonly string[]): void {
+    let payload: SharedTicketNote | undefined
     for (const machine of this.service.linkedMachines()) {
       if (to !== 'all' && !to.includes(machine.id)) continue
       if (this.service.settings.levelOf(machine.id) === 'off' || !this.service.accepts(machine.id, ticketNoteMessage)) continue
+      if (payload === undefined) {
+        // Field by field: whatever else the caller's object holds stays here.
+        const { title, body, project, epic, num, wait } = make()
+        payload = { title, body, project: { id: project.id, name: project.name, match: project.match }, epic, num, wait }
+      }
       try {
         this.service.sendMessage(machine.id, ticketNoteMessage, payload)
       } catch (error) {

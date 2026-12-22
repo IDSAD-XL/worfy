@@ -106,6 +106,7 @@ const appended: JournalEventFields[] = [
   { kind: 'tasks-killed', reason: 'app-quit', tasks: [{ id: 'task-2', type: 'local_bash', description: null }] },
   { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01'], wait: null },
   { kind: 'run-continued', after: 'crash' },
+  { kind: 'continue-refused', after: 'crash', cutAt: '2026-10-06T01:00:00.000Z', message: 'Autopilot is already running Epic demo of this repository on Studio' },
   { kind: 'unknown-side-effects', ticket: '01', actions: ['gh pr merge 41'] },
   { kind: 'side-effects-checked', ticket: '01' },
 ]
@@ -263,25 +264,82 @@ describe('openRun and append', () => {
   })
 })
 
+const appendFile = vi.mocked(fsp.appendFile).getMockImplementation()!
+
+/** The first `times` writes of a `kind` line fail as on a full disk: `kept` of the line (half by default) is in the file. */
+function failWrites(kind: string, times: number, kept = 0.5): void {
+  let left = times
+  vi.mocked(fsp.appendFile).mockImplementation(async (file, data, options) => {
+    if (left === 0 || typeof data !== 'string' || !data.includes(`"kind":"${kind}"`)) return appendFile(file, data, options)
+    left -= 1
+    await appendFile(file, data.slice(0, data.length * kept), options)
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+  })
+}
+
+afterEach(() => {
+  vi.mocked(fsp.appendFile).mockImplementation(appendFile)
+})
+
+describe('a journal line that could not be written whole (worfy-polish ticket 273)', () => {
+  it('the next append starts a line of its own: only the torn line is lost', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    failWrites('wave-started', 2)
+    await expect(journal.append({ kind: 'wave-started', wave: 1, tickets: ['01'] })).rejects.toThrow('no space left')
+    // The second write fails too: the third still begins on a line of its own.
+    await expect(journal.append({ kind: 'wave-started', wave: 1, tickets: ['01'] })).rejects.toThrow('no space left')
+    await journal.append({ kind: 'run-stopped', reason: 'user-force-stop' })
+    await journal.append({ kind: 'orchestrator-returned' })
+
+    const read = await readRun(journal.run)
+    expect(read?.events.map((event) => event.kind)).toEqual(['run-started', 'run-stopped', 'orchestrator-returned'])
+    expect(read?.skipped).toBe(2)
+    expect(readFileSync(journal.file, 'utf8')).not.toContain('\n\n')
+  })
+
+  it('a write that failed with nothing in the file leaves no blank line', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    failWrites('resumed', 1, 0)
+    await expect(journal.append({ kind: 'resumed' })).rejects.toThrow('no space left')
+    await journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    expect(rawLines(journal.file).map((line) => (JSON.parse(line) as { kind: string }).kind)).toEqual(['run-started', 'run-stopped'])
+  })
+
+  it('a file that cannot be read after the failure costs a blank line at most, never the next line', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    failWrites('resumed', 1)
+    await expect(journal.append({ kind: 'resumed' })).rejects.toThrow('no space left')
+    vi.mocked(fsp.readFile).mockRejectedValueOnce(new Error('input/output error'))
+    await journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    expect(await readRun(journal.run)).toMatchObject({ events: [{ kind: 'run-started' }, { kind: 'run-stopped' }], skipped: 1 })
+  })
+
+  it('without a failure the file has one line per event and no blank one, from its first line on', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    await journal.append({ kind: 'resumed' })
+    await journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    const lines = readFileSync(journal.file, 'utf8').split('\n')
+    expect(lines.pop()).toBe('')
+    expect(lines.map((line) => (JSON.parse(line) as { kind: string }).kind)).toEqual(['run-started', 'resumed', 'run-stopped'])
+  })
+
+  it('a torn line right before the run-stopped of a Force stop does not take it along: the next start of the app leaves the Run stopped', async () => {
+    const h = faultRun({ scripts: ['autopilot-fault-held'], marks: 'none', prs: false })
+    expect(await h.start()).toEqual({ refusal: null })
+    // No other line comes between the torn one and run-stopped.
+    await h.untilRun(1, () => h.kinds(1).at(-1) === 'wave-started', 'Wave 1')
+    failWrites('session-error', 1)
+    const run = h.autopilot as unknown as { runs: Map<string, unknown>; write: (run: unknown, fields: JournalEventFields) => Promise<void> }
+    await run.write(run.runs.get(FAULT_PROJECT), { kind: 'session-error', session: null, message: 'lost' })
+    await h.autopilot.forceStop(FAULT_PROJECT)
+    expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'user-force-stop' }])
+    expect((await h.restartApp().continueCutOff(FAULT_PROJECT)).cutOff).toBeUndefined()
+    expect(h.kinds(1)).not.toContain('run-continued')
+  })
+})
+
 describe('a stop the run cannot write to its journal (audit-2026-12-21 ticket 09)', () => {
   const NOT_WRITTEN = "The stop of the Run could not be written to its journal: the next start of worfy may continue the Run"
-  const full = (): Error => Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
-  const appendFile = vi.mocked(fsp.appendFile).getMockImplementation()!
-
-  /** The first `times` writes of a `kind` line fail as on a full disk: half of the line is in the file. */
-  function failWrites(kind: string, times: number): void {
-    let left = times
-    vi.mocked(fsp.appendFile).mockImplementation(async (file, data, options) => {
-      if (left === 0 || typeof data !== 'string' || !data.includes(`"kind":"${kind}"`)) return appendFile(file, data, options)
-      left -= 1
-      await appendFile(file, data.slice(0, data.length / 2), options)
-      throw full()
-    })
-  }
-
-  afterEach(() => {
-    vi.mocked(fsp.appendFile).mockImplementation(appendFile)
-  })
 
   const started = async (): Promise<FaultRun> => {
     const h = faultRun({ marks: 'none', prs: false })

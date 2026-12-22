@@ -41,6 +41,7 @@ import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '..
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
+import type { QuestionPick } from '../../src/shared/agent/questions'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { SideReply } from '../../src/shared/agent/side-question'
 import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
@@ -136,10 +137,12 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     mcpAction: async (name: string) => answers.act([name]),
     mcpAllowAll: async (names: readonly string[]) => answers.act(names),
     controls: () => ({ settings: DEFAULT_SETTINGS, queue: { items: answers.queue, paused: false }, quietSince: null }),
-    answerQuestion: (requestId: string, picks: unknown) => {
-      answered.push({ requestId, picks })
+    // As Session.answerQuestion: what is not masked yet is masked here.
+    answerQuestion: (requestId: string, picks: readonly QuestionPick[] | null, { masked = false } = {}): boolean => {
+      answered.push({ requestId, picks: masked ? picks : (picks?.map((pick) => ({ ...pick, other: session.maskedAnswer(pick.other) })) ?? null) })
       return true
     },
+    maskedAnswer: (other: string | null) => (other === null ? null : masker.paste(other, answers.vendorId)),
     commands: async () => [],
     inputMasking: () => ({ masker, id: answers.vendorId }),
     send: (text: string, _attachments: unknown, choice: unknown) => void sentToSession.push({ text, choice }),
@@ -154,6 +157,7 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
       if (id !== SESSION.id) throw new Error(`No Session ${id}`)
       return session
     },
+    find: (id: string) => (id === SESSION.id ? session : undefined),
     list: () => [{ sessionId: SESSION.id, cwd: session.cwd, state: 'idle' as const }],
     noteInput: () => undefined,
     masking: { settings: () => ({ level: 'secrets', ownWords: answers.ownWords }), store, copiesDir: join(root, 'masked') },
@@ -644,6 +648,73 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     expect((await b.linked('agent.answerQuestion', answer(['no such option']))).ok).toBe(true)
     expect((await b.window('agent.answerQuestion', answer([`the ${TOKEN}`]))).ok).toBe(true)
     expect(b.answered).toEqual([`the ${TOKEN}`, 'no such option', `the ${TOKEN}`].map((each) => ({ requestId: 'q1', picks: [{ selected: [each], other: null }] })))
+  })
+
+  describe('an answer typed on a Linked machine (worfy-polish ticket 272)', () => {
+    const typed = (other: string) => ({ sessionId: SESSION.id, requestId: 'q1', answers: [{ selected: [], other }] })
+    const placeholderOf = async (b: Bench): Promise<string> => {
+      const shown = JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))
+      return shown.match(/the (‹API_KEY_\d+›)/u)![1]!
+    }
+
+    it('reaches the agent with the value where it names one the question holds, as if it was typed here', async () => {
+      const b = await started()
+      b.answers.requests = [question]
+      const name = await placeholderOf(b)
+      expect((await b.linked('agent.answerQuestion', typed(`use ${name}, not ${keyPlaceholder}; ${name} is newer`))).ok).toBe(true)
+      expect((await b.window('agent.answerQuestion', typed(`use ${name}`))).ok).toBe(true)
+      expect(b.answered).toEqual([
+        { requestId: 'q1', picks: [{ selected: [], other: `use ${TOKEN}, not ${KEY}; ${TOKEN} is newer` }] },
+        // A window shows the values: what the person of this Machine types is theirs, whatever it looks like.
+        { requestId: 'q1', picks: [{ selected: [], other: `use ${name}` }] },
+      ])
+    })
+
+    it('a value the question does not hold reaches the agent masked, and one it holds as the agent wrote it (worfy-polish ticket 290)', async () => {
+      const b = await started()
+      b.answers.requests = [question]
+      const other = ['ghp', 'Zt4W'.repeat(9)].join('_')
+      expect((await b.linked('agent.answerQuestion', typed(`use ${other}, not ${TOKEN}`))).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [], other: expect.stringMatching(new RegExp(`^use ‹API_KEY_\\d+›, not ${TOKEN}$`, 'u')) as string }] }])
+    })
+
+    it('keeps the placeholder of a value that is hidden from the agent: written so by the agent itself, or not in the question', async () => {
+      const b = await started()
+      b.answers.requests = [{ ...question, questions: [{ question: `Is ${keyPlaceholder} the live key?`, header: '', multiSelect: false, options: [{ label: 'yes', description: '', preview: null }] }] }]
+      const text = `${keyPlaceholder} is, mail ${emailPlaceholder}, ask ‹API_KEY_77›`
+      expect((await b.linked('agent.answerQuestion', typed(text))).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [], other: text }] }])
+    })
+
+    it('finds a value shown in the second question or in an option alone, and each question’s own options', async () => {
+      const b = await started()
+      const option = (label: string) => ({ label, description: '', preview: null })
+      const about = (text: string, labels: string[]) => ({ question: text, header: '', multiSelect: false, options: labels.map(option) })
+      const other = ['ghp', 'Zt4W'.repeat(9)].join('_')
+      b.answers.requests = [{ ...question, questions: [about('Which one?', [`use ${TOKEN}`, 'none']), about('And then?', [`drop ${other}`, `keep ${TOKEN}`])] }]
+      const shown = JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))
+      const [first, second] = [shown.match(/use (‹API_KEY_\d+›)/u)![1]!, shown.match(/drop (‹API_KEY_\d+›)/u)![1]!]
+      expect(first).not.toBe(second)
+      const answers = [{ selected: [`use ${first}`], other: `not ${second}` }, { selected: [`drop ${second}`, `keep ${first}`], other: `${first}, ${second}` }]
+      expect((await b.linked('agent.answerQuestion', { sessionId: SESSION.id, requestId: 'q1', answers })).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [`use ${TOKEN}`], other: `not ${other}` }, { selected: [`drop ${other}`, `keep ${TOKEN}`], other: `${TOKEN}, ${other}` }] }])
+    })
+
+    it('finds its value though the own word list changed since the question was shown', async () => {
+      const b = await started()
+      b.answers.ownWords = ['Nightjar']
+      b.answers.requests = [{ ...question, questions: [{ question: 'Tell Nightjar?', header: '', multiSelect: false, options: [{ label: 'Nightjar', description: '', preview: null }, { label: 'Kestrel', description: '', preview: null }] }] }]
+      expect(JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))).toContain('Tell ‹WORD_1›?')
+      b.answers.ownWords = ['Kestrel']
+      const answer = (selected: string[], other: string | null) => ({ sessionId: SESSION.id, requestId: 'q1', answers: [{ selected, other }] })
+      // Shown as a name then, shown as it is then: both reach the Session as the agent wrote them.
+      expect((await b.linked('agent.answerQuestion', answer(['‹WORD_1›'], '‹WORD_1› knows'))).ok).toBe(true)
+      expect((await b.linked('agent.answerQuestion', answer(['Kestrel'], null))).ok).toBe(true)
+      expect(b.answered).toEqual([
+        { requestId: 'q1', picks: [{ selected: ['Nightjar'], other: 'Nightjar knows' }] },
+        { requestId: 'q1', picks: [{ selected: ['Kestrel'], other: null }] },
+      ])
+    })
   })
 
   it('a label two options share once masked is refused, and the Session gets no guess', async () => {

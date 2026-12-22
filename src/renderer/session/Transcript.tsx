@@ -37,7 +37,7 @@ import { rowTypes } from './rows/index'
 import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
-import { MaskingContext, maskedText, maskingView, placeholdersIn, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
+import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
 // folded away, tool calls one line each with ✓ or the error, hooks that said something, subagents
@@ -1018,8 +1018,21 @@ export function Transcript(props: TranscriptProps) {
   // The message whose question the live Session waits on (worfy-habits ticket 07); none in a transcript read from a file.
   const asking = useMemo(() => (sessionId === null || inProduct ? null : askingKey(items)), [sessionId, inProduct, items])
   // Masking (worfy-prompt-privacy ticket 08): the real values behind the placeholders of the chat's texts, from the
-  // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it.
-  const placeholders = useMemo(() => placeholdersIn(items.flatMap((item) => (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking' ? [item.text] : []))), [items])
+  // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it; the
+  // question cards show the real values as the messages do (worfy-polish ticket 290).
+  const placeholders = useMemo(() => {
+    const texts = items.flatMap((item): string[] => {
+      if (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking') return [item.text]
+      // The questions answered before Resume that a Product Session's chat draws.
+      const read = inProduct && item.kind === 'tools' ? item.calls.map(answeredQuestion).filter((each) => each !== null) : []
+      return read.flatMap(({ questions, answers }) => questionTexts(questions, answers))
+    })
+    for (const event of events) {
+      if (event.type === 'question_request') texts.push(...questionTexts(event.questions, {}))
+      else if (event.type === 'question_resolved') texts.push(...Object.values(event.answers))
+    }
+    return placeholdersIn(texts)
+  }, [items, events, inProduct])
   const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
   const [modelView, setModelView] = useState(false)
   const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])

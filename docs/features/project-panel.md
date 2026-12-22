@@ -154,7 +154,7 @@ ended in a failure gives the reason from its journal. Only a failure gives an As
 cancelled, interrupted or discarded, or that quitting worfy ended, nor one that ended with every Ticket done, no ready
 Wave, only blocked Tickets left, or the last Epic of a queue waiting for you. "Start again…" opens the Start Autopilot
 window over its Epic; Dismiss takes the Ask away for good, also after a restart of worfy, and so does the next
-run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue. A Ticket
+run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue, also when it was cut off before it got its id. A Ticket
 left over unknown side effects has "Checked, include". A paused Schedule's Resume opens the Schedules view.
 
 **A Product Session that waits** — its turn ended, none of its Subagents or background tasks is at work, and you have
@@ -220,7 +220,8 @@ reason under the list. **Claude memory** is the panel of [Settings → Claude me
 
 #### On a Linked machine
 
-A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to. With read-only
+A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to, their texts
+masked ([Masking](masking.md)). With read-only
 access every answer in Needs you is inactive, with the reason as its tooltip. Instructions and Claude memory are the
 files of the Machine worfy runs on: such a window shows neither, says why in each block, and asks nothing. Results
 shows the pictures of that Machine, and the tab Pinned Card shows its Card, but Pin, Pin a Card and Unpin are inactive

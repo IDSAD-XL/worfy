@@ -2,17 +2,20 @@
 // workflow.e2e_lock), the check of a locked screen before them, and the release of the locks on a signal.
 // bin/wave-gate (gate full of a wave) and lib/gate-failures/rerun.mjs (the failed e2e tests run again one at a
 // time) take them from here, so both wait for each other and for the one-command lock of the project rules. An
-// implementer runs its own e2e files under the lock with this file as a command (skills/ship-ticket/implementer-e2e.md):
+// implementer runs its own e2e files under the lock with this file as a command (skills/ship-ticket/implementer-e2e.md),
+// and so does the gate full of one PR (skills/epic-wave/step-4-land-run-and-set.md):
 //
-//   node e2e-lock.cjs run <lock folder> [--wait <seconds>] -- <command> [<argument>...]
+//   node e2e-lock.cjs run <lock folder> [--wait <seconds>] [--pr <number>] -- <command> [<argument>...]
 //
 // It takes the lock, runs the command with the lock held, releases it and exits with the command's code (127 — it did
 // not start, 128 + n — ended by a signal). Not taken within --wait seconds (no --wait — no limit): the command does not
-// run, one line `e2e: deferred to gate full: <command>` and exit 75. A usage error is exit 2, a lock folder that cannot
+// run, one line `e2e: deferred to gate full: <command>` and exit 75. --pr: the command is the gate full of that PR, and
+// holder.json says so (`prs`, `what`: "gate-full"), as wave-gate's does: worfy shows that PR's gate as running. A usage error is exit 2, a lock folder that cannot
 // be made is exit 1; both say so on stderr.
 //
 // The lock is a directory made by mkdir: the semantics of the shared one-command lock of the project rules.
-//   lock(dir, t, what, holder)  waits until the directory is made; t = { poll, stale, beat, wait } in seconds. A lock
+//   lock(dir, t, what, holder)  waits until the directory is made; t = { poll, stale, beat, tell, wait } in seconds. A
+//                               line says that it waits, and again every t.tell seconds, when set. A lock
 //                               older than t.stale counts as abandoned and is removed; so is one whose holder.json
 //                               names this host and a pid that is not running, with no running "child" (abandoned).
 //                               While it is held, a heartbeat touches the directory every t.beat seconds. holder — what
@@ -35,7 +38,7 @@
 // configure({ say }) — where the lines of the waits go (one line each, a prefix of the caller's own).
 //
 // Environment, the timings of the e2e lock and of the screen poll (e2eTimings, screenPoll): WAVE_GATE_LOCK_POLL_S,
-// WAVE_GATE_LOCK_STALE_S, WAVE_GATE_HEARTBEAT_S (20, 1800, 300), WAVE_GATE_SCREEN_POLL_S (30). Tests set them; the
+// WAVE_GATE_LOCK_STALE_S, WAVE_GATE_HEARTBEAT_S, WAVE_GATE_LOCK_TELL_S (20, 1800, 300, 600), WAVE_GATE_SCREEN_POLL_S (30). Tests set them; the
 // defaults are the project's. WAVE_GATE_PID_SYNC — a test-only stop point (stopPoint).
 //
 // Node only, no shell utility: the same code runs on macOS, Linux and Windows.
@@ -55,6 +58,8 @@ const e2eTimings = (env = process.env) => ({
     poll: seconds("WAVE_GATE_LOCK_POLL_S", 20, env),
     stale: seconds("WAVE_GATE_LOCK_STALE_S", 1800, env),
     beat: seconds("WAVE_GATE_HEARTBEAT_S", 300, env),
+    // A background command silent for an hour stops an Autopilot run, and a gate full of someone else can take that long.
+    tell: seconds("WAVE_GATE_LOCK_TELL_S", 600, env),
 })
 const screenPoll = (env = process.env) => seconds("WAVE_GATE_SCREEN_POLL_S", 30, env)
 const TAKEOVER_STALE_S = 60
@@ -115,7 +120,8 @@ function startedAt(pid) {
 // Test-only: with WAVE_GATE_PID_SYNC=<folder> that holds `hold-<at>`, the check stops at the point `at`: it creates
 // `<at>-<pid>` there and waits for `resume-<at>`, up to 30 s. The point `alive`: the pid of the pid file was found
 // running, and when its process started is not asked yet. The point `stale`: the pid file was found stale, and its
-// takeover has not begun. The point `old`: a lock was found older than its stale age, and its takeover has not begun.
+// takeover has not begun. The points `old` and `dead`: a lock was found older than its stale age, or its holder gone,
+// and its takeover has not begun.
 function stopPoint(at) {
     const dir = process.env.WAVE_GATE_PID_SYNC
     if (!dir || !fs.existsSync(path.join(dir, `hold-${at}`))) return
@@ -146,7 +152,7 @@ const HOLDER = "holder.json"
 // holder — what goes into <dir>/holder.json once the lock is taken (the e2e lock); none for the main lock.
 async function lock(dir, t, what, holder) {
     const until = Number.isFinite(t.wait) ? Date.now() + t.wait * 1000 : Infinity
-    let told = false
+    let told = -Infinity
     for (;;) {
         try {
             fs.mkdirSync(dir)
@@ -159,8 +165,10 @@ async function lock(dir, t, what, holder) {
         if (found && takeOver(dir, found, what)) continue
         const left = (until - Date.now()) / 1000
         if (left <= 0) return false
-        if (!told) say(`waiting for ${what} ${dir}`)
-        told = true
+        if (told === -Infinity || Date.now() - told >= t.tell * 1000) {
+            say(`waiting for ${what} ${dir}`)
+            told = Date.now()
+        }
         await sleep(Math.min(t.poll, left))
     }
     if (holder) {
@@ -187,7 +195,10 @@ async function lock(dir, t, what, holder) {
 // null — it is held; undefined — it has just been released.
 function abandoned(dir, t) {
     const dead = deadHolder(dir)
-    if (dead) return { text: dead.text, why: `is held by pid ${dead.pid}, which is not running` }
+    if (dead) {
+        stopPoint("dead")
+        return { text: dead.text, why: `is held by pid ${dead.pid}, which is not running` }
+    }
     const mtime = mtimeOf(dir)
     if (mtime === undefined) return undefined
     if ((Date.now() - mtime) / 1000 <= t.stale) return null
@@ -207,8 +218,9 @@ function mtimeOf(dir) {
 // may outlive it off Windows (on Windows libuv's job object ends node's children with node), so a holder with a
 // `child` that runs is not dead either (noteChild). A pid whose process started after the holder's `started` (the
 // child's `childStarted`) has been handed to another process, and its holder is gone (holderAlive). Only a holder.json with this
-// machine's host is judged by its pids: the pid of another machine means nothing here, and the one-PR block of
-// skills/epic-wave writes no host and the pid of its shell, which in Git Bash is not a Windows pid.
+// machine's host is judged by its pids: the pid of another machine means nothing here, and a lock command in shell (the
+// one-PR block of skills/epic-wave before 2026-12-22, in an older copy of the Harness) writes no host and the pid of its
+// shell, which in Git Bash is not a Windows pid.
 // shortcut: a child of the gate (an e2e script) that outlives both is not seen; redo with the pids of the whole tree
 // when such an orphan is reported.
 function deadHolder(dir) {
@@ -396,8 +408,8 @@ module.exports = {
     unlock,
 }
 
-// --- as a command: run <lock folder> [--wait <seconds>] -- <command> [<argument>...] -----------------
-const USAGE = "usage: node e2e-lock.cjs run <lock folder> [--wait <seconds>] -- <command> [<argument>...]"
+// --- as a command: run <lock folder> [--wait <seconds>] [--pr <number>] -- <command> [<argument>...] --
+const USAGE = "usage: node e2e-lock.cjs run <lock folder> [--wait <seconds>] [--pr <number>] -- <command> [<argument>...]"
 const DEFERRED = 75
 const STOP_WAIT_MS = 5000
 // The command of an implementer is usually `pnpm …`, a .cmd file on Windows, and Node starts no .cmd without a shell:
@@ -413,8 +425,14 @@ async function main(argv) {
     const at = argv.indexOf("--")
     const [verb, dir, ...flags] = at === -1 ? [] : argv.slice(0, at)
     const command = argv.slice(at + 1)
-    const wait = flags.length === 0 ? undefined : flags[0] === "--wait" && flags.length === 2 && flags[1] !== "" ? Number(flags[1]) : NaN
-    if (verb !== "run" || !dir || command.length === 0 || (wait !== undefined && !(wait >= 0))) {
+    const given = {}
+    let known = true
+    for (let i = 0; i < flags.length; i += 2) {
+        if (!["--wait", "--pr"].includes(flags[i]) || !flags[i + 1]) known = false
+        given[flags[i]] = Number(flags[i + 1])
+    }
+    const { "--wait": wait, "--pr": pr } = given
+    if (!known || verb !== "run" || !dir || command.length === 0 || (wait !== undefined && !(wait >= 0)) || (pr !== undefined && !(Number.isSafeInteger(pr) && pr > 0))) {
         process.stderr.write(`${USAGE}\n`)
         return 2
     }
@@ -430,7 +448,8 @@ async function main(argv) {
             Promise.race([closed, sleep(STOP_WAIT_MS / 1000)]).then(() => process.exit(128 + n))
         },
     })
-    if (!(await lock(dir, { ...e2eTimings(), wait }, "the e2e lock", { what: "e2e" }))) {
+    const holder = pr === undefined ? { what: "e2e" } : { prs: [pr], what: "gate-full" }
+    if (!(await lock(dir, { ...e2eTimings(), wait }, "the e2e lock", holder))) {
         process.stdout.write(`e2e: deferred to gate full: ${command.join(" ")} (the e2e lock ${dir} is still held after ${wait} s)\n`)
         return DEFERRED
     }

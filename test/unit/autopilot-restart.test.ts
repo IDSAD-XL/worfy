@@ -51,6 +51,12 @@ describe('the status line of a Run a restart cut off', () => {
     expect(autopilotStatusLine(state, { timeZone: 'UTC' })).toBe('cut off by restart · 14:05')
   })
 
+  it('says that a Run which needs no decision goes on (worfy-polish ticket 287)', () => {
+    const state = { ...stopped, cutOff: { at: Date.UTC(2026, 10, 18, 14, 5), after: 'crash' as const, goesOn: true as const } }
+    expect(autopilotStateSchema.safeParse(state)).toMatchObject({ success: true, data: { cutOff: { goesOn: true } } })
+    expect(autopilotStatusLine(state, { timeZone: 'UTC' })).toBe('cut off by restart · 14:05 · goes on')
+  })
+
   it('a stopped run without cutOff keeps its line', () => {
     expect(autopilotStatusLine({ ...stopped, reason: 'user-stop' }, { timeZone: 'UTC' })).not.toContain('cut off')
   })

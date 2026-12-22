@@ -98,7 +98,9 @@ import { hasRunWave, useRunWaveState } from './gates'
 // state: cut off more than an hour before the start, or continued twice within that hour) says
 // "cut off by restart · 14:05" in the status line, with "Resume" (`autopilot.resume`: the Run goes on in its own
 // Run history) and "Discard" (`autopilot.discard`: it ends `discarded`, and the next Run of the Epic takes its
-// Tickets in work along) beside it, and an info toast says so once per Run. On a read-only screen the line shows
+// Tickets in work along) beside it, and an info toast says so once per Run; a continuation refused is an error toast with
+// main's words, also one refused after its wait for the Orchestrator. One main continues in a moment (`cutOff.goesOn`)
+// says "· goes on" at the end of the line and gives no toast (worfy-polish ticket 287). On a read-only screen the line shows
 // without the two buttons. Until one of them is clicked the "Autopilot" button is off: a new Run would begin a second
 // journal beside the cut-off one.
 //
@@ -522,6 +524,9 @@ function cutOffToast(projectId: string, kind: 'info' | 'error', text: string): v
   showToast({ kind, key: `${CUT_OFF_TOAST}:${projectId}`, testId: CUT_OFF_TOAST, projectId, text })
 }
 
+/** Why a cut-off Run was not continued, in main's words. */
+const notResumed = (message: string): string => `Autopilot did not resume: ${message}`
+
 /** "Resume" or "Discard" of the line of a Run a restart cut off: main continues it or ends it; a failure is an error toast. */
 async function decideCutOff(projectId: string, how: 'resume' | 'discard'): Promise<void> {
   const channel = how === 'resume' ? 'autopilot.resume' : 'autopilot.discard'
@@ -532,7 +537,7 @@ async function decideCutOff(projectId: string, how: 'resume' | 'discard'): Promi
   }
   take(result.value)
   // Main did not continue it (a refusal of the checks of a start): the line stays, with main's words.
-  if (result.value.cutOff !== undefined && result.value.message !== null) cutOffToast(projectId, 'error', `Autopilot did not resume: ${result.value.message}`)
+  if (result.value.cutOff !== undefined && result.value.message !== null) cutOffToast(projectId, 'error', notResumed(result.value.message))
 }
 
 /** "· Start now · Cancel" after the status line of a run that waits for its Orchestrator; `title` is the read-only reason, when there is one. */
@@ -711,6 +716,10 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   // A Run of this Epic a restart cut off, waiting for Resume or Discard (worfy-continuity ticket 06): one toast per Run.
   const cutOffAt = mine && state?.status === 'stopped' ? (state.cutOff?.at ?? null) : null
   const cutOff = cutOffAt !== null
+  // Main continues it by itself in a moment (worfy-polish ticket 287): nothing to decide, so nothing to tell.
+  const goesOn = cutOff && state?.cutOff?.goesOn === true
+  // Why its continuation was refused, when it was.
+  const refusedText = cutOff && state?.message !== CUT_OFF_PAUSED ? (state?.message ?? null) : null
   // The pause of its Project holds it (worfy-polish ticket 183): the lift of the pause continues it.
   const heldByPause = cutOff && state?.message === CUT_OFF_PAUSED
   // The marks of Unknown side effects of this Epic's Tickets still in work (worfy-continuity ticket 07): a toast for each, once.
@@ -721,14 +730,21 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
     toastNewMarks(projectId, JSON.parse(toastKey) as SideEffectsMark[])
   }, [projectId, toastKey])
   // One toast per cut-off Run: the lift of the pause changes the words, and the Run goes on at once.
+  // A refusal is a toast of its own whenever it comes: the time of the cut stays the same.
   const told = useRef<number | null>(null)
   useEffect(() => {
-    if (cutOffAt === null || told.current === cutOffAt) return
+    if (cutOffAt === null || goesOn) return
+    if (refusedText !== null) {
+      told.current = cutOffAt
+      cutOffToast(projectId, 'error', notResumed(refusedText))
+      return
+    }
+    if (told.current === cutOffAt) return
     told.current = cutOffAt
     const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(cutOffAt)
     const next = heldByPause ? 'it goes on when the Project is resumed; Resume or Discard by its status line decide sooner' : 'Resume or Discard it by its status line'
     cutOffToast(projectId, 'info', `The restart of worfy at ${time} cut off the Autopilot Run of ${epic.epic}: ${next}`)
-  }, [projectId, epic.epic, cutOffAt, heldByPause])
+  }, [projectId, epic.epic, cutOffAt, heldByPause, goesOn, refusedText])
   if (hidden && !pastRuns && storyPath === null) return null
 
   const button =

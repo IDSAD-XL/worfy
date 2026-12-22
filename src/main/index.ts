@@ -37,7 +37,7 @@ import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
 import { appAcceptance } from './ipc/acceptance'
-import { continueCutOffRuns, existingAutopilot } from './ipc/autopilot'
+import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
 import { sharedGateQueue } from './ipc/gate-queue'
 import { appPrInboxSource, startPrInbox } from './ipc/pr-inbox'
@@ -47,6 +47,7 @@ import { appUrlMatcher, emit, registerIpc } from './ipc/index'
 import { useProjectWordStore } from './ipc/projects'
 import { appUpdate, startUpdateChecks } from './ipc/update'
 import { appNoteLink } from './link/notes'
+import { linkedMachinesMet } from './link/first-connection'
 import { appLinkService, onAppLinkStart, startAppLink, stopLinkOnQuit } from './link/service'
 import { appMaskingStore } from './masking/store'
 import { installAppMenu } from './menu'
@@ -380,8 +381,12 @@ function start(): void {
       background.start()
       // The Autopilot Runs a restart cut off go on in their journals, or wait for Resume or Discard (worfy-continuity
       // ticket 06): after the first window, whose creation opens the active Project's Orchestrator. Not a startup step:
-      // worfy runs without it.
-      void continueCutOffRuns().catch((error: unknown) => console.error('[autopilot] the Runs cut off by the restart were not continued', error))
+      // worfy runs without it. They ask the Linked machines first, once those had a moment to connect (worfy-polish 287).
+      const continueRuns = async (): Promise<void> => {
+        sharedAutopilot().followLink((limitMs) => linkedMachinesMet(limitMs))
+        await continueCutOffRuns()
+      }
+      void continueRuns().catch((error: unknown) => console.error('[autopilot] the Runs cut off by the restart were not continued', error))
       // The link with other Machines (worfy-link ticket 01), after the handlers it serves over the
       // network, and only once the start has succeeded: a start that failed opens nothing to the
       // network. Not a startup step: worfy runs without it (startLink).

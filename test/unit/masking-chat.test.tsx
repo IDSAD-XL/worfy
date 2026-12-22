@@ -123,6 +123,60 @@ describe('the chat of a Session with masked values', () => {
     expect(masked()).toHaveLength(0)
   })
 
+  // worfy-polish ticket 290: after a restart the chat of a Product Session draws an answered question from its call.
+  describe('on a question card read back from the transcript of a Product Session', () => {
+    const question = `Who writes to ${EMAIL_PH}?`
+    const events: AgentEvent[] = [
+      { type: 'tool_use', id: 'ask-1', name: 'AskUserQuestion', input: { questions: [{ question, header: 'Mail', multiSelect: false, options: [{ label: 'Nobody', description: '' }] }] }, parentToolUseId: null, at: 1 },
+      { type: 'tool_result', toolUseId: 'ask-1', content: `The user answered: "${question}"="the holder of ${KEY_PH}". Read the answers carefully.`, isError: false, parentToolUseId: null, at: 2 },
+    ]
+    const chat = () =>
+      render(
+        <ProductSessionContext value={true}>
+          <Transcript events={events} projectId="p1" masking={SESSION} />
+        </ProductSessionContext>,
+      )
+
+    it('shows the real values, and the placeholders with «As the model saw it»', async () => {
+      chat()
+      await waitFor(() =>
+        expect(masked().map((value) => [value.textContent, value.title])).toEqual([
+          [EMAIL, EMAIL_PH],
+          [KEY, KEY_PH],
+        ]),
+      )
+      expect(screen.getByTestId('question-answer-text').textContent).toBe(`the holder of ${KEY}`)
+      fireEvent.click(toggle()!)
+      expect(screen.getByTestId('question-answer').textContent).toBe(`Mail${question}the holder of ${KEY_PH}`)
+    })
+
+    it('asks for the table for a placeholder in the answer alone', async () => {
+      const plain = events.map((event) => JSON.parse(JSON.stringify(event).replaceAll(EMAIL_PH, 'us')) as AgentEvent)
+      render(
+        <ProductSessionContext value={true}>
+          <Transcript events={plain} projectId="p1" masking={SESSION} />
+        </ProductSessionContext>,
+      )
+      await waitFor(() => expect(screen.getByTestId('question-answer-text').textContent).toBe(`the holder of ${KEY}`))
+    })
+
+    it('is a tool call in any other chat, which shows what the agent ran: no table is asked for', async () => {
+      render(<Transcript events={events} sessionId="s1" masking={SESSION} />)
+      await act(async () => undefined)
+      expect(screen.queryByTestId('question-card')).toBeNull()
+      expect(tableCalls()).toHaveLength(0)
+      expect(toggle()).toBeNull()
+    })
+
+    it('keeps the placeholders in a window on a Linked machine, and asks for no table', async () => {
+      window.history.replaceState(null, '', '/?machine=alpha-machine')
+      chat()
+      await act(async () => undefined)
+      expect(screen.getByTestId('question-answer').textContent).toBe(`Mail${question}the holder of ${KEY_PH}`)
+      expect(tableCalls()).toHaveLength(0)
+    })
+  })
+
   it('asks again when a placeholder its table lacks comes, and not again for one the table still lacks', async () => {
     const { rerender } = render(<Transcript events={TALK} sessionId="s1" masking={SESSION} />)
     await waitFor(() => expect(masked()).not.toHaveLength(0))

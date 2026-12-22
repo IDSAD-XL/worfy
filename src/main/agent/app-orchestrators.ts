@@ -32,11 +32,13 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
-import type { ProjectStatusFacts } from '../../shared/agent/app-status'
+import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
+import type { AutopilotState } from '../../shared/ipc/autopilot'
+import type { AutopilotPrepareAnswer } from '../../shared/ipc/autopilot-prepare'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import type { Ticket } from '../../shared/workflow/types'
@@ -47,11 +49,10 @@ import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
 import { appNow } from '../clock'
-import { emit } from '../ipc/index'
 import { layoutStore } from '../layout/store'
 import { projectHolds } from '../projects/holds'
 import { readProjectSettings } from '../projects/settings'
-import { projectStore } from '../projects/store'
+import { projectStore, type StoredProject } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
 import { claudeHomes, homesKnown } from '../storage/vendor-homes'
@@ -67,7 +68,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { everyClientSink } from './client-events'
+import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
@@ -146,12 +147,18 @@ function epicLine(epic: string, snapshot: PipelineSnapshot | null): string {
   return [`${epic} ${String(done)}/${String(tickets.length)}`, ...(working.length === 0 ? [] : [working.join(', ')])].join(' · ')
 }
 
-/** An open request in words: the question asked now, or the command or action a permission is asked for. */
-function requestText(request: OpenRequestEvent): string {
-  if (request.type === 'question_request') return `question: ${request.questions[0]?.question ?? ''}`
+/** An open request in words: the question asked now, or the command or action a permission is asked for, through `mask`. */
+function requestText(request: OpenRequestEvent): (mask: Mask) => string {
+  if (request.type === 'question_request') {
+    const question = request.questions[0]?.question ?? ''
+    return (mask) => `question: ${mask(question)}`
+  }
+  const { toolName } = request
   const input = request.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  return `permission: ${command !== null ? `${request.toolName}: ${command}` : (request.title ?? request.description ?? request.toolName)}`
+  if (command !== null) return (mask) => `permission: ${mask(toolName)}: ${mask(command)}`
+  const action = request.title ?? request.description ?? toolName
+  return (mask) => `permission: ${mask(action)}`
 }
 
 /**
@@ -202,6 +209,66 @@ export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot:
     if (path !== null) return readTranscriptFacts(path)
     if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
     return null
+  }
+}
+
+/** The Session whose table masks what a Project's Orchestrator wrote: the live one, or `saved`, the one its Node keeps. */
+const orchestratorOwner = (projectId: string, live: string | null, saved: (project: StoredProject) => string | null): TextOwner => {
+  const project = projectStore().find(projectId)
+  return { id: live ?? (project === undefined ? null : saved(project)), cwd: project?.path ?? null }
+}
+
+const savedOrchestrator = (project: StoredProject, isNode: (node: { id: string; kind: string }) => boolean): string | null => {
+  const node = layoutStore().get(project.id).layout.nodes.find(isNode)
+  return node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
+}
+
+/** What `make` builds for a Linked machine with the texts `quoted` masks by the table of the Orchestrator's Session of `projectId`. */
+function quotingOrchestrator<T>(projectId: string, make: (quoted: (text: string) => string) => T): T {
+  const live = sharedOrchestrators().liveSession(projectId)?.id ?? null
+  const owner = orchestratorOwner(projectId, live, (project) => savedOrchestrator(project, (node) => node.kind === ORCHESTRATOR_KIND))
+  return linkedAnswer(sharedRegistry(), (textsOf) => make((text) => textsOf(owner)((mask) => maskedQuote(mask, text))))
+}
+
+/** What keeps an Orchestrator busy, the description of each background task masked. */
+const busyQuoted = <B extends { tasks: { description: string | null }[] }>(busy: B, quoted: (text: string) => string): B => ({
+  ...busy,
+  tasks: busy.tasks.map((task) => ({ ...task, description: task.description === null ? null : quoted(task.description) })),
+})
+
+/** The facts of the Start Autopilot window as a Linked machine gets them (worfy-polish ticket 290): what the Orchestrator does now, masked. */
+export function autopilotPrepareForLinked(answer: AutopilotPrepareAnswer): AutopilotPrepareAnswer {
+  const { busy } = answer
+  return busy === null ? answer : quotingOrchestrator(answer.project.id, (quoted) => ({ ...answer, busy: busyQuoted(busy, quoted) }))
+}
+
+/**
+ * The state of a Project's Autopilot as a Linked machine gets it (worfy-polish ticket 290): why the run stopped, what
+ * keeps its Orchestrator busy and the calls without a result, masked by the table of the Orchestrator's Session.
+ */
+export function autopilotStateForLinked(state: AutopilotState): AutopilotState {
+  return quotingOrchestrator(state.projectId, (quoted) => {
+    const { busy, unknownSideEffects } = state
+    return {
+      ...state,
+      message: state.message === null ? null : quoted(state.message),
+      ...(busy === undefined ? {} : { busy: busyQuoted(busy, quoted) }),
+      ...(unknownSideEffects === undefined ? {} : { unknownSideEffects: unknownSideEffects.map((left) => ({ ...left, actions: left.actions.map(quoted) })) }),
+    }
+  })
+}
+
+/**
+ * An Orchestrator's view as a Linked machine gets it (worfy-polish ticket 272): the error its Session stopped with and its
+ * status block, masked. `view`: one the Orchestrators gave out, not a copy — its block is masked by the facts it was
+ * built from (Orchestrators.statusBlockThrough). Until its Session runs the view names none, and shows the status block of the one the Node keeps:
+ * that one's table masks it.
+ */
+export function orchestratorViewForLinked(view: OrchestratorView): OrchestratorView {
+  const owner = orchestratorOwner(view.projectId, view.sessionId, (project) => savedOrchestrator(project, (node) => node.id === view.nodeId))
+  return {
+    ...viewForLinked(sharedRegistry(), owner, view),
+    statusBlock: view.statusBlock === null ? null : textForLinked(sharedRegistry(), owner, (mask) => sharedOrchestrators().statusBlockThrough(view, mask) ?? ''),
   }
 }
 
@@ -258,7 +325,7 @@ export function sharedOrchestrators(): Orchestrators {
         }
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.orchestrator(view))
-        toEveryWindow((target) => emit(target, orchestratorChanged, view))
+        sendToClients(toEveryWindow, orchestratorChanged, view, () => orchestratorViewForLinked(view))
       },
     })
   }

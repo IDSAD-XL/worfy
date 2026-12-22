@@ -88,8 +88,8 @@
 // the turn's `init` it waits for the process (Run.waiting) or was given to it unanswered (Run.given). A process that
 // dies then puts it back at the front of the queue, held (fail()); a quit puts one no process got back, not held
 // (hold()); the record of live Sessions keeps both (unconfirmed()). worfy never sends one a process got again by itself.
-// That is for a person's messages. One of worfy's own (SendOptions.own) only says to go on: it is dropped with a notice
-// when the process dies, and after a restart of worfy the next start sends its own again.
+// That is for a person's messages, in an unattended Session too. One of worfy's own (SendOptions.own: a "continue", what an
+// Autopilot run sends) is dropped with a notice when the process dies: the next start or run sends its own again.
 //
 // A Session knows when its agent's process has exited (worfy-week ticket 20, ADR-0064): the
 // driver tells it of each process it starts (SessionStart.spawned), and exited() settles once
@@ -115,7 +115,7 @@
 // send() is the one point of Masking (worfy-prompt-privacy ticket 03, session/masking.ts): each message — from the
 // input field, a Card, Autopilot, the Orchestrator, Link — is masked by its Project's settings before it is queued,
 // shown in the `prompt` event or given to the driver, so the queue, the events and both drivers see only
-// placeholders. A side question is masked the same way.
+// placeholders. A side question is masked the same way, and so is what is typed into "Other" of a question (answerQuestion).
 //
 // Every process of the Orchestrator's Session (launch.orchestrator, worfy-adaptive-rules ticket 15) starts with
 // WORFY_STATUS_BY_APP=1 among the variables of its start (SessionStart.environment), on either Vendor, attended or
@@ -734,10 +734,19 @@ export class Session {
     return this.permissions.parked
   }
 
-  /** The user's picks for an open question request (null: "Decline"); false when it is no longer open. */
-  answerQuestion(requestId: string, picks: readonly QuestionPick[] | null): boolean {
+  /**
+   * The user's picks for an open question request (null: "Decline"); false when it is no longer open. What was typed into
+   * "Other" is masked as a message is (worfy-polish ticket 290); a label picked is the agent's own. `masked`: it was
+   * already, where a Linked machine's answer is read (picksFromLinked), which opens a value the question itself holds.
+   */
+  answerQuestion(requestId: string, picks: readonly QuestionPick[] | null, { masked = false } = {}): boolean {
     this.assertOpen()
-    return this.permissions.answerQuestion(requestId, picks)
+    return this.permissions.answerQuestion(requestId, masked ? picks : (picks?.map((pick) => ({ ...pick, other: this.maskedAnswer(pick.other) })) ?? null))
+  }
+
+  /** `other`, typed into the "Other" field of a question, as the agent gets it. */
+  maskedAnswer(other: string | null): string | null {
+    return other === null || this.masker === null ? other : this.masker.paste(other, this.maskingId())
   }
 
   /**
@@ -1133,13 +1142,12 @@ export class Session {
 
   /**
    * The process of `run` is gone or about to be: a person's message whose turn never began goes back to the queue, held —
-   * the process may have taken it, so worfy does not send it again. One of worfy's own is only told of.
-   * shortcut: every message of an unattended Session counts as worfy's own, as a run does not mark its prompts
-   * (src/main/autopilot/run.ts) and a held one would stand in the way of the next run; redo when it marks them.
+   * the process may have taken it, so worfy does not send it again. One of worfy's own is only told of, as each prompt
+   * of an Autopilot run is (src/main/autopilot/run.ts): the run's own rules send its Wave again.
    */
   private returnUnbegun(run: Run): void {
     const unbegun = [...run.given.splice(0), ...run.waiting.splice(0)]
-    const persons = this.unattended ? [] : unbegun.filter((message) => message.own !== true)
+    const persons = unbegun.filter((message) => message.own !== true)
     this.takeBack(persons, true)
     if (persons.length < unbegun.length) this.notice('worfy: the agent stopped before it began a turn on the last message; it was not sent again')
   }

@@ -61,6 +61,11 @@ export const sourceMessageSchema = z.object({
 })
 export type SourceMessage = z.infer<typeof sourceMessageSchema>
 
+/** The most characters of an item's one line. */
+export const ITEM_LINE_MAX = 160
+/** The most characters kept of the text a line was cut from. */
+export const ITEM_WHOLE_MAX = 10_000
+
 /** One event a source gives the core. */
 export interface AttentionEvent {
   source: AttentionSource
@@ -74,6 +79,8 @@ export interface AttentionEvent {
   kind: string
   /** One line for the list. */
   text: string
+  /** The text `text` was cut from (ITEM_LINE_MAX); absent when it is whole. */
+  whole?: string
   /** When it happened, ms since the epoch; the core's clock when the source does not know. */
   at?: number
   /** The duty that raises it, when the source knows (a rule of a Project); else the core asks its `dutyOf`. */
@@ -96,6 +103,11 @@ export const attentionItemSchema = z.object({
   /** The kind of the latest event glued into the item. */
   kind: z.string(),
   text: z.string(),
+  /**
+   * The text `text` was cut from; absent when it is whole, and in a file written before the field. A Linked machine's
+   * line is masked from it: a value the cut splits is not known by its piece (worfy-polish ticket 290).
+   */
+  whole: z.string().optional(),
   /** When its first event happened (the event's own time). */
   startedAt: z.number(),
   /**

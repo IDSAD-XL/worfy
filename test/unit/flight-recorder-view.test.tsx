@@ -480,14 +480,14 @@ describe('a Run over a queue of Epics and a Run that waited for its Orchestrator
     expect([...(lane?.querySelectorAll<HTMLElement>('[data-testid="run-history-note"]') ?? [])].map((mark) => mark.title)).toEqual(["Start now: the Orchestrator's turn and tasks were ended (pnpm test)"])
   })
 
-  it('says in words how a Run that waited for its Orchestrator stopped: cancelled, or refused once it was free', async () => {
+  it('says in words how a Run that waited for its Orchestrator stopped: cancelled, or refused', async () => {
     const stoppedBy = (reason: string, outcome: 'stopped' | 'failed') => viewOf(smallFacts({ run: { id: SMALL_RUN, startedAt: T('10:00'), stoppedAt: T('10:05'), live: false, outcome, reason }, waves: [], ticketEvents: [], work: [], waits: [] }))
     await show('p-1', [smallItem({ reason: 'start-cancelled' })], { [SMALL_RUN]: stoppedBy('start-cancelled', 'stopped') })
     expect(screen.getByTestId('run-history-reason').textContent).toBe('stopped: start-cancelled: cancelled while it waited for the Orchestrator')
     cleanup()
     resetRunHistory()
     await show('p-1', [smallItem({ reason: 'start-refused' })], { [SMALL_RUN]: stoppedBy('start-refused', 'failed') })
-    expect(screen.getByTestId('run-history-reason').textContent).toBe('stopped: start-refused: refused once the Orchestrator was free')
+    expect(screen.getByTestId('run-history-reason').textContent).toBe('stopped: start-refused: the Run was refused')
   })
 
   it('says in words that a queue stopped on its last Epic, which waits for the owner (worfy-autopilot-queue ticket 21)', async () => {

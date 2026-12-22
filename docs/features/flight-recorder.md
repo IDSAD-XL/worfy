@@ -58,9 +58,9 @@ says `Epic filter: <epic>`. Then the facts of the chosen run:
   restart is one run, in the same journal under the same id, with a `restart` wait inside it (the **Waits** lane,
   below), and it says how it stopped at its real end. A stop for a
   block or a failure is in the problem colour. A run that waited for its Orchestrator says it in words:
-  `start-cancelled: cancelled while it waited for the Orchestrator`, `start-refused: refused once the Orchestrator was
-  free`; so does a queue whose last Epic waits for the owner: `waits-owner: the last Epic of the queue waits for the
-  owner`, a block;
+  `start-cancelled: cancelled while it waited for the Orchestrator`; so do a run refused then or at its start,
+  `start-refused: the Run was refused`, and a queue whose last Epic waits for the owner: `waits-owner: the last Epic of
+  the queue waits for the owner`, a block;
 - the number of Waves, and the Tickets `done`, `blocked` and `cut-off`. `blocked` and `cut-off` are counted only once
   the run has stopped: while it goes on, a Ticket that is not done, a blocked one included, counts as `not done yet`.
   After the stop, Tickets that are none of these three count as `stopped`;
@@ -133,7 +133,8 @@ The rows, top to bottom:
    `turn`, `N queued` and the Orchestrator's tasks by name) or `restart (<cause>)`: worfy went away under a run that
    was then continued, from `run-suspended` (after a crash, which writes none, from the journal's last line before)
    to `run-continued`, the cause what `run-continued` went on after: `quit`, `update`, `shutdown` or `crash`; its
-   label reads `restart (update) · 3m 00s`. The Wave in work is cut off where the restart began; the waits for
+   label reads `restart (update) · 3m 00s`. A continuation that was refused (`continue-refused`) starts another such wait, up
+   to the next `run-continued`. The Wave in work is cut off where the restart began; the waits for
    background tasks, a busy Orchestrator and the gate queue end there too, while a Limits, Start window, budget or
    retry wait goes on across it. In Waits by cause it is `restart`. A journal of before the restart was continued
    (a quit wrote `run-stopped` `app-quit`) reads as a stopped run with no `restart` wait. The tooltip of a `Start window` bar gives its reason:
@@ -291,7 +292,8 @@ JSON or of an unknown kind are left out, and a footnote counts them.
 A window on a Linked machine opens the Run history of a Project of that Machine while "Linked machines can work with my
 Projects" is on. The runs are read on the Machine where they ran. Opening and Retry only read, so read-only access is
 enough. Open in Sequence shows no turn there: the turn of a Session is not read over the link
-([Transcripts and usage](transcripts-and-usage.md)).
+([Transcripts and usage](transcripts-and-usage.md)). The words of an agent, a tool or a person in a run show placeholders
+there in place of the values Masking hides ([Masking](masking.md)).
 
 ### How it works
 

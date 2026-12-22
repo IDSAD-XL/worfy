@@ -310,6 +310,17 @@ export function cutMasked(text: string, max: number): string {
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
 }
 
+/** The end of `text`, at most `max` characters of it, begun as cutMasked ends: after a placeholder or a surrogate pair, never inside. */
+export function endMasked(text: string, max: number): string {
+  if (text.length <= max) return text
+  let from = text.length - max
+  for (const { index, 0: placeholder } of text.matchAll(PLACEHOLDER)) {
+    if (index < from && from < index + placeholder.length) from = index + placeholder.length
+  }
+  const first = text.charCodeAt(from)
+  return text.slice(first >= 0xdc00 && first <= 0xdfff ? from + 1 : from)
+}
+
 /**
  * The shape of an AgentEvent (src/shared/agent/events.ts). `status` is not kept: a task-notification's status is the
  * agent's own text.
@@ -494,6 +505,11 @@ export class HistoryMasker {
    */
   masked<T>(value: T, shape: HistoryShape): T {
     return shaped(value, shape, (text) => this.text(text))
+  }
+
+  /** The real value behind `placeholder` in the Session's table, the values this masker found included; undefined for another's. */
+  valueOf(placeholder: string): string | undefined {
+    return this.table.valueOf(placeholder)
   }
 
   /**

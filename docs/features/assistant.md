@@ -196,7 +196,8 @@ buttons: that Machine's Assistant keeps them. When the Machine gives nothing, a 
 is off, or its build does not offer it to Linked machines. These items count nowhere else: not in Needs you now, the
 summary, the tab's number, the cards or the system notifications. A Linked machine reads the items with the Read only
 access level as well as with Full access, and not with Off ([Link](link.md)). It never gets the items of a local-only
-Project such as the Demo project, or the items of no Project, such as the Limits.
+Project such as the Demo project, or the items of no Project, such as the Limits. The texts there show placeholders in
+place of the values Masking hides ([Masking](masking.md)).
 
 ### How it works
 

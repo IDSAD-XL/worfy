@@ -5,10 +5,10 @@
 //
 // The write methods are called only by the IPC handlers of src/main/ipc/habits.ts, that is from the owner's window: no
 // agent tool, Card API operation, MCP server or canvas tool reaches them (test/contract/habits-store.test.ts).
-// Session.send (ticket 03) only reads, through enabledFor.
+// A Session only reads, through list(): sessionHabitsOf (src/main/agent/app-registry.ts) at each message.
 //
-// shortcut: each call reads the files again and nothing is cached; redo it if enabledFor shows up in the send path's
-// timing (it reads two small files per message).
+// shortcut: each call reads the files again and nothing is cached; redo it if list() shows up in the timing of a message
+// (it reads two small files per message).
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -80,9 +80,10 @@ export class HabitStore {
   }
 
   /**
-   * The texts appended to a message of a Session of Project `projectId`: list() without the disabled ones, and at most
-   * MAX_ENABLED of them in that order. The writes refuse an eleventh, but they check only the Projects the Machine lists
-   * then: a Project removed and added back keeps its habits.json and its id, and may come back with more.
+   * The texts of the first MAX_ENABLED enabled Habits of Project `projectId`, in the order of list(). The writes refuse
+   * an eleventh, but they check only the Projects the Machine lists then: a Project removed and added back keeps its
+   * habits.json and its id, and may come back with more. The texts are as the files hold them; what a message gets is
+   * checked too (messageHabits, src/shared/habits.ts), and no Session reads its Habits here.
    */
   enabledFor(projectId: string): string[] {
     return this.list(projectId)
@@ -149,16 +150,18 @@ export class HabitStore {
   }
 
   /**
-   * Throws when `habit`, saved as it is, would give a Session more than MAX_ENABLED enabled Habits: a Session of
-   * Project `projectId` for a Project Habit, a Session of any Project for a Habit of every Project. The refusal names the
-   * Project that is full (ticket 11), so the owner knows where to turn one off.
+   * Throws when `habit`, saved as it is, would add one more enabled Habit to a Session that has MAX_ENABLED: a Session
+   * of Project `projectId` for a Project Habit, a Session of any Project for a Habit of every Project. A Project that
+   * counts it already gets no more of them, so a new text of an enabled Habit passes even where more than MAX_ENABLED
+   * are on (worfy-polish 292). The refusal names the Project that is full (ticket 11), so the owner knows where to turn
+   * one off.
    */
   private checkLimit(projectId: string, habit: Habit): void {
     if (!habit.enabled) return
     const projects = habit.scope === 'all' ? [...new Set([projectId, ...this.places.projectIds()])] : [projectId]
     for (const project of projects) {
-      const others = this.list(project).filter((item) => item.enabled && item.id !== habit.id)
-      if (others.length + 1 > MAX_ENABLED) {
+      const enabled = this.list(project).filter((item) => item.enabled)
+      if (enabled.length >= MAX_ENABLED && !enabled.some((item) => item.id === habit.id)) {
         const name = this.places.projectName?.(project) ?? project
         throw new Error(
           `A Session takes at most ${MAX_ENABLED} enabled Habits (its Project's and those of every Project), and Project "${name}" already has ${MAX_ENABLED} enabled: turn one off or remove it first.`,

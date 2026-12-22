@@ -4,8 +4,8 @@
 # plays the orchestrator's checkout, a stub gate (counts its runs, red on a marker file, "red once",
 # code 3, "nothing ran") and a stub gh (`pr merge` squash-merges into the bare origin itself, `pr view`
 # answers from refs/pull). No network, no real gate, no real gh, no real /tmp/worfy-e2e.lock.
-# Below — the wave-gate blocks of skills/epic-wave/SKILL.md, and its gate full block of one PR with holder.json in the
-# e2e lock, cut out of the file and run under bash and zsh.
+# Below — the wave-gate blocks of skills/epic-wave/SKILL.md, and its gate full block of one PR under the e2e lock,
+# cut out of the file and run under bash and zsh.
 # The setup and the stubs are in wave-gate-world.sh. The other cases are split by theme, so each file stays well
 # inside the per-file time limit of test/harness-scripts-suite.ts on a loaded machine: resume, the merges,
 # the pid file and batch CI in wave-gate-merge.test.sh; the e2e lock in wave-gate-lock.test.sh; the screen and
@@ -251,66 +251,76 @@ for sh in "${SHELLS[@]}"; do
     unset GH_RUN_URL
 done
 
-# The gate full of one PR ("each"): the e2e lock with holder.json naming that PR, under bash and zsh.
-BE="$(block 'printf '"'"'{"prs":[%s],"what":"gate-full"')"
-[ -n "$BE" ] && ok "skill blocks: the one-PR gate full block is in $SKILL" || bad "skill blocks: the one-PR gate full block not found in $SKILL"
-# The block polls the e2e lock every 20 s, and it sleeps once more after it removes an abandoned lock: the run
-# with an abandoned lock below spent 20 s per shell in that sleep alone. The test runs the block with a 0.2 s
-# poll, as it runs wave-gate with WAVE_GATE_LOCK_POLL_S=1; the 20 s of the block is checked here. After 50 polls
-# (10 s) the block exits 98: a block that never takes the lock fails its check instead of hanging the file.
-LOCK_POLL=$'\n    sleep 20\n' LOCK_FAST=$'\n    sleep 0.2; polls=$(( ${polls:-0} + 1 )); [ "$polls" -le 50 ] || exit 98\n'
-[[ "$BE" == *"until mkdir \"\$L\""*"$LOCK_POLL"*"  done"* ]] && ok "skill blocks: the one-PR gate full block polls the e2e lock every 20 s" \
-    || bad "skill blocks: the one-PR gate full block has no 'sleep 20' in its until mkdir loop"
-# The exit code of a run of the block, for a failed check. Exit 98 is the fast poll giving up: the lock was never taken.
-why() { [ "$1" = 98 ] && echo "exit 98, the lock was never taken" || echo "exit $1"; }
-# run_each: one run of the block $b under $sh, its output in $got and its exit code in $rc, at most 60 s: in Git Bash
-# a trap that stopped the heartbeat with kill -STOP and then killed it hung in `wait` (1 run in 7, 2 hours), and a
-# run cut off by finish fails its check instead of hanging the file. A heartbeat still alive after the run (one
-# deaf to every signal) gets kill -KILL, so it outlives no test. Not through Windows (kill -f): that can end processes
-# of other tests (KILL_F in wave-gate-heartbeat.test.sh).
-# A recorded pid counts as that heartbeat only while its command line carries the block ($W): pids are reused, in
-# Git Bash within minutes. A run that started no heartbeat (the pid record could not be put in the block) fails too.
-cmd_of() { if [ -r "/proc/$1/cmdline" ]; then tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null; else ps -ww -o command= -p "$1" 2>/dev/null; fi; }
+# The gate full of one PR ("each") goes through lib/e2e-lock.cjs (what the lock does with its holders:
+# test/contract/e2e-lock.test.ts). The block runs under bash and zsh with a stub gate and a poll of 1 s.
+BE="$(block 'lib/e2e-lock.cjs" run "$L"')"
+[ -n "$BE" ] && ok "skill blocks: the one-PR gate full block takes the lock through lib/e2e-lock.cjs" || bad "skill blocks: no one-PR gate full block with lib/e2e-lock.cjs in $SKILL"
+[ -n "$BE" ] && [[ "$BE" != *mkdir* && "$BE" != *rmdir* && "$BE" != *holder.json* ]] && ok "skill blocks: the one-PR gate full block has no lock loop of its own" \
+    || bad "skill blocks: the one-PR gate full block makes or removes the lock itself: [$BE]"
+GATE_CMD='node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" full'
+# run_each <lock, or null> <gate command>: one run of the block under $sh in the background, its output in $W/each.out
 run_each() {
-    local p rb="${b/HB=\$!/HB=\$!; echo \$HB >>\"$W/hb.pids\"}"
-    : >"$W/hb.pids"; $sh -c "$STUB"$'\n'"$rb" >"$W/each.out" 2>&1 &
-    finish $! 60; got="$(cat "$W/each.out")"
-    [ "$rb" != "$b" ] && [ -s "$W/hb.pids" ] || rc="$rc, no heartbeat pid recorded"
-    for p in $(cat "$W/hb.pids"); do
-        kill -0 "$p" 2>/dev/null && [[ "$(cmd_of "$p")" == *"$W"* ]] || continue
-        rc="$rc, heartbeat $p left alive"
-        kill -KILL "$p" 2>/dev/null
-    done
+    local b="${BE//<N>/5}"; b="${b//<PR worktree>/$W/repo}"; b="${b//<repo>/$W/repo}"; b="${b//"$GATE_CMD"/$2}"
+    CLAUDE_PLUGIN_ROOT="$HARNESS" $sh -c "F() { echo '$1'; }"$'\n'"$b" >"$W/each.out" 2>&1 &
+    each=$!
 }
 for sh in "${SHELLS[@]}"; do
     new_world "each-$sh" 1:a.txt
-    L="$W/e2e.lock"; export GATE_LOCK="$L"
-    STUB="F() { case \"\$1\" in workflow.e2e_lock) echo '$L' ;; *) return 4 ;; esac; }"
-    b="${BE//<N>/5}"; b="${b//<PR worktree>/$W/repo}"; b="${b//<repo>/$W/repo}"; b="${b/"$LOCK_POLL"/$LOCK_FAST}"
-    b="${b//node \"\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/gate.mjs\" full/$STUBS/gate full}"
-    # Without the fast poll both runs below would wait the real 20 s polls, and the whole file would run out
-    # of its time instead of failing this one check.
-    if [[ "$b" != *"$LOCK_FAST"* ]]; then
-        bad "$sh: the one-PR gate full block: the fast lock poll could not be put in place of 'sleep 20', the block is not run"
-        unset GATE_LOCK; continue
-    fi
-    run_each
-    h="$GATE_DIR/holder.1.json"
-    [[ "$rc" =~ ^[0-9]+$ ]] && [[ "$got" == *"EXIT=0"* ]] && [ "$(gate_count)" = 1 ] && grep -q "lock=held" "$GATE_DIR/log" && [ "$(q "$h" 's.prs.join(",")+" "+s.what+" "+(typeof s.pid)')" = "5 gate-full number" ] \
-        && ok "$sh: the one-PR gate full block: holder.json names PR 5 and gate-full while the gate runs" || bad "$sh: the one-PR block, $(why "$rc"): [$got] holder $(cat "$h" 2>/dev/null)"
-    [ ! -e "$L" ] && ok "$sh: the one-PR gate full block: the lock and its holder.json are gone after it" || bad "$sh: the one-PR block left [$(ls -A "$L" 2>&1)]"
-    # an abandoned lock with someone's holder.json is taken over
-    mkdir "$L"; printf '{"prs":[9],"what":"gate-full","pid":1,"since":"x"}\n' >"$L/holder.json"; touch -t 202001010000 "$L"
-    run_each
-    [[ "$rc" =~ ^[0-9]+$ ]] && [[ "$got" == *"EXIT=0"* ]] && [ "$(q "$GATE_DIR/holder.2.json" 's.prs.join(",")' 2>&1)" = 5 ] && [ ! -e "$L" ] \
-        && ok "$sh: the one-PR gate full block: an abandoned lock is removed with its holder.json and taken" || bad "$sh: the one-PR block, abandoned lock, $(why "$rc"): [$got]"
-    unset GATE_LOCK
+    L="$W/e2e.lock"; h="$GATE_DIR/holder.1.json"; stub="bash \"$STUBS/gate\" full"
+    # a young lock of someone else: the block waits, and runs the gate under its own lock once it is free
+    mkdir "$L"
+    export GATE_LOCK="$L"; run_each "$L" "$stub"
+    until_ok 30 grep -q "waiting for the e2e lock" "$W/each.out"
+    [ "$(gate_count)" = 0 ] && [ -d "$L" ] && ok "$sh: the one-PR gate full block waits for a lock that is held" || bad "$sh: the one-PR block, a held lock: $(gate_count) runs [$(cat "$W/each.out")]"
+    rmdir "$L"; finish "$each" 60; got="$(cat "$W/each.out")"
+    [ "$rc" = 0 ] && [[ "$got" == *"EXIT=0"* ]] && [ "$(gate_count)" = 1 ] && grep -q "scope=all arg=full lock=held" "$GATE_DIR/log" && [ "$(q "$h" 's.prs.join(",")+" "+s.what+" "+(typeof s.pid)' 2>&1)" = "5 gate-full number" ] \
+        && ok "$sh: the one-PR gate full block: holder.json names PR 5 and gate-full while the gate runs" || bad "$sh: the one-PR block, exit $rc: [$got] holder $(cat "$h" 2>/dev/null)"
+    [ ! -e "$L" ] && ok "$sh: the one-PR gate full block: the lock is gone after it" || bad "$sh: the one-PR block left [$(ls -A "$L" 2>&1)]"
+    # the exit code of a red gate comes through the lock
+    run_each "$L" "bash -c 'exit 2'"; finish "$each" 60; got="$(cat "$W/each.out")"
+    [[ "$got" == *"EXIT=2"* ]] && [ ! -e "$L" ] && ok "$sh: the one-PR gate full block prints the exit code of a red gate" || bad "$sh: the one-PR block, a red gate, exit $rc: [$got]"
+    # no workflow.e2e_lock in the profile (`null`): the gate runs without a lock, and no folder `null` is made for one
+    # No `&` in the command: bash 5.2 puts the matched text in its place in a ${b//…/…} (Linux, Git for Windows).
+    unset GATE_LOCK; run_each null "bash -c '[ ! -e null ] || exit 1; $stub'"; finish "$each" 60; got="$(cat "$W/each.out")"
+    [[ "$got" == *"EXIT=0"* && "$got" != *e2e-lock* ]] && [ "$(gate_count)" = 2 ] && grep -q "^2 .*scope=all arg=full lock=none" "$GATE_DIR/log" \
+        && ok "$sh: the one-PR gate full block without a lock in the profile runs the gate alone" || bad "$sh: the one-PR block without a lock, exit $rc: [$got] $(cat "$GATE_DIR/log")"
 done
+
+# KILL_F: a kill with -f or --force among its options, up to the end of its command (KILL_F of
+# test/contract/e3-sandbox.test.ts, as an ERE). In Git for Windows, when its target outlives the signal by 200 ms,
+# kill -f walks the Windows processes by the parent pid each one recorded at its start and sends SIGKILL to every
+# MSYS process-group leader it meets; Windows gives the pid of an ended process to the next one, so the walk also
+# reaches process groups of other tests (the most likely cause of their leaders ending with code 2304 in CI). A Mac cannot
+# show that by behaviour, so the text is read: no command of the bash blocks of skill epic-wave and of the
+# wave-gate test files uses kill -f. Comment lines do not count.
+KILL_F='(^|[^[:alnum:]_])kill([[:space:]][^;|&]*)?[[:space:]](-[A-Za-z]*f[A-Za-z]*|--force)([[:space:]]|$)'
+# commands_of <file>…: the lines that are not comments, as <file>:<line>: <text>; of a .md file only those in its
+# ```bash blocks.
+commands_of() {
+    awk '/^[[:space:]]*#/ && !(FILENAME ~ /\.md$/ && !inb) { next }
+         FILENAME ~ /\.md$/ { if ($0 ~ /^```bash/) { inb = 1; next } if ($0 ~ /^```/) { inb = 0; next } if (!inb) next }
+         { print FILENAME ":" FNR ": " $0 }' "$@"
+}
+# The spellings KILL_F must find, and commands it must leave alone; @K@ stands for kill, so the scan of this file
+# below does not find these lines.
+KF_FOUND=('/usr/bin/@K@ -f -9 $c' '@K@ -s KILL -f "$p"' '/usr/bin/@K@ --force -9 "$p"' '@K@ -9 -fW 12'
+    '/usr/bin/@K@ -f -W -"$(cat "$GATE_DIR/kill$n")" 4242' "[ -n \"\$c\" ] && /usr/bin/@K@ -f -9 \$HB; sleep 0.1")
+KF_OTHER=('@K@ -KILL $c' '@K@ -0 "$p" 2>/dev/null' '@K@ -s KILL "$p"' 'p@K@ -P "$HB"' '@K@ -KILL "$p"; [ -f "$lock" ] || true'
+    '@K@ -9 "$p" && rm -f "$f"' '@K@_f -f' 'wave-gate-lock-@K@ed.test.sh:12: echo KILL >"$GATE_DIR/kill1"')
+kf_missed=; for s in "${KF_FOUND[@]}"; do [[ "${s//@K@/kill}" =~ $KILL_F ]] || kf_missed="$kf_missed [${s//@K@/kill}]"; done
+kf_wrong=; for s in "${KF_OTHER[@]}"; do [[ "${s//@K@/kill}" =~ $KILL_F ]] && kf_wrong="$kf_wrong [${s//@K@/kill}]"; done
+# The words of the checks below name no forced kill the way a command would: the scan reads this file too.
+[ -z "$kf_missed$kf_wrong" ] && ok "KILL_F finds the forced kill in each of its spellings, and no other kill" \
+    || bad "KILL_F missed:$kf_missed; found where it should not:$kf_wrong"
+kf_left="$(commands_of "$HARNESS"/skills/epic-wave/*.md "$HERE"/wave-gate*.sh | grep -E "$KILL_F")"
+[ -z "$kf_left" ] && ok "no forced kill in the bash blocks of skill epic-wave or in the wave-gate test files" \
+    || bad "a forced kill (KILL_F) in skill epic-wave or the wave-gate test files: [$kf_left]"
 
 # --- finish: a run cut off at its time limit goes with its whole tree ---------------------------
 # The run waits on a child shell, which waits on a sleep: SIGTERM to the run alone ends it and leaves both, without a
 # parent, for the 30 s of the sleep. The sleep's duration names this file's process, so a pid reused by another
 # process is never taken for it.
+cmd_of() { if [ -r "/proc/$1/cmdline" ]; then tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null; else ps -ww -o command= -p "$1" 2>/dev/null; fi; }
 NAP="30.$$"; TREE="$T/finish-tree.pids"; : >"$TREE"
 bash -c "( sleep $NAP & echo \$! >>'$TREE'; wait ) & echo \$! >>'$TREE'; wait" & run=$!
 until_ok 10 eval '[ "$(wc -l <"$TREE")" -ge 2 ]' || bad "finish: the run did not start its tree: [$(cat "$TREE")]"

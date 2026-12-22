@@ -790,7 +790,8 @@ settings are applied in worfy on the Machine of the Project.
 - **What is read is forgiving, what is written is strict.** No file gives the defaults. A file that cannot be parsed, or has
   a field of the wrong type, is set aside as `app-settings.json.unreadable-<time>` and the defaults apply. While the file is
   there but cannot be read (another program holds it), the defaults apply, a change is refused with the reason and nothing is
-  written; the next read that passes brings the settings of the file back. A missing field takes
+  written; the next read that passes brings the settings of the file back, in every open window too. When a change itself is
+  what reads the file again, it is refused once more: it was made over the defaults the window showed. A missing field takes
   its default, an unknown one is dropped, and a scale or an autocompact window out of range is brought into range. An archive
   threshold this version does not know, or a Browser, Autopilot or Schedules value outside its bounds, reads as not chosen, and
   the rest of the file stays.

@@ -41,6 +41,8 @@ import { harnessInstall, type HarnessStatus } from '../../src/shared/ipc/harness
 import { ms } from '../time-scale'
 
 const REPO = join(__dirname, '..', '..')
+// What a build leaves out of the app's copy: the Harness's tests and evals, most of the files of harness/.
+const { HARNESS_NOT_BUNDLED } = (await import(join(REPO, 'electron.vite.config.ts'))) as { HARNESS_NOT_BUNDLED: string[] }
 const V1 = '0.2.0+aaaaaaa'
 const V2 = '0.3.0+bbbbbbb'
 /**
@@ -87,17 +89,16 @@ function filesWithTimes(dir: string): Record<string, number> {
 }
 
 /**
- * The Harness copy a build makes (electron.vite.config.ts): harness/ without its tests, with `version`,
+ * The Harness copy a build makes (electron.vite.config.ts): harness/ without its tests and evals, with `version`,
  * and a fixture's `dependencies` (DEP unless given; [] for none).
  */
 function makeBundle(target: string, version: string, dependencies: string[] = [DEP]): string {
   const source = join(REPO, 'harness')
-  const tests = [join('bin', 'tests'), join('hooks', 'tests')]
   cpSync(source, target, {
     recursive: true,
     filter: (path) => {
       const inside = relative(source, path)
-      return !path.endsWith(`${sep}.DS_Store`) && !tests.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
+      return !path.endsWith(`${sep}.DS_Store`) && !HARNESS_NOT_BUNDLED.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
     },
   })
   const manifestPath = join(target, '.claude-plugin', 'plugin.json')

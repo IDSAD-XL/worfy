@@ -45,8 +45,9 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 - `e2e-lock.cjs` — the e2e lock of the profile (`workflow.e2e_lock`, a directory made by mkdir, with its
   holder.json, heartbeat and takeover of a dead holder), the check of a locked screen before e2e tests and the
   release of the locks on a signal: `bin/wave-gate` and `gate-failures/rerun.mjs` take them from here.
-  `node e2e-lock.cjs run <lock folder> --wait <seconds> -- <command>` is the same lock around one command: the
-  e2e run of an implementer (`skills/ship-ticket/implementer-e2e.md`).
+  `node e2e-lock.cjs run <lock folder> [--wait <seconds>] [--pr <number>] -- <command>` is the same lock around one
+  command: the e2e run of an implementer (`skills/ship-ticket/implementer-e2e.md`) and the gate full of one PR
+  (`skills/epic-wave/step-4-land-run-and-set.md`).
 - `qmd-common.cjs` — what `bin/qmd-mcp`, `bin/qmd-refresh`, `bin/qmd-sync-main` and `bin/qmd-collections`
   share: the folders of qmd, the node qmd runs on, which qmd to start, the lock of an index update and the
   update itself. `node qmd-common.cjs --update-job` is that update as a background process.

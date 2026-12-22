@@ -14,6 +14,7 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import type { PrepareSources } from '../../src/main/autopilot/prepare'
 import type { OrchestratorBusy } from '../../src/main/agent/orchestrator'
 import type { VendorId } from '../../src/shared/vendors/vendor'
+import { callsOf } from '../masked-sessions'
 
 vi.mock('electron', () => ({
   app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere' },
@@ -146,7 +147,7 @@ async function prepare(source: PrepareSources, input: AutopilotPrepareInput) {
   const { autopilotPrepareHandlers } = await import('../../src/main/ipc/autopilot-prepare')
   const [handler] = autopilotPrepareHandlers(source)
   expect(handler?.channel).toBe(autopilotPrepare)
-  const answer = await handler!.handle(autopilotPrepare.input.parse(input), {} as never)
+  const answer = await handler!.handle(autopilotPrepare.input.parse(input), { event: {} } as never)
   return autopilotPrepareAnswerSchema.parse(answer)
 }
 
@@ -259,6 +260,15 @@ describe('autopilot.prepare: the facts of the Start Autopilot window', () => {
     await expect(prepare(sources(), { projectId: PROJECT, epics: [EPIC], tickets: [42] })).rejects.toThrow('Epic demo has no Ticket 42')
     expect(autopilotPrepare.input.safeParse({ projectId: PROJECT, epics: [EPIC, OTHER], tickets: [5] }).success).toBe(false)
     expect(autopilotPrepare.input.safeParse({ projectId: PROJECT, epics: [] }).success).toBe(false)
+  })
+
+  it('a Linked machine gets the facts through the masking, a window as they are (worfy-polish ticket 290)', async () => {
+    const { autopilotPrepareHandlers } = await import('../../src/main/ipc/autopilot-prepare')
+    const input = { projectId: PROJECT, epics: [EPIC] }
+    const facts = await prepare(sources(), input)
+    const calls = await callsOf(autopilotPrepareHandlers(sources(), (answer) => ({ ...answer, project: { ...answer.project, name: 'masked' } })))
+    expect(await calls.there('autopilot.prepare', input)).toEqual({ ...facts, project: { ...facts.project, name: 'masked' } })
+    expect(await calls.here('autopilot.prepare', input)).toEqual(facts)
   })
 
   it('is a reading channel of a Project: a Linked machine with read-only access may ask it', () => {
