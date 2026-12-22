@@ -46,6 +46,16 @@ export const MIN_VERSION = [2, 1, 269]
  * Variables that tie a process to the Claude Code session it was started from. A run started from
  * inside a session (a worfy Session, Autopilot) would hand them to every eval child, and the
  * children would report to that session's messaging socket under its id.
+ *
+ * The WORFY_* names are every variable worfy gives its own Sessions. With them the hooks of a run would answer as
+ * those of the Session that started it, and a case would measure that Session, not the plugin:
+ *   WORFY_STATUS_BY_APP, WORFY_SESSION_KIND — stage-lines.mjs, after-compact.mjs and inject-rules.mjs keep silent or
+ *     give other rules;
+ *   WORFY_EPIC — after-compact.mjs gives the brief of the Session's Epic instead of the fixture's;
+ *   WORFY_UNATTENDED, WORFY_SCHEDULED_RUN, WORFY_GUARD_DATA_DIR — guard.mjs refuses what it would ask or let pass;
+ *   WORFY_GUARD_LOG — guard.mjs writes the refusals of a run into the Session's own log;
+ *   WORFY_MCP_TOKEN — the token of worfy's MCP servers of one Codex Session, no business of a run.
+ * test/contract/eval-session-variables.test.ts fails when src/main sets a name that is not here.
  */
 export const SESSION_VARIABLES = [
   'CLAUDECODE',
@@ -59,6 +69,14 @@ export const SESSION_VARIABLES = [
   'CLAUDE_CODE_EXECPATH',
   'CLAUDE_CODE_MESSAGING_SOCKET',
   'CLAUDE_CODE_MESSAGING_TOKEN',
+  'WORFY_STATUS_BY_APP',
+  'WORFY_SESSION_KIND',
+  'WORFY_EPIC',
+  'WORFY_UNATTENDED',
+  'WORFY_SCHEDULED_RUN',
+  'WORFY_GUARD_DATA_DIR',
+  'WORFY_GUARD_LOG',
+  'WORFY_MCP_TOKEN',
 ]
 
 /**
