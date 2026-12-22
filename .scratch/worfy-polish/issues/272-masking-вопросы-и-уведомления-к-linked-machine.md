@@ -46,3 +46,21 @@ Audit 11 закрывает живые события Session-а: Linked machine
 - `src/main/ipc/asks.ts` — `asksGet`, `asksChanged`
 - `src/main/notify.ts` — `notify`, `SharedNote`
 - `docs/features/masking.md`
+
+## Итог
+
+- Общее место — `textForLinked` в `src/main/agent/client-events.ts`: текст идёт через тот же `HistoryMasker`, что история
+  и живые события. Живая Session маскируется своей таблицей, закрытая — сохранённой, текст без Session (Run, Ticket,
+  Schedule) — категориями и списком слов Project-а. Не вышло — `Not shown here: worfy could not mask this text`.
+- Asks: hub хранит источники последней сборки и для Linked machine собирает из них тот же список с другими текстами
+  (`src/main/asks/linked.ts`). Revision общая, список окон не меняется.
+- Уведомления: запись для Linked machine делается отдельно и только когда её есть кому послать. Маскируется целый текст,
+  обрезка потом и не внутри имени.
+- Ошибка Session, причина обрыва при restart-е и status block Orchestrator-а замаскированы и в событиях, и в ответах
+  `sessions.*` и `orchestrator.*`.
+- Набранный на Linked machine ответ: имя заменяется значением, только если само значение стоит в этом вопросе. Имя,
+  которое написал сам агент или которого в вопросе нет, остаётся именем: иначе агент получил бы скрытое от него.
+- Уходит как есть: перечислено в `docs/features/masking.md`, раздел «What Masking does not cover».
+- Кроме «Где в коде» изменены: `src/shared/asks/asks.ts`, `src/main/asks/`, `src/main/link/notes.ts`,
+  `src/main/schedules/run.ts`, `src/main/agent/` (`client-events.ts`, `session/masking.ts`, `app-node-sessions.ts`,
+  `app-orchestrators.ts`), `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`.
