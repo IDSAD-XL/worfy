@@ -205,6 +205,8 @@ describe('card bridge protocol: the operations', () => {
     }
     expect(refusal(nested(CARD_DATA_LIMIT_LEVELS))).toBe('taken')
     expect(refusal(nested(CARD_DATA_LIMIT_LEVELS + 1))).toContain('Card data is limited to 200 levels of nesting, this value has 201')
+    // The deepest branch counts, whichever place it has among its neighbours.
+    for (const uneven of [{ a: nested(CARD_DATA_LIMIT_LEVELS), b: [] }, { a: [], b: nested(CARD_DATA_LIMIT_LEVELS) }]) expect(refusal(uneven)).toContain('this value has 201')
     expect(refusal(nested(50_000))).toContain('Card data is limited to 200 levels of nesting, this value has 50000')
 
     // postMessage carries both: a value that contains itself, and one part in many places, which is walked once.
