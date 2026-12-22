@@ -12,19 +12,27 @@ again» пропадал молча, если chip-а его Project-а уже �
 
 ## 2. Project по общей папке git
 
-Code: `src/main/agent/app-registry.ts:81-83` · key lines: 82
+Code: `src/main/agent/app-registry.ts:91-101` · key lines: 94, 99
 
 ```ts
 function projectOfFolder(projects: readonly StoredProject[], cwd: string): StoredProject | undefined {
-  return projectForCwd(projects, cwd) ?? projectForCwd(projects, claudeConfigKey(realpathOrSelf(cwd)))
+  const holds = projectForCwd(projects, cwd)
+  if (holds !== undefined) return holds
+  const linked = projectForCwd(projects, claudeConfigKey(realpathOrSelf(cwd)))
+  if (linked !== undefined) {
+    projectOfWorktree.set(cwd, linked.id)
+    return linked
+  }
+  const known = projectOfWorktree.get(cwd)
+  return known === undefined ? undefined : projects.find((project) => project.id === known)
 }
 ```
 
-- Что делает: ищет Project, в корне которого лежит папка; не нашёл — Project, чьему репозиторию принадлежит этот worktree.
+- Что делает: ищет Project, в корне которого лежит папка; не нашёл — Project, чьему репозиторию принадлежит этот worktree; нет и его файлов — Project, найденный для папки раньше, пока он в списке.
 - Почему здесь: Ticket называет `app-registry.ts`; сюда за Habit-ами приходят оба Vendor-а. Читают они синхронно, поэтому связь берётся из файлов worktree, а не из вызова git.
-- Без него: Session в worktree вне корня осталась бы без Habit-ов.
+- Без него: Session в worktree вне корня осталась бы без Habit-ов, а удаление worktree посреди Session выключало бы Masking.
 - Требование: [Готово, когда](../issues/292-habits-worktree-вне-корня-и-черновик.md#готово-когда)
-- Риски и пробелы test-ов: ту же функцию теперь спрашивает Masking, и сообщения такой Session тоже маскируются; Ticket этого не просил, но без этого Habit ушёл бы без маски. Остальные места, где Project ищут только по папке, не менялись.
+- Риски и пробелы test-ов: ту же функцию теперь спрашивает Masking, и сообщения такой Session тоже маскируются; Ticket этого не просил, но без этого Habit ушёл бы без маски. Память о папках живёт до рестарта worfy; продолжить Session в удалённой папке Resume не даёт. Остальные места, где Project ищут только по папке, не менялись.
 
 ## 3. Одно правило для сообщения и для числа на chip-е
 
@@ -153,15 +161,16 @@ function tellWaiting(projectId: string, text: string, seq: number): void {
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs` с шестью файлами test-ов Habit-ов и `--repeats 9` — exit 0.
-- Те же test-ы на коде `main` — exit 1, 13 красных.
-- 14 mutant-ов (без поиска по git, без toast-а, замена набранного, негодный текст в числе и другие) — каждый красный.
+- Те же test-ы на коде `main` — exit 1.
+- Test с настоящим `git worktree remove` между двумя сообщениями до правки — красный: второе ушло без маски.
+- 20 mutant-ов (без поиска по git, без памяти о папке, без toast-а, замена набранного, негодный текст в числе и другие) — каждый красный.
 - `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему связь worktree с репозиторием читается из файлов, а не спрашивается у git?
 Ответ: Habit-ы читаются синхронно перед каждым сообщением, а вызов git асинхронный.
-Строки: `src/main/agent/app-registry.ts:81-83`
+Строки: `src/main/agent/app-registry.ts:91-101`
 
 ### 2. При 10 включённых один испорчен руками, есть и одиннадцатый. Сколько получит сообщение?
 Ответ: девять: первые десять берутся до проверки текста, и одиннадцатый место испорченного не занимает.

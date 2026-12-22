@@ -24,6 +24,7 @@ Source: отчёт PR #3264 (worfy-habits/09), дефекты кода, найд
 
 - [ ] Test: Session в worktree вне корня получает Habit-ы своего Project-а, на Claude и на Codex.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-registry-habits.test.ts test/contract/habits-hook.test.ts test/contract/habits-codex.test.ts --repeats 9` exit 0 · mac - · 89d59e9cbebed526f3636d6d1d4ff750b6354125
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-registry-habits.test.ts --repeats 9` exit 0 · mac - · b637c0e390646e97e97f79012b382b5edcc57f00
 - [ ] Test: черновик, которому некуда открыться, сообщает об этом и не пропадает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/habits-dont-ask.test.tsx --repeats 9` exit 0 · mac - · 89d59e9cbebed526f3636d6d1d4ff750b6354125
 - [ ] Test: набранный текст не заменяется без действия владельца.
@@ -47,6 +48,9 @@ Source: отчёт PR #3264 (worfy-habits/09), дефекты кода, найд
 - Project у Session в git worktree вне корня ищется по общей папке git: `projectOfFolder` в
   `src/main/agent/app-registry.ts` читает её из файлов самого worktree (`claudeConfigKey`), без запуска git. Claude и
   Codex получают Habit-ы по одному и тому же пути. Отдельный clone репозитория Project-ом не считается.
+- Worktree удалили посреди Session: Project, найденный для этой папки раньше, помнится, пока он в списке, поэтому Masking
+  и Habit-ы не выключаются. Запоминается он при старте Session. После рестарта worfy памяти нет, но и продолжить Session
+  в удалённой папке нельзя: Resume отказывает.
 - Тот же поиск теперь у Masking (`appSessionMasking`). Иначе Habit, который раньше в такой worktree не доходил, ушёл бы
   модели без маски. Вместе с ним в такой Session маскируются и сообщения: раньше они уходили как есть.
 - Черновик ждёт, пока его не возьмёт поле или не отбросит владелец. Нет chip-а его Project-а — остаётся toast с текстом
