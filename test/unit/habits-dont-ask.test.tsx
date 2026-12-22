@@ -7,7 +7,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { PROPOSE_CONTEXT_MAX, type Habit } from '../../src/shared/habits'
+import { habitText, PROPOSE_CONTEXT_MAX, type Habit } from '../../src/shared/habits'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { habitsPropose } from '../../src/shared/ipc/habits'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
@@ -24,6 +24,11 @@ const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let habits: Habit[]
 /** What habits.propose answers: a draft, or a refusal of main (its message). */
 let proposal: { text: string } | string
+/** Set: main holds the answer of habits.propose back until it is called. */
+let hold: boolean
+let answerProposal: () => void
+/** Shows the Session of Project p1, or another Project's; set by mount(). */
+let show: (here: boolean) => Promise<void>
 
 const prompt = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text })
 const says = (text: string): AgentEvent => ({ type: 'text', text, messageId: `m-${text.length}-${text.slice(0, 8)}`, parentToolUseId: null, synthetic: false })
@@ -47,12 +52,14 @@ beforeEach(() => {
   handlers.clear()
   habits = []
   proposal = { text: DRAFT }
+  hold = false
+  answerProposal = () => undefined
   const answer = (channel: string, input: Record<string, unknown>): unknown => {
     switch (channel) {
       case 'habits.list':
         return { habits: habits.map((each) => ({ ...each })) }
       case 'habits.add': {
-        const added: Habit = { id: `h${habits.length + 1}`, text: String(input['text']).trim(), enabled: true, scope: input['scope'] as Habit['scope'], source: input['source'] as Habit['source'], createdAt: '2026-12-20T10:00:00Z' }
+        const added: Habit = { id: `h${habits.length + 1}`, text: habitText(String(input['text'])), enabled: true, scope: input['scope'] as Habit['scope'], source: input['source'] as Habit['source'], createdAt: '2026-12-20T10:00:00Z' }
         habits.push(added)
         return { habit: added }
       }
@@ -67,11 +74,18 @@ beforeEach(() => {
   const bridge = {
     invoke: (channel: string, input: Record<string, unknown>) => {
       if (channel.startsWith('habits.')) asked.push({ channel, input })
-      const value = answer(channel, input)
+      let value: unknown
+      try {
+        value = answer(channel, input)
+      } catch (error) {
+        return Promise.resolve({ ok: false, error: `${channel} failed: ${(error as Error).message}` })
+      }
       if (channel === 'habits.propose' && typeof proposal === 'string') return Promise.resolve({ ok: false, error: proposal })
       // Main checks the input against the channel's schema before its handler: a refusal there is a failed call.
       if (channel === 'habits.propose' && !habitsPropose.input.safeParse(input).success) return Promise.resolve({ ok: false, error: 'habits.propose: bad input' })
-      return Promise.resolve(value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value })
+      const reply = value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value }
+      if (channel === 'habits.propose' && hold) return new Promise((resolve) => (answerProposal = () => resolve(reply)))
+      return Promise.resolve(reply)
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
       handlers.set(channel, [...(handlers.get(channel) ?? []), handler])
@@ -120,12 +134,19 @@ async function mount(events: readonly AgentEvent[], { chip = true, product = fal
       </ProductSessionContext>
     )
   }
-  render(
+  const page = (withSession: boolean, withChip: boolean) => (
     <>
-      <Live />
-      {chip ? <Pickers sessionId={SESSION} busy={false} text="" setText={() => undefined} /> : null}
-    </>,
+      {withSession ? <Live /> : null}
+      {withChip ? <Pickers sessionId={SESSION} busy={false} text="" setText={() => undefined} /> : null}
+    </>
   )
+  const { rerender } = render(page(true, chip))
+  /** The owner opens a Session of another Project (`false`: neither the transcript nor the chip is on the page), or comes back. */
+  show = async (here) => {
+    rerender(page(here, here))
+    await settle()
+    await settle()
+  }
   for (const event of events) emit(event)
   await settle()
 }
@@ -345,6 +366,142 @@ describe('the draft', () => {
     fireEvent.keyDown(newField(), { key: 'Enter' })
     await settle()
     expect(writes()[1]).toEqual({ channel: 'habits.add', input: { projectId: PROJECT, text: 'Restart the dev server when it hangs.', scope: 'project', source: 'typed' } })
+  })
+
+  // worfy-polish 292: such a draft was dropped without a word.
+  it('waits when no chip of the Project is on the page any more: a toast says so, and the next chip of it opens with the draft', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const { useNavigation, setView } = await import('../../src/renderer/session/navigation')
+    hold = true
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    await press(actions()[0]!)
+    expect(actions()[0]!.textContent).toBe('Drafting…')
+    await show(false)
+    act(() => setView('canvas'))
+    answerProposal()
+    await settle()
+    expect(popover()).toBeNull()
+    expect(useNavigation.getState().view).toBe('canvas')
+    const [toast, ...more] = toasts.getState().toasts
+    expect(more).toEqual([])
+    // It stays until the owner closes it, and holds the draft itself.
+    expect(toast?.kind).toBe('action')
+    expect(toast?.text).toContain(DRAFT)
+    expect(toast?.text).toContain('not saved')
+
+    // The chip is back, but under the Canvas: nothing opens over it.
+    await show(true)
+    expect(popover()).toBeNull()
+    act(() => setView('session'))
+    await settle()
+    await settle()
+    expect(popover()).not.toBeNull()
+    expect(newField().value).toBe(DRAFT)
+    expect(toasts.getState().toasts).toEqual([])
+    expect(writes()).toEqual([])
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()).toEqual([{ channel: 'habits.add', input: { projectId: PROJECT, text: DRAFT, scope: 'project', source: 'question' } }])
+  })
+
+  it('that waits beside another one does not replace it: the older fills the field, the newer stands under it', async () => {
+    const { openHabitDraft } = await import('../../src/renderer/session/habits-asks')
+    expect(openHabitDraft(PROJECT, 'The first draft.').opens).toBe(false)
+    openHabitDraft('p2', 'A draft of another Project.')
+    openHabitDraft(PROJECT, 'The second draft.')
+    const { setView } = await import('../../src/renderer/session/navigation')
+    setView('session')
+    await mount([])
+    await settle()
+    expect(newField().value).toBe('The first draft.')
+    expect(screen.getByTestId('habit-draft').textContent).toContain('The second draft.')
+  })
+
+  it('that waits goes with «Discard draft» of its toast', async () => {
+    const { toasts, pressToastAction } = await import('../../src/renderer/toast/toasts')
+    hold = true
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    await press(actions()[0]!)
+    await show(false)
+    answerProposal()
+    await settle()
+    act(() => pressToastAction(toasts.getState().toasts[0]!.id, 0))
+    expect(toasts.getState().toasts).toEqual([])
+    // In the Session view, where a draft that still waited would open.
+    const { setView } = await import('../../src/renderer/session/navigation')
+    act(() => setView('session'))
+    await show(true)
+    expect(screen.getByTestId('habits-chip')).toBeTruthy()
+    expect(popover()).toBeNull()
+  })
+
+  it('that stands under the field opens the popover once, not at each return to the Session view', async () => {
+    const { setView } = await import('../../src/renderer/session/navigation')
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    fireEvent.click(screen.getByTestId('habits-chip'))
+    await settle()
+    fireEvent.change(newField(), { target: { value: 'Restart the dev server when it' } })
+    await press(actions()[0]!)
+    expect(screen.getByTestId('habit-draft')).toBeTruthy()
+    fireEvent.keyDown(newField(), { key: 'Escape' })
+    await settle()
+    expect(popover()).toBeNull()
+    act(() => setView('canvas'))
+    await settle()
+    act(() => setView('session'))
+    await settle()
+    expect(popover()).toBeNull()
+    // The draft still stands there when the owner opens it.
+    fireEvent.click(screen.getByTestId('habits-chip'))
+    await settle()
+    expect(screen.getByTestId('habit-draft').textContent).toContain(DRAFT)
+  })
+
+  // worfy-polish 292: the draft replaced what was typed.
+  it('never replaces a text typed in the field: it stands under it until the owner takes or discards it', async () => {
+    const TYPED = 'Restart the dev server when it'
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    fireEvent.click(screen.getByTestId('habits-chip'))
+    await settle()
+    fireEvent.change(newField(), { target: { value: TYPED } })
+    await press(actions()[0]!)
+    expect(newField().value).toBe(TYPED)
+    expect(screen.getByTestId('habit-draft').textContent).toContain(DRAFT)
+
+    fireEvent.click(screen.getByTestId('habit-draft-discard'))
+    expect(newField().value).toBe(TYPED)
+    expect(screen.queryByTestId('habit-draft')).toBeNull()
+    expect(document.activeElement).toBe(newField())
+
+    await press(actions()[0]!)
+    // The typed one is saved as typed, and the draft waits on.
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()).toEqual([{ channel: 'habits.add', input: { projectId: PROJECT, text: TYPED, scope: 'project', source: 'typed' } }])
+    fireEvent.click(screen.getByTestId('habit-draft-use'))
+    expect(newField().value).toBe(DRAFT)
+    expect(screen.queryByTestId('habit-draft')).toBeNull()
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(writes()[1]).toEqual({ channel: 'habits.add', input: { projectId: PROJECT, text: DRAFT, scope: 'project', source: 'question' } })
+  })
+
+  // worfy-polish 292: the store's own check runs in main; here main's answer is that check's.
+  it('with a placeholder of Masking is not saved while it stands there, and the popover says why', async () => {
+    proposal = { text: 'Write to ‹EMAIL_1› without asking.' }
+    await mount([prompt('send the notes'), says('Shall I write to ‹EMAIL_1›?'), result()])
+    await press(actions()[0]!)
+    expect(newField().value).toBe('Write to ‹EMAIL_1› without asking.')
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(habits).toEqual([])
+    expect(screen.getByTestId('habits-error').textContent).toMatch(/^‹EMAIL_1› is a name Masking gave/)
+    expect(newField().value).toBe('Write to ‹EMAIL_1› without asking.')
+    fireEvent.change(newField(), { target: { value: 'Write to the release list without asking.' } })
+    fireEvent.keyDown(newField(), { key: 'Enter' })
+    await settle()
+    expect(habits.map((each) => each.text)).toEqual(['Write to the release list without asking.'])
+    expect(screen.queryByTestId('habits-error')).toBeNull()
   })
 
   it('is the question itself when main gives none, and a long one takes edits that shorten it', async () => {
