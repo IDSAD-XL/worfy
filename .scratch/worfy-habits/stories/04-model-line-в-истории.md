@@ -167,7 +167,8 @@ store. Русский перевод `docs/features/ru/masking.md` не прав
 ## 9. Как проверено
 
 `node scripts/vitest-electron.mjs test/unit/masking-model-line-history.test.ts test/unit/masking-model-line-echo.test.tsx`
-— до правок раунда 2 exit 1 (5 красных), после — exit 0. 67 test-файлов модулей parse.ts, store.ts, codex/history.ts,
+— до правок раунда 2 exit 1 (5 красных), после — exit 0, и с `--repeats 9` (store пустеет перед каждым test-ом) —
+exit 0. 67 test-файлов модулей parse.ts, store.ts, codex/history.ts,
 masking.ts и Flight Recorder — exit 0; `pnpm typecheck` — exit 0. Mutant-ы: вырез из любого места, вырез без отделения
 строк вложений, вырез без условия placeholder-а, эхо только по вырезанному тексту, `promptOf` без выреза, аргументы
 команды без выреза — каждый роняет test.

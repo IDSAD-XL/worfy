@@ -1,7 +1,7 @@
 // worfy-habits ticket 04, the chat's store: Claude Code's echo of the user's message and the turns of a transcript file
 // hold the text the model got, MODEL_LINE with it; the store compares them with the message the person sent without it,
 // so the message shows once. The cut itself and the history readers: test/unit/masking-model-line-history.test.ts.
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { acceptAgentEvent, joinPastAndLive, typed, useSessionLogs } from '../../src/renderer/session/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { MODEL_LINE } from '../../src/shared/masking/model-line'
@@ -12,6 +12,11 @@ const WITH_LINE = `${OWN}\n\n${MODEL_LINE}`
 
 const userNotices = (sessionId: string): string[] =>
   (useSessionLogs.getState().logs[sessionId]?.events ?? []).flatMap((event) => (event.type === 'notice' && event.kind === 'user' ? [event.text] : []))
+
+// Each test, and each repeat of it, starts from an empty store.
+beforeEach(() => {
+  useSessionLogs.setState({ logs: {} })
+})
 
 describe('the live chat', () => {
   it('drops the echo of a message whose record carries MODEL_LINE: one message, not two', () => {
