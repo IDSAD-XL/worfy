@@ -157,9 +157,9 @@ describe('permission_request of Claude', () => {
     // What a person reads as github.com is remembered, and named, as the host it is.
     ['WebFetch', { url: 'https://github.com@evil.example.org/x' }, 'Always allow host evil.example.org'],
     // A long host loses its start: its end says whose it is.
-    ['WebFetch', { url: `https://github.com.${'a'.repeat(60)}.evil.example.org/x` }, `Always allow host …${'a'.repeat(30)}.evil.example.org`],
+    ['WebFetch', { url: `https://github.com.${'a'.repeat(60)}.evil.example.org/x` }, `Always allow host …${'a'.repeat(14)}.evil.example.org`],
     ['WebFetch', { url: 'github.com/x' }, 'Always allow URL github.com/x'],
-    ['WebFetch', { url: `not a url ${'x'.repeat(60)}` }, `Always allow URL not a url ${'x'.repeat(37)}…`],
+    ['WebFetch', { url: `not a url ${'x'.repeat(60)}` }, `Always allow URL not a url ${'x'.repeat(21)}…`],
     // A character that is not drawn, or reorders the text after it, never reaches the button.
     ['WebFetch', { url: 'moc.buhtig\u202e x\n' }, 'Always allow URL moc.buhtig\ufffd x\ufffd'],
     ['mcp__github__create_issue', { title: 'one' }, 'Always allow this tool'],

@@ -170,7 +170,7 @@ export interface AlwaysScope {
 const scopeKey = (kind: string, target: string): string => `${kind}\u0000${target}`
 
 /** The longest host or URL a button's label shows, in characters. */
-const LABEL_TARGET_MAX = 48
+const LABEL_TARGET_MAX = 32
 
 /** `target` cut to what a button shows; a character that is not drawn, or reorders the text after it, becomes U+FFFD. */
 function labelTarget(target: string, keep: 'start' | 'end'): string {
