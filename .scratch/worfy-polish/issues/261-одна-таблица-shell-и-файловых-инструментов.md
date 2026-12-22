@@ -33,7 +33,9 @@ simplification).
 
 - [ ] Таблицы определены в одном модуле; `grep` `FILE_TOOLS`/`SHELL_TOOLS` в `src/main` находит только его и импорты.
 - [ ] Test: поиск по имени `constructor` и `toString` не находит файлового инструмента.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/tool-targets.test.ts --repeats 9` exit 0 · mac - · fd4ca1e9db90c02a309452313b948ab068737f0c
 - [ ] Test-ы guard-ов и "Always allow" — без правки ожиданий.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/unit/product-guard.test.ts test/unit/memory-guard.test.ts` exit 0 · mac - · fd4ca1e9db90c02a309452313b948ab068737f0c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -51,4 +53,21 @@ simplification).
 
 ## Итог
 
-Заполняется при закрытии.
+Ветка `worfy-polish/261`. Таблица файловых инструментов и таблица shell-инструментов Claude Code теперь одни на всех —
+`src/main/agent/tool-targets.ts`. Поведение не менялось, ожидания test-ов не правились.
+
+- `fileToolField` — поле input-а с путём файла; `shellToolFields` — поля shell-инструмента, которые worfy знает
+  ("Always allow"); `guardedShell` — как guard читает `command`: `bash` или `powershell`.
+- Monitor стоит в таблице с `guardedAs: null`: "Always allow" его знает, guards не судят. Чтобы guards начали судить его
+  (audit-2026-12-21/25), меняется это одно значение — сразу для Product guard, guard-а памяти и push guard.
+- Четвёртая копия, `SHELLS` в `src/main/vendors/claude/push-guard.ts`, тоже ушла в модуль. Она искала по обычному объекту,
+  и имя `constructor` давало функцию из prototype; теперь — `undefined`. Инструментов с таким именем нет.
+- Место модуля: `src/main/vendors` уже импортирует из `src/main/agent`, а запрет для drivers — только `app-registry`
+  (`test/contract/vendor-imports.test.ts`); новый модуль ничего не импортирует. Тип `Shell` переехал в него из
+  `product-guard.ts`, иначе два файла импортировали бы друг друга.
+
+**`grep` из первого пункта находит ещё один файл.** `src/main/agent/auto-approve/policy.ts` держит свой `FILE_TOOLS`: набор
+без полей, с `fileChange` от Codex. Ticket его не называет, а его соседний набор команд не знает PowerShell, поэтому
+общая таблица изменила бы поведение policy. Не тронут; причина записана в шапке модуля.
+
+Gate fast локально не запускался: полный набор test-ов — CI.
