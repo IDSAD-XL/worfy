@@ -25,7 +25,9 @@ Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находка h
 ## Готово, когда
 
 - [ ] Test: `ticket evidence … screenshot` с путём к несуществующему файлу — exit 2, строка не записана.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0; before the fix the same cases exit 1 · mac - · 4c14a6191424cdd5064889910e84967536abc7d7
 - [ ] Test: путь к symbolic link — exit 2; к обычному файлу с `--scrub` — exit 0, как сейчас.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0 · mac - · 4c14a6191424cdd5064889910e84967536abc7d7
 - [ ] Прежние случаи `ticket-evidence.test.sh` — без правки ожиданий; gate fast зелёный.
 
 ## Тесты
@@ -36,3 +38,16 @@ Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находка h
 
 - `harness/bin/ticket` — `checkRefFiles`, правило screenshot-а
 - `harness/bin/tests/ticket-evidence.test.sh` — test-ы evidence
+
+## Итог
+
+- `bin/ticket evidence … screenshot`: первый путь в обратных кавычках обязан быть файлом, который есть, и не symbolic
+  link; иначе exit 2, строка не записана, сообщение называет путь. Папка — тоже отказ. Проверка идёт и в Silent mode, и
+  с `-n`, как у `video`.
+- Ref без обратных кавычек (URL, слова) принимается, как раньше: это прежний случай `ticket-evidence.test.sh`. Поэтому
+  путь, написанный без кавычек, по-прежнему не проверяется.
+- Команда или имя в кавычках после пути к файлу разрешены; проверяется только первый путь, как у `video`.
+- Проверяется только новая строка. Строки в старых Ticket-ах читаются тем же кодом, что и раньше.
+- Под новый отказ приведены skill `ship-ticket` (`step-6-manual-gui-checks.md`, `implementer-finish.md`),
+  `harness/bin/TICKETS.md` и `docs/features/evidence.md`.
+- Ветка — `audit-2026-12-21-12`: имя `audit-2026-12-21/12` git не создаёт, пока есть ветка `audit-2026-12-21`.
