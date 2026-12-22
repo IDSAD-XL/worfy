@@ -9,7 +9,8 @@
 // - a worker that dies between two reads or in the middle of one: no line is lost or counted twice;
 // - a Run's file with no change told by the file system is not opened again;
 // - a Run that is over (audit-2026-12-21 ticket 07): of the folder only the transcripts with its Waves' prompts are read
-//   whole, a transcript is compacted while it is streamed, and the answers of the last Runs only are kept.
+//   whole, a transcript is compacted while it is streamed, and only the answers of the last Runs and of those a question
+//   waits for are kept.
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
@@ -469,6 +470,8 @@ describe('a Run that is over', () => {
   })
 
   it('is compacted while its transcript is streamed: the raw lines read and not compacted yet are a small part of the file', async () => {
+    // Windows may check the fixture out with CRLF, and the reader hands on a line without its end: LF here, to count its bytes by.
+    await writeFile(transcript(S1), (await readFile(transcript(S1), 'utf8')).replaceAll('\r\n', '\n'))
     await appendFile(transcript(S1), Array.from({ length: 800 }, (_, n) => toolOutput(S1, Date.parse('2026-03-03T09:50:00.000Z') + n, 20_000)).join(''))
     const { size } = await stat(transcript(S1))
     expect(size).toBeGreaterThan(16_000_000)
@@ -496,24 +499,57 @@ describe('a Run that is over', () => {
     expect(ahead).toBeLessThan(size / 8)
   })
 
-  it('keeps its answer among those of the last Runs asked for: one more lets the oldest go, never a live one', async () => {
+  it('is found by a transcript the index was told nothing of', async () => {
+    const { files } = toldIndex()
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude }, fs: indexedAgentFs(files) })
+    const of = source(1, false)
+    const ask = (file: string) => reads.read({ ...of, file, run: { ...of.run, waves: of.run.waves.map((wave) => ({ ...wave, session: undefined, text: TEXT })) } }, 'linux')
+    expect((await ask('before')).lost).toContainEqual(expect.objectContaining({ kind: 'orchestrator-turn', source: 'transcript-deleted' }))
+    // Its event was lost: the names of the folder the index keeps are without it.
+    const session = 'ffff0008-0000-4000-8000-000000000078'
+    const prompt = { type: 'user', sessionId: session, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: TEXT } }
+    await put(transcript(session), `${JSON.stringify(prompt)}\n${response(session, 'msg_untold', '2026-03-03T09:10:00.000Z')}`)
+    const after = await ask('after')
+    expect(after.lost).toEqual([])
+    expect(after.usage.map((record) => record.id)).toEqual(['msg_untold'])
+    files.close()
+  })
+
+  it('keeps its answer until the question it was read for is answered, then among those of the last Runs asked for', async () => {
     const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude } })
-    const ask = (name: string, isLive = false) => {
+    const named = (file: string, isLive = false): RunSource => {
       const of = source(1, isLive)
-      return reads.read({ ...of, file: name, run: { ...of.run, waves: [] } }, 'linux')
+      return { ...of, file, run: { ...of.run, waves: [] } }
     }
+    const ask = (file: string, isLive = false) => reads.read(named(file, isLive), 'linux')
+    const answered = (...names: string[]) => reads.answered(names.map((file) => named(file)))
+    const names = Array.from({ length: ENDED_RUNS_KEPT + 6 }, (_, n) => `run-${n}`)
     const going = ask('live', true)
-    const answers = Array.from({ length: ENDED_RUNS_KEPT }, (_, n) => ask(`run-${n}`))
-    // All of them are kept; asked for again, run-0 is the last one asked for and run-1 the oldest.
-    for (let n = 1; n < ENDED_RUNS_KEPT; n++) expect(ask(`run-${n}`)).toBe(answers[n])
-    expect(ask('run-0')).toBe(answers[0])
-    const more = ask('one more')
-    expect(ask('one more')).toBe(more)
-    expect(ask('run-0')).toBe(answers[0])
-    expect(ask('run-2')).toBe(answers[2])
+    const answers = names.map((name) => ask(name))
+    // Another question is answered meanwhile: these wait for theirs, however many they are.
+    const other = ask('other')
+    answered('other')
+    for (const [n, name] of names.entries()) expect(ask(name)).toBe(answers[n])
+    // Theirs is answered: all of them stay for the next read of the same period, and the one asked for before them goes.
+    answered(...names)
+    // Asked for again by a next question, they wait for its answer too.
+    for (const name of names) void ask(name)
+    void ask('other too')
+    answered('other too')
+    for (const [n, name] of names.entries()) expect(ask(name)).toBe(answers[n])
+    answered(...names)
+    const otherAgain = ask('other')
+    expect(otherAgain).not.toBe(other)
+    // The next question names one Run: the last ENDED_RUNS_KEPT asked for stay with it among them, and the live one.
+    expect(ask(names[0]!)).toBe(answers[0])
+    answered('live', names[0]!, 'other')
     expect(ask('live', true)).toBe(going)
-    expect(ask('run-1')).not.toBe(answers[1])
-    await Promise.all([going, more, ...answers])
+    expect(ask(names[0]!)).toBe(answers[0])
+    expect(ask('other')).toBe(otherAgain)
+    const oldest = names.length - (ENDED_RUNS_KEPT - 2)
+    expect(ask(names[oldest]!)).toBe(answers[oldest])
+    expect(ask(names[oldest - 1]!)).not.toBe(answers[oldest - 1])
+    await Promise.all([going, other, otherAgain, ...answers])
   })
 })
 
@@ -544,6 +580,31 @@ describe('the questions of a Run through the port', () => {
     await port.ledgerView({ ...question, scope: { kind: 'period', period: WEEK }, runs: [], over: ['journal-of-the-run'] })
     opened.length = 0
     await port.readRun(source(3), 'linux')
+    expect(transcripts()).toContain(transcript(S1))
+    files.close()
+  })
+
+  it('the ledger of more finished Runs than are kept opens no transcript of theirs again, nor does the next read of them', async () => {
+    const { files } = toldIndex()
+    const port = inThread(files)
+    const question = await asked(source(1, false))
+    const sources = Array.from({ length: ENDED_RUNS_KEPT + 6 }, (_, n) => ({ ...source(1, false), file: `journal-${n}` }))
+    // Every Run of a question is read for its view, in the scope of a Run too, where no other transcript is.
+    const many = { ...question, runs: sources.map((of) => ({ ...question.runs[0]!, source: of })) }
+    for (const of of sources) await port.readRun(of, 'linux')
+    // The ledger of another Run is answered in between.
+    await port.readRun(source(1, false), 'linux')
+    await port.ledgerView(question)
+    opened.length = 0
+    expect((await port.ledgerView(many)).ledger.total.responses).toBeGreaterThan(0)
+    expect(transcripts()).toEqual([])
+    for (const of of sources) await port.readRun(of, 'linux')
+    await port.ledgerView(many)
+    expect(transcripts()).toEqual([])
+    // Another question answered, only the last ENDED_RUNS_KEPT are kept: the first ones are read again.
+    await port.readRun(source(1, false), 'linux')
+    await port.ledgerView(question)
+    await port.readRun(sources[0]!, 'linux')
     expect(transcripts()).toContain(transcript(S1))
     files.close()
   })

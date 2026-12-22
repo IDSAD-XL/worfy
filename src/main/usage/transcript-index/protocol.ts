@@ -148,7 +148,7 @@ export function answersOf(index: IndexAnswers): PortAnswers {
     ledgerSessions: (question) => ledgerSessions(question, ledger(question.platform)),
     ledgerView: (question) => {
       runs.over(question.over)
-      return ledgerView(question, ledger(question.platform))
+      return ledgerView(question, ledger(question.platform)).finally(() => runs.answered(question.runs.map((run) => run.source)))
     },
     ledgerCache: (question) => ledgerCacheView(question, ledger(question.platform)),
   }

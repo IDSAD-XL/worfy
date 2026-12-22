@@ -47,3 +47,16 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 - `src/main/usage/run-reads.ts` — `compute`, `whole`, `over`, cache ответов
 - `src/main/flight-recorder/transcripts.ts` — `streamLines`, `subagentFiles`, `TranscriptCompactor`
 - `test/contract/ledger-live-run.test.ts`, `test/contract/flight-recorder-transcripts.test.ts` — test-ы
+
+## Итог
+
+PR #3224. Законченный Run ищет prompt Wave без Session рядом с её стартом, transcript сжимается по мере чтения потока,
+файл Subagent-а разбирается сразу после чтения.
+
+- Ответы хранятся для последних 64 законченных Run-ов (`ENDED_RUNS_KEPT`). Run-ы вопроса, на который ledger ещё отвечает,
+  не вытесняются, сколько бы их ни было: период с большим числом Run-ов читает каждый один раз. Вытеснение идёт после
+  ответа, поэтому правка задела ещё `src/main/usage/transcript-index/protocol.ts` и `src/main/usage/service.ts` (по строке).
+- Имена файлов папки для такого Run-а берутся заново: transcript, событие о котором потерялось, находится.
+- **Что изменилось в поведении.** Prompt, который стоит в transcript-е после записей на два часа позже него, у законченного
+  Run-а больше не находится, и Wave получает `transcript deleted`. Это известное ограничение поиска
+  (`DISORDER_MS` в `src/main/flight-recorder/wave-prompts.ts`), у живого Run-а оно было и раньше.

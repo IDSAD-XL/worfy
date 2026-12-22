@@ -15,8 +15,8 @@
 // - A Run that is over is read whole, each transcript of it from its start, compacted as it is streamed. For a Wave that
 //   names no Session the times of its prompt are searched near its start, as for a live Run.
 // - The ledger's answer is kept by its version (RunSource) and serves every question of that version or an earlier one: a
-//   Run that is over is read once while its Journal stays the same, the worker lives and it is among the last
-//   ENDED_RUNS_KEPT asked for, a live one at most once per read of the ledger, whatever number of questions that read asks
+//   Run that is over is read once while its Journal stays the same, the worker lives and it is among the Runs kept
+//   (ENDED_RUNS_KEPT), a live one at most once per read of the ledger, whatever number of questions that read asks
 //   and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
@@ -32,12 +32,13 @@ import { plainAgentFs, type AgentFs } from './transcript-index/agents'
 export const LOOK_AGAIN_MS = 60_000
 
 /**
- * How many Runs that are over keep their answer, the last ones asked for. A read of the ledger asks for every Run of its
- * period, for each first by readRun and then by ledgerView, and the longest period is a Month: 64 is two Runs on each of
- * its days. An answer holds a record per model response of its Run, so with no limit the worker's memory grew with every
- * period looked at.
- * shortcut: a period with more Runs than this reads each of them anew for both questions, redo with a pin for the Runs of
- * the read going on once a Project has such a Month.
+ * How many Runs that are over keep their answer, the last ones asked for: 64 is two Runs on each day of the longest
+ * period, a Month. An answer holds a record per model response of its Run, so with no limit the worker's memory grew with
+ * every period looked at. A question of the ledger reads each of its Runs first (readRun) and then all of them for the
+ * view: until it is answered they are kept however many they are, and after it as many as it had, so that no question
+ * reads a Run twice (RunReads.answered).
+ * shortcut: a question that failed before its view keeps its Runs until one that names them is answered, redo with an end
+ * of the question told by the service once the worker's memory shows it.
  */
 export const ENDED_RUNS_KEPT = 64
 
@@ -188,8 +189,8 @@ const thread = (): string => `${Date.now().toString(36)}-${Math.random().toStrin
 export class RunReads {
   /** The tails of the live Runs, by Journal file. */
   private readonly tails = new Map<string, Tail>()
-  /** The ledger's last answer of each Run, by Journal file, the one asked for last at the end. */
-  private readonly answers = new Map<string, { version: number; live: boolean; answer: Promise<RunTranscripts> }>()
+  /** The ledger's last answer of each Run, by Journal file, the one asked for last at the end; `waited`: read for a question not answered yet. */
+  private readonly answers = new Map<string, { version: number; live: boolean; waited: boolean; answer: Promise<RunTranscripts> }>()
   private readonly fs: RunFs
   private readonly thread = thread()
   private gens = 0
@@ -203,17 +204,28 @@ export class RunReads {
     const known = this.answers.get(source.file)
     this.answers.delete(source.file)
     if (known !== undefined && known.version >= source.version) {
-      this.answers.set(source.file, known)
+      this.answers.set(source.file, { ...known, waited: true })
       return known.answer
     }
     const answer = this.compute(source, platform)
-    this.answers.set(source.file, { version: source.version, live: source.live, answer })
-    const ended = [...this.answers].filter(([, { live }]) => !live)
-    for (const [file] of ended.slice(0, Math.max(0, ended.length - ENDED_RUNS_KEPT))) this.answers.delete(file)
+    this.answers.set(source.file, { version: source.version, live: source.live, waited: true, answer })
     answer.catch(() => {
       if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
     })
     return answer
+  }
+
+  /**
+   * The ledger's question about these Runs is answered: of the Runs that are over and that no other question waits for,
+   * the last ones asked for are kept, ENDED_RUNS_KEPT or as many as this question had.
+   */
+  answered(sources: readonly (RunSource | null)[]): void {
+    for (const source of sources) {
+      const known = source === null ? undefined : this.answers.get(source.file)
+      if (known !== undefined) known.waited = false
+    }
+    const idle = [...this.answers].filter(([, { live, waited }]) => !live && !waited)
+    for (const [file] of idle.slice(0, Math.max(0, idle.length - Math.max(ENDED_RUNS_KEPT, sources.length)))) this.answers.delete(file)
   }
 
   /** What the transcripts of a live Run hold now; with no file of them changed, the facts of the last read and their `gen`. */
@@ -224,7 +236,9 @@ export class RunReads {
   /** What the transcripts of a Run hold, read whole and compacted; the prompts of its Waves searched near their starts. Nothing is kept. */
   whole(run: TranscriptRun, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.fs.begin?.()
-    const prompts = new WavePrompts(this.fs, this.options.tail)
+    // The folder is listed anew: this answer is kept, and a transcript whose event was lost would be missing from it for good.
+    const list = (dir: string): Promise<string[]> => (this.fs.again?.(dir), this.fs.list(dir))
+    const prompts = new WavePrompts({ list, stat: (file) => this.fs.stat(file) }, this.options.tail)
     return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, prompts: (prompt) => prompts.times(prompt) })
   }
 

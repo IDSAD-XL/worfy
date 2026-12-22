@@ -13,21 +13,23 @@ Wave искали во всех transcript-ах папки проекта, и к
 
 ## 2. Законченный Run ищет prompt рядом со стартом Wave
 
-Code: `src/main/usage/run-reads.ts:225-229` · key lines: 227, 228
+Code: `src/main/usage/run-reads.ts:237-243` · key lines: 240, 241, 242
 
 ```ts
   whole(run: TranscriptRun, platform: NodeJS.Platform): Promise<RunTranscripts> {
     this.fs.begin?.()
-    const prompts = new WavePrompts(this.fs, this.options.tail)
+    // The folder is listed anew: this answer is kept, and a transcript whose event was lost would be missing from it for good.
+    const list = (dir: string): Promise<string[]> => (this.fs.again?.(dir), this.fs.list(dir))
+    const prompts = new WavePrompts({ list, stat: (file) => this.fs.stat(file) }, this.options.tail)
     return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes, platform, prompts: (prompt) => prompts.times(prompt) })
   }
 ```
 
-- Что делает: читает Run целиком, а время prompt-а Wave без Session берёт у `WavePrompts`: он находит место в файле делением пополам и читает записи вокруг старта Wave. Теперь этот метод зовёт и `compute` для законченного Run-а; раньше он звал `readRunTranscripts` без `prompts`.
+- Что делает: читает Run целиком, а время prompt-а Wave без Session берёт у `WavePrompts`: он находит место в файле делением пополам и читает записи вокруг старта Wave. Теперь этот метод зовёт и `compute` для законченного Run-а; раньше он звал `readRunTranscripts` без `prompts`. Имена файлов папки перед этим берутся заново (`again`): ответ хранится, и transcript, о котором индекс не узнал, пропал бы из него насовсем.
 - Почему здесь: п. 1 «Что делаем» разрешает просто позвать `this.whole(run, platform)`; `whole` и `compute` названы в «Где в коде».
 - Без него: для одной такой Wave читались бы целиком все `*.jsonl` папки проекта.
 - Требование: [Готово, когда, п. 1](../issues/07-законченный-run-читается-по-prompt-ам-и-через-transcriptcompactor.md#готово-когда)
-- Риски и пробелы test-ов: prompt, чья запись стоит в файле больше чем на час не по порядку времени, может не найтись; это ограничение `WavePrompts` уже действовало для живого Run-а, теперь действует и здесь. Test считает файлы, прочитанные целиком, и байты, прочитанные из остальных через `tail`; пробы деления пополам в эти байты не входят.
+- Риски и пробелы test-ов: prompt, который стоит в файле после записей на два часа позже него, больше не находится; это ограничение `WavePrompts` уже действовало для живого Run-а, теперь действует и здесь. Test считает файлы, прочитанные целиком, и байты, прочитанные из остальных через `tail`; пробы деления пополам в эти байты не входят.
 
 ## 3. Строка сжимается, пока файл читается
 
@@ -91,34 +93,26 @@ Code: `src/main/flight-recorder/transcripts.ts:383-386` · key lines: 385
 - Требование: [Что делаем, п. 2](../issues/07-законченный-run-читается-по-prompt-ам-и-через-transcriptcompactor.md#что-делаем)
 - Риски и пробелы test-ов: test на 200 Subagent-ах вызывает сборку мусора и считает живые массивы строк: не больше 32 при 16 чтениях сразу. Для живого Run-а строки по-прежнему хранятся, это его tail.
 
-## 6. Cache держит последние 64 законченных Run-а
+## 6. Cache держит последние 64 законченных Run-а, но не трогает Run-ы вопроса, на который отвечает
 
-Code: `src/main/usage/run-reads.ts:202-217` · key lines: 204, 211, 212
+Code: `src/main/usage/run-reads.ts:222-229` · key lines: 225, 227, 228
 
 ```ts
-  read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
-    const known = this.answers.get(source.file)
-    this.answers.delete(source.file)
-    if (known !== undefined && known.version >= source.version) {
-      this.answers.set(source.file, known)
-      return known.answer
+  answered(sources: readonly (RunSource | null)[]): void {
+    for (const source of sources) {
+      const known = source === null ? undefined : this.answers.get(source.file)
+      if (known !== undefined) known.waited = false
     }
-    const answer = this.compute(source, platform)
-    this.answers.set(source.file, { version: source.version, live: source.live, answer })
-    const ended = [...this.answers].filter(([, { live }]) => !live)
-    for (const [file] of ended.slice(0, Math.max(0, ended.length - ENDED_RUNS_KEPT))) this.answers.delete(file)
-    answer.catch(() => {
-      if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
-    })
-    return answer
+    const idle = [...this.answers].filter(([, { live, waited }]) => !live && !waited)
+    for (const [file] of idle.slice(0, Math.max(0, idle.length - Math.max(ENDED_RUNS_KEPT, sources.length)))) this.answers.delete(file)
   }
 ```
 
-- Что делает: спрошенный ответ уходит в конец `Map`; после нового ответа самые давние законченные Run-ы сверх `ENDED_RUNS_KEPT` удаляются. Живые не считаются и не вытесняются.
-- Почему здесь: п. 3 «Что делаем» просит LRU с N в константе с причиной; причина записана у константы: два Run-а на каждый день самого длинного периода, Month.
-- Без него: память worker-а росла бы с каждым просмотренным периодом.
+- Что делает: вытеснение идёт только здесь, когда ответ на вопрос ledger-а готов. Run-ы этого вопроса перестают ждать (`waited`); из тех, кого не ждёт никто, остаются последние спрошенные: 64 или столько, сколько было в вопросе. Живые Run-ы не вытесняются.
+- Почему здесь: п. 3 «Что делаем» просит LRU с N в константе с причиной. Ledger спрашивает каждый Run дважды: сначала `readRun`, потом все подряд для view. Первая версия вытесняла прямо в `read`, и review нашло, что при 65 Run-ах и больше view перечитывал их все: 28,3 с против 1,9 с на 70 Run-ах при пределе вопроса 30 с. Вызовы стоят в `transcript-index/protocol.ts` и `usage/service.ts`; этих файлов в «Где в коде» нет, но конец вопроса виден только там.
+- Без него: либо память worker-а росла бы с каждым просмотренным периодом, либо большой период читался бы дважды и мог никогда не уложиться в предел.
 - Требование: [Готово, когда, п. 3](../issues/07-законченный-run-читается-по-prompt-ам-и-через-transcriptcompactor.md#готово-когда)
-- Риски и пробелы test-ов: период, в котором законченных Run-ов больше 64, читает их заново на каждый вопрос; ответ верный, но медленнее. Это записано в комментарии `shortcut:`, test-а на скорость нет.
+- Риски и пробелы test-ов: вопрос, который упал до view, оставляет свои Run-ы ждущими, пока не ответят на вопрос с ними же; это записано в комментарии `shortcut:`. Время test-ы не меряют, они считают открытые transcript-ы.
 
 ## 7. Что сознательно не меняли
 
@@ -129,8 +123,9 @@ Code: `src/main/usage/run-reads.ts:202-217` · key lines: 204, 211, 212
 
 - `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts` — exit 1 до правки (5 красных).
 - Те же файлы вместе с `test/contract/flight-recorder-live-steps.test.ts` и `test/contract/usage-service.test.ts` — exit 0 после.
-- Десять mutant-ов (без prompt-ов, сжатие после чтения, без вытеснения, лишнее вытеснение и другие) — каждый даёт exit 1.
-- `gate fast` — exit 2: lint и typecheck зелёные, в `pnpm test` 3 красных test-а в файлах, которых эта правка не касается. `test/contract/terminal-ai-zle.test.ts` и `test/unit/message-input-attach.test.tsx` в одиночку — exit 0; `test/contract/status-by-app-env.test.ts` в одиночку — exit 1, а без переменной `WORFY_STATUS_BY_APP`, которую worfy ставит своей Session, — exit 0.
+- Mutant-ы: десять в первом раунде и девять во втором (вытеснение ждущих, предел без числа Run-ов вопроса, без `again`, без вызова в worker-е или в service и другие) — каждый даёт exit 1.
+- CI на Windows покраснел на test-е потока: fixture там с CRLF, а test считал конец строки за один байт. С CRLF в fixture это повторено на Mac (не хватает тех же 13 байт); теперь test сам ставит LF. Reader ничего не теряет: остальные test-ы файла с CRLF зелёные.
+- Результат `gate fast` — в описании PR.
 
 ## Проверить себя
 
@@ -142,6 +137,6 @@ Code: `src/main/usage/run-reads.ts:202-217` · key lines: 204, 211, 212
 Ответ: сам `TranscriptParses`: рядом с parse он хранит массив строк, чтобы живой Run читался дальше. Для разового чтения он создаётся с `keep = false`.
 Строки: `src/main/flight-recorder/transcripts.ts:295-295`
 
-### 3. Что будет с периодом, в котором законченных Run-ов больше 64?
-Ответ: цифры останутся верными, но вытесненные Run-ы прочитаются заново на каждый вопрос.
-Строки: `src/main/usage/run-reads.ts:202-217`
+### 3. Почему вытеснять нельзя прямо в `read`, хотя это обычный LRU?
+Ответ: view обходит Run-ы в том же порядке, в каком их прочли `readRun`; если их больше предела, нужный Run каждый раз только что вытеснен, и весь период читается второй раз внутри одного вопроса.
+Строки: `src/main/usage/run-reads.ts:222-229`

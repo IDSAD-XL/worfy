@@ -35,7 +35,7 @@ import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { readRunTranscripts } from '../../src/main/flight-recorder/transcripts'
 import { LiveUsage } from '../../src/main/usage/live'
-import type { RunReads } from '../../src/main/usage/run-reads'
+import { ENDED_RUNS_KEPT, type RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession, type LedgerServiceOptions } from '../../src/main/usage/service'
 import { assistantSessionDir } from '../../src/main/vendors/claude/assistant-session'
 import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check'
@@ -913,6 +913,31 @@ describe('the cost of a read', () => {
     expect((await ledger.read(PROJECT, { kind: 'run', run: RUN })).ledger).toEqual(first.ledger)
     await ledger.read(PROJECT, { kind: 'period', period: WEEK })
     expect(vi.mocked(readRunTranscripts).mock.calls).toHaveLength(1)
+  })
+
+  it('each Run of a period with more finished Runs than are kept is read once, by two reads of the period together', async () => {
+    const count = ENDED_RUNS_KEPT + 6
+    for (let n = 0; n < count; n++) {
+      await journal(makeRunId(new Date('2026-03-03T09:00:00.000Z'), (0xb00000 + n).toString(16)), [
+        { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+        { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'] },
+        { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+      ])
+    }
+    const ledger = service()
+    const reads = () => vi.mocked(readRunTranscripts).mock.calls.length
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    const first = reads()
+    expect(first).toBeGreaterThanOrEqual(count)
+    // The Journals of the suite's own Runs are read once each too.
+    expect(new Set(vi.mocked(readRunTranscripts).mock.calls.map(([run]) => run)).size).toBe(first)
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(reads()).toBe(first)
+    // A question about one Run lets the oldest of them go: the next read of the period reads those again, once each.
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(reads()).toBe(first)
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(reads()).toBe(first + (first - ENDED_RUNS_KEPT))
   })
 
   it('a read of a Run that is over and that failed is not kept: the next one reads it', async () => {
