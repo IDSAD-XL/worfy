@@ -43,8 +43,8 @@ like the rest of the queue. Otherwise nobody can tell whether the agent took it,
 goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
 Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
 start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. A Session that a
-scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
+appears only after Restart now of an Update. A Session that an Autopilot run owns is left to the run. Its queue, without
+what the run itself had put there, comes back, held, once no run owns the Orchestrator. A Session that a scheduled run drives is left to that run: it goes on under the first four rules below (calls without a result, the
 hour, the cap, a previous process), unattended and under the run's own
 approval policy, never as an attended Session, and only while the run's 2 hours, counted from its first start, are not
 over; otherwise the run ends Interrupted, with a notification.
@@ -235,8 +235,9 @@ to the front of the queue, held, although the chat shows it as sent; Restart doe
 began. worfy does not send it again by itself. The same holds for a person's message in an Autopilot run: it stands in the
 Session the person gets back after the run. worfy's own message ("continue", the Wave command of an Autopilot run, its
 continuation after a wait) that the process had taken does not go back to the queue: a notice line says that it was
-not sent again. An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
-conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
+not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
+An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
+Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.
 
 **Closing.** The user cannot close a Session in `busy`: "The Session is in a turn: Interrupt it before closing". Closing a live

@@ -180,10 +180,13 @@ class FakeSession implements LaunchedSession {
   readonly sent: string[] = []
   /** Whether each message was sent as worfy's own (SendOptions.own). */
   readonly own: boolean[] = []
+  /** The Autopilot run each message was sent for (SendOptions.run). */
+  readonly runs: (string | undefined)[] = []
   constructor(private readonly busy = false) {}
-  send(text: string, _attached?: unknown, options: { own?: boolean } = {}): 'sent' | 'queued' {
+  send(text: string, _attached?: unknown, options: { own?: boolean; run?: string } = {}): 'sent' | 'queued' {
     this.sent.push(text)
     this.own.push(options.own === true)
+    this.runs.push(options.run)
     return this.busy ? 'queued' : 'sent'
   }
 }
@@ -473,6 +476,13 @@ describe('ActionLauncher.autopilotWave (ticket 30)', () => {
     await launch.autopilotWave('p', 'worfy-mvp')
     await launch.runWave('p', 'worfy-mvp')
     expect(orchestrator.own).toEqual([true, false])
+  })
+
+  it('the Wave goes marked with the run that sends it, the Run wave of a person with none (worfy-polish ticket 298)', async () => {
+    const { launch, orchestrator } = launcher()
+    await launch.autopilotWave('p', 'worfy-mvp', [], false, undefined, undefined, 'run-1')
+    await launch.runWave('p', 'worfy-mvp')
+    expect(orchestrator.runs).toEqual(['run-1', undefined])
   })
 
   it('sends the Tickets a Stop interrupted first, when the run passes them (worfy-week ticket 17)', async () => {

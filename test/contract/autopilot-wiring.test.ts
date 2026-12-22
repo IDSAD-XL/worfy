@@ -108,22 +108,22 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
     await expect(deps().waves.autopilotWave('demo-00000052', 'demo', [], false)).resolves.toMatchObject({ text: 'without' })
     await deps().waves.autopilotWave('demo-00000052', 'demo', [], false, [5, 6])
     // The continuation line of a Wave that continues stuck Tickets goes along (worfy-stuck-agents ticket 05).
-    await deps().waves.autopilotWave('demo-00000052', 'demo', [3], true, undefined, 'Continuation 1 of 2 for ticket 03: x.')
+    await deps().waves.autopilotWave('demo-00000052', 'demo', [3], true, undefined, 'Continuation 1 of 2 for ticket 03: x.', 'run-1')
     expect(stand.launcher.autopilotWave.mock.calls).toEqual([
-      ['demo-00000052', 'demo', [1], true, undefined, undefined],
-      ['demo-00000052', 'demo', [], false, undefined, undefined],
-      ['demo-00000052', 'demo', [], false, [5, 6], undefined],
-      ['demo-00000052', 'demo', [3], true, undefined, 'Continuation 1 of 2 for ticket 03: x.'],
+      ['demo-00000052', 'demo', [1], true, undefined, undefined, undefined],
+      ['demo-00000052', 'demo', [], false, undefined, undefined, undefined],
+      ['demo-00000052', 'demo', [], false, [5, 6], undefined, undefined],
+      ['demo-00000052', 'demo', [3], true, undefined, 'Continuation 1 of 2 for ticket 03: x.', 'run-1'],
     ])
   })
 
-  it("the continuations after a Limits wait and after a retry go to the Session as worfy's own messages (worfy-polish ticket 279)", () => {
+  it("the continuations after a Limits wait and after a retry go to the Session as worfy's own messages, with the id of their run (worfy-polish tickets 279, 298)", () => {
     stand.session.send.mockClear()
-    deps().limits!.send('orchestrator-session', 'the Limits are back')
-    deps().retry!.send('orchestrator-session', 'try again')
+    deps().limits!.send('orchestrator-session', 'the Limits are back', 'run-1')
+    deps().retry!.send('orchestrator-session', 'try again', 'run-1')
     expect(stand.session.send.mock.calls).toEqual([
-      ['the Limits are back', [], { own: true }],
-      ['try again', [], { own: true }],
+      ['the Limits are back', [], { own: true, run: 'run-1' }],
+      ['try again', [], { own: true, run: 'run-1' }],
     ])
   })
 
@@ -201,8 +201,11 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
 })
 
 describe('a state the app\'s Autopilot publishes reaches the hub of Asks (worfy-project-panel ticket 04)', () => {
+  let cutOffProjects = 0
+
   it('a Run a restart cut off, left so at the start without a journal line, is told to an onAutopilotState listener with its Project', async () => {
-    const projectId = 'demo-00000004'
+    // The app's Autopilot takes a Project's cut-off Run up once per launch: a repeat of the test needs a Project of its own.
+    const projectId = `demo-0004${String(++cutOffProjects).padStart(4, '0')}`
     const run = '2026-12-04T08-00-00-000Z-0c0ffe'
     const at = new Date(Date.now() - 60_000).toISOString()
     // The newest Run of the journal was cut off by a quit; the Project is paused, so the start leaves it cut off.

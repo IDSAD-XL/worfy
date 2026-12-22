@@ -418,7 +418,9 @@ The modules of the start from a chat are listed on the
    binds the Session to the Epic.
 4. Events of the Session (`prompt`, `result`, `state`, `background_tasks`, `refused_dialog`) and workflow changes become cycle events,
    each with a fresh read of the workflow where the cycle needs one. Each effect goes to the journal or to the Session.
-5. `end` writes `run-stopped`, takes the run's messages out of the queue, and gives the Orchestrator back through `setUnattended`. With
+   What the run sends carries its id (`SendOptions.run`). The step that stops the cycle takes the messages with that id out of
+   the Session's queue at once, before any line or read of the end (`dropQueued`), so none of them goes meanwhile.
+5. `end` writes `run-stopped` and gives the Orchestrator back through `setUnattended`. With
    a turn or a task alive, a stop of the run's own gives it back as it runs (`giveBackAsItRuns`: `Session.becomeAttended`
    changes the live process to the Node's settings), writes `orchestrator-returned` at once, and `watchReturned` keeps
    keep-awake and the status line's task count until they end. After Stop autopilot (`waitForWork`), or when that change is

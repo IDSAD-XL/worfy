@@ -846,6 +846,28 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     })
   }
 
+  // The Run goes on by its Journal and with none of the queue: a person's message in it would be lost (worfy-polish ticket 298).
+  for (const [name, before, back] of [
+    ['', [], 'mine'],
+    [', behind the one that waited since a restart before', [WAITING], 'next, mine'],
+  ] as const) {
+    it(`a restart in the middle of a Run, a person's message in the queue of its Orchestrator: it goes back held after the Run${name}, and nothing goes to the Run`, async () => {
+      writeRecords([{ ...RUN_RECORD, queue: { items: [item('mine')], held: false } }, ...before])
+      const { state, deps } = pause(false)
+      state.run = 'owns'
+      const made = continuity(app('interrupt'), deps)
+      expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: expect.stringMatching(/^the Run .+ owns it$/u) }, { outcome: 'interrupted', reason: 'an Autopilot run owns the Orchestrator; its queue of before the restart waits' }])
+      expect(state.opened).toBe(0)
+      expect(state.given).toEqual([])
+      // Kept for a second restart in the same Run.
+      expect(state.kept).toMatchObject([{ nodeId: 'orch', state: 'idle', runId: null, queue: { items: back.split(', ').map((text) => ({ text })), held: true } }])
+      state.run = 'none'
+      await made.resume(PROJECT)
+      expect(state.given).toEqual([`held queue: ${back}`, expect.stringMatching(/; the queue is back, held$/u)])
+      expect(state.released).toEqual(['orch'])
+    })
+  }
+
   it('a held Orchestrator whose Run is not known yet waits whole, its message included; a claim that comes out then leaves the queue alone', async () => {
     writeRecords([{ ...ORCH, queue: { items: [item('next')], held: false } }])
     writeTranscript([said('go on', 3)])

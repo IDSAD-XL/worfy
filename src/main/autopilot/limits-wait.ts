@@ -88,8 +88,8 @@ export interface LimitsWaitDeps {
   windows?(vendor: string, projectId?: string): readonly LimitWindow[] | null
   /** Reports each change of the Limits status of the Session `isSession` accepts (observeSessionLimits); answers the unsubscribe. */
   observeSession(isSession: (sessionId: string) => boolean, listener: (status: SessionLimitsStatus) => void): () => void
-  /** Sends a message to the Session (Session.send); throws when the Session is gone. */
-  send(sessionId: string, text: string): void
+  /** Sends a message to the Session (Session.send); throws when the Session is gone. `run`: the Autopilot run that sends it (SendOptions.run). */
+  send(sessionId: string, text: string, run?: string): void
   /** The clock, in milliseconds; tests pass a fixed one. */
   now?(): number
   /** Calls `fire` once at the wall time `at`; answers the cancel (default wallTimer). */
@@ -281,7 +281,7 @@ export class LimitsWait {
   }
 
   /** Sends the message to the Session. */
-  send(sessionId: string, text: string): void {
-    this.deps.send(sessionId, text)
+  send(sessionId: string, text: string, run?: string): void {
+    this.deps.send(sessionId, text, run)
   }
 }

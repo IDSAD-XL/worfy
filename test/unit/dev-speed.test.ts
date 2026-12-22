@@ -46,7 +46,9 @@
 //   ci-poll-implementer 2 (cwd a worktree of /repo); the main Session's line, a line of 10-20, a line that is no
 //   JSON, one without a rule and three of other folders (/other, /repo-other/…, none) are left out → 3 per 16 calls.
 // journals/: run-1.jsonl of the Project of /repo, one run-continued in the window and one of 10-20; run-2.jsonl of
-//   the Projects of /other and /repo-other, two run-continued in the window that do not count.
+//   the Projects of /other and /repo-other, two run-continued in the window that do not count; run-3.jsonl of the
+//   Project of /repo, two run-continued in the window, each refused before it sent anything (continue-refused); run-4.jsonl of it, one
+//   run-continued of 10-20 refused in the window: it was not counted, so nothing is taken off.
 // tickets/demo-a/issues/: 01 blocked, Waits: owner, on a look in Stable; 02 blocked, Waits: owner; 03 blocked,
 //   Waits: team; 04 open.
 // verdicts/ (the Orchestrator's verdict files, `<PR>-r<round>.md`; worfy-dev-speed ticket 16): 11-r1 REJECTED,

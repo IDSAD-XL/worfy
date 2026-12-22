@@ -19,7 +19,8 @@ import { setErrorMasking } from '../../src/main/link/caller'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import type { ScheduleStore } from '../../src/main/schedules/store'
 import type { WorkTrackSubscriber } from '../../src/main/work-track/service'
-import type { Span } from '../../src/shared/flight-recorder/spans'
+import { journalFacts } from '../../src/shared/flight-recorder/from-journal'
+import { buildTimeline, type Span } from '../../src/shared/flight-recorder/spans'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { LiveSession } from '../../src/shared/ipc/claude-home'
 import type { ProjectPulseState } from '../../src/shared/ipc/project-pulse'
@@ -471,6 +472,19 @@ describe('a Run of Autopilot', () => {
     const made = applyRunPatch(before, heard!)
     expect(made).toMatchObject({ error: 'again ‹API_KEY_1›', timeline: { blocks: [{ reason: 'now ‹SECRET_1›' }], orchestratorMarks: [{}, { text: 'Bash cat ‹SECRET_1›' }] } })
     expect(made.timeline.spans.map((each) => each.reason)).toEqual([...before.timeline.spans.map((each) => each.reason), '‹SECRET_1› is red'])
+  })
+
+  // From the Journal's line to the wire: a refused Run named no Session, and its reason may quote what the Project hides (worfy-polish ticket 298).
+  it('a refused Run: the reason the Journal gives reaches a Linked machine masked, a window as it is', async () => {
+    const line = (kind: string, fields: object) => JSON.stringify({ at: '2026-10-18T10:00:00.000Z', run: RUN, project: PROJECT, epic: 'e', kind, ...fields })
+    const facts = journalFacts({ run: RUN, lines: [line('run-started', {}), line('run-stopped', { reason: 'start-refused', message: `gh refused ${TOKEN}` })] })
+    const timeline = buildTimeline({ run: { ...facts!.run, live: false }, now: '2026-10-18T10:01:00.000Z', pipeline: [], waves: [], ticketEvents: [], work: [], retryCauses: [], waits: [], turns: [], lost: [], orchestratorMarks: [] })
+    const refused = { ...VIEW, timeline }
+    const calls = await callsOf(runsHandlers(async () => ({ list: async () => [], open: async () => refused, close: () => true, drop: () => undefined, retry: async () => refused }), () => [{ id: PROJECT, path: repo }], () => stand.sessions))
+    const there = await calls.there('runs.open', { projectId: PROJECT, run: RUN })
+    expect(there).toMatchObject({ timeline: { spans: [{ id: 'run', reason: 'start-refused', note: 'gh refused ‹API_KEY_1›' }] } })
+    expect(leaks((there as RunView).timeline)).toEqual([])
+    expect(await calls.here('runs.open', { projectId: PROJECT, run: RUN })).toMatchObject({ timeline: { spans: [{ note: `gh refused ${TOKEN}` }] } })
   })
 
   it('of a Project that is gone shows no text', async () => {

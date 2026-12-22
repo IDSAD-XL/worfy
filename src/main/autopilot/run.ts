@@ -311,9 +311,10 @@ export interface RunSession {
   halt(timeoutMs?: number): Promise<unknown>
   /**
    * A message to the Orchestrator: starts a turn when idle, else waits in the queue (Session.send); throws when the
-   * Session is gone. Marked `own`, one whose turn never began does not go back to the queue.
+   * Session is gone. Marked `own`, one whose turn never began does not go back to the queue; `run`: the run it is of,
+   * by which the run finds it in queued() (worfy-polish ticket 298).
    */
-  send(text: string, attached?: readonly Attachment[], options?: { own?: boolean }): unknown
+  send(text: string, attached?: readonly Attachment[], options?: { own?: boolean; run?: string }): unknown
   /**
    * The text as send() gives it to the agent, masked (Session.agentText, worfy-prompt-privacy ticket 03): what the
    * journal keeps and the `prompt` event shows. Absent: the text as it is.
@@ -339,11 +340,8 @@ export interface RunSession {
 export const STOP_TEXT =
   'A person stopped Autopilot. Do not take new Tickets and do not start new Waves. Do not start the Tickets of the current Wave that have not started yet. Finish the Tickets already in work as usual, to merge or blocked, then end the turn.'
 
-/** Marks what the run sends as worfy's own message, not a person's (SendOptions.own). */
-const OWN = { own: true } as const
-
-/** STOP_TEXT as the Session's queue shows it. */
-const STOP_LABEL = messageText(STOP_TEXT, [])
+/** Marks what the run sends as worfy's own message, not a person's (SendOptions.own), and as this run's (SendOptions.run). */
+const ownOf = (run: Run): { own: true; run?: string } => ({ own: true, ...(run.journal === null ? {} : { run: run.journal.run }) })
 
 /** The timers of the wait for background tasks; a test passes a clock it moves by hand. */
 export interface TasksClock {
@@ -438,14 +436,14 @@ export interface AutopilotDeps {
   /**
    * Sends "Run wave" to the Orchestrator (ActionLauncher.autopilotWave), with the Tickets of an
    * interrupted Wave to take along when still in work (`resume`) and worfy's line over a Wave that continues
-   * stuck Tickets (`continuation`, worfy-stuck-agents ticket 05); `autopilotRefusal` says why the
+   * stuck Tickets (`continuation`, worfy-stuck-agents ticket 05), marked as `run`'s (SendOptions.run); `autopilotRefusal` says why the
    * Project's template cannot drive a run, before it starts (ADR-0033), or null.
    * `autopilotGateQueue` (ActionLauncher.autopilotGateQueue) gives the text of "Process gate queue"
    * on the machine with the role `serve` of the cross-machine gate, else null: the run sends it once
    * before it stops for want of a Wave (worfy-windows ticket 17).
    */
   waves: {
-    autopilotWave(projectId: string, epic: string, resume: readonly number[], brief: boolean, named?: readonly number[], continuation?: string): Promise<AutopilotWaveResult>
+    autopilotWave(projectId: string, epic: string, resume: readonly number[], brief: boolean, named?: readonly number[], continuation?: string, run?: string): Promise<AutopilotWaveResult>
     autopilotRefusal(projectId: string): string | null
     autopilotGateQueue?(projectId: string): Promise<string | null>
   }
@@ -3048,6 +3046,8 @@ export class Autopilot {
     const before = run.cycle.phase
     const { state, effects } = step(run.cycle, event)
     run.cycle = state
+    // Now, not after the lines and the reads of the end: meanwhile a turn that ends would send the next one of the queue.
+    if (state.phase === 'stopped' && before !== 'stopped') this.dropQueued(run)
     this.settleTimer(run, before)
     this.tasksTimer(run, false)
     this.hungTimer(run)
@@ -3164,7 +3164,7 @@ export class Autopilot {
     run.promptsWhileSending.clear()
     try {
       await this.write(run, { kind: 'gate-queue', text: masked })
-      run.session.send(text, [], OWN)
+      run.session.send(text, [], ownOf(run))
     } catch (error) {
       // The Session is gone: the run stops as it was going to.
       console.warn(`[autopilot] ${run.projectId}: could not send the gate queue to the Orchestrator`, error)
@@ -3276,7 +3276,7 @@ export class Autopilot {
       return
     }
     try {
-      session.send(text, [], OWN)
+      session.send(text, [], ownOf(run))
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not ask the Orchestrator to set Tickets aside`, error)
       run.message = `Could not ask the Orchestrator to set Tickets aside: ${messageOf(error)}`
@@ -3347,7 +3347,7 @@ export class Autopilot {
     const continuation = run.cycle.asked?.kind === 'continue' ? run.continuation : null
     const lead = continuation === null ? undefined : continuationLine({ ...continuation, settleMinutes: (this.deps.settleMs ?? SETTLE_MS) / 60_000 })
     try {
-      sent = await this.deps.waves.autopilotWave(run.projectId, run.epic, resume, fresh === 'fresh', run.cycle.named, lead)
+      sent = await this.deps.waves.autopilotWave(run.projectId, run.epic, resume, fresh === 'fresh', run.cycle.named, lead, run.journal?.run)
       run.wavesSent += 1
     } catch (error) {
       run.message = messageOf(error)
@@ -3755,7 +3755,7 @@ export class Autopilot {
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
     try {
-      retry.send(run.session.id, text)
+      retry.send(run.session.id, text, run.journal?.run)
     } catch (error) {
       run.message = messageOf(error)
       await this.feed(run, { type: 'session-error', message: run.message })
@@ -3917,7 +3917,7 @@ export class Autopilot {
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
     try {
-      wait.send(run.session.id, text)
+      wait.send(run.session.id, text, run.journal?.run)
     } catch (error) {
       run.message = messageOf(error)
       await this.feed(run, { type: 'session-error', message: run.message })
@@ -3945,7 +3945,7 @@ export class Autopilot {
     if (run.stopSent || run.limits?.until != null || run.session === null) return
     try {
       run.stopSent = true
-      run.session.send(STOP_TEXT, [], OWN)
+      run.session.send(STOP_TEXT, [], ownOf(run))
     } catch (error) {
       // The Session is gone: its own events end the run.
       console.warn(`[autopilot] ${run.projectId}: could not tell the Orchestrator to stop`, error)
@@ -3966,23 +3966,22 @@ export class Autopilot {
   }
 
   /**
-   * A Wave still in the Session's queue when the run stops is taken out: no one would follow its
-   * turn. So is STOP_TEXT of a graceful Stop that has not gone yet: a Force stop or another stop
-   * came first, and the person who gets the Orchestrator back should not find it in the queue. When the process dies
-   * before a turn, none of the run's messages comes back to the queue (`own`), and a person's does (worfy-polish ticket 279).
-   * `beforeHalt`, after a Force stop's halt: the ids queued before it. A Wave sent while the Session
-   * was still starting its process began its turn (`prompt`) but reached no process; the halt put it
-   * back in the queue under a new id, and it is taken out too.
+   * What the run still has in the Session's queue when it stops is taken out — its Wave, a continuation, a set-aside, the
+   * gate queue, STOP_TEXT —: no one would follow its turn, and the person who gets the Orchestrator back should not find
+   * what they did not write. The run knows its own by its id (SendOptions.run), not by the text: a person's message and
+   * another part's of worfy stay, in their order (worfy-polish ticket 298). When the process dies before a turn, none
+   * of the run's messages comes back to the queue (`own`), and a person's does (ticket 279).
+   * Synchronous, so nothing of the queue goes between the look and the removal; called as the cycle stops, before
+   * anything is awaited (feed), again as the run ends (end: a stop without a step of the cycle), and after a Force
+   * stop's halt: a message sent while the Session was still starting its process has begun its turn (`prompt`) but
+   * reached no process, and the halt put it back in the queue.
    */
-  private dropQueuedWave(run: Run, beforeHalt?: ReadonlySet<string>): void {
+  private dropQueued(run: Run): void {
     const session = run.session
-    if (session === null) return
-    const prompt = run.wavePrompt
-    const stop = run.cycle.stopping ? STOP_LABEL : null
-    if (prompt === null && stop === null) return
-    const unsentWave = (id: string, text: string) => text === prompt && (run.waveTurn === null || (beforeHalt !== undefined && !beforeHalt.has(id)))
+    const id = run.journal?.run
+    if (session === null || id === undefined) return
     try {
-      for (const item of session.queued().items) if (unsentWave(item.id, item.text) || item.text === stop) session.removeQueued(item.id)
+      for (const item of session.queued().items) if (item.run === id) session.removeQueued(item.id)
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not take the run's messages out of the queue`, error)
     }
@@ -4100,6 +4099,7 @@ export class Autopilot {
     // Force stop and a quit wait for neither read, and nor does a run that never took the Orchestrator
     // (it waited for it, worfy-autopilot-queue ticket 07): it sent nothing and watched nothing.
     this.leaveWait(run)
+    this.dropQueued(run)
     if (run.taken && reason !== 'user-force-stop' && reason !== 'app-quit') {
       const [pulls, tickets] = await Promise.all([this.lastPrs(run), this.endRead(run, () => this.freshTickets(run), [])])
       await this.journalNarrow(run, pulls)
@@ -4116,7 +4116,6 @@ export class Autopilot {
       ...(run.actual.waves === 0 ? {} : { actual: { ...run.actual, share: millionths(run.actual.share) } }),
       ...(reason === 'start-refused' && run.message !== null ? { message: clipLastText(run.message) } : {}),
     })
-    this.dropQueuedWave(run)
     if (reason === 'user-force-stop' || reason === 'session-error') run.interrupted = tickets ?? []
     if (reason === 'user-force-stop') {
       this.noticeDecisions(run)
@@ -4176,16 +4175,6 @@ export class Autopilot {
     }
   }
 
-  /** The ids in the run's Session's queue now; none when it cannot tell. */
-  private queuedIds(run: Run): Set<string> {
-    try {
-      return new Set(run.session?.queued().items.map((item) => item.id))
-    } catch (error) {
-      console.warn(`[autopilot] ${run.projectId}: could not read the Session's queue`, error)
-      return new Set()
-    }
-  }
-
   /**
    * Force stop (worfy-week tickets 17, 18, ADR-0050): no wait for the turn or the tasks. The
    * run's timers go first, so nothing of the run fires during the halt; then the Session is halted
@@ -4199,13 +4188,12 @@ export class Autopilot {
     const session = run.session
     let returned = false
     if (session !== null) {
-      const beforeHalt = this.queuedIds(run)
       try {
         await session.halt(this.deps.haltTurnMs)
       } catch (error) {
         console.warn(`[autopilot] ${run.projectId}: could not halt the Orchestrator's Session`, error)
       }
-      this.dropQueuedWave(run, beforeHalt)
+      this.dropQueued(run)
       const killed = new Map(atStop.map((task) => [task.taskId, task]))
       for (const task of this.liveTasks(run)) killed.set(task.taskId, task)
       if (killed.size > 0) await this.write(run, { kind: 'tasks-killed', reason: 'user-force-stop', tasks: journalTasks([...killed.values()]) })
