@@ -273,9 +273,9 @@ describe('the permission card', () => {
   it('shows a file name with a line break, a bidi override or another hidden character as one line that spells it out, where the file moves to as well', async () => {
     const changes = [
       { path: '/work/alpha/a\n/work/alpha/b.md', kind: { type: 'add' }, diff: '' },
-      { path: '/work/alpha/c.md', kind: { type: 'update', move_path: '/work/alpha/\u202Edm.d\r\n\u2028\u200B' }, diff: '' },
+      { path: '/work/alpha/\u202Ec.md', kind: { type: 'update', move_path: '/work/alpha/\u202Edm.d\r\n\u2028\u200B' }, diff: '' },
     ]
-    const shown = ['/work/alpha/a\\u000A/work/alpha/b.md', '/work/alpha/c.md → /work/alpha/\\u202Edm.d\\u000D\\u000A\\u2028\\u200B']
+    const shown = ['/work/alpha/a\\u000A/work/alpha/b.md', '/work/alpha/\\u202Ec.md → /work/alpha/\\u202Edm.d\\u000D\\u000A\\u2028\\u200B']
     const subject = `${changes[0]!.path}, ${changes[1]!.path} → ${changes[1]!.kind.move_path}`
     await renderTranscript([request({ toolName: 'fileChange', subject, input: { changes }, blockedPath: '/out\u202Eside', options: CODEX_OPTIONS })])
     const card = screen.getByTestId('permission-card')
@@ -309,8 +309,33 @@ describe('the permission card', () => {
     expect(screen.getByTestId('permission-resolution').textContent).toBe(`Always allowed in ${shown}`)
   })
 
+  // A tool of an MCP server may take fields of the same names; what else it takes must not be left out.
+  it.each([
+    ['mcp__demo__run', { command: 'ls', cwd: '/work/alpha', host: 'prod.example', sudo: true }],
+    ['mcp__demo__run', { command: 'ls', cwd: null, network: { host: 'one.example', protocol: 'https' } }],
+    ['mcp__demo__patch', { changes: [{ path: 'a.md', mode: '777' }], force: true }],
+    ['WebSearch', { command: 'ls', cwd: '/', query: 'x' }],
+    ['commandExecution', { changes: [{ path: 'a.md' }], command: null }],
+    ['fileChange', { command: 'ls', cwd: '/work/alpha' }],
+  ])("shows the whole input of %s as JSON, though it has the fields of a command or of a file change: %j", async (toolName, input) => {
+    await renderTranscript([request({ toolName, subject: toolName, input })])
+    const shown = screen.getByTestId('permission-input')
+    expect(JSON.parse(shown.textContent ?? '')).toEqual(input)
+    expect(shown.className).not.toContain('w-permission__input--command')
+    expect(screen.queryByTestId('permission-cwd')).toBeNull()
+  })
+
+  it.each(['PowerShell', 'Monitor'])('shows the command of %s whole, as one of Bash; without a command, the input as JSON', async (toolName) => {
+    const view = await renderTranscript([request({ toolName, subject: toolName, input: { command: COMMAND, description: 'x' } })])
+    expect(screen.getByTestId('permission-input').textContent).toBe(COMMAND)
+    view.unmount()
+    const input = { ws: { url: 'wss://events.example.com' }, description: 'x', timeout_ms: 1000 }
+    await renderTranscript([request({ toolName, subject: toolName, input })])
+    expect(JSON.parse(screen.getByTestId('permission-input').textContent ?? '')).toEqual(input)
+  })
+
   describe('what a request asks for besides its command', () => {
-    const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-network']
+    const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-network', 'permission-background', 'permission-deletes', 'permission-field']
     /** The notes of the card of a call, in the order the card shows them. */
     async function notesOf(toolName: string, input: unknown): Promise<string[]> {
       const view = await renderTranscript([request({ toolName, input, subject: toolName, options: CODEX_OPTIONS })])
@@ -336,6 +361,34 @@ describe('the permission card', () => {
     it('a value of a form worfy does not know is shown, not passed over, and a domain spells out its hidden characters', async () => {
       expect(await notesOf('Bash', { command: 'npm ci', dangerouslyDisableSandbox: 'true', allowed_domains: 'one.example' })).toEqual([UNSANDBOXED, 'Asks the sandbox to open: one.example'])
       expect(await notesOf('Bash', { command: 'npm ci', allowed_domains: ['\u202Emoc.live', { host: 'x' }] })).toEqual(['Asks the sandbox to open: \\u202Emoc.live, {"host":"x"}'])
+    })
+
+    it('a shell call: that it runs in the background, and each field worfy does not know; not its time limit or description', async () => {
+      const known = { command: 'npm ci', description: 'Install', timeout: 1000, timeout_ms: 1000 }
+      expect(await notesOf('Bash', known)).toEqual([])
+      expect(await notesOf('Bash', { ...known, run_in_background: false })).toEqual([])
+      expect(await notesOf('Bash', { ...known, run_in_background: true })).toEqual(['Runs in the background'])
+      expect(await notesOf('Bash', { ...known, env: { PATH: '/x\u202E' }, cwd: '/', 'a\nb': 1, dangerouslyDisableSandbox: true })).toEqual([
+        UNSANDBOXED,
+        'env: {"PATH":"/x\\u202E"}',
+        'cwd: "/"',
+        'a\\u000Ab: 1',
+      ])
+      // Without a command the whole input is shown as JSON already.
+      expect(await notesOf('Monitor', { ws: { url: 'wss://events.example.com' }, env: {} })).toEqual([])
+    })
+
+    it('a Codex command: each field worfy does not know, a network of another form among them', async () => {
+      const network = { host: 'one.example', protocol: 'https' }
+      expect(await notesOf('commandExecution', { command: 'ls', cwd: null, network, env: 'x' })).toEqual(['Network access to one.example (https)', 'env: "x"'])
+      expect(await notesOf('commandExecution', { command: 'ls', cwd: null, network: 'all' })).toEqual(['network: "all"'])
+    })
+
+    it('a Codex file change: the files it deletes', async () => {
+      const change = (path: string, type: string) => ({ path, kind: { type }, diff: '' })
+      expect(await notesOf('fileChange', { changes: [change('a.md', 'add'), change('b\n.md', 'delete'), change('c.md', 'delete')] })).toEqual(['Deletes: b\\u000A.md, c.md'])
+      expect(await notesOf('fileChange', { changes: [change('a.md', 'add')] })).toEqual([])
+      expect(await notesOf('mcp__demo__patch', { changes: [change('a.md', 'delete')] })).toEqual([])
     })
 
     it('the `allowed_domains` of WebSearch filters its results: no note', async () => {

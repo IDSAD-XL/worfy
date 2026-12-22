@@ -105,7 +105,8 @@ per Node, as for Claude Code.
 **Permission requests of a Codex Session.** Codex asks before a command or a file change, and the same card as for Claude
 Code appears in the transcript, headed "Permission request". A command shows whole, with the folder it runs in, `in
 <folder>`; a file change shows its files, one per line. A file the change also moves shows both paths whole, the old one,
-an arrow and the new one. The head of the card names the files the same way, and so does the journal of an unattended run
+an arrow and the new one; the files the change deletes stand once more under the list, `Deletes: <files>`. What the change
+writes in a file is in the row of the call, above the card. The head of the card names the files the same way, and so does the journal of an unattended run
 about a request it refused with Auto-approval off. A request for network access has a line with the host and the protocol,
 `Network access to <host> (<protocol>)`, with a command or without one. Hidden characters are spelled out as `\uXXXX`, as on
 every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,

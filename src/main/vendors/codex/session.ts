@@ -856,7 +856,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
           // Codex withdrew the request, or the turn was interrupted: nothing to park, nothing is reported.
           if (!this.approvals.has(request.id)) return
           report({ ...line, outcome: 'park' })
-          const card = parkedCard(request, ask, grantRoot)
+          const card = parkedCard(ask, grantRoot)
           const end = await createParker(this.opts.permissions)({
             toolName: ask.toolName,
             toolUseId: ask.toolUseId,
