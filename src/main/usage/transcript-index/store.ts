@@ -6,7 +6,7 @@
 //   cut-down records it took, with no text, or its responses; a Subagent's meta as read), with the stamp, the cursor
 //   (`dev:ino` as a string), the hash of its first bytes and its last line's state.
 // - Written whole to a temporary file and renamed over the old one, after the changes settle (SETTLE_MS, and at least
-//   every SAVE_AT_LEAST_MS while they go on) and on the app's quit (flush). A parse of a file last written before
+//   every SAVE_AT_LEAST_MS while they go on, sooner at first: SAVE_AT_LEAST_YOUNG_MS) and on the app's quit (flush). A parse of a file last written before
 //   HORIZON_MS is not saved: the widest window the ledger reads is a month.
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
@@ -14,7 +14,7 @@
 //   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
 //   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { removeFile } from '../../storage/remove'
@@ -29,6 +29,11 @@ export const INDEX_VERSION = 1
 export const SETTLE_MS = 5_000
 /** How long changes that go on may wait to be saved. */
 export const SAVE_AT_LEAST_MS = 2 * 60_000
+/**
+ * The same while the index is younger than SAVE_AT_LEAST_MS: well under the deadline of a question (QUESTION_DEADLINE_MS
+ * of client.ts), so a worker stopped in a first build longer than that leaves the next one what it read.
+ */
+export const SAVE_AT_LEAST_YOUNG_MS = 10_000
 /** A parse of a file last written longer ago is not saved: a month is the widest window read, and a margin. */
 export const HORIZON_MS = 35 * 24 * 60 * 60_000
 /** A file set aside, or a temporary file left behind, is removed at a start once it is older than this. */
@@ -121,12 +126,17 @@ export class SavedIndex implements IndexAnswers {
   /** The transcript files whose parses changed since they were last saved, by path. */
   private readonly unsaved = new Map<string, { dir: string; name: string }>()
   private firstUnsaved: number | null = null
+  /** When the first parse was set: the age of the index. */
+  private firstChange: number | null = null
+  /** Names the saved file being loaded; there at a start — the last load ended in that file (its worker died). */
+  private readonly loading: string
   private timer: ReturnType<typeof setTimeout> | null = null
   private loaded: Promise<void> | null = null
 
   constructor(options: SavedIndexOptions) {
     this.folder = options.folder
     this.files = join(options.folder, 'files')
+    this.loading = join(options.folder, 'loading')
     this.platform = options.platform ?? process.platform
     this.now = options.now ?? Date.now
     this.warn = options.warn ?? console.warn
@@ -196,13 +206,15 @@ export class SavedIndex implements IndexAnswers {
     return { ...base, kind, cursor: kept.cursor, ...(kept.head === undefined ? {} : { head: kept.head }), ...(kept.rest === undefined ? {} : { rest: kept.rest }), value: save(kept.value) }
   }
 
-  /** A parse was set or let go: its file is saved once the changes settle, or at the latest SAVE_AT_LEAST_MS after the first. */
+  /** A parse was set or let go: its file is saved once the changes settle, or at the latest SAVE_AT_LEAST_MS (SAVE_AT_LEAST_YOUNG_MS) after the first. */
   private changed(dir: string, name: string): void {
     this.unsaved.set(join(dir, name), { dir, name })
     const now = this.now()
     this.firstUnsaved ??= now
+    this.firstChange ??= now
+    const atLeast = now - this.firstChange < SAVE_AT_LEAST_MS ? SAVE_AT_LEAST_YOUNG_MS : SAVE_AT_LEAST_MS
     if (this.timer !== null) clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + SAVE_AT_LEAST_MS - now)))
+    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + atLeast - now)))
     this.timer.unref?.()
   }
 
@@ -229,8 +241,15 @@ export class SavedIndex implements IndexAnswers {
     } catch {
       return
     }
+    const cutOff = this.cutOff()
+    const loading = this.markLoading()
     for (const file of names) {
       const path = join(this.files, file)
+      if (file === cutOff) {
+        this.setAside(path, 'its last load did not end')
+        continue
+      }
+      loading.at(file)
       let saved: unknown
       try {
         saved = JSON.parse(readFileSync(path, 'utf8'))
@@ -274,6 +293,36 @@ export class SavedIndex implements IndexAnswers {
         continue
       }
       for (const { cache, kept } of restored) this.cacheOf(cache).restore(saved.dir, saved.name, kept)
+    }
+    loading.done()
+  }
+
+  /** The saved file the last load ended in, never to be caught there: its worker ran out of memory or was stopped. */
+  private cutOff(): string | null {
+    try {
+      return readFileSync(this.loading, 'utf8').split('\n')[0]!
+    } catch {
+      return null
+    }
+  }
+
+  /** Writes down which saved file is being loaded (cutOff), in one open file. A disk that refuses it fails no load. */
+  private markLoading(): { at(file: string): void; done(): void } {
+    const quietly = <T>(act: () => T): T | null => {
+      try {
+        return act()
+      } catch {
+        return null
+      }
+    }
+    const fd = quietly(() => openSync(this.loading, 'w'))
+    if (fd === null) return { at: () => undefined, done: () => undefined }
+    return {
+      at: (file) => void quietly(() => writeSync(fd, `${file}\n`, 0)),
+      done: () => {
+        quietly(() => closeSync(fd))
+        quietly(() => removeFile(this.loading))
+      },
     }
   }
 
