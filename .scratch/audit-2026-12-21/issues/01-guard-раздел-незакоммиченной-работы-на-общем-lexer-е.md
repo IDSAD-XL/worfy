@@ -1,7 +1,8 @@
 # 01 — Guard: раздел незакоммиченной работы читает команду общим lexer-ом, `git stash clear` под запретом
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:22Z
+Branch: audit-2026-12-21-w1/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Guard hook-а Harness», находки harness-hooks-1, harness-hooks-2, harness-hooks-3, harness-hooks-6, harness-hooks-7, harness-hooks-8
 

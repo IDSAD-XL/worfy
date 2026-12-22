@@ -54,7 +54,8 @@ mkdir -p "$FR/.scratch/checkout-flow/issues"   # the same epic name in the Full 
 # guard <cwd> <command> → prints "deny: <reason>" or "allow"
 guard() {
     local out
-    out="$(jq -n --arg c "$2" --arg d "$1" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | node "$GUARD")"
+    # Git Bash on Windows rewrites an argument that looks like a POSIX path (`:/`): the command must reach jq as written
+    out="$(MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 jq -n --arg c "$2" --arg d "$1" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | node "$GUARD")"
     if [ -z "$out" ]; then echo allow; else printf 'deny: %s\n' "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason')"; fi
 }
 expect() { # <description> <allow|deny> <cwd> <command> [substring of the reason]; the answer stays in $got
@@ -330,6 +331,37 @@ expect "silent: git reset --hard is refused by section 1 first" deny "$R" 'git r
 # and `stash pop` may take an entry another worktree pushed onto the shared stack.
 expect "full: git clean -df (force inside a short-flag cluster) is refused" deny "$FR" 'git clean -df' 'force flag'
 expect "full: git stash pop is refused (the stack is shared)" deny "$FR" 'git stash pop' "someone else's entry"
+# Section 1 reads the words of the shared lexer: the forms an agent writes around the same git command are refused too.
+wipes() { expect "section 1: $1 -> deny" deny "$FR" "$1" "$2"; }
+keeps() { expect "section 1: $1 -> allow" allow "$FR" "$1"; }
+for c in '(cd x && git reset --hard)' 'env A=1 git reset --hard' 'if true; then git reset --hard; fi' \
+         'git --no-pager reset --hard' 'bash -c "git reset --hard"' "zsh -lc 'cd x && git reset --hard'" 'eval "git reset --hard"' \
+         'git -C "/a b" reset --hard' 'git -c core.pager=cat -C /p reset --hard HEAD~1' 'git --git-dir /p/.git --work-tree /p reset --hard' \
+         'git fetch && git reset --hard origin/main 2>&1 | tail -n 3' 'timeout -s KILL 5 git reset --hard' \
+         'for d in a b; do git -C "$d" reset --hard; done' 'echo "$(git reset --hard)"'; do
+    wipes "$c" 'reset --hard'
+done
+for c in 'git checkout .' 'git checkout HEAD -- .' 'git checkout -- "."' 'git checkout -- :/' 'git checkout -- :/.' 'git restore :/' \
+         'git restore --staged --worktree .' 'git restore -SW .' 'git restore -W --staged .' 'git restore -sSTABLE .'; do
+    wipes "$c" 'over the whole tree'
+done
+for c in 'git stash clear' 'git stash drop' '(cd x && git stash pop)'; do wipes "$c" "someone else's entry"; done
+for c in 'git stash' 'git stash -u' 'git stash save wip' 'git stash push' 'git stash push -u' 'git stash push -- src/a.ts'; do
+    wipes "$c" 'unnamed entry'
+done
+# What is safe stays allowed: a named stash and reading the stack, taking files off the index, one path, a soft reset,
+# a dry run, and text that only mentions a refused command.
+for c in 'git stash push -m "tag"' 'git stash push -u -m "tag"' 'git stash push -um tag' 'git stash push --message=tag -- src/a.ts' \
+         'git stash push --include-untracked --message tag' 'git stash list --format="%H %gs"' 'git stash apply abc123' \
+         'git restore --staged .' 'git restore -S .' 'git restore -qS .' 'git restore --staged --source=HEAD~1 :/' 'git restore --staged src/a.ts' \
+         'git restore src/a.ts' 'git checkout -- src/a.ts' 'git checkout HEAD -- "*.md"' 'git reset' 'git reset --soft HEAD~1' \
+         'git reset HEAD -- .' 'git clean -nd' 'git add . && git status' '(cd x && git status)' \
+         'if true; then git status; fi' 'bash -c "git status"' 'git -C "/a b" status' \
+         'git commit -m "x; git stash pop is refused"' "git commit -m 'why: && git reset --hard && loses edits'" 'git commit -m "says \`git stash pop\` is refused"' \
+         'git log --grep "a; git stash pop; b"' 'node -e "// x; git checkout . ; y"' 'echo "a; git reset --hard; b"' 'rg -n "git stash clear" docs' \
+         'git status # then; git stash pop' $'cat > n.md <<\'EOF\'\ngit reset --hard\ngit stash clear\nEOF'; do
+    keeps "$c"
+done
 expect "outside any project: a commit with Ticket 05 -> allow" allow "$T" 'git commit -m "Ticket 05"'
 
 # --- the profile does not set `attribution`: off in Silent mode, on in Full mode ----------------
