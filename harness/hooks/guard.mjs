@@ -166,12 +166,22 @@ if (bash && !cmd.trim()) ok()
 // commands), not calls.
 const noHeredoc = cmd.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?^\s*\1\s*$/gm, " <<data>> ")
 
+// The last part of a path, folders separated by "/" or "\". Not `/.*[\\/]/`: on a long word with no separator that one starts
+// again at each character, over 15 s for 200 000 of them. These two are functions, not constants: section 1 calls them.
+function lastPart(word) {
+    const s = String(word)
+    return s.slice(Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\")) + 1)
+}
+function baseName(word) {
+    return lastPart(word).replace(/\.(exe|cmd)$/i, "")
+}
+
 // The leading word of the command — skipping environment assignments and wrappers.
 const leadingWord = (s) => {
     for (const t of s.trim().split(/\s+/)) {
         if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) continue
         if (/^(sudo|env|command|nohup|time|xargs)$/.test(t)) continue
-        return t.replace(/.*\//, "")
+        return t.slice(t.lastIndexOf("/") + 1)
     }
     return ""
 }
@@ -208,7 +218,7 @@ const interactiveStart = (form) => {
         const words = first.trim().split(/\s+/).filter(Boolean)
         while (words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) || WRAPPERS.test(words[0]))) words.shift()
         if (!words.length) continue
-        const name = words[0].replace(/.*[\\/]/, "").replace(/\.exe$/i, "")
+        const name = lastPart(words[0]).replace(/\.exe$/i, "")
         const args = words.slice(1)
         if (MULTIPLEXERS.test(name)) return name
         if (!SHELLS.test(name) && !INTERPRETERS.test(name)) continue
@@ -246,9 +256,9 @@ const RUNS_QUOTED = /^(ssh|docker|podman|pwsh|powershell|cmd|wsl|fish)$/
 
 // The reason a simple command (its words past keywords and wrappers) destroys uncommitted work, or null. firstOf reads
 // the line with the shared lexer: quoted text is one word, and a subshell, an `if`, a `$( … )`, a shell's -c script and
-// eval's words are read as commands; so is each word with a space of a RUNS_QUOTED program. Not runOf, scriptOf or
-// firstOf's `wide` here: they read constants the top level has not reached yet, and the hook would die before any
-// section judged the command.
+// eval's words are read as commands; so are each word with a space of a RUNS_QUOTED program and, with no quotes, the
+// line of `cmd /c` (scriptOf). Not runOf or firstOf's `wide` here: they read constants the top level has not reached yet,
+// and the hook would die before any section judged the command.
 // Not read, as lexical as the rest of the guard: sudo, a program named through a variable, a heredoc fed to a shell.
 function destroysWork(w) {
     const prog = programName(w[0] ?? "")
@@ -257,7 +267,7 @@ function destroysWork(w) {
             const found = /\s/.test(word) ? firstOf(word, destroysWork, false) : null
             if (found) return found
         }
-        return null
+        return prog === "cmd" ? firstOf(scriptOf(w) ?? "", destroysWork, false) : null
     }
     if (prog !== "git") return null
     // git's own options before the subcommand, as gitPush skips them
@@ -367,7 +377,7 @@ function stageCode() {
     return shell === "zsh" ? /\$\{?pipestatus\[1\]/ : shell === "bash" ? /\$\{PIPESTATUS\[0\]\}/ : null
 }
 function programName(word) {
-    return String(word).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "").toLowerCase()
+    return baseName(word).toLowerCase()
 }
 // The words of a command past its assignments and the wrappers that run the next word, with their options, the values
 // of the options that take one (`env -C dir`, `xargs -I {}`, `timeout -s KILL`), `--` and numbers (`nice -n 5`).
@@ -846,7 +856,7 @@ const silentCheck = () => {
         else if (words[0] === "export") words.slice(1).forEach(setShellVar)
         while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^(sudo|env|command|nohup|time)$/.test(w[0]))) w = w.slice(1)
         if (!w.length) continue
-        const prog = w[0].replace(/.*\//, "")
+        const prog = w[0].slice(w[0].lastIndexOf("/") + 1)
         if (prog === "cd") {
             const to = w[1] === undefined || w[1] === "~" ? process.env.HOME || dir : w[1].replace(/^~(?=\/)/, process.env.HOME || "~")
             if (w[1] !== "-") dir = path.resolve(dir, to)
@@ -1572,7 +1582,7 @@ const guardedField = (f) => f === "workflow" || f === "tickets" || f === "worktr
 // is its own copy of PROFILE_PROPOSABLE_FIELDS in src/shared/ipc/profile-edit.ts: a change to one changes the other.
 const PROPOSABLE_FIELDS = ["workflow.ci_check", "workflow.merge", "workflow.ci", "workflow.ci_batch_run", "worktree.base", "tickets.root"]
 const firstLine = (s) => String(s || "").trim().split("\n")[0]
-const baseName = (w) => String(w).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "")
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
 // The file operations of a Codex patch: {kind: add|update|delete|move, file, lines} — lines, the body under the header.
 function patchOps(text) {
@@ -1649,15 +1659,9 @@ function shellTargets(src) {
         if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
         else if (words[0] === "export") words.slice(1).forEach(setShellVar)
         for (const t of words.writes) add(t)
-        // past assignments and the wrappers that run the next word, with their options and a duration (`timeout 5 tee …`)
-        let w = [...words]
-        while (w.length) {
-            if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
-            else if (TARGET_WRAPPERS.test(baseName(w[0]))) {
-                w = w.slice(1)
-                while (w.length && (/^-/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
-            } else break
-        }
+        // past assignments and the wrappers that run the next word, with their options, the values of those and a duration
+        // (`env -u X tee …`, `timeout 5 tee …`)
+        const w = pastWrappers(words)
         if (!w.length) continue
         const prog = baseName(w[0])
         const args = w.slice(1)
@@ -1728,7 +1732,6 @@ function shellTargets(src) {
     return out
 }
 
-const TARGET_WRAPPERS = /^(sudo|env|command|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
 // The file a download is saved to: curl -o <file> (--output), wget -O <file> (--output-document); "-" is the output.
 function downloadTargets(prog, args) {
     const [short, long] = prog === "curl" ? ["o", "--output"] : ["O", "--output-document"]
@@ -1758,20 +1761,10 @@ function tarFolders(args) {
     return out
 }
 
-// The program a command runs and its arguments, through `node <script>`: {prog, args}.
+// The program a command runs and its arguments, past its wrappers and through `node <script>` (runOf): {prog, args}.
 function programOf(words) {
-    let w = [...words]
-    while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^(sudo|env|command|nohup|time|exec|nice)$/.test(w[0]))) w = w.slice(1)
-    if (!w.length) return null
-    let prog = baseName(w[0])
-    let args = w.slice(1)
-    if (prog === "node" || prog === "nodejs") {
-        const k = args.findIndex((a) => !a.startsWith("-"))
-        if (k === -1) return null
-        prog = baseName(args[k])
-        args = args.slice(k + 1)
-    }
-    return { prog, args }
+    const w = runOf(words)
+    return w.length ? { prog: baseName(w[0]), args: w.slice(1) } : null
 }
 
 // `ticket mark` from a subagent (a commit status review, check/* or deploy: only the main Session marks), and
@@ -1959,7 +1952,7 @@ const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell|cmd)$/
 // The script an AREA_SHELLS command line gives (its words past wrappers, the shell first), as text for lex, or null.
 //   - a POSIX shell: the word after -c, alone or in a cluster (`-lc`), among the shell's own options;
 //   - PowerShell: everything after -Command, or -EncodedCommand decoded from base64 (UTF-16LE), in any case and in the
-//     short forms PowerShell takes (-c, -enc);
+//     short forms PowerShell takes (-c, -enc); after `-File x.ps1` they are arguments of that script;
 //   - cmd: everything after /c or /k (`//c` in Git Bash, which rewrites a single slash). Several words are one command
 //     line in which each keeps its quotes, so a quoted text stays a text.
 // In PowerShell and cmd a backslash separates folders and escapes nothing, so lex gets a slash.
@@ -1978,6 +1971,8 @@ function scriptOf(w) {
         const encoded = (a) => short(a, "-encodedcommand") || /^-ec$/i.test(a)
         const c = w.findIndex((a) => short(a, "-command") || encoded(a))
         if (c === -1 || w[c + 1] === undefined) return null
+        const f = w.findIndex((a) => short(a, "-file"))
+        if (f !== -1 && f < c && !/^-./.test(w[f + 1])) return null
         const text = encoded(w[c]) ? Buffer.from(w[c + 1], "base64").toString("utf16le") : w.slice(c + 1).join(" ")
         return text.replace(/\\/g, "/")
     }
@@ -1986,6 +1981,28 @@ function scriptOf(w) {
         if (/^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/.test(w[i])) i++
     }
     return null
+}
+// Whether an AREA_SHELLS command line with no script of its own (scriptOf) names a file to run, so that the shell does not
+// run its stdin: the first operand of a POSIX shell, the word after PowerShell's -File. Not a file: `-`, a device
+// (/dev/stdin), a word behind a variable the guard cannot read, an operand after -s or after an option it does not know
+// (its value may be the word), and cmd's operand, which cmd ignores.
+function givesFile(w) {
+    const prog = baseName(w[0]).toLowerCase()
+    const isFile = (word) => word !== undefined && !/^-|^\/(dev|proc)\/|[$`]/.test(expandPath(word)) && word !== ""
+    if (prog === "cmd") return false
+    if (prog === "pwsh" || prog === "powershell") {
+        const f = w.findIndex((a) => /^-f(i(le?)?)?$/i.test(a))
+        return f !== -1 && isFile(w[f + 1])
+    }
+    let i = 1
+    for (; i < w.length && /^[-+]./.test(w[i]); i++) {
+        if (w[i] === "--") return isFile(w[i + 1])
+        if (/^--(rcfile|init-file)$/.test(w[i])) i++
+        else if (prog === "fish" || !/^(--(login|norc|noprofile|posix)|[-+][^-sRT]+)$/.test(w[i])) return false
+        // each o of a cluster takes a word (`-eo pipefail`)
+        else if (!w[i].startsWith("--")) i += (w[i].match(/o/gi) ?? []).length
+    }
+    return isFile(w[i])
 }
 // Whether a program of OS_SETTINGS_SOME only reads, by its first word; a program of that list with no read here is refused.
 function readsOnly(prog, first) {
@@ -2011,13 +2028,13 @@ function osSettingsOf(words, depth = 0) {
 }
 const FETCHES = /^(curl|wget)$/
 const INTERPRETERS_RUN = /^(node|nodejs|deno|bun|python|python2|python3|py|ruby|perl|php)$/
-// Whether a command fed by a pipe runs what it reads: a shell given no script, an interpreter given none.
+// Whether a command fed by a pipe runs what it reads: a shell given no script and no file, an interpreter given none.
 function runsStdin(words) {
     const w = pastRunners(words)
     if (!w.length) return false
     const prog = baseName(w[0]).toLowerCase()
     const args = w.slice(1)
-    if (AREA_SHELLS.test(prog)) return scriptOf(w) === null
+    if (AREA_SHELLS.test(prog)) return scriptOf(w) === null && !givesFile(w)
     if (INTERPRETERS_RUN.test(prog)) return !args.some((a) => /^(-c|-e|-p|-m|-E|--eval|--print)$/.test(a) || !a.startsWith("-"))
     return false
 }
@@ -2133,24 +2150,28 @@ const LAND_MS = (() => {
 let mergeReadsUntil = 0
 const mergeReadLeft = () => Math.max(1, (mergeReadsUntil ||= Date.now() + 5000) - Date.now())
 const LAND_STEP = "A PR merges only through bin/land, which checks the merge condition first (CI, the review and Check marks, the Code story); the Orchestrator runs it"
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
-// The words of a command past what runs the next word: assignments, sudo and its options, the wrappers of pastRunners
-// (env, command, nohup, timeout, xargs…), node before a script.
-function runOf(words) {
+// The words of a command past what runs the next word: assignments, sudo with its options and their numbers
+// (`sudo -u 501`), the wrappers of pastRunners (env, command, nohup, timeout, xargs…).
+function pastWrappers(words) {
     let w = [...words]
     for (let n = -1; n !== w.length; ) {
         n = w.length
         while (w.length && ASSIGNMENT.test(w[0])) w = w.slice(1)
         if (w.length && baseName(w[0]).toLowerCase() === "sudo") {
             w = w.slice(1)
-            while (w.length && w[0].startsWith("-")) w = w.slice(1)
+            while (w.length && (/^-/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
         }
         w = pastRunners(w)
     }
+    return w
+}
+// The same, past node before a script too.
+function runOf(words) {
+    const w = pastWrappers(words)
     if (w.length && /^(node|nodejs)$/.test(baseName(w[0]).toLowerCase())) {
         const k = w.findIndex((a, i) => i > 0 && !a.startsWith("-"))
-        w = k === -1 ? [] : w.slice(k)
+        return k === -1 ? [] : w.slice(k)
     }
     return w
 }
