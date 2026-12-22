@@ -33,6 +33,7 @@
 // The guard fails closed: input it cannot read, a folder it cannot resolve, or an error of its own is
 // a refusal, never an allowance.
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
+import { fileToolField, guardedShell, type Shell } from './tool-targets'
 
 /**
  * A write outside the Product Session folder a person may still allow (worfy-polish ticket 82): the file's
@@ -92,17 +93,6 @@ export interface ProductGuardPlace {
   /** Folders no write reaches, asked or listed: worfy's data folder, the Claude home (the Harness in it). Absent: none. */
   closed?: readonly string[] | undefined
 }
-
-/** The tools that write a file, and the field of their input that names it. */
-const FILE_TOOLS: Readonly<Record<string, string>> = {
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
-}
-
-/** The tools that run a shell command from the field `command`. */
-const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
 
 /** The git commands that change the repository (Q3, Q5: a Product Session never touches git). */
 const GIT_WRITES: ReadonlySet<string> = new Set([
@@ -165,9 +155,10 @@ export function productToolDecision(
   fsys: FileSystem = nodeFileSystem,
 ): ProductToolDecision {
   try {
-    const field = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined
+    const field = fileToolField(tool)
     if (field !== undefined) return fileDecision(fieldOf(input, field), place, platform, fsys)
-    if (SHELL_TOOLS.has(tool)) return shellDecision(fieldOf(input, 'command'), tool === 'PowerShell' ? 'powershell' : 'bash')
+    const shell = guardedShell(tool)
+    if (shell !== undefined) return shellDecision(fieldOf(input, 'command'), shell)
     return ALLOW
   } catch (error) {
     return refuse(`The Product Session guard could not judge this ${tool} call, so it is refused: ${error instanceof Error ? error.message : String(error)}`)
@@ -372,9 +363,6 @@ function topOf(path: string, win: boolean): string {
 }
 
 // --- Shell commands -------------------------------------------------------------------------
-
-/** How a command line is read: Bash's quoting (Git Bash on Windows too), or PowerShell's. */
-export type Shell = 'bash' | 'powershell'
 
 function shellDecision(command: unknown, shell: Shell): ProductToolDecision {
   if (typeof command !== 'string') return refuse(`${SHELL_REASON} (This call names no command.)`)

@@ -27,6 +27,7 @@ import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { nodeFileSystem, type FileSystem } from './auto-approve/roots'
 import { pathForms, rewrittenWindowsName } from './product-guard'
+import { fileToolField, guardedShell } from './tool-targets'
 
 /** What the agent reads when the guard refuses a write to Claude memory (English: ADR-0074). */
 export const MEMORY_REFUSAL = 'Memory is written only in a Session with a person. Put the note into your report.'
@@ -48,17 +49,6 @@ export interface MemoryGuardPlace {
   home?: string | null | undefined
 }
 
-/** The tools that write a file, and the field of their input that names it. */
-const FILE_TOOLS: Readonly<Record<string, string>> = {
-  Edit: 'file_path',
-  MultiEdit: 'file_path',
-  Write: 'file_path',
-  NotebookEdit: 'notebook_path',
-}
-
-/** The tools that run a shell command from the field `command`. */
-const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
-
 const ALLOW: MemoryToolDecision = { allow: true }
 const REFUSE: MemoryToolDecision = { allow: false, reason: MEMORY_REFUSAL }
 
@@ -74,7 +64,7 @@ export function memoryToolDecision(
   fsys: FileSystem = nodeFileSystem,
 ): MemoryToolDecision {
   if (place.attended) return ALLOW
-  const field = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : undefined
+  const field = fileToolField(tool)
   if (field !== undefined) {
     const path = fieldOf(input, field)
     if (typeof path !== 'string' || path === '') return ALLOW
@@ -93,7 +83,7 @@ export function memoryToolDecision(
     if (forms.some((form) => folders.some((folder) => within(form, folder)))) return REFUSE
     return win && forms.some((form) => folders.some((folder) => rewrittenBelow(form, folder))) ? REFUSE : ALLOW
   }
-  if (SHELL_TOOLS.has(tool)) {
+  if (guardedShell(tool) !== undefined) {
     const command = fieldOf(input, 'command')
     if (typeof command !== 'string') return ALLOW
     return commandPatterns(place, platform, fsys).some((pattern) => pattern.test(command)) ? REFUSE : ALLOW

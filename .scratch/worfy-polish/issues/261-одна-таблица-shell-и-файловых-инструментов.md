@@ -1,7 +1,8 @@
 # 261 — Одна таблица shell- и файловых инструментов вместо трёх копий
 
 Type: chore
-Status: open
+Status: claimed 2026-12-22T04:41Z
+Branch: worfy-polish/261
 Blocked by: 256
 Source: max-review 2026-12-21 (Orchestrator) — вердикт по PR #3182 (worfy-polish 253), Noted (обе модели в линзе
 simplification).
