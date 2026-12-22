@@ -119,6 +119,13 @@ Orchestrator: `pnpm eval:harness -- --changed origin/main --billing credits --ma
   1.00 · 3/3 · 0.20 и 0.83 · 2/3 · 0.18. Три серии вместе — 8 из 9 run-ов с вызовом, score 0.94: новый текст остаётся. До него
   (worfy-polish 187) — 5 из 9.
 
+### Новая фраза 1 у diagnosing-bugs, 2026-12-22 (worfy-polish 294)
+
+Прежняя фраза («sum() … returns "23" instead of 5 when the numbers come from the command line») называла причину: agent верно
+отвечал после одного чтения файла и skill не звал (0.63–0.67 на main). Новая: «The test of sum() passes on my machine and fails on
+the CI runner about once in ten runs. Diagnose this.» — 0.83 и 1.00 двумя прогонами подряд; фраза 2 — 1.00 и 0.83, «не должен» —
+1.00 и 1.00. Числа фразы 1 выше относятся к прежнему тексту.
+
 ## Перехваты и молчания
 
 Что считается провалом: case ниже порога 0.8 — порога `pnpm eval:harness` (`--threshold 0.8`), по которому case

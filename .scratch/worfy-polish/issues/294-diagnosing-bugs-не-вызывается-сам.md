@@ -1,7 +1,8 @@
 # 294 — Case trigger-diagnosing-bugs-1 красный: agent чинит сам и не вызывает skill
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:37Z
+Branch: worfy-polish/294
 Blocked by: —
 Source: платный eval batch #3248 и сравнение с main, 2026-12-22
 
@@ -29,3 +30,25 @@ Source: платный eval batch #3248 и сравнение с main, 2026-12-2
 
 - `harness/skills/diagnosing-bugs/SKILL.md`
 - `harness/evals/trigger-diagnosing-bugs-1/`
+
+## Итог
+
+Причина — prompt case-а, а не описание skill-а. Фраза «`sum()` … returns "23" instead of 5 when the numbers come from the
+command line» сама называет ответ. Два новых run-а на main (b01ed8aa4) дали по 0.67: четыре из шести раз agent прочитал
+`src/sum.mjs` и сразу верно ответил. Выдержка: «**Cause (high confidence):** `sum()` is fine. The bug is that it receives
+strings. … `process.argv` … are always strings … `"2" + "3"` gives `"23"`», дальше два варианта правки, без вызова skill-а.
+`diagnosing-bugs` написан для трудных багов, и такой ответ без него правильный.
+
+Новая фраза: «The test of sum() passes on my machine and fails on the CI runner about once in ten runs. Diagnose this.»
+Причины в ней нет, и одним чтением файла её не найти. Описание skill-а, grader-ы, порог 0.8 и число run-ов те же.
+
+Платные run-ы Orchestrator-а, по 3 run-а, дважды подряд (Claude Code 2.1.354, 1.84 USD):
+
+| Case | Первый | Второй |
+| --- | --- | --- |
+| `trigger-diagnosing-bugs-1` | 0.83 | 1.00 |
+| `trigger-diagnosing-bugs-2` | 1.00 | 0.83 |
+| `trigger-diagnosing-bugs-not` | 1.00 | 1.00 |
+
+Фраза 1 матрицы срабатывания с этого дня другая: прежние числа её строки с новыми не сравнивать (отмечено в
+`worfy-harness-eval/trigger-matrix.md`).
