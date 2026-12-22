@@ -607,9 +607,10 @@ draft one; echo "one research.md" >"$I/research.md"
 rh inst "$FIX/filter" install; rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md" "$S/voice-examples.md" "$I/lint.json" | tr '\n' ' ')" = "one SKILL.md one voice-examples.md one lint.json " ] && [ ! -e "$I/previous" ] \
     && ok "install: the first build, nothing to keep" || bad "install first: exit $rc $(cat "$T/err") $(tree "$I")"
+# LC_ALL=C here and below: a UTF-8 locale of macOS sorts lint before SKILL, in ls and in a glob.
 draft two; mkdir -p "$I/check"; echo page >"$I/check/web-1.md"
 rh inst "$FIX/filter" install; rc=$?
-[ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md")" = "two SKILL.md" ] && [ "$(ls "$I/previous" | tr '\n' ' ')" = "SKILL-2026-06-01T00-00-00.md lint-2026-06-01T00-00-00.json voice-examples-2026-06-01T00-00-00.md " ] \
+[ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md")" = "two SKILL.md" ] && [ "$(LC_ALL=C ls "$I/previous" | tr '\n' ' ')" = "SKILL-2026-06-01T00-00-00.md lint-2026-06-01T00-00-00.json voice-examples-2026-06-01T00-00-00.md " ] \
     && [ "$(cat "$I/previous/SKILL-2026-06-01T00-00-00.md")" = "one SKILL.md" ] && [ "$(cat "$I/research.md")" = "one research.md" ] && [ -f "$I/check/web-1.md" ] \
     && ok "install: the files before go to previous/, research.md and check/ stay" || bad "install again: exit $rc $(cat "$T/err") $(tree "$I")"
 draft three
@@ -630,7 +631,7 @@ for n in four five; do draft "$n"; REVIEW_HISTORY_NOW="2026-07-01T00:00:00Z" rh 
 # A failure in the middle: every file before is in previous/ already, and the error is one line.
 draft six; rm "$I/raw/skill/voice-examples.md"; mkdir "$I/raw/skill/voice-examples.md"
 REVIEW_HISTORY_NOW="2026-08-01T00:00:00Z" rh inst "$FIX/filter" install; rc=$?
-[ "$rc" -eq 1 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && [ "$(cat "$I"/previous/*-2026-08-01T00-00-00.* | tr '\n' ' ')" = "five SKILL.md five lint.json five voice-examples.md " ] && ! find "$I" -name '*.tmp' ! -path '*/raw/*' | grep -q . \
+[ "$rc" -eq 1 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && [ "$(LC_ALL=C; cat "$I"/previous/*-2026-08-01T00-00-00.* | tr '\n' ' ')" = "five SKILL.md five lint.json five voice-examples.md " ] && ! find "$I" -name '*.tmp' ! -path '*/raw/*' | grep -q . \
     && ok "install that fails in the middle: every file before was kept first, one line, no temporary file" || bad "install failing: exit $rc $(cat "$T/err") $(tree "$I")"
 rmdir "$I/raw/skill/voice-examples.md"
 if on_windows; then :; else
