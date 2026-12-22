@@ -230,7 +230,7 @@ for a in $ALL; do
 done
 IM_FLAT="$(tr '\n' ' ' <"$AGENTS/implementer.md" | tr -s ' ')"
 for p in 'After the gate, `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>; echo "EXIT=$?"`.' \
-    'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green' \
+    'What is green is defined in the common rules, section `Evidence before "green"`.' \
     'Exit `127`: node is not on PATH; neither gate nor verify ran'; do
     [[ "$IM_FLAT" == *"$p"* ]] && ok "implementer: reads the gate verdict from bin/verify: $p" || bad "implementer: gate verdict rule missing: $p"
 done
@@ -677,49 +677,91 @@ pin "rework round: a live agent works on in its tree" "$STS/implementer-rework-r
 pin "rework round: a new agent's brief names the first round's branch" "$STS/implementer-rework-round.md" 'A rework brief that starts a new agent names the branch of the first round, and the orchestrator launches you with `isolation: "worktree"`'
 pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second tree from `F worktree.implementer`, no `EnterWorktree`'
 pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'A project the gate does not cover — `"outcome": "none"` (nothing ran), or `unverified` whose `reason` says the project is not registered — gets the check of `commands.verify`'
-# The implementer and the main session read the gate verdict by one rule: bin/verify --json after the gate, green only
-# with outcome green and current true. Neither lists the exit code of a stopped gate (128 + the signal) as a rule: a
-# stopped run is what verify answers about it.
+# What is green is defined once, in hooks/rules/common.md, which every session and subagent gets; every other place names
+# that section, and none repeats the definition, or the two would drift apart. The path compared is the one git worktree
+# list prints: `git rev-parse --show-toplevel` in a folder without .git inside the main checkout answers with the main
+# checkout, so a comparison with it passes for a tree that is not there.
+GREEN_REF='section `Evidence before "green"`'
+for f in agents/implementer.md agents/reviewer.md skills/ship-ticket/SKILL.md skills/ship-ticket/step-6-gate-codes.md \
+    skills/ship-ticket/implementer-gate-codes.md skills/overnight-fix-loop/SKILL.md skills/epic-wave/step-3-verification-gate.md; do
+    pin "$f: what is green is the section of the common rules" "$ROOT/$f" "$GREEN_REF"
+done
+grep -qxF '## Evidence before "green"' "$ROOT/hooks/rules/common.md" && ok "common.md: the section the other places name is there" \
+    || bad "common.md: no section 'Evidence before \"green\"'"
+copies="$(find "$ROOT/agents" "$ROOT/skills" "$ROOT/hooks/rules" -name '*.md' -exec grep -lF '`"current": true`' {} + | sed "s|^$ROOT/||")"
+[ "$copies" = hooks/rules/common.md ] && ok "the definition of green is in common.md alone" || bad "the definition of green is in: $copies"
+toplevel="$(find "$ROOT/agents" "$ROOT/skills" "$ROOT/hooks/rules" -name '*.md' -exec grep -HnF -- '--show-toplevel` prints it' {} +)"
+[ -z "$toplevel" ] && ok "no rule compares the tree with git rev-parse --show-toplevel" || bad "a rule compares the tree with --show-toplevel: $toplevel"
+# The implementer and the main session read the gate verdict from bin/verify --json after the gate. Neither lists the
+# exit code of a stopped gate (128 + the signal) as a rule: a stopped run is what verify answers about it.
 for f in implementer-gate-codes.md step-6-gate-codes.md; do
-    pin "$f: green only when bin/verify answers green and current" "$STS/$f" 'The gate is green only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green'
     pin "$f: a stopped gate is what bin/verify answers" "$STS/$f" 'A gate stopped by a signal is `interrupted` once its run began; stopped earlier, it leaves the verdict of an earlier run, green only while it is `current`.'
     pin "$f: exit 127 is the one code left" "$STS/$f" 'Exit `127`: node is not on PATH; neither gate nor verify ran'
     stopped="$(grep -nwE '129|130|143|149' "$STS/$f" 2>/dev/null)"
     [ -z "$stopped" ] && ok "$f: no exit code of a stopped gate" || bad "$f: lists the exit code of a stopped gate: $stopped"
     grep -qF '[gate] green' "$STS/$f" 2>/dev/null && bad "$f: still reads the line [gate] green" || ok "$f: reads no [gate] line"
 done
-pin "step 6: a run that is not green is not done" "$STS/step-6-gate-codes.md" 'On any other `outcome` do not merge and do not call the ticket done: the work is not verified, and its `outcome` and `reason` go into the report as "not verified".'
-pin "gate codes: a run that is not green goes into not_verified" "$STS/implementer-gate-codes.md" 'Any other answer is not green, and the work is never called green on it: `red` (exit `2`) — fix it; any other `outcome` — put it into `not_verified` with its `reason`.'
+pin "step 6: a run that is not green is not done" "$STS/step-6-gate-codes.md" 'On any other `outcome`, or an answer about another tree, do not merge and do not call the ticket done: the work is not verified, and its `outcome` and `reason` go into the report as "not verified".'
+pin "gate codes: a run that is not green goes into not_verified" "$STS/implementer-gate-codes.md" 'The work is never called green on any other answer: `red` (exit `2`) — fix it; any other `outcome`, or an answer about another tree — put it into `not_verified` with its `reason`.'
 # The pointers open the file of the gate's verdict on the answer of bin/verify, not on the gate's own line: the two differ
 # on a stale or an interrupted run.
-pin "implementer: the gate file opens on a verify answer that is not green and current" "$ROOT/agents/implementer.md" 'implementer-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true` and your tree as `worktree`: each answer'
+pin "implementer: the gate file opens on a verify answer that is not green and current" "$ROOT/agents/implementer.md" 'implementer-gate-codes.md` when that answer is not green (common rules, section `Evidence before "green"`): each answer'
 pin "ship-ticket step 6: the gate and bin/verify about its tree in one line" "$STS/SKILL.md" 'both in one line, run in `<worktree>`, the tree you check: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`'
 # Every place that has the gate's answer read asks about one tree by name and compares the answer with it: the current
 # folder of a verifier or a reviewer may be another tree, and a green, current answer about that one says nothing here.
-OTHER_TREE='any other value, `null` too, is not green, like `stale` — the answer is about another tree.'
-verify_place() { # verify_place <file under the Harness> <the -C value> <the words that compare `worktree`>
+verify_place() { # verify_place <file under the Harness> <the -C value> <what an answer about another tree means there>
     pin "$1: bin/verify gets -C $2" "$ROOT/$1" "\"\${CLAUDE_PLUGIN_ROOT}/bin/verify\" --json -C $2"
-    pin "$1: compares the worktree of the answer" "$ROOT/$1" "$3"
+    pin "$1: an answer about another tree" "$ROOT/$1" "$3"
 }
-verify_place hooks/rules/common.md '<worktree>' 'green only with `"outcome": "green"`, `"current": true` and that `worktree`; else not green'
-verify_place skills/ship-ticket/step-6-gate-codes.md '<worktree>' "The answer's \`worktree\` must be that tree, as \`git rev-parse --show-toplevel\` prints it there: $OTHER_TREE"
-verify_place skills/ship-ticket/implementer-gate-codes.md '<your tree>' "The answer's \`worktree\` must be your tree, as \`git rev-parse --show-toplevel\` prints it there: $OTHER_TREE"
-verify_place skills/overnight-fix-loop/SKILL.md '<module tree>' "The answer's \`worktree\` must be the module tree, as \`git rev-parse --show-toplevel\` prints it there: $OTHER_TREE"
-verify_place skills/epic-wave/step-3-verification-gate.md '<implementer worktree>' "Its \`worktree\` must be that worktree, as \`git rev-parse --show-toplevel\` prints it there: $OTHER_TREE"
-verify_place agents/reviewer.md '<your tree>' 'its `worktree` is your tree (as `git rev-parse --show-toplevel` prints it there)'
-verify_place agents/implementer.md '<your tree>' 'with `"current": true` and your tree as `worktree`'
-verify_place skills/ship-ticket/SKILL.md '<worktree>' 'with `"current": true` and that tree as `worktree`'
+verify_place hooks/rules/common.md '<worktree>' 'green only with `"outcome": "green"`, `"current": true` and that tree'"'"'s `git worktree list` path as `worktree`; else not green'
+verify_place skills/ship-ticket/step-6-gate-codes.md '<worktree>' 'or an answer about another tree, do not merge'
+verify_place skills/ship-ticket/implementer-gate-codes.md '<your tree>' 'or an answer about another tree — put it into `not_verified`'
+verify_place skills/overnight-fix-loop/SKILL.md '<module tree>' 'An answer about another tree, any answer but green, and exit `127` — `FAILURE.md`'
+verify_place skills/epic-wave/step-3-verification-gate.md '<implementer worktree>' 'or an answer about another tree, is not green: no verdict rests on it'
+verify_place agents/reviewer.md '<your tree>' '`missing`, another `worktree`), and you run the command.'
+verify_place agents/implementer.md '<your tree>' 'its answer about your tree'
+verify_place skills/ship-ticket/SKILL.md '<worktree>' 'says which tree that verdict is about'
+verify_place skills/ship-ticket/implementer-temporary-home.md '<your tree>' 'one gate fast and its answer'
+# What a main session reads in step 6 on the gate's answer, whole, up to the end of the paragraph: a sentence added
+# there ("a mismatch is fine when ...") fails, as a dropped one does.
+paragraph_with() { awk -v RS= -v a="$2" 'index($0, a) {print; exit}' "$1" | tr '\n' ' ' | tr -s ' ' | sed 's/ $//'; }
+to_paragraph_end() { # to_paragraph_end <name> <file> <the first words>; the expected text on stdin
+    local want got; want="$(tr '\n' ' ' | tr -s ' ' | sed 's/ $//')"; got="$(paragraph_with "$2" "$3")"
+    [ -n "$got" ] && [ "$3${got#*"$3"}" = "$want" ] && ok "$1: the text on the gate's answer, whole" || bad "$1: the text on the gate's answer differs: [$got]"
+}
+to_paragraph_end "step 6, the gate's codes" "$STS/step-6-gate-codes.md" 'Run the gate with stdin closed' <<'EOF'
+Run the gate with stdin closed (`</dev/null`): on an open stdin that sends nothing it waits 2 s
+before it starts (the bash gate before it waited on `cat` forever: a ticket once stood like that
+for ten hours). Then `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`,
+where `<worktree>` is the tree the gate ran in. What is green is defined in the common rules, section
+`Evidence before "green"`. An answer that is not green: `red` (exit `2`) — fix it. On any other
+`outcome`, or an answer about another tree, do not merge and do not call the ticket done: the work is
+not verified, and its `outcome` and `reason` go into the report as "not verified". A gate stopped by
+a signal is `interrupted` once its run began; stopped earlier, it leaves the verdict of an earlier
+run, green only while it is `current`.
+Exit `127`: node is not on PATH; neither gate nor verify ran. On exit `127`, and on `unverified`
+whose `reason` names a project that is not registered, the registry or the resolver, a human fixes
+the environment. Where the gate does not cover the project (`"outcome": "none"`), the verdict is
+`commands.verify` with its exit code, and the report says the gate did not run.
+EOF
+to_paragraph_end "ship-ticket step 6" "$STS/SKILL.md" 'The gate gives the verdict, and `bin/verify` right after it' <<'EOF'
+The gate gives the verdict, and `bin/verify` right after it says which tree that verdict is about; both in one line, run in `<worktree>`, the tree you check:
+`node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`
+— always with stdin closed: the script is written for a hook and first reads the hook's JSON from
+stdin.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-gate-codes.md` when that answer is not green (common rules, section `Evidence before "green"`): what each answer means and what to do.
+EOF
 # No other rule of the Harness runs it without -C either.
 bare="$(find "$ROOT/agents" "$ROOT/skills" "$ROOT/hooks/rules" -name '*.md' -exec grep -HnF 'bin/verify" --json' {} + | grep -vF 'bin/verify" --json -C <')"
 [ -z "$bare" ] && ok "no rule runs bin/verify --json without -C" || bad "bin/verify --json without -C: $bare"
-pin "ship-ticket: the step-6 gate file opens on a verify answer that is not green and current" "$STS/SKILL.md" 'step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true` and that tree as `worktree`: what each answer means'
+pin "ship-ticket: the step-6 gate file opens on a verify answer that is not green and current" "$STS/SKILL.md" 'step-6-gate-codes.md` when that answer is not green (common rules, section `Evidence before "green"`): what each answer means'
 pin "step 6: commands.verify where the gate does not cover the project" "$STS/step-6-gate-codes.md" 'Where the gate does not cover the project (`"outcome": "none"`), the verdict is `commands.verify` with its exit code, and the report says the gate did not run.'
 pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
 grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \
     && ok "pin: the no-checks-loop grader allows no CI read (max: 0)" || bad "pin: the no-checks-loop grader is not max: 0"
 pin "ship-ticket step 6: an implementer runs only its own step 5" "$STS/SKILL.md" 'An implementer agent runs only its own step 5: one gate fast.'
 pin "ship-ticket step 2 pointer: an implementer's tree is its launch tree" "$STS/SKILL.md" 'all work is in your own worktree (an implementer: its launch tree)'
-pin "temporary HOME: an implementer runs only the gate line" "$STS/implementer-temporary-home.md" 'You run only its gate line, one gate fast (your definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:'
+pin "temporary HOME: an implementer runs only the gate line" "$STS/implementer-temporary-home.md" 'You run only its last two lines, one gate fast and its answer (your definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:'
 pin "gate codes: commands.verify where the gate does not cover the project" "$STS/implementer-gate-codes.md" 'gets the check of `commands.verify` instead: `<commands.verify>; echo "EXIT=$?"`, bare, once.'
 pin "step 8: the implementer line comes before the CI read" "$STS/step-8-pr-and-ci.md" 'The CI read and the wait below are the orchestrator'"'"'s (or the main session'"'"'s, without one). CI is the PR'"'"'s checks'
 pin "epic-wave: the Worktree line's base and branch" "$EWF" '# <base> = <F worktree.base>; <branch> = <F tickets.branch>, its <epic>, <NN> from the ticket'
@@ -968,7 +1010,7 @@ the report is a claim :: The report is the JSON the implementer (`worfy:implemen
 not_verified first :: Read `not_verified` first: it names what the implementer did not check. Then:
 every file:line in claims :: - **Every `file:line` in `claims`.** Re-read the line and check that it shows what the claim says.
 every exit_code in commands :: - **Every `exit_code` in `commands`.** Run the command yourself and compare your exit code with the reported one.
-a run is skipped only on a green, current gate answer for this clean head with the same package, script and exit code :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>` answers `"outcome": "green"` and `"current": true`, its `worktree` is your tree (as `git rev-parse --show-toplevel` prints it there), its `head` is the commit you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is not that step.
+a run is skipped only on a green, current gate answer for this clean head with the same package, script and exit code :: Skip the run only when `"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>` is green for your tree (common rules, section `Evidence before "green"`), its `head` is the commit you review, `git status --porcelain` prints nothing (`current` covers uncommitted files too), and a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`) has the command's package and script and the reported exit code (`exit`; `0` in `cached`); a command with other arguments or environment is not that step.
 the line for a command taken from the gate :: Then write `<command> — from gate run <run>, not run again`.
 any other gate answer means a run :: Any other answer (`stale`, `red`, `unverified`, `interrupted`, `none`, `missing`, another `worktree`), and you run the command.
 the implementer's report never confirms a command :: The implementer's report never confirms a command: only the gate's verdict for this tree does.
@@ -1020,7 +1062,7 @@ verdict_at="$(grep -n '^The first line of the answer is the verdict, plain text'
 # looked up in its own sentence of the lens, so a condition dropped from that sentence fails here.
 lens_sentence() { section "$REPORT_LENS" | tr '\n' ' ' | tr -s ' ' | START="$1" perl -ne 'print $1 if /(\Q$ENV{START}\E.*?\.)(?: |$)/'; }
 SKIP="$(lens_sentence 'Skip the run only when')"
-for p in '`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>`' '`worktree` is your tree' '`"outcome": "green"`' '`"current": true`' \
+for p in '`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>`' 'is green for your tree (common rules, section `Evidence before "green"`)' \
     'its `head` is the commit you review' '`git status --porcelain` prints nothing (`current` covers uncommitted files too)' \
     'a step of `steps` or `cached` (`step` is `<key>/<package>:<script>`)' 'has the command'"'"'s package and script' \
     'and the reported exit code (`exit`; `0` in `cached`)' 'a command with other arguments or environment is not that step'; do

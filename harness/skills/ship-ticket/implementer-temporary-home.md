@@ -3,14 +3,15 @@
 Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
 
 **Temporary HOME.** With `Temporary HOME: yes` in the brief, run the checks of this step with
-HOME in a temporary folder, by this recipe. You run only its gate line, one gate fast (your
-definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:
+HOME in a temporary folder, by this recipe. You run only its last two lines, one gate fast and its answer
+(your definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:
 ```bash
 H="$(node "${CLAUDE_PLUGIN_ROOT}/hooks/eval-env.cjs" harness-home)"   # the real Harness home, before HOME changes
 T="$(mktemp -d)"; TW="$(cd "$T" && { pwd -W 2>/dev/null || pwd; })"   # TW: the folder as Windows names it (Git Bash)
 : > "$T/.zshenv"; : > "$T/.zprofile"; : > "$T/.zshrc"   # without them zsh -ilc waits for the new-user prompt
 ( export HOME="$T" USERPROFILE="$TW"; <commands.verify> ); echo "EXIT=$?"
 ( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"
+( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree> ); echo "EXIT=$?"   # the HOME of the gate: git reads its ignore rules there
 ```
 `H` is the Harness home as the Harness scripts resolve it — `HARNESS_HOME`, else
 `EVAL_HARNESS_HOME` of an eval run, else `.claude/worfy-harness` in the home folder — read before

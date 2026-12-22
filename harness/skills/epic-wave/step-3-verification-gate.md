@@ -92,22 +92,17 @@ sha=$(git -C <implementer worktree> rev-parse HEAD)          # pr-green-ci: the 
 A mark that fails (`EXIT=1`: no network, `gh` refused) changes no verdict: say it in the wave report
 and set it again later on the same SHA.
 
-The gate's answer is the JSON of `bin/verify --json -C <implementer worktree>` after it. Its
-`worktree` must be that worktree, as `git rev-parse --show-toplevel` prints it there: any other
-value, `null` too, is not green, like `stale` — the answer is about another tree. The gate is
-green only with `"outcome": "green"` and `"current": true` (exit `0`). `red` (exit `2`) — red.
+The gate's answer is the JSON of `bin/verify --json -C <implementer worktree>` after it. What
+is green is defined in the common rules, section `Evidence before "green"`. `red` (exit `2`) — red.
 A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify`
 answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code:
 the verdict is `REJECTED: gate 3 — <the gate's reason line>`. It does not go back to the
 implementer and does not use up a round: the ticket leaves the wave as a `blocked` row with that
 reason, and a human fixes it.
-Any other `interrupted`, `stale`, `unverified` or `missing` is not green: no verdict rests on it and
-the ticket is not merged on it; its `outcome` and `reason` go into the verifier's answer. `none` —
-the gate does not cover the project: `commands.verify` and its exit code decide.
-Without `bin/verify` (an older copy of the plugin) the exit codes decide: green only with `EXIT=0`
-**and** the line `[gate] green (fast): …` in the output (exit code 0 without it means `[gate]
-nothing ran (…)` or an environment that is unavailable, and that is not a check), `2` red, `3` and
-`127` `REJECTED: gate 3 — <line>`, `129`, `130`, `143`, `149` a stopped gate, no verdict.
+Any other `interrupted`, `stale`, `unverified` or `missing`, or an answer about another tree, is not
+green: no verdict rests on it and the ticket is not merged on it; its `outcome` and `reason` go into
+the verifier's answer. `none` — the gate does not cover the project: `commands.verify` and its exit
+code decide.
 
 Then the verifier checks the report by the lens "implementer's report" of agent `worfy:reviewer`
 (section "Lens descriptions" of the agent). The line `e2e: deferred to gate full: <files>` in `not_verified` is not green: those e2e
