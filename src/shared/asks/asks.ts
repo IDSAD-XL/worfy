@@ -264,7 +264,7 @@ export const STOP_REASON_WORDS: Readonly<Record<AutopilotStopReason, string>> = 
   'background-stalled': 'A background task stopped answering',
   'window-too-short': 'The Start window was too short for any Wave',
   'start-cancelled': 'Cancelled while it waited for the Orchestrator',
-  'start-refused': 'Refused once the Orchestrator was free',
+  'start-refused': 'The Run was refused',
   'waits-owner': 'The last Epic of the queue waits for you',
   'main-red': 'main was red, so the stuck Ticket was not continued',
   'turn-hung': "The Orchestrator's turn gave no sign of life",

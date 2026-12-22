@@ -250,7 +250,7 @@ export const AUTOPILOT_STOP_WORDS: Readonly<Record<AutopilotStopReason, string>>
   'user-force-stop': 'force-stopped by the user',
   'app-quit': 'the app quit',
   'start-cancelled': 'cancelled while it waited for the Orchestrator',
-  'start-refused': 'refused once the Orchestrator was free',
+  'start-refused': 'the Run was refused',
   'waits-owner': 'the last Epic of the queue waits for the owner',
   'main-red': 'main was red, so the stuck Ticket was not continued',
   'turn-hung': "the Orchestrator's turn gave no sign of life",

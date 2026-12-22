@@ -37,11 +37,11 @@ const WAIT_WORDS: Readonly<Record<WaitCause, string>> = {
 /** `restart: <after>` as spans.ts makes the reason of a Wait `restart` from its detail (from-journal.ts). */
 const RESTART_AFTER = /^restart: ([a-z]+)$/u
 
-// The stops of a Run that waited for its Orchestrator (worfy-autopilot-queue tickets 07, 18), and of a queue whose
+// The stops of a Run that waited for its Orchestrator or could not begin (worfy-autopilot-queue tickets 07, 18), and of a queue whose
 // last Epic waits for the owner (ticket 21), in words; the other stop reasons are shown as the Journal writes them.
 const STOP_WORDS: Readonly<Record<string, string>> = {
   'start-cancelled': 'start-cancelled: cancelled while it waited for the Orchestrator',
-  'start-refused': 'start-refused: refused once the Orchestrator was free',
+  'start-refused': 'start-refused: the Run was refused',
   'waits-owner': 'waits-owner: the last Epic of the queue waits for the owner',
   'main-red': 'main-red: main was red, so the stuck Ticket was not continued',
   'turn-hung': `turn-hung: the Orchestrator's turn gave no sign of life for ${QUIET_HUNG_MS / 60_000} min`,

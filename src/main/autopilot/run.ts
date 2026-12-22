@@ -4451,9 +4451,7 @@ export class Autopilot {
       console.error(`[autopilot] ${run.projectId}: could not write ${fields.kind} to the journal`, error)
       if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended') return
       try {
-        // Opened anew: a first write that left half a line (a full disk) is ended there, so this one is a line of its own.
-        const journal = this.deps.reopenJournal === undefined ? run.journal : await this.reopen(run.journal.run)
-        await journal.append(fields, epic)
+        await run.journal.append(fields, epic)
       } catch (again) {
         console.error(`[autopilot] ${run.projectId}: could not write ${fields.kind} to the journal the second time`, again)
         run.stopUnwritten = true

@@ -632,8 +632,39 @@ const depsOf = (autopilot: Autopilot): AutopilotDeps => (autopilot as unknown as
 describe('a start that fails after run-started (audit-2026-12-21 ticket 09)', () => {
   it('writes run-stopped with start-refused and the reason: the next start of the app does not continue the Run, and a new one starts', async () => {
     const h = faultRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
-    vi.spyOn(depsOf(h.autopilot), 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
-    expect(await h.start()).toEqual({ refusal: 'the workflow watch cannot open' })
+    const deps = depsOf(h.autopilot)
+    vi.spyOn(deps, 'watchWorkflow').mockRejectedValueOnce(new Error('the workflow watch cannot open'))
+    // The write of run-stopped waits for the test: the start answers only once that line is in the file.
+    const open = deps.journal
+    let write = (): void => undefined
+    let asked = (): void => undefined
+    const written = new Promise<void>((resolve) => (write = resolve))
+    const writing = new Promise<void>((resolve) => (asked = resolve))
+    vi.spyOn(deps, 'journal').mockImplementationOnce(async (start) => {
+      const journal = await open(start)
+      return {
+        run: journal.run,
+        append: async (fields, epic) => {
+          if (fields.kind === 'run-stopped') {
+            asked()
+            await written
+          }
+          await journal.append(fields, epic)
+        },
+      }
+    })
+    const order: string[] = []
+    const started = h.start().then((answer) => {
+      order.push(`answered after ${h.kinds(1).at(-1)}`)
+      return answer
+    })
+    await writing
+    // Time for a start that does not wait to answer.
+    await new Promise((done) => setTimeout(done, 20))
+    expect(order).toEqual([])
+    write()
+    expect(await started).toEqual({ refusal: 'the workflow watch cannot open' })
+    expect(order).toEqual(['answered after run-stopped'])
     expect(h.autopilot.anyRunning()).toBe(false)
 
     const autopilot = h.restartApp()

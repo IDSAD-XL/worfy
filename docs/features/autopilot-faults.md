@@ -146,6 +146,9 @@ app was killed. A cut-off run leaves nothing resumable until it is continued or 
 A start that fails after its `run-started` (the watch of the workflow cannot open, for example) writes `run-stopped` with
 `start-refused` and the error in `message`, so the next start of the app does not continue a run that never began.
 
+A journal line that cannot be written whole (a full disk) is lost alone: when half of it is in the file, the next line
+ends it first and starts on a line of its own.
+
 A `run-stopped` or `run-suspended` that cannot be written is tried once more. When the second write fails too, the run's
 message says "The stop of the Run could not be written to its journal: the next start of worfy may continue the Run": in
 the status line's tooltip, or in the error of the start that failed.
