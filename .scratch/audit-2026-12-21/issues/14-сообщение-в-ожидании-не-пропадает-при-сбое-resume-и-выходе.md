@@ -31,7 +31,9 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
 
 - [ ] Contract test: сообщение отправлено во время resume, resume падает — сообщение первым в очереди на hold.
       До исправления — пропадает (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
 - [ ] Unit test: выход из worfy, пока сообщение в `run.waiting`, — запись живых Session содержит его в `queue.items`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
 - [ ] gate fast зелёный.
 
 ## Тесты
