@@ -166,8 +166,6 @@ if (bash && !cmd.trim()) ok()
 // commands), not calls.
 const noHeredoc = cmd.replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?^\s*\1\s*$/gm, " <<data>> ")
 
-const unquoted = noHeredoc.replace(/'[^']*'/g, " ").replace(/"[^"]*"/g, " ")
-
 // The leading word of the command — skipping environment assignments and wrappers.
 const leadingWord = (s) => {
     for (const t of s.trim().split(/\s+/)) {
@@ -183,14 +181,6 @@ const leadingWord = (s) => {
 const TEXT_ONLY =
     /^(grep|rg|ack|ag|cat|echo|printf|sed|awk|less|head|tail|find|jq|wc|diff|comm|bat|column|sort|uniq)$/
 const textual = TEXT_ONLY.test(leadingWord(noHeredoc))
-
-// `git -C <path>` and `git -c k=v` do not change the nature of the action — strip them.
-const normalizeGit = (s) =>
-    s
-        .replace(/\bgit\s+((?:-C\s+\S+|-c\s+\S+|--git-dir=\S+|--work-tree=\S+)\s+)+/g, "git ")
-        .replace(/[ \t]+/g, " ")
-
-const segments = (s) => s.split(/;|&&|\|\||\||\n/)
 
 // --- 0. Codex: an interactive shell of an agent of the Harness ------------------
 // A command whose first stage reads the session's input as commands: a shell, a language
@@ -248,49 +238,60 @@ const HOWTO =
     "`git stash list --format='%H %gs'` and bring it back with `git stash apply <sha>`.\n" +
     "If the edits really must be thrown away — tell the user so and give the command to them."
 
-const WIPES_ALL = (a) => a === "." || a === "./" || a === "*"
+// `:/` is the root of the repository, from any folder of it.
+const WIPES_ALL = (a) => [".", "./", "*", ":/", ":/."].includes(a)
 
-const inspect = (form) => {
-    for (const seg of segments(form)) {
-        const t = seg.trim().split(/\s+/).filter(Boolean)
-        if (t[0] !== "git") continue
-        const sub = t[1]
-        const args = t.slice(2)
+// Programs that hand a quoted word to a shell, here or on another machine: `ssh pc 'cd x && git …'`, `cmd /c "…"`.
+const RUNS_QUOTED = /^(ssh|docker|podman|pwsh|powershell|cmd|wsl|fish)$/
 
-        if ((sub === "checkout" || sub === "restore") && args.some(WIPES_ALL))
-            return (
-                "`git " +
-                sub +
-                "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
-            )
-
-        if (sub === "reset" && args.some((a) => a === "--hard"))
-            return "`git reset --hard` wipes both the index and the working tree."
-
-        if (sub === "clean" && args.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a)))
-            return "`git clean` with the force flag deletes untracked files irreversibly."
-
-        if (sub === "stash") {
-            const first = args[0]
-            if (first === "pop" || first === "drop")
-                return (
-                    "The stash stack is shared with all worktrees: `" +
-                    first +
-                    "` may take someone else's entry."
-                )
-            const BARE = ["-u", "--include-untracked", "-k", "--keep-index", "-a", "--all", "save"]
-            if (!first || BARE.includes(first))
-                return "A bare `git stash` puts an unnamed entry onto the stack shared by all worktrees."
+// The reason a simple command (its words past keywords and wrappers) destroys uncommitted work, or null. firstOf reads
+// the line with the shared lexer: quoted text is one word, and a subshell, an `if`, a `$( … )`, a shell's -c script and
+// eval's words are read as commands; so is each word with a space of a RUNS_QUOTED program. Not pastWrappers, runOf or
+// firstOf's `wide` here: they read constants the top level has not reached yet, and the hook would die before any
+// section judged the command.
+// Not read, as lexical as the rest of the guard: sudo, a program named through a variable, a heredoc fed to a shell.
+function destroysWork(w) {
+    const prog = programName(w[0] ?? "")
+    if (RUNS_QUOTED.test(prog)) {
+        for (const word of w.slice(1)) {
+            const found = /\s/.test(word) ? firstOf(word, destroysWork, false) : null
+            if (found) return found
         }
+        return null
+    }
+    if (prog !== "git") return null
+    // git's own options before the subcommand, as gitPush skips them
+    let i = 1
+    while (i < w.length && w[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(w[i]) ? 2 : 1
+    const sub = w[i]
+    const args = w.slice(i + 1)
+
+    // `restore --staged` without --worktree only takes files off the index: the edits stay. In a cluster of short
+    // options (`-qS`) the letters after `s` are its value, a tree, not options. git takes `--work` for --worktree too.
+    const has = (long, short) => args.some((a) => a === long || short.test(a))
+    const indexOnly = sub === "restore" && has("--staged", /^-[pqW]*S/) && !has("--worktree", /^-[pqS]*W|^--w/)
+    if ((sub === "checkout" || sub === "restore") && !indexOnly && args.some(WIPES_ALL))
+        return "`git " + sub + "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
+
+    if (sub === "reset" && args.includes("--hard")) return "`git reset --hard` wipes both the index and the working tree."
+
+    if (sub === "clean" && args.some((a) => a === "--force" || /^-[a-zA-Z]*f/.test(a)))
+        return "`git clean` with the force flag deletes untracked files irreversibly."
+
+    if (sub === "stash") {
+        const first = args[0]
+        if (["pop", "drop", "clear"].includes(first))
+            return "The stash stack is shared with all worktrees: `" + first + "` may take someone else's entry."
+        const BARE = ["-u", "--include-untracked", "-k", "--keep-index", "-a", "--all", "save"]
+        const named = args.some((a) => /^(-[a-zA-Z]*m|--message(=|$))/.test(a))
+        if (!first || BARE.includes(first) || (first === "push" && !named))
+            return "A bare `git stash` puts an unnamed entry onto the stack shared by all worktrees."
     }
     return null
 }
 
-const forms = textual ? [normalizeGit(unquoted)] : [normalizeGit(noHeredoc), normalizeGit(unquoted)]
-for (const form of forms) {
-    const why = inspect(form)
-    if (why) deny(why + HOWTO, "uncommitted-work")
-}
+const destroys = firstOf(cmd, destroysWork, false)
+if (destroys) deny(destroys + HOWTO, "uncommitted-work")
 
 // --- 2. A pipe that eats the exit code ----------------------------------------
 // Filtering long output is right and necessary — the context is not unlimited. The only thing
@@ -986,7 +987,8 @@ const capLines = (text, max) => {
 // `bodies` holds the bodies, data and not calls.
 function flattenHeredocs(src) {
     const bodies = []
-    const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
+    // the tag may be `\EOF` or hold a dash ('END-MD')
+    const HEREDOC = /<<-?[ \t]*\\?(['"]?)(\w[\w-]*)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
     const flat = src.replace(HEREDOC, (_m, _q, _tag, rest, body) => {
         bodies.push(body)
         return " " + rest
