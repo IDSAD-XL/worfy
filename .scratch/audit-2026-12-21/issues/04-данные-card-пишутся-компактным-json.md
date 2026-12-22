@@ -1,7 +1,8 @@
 # 04 — Данные Card пишутся тем же компактным JSON, по которому считается предел 1 MB
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:21Z
+Branch: audit-2026-12-21-04
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
 
@@ -27,9 +28,12 @@ Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
 
 ## Готово, когда
 
-- [ ] Contract test: значение глубиной 5000 уровней в пределах 1 MB записано; файл на диске не больше 1 MB + перевод
-      строки. До исправления — десятки MB (записано в PR).
+- [ ] Contract test: значение глубиной 300 уровней в пределах 1 MB записано; файл на диске не больше 1 MB + перевод
+      строки. До исправления — десятки MB (записано в PR). Значение глубже 2000–3000 уровней `cardDataSchema` отвергает
+      до записи.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-data.test.ts test/unit/json-file.test.ts` exit 0 · mac - · f48362d9aa1c29fb4ef98de60b654007da73b41a
 - [ ] Unit test `writeJsonFile`: без опции файл с отступами, как раньше; с опцией — компактный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-data.test.ts test/unit/json-file.test.ts` exit 0 · mac - · f48362d9aa1c29fb4ef98de60b654007da73b41a
 - [ ] Данные Card, записанные старой версией (с отступами), читаются; gate fast зелёный.
 
 ## Тесты
@@ -43,3 +47,17 @@ Source: [spec.md](../spec.md), раздел «Cards», находка cards-1
 - `src/main/storage/json-file.ts` — `writeJsonFile`, опция компактной записи
 - `test/contract/card-data.test.ts` — новый test
 - `test/unit/json-file.test.ts` — test-ы записи JSON
+
+## Итог
+
+- PR #3218. `writeJsonFile` получил опцию `compact`, с ней пишет только `CardDataStore.set`; остальные файлы worfy
+  по-прежнему с отступами. Файл данных Card — компактный JSON и перевод строки.
+- Замер: 300 уровней и 450 000 чисел — 900 601 байт компактного JSON, с отступами было 272 431 802. Значение из
+  contract test-а до исправления занимало на диске 60 681 803 байта.
+- Пункт 1 «Готово, когда» переписан с 5000 уровней на 300: значение в 5000 уровней до записи не доходит. Рекурсивная
+  проверка `cardDataSchema` падает с `RangeError` (2000 уровней проходят, 3000 — нет; замер под Node из Electron), на
+  диск ничего не пишется. Предел и его проверка — вне границ ticket-а; понятный отказ на таком значении — отдельный
+  ticket.
+- Первый gate fast (на f48362d9a) был красным: 5 test-ов в 4 файлах, которых правка не касается. Три файла отдельно
+  зелёные, `test/contract/status-by-app-env.test.ts` падал из-за `WORFY_STATUS_BY_APP` в окружении shell-а. Ответ
+  повторного gate на head-е PR — в описании PR, поэтому у пункта 3 здесь нет строки evidence.
