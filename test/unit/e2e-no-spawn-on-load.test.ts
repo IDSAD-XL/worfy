@@ -490,7 +490,7 @@ const inRepo = (path: string): string => relative(REPO, path).replace(/\\/g, '/'
 const STARTED_ON_LOAD_ON_PURPOSE: Record<string, { why: string; calls: string[] }> = {
   'test/contract/link-access.test.ts': {
     why: 'git, which every system of the tests has (the app needs it), builds the repositories of the file at its top level',
-    calls: ["git(repo, 'init', '-q')", "git(repo, 'add', '.')", "git(repo, 'commit', '-q', '-m', 'init')", "git(second, 'init', '-q')", "git(second, 'add', '.')", "git(second, 'commit', '-q', '-m', 'init')"],
+    calls: ["git(template, 'init', '-q')", "git(template, 'add', '.')", "git(template, 'commit', '-q', '-m', 'init')", "git(second, 'init', '-q')", "git(second, 'add', '.')", "git(second, 'commit', '-q', '-m', 'init')"],
   },
   'test/contract/statusline-bridge.test.ts': {
     why: 'tool() is a spawnSync of /bin/sh, which returns the error where there is no /bin/sh instead of throwing it',
@@ -522,9 +522,9 @@ describe('a process started while a module of test/e2e or test/contract loads', 
   })
 
   it.each<[string, { path: string; use: string }, boolean]>([
-    ['a listed call in its file is on purpose', { path: 'test/contract/link-access.test.ts', use: "12: git(repo, 'init', '-q')" }, true],
+    ['a listed call in its file is on purpose', { path: 'test/contract/link-access.test.ts', use: "12: git(template, 'init', '-q')" }, true],
     ['another call in a listed file is not', { path: 'test/contract/link-access.test.ts', use: "12: execSync('git init')" }, false],
-    ['a listed call in another file is not', { path: 'test/contract/terminal.test.ts', use: "12: git(repo, 'init', '-q')" }, false],
+    ['a listed call in another file is not', { path: 'test/contract/terminal.test.ts', use: "12: git(template, 'init', '-q')" }, false],
   ])('the list of processes started on purpose: %s', (_name, site, listed) => {
     expect(onPurpose(site)).toBe(listed)
   })
