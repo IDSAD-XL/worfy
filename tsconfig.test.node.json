@@ -49,6 +49,7 @@
     "src/renderer/session/row-window.ts",
     "src/renderer/integrations/cost.ts",
     "test/app-url.ts",
+    "test/no-masking.ts",
     "test/autopilot-invariants.ts",
     "test/big-transcript.ts",
     "test/claude-home-legacy.ts",

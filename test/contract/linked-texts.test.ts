@@ -33,6 +33,7 @@ vi.mock('electron', () => ({
 
 /** Made-up values, put together at run time, so no file of the repository holds a key-shaped string. */
 const TOKEN = ['ghp', 'R8kT'.repeat(9)].join('_')
+const fence = (word: string): string => ['-----', word, ' PRIVATE', ' KEY-----'].join('')
 /** A word no detector finds: hidden by hand in the Session's table alone. */
 const BY_HAND = 'Nightjar'
 const PROJECT = 'demo-00000011'
@@ -195,7 +196,7 @@ describe('the Asks of a Project', () => {
   })
 
   it('every other Ask with words of the agent, a Ticket or an error in it is masked too', async () => {
-    const turn: ProductTurn = { topic: `Plan ${BY_HAND}`, lastMessage: `-----BEGIN PRIVATE KEY-----\nline-one\n\nline-two\nline-three\n-----END PRIVATE KEY-----\nDone with ${TOKEN}`, turnEndedAt: 5, subagents: 0, background: 0, ownerMessageAt: null, archived: false }
+    const turn: ProductTurn = { topic: `Plan ${BY_HAND}`, lastMessage: `${fence('BEGIN')}\nline-one\n\nline-two\nline-three\n${fence('END')}\nDone with ${TOKEN}`, turnEndedAt: 5, subagents: 0, background: 0, ownerMessageAt: null, archived: false }
     const run = { id: 'run-1', epic: 'demo', stop: { reason: 'turn-error' as const, at: 1, detail: `API said ${TOKEN}` } }
     const ticket: Ticket = { epic: 'demo', num: 4, slug: 's', title: 'T', statusRaw: 'blocked', state: 'blocked', statusAt: null, waits: 'owner', blockedReason: null, question: `Is ${TOKEN} live?`, pr: null, blockedRaw: null, blockedNums: [], blockedParsed: true, files: [], filesListed: true, fromBranch: null }
     const lastRun = { id: 'l', plannedAt: 1, startedAt: 1, endedAt: 2, outcome: { kind: 'error', reason: `no ${TOKEN}` } }
@@ -220,7 +221,7 @@ describe('the Asks of a Project', () => {
     })
     expect(await texts(WINDOW)).toMatchObject({
       'session-error': `${BY_HAND} refused ${TOKEN}`,
-      'product-session': `Plan ${BY_HAND}: -----BEGIN PRIVATE KEY----- line-one line-two`,
+      'product-session': `Plan ${BY_HAND}: ${fence('BEGIN')} line-one line-two`,
       ticket: `Is ${TOKEN} live?`,
       'schedule-paused': `no ${TOKEN}`,
     })
@@ -340,6 +341,8 @@ describe('a notification', () => {
     expect(there).toBe(`${'x'.repeat(140)} ‹API_KEY_1›`)
     live.get(ID)!.masker.maskPiece('one\n  two', ID)
     expect(tell(result('say one\n  two'))).toEqual(['say one two', 'say ‹SECRET_2›'])
+    // The JSON of a call escapes the line break: the value is found before.
+    expect(tell(permission({ text: 'one\n  two' }, 'mcp__x'))[1]).toBe('Needs permission: mcp__x {"text":"‹SECRET_2›"}')
   })
 
   it('is not masked at all while no Linked machine gets it', () => {

@@ -220,7 +220,8 @@ reason under the list. **Claude memory** is the panel of [Settings → Claude me
 
 #### On a Linked machine
 
-A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to. With read-only
+A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to, their texts
+masked ([Masking](masking.md)). With read-only
 access every answer in Needs you is inactive, with the reason as its tooltip. Instructions and Claude memory are the
 files of the Machine worfy runs on: such a window shows neither, says why in each block, and asks nothing. Results
 shows the pictures of that Machine, and the tab Pinned Card shows its Card, but Pin, Pin a Card and Unpin are inactive

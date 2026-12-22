@@ -123,6 +123,8 @@ The Machine of a Project decides what to notify about and hands each note to two
 - A note goes to a Linked machine that is connected now and has access: "Linked machines can work with my Projects" on, and its
   own level `read` or `all`. Read-only access gets the notes. A Machine that is not connected misses the note, and nothing is
   kept for it.
+- The note of a Session goes there with placeholders in place of the values Masking hides, and is shown here with the
+  values ([Masking](masking.md), "Masking").
 - Every Machine shows a note by its own rules: the focus of its own window, its own 10 seconds, its own system's Focus mode.
 - A click acts on the Machine where it was made: that Machine's window rises and opens the Session among the Projects of the other
   Machine.

@@ -458,7 +458,7 @@ describe('ScheduleScheduler: worfy was closed, the Mac slept', () => {
     startScheduler()
     await vi.advanceTimersByTimeAsync(0)
     expect(history(id)[0]?.outcome).toEqual({ kind: 'interrupted' })
-    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old' }])
+    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old', root: `/projects/${PROJECT}` }])
     // No second run of that date, and its worktree stays as it was.
     expect(starts).toEqual([])
     expect(history(id)).toHaveLength(1)
@@ -621,7 +621,7 @@ describe('ScheduleScheduler: a run a restart cut off (worfy-schedules ticket 16;
     expect(asked).toEqual([])
     expect(sessions).toEqual([])
     expect(history(id)[0]?.outcome).toEqual({ kind: 'interrupted' })
-    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old' }])
+    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old', root: `/projects/${PROJECT}` }])
   })
 
   it('a millisecond short of its 2 hours, the run still goes on', async () => {
@@ -641,7 +641,7 @@ describe('ScheduleScheduler: a run a restart cut off (worfy-schedules ticket 16;
     await vi.advanceTimersByTimeAsync(0)
     expect(sessions).toEqual([])
     expect(history(id)[0]?.outcome).toEqual({ kind: 'interrupted' })
-    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old' }])
+    expect(notes).toEqual([{ title: 'nightly-audit', body: INTERRUPTED_BODY, sessionId: 'session-old', root: `/projects/${PROJECT}` }])
     expect(awake.started).toBe(0)
   })
 
@@ -813,7 +813,7 @@ describe('ScheduleScheduler: 2 hours, three failures', () => {
     await vi.advanceTimersByTimeAsync(TIMEOUT_GRACE_MS / 2)
     expect(session?.closed).toBe(true)
     expect(history(id)[0]?.outcome).toEqual({ kind: 'timed-out' })
-    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1', root: `/projects/${PROJECT}` }])
     expect(awake.held).toBe(0)
   })
 
@@ -913,7 +913,7 @@ describe('ScheduleScheduler: Run now (worfy-schedules ticket 08)', () => {
     await vi.advanceTimersByTimeAsync(TIMEOUT_GRACE_MS)
     expect(session?.closed).toBe(true)
     expect(history(id)[0]).toMatchObject({ kind: 'run now', outcome: { kind: 'timed-out' } })
-    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+    expect(notes).toEqual([{ title: 'nightly-audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1', root: `/projects/${PROJECT}` }])
     expect(awake.held).toBe(0)
   })
 
