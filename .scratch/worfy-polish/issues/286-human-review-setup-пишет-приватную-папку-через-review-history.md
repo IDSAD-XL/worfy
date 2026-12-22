@@ -28,6 +28,9 @@ Skill `human-review-setup` велит агенту писать в `<Harness hom
 3. Защита не расширяется: guard и approval policy (`harness/lib/protected-areas.cjs`, `auto-approve/roots.ts`) не
    меняются. Открыть в них эту папку — решение владельца, здесь его нет.
 
+4. Grader-ы `human-review-setup-full` и `human-review-setup-short-history` видят вызов script-а, названного через переменную
+   (`"$H" put …`), а не только по его полному имени (разбор PR #3261).
+
 ## Готово, когда
 
 - [ ] Test: каждое имя списка пишется; имя вне списка, `..`, абсолютный путь и symlink — отказ, на диске ничего нет.
