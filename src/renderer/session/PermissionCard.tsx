@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
 import type { CanvasToolName } from '../../shared/canvas/tools'
+import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
@@ -10,14 +11,18 @@ import { useSessionLog } from './store'
 // A permission request in the transcript (ticket 21, BRIEF.md Screen 2): what is asked about, its
 // input — a Bash command monospaced and whole — and a button per option the Vendor offers, in its
 // order (worfy-multi-vendor ticket 14; Claude: Allow / Always allow / Deny; Codex: Accept, Accept for
-// this Session, Decline, Decline and stop the turn). The input is read by its shape, not by the
-// Vendor (ticket 25): one that names a command and the folder it runs in shows the command whole and
-// the folder under it; one that lists file changes shows the files, one per line, a file the change
-// moves as `<from> → <to>` (worfy-polish ticket 266). The answer — the option's id — goes to main
-// with `agent.permission`; once the request is resolved (answered here, or refused by Interrupt or by
-// closing the Session) the card says how and its buttons are gone. An option of kind `allow_always`
-// covers what its label names (Claude: this command, file, host or tool;
-// Codex: the subject) until the end of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
+// this Session, Decline, Decline and stop the turn). The input is read by the tool it is of: a shell tool of
+// Claude Code and Codex's `commandExecution` show the command whole, the folder of the latter under it; Codex's
+// `fileChange` shows the files, one per line, a file the change moves as `<from> → <to>` (worfy-polish ticket 266); any
+// other tool, one of an MCP server with the same field names too, shows its whole input as JSON. Under the input stands
+// what else the person allows with it (accessNotes): a shell call that asks to run outside the sandbox or in the
+// background, the domains it asks the sandbox to open (worfy-polish ticket 282), the host and protocol of a Codex request
+// for network access, the files a change deletes (ticket 284), each field worfy does not know. Whatever names what is
+// allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
+// The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
+// refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
+// `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
+// of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
 // the Project's list in Project settings, and the card says so.
 //
@@ -82,7 +87,7 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
   const option = request.options.find((each) => each.id === resolution)
   if (option === undefined) return resolution
   if (proposalOf(request) !== null) return PROPOSAL_RESOLVED[option.kind]
-  return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${request.productWrite.folder}` : RESOLVED[option.kind]
+  return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${visible(request.productWrite.folder)}` : RESOLVED[option.kind]
 }
 
 /**
@@ -93,20 +98,24 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
 function alwaysTooltip(request: PermissionRequestEvent): string {
   return request.productWrite === undefined
     ? 'Until this Session ends'
-    : `Product Session may write in ${request.productWrite.folder} from now on; remove the folder in Project settings`
+    : `Product Session may write in ${visible(request.productWrite.folder)} from now on; remove the folder in Project settings`
 }
 
 const fields = (input: unknown): Record<string, unknown> | null => (typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : null)
 
+/** Claude Code's tools that run a shell command: SHELL_TOOLS of src/main/agent/tool-targets.ts. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Monitor'])
+
 /**
- * The command a request would run, and the folder it runs in: Bash's command (no folder), or the
- * command of an input that names its folder (`cwd`, a string or null); null for any other request.
+ * The command a request would run, and the folder it runs in: a shell tool's command (no folder), or Codex's, whose
+ * input names its folder (`cwd`, a string or null); null for any other request. By the tool, not by the shape alone: a
+ * tool of an MCP server may take the same fields and others beside them, and its whole input is shown.
  */
 function commandOf(toolName: string, input: unknown): { command: string; cwd: string | null } | null {
   const record = fields(input)
   if (record === null || typeof record.command !== 'string') return null
-  if (toolName === 'Bash') return { command: record.command, cwd: null }
-  if (!('cwd' in record) || (record.cwd !== null && typeof record.cwd !== 'string')) return null
+  if (SHELL_TOOLS.has(toolName)) return { command: record.command, cwd: null }
+  if (toolName !== 'commandExecution' || !('cwd' in record) || (record.cwd !== null && typeof record.cwd !== 'string')) return null
   return { command: record.command, cwd: typeof record.cwd === 'string' && record.cwd !== '' ? record.cwd : null }
 }
 
@@ -124,12 +133,6 @@ function proposalOf(request: PermissionRequestEvent): ProfileProposal | null {
   if (typeof field !== 'string' || typeof reason !== 'string' || (proposed !== null && typeof proposed !== 'string')) return null
   return { field, current, proposed, reason }
 }
-
-/** Control, format (bidi among them) and line-separator characters: drawn as nothing, or reordering what follows. */
-const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
-
-/** A text with each hidden character spelled out as \uXXXX, so the card shows every character it holds. */
-const visible = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
 
 /** A Profile value as the card shows it: JSON, so "" and null differ, with every hidden character spelled out. */
 const jsonValue = (value: unknown): string => visible(JSON.stringify(value) ?? String(value))
@@ -197,27 +200,82 @@ function ProposalRows({ proposal }: { proposal: ProfileProposal }) {
 }
 
 /**
- * The files a request would change, in its order, each with the place the change moves it to (Codex's `kind.move_path`):
- * an input whose `changes` each name a `path`; null for any other request.
+ * The files a Codex file change would change, in its order, each with the place the change moves it to (`kind.move_path`):
+ * an input whose `changes` each name a `path`; null for any other request. A path is one line, whatever characters it holds.
  */
-function filesOf(input: unknown): string[] | null {
+function filesOf(toolName: string, input: unknown): string[] | null {
+  if (toolName !== 'fileChange') return null
   const changes = fields(input)?.changes
   if (!Array.isArray(changes) || changes.length === 0) return null
   const files = changes.map((change) => {
     const path = fields(change)?.path
     const movePath = fields(fields(change)?.kind)?.move_path
-    return typeof path === 'string' && typeof movePath === 'string' ? `${path} → ${movePath}` : path
+    if (typeof path !== 'string') return null
+    return typeof movePath === 'string' ? `${visible(path)} → ${visible(movePath)}` : visible(path)
   })
-  return files.every((file): file is string => typeof file === 'string') ? files : null
+  return files.every((file) => file !== null) ? files : null
 }
 
 /** What a request's input shows: the command whole, the files one per line, else the input as JSON. */
 function permissionInputText(toolName: string, input: unknown): string {
   const command = commandOf(toolName, input)
-  if (command !== null) return command.command
-  const files = filesOf(input)
+  if (command !== null) return visibleLines(command.command)
+  const files = filesOf(toolName, input)
   if (files !== null) return files.join('\n')
-  return JSON.stringify(input, null, 2) ?? String(input)
+  return visibleLines(JSON.stringify(input, null, 2) ?? String(input))
+}
+
+/** The domains a shell call asks the sandbox to open: each entry of its `allowed_domains`; one of a form worfy does not know, as JSON. */
+function domainsOf(value: unknown): string[] {
+  if (value === undefined || value === null) return []
+  return (Array.isArray(value) ? value : [value]).map((domain) => (typeof domain === 'string' ? visible(domain) : jsonValue(domain)))
+}
+
+/**
+ * The fields of a command's input the card shows by themselves, or leaves out because they widen nothing: the agent's
+ * description of the call and its time limit. Any other field gets a line of its own (accessNotes).
+ */
+const SHELL_FIELDS: ReadonlySet<string> = new Set(['command', 'description', 'timeout', 'timeout_ms', 'dangerouslyDisableSandbox', 'allowed_domains', 'run_in_background'])
+
+interface AccessNote {
+  testId: string
+  text: string
+}
+
+/** The fields of `record` not in `known`, a line each: what worfy does not know may widen what is allowed. */
+const unknownFields = (record: Record<string, unknown>, known: ReadonlySet<string>): AccessNote[] =>
+  Object.entries(record).flatMap(([name, value]) => (known.has(name) || value === undefined ? [] : [{ testId: 'permission-field', text: `${visible(name)}: ${jsonValue(value)}` }]))
+
+/**
+ * What a request asks for besides what its input shows, a line each:
+ * - a shell call of Claude Code: to run outside the sandbox and in the background (any value but false: a form worfy does
+ *   not know is not hidden), and the domains it asks the sandbox to open;
+ * - a Codex command (approvalAsk of src/main/vendors/codex/approvals.ts): its network access;
+ * - a Codex file change: the files it deletes, which the list of files shows by their path only;
+ * - of a command shown as one, each field worfy does not know. An input shown as JSON has them all.
+ */
+function accessNotes(toolName: string, input: unknown): AccessNote[] {
+  const record = fields(input)
+  if (record === null) return []
+  const asCommand = commandOf(toolName, input) !== null
+  if (toolName === 'commandExecution') {
+    const network = fields(record.network)
+    const named = typeof network?.host === 'string' ? [{ testId: 'permission-network', text: `Network access to ${visible(network.host)} (${visible(String(network.protocol))})` }] : []
+    const known = new Set(['command', 'cwd', ...(named.length > 0 ? ['network'] : [])])
+    return [...named, ...(asCommand ? unknownFields(record, known) : [])]
+  }
+  if (toolName === 'fileChange') {
+    const deleted = (filesOf(toolName, input) ?? []).filter((_file, index) => fields(fields((record.changes as unknown[])[index])?.kind)?.type === 'delete')
+    return deleted.length === 0 ? [] : [{ testId: 'permission-deletes', text: `Deletes: ${deleted.join(', ')}` }]
+  }
+  if (!SHELL_TOOLS.has(toolName)) return []
+  const domains = domainsOf(record.allowed_domains)
+  return [
+    ...((record.dangerouslyDisableSandbox ?? false) === false ? [] : [{ testId: 'permission-unsandboxed', text: 'Asks to run outside the sandbox' }]),
+    ...(domains.length === 0 ? [] : [{ testId: 'permission-domains', text: `Asks the sandbox to open: ${domains.join(', ')}` }]),
+    ...((record.run_in_background ?? false) === false ? [] : [{ testId: 'permission-background', text: 'Runs in the background' }]),
+    ...(asCommand ? unknownFields(record, SHELL_FIELDS) : []),
+  ]
 }
 
 /** How a request was resolved, from the Session's events; null while it is open. */
@@ -270,7 +328,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
               <div className="w-permission__head">
                 <span className="w-permission__title">Permission request</span>
                 <span className="w-permission__tool w-mono" data-testid="permission-tool">
-                  {request.subject}
+                  {command === null ? visible(request.subject) : visibleLines(request.subject)}
                 </span>
               </div>
               {description !== null ? <div className="w-permission__description">{description}</div> : null}
@@ -281,12 +339,17 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
           )}
           {command?.cwd != null ? (
             <div className="w-permission__note w-mono" data-testid="permission-cwd" title="The folder the command runs in">
-              in {command.cwd}
+              in {visible(command.cwd)}
             </div>
           ) : null}
+          {accessNotes(request.toolName, request.input).map((note) => (
+            <div key={note.text} className="w-permission__note w-mono" data-testid={note.testId}>
+              {note.text}
+            </div>
+          ))}
           {request.blockedPath !== null ? (
             <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
-              {request.blockedPath}
+              {visible(request.blockedPath)}
             </div>
           ) : null}
           {open ? (
@@ -302,7 +365,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
                   disabled={sending}
                   {...writeAction(readOnly, () => void answer(option.id), option.kind === 'allow_always' ? alwaysTooltip(request) : undefined)}
                 >
-                  {option.label}
+                  {visible(option.label)}
                 </Button>
               ))}
             </div>

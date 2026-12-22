@@ -269,6 +269,143 @@ describe('the permission card', () => {
     )
   })
 
+  // worfy-polish ticket 284: a name of a file cannot draw a line, or an order of letters, of its own.
+  it('shows a file name with a line break, a bidi override or another hidden character as one line that spells it out, where the file moves to as well', async () => {
+    const changes = [
+      { path: '/work/alpha/a\n/work/alpha/b.md', kind: { type: 'add' }, diff: '' },
+      { path: '/work/alpha/\u202Ec.md', kind: { type: 'update', move_path: '/work/alpha/\u202Edm.d\r\n\u2028\u200B' }, diff: '' },
+    ]
+    const shown = ['/work/alpha/a\\u000A/work/alpha/b.md', '/work/alpha/\\u202Ec.md → /work/alpha/\\u202Edm.d\\u000D\\u000A\\u2028\\u200B']
+    const subject = `${changes[0]!.path}, ${changes[1]!.path} → ${changes[1]!.kind.move_path}`
+    await renderTranscript([request({ toolName: 'fileChange', subject, input: { changes }, blockedPath: '/out\u202Eside', options: CODEX_OPTIONS })])
+    const card = screen.getByTestId('permission-card')
+    expect(within(card).getByTestId('permission-input').textContent).toBe(shown.join('\n'))
+    expect(within(card).getByTestId('permission-tool').textContent).toBe(shown.join(', '))
+    expect(within(card).getByTestId('permission-blocked-path').textContent).toBe('/out\\u202Eside')
+  })
+
+  it('spells out the hidden characters of a command, of its folder and of an input shown as JSON, and keeps their lines and tabs', async () => {
+    const hidden = (toolName: string, input: unknown, subject: string) => request({ toolName, input, subject, requestId: toolName })
+    await renderTranscript([
+      hidden('commandExecution', { command: 'if true; then\n\techo a\r\nfi # \u202E\r', cwd: '/work/\u2066alpha\n' }, 'echo \u202Ea\nb'),
+      hidden('mcp__demo__tool', { text: 'a\u202Eb' }, 'mcp__demo__tool'),
+    ])
+    const [command, other] = screen.getAllByTestId('permission-card')
+    expect(within(command!).getByTestId('permission-input').textContent).toBe('if true; then\n\techo a\r\nfi # \\u202E\\u000D')
+    expect(within(command!).getByTestId('permission-tool').textContent).toBe('echo \\u202Ea\nb')
+    expect(within(command!).getByTestId('permission-cwd').textContent).toBe('in /work/\\u2066alpha\\u000A')
+    expect(within(other!).getByTestId('permission-input').textContent).toBe('{\n  "text": "a\\u202Eb"\n}')
+  })
+
+  it('spells out the hidden characters of the folder «Always allow in <folder>» allows: on the button, in its tooltip and once answered', async () => {
+    const folder = '/work/\u202Eahpla'
+    const shown = '/work/\\u202Eahpla'
+    const always = { id: 'always_allow_folder', label: `Always allow in ${folder}`, kind: 'allow_always' as const }
+    await renderTranscript([request({ toolName: 'Write', subject: 'Write', input: { file_path: `${folder}/a.md` }, productWrite: { path: `${folder}/a.md`, folder }, options: [always] })])
+    const button = screen.getByTestId('permission-always-allow')
+    expect(button.textContent).toBe(`Always allow in ${shown}`)
+    expect(button.getAttribute('title')).toContain(`may write in ${shown} from now on`)
+    emit('s1', { type: 'permission_resolved', requestId: 'req-1', decision: always.id })
+    expect(screen.getByTestId('permission-resolution').textContent).toBe(`Always allowed in ${shown}`)
+  })
+
+  // A tool of an MCP server may take fields of the same names; what else it takes must not be left out.
+  it.each([
+    ['mcp__demo__run', { command: 'ls', cwd: '/work/alpha', host: 'prod.example', sudo: true }],
+    ['mcp__demo__run', { command: 'ls', cwd: null, network: { host: 'one.example', protocol: 'https' } }],
+    ['mcp__demo__patch', { changes: [{ path: 'a.md', mode: '777' }], force: true }],
+    ['WebSearch', { command: 'ls', cwd: '/', query: 'x' }],
+    ['commandExecution', { changes: [{ path: 'a.md' }], command: null }],
+    ['fileChange', { command: 'ls', cwd: '/work/alpha' }],
+  ])("shows the whole input of %s as JSON, though it has the fields of a command or of a file change: %j", async (toolName, input) => {
+    await renderTranscript([request({ toolName, subject: toolName, input })])
+    const shown = screen.getByTestId('permission-input')
+    expect(JSON.parse(shown.textContent ?? '')).toEqual(input)
+    expect(shown.className).not.toContain('w-permission__input--command')
+    expect(screen.queryByTestId('permission-cwd')).toBeNull()
+  })
+
+  it.each(['PowerShell', 'Monitor'])('shows the command of %s whole, as one of Bash; without a command, the input as JSON', async (toolName) => {
+    const view = await renderTranscript([request({ toolName, subject: toolName, input: { command: COMMAND, description: 'x' } })])
+    expect(screen.getByTestId('permission-input').textContent).toBe(COMMAND)
+    view.unmount()
+    const input = { ws: { url: 'wss://events.example.com' }, description: 'x', timeout_ms: 1000 }
+    await renderTranscript([request({ toolName, subject: toolName, input })])
+    expect(JSON.parse(screen.getByTestId('permission-input').textContent ?? '')).toEqual(input)
+  })
+
+  describe('what a request asks for besides its command', () => {
+    const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-network', 'permission-background', 'permission-deletes', 'permission-field']
+    /** The notes of the card of a call, in the order the card shows them. */
+    async function notesOf(toolName: string, input: unknown): Promise<string[]> {
+      const view = await renderTranscript([request({ toolName, input, subject: toolName, options: CODEX_OPTIONS })])
+      const notes = [...view.container.querySelectorAll<HTMLElement>('[data-testid]')].filter((each) => NOTES.includes(each.dataset.testid ?? ''))
+      const texts = notes.map((each) => each.textContent ?? '')
+      view.unmount()
+      return texts
+    }
+    const UNSANDBOXED = 'Asks to run outside the sandbox'
+
+    // worfy-polish ticket 282: the fields of the shell tools (SHELL_FIELDS of src/main/agent/tool-targets.ts).
+    it.each(['Bash', 'PowerShell', 'Monitor'])('%s: running outside the sandbox and every domain it asks to open; nothing without the fields', async (tool) => {
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: true, allowed_domains: ['registry.npmjs.org', '*.example.org:8443'] })).toEqual([
+        UNSANDBOXED,
+        'Asks the sandbox to open: registry.npmjs.org, *.example.org:8443',
+      ])
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: true })).toEqual([UNSANDBOXED])
+      expect(await notesOf(tool, { command: 'npm ci', allowed_domains: ['registry.npmjs.org'] })).toEqual(['Asks the sandbox to open: registry.npmjs.org'])
+      expect(await notesOf(tool, { command: 'npm ci' })).toEqual([])
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: false, allowed_domains: [] })).toEqual([])
+    })
+
+    it('a value of a form worfy does not know is shown, not passed over, and a domain spells out its hidden characters', async () => {
+      expect(await notesOf('Bash', { command: 'npm ci', dangerouslyDisableSandbox: 'true', allowed_domains: 'one.example' })).toEqual([UNSANDBOXED, 'Asks the sandbox to open: one.example'])
+      expect(await notesOf('Bash', { command: 'npm ci', allowed_domains: ['\u202Emoc.live', { host: 'x' }] })).toEqual(['Asks the sandbox to open: \\u202Emoc.live, {"host":"x"}'])
+    })
+
+    it('a shell call: that it runs in the background, and each field worfy does not know; not its time limit or description', async () => {
+      // unscaled: a field of the tool's input the card reads, not a limit of this test
+      const known = { command: 'npm ci', description: 'Install', timeout: 1000, timeout_ms: 1000 }
+      expect(await notesOf('Bash', known)).toEqual([])
+      expect(await notesOf('Bash', { ...known, run_in_background: false })).toEqual([])
+      expect(await notesOf('Bash', { ...known, run_in_background: true })).toEqual(['Runs in the background'])
+      expect(await notesOf('Bash', { ...known, env: { PATH: '/x\u202E' }, cwd: '/', 'a\nb': 1, dangerouslyDisableSandbox: true })).toEqual([
+        UNSANDBOXED,
+        'env: {"PATH":"/x\\u202E"}',
+        'cwd: "/"',
+        'a\\u000Ab: 1',
+      ])
+      // Without a command the whole input is shown as JSON already.
+      expect(await notesOf('Monitor', { ws: { url: 'wss://events.example.com' }, env: {} })).toEqual([])
+    })
+
+    it('a Codex command: each field worfy does not know, a network of another form among them', async () => {
+      const network = { host: 'one.example', protocol: 'https' }
+      expect(await notesOf('commandExecution', { command: 'ls', cwd: null, network, env: 'x' })).toEqual(['Network access to one.example (https)', 'env: "x"'])
+      expect(await notesOf('commandExecution', { command: 'ls', cwd: null, network: 'all' })).toEqual(['network: "all"'])
+    })
+
+    it('a Codex file change: the files it deletes', async () => {
+      const change = (path: string, type: string) => ({ path, kind: { type }, diff: '' })
+      expect(await notesOf('fileChange', { changes: [change('a.md', 'add'), change('b\n.md', 'delete'), change('c.md', 'delete')] })).toEqual(['Deletes: b\\u000A.md, c.md'])
+      expect(await notesOf('fileChange', { changes: [change('a.md', 'add')] })).toEqual([])
+      expect(await notesOf('mcp__demo__patch', { changes: [change('a.md', 'delete')] })).toEqual([])
+    })
+
+    it('the `allowed_domains` of WebSearch filters its results: no note', async () => {
+      expect(await notesOf('WebSearch', { query: 'x', allowed_domains: ['example.com'] })).toEqual([])
+    })
+
+    // worfy-polish ticket 284: the input as approvalAsk of src/main/vendors/codex/approvals.ts puts it.
+    it('a Codex request for network access: the host and the protocol, with a command and without one', async () => {
+      const network = { host: 'one.example', protocol: 'https' }
+      expect(await notesOf('commandExecution', { command: 'curl one.example', cwd: '/work/alpha', network })).toEqual(['Network access to one.example (https)'])
+      expect(await notesOf('commandExecution', { command: null, cwd: null, network: { host: 'one\u202E.example', protocol: 'socks5Tcp' } })).toEqual(['Network access to one\\u202E.example (socks5Tcp)'])
+      expect(await notesOf('commandExecution', { command: 'ls', cwd: '/work/alpha' })).toEqual([])
+      expect(await notesOf('mcp__demo__tool', { network })).toEqual([])
+    })
+  })
+
   it('says so when the request is no longer open', async () => {
     answers['agent.permission'] = () => ({ answered: false })
     await renderTranscript([request()])

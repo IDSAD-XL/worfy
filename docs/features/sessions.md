@@ -370,6 +370,17 @@ The choice is saved per Node. A damaged saved field falls back to its default.
   remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
+The card shows the command of Bash, PowerShell and Monitor whole, and the whole input of any other tool of Claude Code or of
+an MCP server as JSON, also when that input has a field named `command` or `changes`. Under a command stands what else the
+call asks for: "Asks to run outside the sandbox" for one with `dangerouslyDisableSandbox`, "Asks the sandbox to open:
+<domains>" with every entry of its `allowed_domains`, "Runs in the background" for one with `run_in_background`, and
+`<field>: <value>` for each field worfy does not know. A call without them has no such line. The card leaves out the time
+limit of the call (`timeout`, `timeout_ms`), which allows nothing more. A Monitor of a WebSocket has no command, so its
+input shows as JSON. Hidden characters — control,
+format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths, the domains and
+the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
+it wrote it.
+
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
 

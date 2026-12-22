@@ -36,8 +36,10 @@
 // error message of the app-server may carry a whole response body.
 import type { AgentEvent, ContextUsage } from '../../../shared/agent/events'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
+import { visible } from '../../../shared/visible'
 import type { ServerNotification } from './protocol/ts/ServerNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
+import type { FileUpdateChange } from './protocol/ts/v2/FileUpdateChange'
 import type { HookRunSummary } from './protocol/ts/v2/HookRunSummary'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 import type { ThreadTokenUsage } from './protocol/ts/v2/ThreadTokenUsage'
@@ -179,6 +181,12 @@ export function toolUse(item: ThreadItem): Extract<AgentEvent, { type: 'tool_use
   }
 }
 
+/** A change of a file as one line, whatever characters its paths hold; an update that renames the file names both places. */
+function changeLine({ path, kind }: FileUpdateChange): string {
+  const movePath = kind.type === 'update' ? kind.move_path : null
+  return `${kind.type} ${visible(path)}${typeof movePath === 'string' ? ` → ${visible(movePath)}` : ''}`
+}
+
 /** The `tool_result` of a completed tool item: its output, and whether it failed or was declined. */
 export function toolResult(item: ThreadItem): Extract<AgentEvent, { type: 'tool_result' }> | null {
   switch (item.type) {
@@ -194,7 +202,7 @@ export function toolResult(item: ThreadItem): Extract<AgentEvent, { type: 'tool_
       return {
         type: 'tool_result',
         toolUseId: item.id,
-        content: (item.changes ?? []).map((change) => `${change.kind.type} ${change.path}`).join('\n'),
+        content: (item.changes ?? []).map(changeLine).join('\n'),
         isError: item.status !== 'completed',
         parentToolUseId: null,
       }
