@@ -1,7 +1,8 @@
 # 259 — Ответ gate-а в приложении по тем же правилам, что `bin/verify`, и fingerprint в конце run-а
 
 Type: bug
-Status: claimed 2026-12-22T03:34Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: worfy-polish/259
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, Consider: gate.mjs
@@ -42,16 +43,22 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Ep
 
 - [ ] Test: gate run, во время которого файл изменён и возвращён — verdict без `tree`, `bin/verify` отвечает `stale`.
   - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0 · mac - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: green verdict, потом правка файла без commit-а — приложение показывает `none`, не green.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts` exit 0 · mac - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: green verdict и start marker другого run-а — приложение показывает `none`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts` exit 0 · mac - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: на одном tree приложение и `bin/verify` не расходятся в green (green+current ↔ green).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/gate-verify-agreement.test.ts --repeats 9` exit 0 · mac - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Mutant: второй fingerprint в gate убран; проверка `tree` в `state.ts` убрана — test-ы выше красные.
   - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` and `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts` exit 1 with each mutant · mac - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `docs/features/gate-and-github.md` называет второй fingerprint и правило приложения.
   - evidence: commit pass · worfy-polish/259: the app shows a green verdict only while bin/verify calls it current; the gate tells a worktree changed during the run · - - · 39e9b68ff002ab0756043dd841f222a59c68ff1c
+  - evidence: review pass · PR #3246 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 

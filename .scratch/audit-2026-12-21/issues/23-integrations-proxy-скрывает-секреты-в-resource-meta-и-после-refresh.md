@@ -1,7 +1,8 @@
 # 23 — Integrations: proxy скрывает секреты в блоках `resource` и `_meta` и в ошибке после обновления токена
 
 Type: task
-Status: claimed 2026-12-22T02:46Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-23
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Integrations», находки integrations-3, integrations-4
@@ -28,10 +29,13 @@ Source: [spec.md](../spec.md), раздел «Integrations», находки int
 
 - [ ] Contract test: результат с блоком `resource`, в `resource.text` которого токен, — Session видит `[redacted]`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts` exit 0 · mac - · c46af6008dfb31d4da43581ab705ac74ae0a4462
+  - evidence: review pass · PR #3236 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Contract test: токен в `_meta` — `[redacted]`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts` exit 0 · mac - · c46af6008dfb31d4da43581ab705ac74ae0a4462
+  - evidence: review pass · PR #3236 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Contract test: токен обновлён на соединении, ошибка содержит новый токен — `[redacted]`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-proxy.test.ts` exit 0 · mac - · c46af6008dfb31d4da43581ab705ac74ae0a4462
+  - evidence: review pass · PR #3236 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный.
 
 ## Тесты

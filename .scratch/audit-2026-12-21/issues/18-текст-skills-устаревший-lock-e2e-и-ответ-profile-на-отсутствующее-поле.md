@@ -1,7 +1,8 @@
 # 18 — Текст skills: устаревший lock e2e оставлен библиотеке; ответ `profile` на отсутствующее поле назван верно
 
 Type: task
-Status: claimed 2026-12-22T01:31Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-18
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Текст skills и агентов», находки skills-4, skills-5
@@ -31,8 +32,10 @@ Source: [spec.md](../spec.md), раздел «Текст skills и агенто�
   сохраняет lock, lock мёртвого pid и старую пустую папку забирает ровно один ждущий, свежую пустую папку ждут.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/e2e-lock.test.ts --repeats 9` exit 0 · mac - · edccd192efd637074e9b6ded31e070fba6f7a409
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · edccd192efd637074e9b6ded31e070fba6f7a409
+  - evidence: review pass · PR #3221 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test текста: `step-4-land.md` называет exit 4 для отсутствующего поля.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · edccd192efd637074e9b6ded31e070fba6f7a409
+  - evidence: review pass · PR #3221 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный.
 
 ## Тесты

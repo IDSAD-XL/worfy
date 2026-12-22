@@ -1,7 +1,8 @@
 # 256 — "Always allow" для Monitor и других инструментов, которые запускают shell
 
 Type: bug
-Status: claimed 2026-12-22T03:29Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: worfy-polish/256
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по PR #3182 (worfy-polish 253), находки обеих моделей.
@@ -63,24 +64,31 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по PR
   `rm -rf build` спрашивает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 49ca3308b76d7c7471fc2ce0edc88503cb7d584f
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: Monitor с `ws.url` помнится по host-у; Monitor без `command` и без `ws` не получает "Always allow".
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 49ca3308b76d7c7471fc2ce0edc88503cb7d584f
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: подпись WebFetch для `https://github.com@evil.example.org/x` называет `evil.example.org`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 49ca3308b76d7c7471fc2ce0edc88503cb7d584f
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: "Always allow" на Bash `npm test` не пропускает `npm test` с `dangerouslyDisableSandbox: true`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 49ca3308b76d7c7471fc2ce0edc88503cb7d584f
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: после "Always allow this tool" на MCP-инструмент request того же инструмента с `suppressAlwaysAllowRule`
   спрашивает, а не получает запомненный ответ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts --repeats 9` exit 0 · mac - · 49ca3308b76d7c7471fc2ce0edc88503cb7d584f
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Mutant: Monitor снова ключом по имени, флаг sandbox-а выкинут из ключа, gate отвечает из памяти на request с
   запретом — каждый красный в test-ах выше.
   - evidence: test-run pass · 15 mutants, these three among them: each red in `node scripts/vitest-electron.mjs test/unit/claude-permission-options.test.ts test/contract/permissions.test.ts` exit 1 · mac - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `docs/features/sessions.md` описывает Monitor, host в подписи, sandbox и выбор про cwd.
   - evidence: commit pass · worfy-polish/256: Always allow remembers the command of Monitor, names the host, and never answers what must be asked · - - · 5086d48aec93215471b6b6a29cbc3b35ba70c057
+  - evidence: review pass · PR #3245 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 

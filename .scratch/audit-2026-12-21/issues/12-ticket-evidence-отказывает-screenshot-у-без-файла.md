@@ -1,7 +1,8 @@
 # 12 — `bin/ticket evidence` отказывает screenshot-у, файла которого нет
 
 Type: task
-Status: claimed 2026-12-22T02:21Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-12
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находка harness-bin-2
@@ -26,8 +27,10 @@ Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находка h
 
 - [ ] Test: `ticket evidence … screenshot` с путём к несуществующему файлу — exit 2, строка не записана.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0; before the fix the same cases exit 1 · mac - · 4c14a6191424cdd5064889910e84967536abc7d7
+  - evidence: review pass · PR #3227 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: путь к symbolic link — exit 2; к обычному файлу с `--scrub` — exit 0, как сейчас.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0 · mac - · 4c14a6191424cdd5064889910e84967536abc7d7
+  - evidence: review pass · PR #3227 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Прежние случаи `ticket-evidence.test.sh` — без правки ожиданий; gate fast зелёный.
 
 ## Тесты

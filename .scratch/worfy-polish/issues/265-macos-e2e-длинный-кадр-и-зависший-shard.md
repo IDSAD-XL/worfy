@@ -29,9 +29,11 @@ Source: main CI run 50757555497 (после PR #3206) и CI run 50898482567 PR-�
 
 - [ ] В «Итоге» — таблица `max` по 10 или больше run-ам main и вывод из неё.
   - evidence: commit pass · worfy-polish/265: CI names each e2e test as it starts, a stuck macos-e2e run fails in its step, a slow frame tells how busy the machine was · - - · b1b388ed656b22fb3adb18f927ad2f0d80f4ad9f
+  - evidence: review pass · PR #3244 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Причина длинного кадра исправлена, или test внесён в quarantine с этим ticket-ом как владельцем.
 - [ ] Отменённый по времени `macos-e2e` называет test, который шёл последним.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/started-reporter.test.ts test/unit/playwright-json-report.test.ts test/contract/ci-workflow.test.ts` exit 0 · mac - · b1b388ed656b22fb3adb18f927ad2f0d80f4ad9f
+  - evidence: review pass · PR #3244 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный; CI PR-а зелёный.
 
 ## Где в коде

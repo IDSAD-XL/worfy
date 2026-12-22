@@ -1,7 +1,8 @@
 # 270 — Меню Modes само говорит, почему Auto-approval нельзя включить
 
 Type: task
-Status: claimed 2026-12-22T03:36Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: worfy-polish/270
 Blocked by: —
 Source: вопрос владельца 2026-12-22 со screenshot-ом меню: «Почему я не могу выбрать "on" для автоапрув?»
@@ -27,10 +28,13 @@ Source: вопрос владельца 2026-12-22 со screenshot-ом меню
 - [ ] Test: main отвечает `blocked` — текст причины виден в меню без наведения, строки недоступны; сохранённый режим,
       если он не Off, назван.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/modes-menu.test.tsx --repeats 9` exit 0 · mac - · d3c6a08ff996e6b40a679a4f3855ad83c8ae9da6
+  - evidence: review pass · PR #3243 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: причины нет — лишней строки в меню нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/modes-menu.test.tsx --repeats 9` exit 0 · mac - · d3c6a08ff996e6b40a679a4f3855ad83c8ae9da6
+  - evidence: review pass · PR #3243 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `docs/features/orchestrator-modes.md` говорит, где видна причина.
   - evidence: commit pass · worfy-polish/270: the Modes menu says why Auto-approval cannot be chosen · - - · d3c6a08ff996e6b40a679a4f3855ad83c8ae9da6
+  - evidence: review pass · PR #3243 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный; CI PR-а зелёный.
 
 ## Где в коде

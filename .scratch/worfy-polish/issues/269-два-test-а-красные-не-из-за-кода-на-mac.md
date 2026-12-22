@@ -1,7 +1,8 @@
 # 269 — Два test-а краснеют на Mac не из-за кода: окружение Orchestrator-а и предел времени под нагрузкой
 
 Type: task
-Status: claimed 2026-12-22T02:35Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: worfy-polish/269
 Blocked by: —
 Source: gate fast PR #3218, 2026-12-22.
@@ -39,13 +40,17 @@ Source: gate fast PR #3218, 2026-12-22.
 - [ ] `WORFY_STATUS_BY_APP=1 WORFY_SESSION_KIND=product` в окружении — первый test зелёный; mutant, который даёт
       переменную обычной Session, по-прежнему красный.
   - evidence: test-run pass · `WORFY_STATUS_BY_APP=1 WORFY_SESSION_KIND=product node scripts/vitest-electron.mjs test/contract/status-by-app-env.test.ts` exit 0 · mac - · f38a826f0c3ec166474342659ce59d121df286a6
+  - evidence: review pass · PR #3237 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Mutant с квадратичным разбором — второй test красный; 10 прогонов подряд под нагрузкой — зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0, ten runs in a row · mac - · f38a826f0c3ec166474342659ce59d121df286a6
+  - evidence: review pass · PR #3237 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный; CI PR-а зелёный.
 - [ ] Attachments: 10 прогонов подряд под нагрузкой зелёные; mutant, в котором картинка не появляется, красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-input-attach.test.tsx` exit 0, ten runs in a row · mac - · f38a826f0c3ec166474342659ce59d121df286a6
+  - evidence: review pass · PR #3237 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `harness-dependency-cleanup` и `heavy-user-fixture`: лишняя работа убрана, время до и после записано, пределы те же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-dependency-cleanup.test.ts test/unit/heavy-user-fixture.test.ts` exit 0 · mac - · f38a826f0c3ec166474342659ce59d121df286a6
+  - evidence: review pass · PR #3237 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 
 ## Где в коде
 

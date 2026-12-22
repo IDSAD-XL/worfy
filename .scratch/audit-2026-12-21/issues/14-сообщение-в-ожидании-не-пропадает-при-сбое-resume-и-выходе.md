@@ -1,7 +1,8 @@
 # 14 — Сообщение, ждущее старта процесса, не пропадает при сбое resume и при выходе из worfy
 
 Type: task
-Status: claimed 2026-12-22T03:01Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-14
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Session-ы и restart», находки session-2, session-1; masking-2 (не подтверждена, остался устаревший комментарий)
@@ -33,9 +34,11 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
       До исправления — пропадает (записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 · mac - · dede4b43ddf5bbda4960ae9a421e829372830fa0
+  - evidence: review pass · PR #3241 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: выход из worfy, пока сообщение в `run.waiting`, — запись живых Session содержит его в `queue.items`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts` exit 0 · mac - · dede4b43ddf5bbda4960ae9a421e829372830fa0
+  - evidence: review pass · PR #3241 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный.
 
 ## Тесты

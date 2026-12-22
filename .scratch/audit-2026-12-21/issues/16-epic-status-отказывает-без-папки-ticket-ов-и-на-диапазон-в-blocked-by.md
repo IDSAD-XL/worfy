@@ -1,7 +1,8 @@
 # 16 — `epic-status <epic>` отказывает без папки Ticket-ов и на диапазон в `Blocked by`
 
 Type: task
-Status: claimed 2026-12-22T03:29Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-16
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находки harness-bin-1, workflow-5
@@ -27,10 +28,13 @@ LOW, перечитана).
 
 - [ ] Test: `epic-status some-epic` без папки Ticket-ов — exit 1; `epic-status` без аргумента — exit 0, как сейчас.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · d1d414111b0d19f587e5c470b54a3b8132922f85
+  - evidence: review pass · PR #3239 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `preflight --epic some-epic` без папки Ticket-ов — BLOCKED.
   - evidence: test-run pass · `bash harness/bin/tests/preflight.test.sh` exit 0 · mac - · d1d414111b0d19f587e5c470b54a3b8132922f85
+  - evidence: review pass · PR #3239 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `Blocked by: 02-05` — `blockedParsed: false` в `--json`.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · d1d414111b0d19f587e5c470b54a3b8132922f85
+  - evidence: review pass · PR #3239 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Прежние случаи — без правки ожиданий, кроме `epic-status.test.sh:246`, если он проверял именованный Epic (названо
       в PR); gate fast зелёный.
 

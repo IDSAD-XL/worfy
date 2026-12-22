@@ -1,7 +1,8 @@
 # 13 — Reader Ticket-ов читает раздел «Где в коде» по правилам `TICKETS.md`; glob пересекается с файлами
 
 Type: task
-Status: claimed 2026-12-22T02:21Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-13
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Workflow: Ticket-ы и Wave-ы», находки workflow-1, workflow-2, workflow-7
@@ -39,12 +40,16 @@ Source: [spec.md](../spec.md), раздел «Workflow: Ticket-ы и Wave-ы», 
 - [ ] Unit test: раздел из трёх пунктов — read-only пункт с путём `a/b.ts`, пункт с `src/x.ts:12`, пункт с `ready()` —
       даёт `['src/x.ts']`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/waves.test.ts` exit 0 · mac - · c430aabba7ea61d3934e4df7ec0728a8dbc3ed13
+  - evidence: review pass · PR #3234 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: строка `~~~` внутри блока ```` ``` ```` не закрывает его.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/waves.test.ts` exit 0 · mac - · c430aabba7ea61d3934e4df7ec0728a8dbc3ed13
+  - evidence: review pass · PR #3234 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: `filesOverlap('test/quarantine/**', 'test/quarantine/a.ts')` и `('src/*.ts', 'src/a.ts')` — true.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/waves.test.ts` exit 0 · mac - · c430aabba7ea61d3934e4df7ec0728a8dbc3ed13
+  - evidence: review pass · PR #3234 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Contract test: файл Ticket-а временно не читается — Ticket держит прежние файлы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts` exit 0 · mac - · c430aabba7ea61d3934e4df7ec0728a8dbc3ed13
+  - evidence: review pass · PR #3234 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Прежние случаи test-ов — без правки ожиданий; gate fast зелёный.
 
 ## Тесты

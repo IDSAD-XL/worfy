@@ -1,7 +1,8 @@
 # 258 — `bin/verify -C <worktree>` во всех правилах и поле `worktree` в его JSON
 
 Type: bug
-Status: claimed 2026-12-22T03:55Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: worfy-polish/258
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, находка (2) (Sonnet
@@ -50,15 +51,20 @@ medium, Opus low, sceptic подтвердил) и Consider про step 5 implem
 - [ ] Test: `verify --json -C <tree>` из другой папки отдаёт `worktree` этого tree и его outcome; вне git — `worktree:
   null`, outcome `missing`.
   - evidence: test-run pass · `bash harness/bin/tests/verify.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
+  - evidence: review pass · PR #3247 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: каждое место из списка в «Что происходит» содержит `-C` и сравнение `worktree` (test по тексту правил, как
   другие test-ы правил Harness-а).
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
+  - evidence: review pass · PR #3247 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: step 5 `harness/agents/implementer.md` содержит команду verify.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
+  - evidence: review pass · PR #3247 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `common.md` содержит fallback на `commands.verify` для проекта, который gate не покрывает.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
+  - evidence: review pass · PR #3247 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Mutant: поле `worktree` убрано из JSON — test verify красный.
   - evidence: test-run pass · `HARNESS_DIR=<copy without the field> bash harness/bin/tests/verify.test.sh` exit 1, the unchanged copy exit 0 · mac - · 4797d1142a506e47ab5e0682b9a08c6a0ad580ca
+  - evidence: review pass · PR #3247 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 

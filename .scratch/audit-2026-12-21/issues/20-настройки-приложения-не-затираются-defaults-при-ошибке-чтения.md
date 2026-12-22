@@ -1,7 +1,8 @@
 # 20 — Настройки приложения не затираются defaults-ами, когда файл временно не читается
 
 Type: task
-Status: claimed 2026-12-22T02:46Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-20
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Хранение», находка storage-1
@@ -28,8 +29,10 @@ Source: [spec.md](../spec.md), раздел «Хранение», находка
 - [ ] Contract test: чтение бросает EBUSY — `get` отдаёт defaults; `set()` бросает, файл на диске не изменён.
       До исправления — файл перезаписан defaults (записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-settings.test.ts` exit 0; with the store of main: set does not throw and the file holds the defaults plus the change · mac - · e917d037fa1d2353eab5fbcd523a5188aada89f4
+  - evidence: review pass · PR #3232 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Contract test: после того как чтение снова проходит, `get` отдаёт настройки из файла.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-settings.test.ts` exit 0 · mac - · e917d037fa1d2353eab5fbcd523a5188aada89f4
+  - evidence: review pass · PR #3232 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Ожидание test-а на `:910-925` изменено (названо в PR); gate fast зелёный.
 
 ## Тесты

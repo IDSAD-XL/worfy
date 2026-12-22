@@ -1,7 +1,8 @@
 # 22 — Schedules: Resume обнуляет серию ошибок; дата запуска не теряется при выходе и ошибке
 
 Type: task
-Status: claimed 2026-12-22T02:46Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-22
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Schedules», находки schedules-1, schedules-2, schedules-3; [ADR-0118](../../../docs/adr/0118-schedules.md)
@@ -29,10 +30,13 @@ schedules-3 перечитаны).
 
 - [ ] Unit test: три ошибки → пауза → Resume → одна ошибка — Schedule не на паузе; ещё две — на паузе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 4807a82f9f7d3b0f4d5b776111eb8c2387316b4a
+  - evidence: review pass · PR #3233 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: выход во время обработки даты — в истории Missed «worfy closed».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 4807a82f9f7d3b0f4d5b776111eb8c2387316b4a
+  - evidence: review pass · PR #3233 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: `history` бросает после выбора даты — дата не помечена обработанной или есть Missed.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 4807a82f9f7d3b0f4d5b776111eb8c2387316b4a
+  - evidence: review pass · PR #3233 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный.
 
 ## Тесты

@@ -1,7 +1,8 @@
 # 01 — Guard: раздел незакоммиченной работы читает команду общим lexer-ом, `git stash clear` под запретом
 
 Type: task
-Status: claimed 2026-12-22T01:22Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-w1/01
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Guard hook-а Harness», находки harness-hooks-1, harness-hooks-2, harness-hooks-3, harness-hooks-6, harness-hooks-7, harness-hooks-8
@@ -50,12 +51,16 @@ Guard защищает от промахов агента, а не от враж
       `if true; then git reset --hard; fi`, `git --no-pager reset --hard`, `bash -c "git reset --hard"`,
       `git -C "/a b" reset --hard` — получает отказ (exit 2). До исправления они проходят: exit записан в PR.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git stash clear` и `git stash push -u` без `-m` — отказ; `git stash push -m "tag"` — проходит.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git restore --staged .` — проходит; `git checkout -- :/` — отказ.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Test: `git commit -m "x; git stash pop is refused"` — проходит.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0, 273 passed (exit 1 on the code before the change) · mac - · 30396f5c4eb3c174fca8b5f1f812aa45d5a6f586
+  - evidence: review pass · PR #3223 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Прежние случаи `guard-silent.test.sh` — без правки ожиданий; gate fast зелёный.
 
 ## Тесты

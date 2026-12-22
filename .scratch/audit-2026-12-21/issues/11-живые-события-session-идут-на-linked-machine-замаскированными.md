@@ -1,7 +1,8 @@
 # 11 — Живые события Session, side answer и запросы идут на Linked machine замаскированными
 
 Type: task
-Status: claimed 2026-12-22T02:21Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-11
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Masking», находка masking-1
@@ -31,8 +32,10 @@ machine — второй компьютер того же владельца —
 - [ ] Contract test: Session с замаскированным значением в таблице; живое событие с этим значением на удалённом клиенте
       содержит placeholder, на локальном — значение. До исправления — значение на обоих (записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · b758149403403d8de7d38c02025d5a9862315a55
+  - evidence: review pass · PR #3230 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Contract test: то же для side answer и запроса permission.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/contract/client-events-senders.test.ts --repeats 9` exit 0 · mac - · b758149403403d8de7d38c02025d5a9862315a55
+  - evidence: review pass · PR #3230 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] `docs/features/masking.md:99` верна без правки; gate fast зелёный.
 
 ## Тесты

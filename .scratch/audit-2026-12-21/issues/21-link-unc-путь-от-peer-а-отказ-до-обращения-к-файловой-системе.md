@@ -1,7 +1,8 @@
 # 21 — Link: путь UNC от peer-а получает отказ до обращения к файловой системе
 
 Type: task
-Status: claimed 2026-12-22T03:29Z
+Status: done 2026-12-22T04:39Z
+PR: #3248
 Branch: audit-2026-12-21-21
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Link», находка link-1
@@ -29,8 +30,10 @@ peer-а. Поэтому достаточно лексической провер
 
 - [ ] Unit test (platform = win32, fs подменён): путь `\\host\share\a.txt` — отказ, `realpathSync` не вызван.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-caller.test.ts` exit 0; without the check exit 1 · mac - · 6c8658d6f27971f3187ca2164135574720878a0d
+  - evidence: review pass · PR #3238 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] Unit test: путь внутри корня Project на win32 — как сейчас.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-caller.test.ts` exit 0 · mac - · 6c8658d6f27971f3187ca2164135574720878a0d
+  - evidence: review pass · PR #3238 · - - · fa1c0f942c29b69dd6bd1955cfc3b05ecf07b5f3
 - [ ] gate fast зелёный.
 
 ## Тесты
