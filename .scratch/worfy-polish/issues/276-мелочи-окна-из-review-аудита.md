@@ -21,9 +21,13 @@ Source: review PR #3226, #3228, #3232 и #3227 (audit-2026-12-21/10, 19, 20 и 1
 ## Готово, когда
 
 - [ ] Test: Continue открывает Node без имени Session-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-resume.test.tsx --repeats 9` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] Test: пробелы в конце строки не убирают Run; настоящий скрытый хвост убирает; tab считается по ширине.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/snippet-command.test.ts --repeats 9` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] Test: после удавшегося чтения окно получает настройки из файла, и запись не теряет сохранённое.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-settings.test.ts` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] Tests `ticket evidence`: отказ с `-n` ничего не пишет; `screenshot fail` по тем же правилам, что `pass`.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -32,3 +36,20 @@ Source: review PR #3226, #3228, #3232 и #3227 (audit-2026-12-21/10, 19, 20 и 1
 - `src/shared/terminal/snippet.ts`
 - `src/main/settings/store.ts`
 - `harness/bin/tests/ticket-evidence.test.sh`
+
+## Итог
+
+- **Continue в Needs you.** Session, которую restart прервал до того, как Claude Code дал ей id, теперь находит свою Node:
+  окно берёт её из view-ов main (`viewedNodeOf`, `src/renderer/session/node-sessions.ts`), где есть и id Node, и временный
+  id Session-а. Поле в самом вопросе не понадобилось, `src/shared/asks/asks.ts` не менялся. Та же правка исправила имя
+  Session-а в строке и Open Session.
+- **Run у snippet-а.** Пробелы в конце строки больше не убирают Run. Промежуток внутри строки считается в колонках: tab
+  ведёт к следующей колонке, кратной 8. Промежуток от 16 колонок с текстом после него по-прежнему убирает Run.
+- **Настройки.** Первое удавшееся чтение после ответа с defaults рассылает `changed`, и все окна получают настройки из
+  файла. Если файл перечитало само изменение (`set`), оно один раз отклоняется с просьбой повторить: окно собрало его
+  поверх defaults, и целая раскладка кнопок затёрла бы сохранённую. Своего таймера у повторного чтения нет: файл читает
+  следующий запрос настроек.
+- **`ticket evidence`.** Добавлены tests отказа с `-n` (четыре случая) и `screenshot fail`. Команда уже вела себя верно,
+  её код не менялся.
+
+gate fast не запускался: полный прогон делает CI (`ci-ok`). В собранном приложении не проверялось.
