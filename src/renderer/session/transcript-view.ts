@@ -175,11 +175,18 @@ export function useSessionToolsHidden(where: { projectId: string; nodeId: string
 // window on a Linked machine never asks for it, so its chat keeps the placeholders (advisor's decision 5). The
 // table is asked for once a text holds a placeholder, and again when one comes that the last answer lacked; a
 // placeholder no answer knows (a foreign one, quoted from elsewhere) stays as it is and is not asked for twice.
+// A question shown outside its chat — in Needs you, in a toast — takes them the same way (worfy-polish ticket 299), by
+// the live id of its Session (`agent.maskingInput`, `local` too): this window may know no more of that Session.
 
 /** A Session as the Masking store keys its table: its Vendor and the Vendor's id of it. */
 export interface MaskedSessionRef {
   vendor: VendorId
   id: string
+}
+
+/** A live Session, by the id the `agent.*` channels take. */
+export interface LiveSessionRef {
+  live: string
 }
 
 /** The real value behind each placeholder of a Session's table. */
@@ -288,15 +295,23 @@ export function maskingView(values: MaskedValues, modelView: boolean): MaskingVi
   return { shown, values, rehypePlugins: shown.size === 0 ? undefined : [rehypeMaskedValues(shown)] }
 }
 
+/** The table of `session` as main has it now; null when main refuses it, and in a window on a Linked machine, which never asks. */
+export async function readMaskedValues(session: MaskedSessionRef | LiveSessionRef): Promise<MaskedValues | null> {
+  if (windowMachine() !== null || !hasPreloadBridge()) return null
+  const result = await ('live' in session ? invoke('agent.maskingInput', { sessionId: session.live }) : invoke('agent.maskingTable', session))
+  return result.ok ? new Map(Object.entries(result.value.values)) : null
+}
+
 /**
  * The table of `session` as main last answered it, for the placeholders in the chat's texts. Asked for when a
  * placeholder comes that neither the answer nor an earlier ask covers; never in a window on a Linked machine, nor
  * without a Session.
  */
-export function useMaskedValues(session: MaskedSessionRef | null, placeholders: ReadonlySet<string>): MaskedValues {
-  const vendor = session?.vendor ?? null
-  const id = session?.id ?? null
-  const key = vendor === null || id === null ? null : `${vendor}:${id}`
+export function useMaskedValues(session: MaskedSessionRef | LiveSessionRef | null, placeholders: ReadonlySet<string>): MaskedValues {
+  // null: a live Session, which main knows by its id alone.
+  const vendor = session === null || 'live' in session ? null : session.vendor
+  const id = session === null ? null : 'live' in session ? session.live : session.id
+  const key = id === null ? null : `${vendor ?? 'live'}:${id}`
   const [got, setGot] = useState<{ key: string; values: MaskedValues; asked: ReadonlySet<string> } | null>(null)
   const current = got !== null && got.key === key ? got : null
   const values = current?.values ?? NO_VALUES
@@ -305,13 +320,13 @@ export function useMaskedValues(session: MaskedSessionRef | null, placeholders: 
     .sort()
     .join(' ')
   useEffect(() => {
-    if (vendor === null || id === null || key === null || missing === '' || windowMachine() !== null || !hasPreloadBridge()) return
+    if (id === null || key === null || missing === '') return
     let live = true
-    void invoke('agent.maskingTable', { vendor, id }).then((result) => {
-      if (!live || !result.ok) return
+    void readMaskedValues(vendor === null ? { live: id } : { vendor, id }).then((read) => {
+      if (!live || read === null) return
       setGot((before) => ({
         key,
-        values: new Map(Object.entries(result.value.values)),
+        values: read,
         asked: new Set([...(before?.key === key ? before.asked : []), ...missing.split(' ')]),
       }))
     })

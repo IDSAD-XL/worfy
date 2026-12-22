@@ -614,6 +614,86 @@ describe('the toast of a question whose Session is not on screen', () => {
     expect(answered()).toEqual([{ sessionId: 'sdk-7', requestId: 'q-1', answers: [{ selected: ['SQLite'], other: null }] }])
   })
 
+  // worfy-polish ticket 299.
+  describe('with masked values', () => {
+    const HOST = 'db.example.com'
+    const MASKED = { ...DATABASE, question: 'Who may read ‹HOST_1›?', options: [{ ...DATABASE.options[0]!, label: 'All of ‹HOST_1›' }, DATABASE.options[1]!] }
+    const calls = () => asked.filter((each) => each.channel.startsWith('agent.masking'))
+    let answerTable: () => void
+
+    beforeEach(() => {
+      answers['agent.maskingInput'] = () => ({ settings: null, values: { '‹HOST_1›': HOST } })
+      answerTable = () => undefined
+    })
+    /** Main holds its answer back until answerTable(). */
+    const holdTable = () => {
+      const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+      const invoke = bridge.invoke
+      bridge.invoke = (channel, input) => {
+        const reply = invoke(channel, input)
+        return channel === 'agent.maskingInput' ? new Promise((resolve) => (answerTable = () => resolve(reply))) : reply
+      }
+    }
+    const region = async () => {
+      const { ToastRegion } = await import('../../src/renderer/toast/ToastRegion')
+      render(<ToastRegion projectId={undefined} />)
+    }
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+
+    it('shows them in the text and on the buttons, each with its name in the tooltip, and answers with the label as the agent wrote it', async () => {
+      await start()
+      await region()
+      emit('s-far', request([MASKED]))
+      await settle()
+      const toast = screen.getByTestId('question-toast')
+      expect(toast.querySelector('.w-toast__text')?.textContent).toBe(`Asks: Who may read ${HOST}?`)
+      expect(toast.querySelector('.w-toast__text')?.getAttribute('title')).toBe(`Asks: Who may read ${HOST}?`)
+      expect(within(toast).getAllByTestId('masked-value').map((each) => [each.textContent, each.title])).toEqual([[HOST, '‹HOST_1›'], [HOST, '‹HOST_1›']])
+      // By the live id alone: this window knows no Node of that Session.
+      expect(calls()).toEqual([{ channel: 'agent.maskingInput', input: { sessionId: 's-far' } }])
+      await click(within(toast).getByRole('button', { name: `All of ${HOST}` }))
+      expect(answered()).toEqual([{ sessionId: 's-far', requestId: 'q-1', answers: [{ selected: ['All of ‹HOST_1›'], other: null }] }])
+    })
+
+    it('stands with the names until main answers, and does not come back once the question is gone', async () => {
+      const shown = await start()
+      holdTable()
+      emit('s1', request([MASKED]))
+      expect(shown().map((each) => [each.text, each.values])).toEqual([['Asks: Who may read ‹HOST_1›?', undefined]])
+      emit('s1', { type: 'question_resolved', requestId: 'q-1', outcome: 'answered', answers: {} })
+      answerTable()
+      await settle()
+      expect(calls()).toHaveLength(1)
+      expect(shown()).toEqual([])
+    })
+
+    it('asks for no table for a question without a placeholder, and keeps the names when main refuses it', async () => {
+      const shown = await start()
+      emit('s1', request())
+      await settle()
+      expect(calls()).toEqual([])
+      delete answers['agent.maskingInput']
+      emit('s1', request([MASKED], 'q-2'))
+      await settle()
+      expect(calls()).toHaveLength(1)
+      expect(shown().map((each) => each.values)).toEqual([undefined, undefined])
+    })
+
+    it('in a window of a Linked machine keeps the names and asks for no table', async () => {
+      window.history.replaceState(null, '', '/?machine=machine-a')
+      try {
+        await region()
+        const { acceptQuestionEvent } = await import('../../src/renderer/session/question-toast')
+        act(() => acceptQuestionEvent({ sessionId: 's1', event: request([MASKED]) }))
+        await settle()
+        expect(screen.getByTestId('question-toast').querySelector('.w-toast__text')?.textContent).toBe('Asks: Who may read ‹HOST_1›?')
+        expect(JSON.stringify(asked)).not.toContain('agent.masking')
+      } finally {
+        window.history.replaceState(null, '', '/')
+      }
+    })
+  })
+
   it('goes when the question is resolved, wherever it was answered', async () => {
     const shown = await start()
     emit('sdk-7', request())

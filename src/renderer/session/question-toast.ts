@@ -5,6 +5,9 @@
 // card. The toast goes when the question is resolved anywhere: answered here, in the card, in
 // another window, or cancelled. A read-only screen (worfy-link ticket 25) gets "Open" only.
 //
+// With Masking the question carries placeholders. The toast shows the real values in their place, as the chat does
+// (worfy-polish ticket 299), once main has answered the Session's table; a window of a Linked machine shows the names.
+//
 // "On screen" is the Session view showing that Session (shown-session.ts): the toast is for the
 // Canvas, the Pipeline board and the Session view of another Session. Nor is it shown for a Project
 // whose Project panel stands open on Work (worfy-project-panel ticket 07): the question is in its
@@ -13,7 +16,7 @@ import type { AgentEventEnvelope } from '../../shared/agent/events'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { acceptOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { workShownProject } from '../project-panel/work-shown'
-import { dismissToast, showToast, type ToastAction } from '../toast/toasts'
+import { dismissToast, isToastShown, showToast, type ToastAction } from '../toast/toasts'
 import { invoke, showSubscribeError, subscribe, windowMachine } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { projectsNow } from '../projects/useProjects'
@@ -22,6 +25,7 @@ import { acceptSessionNodeView } from './node-sessions'
 import { notificationTarget } from './notification-target'
 import { openSessionInProject } from './open-in-project'
 import { useShownSession } from './shown-session'
+import { placeholdersIn, readMaskedValues, type MaskedValues } from './transcript-view'
 
 const toastKey = (requestId: string): string => `question:${requestId}`
 
@@ -101,12 +105,21 @@ export function acceptQuestionEvent({ sessionId, event }: AgentEventEnvelope): v
   const options = first.options
   const simple = event.questions.length === 1 && !first.multiSelect && options.length === 2 && options.every((option) => option.preview === null)
   const pick = (label: string): ToastAction => ({ label, run: () => void answer(sessionId, event.requestId, label) })
-  showToast({
-    kind: 'action',
-    key: toastKey(event.requestId),
-    testId: 'question-toast',
-    text: `Asks: ${first.question}`,
-    actions: simple && readOnlyNow() === null ? [pick(options[0]!.label), pick(options[1]!.label), open] : [open],
+  const show = (values?: MaskedValues): void => {
+    showToast({
+      kind: 'action',
+      key: toastKey(event.requestId),
+      testId: 'question-toast',
+      text: `Asks: ${first.question}`,
+      ...(values === undefined ? {} : { values }),
+      actions: simple && readOnlyNow() === null ? [pick(options[0]!.label), pick(options[1]!.label), open] : [open],
+    })
+  }
+  show()
+  if (placeholdersIn([first.question, ...options.map((option) => option.label)]).size === 0) return
+  void readMaskedValues({ live: sessionId }).then((values) => {
+    // Gone meanwhile: resolved, answered here or closed.
+    if (values !== null && isToastShown(toastKey(event.requestId))) show(values)
   })
 }
 

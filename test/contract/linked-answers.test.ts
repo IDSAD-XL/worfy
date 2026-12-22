@@ -262,6 +262,17 @@ describe('the error of a call that names a folder', () => {
     })
     expect(told({ cwd: '/demo' }, `ENOENT ${TOKEN}`)).toBe(NOT_SHOWN)
   })
+
+  // worfy-polish ticket 299: masked by the other Project's words alone, the text would show the words of this one.
+  it('settings that cannot be read show no text, though the Projects on the list have theirs read', () => {
+    Object.assign(stand.sessions.masking!, {
+      settings: (cwd: string) => {
+        if (cwd === '/demo') throw new Error('EACCES')
+        return stand.byCwd.get(cwd) ?? null
+      },
+    })
+    expect(errorTextForLinked(stand.sessions, [projects[1]!], { cwd: '/demo' }, 'ENOENT: Kestrel')).toBe(NOT_SHOWN)
+  })
 })
 
 describe('the runs of a Schedule', () => {

@@ -357,6 +357,19 @@ describe('the draft of an answer with masked values', () => {
       { question: `${TARGET.question}\n${CHANNEL.question}`, answer: 'The holder of ‹API_KEY_1›\nmail ‹EMAIL_1›' },
     ])
   })
+
+  // worfy-polish ticket 299.
+  it('a draft that waits for a chip: its toast shows what the owner typed too', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    proposal = { text: 'Mail ‹EMAIL_1› about ‹HOST_1›.' }
+    hold = true
+    await mount(answered)
+    await press(actions()[0]!)
+    await show(false)
+    answerProposal()
+    await settle()
+    expect(toasts.getState().toasts.map((each) => each.text)).toEqual([expect.stringContaining(`“Mail ${EMAIL} about ‹HOST_1›.”`)])
+  })
 })
 
 describe('the draft', () => {

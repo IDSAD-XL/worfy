@@ -22,13 +22,16 @@
 import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from 'zustand'
+import { maskedText, unmask } from '../session/transcript-view'
 import { openLayers } from '../theme/open-layers'
 import { insetRight, PLACE_MS, placeStack, rightInset, type Span } from './placement'
 import './toast.css'
 import { dismissToast, holdToast, pressToastAction, setToastProject, shownToasts, toasts, type Toast } from './toasts'
 
+const NO_VALUES: ReadonlyMap<string, string> = new Map()
+
 function ToastView({ toast }: { toast: Toast }) {
-  const { id } = toast
+  const { id, values = NO_VALUES } = toast
   // Where the keyboard focus was before it came onto this toast: it goes back there when the toast
   // closes under it, rather than to <body>.
   const before = useRef<HTMLElement | null>(null)
@@ -82,8 +85,8 @@ function ToastView({ toast }: { toast: Toast }) {
       onKeyDown={onKeyDown}
     >
       {/* A new version remounts only the text: it is announced again, and the focus stays on the buttons. */}
-      <span key={toast.version} className="w-toast__text" title={toast.text}>
-        {toast.text}
+      <span key={toast.version} className="w-toast__text" title={unmask(toast.text, values)}>
+        {maskedText(toast.text, values)}
       </span>
       {/* The actions get a row of their own under the text (toast.css), so they never squeeze it; the row
           stays before Dismiss in the document, and so in the Tab order. */}
@@ -91,7 +94,7 @@ function ToastView({ toast }: { toast: Toast }) {
         <div className="w-toast__actions">
           {toast.actions.map((action, index) => (
             <button key={index} type="button" className="w-toast__action" onClick={() => closing(() => pressToastAction(id, index))}>
-              {action.label}
+              {maskedText(action.label, values)}
             </button>
           ))}
         </div>
