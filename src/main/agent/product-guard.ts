@@ -20,10 +20,12 @@
 //   and never allowed, list or not: a path through a `.git` folder of any repository and a path below a
 //   closed folder (`closed`: worfy's data folder, the Claude home with the Harness in it).
 // - Bash (and PowerShell, Claude Code's shell tool on Windows) is refused the known commands that write
-//   to the repository or to Tickets: the Ticket CLI (`bin/ticket`), `git add|commit|push|merge|rebase|
-//   reset`, `gh pr create|merge`, `pnpm` and `npm`. The command is read as the shell reads it: words
+//   to the repository or to Tickets: the Ticket CLI (`bin/ticket`), the git commands of GIT_WRITES but
+//   for their reading forms (GIT_READS: `git stash list`), the `gh pr` commands of GH_PR_WRITES, a
+//   `gh api` that writes, `pnpm` and `npm`. The command is read as the shell reads it: words
 //   in quotes are one word (`grep "pnpm"` searches, `git -C "a b" commit` commits), a backslash-newline
-//   joins lines, and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. This is not a
+//   joins lines, `$(…)`, backticks, `bash -c` and `eval` are read as commands too, and a wrapper is passed
+//   with its options and their values (`env -u X git push` pushes). This is not a
 //   sandbox (spec, risk 2): a command that writes another way goes through, and the Product Session
 //   rules (ticket 10) name the limit in words.
 // - Every other tool is allowed.
@@ -103,9 +105,21 @@ const FILE_TOOLS: Readonly<Record<string, string>> = {
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
 
 /** The git commands that change the repository (Q3, Q5: a Product Session never touches git). */
-const GIT_WRITES: ReadonlySet<string> = new Set(['add', 'commit', 'push', 'merge', 'rebase', 'reset'])
-/** The `gh pr` commands that open or merge a PR; `new` is gh's alias of `create`. */
-const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'new', 'merge'])
+const GIT_WRITES: ReadonlySet<string> = new Set([
+  'add', 'commit', 'push', 'merge', 'rebase', 'reset', 'pull', 'checkout', 'switch', 'restore', 'stash', 'cherry-pick',
+  'revert', 'rm', 'mv', 'clean', 'apply', 'am', 'tag', 'branch', 'worktree',
+])
+/** The commands of GIT_WRITES that only read in some forms: whether `args`, the words after the command, are such a form. */
+const GIT_READS: Readonly<Record<string, (args: readonly string[]) => boolean>> = {
+  apply: (args) => args.some((arg) => /^--(check|stat|numstat|summary)$/.test(arg)) && !args.includes('--apply'),
+  branch: (args) => listsRefs(args, /^-[aiqrv]*l[ailqrv]*$/, /^-[aiqrv]+$/),
+  clean: (args) => args.some((arg) => /^(--dry-run|-[dfiqxX]*n[dfinqxX]*)$/.test(arg)),
+  stash: ([sub]) => sub === 'list' || sub === 'show',
+  tag: (args) => listsRefs(args, /^-(l|v|l?n\d*)$/, /^$/),
+  worktree: ([sub]) => sub === 'list',
+}
+/** The `gh pr` commands that change a PR; `new` is gh's alias of `create`. */
+const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'new', 'merge', 'close', 'reopen', 'edit', 'comment', 'review', 'ready'])
 /** git options that take the next word as their value. */
 const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 /** gh options that take the next word as their value. */
@@ -115,6 +129,16 @@ const LEADING_WORDS: ReadonlySet<string> = new Set([
   'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'xargs', 'npx', 'corepack',
   'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}',
 ])
+/** The options of LEADING_WORDS that take the next word as their value, short ones also at the end of a cluster (`xargs -0I {}`). */
+const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
+  env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
+  exec: /^-[cl]*a$/,
+  time: /^(-[ahlpv]*[of]|--output|--format)$/,
+  nice: /^(-n|--adjustment)$/,
+  timeout: /^(-[fpv]*[ks]|--kill-after|--signal)$/,
+  xargs: /^(-[0oprtx]*[IJLnPsdEaRS]|--(max-args|max-procs|max-chars|delimiter|arg-file))$/,
+  npx: /^(-y?p|--package)$/,
+}
 /** Shells whose `-c` (PowerShell: `-Command`, cmd: `/c`) runs the next word as a command. */
 const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'pwsh', 'powershell', 'cmd'])
 /** Programs that run a script file named by their first word that is not an option. */
@@ -412,8 +436,21 @@ function refusedIn(command: string, shell: Shell, depth: number, wanted: (name: 
 
 /** The refusal of one simple command (its words, quotes removed) that `wanted` takes, or null. */
 function refusedSimple(words: readonly string[], shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
-  const at = words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+[smhd]?$/.test(word) && !LEADING_WORDS.has(programOf(word)))
-  if (at < 0) return null
+  let at = 0
+  /** The last leading word passed: the options that come next are its own. */
+  let leading = ''
+  for (; at < words.length; at++) {
+    const word = words[at] ?? ''
+    if (leading === 'env') {
+      // `env -S "git push"`: the value is the command itself, which env splits into words.
+      const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word)
+      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, wanted)
+    }
+    if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++
+    else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
+    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
+  }
+  if (at >= words.length) return null
   const program = programOf(words[at] ?? '')
   const args = words.slice(at + 1)
   const named = (name: string): string | null => (wanted(name) ? name : null)
@@ -421,12 +458,13 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   if (program === 'ticket') return named('bin/ticket')
   if (program === 'pnpm' || program === 'npm') return named(program)
   if (program === 'git') {
-    const sub = subcommands(args, GIT_VALUE_OPTIONS, 1)[0]
-    if (sub !== undefined && GIT_WRITES.has(sub)) return named(`git ${sub}`)
+    const [sub] = subcommands(args, GIT_VALUE_OPTIONS, 1)
+    if (sub !== undefined && GIT_WRITES.has(sub.name) && GIT_READS[sub.name]?.(args.slice(sub.at + 1)) !== true) return named(`git ${sub.name}`)
   }
   if (program === 'gh') {
     const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
-    if (group === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub)) return named(`gh pr ${sub === 'new' ? 'create' : sub}`)
+    if (group?.name === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub.name)) return named(`gh pr ${sub.name === 'new' ? 'create' : sub.name}`)
+    if (group?.name === 'api' && ghApiWrites(args.slice(group.at + 1))) return named('gh api')
   }
   if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
   if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, wanted)
@@ -446,7 +484,8 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
  * the word it stands in, and its text goes into `nested`, to be read as commands of its own. Bash's
  * `$'…'` is read with its escapes. The body of a here-document is no command: it is skipped up to its
  * terminator line (only the substitutions of a body with an unquoted delimiter are read, as Bash runs
- * them). A quote left open runs to the end of the text.
+ * them). The file of an output redirection (`2>/dev/null`) is left out. A quote left open runs to the end of
+ * the text.
  */
 function simpleCommands(text: string, shell: Shell, nested: string[]): string[][] {
   const escape = shell === 'bash' ? '\\' : '`'
@@ -454,13 +493,17 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
   let words: string[] = []
   let word = ''
   let inWord = false
+  /** The next word is the file of a `>`. */
+  let output = false
   const endWord = (): void => {
-    if (inWord) words.push(word)
+    if (inWord && !output) words.push(word)
+    if (inWord) output = false
     word = ''
     inWord = false
   }
   const endCommand = (): void => {
     endWord()
+    output = false
     if (words.length > 0) out.push(words)
     words = []
   }
@@ -537,7 +580,12 @@ function simpleCommands(text: string, shell: Shell, nested: string[]): string[][
       i = skipBodies(text, i + 1, heredocs.splice(0), nested) - 1
     } else if (';&|()\n\r'.includes(c)) {
       endCommand()
-    } else if (' \t<>'.includes(c)) {
+    } else if (c === '>') {
+      // Neither the descriptor of an output redirection (`2>`) nor its file is a word of the command.
+      if (/^\d+$/.test(word)) inWord = false
+      endWord()
+      output = true
+    } else if (' \t<'.includes(c)) {
       endWord()
     } else {
       word += c
@@ -662,13 +710,47 @@ function closingParen(text: string, from: number): number {
   return text.length
 }
 
-/** The first `count` words of `args` that are not options, skipping the value of an option in `valued`. */
-function subcommands(args: readonly string[], valued: ReadonlySet<string>, count: number): string[] {
-  const out: string[] = []
+/**
+ * Whether `args` of `git branch` or `git tag` only list: every option is one that lists or shows, and a name stands
+ * only next to one that lists (`git branch --list x`), where it is a pattern; `git branch -v x` creates x. `lists` and
+ * `shows` are the short options of the command.
+ */
+function listsRefs(args: readonly string[], lists: RegExp, shows: RegExp): boolean {
+  let listing = false
+  let named = false
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    if (arg === '--sort' || arg === '--format') i++
+    else if (!arg.startsWith('-')) named = true
+    else if (lists.test(arg) || /^--(list|contains|no-contains|merged|no-merged|points-at|show-current|verify)(=|$)/.test(arg)) listing = true
+    else if (!shows.test(arg) && !/^--(sort|format|all|remotes|verbose|quiet|column|no-column|color|no-color|abbrev|no-abbrev|ignore-case|omit-empty)(=|$)/.test(arg)) return false
+  }
+  return listing || !named
+}
+
+/**
+ * Whether `gh api` with `args` writes: a method other than GET, or none with a field or a body, which gh sends as POST.
+ * A GraphQL call is always a POST: it only reads when its query stands in the command and is no mutation.
+ */
+function ghApiWrites(args: readonly string[]): boolean {
+  if (args.includes('graphql')) return !args.some((arg) => /^(-[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
+  let method: string | null = null
+  let body = false
+  for (const [i, arg] of args.entries()) {
+    if (arg === '-X' || arg === '--method') method = args[i + 1] ?? ''
+    else if (/^(-X|--method=)/.test(arg)) method = arg.replace(/^(-X=?|--method=)/, '')
+    else if (/^(-[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
+  }
+  return method === null ? body : method.toUpperCase() !== 'GET'
+}
+
+/** The first `count` words of `args` that are not options, in lower case, each with its index; the value of an option in `valued` is skipped. */
+function subcommands(args: readonly string[], valued: ReadonlySet<string>, count: number): { name: string; at: number }[] {
+  const out: { name: string; at: number }[] = []
   for (let i = 0; i < args.length && out.length < count; i++) {
     const word = args[i] ?? ''
     if (valued.has(word)) i++
-    else if (!word.startsWith('-')) out.push(word.toLowerCase())
+    else if (!word.startsWith('-')) out.push({ name: word.toLowerCase(), at: i })
   }
   return out
 }

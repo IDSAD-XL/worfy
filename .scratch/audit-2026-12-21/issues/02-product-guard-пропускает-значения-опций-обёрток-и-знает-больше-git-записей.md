@@ -1,7 +1,8 @@
 # 02 — Product guard и push guard scheduled run-а пропускают значения опций обёрток; больше команд записи git и gh
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:23Z
+Branch: audit-2026-12-21-02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Guards Product Session и scheduled run-а», находки guards-2, guards-3; [ADR-0118](../../../docs/adr/0118-schedules.md)
 
