@@ -1,7 +1,8 @@
 # 291 — Два test-а notify.test.ts красные при повторе в одном процессе
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:37Z
+Branch: worfy-polish/272
 Blocked by: —
 Source: отчёт PR #3263 (worfy-polish/272), 2026-12-22
 

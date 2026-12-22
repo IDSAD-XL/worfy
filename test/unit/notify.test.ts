@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QueuePr } from '../../src/main/github/gate-queue'
 import type { ListedProject, SharedTicketNote, TicketNote, WindowNote } from '../../src/main/notify'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -66,6 +66,10 @@ const appHubs = vi.hoisted(() => ({
   stageOpens: [] as string[],
   calls: { profile: 0, git: 0, gh: 0 },
 }))
+// A repeat of a test in one process starts with no opening of an earlier one.
+beforeEach(() => {
+  Object.assign(appHubs, { projects: [], workflowOpens: [], stageOpens: [], calls: { profile: 0, git: 0, gh: 0 } })
+})
 vi.mock('../../src/main/projects/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/projects/store')>()),
   projectStore: () => ({ list: () => appHubs.projects }),
@@ -798,6 +802,8 @@ describe('a click on a notification', () => {
     openNote({ ...note, sessionId: 's3' }, pending, vi.fn() as never)
     openNote({ ...note, sessionId: 's4' }, pending, vi.fn() as never)
     expect(pending.take(3)).toEqual({ sessionId: 's4', projectRoot: null })
+    // Gone again: main follows a window by its id until then, and would not follow the next one of the same id.
+    loading.destroy()
     electron.windows = []
   })
 })
