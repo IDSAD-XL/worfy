@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { removeTestTree } from '../remove'
 
@@ -27,10 +27,10 @@ function repository(name: string): string {
   return at
 }
 
-/** A worktree of `repo` at `<root>/<name>`; its path. */
+/** A worktree of `repo` at `<root>/<name>`, its branch named by the last folder; its path. */
 function worktree(repo: string, name: string): string {
   const at = join(root, name)
-  git(repo, 'worktree', 'add', '-q', '-b', name, at)
+  git(repo, 'worktree', 'add', '-q', '-b', basename(at), at)
   return at
 }
 
