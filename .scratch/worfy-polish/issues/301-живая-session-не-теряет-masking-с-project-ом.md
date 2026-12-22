@@ -35,18 +35,23 @@ Masking Session-а берётся из настроек Project-а, к кото�
 - [ ] Contract test: «Remove project…» закрывает Session в worktree вне корня; Session чужого репозитория и вложенного Project-а живы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts --repeats 9` exit 0 · mac - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts --repeats 9` exit 0 · mac - · 8e090d2f6f578b14b5589003cf4fa936afc052a2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts --repeats 9` exit 0 · mac - · 93433dcc1589c198f0a3d6594c2fcf87aeb35efa
 - [ ] Contract test: после «Remove from list» следующее сообщение живой Session-и маскируется прежними настройками и словами.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 8e090d2f6f578b14b5589003cf4fa936afc052a2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 93433dcc1589c198f0a3d6594c2fcf87aeb35efa
 - [ ] Contract test: Resume Session-и с таблицей Masking в папке без Project-а маскирует; Session без таблицы ведёт себя, как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 8e090d2f6f578b14b5589003cf4fa936afc052a2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 93433dcc1589c198f0a3d6594c2fcf87aeb35efa
 - [ ] Contract test: в папке, где теперь другой репозиторий, прежние настройки не действуют.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 8e090d2f6f578b14b5589003cf4fa936afc052a2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts --repeats 9` exit 0 · mac - · 93433dcc1589c198f0a3d6594c2fcf87aeb35efa
 - [ ] Mutant-ы (поиск по пути; настройки не держатся; default не берётся) — test-ы красные.
   - evidence: test-run pass · `python3 mut.py` 16 mutants, each run of the tests exit 1 · mac - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
   - evidence: test-run pass · `python3 mut.py; python3 mut2.py` 27 mutants, each run of the tests exit 1 · mac - · 8e090d2f6f578b14b5589003cf4fa936afc052a2
+  - evidence: test-run pass · `python3 mut.py; python3 mut2.py; python3 mut3.py` 31 mutants, each run of the tests exit 1 · mac - · 93433dcc1589c198f0a3d6594c2fcf87aeb35efa
 - [ ] `docs/features/masking.md` и `docs/features/projects.md` говорят то, что происходит.
   - evidence: commit pass · worfy-polish/301: a live Session keeps its Masking when its Project leaves the list · - - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
 - [ ] CI PR-а зелёный.
