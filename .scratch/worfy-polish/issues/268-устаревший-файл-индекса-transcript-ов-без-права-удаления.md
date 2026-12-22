@@ -23,7 +23,9 @@ Source: review PR #3214 (audit-2026-12-21/08), находка вне diff-а.
 ## Готово, когда
 
 - [ ] Test: удаление одного файла бросает ошибку — остальные файлы загружены, вопрос отвечен.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-store.test.ts --repeats 9` exit 0 · mac - · eebb754abe16a499e8b756bae36b322e8833cacc
 - [ ] Mutant «удаление без защиты» красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-store.test.ts` exit 1 with the unguarded removal, exit 0 without the mutant · mac - · eebb754abe16a499e8b756bae36b322e8833cacc
 - [ ] gate fast зелёный; CI PR-а зелёный.
 
 ## Где в коде
