@@ -118,6 +118,13 @@ fi
 check "synthetic root --field" 0 "make test" "$PROFILE" -C "$T/repo" --field commands.test
 # The summary without a flag ends with the profile's rules.md under its own heading.
 check "synthetic default briefing: rules.md section" 0 $'--- rules.md\n# demo rules' "$PROFILE" -C "$T/repo"
+# rules.md is optional: without the file --rules prints nothing, says so on stderr and exits 0.
+mkdir -p "$T/profiles/norules"
+printf '{"schema":1,"name":"norules"}\n' >"$T/profiles/norules/profile.json"
+printf '{"repos":[{"key":"demo","match":"%s","profile":"norules"}]}\n' "$T/repo" >"$T/norules.json"
+out="$(CLAUDE_GATE_CONFIG="$T/norules.json" "$PROFILE" -C "$T/repo" --rules 2>"$T/norules.err")"; rc=$?
+check "--rules without rules.md -> exit 0, empty stdout, the reason on stderr" 0 "" \
+    bash -c '[ "$1" = 0 ] && [ -z "$2" ] && grep -q "rules.md does not exist" "$3"' _ "$rc" "$out" "$T/norules.err"
 # the old form of language is a string: read as {reports, team} with one language
 check "legacy string language -> language.team" 0 "en" "$PROFILE" -C "$T/repo" --field language.team
 check "legacy string language -> language.reports" 0 "en" "$PROFILE" -C "$T/repo" --field language.reports
