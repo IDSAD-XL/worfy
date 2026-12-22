@@ -1,7 +1,8 @@
 # 296 — Project по папке: worktree вне корня находит свой Project везде
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T17:09Z
+Branch: worfy-polish/296
 Blocked by: 292
 Source: review PR #3273 (worfy-polish/292), соседние места, 2026-12-22
 

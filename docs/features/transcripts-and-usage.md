@@ -418,7 +418,7 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   `statusline-limits.json` of the data folder, as before accounts, any other in `limits-<id>.json` and
   `statusline-limits-<id>.json`, named by the account's id, never its e-mail
   ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), Amendment of 2026-12-09). A Session's `rate_limit_event` goes to the
-  account of the Project whose folder it runs in. The status line of an account's folder names the account to the script
+  account of the Project it runs in, in a worktree outside the Project's root too. The status line of an account's folder names the account to the script
   (`--worfy-account <id>`); "Set up…" of "Limits from terminal" points the status line of every account folder that exists,
   after the same consent. The usage request and the Codex poll of an account other than the first run in that account's
   folder, only while a Project uses it.

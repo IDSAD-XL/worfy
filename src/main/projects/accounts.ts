@@ -18,8 +18,8 @@ import { projectVendorAccount, type ProjectSettings } from '../../shared/project
 import type { AccountChange, ProjectAccountChoices, RunningSession } from '../../shared/ipc/projects'
 import type { NewVendorAccount, VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
-import { projectForCwd } from '../mcp/canvas-server'
 import type { VendorAccountStore } from '../vendors/accounts-store'
+import { projectOfFolder } from './project-of-folder'
 import { readProjectSettings, readProjectVendorAccounts, writeProjectVendorAccounts } from './settings'
 import type { StoredProject } from './store'
 
@@ -174,7 +174,7 @@ export class ProjectAccounts {
   /** The live Sessions in Project `project` — of nested Projects, the deepest holds a Session — on `vendor` or an unknown one. */
   private running(sessions: ProjectSessions, project: StoredProject, vendor: VendorId): LiveProjectSession[] {
     const all = this.deps.projects.list()
-    return sessions.list().filter((session) => (session.vendor === null || session.vendor === vendor) && projectForCwd(all, session.cwd)?.id === project.id)
+    return sessions.list().filter((session) => (session.vendor === null || session.vendor === vendor) && projectOfFolder(all, session.cwd)?.id === project.id)
   }
 
   /** The account `id` of `vendor` on this Machine; throws for any other. */

@@ -5,6 +5,7 @@
 // Project's list is built at most once a second; a Linked machine's client sees the Asks of the Projects it has access
 // to only; «Sent» and Dismiss live through a restart of the hub in the Project's data folder, and nothing is written into
 // the Project's repository. The clock is a fake one: the second between builds is the app's own.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -705,6 +706,30 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(0)
     expect(window.sent.at(-1)?.asks[0]?.since).toBe(Date.now())
     expect(window.sent.at(-1)?.asks[0]?.since).toBeGreaterThan(since!)
+  })
+
+  it('a Session in a git worktree outside the root is of its Project; one in another repository made in that folder later is not (worfy-polish 296)', async () => {
+    const git = (at: string, ...args: string[]): void => {
+      execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-C', at, ...args], { stdio: 'pipe' })
+    }
+    const root = projects[0]!.path
+    const beside = join(scratch, 'beside')
+    git(root, 'init', '-q')
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(root, 'worktree', 'add', '-q', '-b', 'beside', beside)
+    const h = standIns()
+    h.sessions[0] = { ...h.sessions[0]!, cwd: beside }
+    h.open = [PERMISSION]
+    const { window, first } = await start(h)
+    expect(first.asks.map((ask) => ask.text)).toEqual(['Bash: pnpm publish'])
+
+    git(root, 'worktree', 'remove', '--force', beside)
+    mkdirSync(beside)
+    git(beside, 'init', '-q')
+    h.session('s1', { type: 'init', sdkSessionId: 's1', cwd: beside })
+    h.pr(ALPHA)
+    await pass(2 * SECOND)
+    expect(window.sent.at(-1)?.asks).toEqual([])
   })
 
   it("a Session's `state: error` gives its Resume Ask with the event's words; one already in error is dated when first seen", async () => {

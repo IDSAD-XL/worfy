@@ -47,13 +47,14 @@ import type { QueryFactory, QueryHandle, QueryRequest } from '../../agent/sessio
 import { readUserAutoCompactWindow } from '../../claude-home/user-model'
 import { currentHarness } from '../../harness/locate'
 import { browserForSession, type BrowserResolver, type BrowserSession } from '../../mcp/browser-server'
-import { canvasForSession, projectForCwd, type CanvasResolver, type CanvasSession } from '../../mcp/canvas-server'
+import { canvasForSession, type CanvasResolver, type CanvasSession } from '../../mcp/canvas-server'
 import { mindMapForSession, type MindMapResolver, type MindMapSession } from '../../mcp/mind-map-server'
 import type { SecretSource } from '../../integrations/auth/tokens'
 import { integrationProxy, integrationRowFacts, sessionIntegrations, type IntegrationProxy, type SessionIntegration } from '../../integrations/proxy'
 import type { IntegrationRowFacts } from '../../integrations/rows'
 import { readIntegrationsOn, type MachineIntegrations } from '../../integrations/session-set'
 import { integrationStore } from '../../integrations/store'
+import { projectOfFolder } from '../../projects/project-of-folder'
 import { privateFolder, reviewerSkill } from '../../projects/review-offer'
 import { addProductWriteFolder, readProjectSettings } from '../../projects/settings'
 import { projectStore, type ProjectStore } from '../../projects/store'
@@ -148,7 +149,7 @@ function appResolver(): IntegrationsResolver {
   const projects = projectStore()
   return projectIntegrationsResolver({
     dataDirOf: (cwd) => {
-      const project = projectForCwd(projects.list(), cwd)
+      const project = projectOfFolder(projects.list(), cwd)
       return project === undefined ? null : projects.dataDir(project.id)
     },
     store: integrationStore(),
@@ -294,13 +295,13 @@ export const layoutProductFolder = async (cwd: string, layouts: () => ProjectLay
 export type ProductWriteListResolver = (cwd: string) => ProductWriteList | null
 
 /**
- * The list in the settings of the Project of `projects` whose root holds `cwd`
+ * The list in the settings of the Project of `projects` that `cwd` is in (projectOfFolder)
  * (src/main/projects/settings.ts, in the Project's data folder), read from settings.json at each write
  * and added to by «Always allow in <folder>».
  */
 export function productWriteListIn(projects: Pick<ProjectStore, 'list' | 'dataDir'>): ProductWriteListResolver {
   return (cwd) => {
-    const project = projectForCwd(projects.list(), cwd)
+    const project = projectOfFolder(projects.list(), cwd)
     if (project === undefined) return null
     const dir = projects.dataDir(project.id)
     return {

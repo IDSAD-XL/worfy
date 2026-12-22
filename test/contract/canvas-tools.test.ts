@@ -12,6 +12,7 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import { CANVAS_SERVER_NAME, TOOL_SIZE_MAX, type ListedNode } from '../../src/shared/canvas/tools'
 import { layoutSchema, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../src/shared/layout/types'
 import type { LayoutStore } from '../../src/main/layout/store'
+import { projectForCwd } from '../../src/main/projects/project-of-folder'
 import type { CanvasContext, CanvasDeps, CanvasLayout, CanvasWorkflow, ToolResult } from '../../src/main/mcp/canvas-server'
 import type { QueryRequest } from '../../src/main/agent/session'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
@@ -1059,7 +1060,7 @@ describe('canvas in a Session', () => {
   it('a cwd that is not there and leads out of the Project root through `..` is in no Project', () => {
     const elsewhere = `${repo}${sep}..${sep}elsewhere`
     expect(existsSync(join(scratch, 'elsewhere'))).toBe(false)
-    expect(server.projectForCwd([{ id: PROJECT, name: 'demo', path: repo }], elsewhere)).toBeUndefined()
+    expect(projectForCwd([{ id: PROJECT, name: 'demo', path: repo }], elsewhere)).toBeUndefined()
   })
 
   it('Windows: a cwd in the 8.3 short spelling of a Project root is in the Project', (context) => {
@@ -1073,10 +1074,10 @@ describe('canvas in a Session', () => {
     // New folders on this PC get no 8.3 name; C:\PROGRA~1 was made when Windows was installed.
     context.skip(long !== 'C:\\Program Files', 'no 8.3 short name C:\\PROGRA~1 on this system')
     const project = { id: PROJECT, name: 'programs', path: long }
-    expect(server.projectForCwd([project], 'C:\\PROGRA~1')).toBe(project)
-    expect(server.projectForCwd([project], 'C:\\PROGRA~1\\Common Files')).toBe(project)
+    expect(projectForCwd([project], 'C:\\PROGRA~1')).toBe(project)
+    expect(projectForCwd([project], 'C:\\PROGRA~1\\Common Files')).toBe(project)
     const saved = { ...project, path: 'C:\\PROGRA~1' }
-    expect(server.projectForCwd([saved], 'C:\\Program Files\\Common Files')).toBe(saved)
+    expect(projectForCwd([saved], 'C:\\Program Files\\Common Files')).toBe(saved)
   })
 
   it('of nested Projects, the deepest one holding the cwd is the Session\'s, whatever the list order', async () => {

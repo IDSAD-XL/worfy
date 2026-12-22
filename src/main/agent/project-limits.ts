@@ -9,7 +9,7 @@ import type { LimitWindow, LimitsState } from '../../shared/agent/limits'
 import { projectVendorAccount } from '../../shared/projects/action-templates'
 import { firstVendorAccountId, type SessionAccount, type VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
-import { projectForCwd } from '../mcp/canvas-server'
+import { projectOfFolder } from '../projects/project-of-folder'
 import { readProjectVendorAccounts } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { sessionAccountOf } from '../vendors/account'
@@ -91,10 +91,11 @@ export function accountsInUse(projects: readonly { id: string }[], accounts: rea
 export const appAccountsInUse = (): ProbedAccount[] => accountsInUse(projectStore().list(), vendorAccountStore().list(), appProjectAccountOf)
 
 /**
- * The Claude Code account of the Project whose folder holds `cwd` — where a Session of it runs —; null for a folder of no
- * Project (worfy's own processes, a Session outside every Project), whose Limits are the first account's.
+ * The Claude Code account of the Project of `cwd` — where a Session of it runs, a worktree outside its root too
+ * (projectOfFolder) —; null for a folder of no Project (worfy's own processes, a Session outside every Project), whose
+ * Limits are the first account's.
  */
 export function appClaudeAccountOfCwd(cwd: string): string | null {
-  const project = projectForCwd(projectStore().list(), cwd)
+  const project = projectOfFolder(projectStore().list(), cwd)
   return project === undefined ? null : appProjectAccountOf(project.id, 'claude')
 }

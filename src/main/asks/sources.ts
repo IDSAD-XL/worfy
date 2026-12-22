@@ -201,7 +201,7 @@ const SUBSCRIBER_ID = 'asks'
 /** The hub's sources over the parts of the app (or a test's). */
 export function askSources(parts: AppAskParts): AsksHubSources {
   const log = parts.log ?? ((message: string, error: unknown) => console.warn(message, error))
-  /** The Project of a Session's cwd; cleared with the Project list. */
+  /** The Project of a Session's cwd; cleared with the Project list, a cwd's own at each `init` of a Session in it. */
   const projectOfCwd = new Map<string, string | null>()
   /** The Project of each Session seen, for an event that comes when it has left the registry. */
   const projectOfSession = new Map<string, string | null>()
@@ -393,6 +393,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           turns.delete(event.from)
         }
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
+        // The folder may be another repository's since a Session before this one ran in it (projectOfFolder).
+        if (info !== undefined && event.type === 'init') projectOfCwd.delete(info.cwd)
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
         const projectId = projectOfSession.get(sessionId)
         if (event.type === 'state' && event.state === 'closed') {
