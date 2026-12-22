@@ -160,6 +160,58 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     await expect(ask.prepare('demo', 'card-1', 'three')).resolves.toMatchObject({ cardTitle: 'Release notes' })
   })
 
+  it('a "Cancel" in a dialog open for longer than the question waits begins the pause too; a late "Send" sends nothing and begins none', async () => {
+    const session = await startSession(false)
+    vi.useFakeTimers()
+    const ask = cardAsk(session.id)
+    const asker = screen(1)
+    const old = await ask.prepare('demo', 'card-1', 'one', asker)
+    vi.advanceTimersByTime(ASK_WAIT_MS)
+    // Another screen does not end the old question.
+    expect(() => ask.finish('demo', old.askId, false, screen(2))).toThrow(/no longer waiting/)
+    const newer = await ask.prepare('demo', 'card-1', 'two', asker)
+
+    expect(() => ask.finish('demo', old.askId, false, asker)).toThrow(/no longer waiting/)
+    vi.advanceTimersByTime(ASK_PAUSE_MS / 2)
+    ask.finish('demo', newer.askId, false, asker)
+    // The pause is counted from the last Cancel of the two.
+    vi.advanceTimersByTime(ASK_PAUSE_MS - 1)
+    await expect(ask.prepare('demo', 'card-1', 'three', asker)).rejects.toThrow('asked too soon after a Cancel')
+    vi.advanceTimersByTime(1)
+
+    const third = await ask.prepare('demo', 'card-1', 'three', asker)
+    vi.advanceTimersByTime(ASK_WAIT_MS)
+    expect(() => ask.finish('demo', third.askId, true, asker)).toThrow(/no longer waiting/)
+    await expect(ask.prepare('demo', 'card-1', 'four', asker)).resolves.toMatchObject({ cardTitle: 'Release notes' })
+    expect(prompts()).toEqual([])
+  })
+
+  it('a "Cancel" that comes after the wait begins the pause with no other question between them', async () => {
+    const session = await startSession(false)
+    vi.useFakeTimers()
+    const ask = cardAsk(session.id)
+    const old = await ask.prepare('demo', 'card-1', 'one')
+    vi.advanceTimersByTime(ASK_WAIT_MS)
+    expect(() => ask.finish('demo', old.askId, false)).toThrow(/no longer waiting/)
+    await expect(ask.prepare('demo', 'card-1', 'two')).rejects.toThrow('asked too soon after a Cancel')
+    // The same answer given twice does not begin the pause again.
+    vi.advanceTimersByTime(ASK_PAUSE_MS)
+    expect(() => ask.finish('demo', old.askId, false)).toThrow(/no longer waiting/)
+    await expect(ask.prepare('demo', 'card-1', 'two')).resolves.toMatchObject({ cardTitle: 'Release notes' })
+  })
+
+  it('a question that waited too long goes for good when its screen leaves: no late "Cancel" begins a pause', async () => {
+    const session = await startSession(false)
+    vi.useFakeTimers()
+    const ask = cardAsk(session.id)
+    const asker = screen(1)
+    const old = await ask.prepare('demo', 'card-1', 'one', asker)
+    vi.advanceTimersByTime(ASK_WAIT_MS)
+    asker.leave()
+    expect(() => ask.finish('demo', old.askId, false, asker)).toThrow(/no longer waiting/)
+    await expect(ask.prepare('demo', 'card-1', 'two', screen(2))).resolves.toMatchObject({ cardTitle: 'Release notes' })
+  })
+
   it('a title goes into the question and the message without the characters no one sees; with none left the id stands for it', async () => {
     const session = await startSession(false)
     const hidden = await cardAsk(session.id, { title: 'Re\u202elease\u200b \u200b not\u{e0041}es' }).prepare('demo', 'card-1', 'hi')

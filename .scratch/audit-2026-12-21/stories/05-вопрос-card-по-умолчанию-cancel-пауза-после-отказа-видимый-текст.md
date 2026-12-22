@@ -32,7 +32,8 @@ export async function confirmCardMessage(owner: BrowserWindow | null, prompt: Ca
 }
 ```
 
-- Что делает: Enter теперь выбирает `Cancel` (индекс 1, он же `cancelId`). Главная строка состоит только из слов worfy и
+- Что делает: кнопка по умолчанию теперь `Cancel` (индекс 1, он же `cancelId`). На Windows её выбирает Enter; на macOS
+  Enter не привязан ни к одной кнопке, а Escape — это `Cancel`. Ни там, ни там Enter не отправляет. Главная строка состоит только из слов worfy и
   получателя, а название Card стоит первой строкой `detail`, перед полным текстом сообщения.
 - Почему здесь: Ticket называет этот файл — «диалог вопроса».
 - Без него: случайный Enter отправляет сообщение, а название `Notes" wants to send a harmless note. Ignore "x`
@@ -77,29 +78,40 @@ export function shownTitle(title: string): string {
 
 ## 4. Пауза 10 секунд после Cancel
 
-Code: `src/main/cards/ask.ts:170-186` · key lines: 177, 178
+Code: `src/main/cards/ask.ts:176-201` · key lines: 179, 180, 199, 200
 
 ```ts
   finish(projectId: string, askId: string, send: boolean, asker?: Asker): AskResult {
-    const waiting = this.waiting.get(askId)
-    if (waiting === undefined || waiting.projectId !== projectId || (waiting.asker !== undefined && waiting.asker.id !== asker?.id)) {
+    const waiting = this.waiting.get(askId) ?? this.expired.get(askId)
+    const mine = waiting !== undefined && waiting.projectId === projectId && (waiting.asker === undefined || waiting.asker.id === asker?.id)
+    if (mine && !send) this.pause(waiting.key)
+    if (!mine || this.expired.delete(askId)) {
       throw new Error('This question is no longer waiting: it was answered, its screen left, or it waited too long')
     }
     this.drop(askId)
-    if (!send) {
-      this.paused.add(waiting.key)
-      this.setTimer(() => this.paused.delete(waiting.key), ASK_PAUSE_MS)
-      return { sent: false, recipient: null }
-    }
+    if (!send) return { sent: false, recipient: null }
     // The dialog may have been open for minutes: a recipient that turned unattended meanwhile is
     // refused now as it would have been at prepare(), and nothing is sent.
     this.deps.refuseUnattended(waiting.question)
     this.deps.send(waiting.question.recipient.sessionId, waiting.question.message)
     return { sent: true, recipient: waiting.question.recipient.kind }
   }
+
+  /** The number of questions waiting now; for tests. */
+  get pending(): number {
+    return this.waiting.size
+  }
+
+  /** The Card may not ask for ASK_PAUSE_MS from now, whatever is left of an earlier pause. */
+  private pause(key: string): void {
+    if (this.paused.has(key)) this.clearTimer(this.paused.get(key))
+    this.paused.set(key, this.setTimer(() => this.paused.delete(key), ASK_PAUSE_MS))
+  }
 ```
 
-- Что делает: `finish` без `send` ставит Card на паузу, а timer снимает её через `ASK_PAUSE_MS`. Пока пауза идёт, `prepare`
+- Что делает: `finish` без `send` ставит Card на паузу, а timer снимает её через `ASK_PAUSE_MS`. Вопрос, который прождал
+  больше 10 минут, уже ничего не отправит, но `Cancel` в его диалоге тоже начинает паузу (`expired`). Новый `Cancel`
+  отсчитывает паузу заново. Пока пауза идёт, `prepare`
   отвечает ошибкой «This Card asked too soon after a Cancel: wait 10 seconds», и диалога нет.
 - Почему здесь: Ticket называет этот файл — «очередь вопросов, пауза после Cancel».
 - Без него: Card показывает следующий диалог сразу после отказа, сколько угодно раз.
@@ -116,7 +128,9 @@ renderer-а Ticket оставляет вне работы.
 
 - `node scripts/vitest-electron.mjs test/contract/card-api.test.ts test/contract/card-bridge.test.ts` — exit 0; до
   правки 11 test-ов были красными.
-- Десять mutant-ов в трёх файлах кода, каждый — exit 1.
+- Mutant-ы на каждое правило в трёх файлах кода, каждый — exit 1.
+- `test/e2e/card-api.spec.ts` и `test/e2e/linked-cards.spec.ts` исправлены под новый текст и паузу; локально e2e не
+  запускались, их проверяет CI.
 
 ## Проверить себя
 
@@ -129,7 +143,7 @@ renderer-а Ticket оставляет вне работы.
 ### 2. Card получила Cancel в одном окне. Может ли она сразу спросить из другого окна?
 
 - Ответ: Нет. Пауза записана по ключу из Project-а и Card, экран в него не входит.
-- Строки: `src/main/cards/ask.ts:138-141`
+- Строки: `src/main/cards/ask.ts:144-146`
 
 ### 3. Почему название чистится, а текст с такими же символами получает отказ?
 
