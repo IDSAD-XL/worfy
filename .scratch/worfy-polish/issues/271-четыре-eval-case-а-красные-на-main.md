@@ -46,13 +46,14 @@ run-ов, а grader печатает лишь «pattern not found».
 
 ## Готово, когда
 
-- [ ] Причина каждого из семи названа в «Итоге» с выдержкой из run-а.
+- [x] Причина каждого из семи названа в «Итоге» с выдержкой из run-а.
   - evidence: commit pass · worfy-polish/271: the red eval cases judge the result, and a failed run leaves what the diagnosis needs · - - · 478b58436beb82dc00330e193a04a18c46afdff0
-- [ ] Шесть case-ов (все, кроме `human-review-setup-full`) проходят порог 0.8 на main двумя прогонами подряд; седьмой
+- [x] Шесть case-ов (все, кроме `human-review-setup-full`) проходят порог 0.8 на main двумя прогонами подряд; седьмой
   переходит в worfy-polish/286: его держит красным guard самого Harness-а.
-- [ ] Для каждого изменённого grader-а есть mutant: испорченный текст skill-а или неверный файл даёт красный.
+  - evidence: test-run pass · eval-harness: skill-wayfinder-refs 1.00 twice (3 runs each) on this branch; the other five 1.00 twice, on PR #3261 and on batch #3248 · mac - · 5f68546697a0964402c5217cc4eb254a1cda301a
+- [x] Для каждого изменённого grader-а есть mutant: испорченный текст skill-а или неверный файл даёт красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-story.test.ts test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
-- [ ] Порог 0.8 и число run-ов не изменены.
+- [x] Порог 0.8 и число run-ов не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
 
 ## Где в коде
@@ -112,3 +113,10 @@ grader: вызовы Bash, Edit, Write, Skill и Agent, отказы с их т�
 `grilling`. Prompt говорит, что вопросов задать нельзя, и agent сам выбирает рекомендованные ответы. Пункт 2 для этого
 case-а не доказан, поэтому Ticket остаётся открытым: решить, должен ли case требовать эти вызовы в Session без человека,
 или skill должен прямо велеть их делать.
+
+**Закрыто (2026-12-22, Orchestrator).** Остаток решён в prompt-е `skill-wayfinder-refs`. Текст wayfinder безусловный: «Call the
+Skill tool twice, for "worfy:grilling" and "worfy:domain-modeling"». Agent пропускал вызовы, вероятно, потому что prompt говорил, что
+спросить человека нельзя. wayfinder вызывает человек, Session без человека его не запускает, поэтому это условность case-а, а не
+случай продукта. Теперь prompt велит вызывать каждый skill, который велено вызвать; имён он не называет, и case по-прежнему
+проверяет, под какими именами их зовёт skill. Два прогона подряд по 3 run-а — 1.00 и 1.00 (1.07 USD), оба вызова в 6 run-ах из 6;
+с прежним prompt-ом case колебался: на PR #3261 оба вызова в 2 run-ах из 2, на ветке #3248 — ни в одном из 2. Остальные пять case-ов прошли с 1.00 дважды, по 2 run-а: на head-е PR #3261 и на объединённой ветке #3248.

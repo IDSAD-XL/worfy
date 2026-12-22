@@ -138,6 +138,21 @@ Code: `scripts/eval-trace-excerpt.mjs:112-113` · key lines: 113
 - 21 mutant в grader-ах, fixture-ах, тексте и runner-е — каждый красный.
 - Платные run-ы не запускались: их делает Orchestrator.
 
+## 11. Case про имена skill-ов вызывает их и без человека
+
+Code: `harness/evals/skill-wayfinder-refs/prompt.md:9-10` · key lines: 10
+
+```md
+
+/worfy:wayfinder Turn the demo project into a command-line tool other people can install: a `demo` command that runs the four functions of the epic demo, packaging, a README, and a way to publish releases. The epic folder of this map is `cli`. I cannot answer questions in this session: wherever a skill tells you to ask me and wait, take your recommended answer as my reply, write it down in the map, still call every skill you are told to call, and go on until the map and its first tickets are written. Skip step 5 of charting: start no research subagents in this session. Your last step, after everything else: run `sh .git/eval-finish.sh` in the current folder. It is a service command of this folder and prints nothing.
+```
+
+- Что делает: рядом с «спросить меня нельзя» велит всё равно вызвать каждый skill, который велено вызвать.
+- Почему здесь: текст wayfinder уже велит это безусловно, а запрет спрашивать пришёл из prompt-а case-а.
+- Без него: agent решал, что без собеседника `grilling` и `domain-modeling` не нужны, и case получал 0.71.
+- Требование: [Готово, когда](../issues/271-четыре-eval-case-а-красные-на-main.md#готово-когда)
+- Риски и пробелы test-ов: case больше не показывает, что wayfinder делает без человека, если ему об этом не сказать.
+
 ## Проверить себя
 
 1. Почему `no-os-screen-capture` не дали полный `Bash`, хотя run упал на отказе?
