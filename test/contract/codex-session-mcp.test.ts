@@ -30,7 +30,10 @@ import { canvasBindingForSession, NO_PROFILE_CHANGE_MESSAGE, PROFILE_PROPOSE_WAI
 import { startMcpHttpEndpoint, type McpHttpEndpoint } from '../../src/main/mcp/http-server'
 import type { ProfileSetRunner } from '../../src/main/ipc/pipeline'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
+import { toolUse } from '../../src/main/vendors/codex/items'
 import { codexMcpSessions, type CodexMcpResolver } from '../../src/main/vendors/codex/mcp'
+import type { PatchChangeKind } from '../../src/main/vendors/codex/protocol/ts/v2/PatchChangeKind'
+import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
 import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
 import type { SessionHandle, SessionPart, SessionStart } from '../../src/main/vendors/session'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
@@ -462,6 +465,29 @@ describe('a Codex Session: worfy\'s MCP servers', () => {
     } finally {
       registry.closeAll()
     }
+  })
+
+  // worfy-polish ticket 284: the change names the file by where it was, and where it moves it to beside it. Not played by
+  // the fake: no recording of the pinned Codex has a move, so its events are what the driver makes of one (items.ts).
+  it('a Codex Session that moves a file into a Card\'s folder becomes the Card\'s last editor, as one that writes there', async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-move-'))
+    roots.push(root)
+    const mcp = await mcpFor(root)
+    const cards = ['card-1', 'card-2', 'card-3']
+    for (const id of cards) mcp.store.apply(PROJECT, { op: 'create', node: { id, kind: 'card', x: 0, y: 0, w: 360, h: 280, data: { title: id } } })
+    const session = await mcp.resolver({ cwd: root, resume: undefined, unattended: false })
+    const change = (path: string, kind: PatchChangeKind): AgentEvent => toolUse({ type: 'fileChange', id: path, status: 'inProgress', changes: [{ path, kind, diff: '' }] } as ThreadItem)!
+    async function* events(): AsyncGenerator<AgentEvent> {
+      yield { type: 'init', sdkSessionId: THREAD } as AgentEvent
+      // Into card-1, by an absolute path; within the Project; out of card-3.
+      yield change(join(root, 'clock.html'), { type: 'update', move_path: join(mcp.cardsDir, 'card-1', 'index.html') })
+      yield change('notes.md', { type: 'update', move_path: 'docs/notes.md' })
+      yield change(join('data', 'cards', 'card-3', 'old.html'), { type: 'update', move_path: 'old.html' })
+    }
+    const seen: string[] = []
+    for await (const event of session!.observe({ events: events(), close: () => undefined } as unknown as SessionHandle).events) seen.push(event.type)
+    expect(seen).toEqual(['init', 'tool_use', 'tool_use', 'tool_use'])
+    expect(mcp.store.get(PROJECT).layout.nodes.map((node) => [node.id, node.data.lastEditor])).toEqual([['card-1', THREAD], ['card-2', undefined], ['card-3', THREAD]])
   })
 })
 

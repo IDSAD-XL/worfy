@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
 import type { CanvasToolName } from '../../shared/canvas/tools'
+import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
@@ -13,9 +14,11 @@ import { useSessionLog } from './store'
 // this Session, Decline, Decline and stop the turn). The input is read by its shape, not by the
 // Vendor (ticket 25): one that names a command and the folder it runs in shows the command whole and
 // the folder under it; one that lists file changes shows the files, one per line, a file the change
-// moves as `<from> → <to>` (worfy-polish ticket 266). The answer — the option's id — goes to main
-// with `agent.permission`; once the request is resolved (answered here, or refused by Interrupt or by
-// closing the Session) the card says how and its buttons are gone. An option of kind `allow_always`
+// moves as `<from> → <to>` (worfy-polish ticket 266). Under the input stands what else the person allows with it: the
+// host and protocol of a Codex request for network access (ticket 284). Whatever names what is allowed shows
+// its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own. The answer —
+// the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or refused by
+// Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind `allow_always`
 // covers what its label names (Claude: this command, file, host or tool;
 // Codex: the subject) until the end of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
@@ -82,7 +85,7 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
   const option = request.options.find((each) => each.id === resolution)
   if (option === undefined) return resolution
   if (proposalOf(request) !== null) return PROPOSAL_RESOLVED[option.kind]
-  return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${request.productWrite.folder}` : RESOLVED[option.kind]
+  return option.kind === 'allow_always' && request.productWrite !== undefined ? `Always allowed in ${visible(request.productWrite.folder)}` : RESOLVED[option.kind]
 }
 
 /**
@@ -93,7 +96,7 @@ function resolutionText(request: PermissionRequestEvent, resolution: Resolution)
 function alwaysTooltip(request: PermissionRequestEvent): string {
   return request.productWrite === undefined
     ? 'Until this Session ends'
-    : `Product Session may write in ${request.productWrite.folder} from now on; remove the folder in Project settings`
+    : `Product Session may write in ${visible(request.productWrite.folder)} from now on; remove the folder in Project settings`
 }
 
 const fields = (input: unknown): Record<string, unknown> | null => (typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : null)
@@ -124,12 +127,6 @@ function proposalOf(request: PermissionRequestEvent): ProfileProposal | null {
   if (typeof field !== 'string' || typeof reason !== 'string' || (proposed !== null && typeof proposed !== 'string')) return null
   return { field, current, proposed, reason }
 }
-
-/** Control, format (bidi among them) and line-separator characters: drawn as nothing, or reordering what follows. */
-const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
-
-/** A text with each hidden character spelled out as \uXXXX, so the card shows every character it holds. */
-const visible = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`)
 
 /** A Profile value as the card shows it: JSON, so "" and null differ, with every hidden character spelled out. */
 const jsonValue = (value: unknown): string => visible(JSON.stringify(value) ?? String(value))
@@ -198,7 +195,7 @@ function ProposalRows({ proposal }: { proposal: ProfileProposal }) {
 
 /**
  * The files a request would change, in its order, each with the place the change moves it to (Codex's `kind.move_path`):
- * an input whose `changes` each name a `path`; null for any other request.
+ * an input whose `changes` each name a `path`; null for any other request. A path is one line, whatever characters it holds.
  */
 function filesOf(input: unknown): string[] | null {
   const changes = fields(input)?.changes
@@ -206,18 +203,33 @@ function filesOf(input: unknown): string[] | null {
   const files = changes.map((change) => {
     const path = fields(change)?.path
     const movePath = fields(fields(change)?.kind)?.move_path
-    return typeof path === 'string' && typeof movePath === 'string' ? `${path} → ${movePath}` : path
+    if (typeof path !== 'string') return null
+    return typeof movePath === 'string' ? `${visible(path)} → ${visible(movePath)}` : visible(path)
   })
-  return files.every((file): file is string => typeof file === 'string') ? files : null
+  return files.every((file) => file !== null) ? files : null
 }
 
 /** What a request's input shows: the command whole, the files one per line, else the input as JSON. */
 function permissionInputText(toolName: string, input: unknown): string {
   const command = commandOf(toolName, input)
-  if (command !== null) return command.command
+  if (command !== null) return visibleLines(command.command)
   const files = filesOf(input)
   if (files !== null) return files.join('\n')
-  return JSON.stringify(input, null, 2) ?? String(input)
+  return visibleLines(JSON.stringify(input, null, 2) ?? String(input))
+}
+
+/**
+ * What a request asks for besides what its input shows, a line each: the network access of a Codex request (approvalAsk of src/main/vendors/codex/approvals.ts).
+ */
+function accessNotes(toolName: string, input: unknown): { testId: string; text: string }[] {
+  const record = fields(input)
+  if (record === null) return []
+  if (toolName === 'commandExecution') {
+    const network = fields(record.network)
+    if (typeof network?.host !== 'string') return []
+    return [{ testId: 'permission-network', text: `Network access to ${visible(network.host)} (${visible(String(network.protocol))})` }]
+  }
+  return []
 }
 
 /** How a request was resolved, from the Session's events; null while it is open. */
@@ -270,7 +282,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
               <div className="w-permission__head">
                 <span className="w-permission__title">Permission request</span>
                 <span className="w-permission__tool w-mono" data-testid="permission-tool">
-                  {request.subject}
+                  {command === null ? visible(request.subject) : visibleLines(request.subject)}
                 </span>
               </div>
               {description !== null ? <div className="w-permission__description">{description}</div> : null}
@@ -281,12 +293,17 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
           )}
           {command?.cwd != null ? (
             <div className="w-permission__note w-mono" data-testid="permission-cwd" title="The folder the command runs in">
-              in {command.cwd}
+              in {visible(command.cwd)}
             </div>
           ) : null}
+          {accessNotes(request.toolName, request.input).map((note) => (
+            <div key={note.testId} className="w-permission__note w-mono" data-testid={note.testId}>
+              {note.text}
+            </div>
+          ))}
           {request.blockedPath !== null ? (
             <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
-              {request.blockedPath}
+              {visible(request.blockedPath)}
             </div>
           ) : null}
           {open ? (
@@ -302,7 +319,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
                   disabled={sending}
                   {...writeAction(readOnly, () => void answer(option.id), option.kind === 'allow_always' ? alwaysTooltip(request) : undefined)}
                 >
-                  {option.label}
+                  {visible(option.label)}
                 </Button>
               ))}
             </div>

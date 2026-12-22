@@ -106,7 +106,10 @@ per Node, as for Claude Code.
 Code appears in the transcript, headed "Permission request". A command shows whole, with the folder it runs in, `in
 <folder>`; a file change shows its files, one per line. A file the change also moves shows both paths whole, the old one,
 an arrow and the new one. The head of the card names the files the same way, and so does the journal of an unattended run
-about a request it refused with Auto-approval off. The answers are Codex's, in its order:
+about a request it refused with Auto-approval off. A request for network access has a line with the host and the protocol,
+`Network access to <host> (<protocol>)`, with a command or without one. Hidden characters are spelled out as `\uXXXX`, as on
+every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,
+in its order:
 
 - Accept: this one request.
 - Accept for this Session: this request and the same one again, until the Session ends. A command is the same when its
@@ -119,6 +122,10 @@ about a request it refused with Auto-approval off. The answers are Codex's, in i
 
 A request whose command or files worfy cannot name offers no "Accept for this Session". A request for network access is one
 of these: Codex sends it without a command and a folder. Interrupt, closing the Session and a crash cancel an open request.
+
+The result of a file change in the transcript has a line per file: `add`, `update` or `delete` and its path, and for a moved
+file both paths with an arrow between, hidden characters spelled out. A Codex Session that moves a file into a Card's folder
+becomes the Session that last edited the Card, as one that writes a file there.
 
 **Slash menu of a Codex Session.** "/" opens the same menu as for Claude Code. It lists two commands the app server of Codex
 runs, `/compact` and `/review`, then the Codex skills that are enabled, each with its description. `/review` reviews the

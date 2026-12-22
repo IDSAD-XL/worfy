@@ -370,6 +370,11 @@ The choice is saved per Node. A damaged saved field falls back to its default.
   remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
+The card shows a Bash command whole, and the input of any other tool as JSON. Hidden characters — control,
+format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths and
+the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
+it wrote it.
+
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
 

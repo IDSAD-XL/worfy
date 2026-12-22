@@ -568,6 +568,18 @@ describe('the pieces of the translation', () => {
     expect(toolResult(failed)).toMatchObject({ content: 'thr_2: errored — No slot for a new agent.', isError: true })
   })
 
+  it('the result of a file change that moves a file names both places; a change is one line, whatever its names hold (worfy-polish ticket 284)', () => {
+    const changes = [
+      { path: '/p/a.md', kind: { type: 'update', move_path: '/p/b\u202E.md' }, diff: '' },
+      { path: '/p/c.md', kind: { type: 'update', move_path: null }, diff: '' },
+      { path: '/p/d\ne.md', kind: { type: 'add' }, diff: '' },
+      { path: '/p/f.md', kind: { type: 'delete' }, diff: '' },
+    ]
+    expect(toolResult({ type: 'fileChange', id: 'f', status: 'completed', changes } as unknown as ThreadItem)?.content).toBe(
+      'update /p/a.md → /p/b\\u202E.md\nupdate /p/c.md\nadd /p/d\\u000Ae.md\ndelete /p/f.md',
+    )
+  })
+
   it('a file change without changes has an empty result; only tools have a tool_use and a tool_result', () => {
     expect(toolResult({ type: 'fileChange', id: 'f', status: 'completed' } as unknown as ThreadItem)?.content).toBe('')
     const plan = { type: 'plan', id: 'p', text: 'x' } as ThreadItem
@@ -666,6 +678,16 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     expect(approvalAsk(bare, undefined)).toMatchObject({ subject: 'a command (item cmd_1)', input: { command: null, cwd: null }, options: UNNAMED_OPTIONS })
     const other = { type: 'fileChange', id: 'x', changes: [], status: 'inProgress' } as unknown as ThreadItem
     expect(approvalAsk(bare, other)).toMatchObject({ subject: 'a command (item cmd_1)', input: { command: null, cwd: null }, options: UNNAMED_OPTIONS })
+  })
+
+  // worfy-polish ticket 284: the card names them (src/renderer/session/PermissionCard.tsx).
+  it('a request for network access: the input has the host and the protocol, with a command and without one', () => {
+    const [command] = approvalsOf('approval')
+    const network = { host: 'one.example', protocol: 'https' }
+    const asking = (params: Record<string, unknown>) => ({ ...command!.request, params: { ...command!.request.params, ...params } }) as CodexApprovalRequest
+    expect(approvalAsk(asking({ networkApprovalContext: network }), command!.item).input).toEqual({ command: 'pnpm test', cwd: '/fake/project', network })
+    expect(approvalAsk(asking({ networkApprovalContext: network, command: null, cwd: null }), undefined).input).toEqual({ command: null, cwd: null, network })
+    expect(approvalAsk(asking({ networkApprovalContext: null }), command!.item).input).toEqual({ command: 'pnpm test', cwd: '/fake/project' })
   })
 
   it('a file change without its item or files is named by its item\'s id, with no answer for the Session; one of several files, and one asking for a folder', () => {
