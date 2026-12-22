@@ -1,7 +1,8 @@
 # 262 — Linked machine: одна строка basis маскировки вместо копии на каждый Subagent
 
 Type: chore
-Status: open
+Status: claimed 2026-12-22T04:40Z
+Branch: worfy-polish/262
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт VERIFIED по worfy-polish 247–250, Noted (Opus).
 
@@ -30,8 +31,11 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт VERIFIED по wo
 
 - [ ] Test: два чтения с одинаковым basis — записи cache держат одну и ту же строку (или hash), Subagent не
   маскируется второй раз.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-subagents-patches.test.ts` exit 0 · mac - · 5bedaa09a9f49cf296adf46d6301835c120bc009
 - [ ] Test: basis изменился (другая настройка detector-а) — Subagent маскируется снова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-subagents-patches.test.ts` exit 0 · mac - · 5bedaa09a9f49cf296adf46d6301835c120bc009
 - [ ] Mutant: сравнение basis всегда true — второй test красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-subagents-patches.test.ts` exit 1 with the comparison always true, exit 0 with it restored · mac - · 5bedaa09a9f49cf296adf46d6301835c120bc009
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -48,4 +52,16 @@ Source: max-review 2026-12-21 (Orchestrator) — вердикт VERIFIED по wo
 
 ## Итог
 
-Заполняется при закрытии.
+`HistoryMasker.basis` теперь SHA-256 прежней строки: 64 символа вместо таблицы маскировки целиком. Выбран hash, а не
+последняя строка по ссылке:
+
+- «Последняя строка» одна, а таблица у каждой Session своя: при двух просматриваемых Session строки вытесняли бы друг
+  друга, и копии вернулись бы. Hash состояния не держит.
+- Настоящие значения таблицы больше не лежат в cache рядом с каждым Subagent-ом.
+
+`maskEach` и `maskedSubagents` не менялись: запись cache держит короткую строку, сравнение на item — двух строк по 64
+символа. Hash считается один раз на чтение. Что замаскировано, не изменилось: в hash входят те же таблица, настройки
+detector-ов и путь.
+
+Mutant-ы, каждый красный, правки откачены: сравнение всегда true; hash без настроек; hash без таблицы; новый hash на
+каждое чтение. Gate fast не запускался (правило Wave): полный набор test-ов гоняет CI.

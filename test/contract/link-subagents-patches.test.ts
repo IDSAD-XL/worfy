@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { HistoryMasking } from '../../src/main/agent/session/masking'
+import { HistoryMasker, type HistoryMasking } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import type { HandlerModule } from '../../src/main/ipc/index'
@@ -54,11 +54,11 @@ function longSession(): LongSession {
   return writeLongSession(join(base, `session-${sessions}`), { seed: 248 + sessions, agents: 40, running: 3, bulkBytes: 64 * 1024 })
 }
 
-/** A Masking of the Project at level `secrets`, its tables in memory. */
-function maskingOf(): HistoryMasking {
+/** A Masking of the Project by `settings`, its tables in memory. */
+function maskingOf(settings: HistoryMasking['settings'] = () => ({ level: 'secrets' })): HistoryMasking {
   const tables = new Map<string, PlaceholderTable>()
   return {
-    settings: () => ({ level: 'secrets' }),
+    settings,
     store: {
       table: ({ vendor, id }) => PlaceholderTable.restore((tables.get(`${vendor}:${id}`) ?? new PlaceholderTable()).snapshot()),
       saveTable: ({ vendor, id }, table) => void tables.set(`${vendor}:${id}`, PlaceholderTable.restore(table.snapshot())),
@@ -67,7 +67,7 @@ function maskingOf(): HistoryMasking {
 }
 
 /** The handlers of `claudeHome` of the Machine of `session`, over the transcript index in its worker, masked for Linked machines. */
-function handlersOf(session: LongSession): { handlers: HandlerModule; push: PushScheduler; reads: () => number } {
+function handlersOf(session: LongSession, masking = maskingOf()): { handlers: HandlerModule; push: PushScheduler; reads: () => number } {
   const index = new WorkerIndex(() => new Worker(workerFile, { workerData: { home: session.claudeHome } }))
   closers.push(() => index.close())
   const reader = new SubagentReader({ index: index.port, processState: async () => 'alive' })
@@ -81,7 +81,6 @@ function handlersOf(session: LongSession): { handlers: HandlerModule; push: Push
   const registry = new ClaudeHomeRegistry({ home: session.claudeHome, listWorktrees: async (root) => [root], isAlive: async () => true })
   const push = new PushScheduler()
   closers.push(() => push.dispose())
-  const masking = maskingOf()
   const handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), reader, () => [{ path: session.projectRoot }], undefined, undefined, undefined, undefined, push, async () => masking)
   return { handlers, push, reads: () => reads }
 }
@@ -204,6 +203,76 @@ describe('a Linked machine subscribed to the Subagents of a Session', () => {
     expect(refused).toHaveLength(1)
     expect(delivered).toHaveLength(1)
     expect((delivered[0]!.result as { value: unknown }).value).toEqual(wire(await handlerOf(handlers, 'claudeHome.subagents').handle(input, { event: { sender: client } as never })))
+  })
+})
+
+describe('what is kept of the masked Subagents from one read of a Linked machine to the next', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Reads of the Subagents of a Session by a Linked machine: each answer, the basis it was masked under, the number of texts masked. */
+  function readsOf(session: LongSession, masking: HistoryMasking) {
+    const handler = handlerOf(handlersOf(session, masking).handlers, 'claudeHome.subagents')
+    const { client } = linkedClient(true)
+    const basis = vi.spyOn(HistoryMasker.prototype, 'basis', 'get')
+    const text = vi.spyOn(HistoryMasker.prototype, 'text')
+    return async () => {
+      basis.mockClear()
+      text.mockClear()
+      const answer = (await handler.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: client } as never })) as SubagentsAnswer
+      expect(basis).toHaveBeenCalledTimes(1)
+      return { answer, basis: basis.mock.results[0]!.value as string, texts: text.mock.calls.length }
+    }
+  }
+  const lastTextOf = (answer: SubagentsAnswer, agentId: string) => answer.files.find((file) => file.agentId === agentId)?.finalText
+
+  it('is a short digest of the table and the settings, the same for each read while they are: no Subagent is masked again', async () => {
+    const session = longSession()
+    const masking = maskingOf()
+    const id = { vendor: 'claude', id: session.sessionId } as const
+    const table = masking.store.table(id)
+    for (let n = 0; n < 500; n += 1) table.placeholderFor('NAME', `Made-up client ${n}`)
+    masking.store.saveTable(id, table)
+    const read = readsOf(session, masking)
+
+    const first = await read()
+    expect(first.texts).toBeGreaterThan(0)
+    // 500 values in the table, and none of them in what each Subagent's masked copy is kept with.
+    expect(first.basis).toMatch(/^[0-9a-f]{64}$/)
+
+    const second = await read()
+    expect(second.basis).toBe(first.basis)
+    expect(second.texts).toBe(0)
+    second.answer.files.forEach((file, n) => expect(file).toBe(first.answer.files[n]))
+  })
+
+  it('does not hold after a detector setting changed, nor after the table grew: each Subagent is masked again', async () => {
+    const session = longSession()
+    const [one, two] = session.running as [string, string]
+    await appendToSubagent(session, one, 21)
+    await appendToSubagent(session, two, 22)
+    let ownWords: string[] = []
+    const masking = maskingOf(() => ({ level: 'secrets', ownWords }))
+    const read = readsOf(session, masking)
+    const first = await read()
+    expect(lastTextOf(first.answer, one)).toBe('Working 21')
+
+    // The Project's own word list names a word of a Subagent that did not change since.
+    ownWords = ['Working 21']
+    const listed = await read()
+    expect(listed.basis).not.toBe(first.basis)
+    expect(listed.texts).toBe(first.texts)
+    expect(lastTextOf(listed.answer, one)).toBe('‹WORD_1›')
+    expect(lastTextOf(listed.answer, two)).toBe('Working 22')
+
+    // The Session's table gains a value no detector knows, as a selection masked by hand puts it there.
+    const id = { vendor: 'claude', id: session.sessionId } as const
+    const table = masking.store.table(id)
+    table.placeholderFor('NAME', 'Working 22')
+    masking.store.saveTable(id, table)
+    const grown = await read()
+    expect(grown.basis).not.toBe(listed.basis)
+    expect(grown.texts).toBe(first.texts)
+    expect(lastTextOf(grown.answer, two)).toBe('‹NAME_1›')
   })
 })
 
