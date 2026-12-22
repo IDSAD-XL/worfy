@@ -1,7 +1,8 @@
 # 305 — Удаление Demo project закрывает и Session в его worktree
 
 Type: task
-Status: claimed 2026-12-22T22:19Z
+Status: done 2026-12-22T22:45Z
+PR: #3296
 Branch: worfy-polish/305
 Blocked by: 301
 Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-22
@@ -21,6 +22,7 @@ Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-2
 - [ ] Mutant (поиск по пути) — test красный.
   - evidence: test-run pass · `python3 mut.py` 8 mutants, the path-only lookup among them, each run of the tests exit 1 · mac - · 58b7e9ef362d58a999522818f6d6eb769a8590f1
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3294 · - - · 518294fb56244e282b5536992244f6053fd6dbbc
 
 ## Где в коде
 

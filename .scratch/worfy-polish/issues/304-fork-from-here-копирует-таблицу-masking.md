@@ -1,7 +1,8 @@
 # 304 — Fork from here копирует таблицу Masking
 
 Type: task
-Status: claimed 2026-12-22T22:18Z
+Status: done 2026-12-22T22:45Z
+PR: #3296
 Branch: worfy-polish/304
 Blocked by: 301
 Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-22
@@ -39,6 +40,7 @@ Masking остаётся у прежнего id. В transcript-е копии с�
 - [ ] `docs/features/masking.md` и `docs/features/sessions.md` говорят об этом.
   - evidence: commit pass · docs: worfy-polish/304, line breaks of the two feature pages · - - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3295 · - - · 518294fb56244e282b5536992244f6053fd6dbbc
 
 ## Где в коде
 
