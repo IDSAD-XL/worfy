@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: —
+Blocked by: 290
 Source: review PR #3272 (worfy-polish/282, 284), сосед вне diff-а, 2026-12-22
 
 Кто: агент. Глубина review — `low`.
@@ -14,13 +14,18 @@ Codex просит разрешение не только на новую ком
 `item/commandExecution/requestApproval`), и `kind` в `input` не попадает. Человек решает о вводе, думая, что решает о
 запуске. Auto-approval эти два случая уже различает.
 
+Рядом то же с запросом сети без команды: карточка и Ask называют host и протокол (282, 290), а строка status block-а
+(`requestText`) и уведомление пишут только «Codex wants to run a command».
+
 ## Готово, когда
 
 - [ ] Test: запрос с `kind: writeStdin` даёт заголовок о вводе в работающую команду; запрос без `kind` и с `command` — прежний заголовок.
 - [ ] Test: тот же смысл виден в Ask-е, в уведомлении и на Linked machine, где `title` не показан.
+- [ ] Test: запрос сети без команды называет host и протокол в status block-е и в уведомлении; для Linked machine host замаскирован.
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/vendors/codex/approvals.ts`
 - `src/main/agent/app-orchestrators.ts` — `requestText`
+- `src/main/notify.ts`
