@@ -727,7 +727,6 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     mkdirSync(beside)
     git(beside, 'init', '-q')
     h.session('s1', { type: 'init', sdkSessionId: 's1', cwd: beside })
-    h.pr(ALPHA)
     await pass(2 * SECOND)
     expect(window.sent.at(-1)?.asks).toEqual([])
   })

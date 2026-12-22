@@ -23,6 +23,8 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
 
 let root = ''
+/** Another Project, listed first. */
+let first: import('../../src/main/projects/store').StoredProject
 /** The Project's folder, a worktree of it next to it, a worktree of a repository that is no Project, a folder of no git. */
 let repo = ''
 let beside = ''
@@ -59,10 +61,16 @@ beforeEach(async () => {
     git(at, 'worktree', 'add', '-q', '-b', 'side', tree)
   }
   const { projectStore } = await import('../../src/main/projects/store')
+  mkdirSync(join(root, 'first'))
+  git(join(root, 'first'), 'init', '-q')
+  const before = await projectStore().add(join(root, 'first'))
+  if (before.status !== 'added') throw new Error(`rejected: ${before.reason}`)
+  first = before.project
   const added = await projectStore().add(repo)
   if (added.status !== 'added') throw new Error(`rejected: ${added.reason}`)
   project = added.project
   dataDir = projectStore().dataDir(project.id)
+  expect(projectStore().list().map((each) => each.id)).toEqual([first.id, project.id])
 })
 
 afterEach(() => {
@@ -74,14 +82,16 @@ afterEach(() => {
   removeTestTree(root)
 })
 
-/** Puts the Project on a second Claude account, «Work», and names it. */
+/** Puts the Project on a second Claude account, «Work», and names it; the other Project is on a third one, «Client». */
 async function onWork(): Promise<string> {
   const { vendorAccountStore } = await import('../../src/main/vendors/accounts-store')
   const { addMachineVendorAccount } = await import('../../src/main/projects/accounts')
   const { projectStore } = await import('../../src/main/projects/store')
   const { writeProjectVendorAccounts } = await import('../../src/main/projects/settings')
   const work = addMachineVendorAccount(vendorAccountStore(), projectStore(), { vendor: 'claude', label: 'Work', folder: join(root, 'claude-work'), firstLabel: 'Personal' }).id
+  const client = addMachineVendorAccount(vendorAccountStore(), projectStore(), { vendor: 'claude', label: 'Client', folder: join(root, 'claude-client') }).id
   writeProjectVendorAccounts(dataDir, { claude: work })
+  writeProjectVendorAccounts(projectStore().dataDir(first.id), { claude: client })
   return work
 }
 
@@ -153,11 +163,11 @@ describe('the account and the Limits', () => {
     const { ProjectAccounts } = await import('../../src/main/projects/accounts')
     const accounts = appProjectAccounts()
     expect(accounts).toBeInstanceOf(ProjectAccounts)
-    const first = firstVendorAccountId('claude')
-    expect(await accounts.change(project.id, 'claude', first, [])).toEqual({ status: 'confirm', sessions: [{ sessionId: claude!.id, name: 'Product Session' }] })
-    expect(await accounts.change(project.id, 'claude', first, [claude!.id])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: first } } })
+    const personal = firstVendorAccountId('claude')
+    expect(await accounts.change(project.id, 'claude', personal, [])).toEqual({ status: 'confirm', sessions: [{ sessionId: claude!.id, name: 'Product Session' }] })
+    expect(await accounts.change(project.id, 'claude', personal, [claude!.id])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: personal } } })
     expect(registry.list().map((session) => session.sessionId).sort()).toEqual([codex!.id, stranger!.id].sort())
-    expect(work).not.toBe(first)
+    expect(work).not.toBe(personal)
   })
 })
 
@@ -177,9 +187,9 @@ describe('the channels of a Session', () => {
 
   it("Allow of an MCP server there takes turns with the Project's other ones", async () => {
     const { allowQueueKey } = await import('../../src/main/ipc/agent')
-    expect(allowQueueKey(beside, [project])).toBe(project.path)
-    expect(allowQueueKey(plain, [project])).toBe(plain)
-    expect(allowQueueKey(foreign, [project])).toBe(foreign)
+    expect(allowQueueKey(beside, [first, project])).toBe(project.path)
+    expect(allowQueueKey(plain, [first, project])).toBe(plain)
+    expect(allowQueueKey(foreign, [first, project])).toBe(foreign)
   })
 })
 
@@ -242,8 +252,8 @@ describe('the Vendor drivers', () => {
 describe('the Assistant and the Asks', () => {
   it('an event of a Session there is of the Project (projectOfPath)', async () => {
     const { projectOfPath } = await import('../../src/main/assistant/core/sources')
-    expect(projectOfPath([project], beside)).toBe(project.id)
-    expect(projectOfPath([project], plain)).toBeNull()
-    expect(projectOfPath([project], foreign)).toBeNull()
+    expect(projectOfPath([first, project], beside)).toBe(project.id)
+    expect(projectOfPath([first, project], plain)).toBeNull()
+    expect(projectOfPath([first, project], foreign)).toBeNull()
   })
 })

@@ -393,8 +393,12 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           turns.delete(event.from)
         }
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
-        // The folder may be another repository's since a Session before this one ran in it (projectOfFolder).
-        if (info !== undefined && event.type === 'init') projectOfCwd.delete(info.cwd)
+        // The folder may be another repository's since it was last looked up (projectOfFolder): its former Project loses the Ask.
+        let former: string | null = null
+        if (info !== undefined && event.type === 'init') {
+          former = projectOfCwd.get(info.cwd) ?? null
+          projectOfCwd.delete(info.cwd)
+        }
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
         const projectId = projectOfSession.get(sessionId)
         if (event.type === 'state' && event.state === 'closed') {
@@ -407,6 +411,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         if (projectId === undefined) {
           if (!stopped) changed(null)
         } else tell(projectId)
+        if (former !== projectId) tell(former)
       }
 
       const onLine = (line: JournalEvent): void => {

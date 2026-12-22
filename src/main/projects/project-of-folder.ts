@@ -4,6 +4,7 @@
 //
 // One module, so one memory of removed worktrees for every place that asks. It starts no process and imports no feature
 // of the app, so every module of main can import it without a cycle.
+import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { isInsidePath } from '../claude-home/project-dir'
 import { claudeConfigKey, gitRootOf } from '../vendors/claude/project-mcp'
@@ -73,9 +74,10 @@ function isAnotherRepository(found: FoundWorktree): boolean {
  * A worktree removed while its Session lives takes its git files along, and Masking must not go off with them: where
  * both searches give nothing, the Project found for the folder before answers, while it is listed and until another
  * repository is made in that folder. A folder made there again without git files keeps the Project: `git worktree
- * remove` may leave files behind, and a Session that lives on writes into it. The memory is this process's own. After a
- * restart of worfy a removed worktree is in no Project, and no Session goes on in one: Resume refuses a folder that is
- * gone (resumeVerdict, src/main/agent/resume.ts).
+ * remove` may leave files behind, and a Session that lives on writes into it. A cwd that is a symbolic link leading to
+ * another folder now is forgotten too. The memory is this process's own: after a restart of worfy the folder of a removed
+ * worktree is in no Project. Resume refuses a Session whose folder is gone (resumeVerdict, src/main/agent/resume.ts); in
+ * a folder left behind or made again without git files it goes on, without its Project.
  */
 export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string): P | undefined {
   const holds = projectForCwd(projects, cwd)
@@ -89,7 +91,8 @@ export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: s
   }
   const found = foundWorktrees.get(cwd)
   if (found === undefined) return undefined
-  if (isAnotherRepository(found)) {
+  const movedLink = folder !== found.folder && existsSync(folder)
+  if (movedLink || isAnotherRepository(found)) {
     foundWorktrees.delete(cwd)
     return undefined
   }
