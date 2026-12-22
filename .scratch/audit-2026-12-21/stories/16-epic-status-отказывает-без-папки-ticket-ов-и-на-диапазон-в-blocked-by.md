@@ -60,15 +60,46 @@ out="$(cd "$T/empty" && CLAUDE_GATE_CONFIG="$T/empty.json" CLAUDE_SESSION_ID= no
 - Требование: [Готово, когда](../issues/16-epic-status-отказывает-без-папки-ticket-ов-и-на-диапазон-в-blocked-by.md#готово-когда)
 - Риски и пробелы test-ов: соседний test держит GO для запуска без `--epic` в том же проекте.
 
-## 5. Что сознательно не меняли
+## 5. Проект без Ticket-ов запускает preflight без --epic
+
+Code: `harness/skills/ship-ticket/SKILL.md:129-130` · key lines: 129, 130
+
+```md
+The preflight is the Harness's own, the same for every project. A project that keeps no tickets runs it
+without `--epic`: with a name the answer is `BLOCKED`.
+```
+
+- Что делает: до команды говорит, что проекту без Ticket-ов имя Epic-а не нужно, и чем кончится запуск с именем.
+- Почему здесь: шаг 1 этого же skill-а допускает проект без Ticket-ов, а шаг 2 показывал только команду с `--epic`; правку назначил Orchestrator.
+- Без него: Session в таком проекте подставила бы имя, получила BLOCKED и остановилась.
+- Требование: [Что делаем, п. 1](../issues/16-epic-status-отказывает-без-папки-ticket-ов-и-на-диапазон-в-blocked-by.md#что-делаем)
+- Риски и пробелы test-ов: test сверяет фразу и её место до команды, а не поведение модели; платный eval не запускался.
+
+## 6. Правило Blocked by в TICKETS.md
+
+Code: `harness/bin/TICKETS.md:460-461` · key lines: 460, 461
+
+```md
+immediately"). Otherwise the value is declared unparsed. A range ("02-05") is unparsed too: write every
+number, "02, 03, 04, 05".
+```
+
+- Что делает: называет диапазон неразобранным и показывает, как записать те же номера.
+- Почему здесь: раздел описывает разбор `Blocked by`, который меняет шаг 3; правку назначил Orchestrator.
+- Без него: по прежнему тексту `02-05` начинается с цифр и считался бы разобранным.
+- Требование: [Что делаем, п. 2](../issues/16-epic-status-отказывает-без-папки-ticket-ов-и-на-диапазон-в-blocked-by.md#что-делаем)
+- Риски и пробелы test-ов: сам текст test не сверяет; поведение держит `epic-status.test.sh`.
+
+## 7. Что сознательно не меняли
 
 `preflight` не тронут: он уже считает любой ненулевой код с `--epic` причиной остановки. `--json` без папки Ticket-ов
 по-прежнему даёт пустой ответ с exit 0: так его читают приложение worfy, `epic-board`, `wave-brief` и hook-и.
 
-## 6. Как проверено
+## 8. Как проверено
 
 `bash harness/bin/tests/epic-status.test.sh` и `bash harness/bin/tests/preflight.test.sh` — до правки exit 1, после exit 0. Четыре
 mutant-а красные. `epic-status --json` на Ticket-ах этого репозитория до и после правки совпал байт в байт.
+`bash harness/bin/tests/epic-wave-ship-ticket.test.sh` — на прежнем тексте шага 2 exit 1, на новом exit 0.
 
 ## Проверить себя
 
