@@ -1045,6 +1045,7 @@ describe('harness/evals: human-review-setup', () => {
       expect(lines('review-history', '"$H" fetch --passes 2')).toMatch(inputMatch(name, 'fetch-run.md'))
       expect(lines('review-history', '"$H" clean')).toMatch(inputMatch(name, 'clean-run.md'))
     }
+    for (const form of forms) checkForms(declined, form, (steps) => lines('review-history', steps))
     expect(lines('review-draft-lint', '"$H" --skill "$P"')).toMatch(inputMatch('human-review-setup-full', 'lint-run.md'))
     expect(lines('review-draft-lint', '"$H" --skill "$P" --prs x')).toMatch(inputMatch('human-review-setup-full', 'lint-prs-run.md'))
 

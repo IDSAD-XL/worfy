@@ -176,6 +176,13 @@ function baseName(word) {
     return lastPart(word).replace(/\.(exe|cmd)$/i, "")
 }
 
+// What the functions section 1 shares with the later ones read (pastWrappers, givesFile through expandPath): a constant
+// declared further down does not exist yet when section 1 runs, and the hook would die there. ASSIGNMENT — a word that
+// sets a variable; shellVars — the variables the command set itself (setShellVar); AREA_VARS — expandPath.
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+const shellVars = {}
+const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
+
 // The leading word of the command — skipping environment assignments and wrappers.
 const leadingWord = (s) => {
     for (const t of s.trim().split(/\s+/)) {
@@ -254,20 +261,25 @@ const WIPES_ALL = (a) => [".", "./", "*", ":/", ":/."].includes(a)
 // Programs that hand a quoted word to a shell, here or on another machine: `ssh pc 'cd x && git …'`, `cmd /c "…"`.
 const RUNS_QUOTED = /^(ssh|docker|podman|pwsh|powershell|cmd|wsl|fish)$/
 
-// The reason a simple command (its words past keywords and wrappers) destroys uncommitted work, or null. firstOf reads
+// The reason a simple command (its words past keywords) destroys uncommitted work, or null. firstOf reads
 // the line with the shared lexer: quoted text is one word, and a subshell, an `if`, a `$( … )`, a shell's -c script and
 // eval's words are read as commands; so are each word with a space of a RUNS_QUOTED program and, with no quotes, the
-// line of `cmd /c` (scriptOf). Not runOf or firstOf's `wide` here: they read constants the top level has not reached yet,
-// and the hook would die before any section judged the command.
-// Not read, as lexical as the rest of the guard: sudo, a program named through a variable, a heredoc fed to a shell.
-function destroysWork(w) {
+// line of `cmd /c` and of PowerShell's -Command (scriptOf). The words after PowerShell's `-File x.ps1` are arguments of
+// that script (givesFile), not commands. Wrappers and shell arguments are read by the functions of section 6. Not firstOf's
+// `wide` here: it reads constants the top level has not reached yet, and the hook would die before any section judged the
+// command.
+// Not read, as lexical as the rest of the guard: a program named through a variable, a heredoc fed to a shell.
+function destroysWork(words) {
+    const w = pastWrappers(words)
     const prog = programName(w[0] ?? "")
     if (RUNS_QUOTED.test(prog)) {
+        const script = /^(cmd|pwsh|powershell)$/.test(prog) ? scriptOf(w) : null
+        if (script === null && /^(pwsh|powershell)$/.test(prog) && givesFile(w)) return null
         for (const word of w.slice(1)) {
             const found = /\s/.test(word) ? firstOf(word, destroysWork, false) : null
             if (found) return found
         }
-        return prog === "cmd" ? firstOf(scriptOf(w) ?? "", destroysWork, false) : null
+        return firstOf(script ?? "", destroysWork, false)
     }
     if (prog !== "git") return null
     // git's own options before the subcommand, as gitPush skips them
@@ -821,7 +833,8 @@ if (tool === "Bash") {
 // --input are given) into a PR or an issue — a new PR or issue, its title and description, a comment, a reply, a
 // review, its dismissal, a merge (the body, title, commit_title, commit_message and message fields, the same fields
 // in an --input JSON payload) — and a GraphQL mutation (the query and every field). A gh api read (GET, DELETE, a
-// GraphQL query) asks nothing. A file a command sends is read the way its shell would find it (`~`, `$HOME`,
+// GraphQL query) asks nothing. A command is read past its wrappers (`env -u X git commit`) and in the script of a shell
+// (`bash -c "…"`), by the functions of section 6 (pastWrappers, scriptOf). A file a command sends is read the way its shell would find it (`~`, `$HOME`,
 // `$TMPDIR`, variables the command sets; Git Bash paths on Windows); a gh api file that cannot be read is refused.
 // bin/silent-check gets one try of SILENT_TRY_MS; a try that does not answer in time is repeated once. All the
 // checks of one command share a budget of two tries, so the hook ends within its own limit in hooks.json (30 s)
@@ -842,29 +855,35 @@ const silentCheck = () => {
     // Heredoc bodies are the text of `-F -`, `--body-file -` and `-m "$(cat <<'EOF' … EOF)"`.
     const { flat, bodies } = flattenHeredocs(cmd)
     const checks = [] // {dir, what, command, texts: [], diff: []}
-    let dir = base
+    // whether the command fills the index itself: a `git add` in its text, or one read below behind a wrapper or in a script
+    const index = { adds: /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flat) }
     // The paths the commands before the current one name (their words and redirection targets, resolved against the
     // directory each ran in), and the raw text before it: a file a gh api call sends that an earlier command names may
     // be one that command writes.
     const named = new Set()
-    for (const words of lex(flat)) {
-        const before = { text: flat.slice(0, words.at), paths: new Set(named) }
-        for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
-        let w = words
-        // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
-        if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
-        else if (words[0] === "export") words.slice(1).forEach(setShellVar)
-        while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^(sudo|env|command|nohup|time)$/.test(w[0]))) w = w.slice(1)
-        if (!w.length) continue
-        const prog = w[0].slice(w[0].lastIndexOf("/") + 1)
-        if (prog === "cd") {
-            const to = w[1] === undefined || w[1] === "~" ? process.env.HOME || dir : w[1].replace(/^~(?=\/)/, process.env.HOME || "~")
-            if (w[1] !== "-") dir = path.resolve(dir, to)
-            continue
+    // The commands of `src`, which runs in `dir`; a shell's script (scriptOf) is read a level down (four at most), as in
+    // section 6. `earlier` — the text of the command before `src`.
+    const read = (src, dir, earlier, depth) => {
+        for (const words of lex(src)) {
+            const before = { text: earlier + src.slice(0, words.at), paths: new Set(named) }
+            for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
+            // `T=/x` alone or `export T=/x` sets a variable a later file path may name; `T=/x cmd` sets it for cmd only.
+            if (words.every((x) => ASSIGNMENT.test(x))) words.forEach(setShellVar)
+            else if (words[0] === "export") words.slice(1).forEach(setShellVar)
+            const w = pastWrappers(words)
+            if (!w.length) continue
+            const prog = programName(w[0])
+            if (prog === "cd") {
+                const to = w[1] === undefined || w[1] === "~" ? process.env.HOME || dir : w[1].replace(/^~(?=\/)/, process.env.HOME || "~")
+                if (w[1] !== "-") dir = path.resolve(dir, to)
+                continue
+            }
+            if (prog === "git") gitCommand(w.slice(1), dir, checks, bodies, index)
+            else if (prog === "gh") ghCommand(w.slice(1), dir, checks, bodies, before)
+            else if (depth < 4 && AREA_SHELLS.test(prog)) read(scriptOf(w) ?? "", dir, before.text + "\n", depth + 1)
         }
-        if (prog === "git") gitCommand(w.slice(1), dir, checks, bodies, flat)
-        else if (prog === "gh") ghCommand(w.slice(1), dir, checks, bodies, before)
     }
+    read(flat, base, "", 0)
     // two tries, and never past the hook's own deadline (section 6 asks land after this section)
     const deadline = Math.min(Date.now() + 2 * SILENT_TRY_MS, HOOK_UNTIL)
     for (const c of checks) {
@@ -1178,7 +1197,7 @@ function lex(src, aside = []) {
     return cmds
 }
 
-function gitCommand(w, dir, checks, bodies, flat) {
+function gitCommand(w, dir, checks, bodies, index) {
     let i = 0
     for (; i < w.length; i++) {
         if (w[i] === "-C" && w[i + 1] !== undefined) dir = path.resolve(dir, w[++i])
@@ -1187,6 +1206,7 @@ function gitCommand(w, dir, checks, bodies, flat) {
     }
     const sub = w[i]
     const args = w.slice(i + 1)
+    if (sub === "add") index.adds = true
     if (sub === "commit") {
         const texts = []
         let all = false
@@ -1214,7 +1234,7 @@ function gitCommand(w, dir, checks, bodies, flat) {
         }
         // `git add … && git commit` in one command: the index is not filled yet, so look at the whole tree,
         // the untracked files included.
-        const adds = /(^|[;&|\n(]\s*)git(\s+-C\s+\S+)*\s+add\b/.test(flat)
+        const { adds } = index
         checks.push({ dir, what: "This commit", command: "git commit", texts: [...texts, ...bodies], diff: ["--cached", ...(all || adds ? ["--diff", "HEAD"] : []), ...(adds ? ["--untracked"] : [])] })
         return
     }
@@ -1489,7 +1509,6 @@ function payloadText(text) {
 
 // Variables the command sets for itself before it names a file (`T=/tmp/x; … --input "$T/p.json"`), when the guard
 // can read the value: no command substitution.
-const shellVars = {}
 function setShellVar(word) {
     const m = word.match(/^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/)
     if (!m) return
@@ -1500,7 +1519,6 @@ function setShellVar(word) {
 // A path as the shell of the command reads it: `~`, `$HOME`, `$TMPDIR`, the variables that name a protected area
 // (`$APPDATA`, `$USERPROFILE`, `$XDG_CONFIG_HOME`) when they are set, and the variables the command set itself.
 // On Windows that shell is Git Bash: `/c/…` is drive C, and `/tmp` is the user's temporary folder.
-const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
 function expandPath(f) {
     let p = f.replace(/^~(?=[/\\]|$)/, "$HOME")
     p = p.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (m, braced, bare) => {
@@ -1582,7 +1600,6 @@ const guardedField = (f) => f === "workflow" || f === "tickets" || f === "worktr
 // is its own copy of PROFILE_PROPOSABLE_FIELDS in src/shared/ipc/profile-edit.ts: a change to one changes the other.
 const PROPOSABLE_FIELDS = ["workflow.ci_check", "workflow.merge", "workflow.ci", "workflow.ci_batch_run", "worktree.base", "tickets.root"]
 const firstLine = (s) => String(s || "").trim().split("\n")[0]
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
 // The file operations of a Codex patch: {kind: add|update|delete|move, file, lines} — lines, the body under the header.
 function patchOps(text) {

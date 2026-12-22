@@ -57,7 +57,8 @@ export const MIN_VERSION = [2, 1, 269]
  *   WORFY_MCP_TOKEN — the token of worfy's MCP servers of one Codex Session, no business of a run;
  *   WORFY_ASSIST_SOCKET, WORFY_ASSIST_TOKEN — the way of one shell of a worfy Terminal to Terminal AI, the same.
  * GIT_CONFIG_PARAMETERS is the git config of an Autopilot run (src/main/agent/auto-approve/run-approval.ts): with its
- * safe.bareRepository=explicit git refuses a bare repository of a fixture.
+ * safe.bareRepository=explicit git refuses a bare repository of a fixture. GIT_NO_LAZY_FETCH comes with it from the same
+ * place: under it git fetches no missing object of a partial clone.
  * test/contract/eval-session-variables.test.ts fails when src/main sets a name that is not here.
  */
 export const SESSION_VARIABLES = [
@@ -83,6 +84,7 @@ export const SESSION_VARIABLES = [
   'WORFY_ASSIST_SOCKET',
   'WORFY_ASSIST_TOKEN',
   'GIT_CONFIG_PARAMETERS',
+  'GIT_NO_LAZY_FETCH',
 ]
 
 /**

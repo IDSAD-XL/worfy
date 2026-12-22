@@ -4,12 +4,11 @@
 // they are `local`, the state of the screen's own Machine.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addClient } from '../../src/main/broadcast'
 import { registerIpc, type ModuleLoader } from '../../src/main/ipc/index'
-import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-adapter'
+import { LinkSender } from '../../src/main/link/ipc-adapter'
 import { APP_SETTINGS_FILE, AppSettingsStore, openOnFromEnv } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -57,8 +56,8 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => electron.windows },
 }))
 
-const dataDir = join(env.scratch, 'data')
-const settingsFile = join(dataDir, APP_SETTINGS_FILE)
+/** The app-settings.json of the running app, in the data folder beforeEach makes for each run of a test. */
+let settingsFile: string
 
 /** The folders freshFile made. */
 const folders: string[] = []
@@ -1094,13 +1093,19 @@ async function windowCaller(): Promise<(channel: string, input?: unknown) => Pro
   }
 }
 
+// Each run of a test, a repeat (`--repeats`) too, starts worfy anew: its own data folder, and the modules of main
+// imported again, for the store of the running app is one per import. A module of main that must be the one the handlers
+// use (the store, the broadcast, the link adapter) is therefore imported inside the test.
 beforeEach(() => {
   electron.sent.length = 0
+  settingsFile = freshFile()
+  process.env.WORFY_DATA_DIR = dirname(settingsFile)
+  vi.resetModules()
 })
 
 describe('appSettings channels', () => {
-  // First on purpose: nothing has imported src/main/ipc/app-settings.ts yet. Were it imported
-  // already, the last check would fail, the file having been read before.
+  // beforeEach dropped the modules: were src/main/ipc/app-settings.ts still imported, the last check would fail,
+  // the file having been read before.
   it('importing the handler module reads no disk; the first call reads app-settings.json', async () => {
     disk.reads.length = 0
     const call = await windowCaller()
@@ -1299,6 +1304,7 @@ describe('appSettings and a Linked machine', () => {
     const sample = await import('./ipc-sample/main/sample')
     sample.echoCalls.length = 0
     const modules: Record<string, ModuleLoader> = { './app-settings.ts': loadModule, './sample.ts': async () => sample.default }
+    const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
     const adapter = await createLinkIpc({ modules, isLinked: (id) => id === LINKED })
     expect(adapter.channels()).toEqual(['sample.echo'])
 
@@ -1318,6 +1324,7 @@ describe('appSettings and a Linked machine', () => {
     const local = () => ({ id: 'beta', name: 'Beta', protocol: 1, build: 'x' })
     const project = new LinkSender(LINKED, 'project', (channel) => pushed.push(channel), local)
     const link = new LinkSender(LINKED, 'link', (channel) => pushed.push(channel), local)
+    const { addClient } = await import('../../src/main/broadcast')
     addClient(project)
     addClient(link)
     try {
