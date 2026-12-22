@@ -32,8 +32,10 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
 - [ ] Contract test: сообщение отправлено во время resume, resume падает — сообщение первым в очереди на hold.
       До исправления — пропадает (записано в PR).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-session.test.ts` exit 0 · mac - · dede4b43ddf5bbda4960ae9a421e829372830fa0
 - [ ] Unit test: выход из worfy, пока сообщение в `run.waiting`, — запись живых Session содержит его в `queue.items`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts` exit 0 · mac - · 1132a76d3592cc0e03f66e448e2a9d085d3ee9d4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts` exit 0 · mac - · dede4b43ddf5bbda4960ae9a421e829372830fa0
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -70,16 +72,31 @@ Source: [spec.md](../spec.md), раздел «Session-ы и restart», нахо�
   теперь возвращается на hold. Пока он не открылся, его session ведёт другая программа или им владеет Run, очередь ждёт
   снятия паузы, конца Run-а или следующего старта. Рядом с прежним процессом Orchestrator ради очереди не открывается.
   Два test-а `continuity.test.ts` ждали прежней потери (сообщение `mine`); теперь они требуют его в очереди.
-- Вне списка файлов: `src/main/agent/session/run.ts` (поле `given`), `docs/features/sessions.md`, `continuity.ts` и
-  `node-sessions.ts` (разрешены brief-ом).
+- После review (rework, round 1): на hold уходят только сообщения человека. Собственные сообщения worfy отправитель
+  помечает в `Session.send` (`own: true`): «worfy restarted…», «continue» на границе Wave, Auto-continue, просьба
+  закончить Wave перед Update, действия закрытого списка Assistant-а. Если turn такого сообщения не начался, запись
+  остаётся `busy` без его текста, и следующий старт решает по правилу часа и пределу двух продолжений (ADR-0108, пп. 4–5).
+  Если умер только процесс, текст в очередь не идёт, виден notice.
+- Orchestrator, session которого агент не нашёл («No conversation found», у Codex «no rollout found»), начинает новую.
+  `startOver` берёт очередь у прежней Session до её закрытия, новая получает её в том же порядке на hold.
+- Run Autopilot-а, который ждёт занятого Orchestrator-а, ждёт и очередь на hold: `busy` считает её сообщения, это
+  проверено test-ом. Сама она не опустеет: нужны «Send queued», × у сообщения или Start now. Поведение прежнее, оно
+  описано в `docs/features/autopilot.md`.
+- Вне списка файлов: `src/main/agent/session/run.ts` (поле `given`, `SendOptions`), `docs/features/sessions.md`,
+  `continuity.ts` и `node-sessions.ts` (разрешены brief-ом); в rework по заданию review — `orchestrator.ts`, `queue.ts`,
+  `orchestrator-continue.ts`, `src/main/ipc/update.ts`, `src/main/assistant/actions/closed-list.ts`,
+  `docs/features/autopilot.md`.
 
 Известные ограничения:
 
 - В unattended Session (Run Autopilot-а, scheduled run) неподтверждённое сообщение в очередь не возвращается: виден
   только notice. Prompt Wave-а на hold не дал бы запустить следующий Run, а убирает его из очереди `run.ts`, файл других
-  Ticket-ов. Сообщение человека в такой Session неотличимо от сообщения Run-а.
-- Собственное сообщение worfy «worfy restarted…» подчиняется тому же правилу: второй restart, пока процесс его не начал,
-  возвращает его в очередь на hold, и Session сама не продолжается.
+  Ticket-ов. Свои prompt-ы `run.ts` не помечает, поэтому сообщение человека в такой Session неотличимо от них.
+- Без пометки остались сообщения, которые worfy отправляет по просьбе человека или с содержанием, которого не заменит
+  «continue»: кнопки действий, Cards, review Pull request-а, сохранение `docs/product`. Они ждут на hold, как сообщения
+  человека.
+- Пометка не пишется в `live-sessions.json`: сообщение worfy, ждавшее в очереди за turn-ом, после restart-а возвращается
+  как обычное сообщение очереди, как и раньше.
 - Очередь Orchestrator-а, который не открылся, до следующего случая видна только в log-е и `live-sessions.json`.
 - Отметка Session Node живёт в памяти: второй restart до Continue теряет её, если другая Session того же Project-а
   записала файл (`shortcut:` в `continuity.ts`). Resume из History отбрасывает очередь отметки, как описано в
