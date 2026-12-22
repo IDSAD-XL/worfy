@@ -647,6 +647,38 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(modelsAsked()).toBe(3)
   })
 
+  it('names a picked alias by the model the Session reports it runs on, the SDK label until then (worfy-polish ticket 263)', async () => {
+    const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'sdk-1', model, permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
+    answers['agent.models'] = () => ({
+      models: [
+        { value: 'opus', displayName: 'Opus 5.5', efforts: ['high'] },
+        { value: 'opus[1m]', displayName: 'Opus 5.5 (1M context)', efforts: ['high'] },
+        { value: 'sonnet', displayName: 'Sonnet 5.5', efforts: ['high'] },
+      ],
+    })
+    answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'opus' }, queue: { items: [], paused: false } })
+    await mountInput()
+    // Before system/init the Session has named no model: the SDK's label.
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.5')
+    emit('s', init('claude-opus-5-6'))
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.6')
+    expect(picker('picker-model').title).toBe('Opus 5.6')
+    // Only the picked alias's row is named by the running model; another alias keeps the SDK's label.
+    expect(options('picker-model')).toEqual(['Default model', 'Opus 5.6', 'Opus 5.5 (1M context)', 'Sonnet 5.5'])
+    // A suffix of the SDK's label stays; the `[1m]` suffix of the id is not part of the name.
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'opus[1m]' } })
+    emit('s', init('claude-opus-5-6[1m]'))
+    expect(picker('picker-model').textContent).toBe('ModelOpus 5.6 (1M context)')
+    // A model of another family than the picked alias (a switch not yet confirmed) does not rename it.
+    emit('s', { type: 'settings', settings: { ...DEFAULTS, model: 'sonnet' } })
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.5')
+    emit('s', init('claude-sonnet-5-6-20261201'))
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.6')
+    // An id of a form the rule does not know keeps the SDK's label.
+    emit('s', init('claude-foo'))
+    expect(picker('picker-model').textContent).toBe('ModelSonnet 5.5')
+  })
+
   it('shows a saved model Claude Code no longer lists, and offers "Default model" when the list has no default row', async () => {
     answers['agent.models'] = () => ({ models: [{ value: 'sonnet', displayName: 'Sonnet', efforts: ['low', 'high'] }] })
     answers['agent.controls'] = () => ({ settings: { ...DEFAULTS, model: 'claude-old-1' }, queue: { items: [], paused: false } })

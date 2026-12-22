@@ -17,6 +17,9 @@
  * as FALLBACK_MODEL.
  */
 export const PRICES = {
+  // Opus 5.6 and Sonnet 5.6: https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22.
+  'claude-opus-5-6': [4, 20, 0.2, 5, 8],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5, 4],
   'claude-opus-5-5': [4, 20, 0.2, 5, 8],
   'claude-sonnet-5-5': [2, 10, 0.2, 2.5, 4],
   'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2],

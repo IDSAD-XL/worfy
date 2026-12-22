@@ -206,6 +206,17 @@ describe('weights', () => {
     expect(costOf({ ...slow, fast: true })).toEqual({ cost: 2 * costOf(slow).cost, write: 2 * costOf(slow).write })
   })
 
+  it('prices Opus 5.6 and Sonnet 5.6 by their own rows, not as FALLBACK_MODEL (worfy-polish ticket 263)', () => {
+    // https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22.
+    expect(isPriced('claude-opus-5-6')).toBe(true)
+    expect(isPriced('claude-sonnet-5-6')).toBe(true)
+    expect(pricesOf('claude-opus-5-6')).toEqual([4, 20, 0.2, 5, 8])
+    expect(pricesOf('claude-sonnet-5-6')).toEqual([2, 10, 0.1, 2.5, 4])
+    const tokens = { input: 1e6, output: 1e6, cacheRead: 1e6, write5m: 1e6, write1h: 1e6 }
+    expect(costOf(record({ ...tokens, model: 'claude-sonnet-5-6' })).cost).toBeCloseTo(18.6)
+    expect(costOf(record({ ...tokens, model: 'claude-sonnet-5-6' })).cost).toBeLessThan(costOf(record({ ...tokens, model: FALLBACK_MODEL })).cost)
+  })
+
   it('weighs a model not in the table as FALLBACK_MODEL', () => {
     const tokens = { input: 5, output: 7, cacheRead: 11, write5m: 13, write1h: 17 }
     expect(costOf(record({ ...tokens, model: 'claude-unknown-9' }))).toEqual(costOf(record({ ...tokens, model: FALLBACK_MODEL })))
