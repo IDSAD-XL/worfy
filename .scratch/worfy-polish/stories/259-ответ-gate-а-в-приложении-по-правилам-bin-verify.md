@@ -41,27 +41,28 @@ async function settle(exit) {
 - Требование: [Что делаем](../issues/259-ответ-gate-а-в-приложении-по-правилам-bin-verify.md#что-делаем)
 - Риски и пробелы test-ов: файл, созданный и удалённый во время run-а, следа не оставляет и не считается.
 
-## 3. Время записи, а не только содержимое
+## 3. Время записи и изменения, а не только содержимое
 
-Code: `harness/hooks/gate-paths.mjs:149-156` · key lines: 152
+Code: `harness/hooks/gate-paths.mjs:152-159` · key lines: 155
 
 ```js
 function writeStamp(file) {
     try {
         const info = fs.lstatSync(file, { bigint: true })
-        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs}`
+        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs} ${info.ctimeNs}`
     } catch {
         return ""
     }
 }
 ```
 
-- Что делает: размер и время последней записи файла; у папки — пусто.
+- Что делает: размер, mtime (последняя запись) и ctime (последнее изменение) файла; у папки — пусто.
 - Почему здесь: файл, возвращённый до конца run-а, даёт два равных fingerprint-а, а Ticket требует `stale` и для него.
-- Без него: test «edited and returned during the run» красный.
+  ctime добавлен после review: `cp -p` и `mv` копии поверх файла возвращают и mtime.
+- Без него: файл, изменённый и возвращённый внутри run-а, оставляет green.
 - Требование: [Готово, когда](../issues/259-ответ-gate-а-в-приложении-по-правилам-bin-verify.md#готово-когда)
-- Риски и пробелы test-ов: запись того же содержимого скриптом проверки неотличима от правки с возвратом. Такой проект не
-  получит current verdict, пока скрипт переписывает tracked файл; причина называет файл.
+- Риски и пробелы test-ов: запись того же содержимого или смена прав скриптом проверки неотличима от правки с
+  возвратом. Такой проект не получит current verdict, пока скрипт это делает; причина называет файл.
 
 ## 4. Такой run не попадает в кэш green
 
@@ -108,7 +109,7 @@ Code: `src/main/gate/fingerprint.ts:41-44` · key lines: 42
 
 ```ts
     await Promise.all([
-      gitOutput(worktree, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--'], (chunk) => hash.update(chunk)),
+      gitOutput(worktree, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', 'HEAD', '--'], (chunk) => hash.update(chunk)),
       gitOutput(worktree, ['ls-files', '--others', '--exclude-standard', '-z'], (chunk) => names.push(chunk)),
     ])
 ```
@@ -118,7 +119,8 @@ Code: `src/main/gate/fingerprint.ts:41-44` · key lines: 42
   в общий модуль.
 - Без него: main process стоит, пока git читает каждый worktree.
 - Требование: [Что делаем](../issues/259-ответ-gate-а-в-приложении-по-правилам-bin-verify.md#что-делаем)
-- Риски и пробелы test-ов: git, который идёт дольше 10 секунд, прерывается, и чип показывает «no data».
+- Риски и пробелы test-ов: git, который идёт дольше 10 секунд, прерывается, и чип показывает «no data»; test-а на
+  это нет. `--no-renames` стоит и в расчёте Harness: иначе `diff.renames=copies` давал ложное «no data».
 
 ## 7. Старая строка transcript-а не заменяет отвергнутый verdict
 
@@ -139,7 +141,7 @@ Code: `src/main/gate/state.ts:643-646` · key lines: 643
 
 ## 8. Одно правило держит contract test
 
-Code: `test/contract/gate-verify-agreement.test.ts:65-70` · key lines: 69
+Code: `test/contract/gate-verify-agreement.test.ts:68-73` · key lines: 72
 
 ```ts
 async function both(): Promise<{ verify: string; app: boolean }> {
@@ -166,13 +168,14 @@ fingerprint-а, как решено в Ticket-е.
 - `bash harness/hooks/tests/gate-verdict.test.sh` — exit 0; до правки — exit 1, 7 FAIL.
 - `node scripts/vitest-electron.mjs test/unit/gate-state.test.ts test/contract/gate-verify-agreement.test.ts --repeats 9` —
   exit 0.
-- Восемь mutant-ов (второй fingerprint, время записи, кэш, `tree`, `run`, transcript, start marker без verdict-а, запись
-  `.git/index`) — у каждого exit 1.
+- `bash harness/bin/tests/plugin-neutral.test.sh` и `bash harness/bin/tests/verify.test.sh` — exit 0.
+- Mutant-ы — у каждого exit 1: второй fingerprint, время файлов, ctime, `--others`, кэш, `tree`, `run`, transcript, start
+  marker без verdict-а, запись `.git/index`, `--no-ext-diff`, `--no-textconv`, `--no-renames`, `readEnv`.
 
 ## Проверить себя
 
 1. Почему второго fingerprint-а не хватило для файла, который вернули до конца run-а?
-   - Ответ: содержимое в начале и в конце одинаковое, поэтому fingerprint-ы равны; отличается только время записи.
+   - Ответ: содержимое в начале и в конце одинаковое, поэтому fingerprint-ы равны; отличается только время файла.
    - Строки: `harness/hooks/gate.mjs:306-308`
 2. Когда приложение запускает git ради verdict-а?
    - Ответ: только для green, у которого сошлись HEAD и `run` start marker-а.
