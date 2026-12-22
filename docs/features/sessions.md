@@ -909,7 +909,8 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:
   its worker thread, one that dies or hangs, and the copy made from app.asar; `test/contract/session-fork-app.test.ts`: what the
-  app's Node Sessions fork with; `test/contract/session-fork-masking.test.ts`: the masked values of the copy; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
+  app's Node Sessions fork with; `test/contract/session-fork-masking.test.ts`: the masked values of
+  the copy; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
 - `test/unit/transcript-actions.test.tsx`: the icons under a message.
 - `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
   `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.

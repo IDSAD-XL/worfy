@@ -70,8 +70,8 @@ copy that Fork from here makes in such a folder: it has the table of its source.
 the chat shows the real values of the history it took over, a value keeps its placeholder, and a new one gets a number
 the source has not used. From then on each has a table of its own, and neither changes the other. The first message of
 the copy that carries a placeholder ends with the line for the model (below), as the copy may lack the message that had
-it. When the table cannot be read or saved, the fork is refused with `The masked values of this Session could not be
-copied`, and there is no new Session, transcript or table.
+it. When the table cannot be read or saved, the fork is refused with
+`The masked values of this Session could not be copied`, and there is no new Session, transcript or table.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
@@ -217,7 +217,8 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
-`test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+`test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
+the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
