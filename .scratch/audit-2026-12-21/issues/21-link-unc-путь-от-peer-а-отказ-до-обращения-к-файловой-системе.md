@@ -1,7 +1,8 @@
 # 21 — Link: путь UNC от peer-а получает отказ до обращения к файловой системе
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T03:29Z
+Branch: audit-2026-12-21-21
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Link», находка link-1
 
@@ -27,7 +28,9 @@ peer-а. Поэтому достаточно лексической провер
 ## Готово, когда
 
 - [ ] Unit test (platform = win32, fs подменён): путь `\\host\share\a.txt` — отказ, `realpathSync` не вызван.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-caller.test.ts` exit 0; without the check exit 1 · mac - · 6c8658d6f27971f3187ca2164135574720878a0d
 - [ ] Unit test: путь внутри корня Project на win32 — как сейчас.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-caller.test.ts` exit 0 · mac - · 6c8658d6f27971f3187ca2164135574720878a0d
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -38,3 +41,17 @@ peer-а. Поэтому достаточно лексической провер
 
 - `src/main/link/caller.ts` — `real`, `realInsideProjects`, `insideProjects`
 - `test/unit/link-caller.test.ts` — test-ы
+
+## Итог
+
+- `realInsideProjects` на win32 сначала судит путь по тексту (`offTheMachine`): share или device path вне Project-ов
+  получает отказ, `realpath` и `lstat` по нему не вызываются. Правило не новое: `walkLinksSync` из
+  `src/main/remote-links.ts`, без чтения ссылок. Оно же покрывает `//host/…`, смешанные слэши, `\\?\UNC\`, `\\.\` и `\??\`.
+- Отступление от буквы п. 1: отказ получает не любой `\\…`, а только путь вне Project-ов. Project на share или на
+  подключённом диске (`Z:`, его realpath — UNC) работал раньше и работает дальше. Поэтому до отказа `realpath` может быть
+  вызван для корней самих Project-ов, но не для пути peer-а; test проверяет именно это.
+- `\\?\C:\…` называет локальный диск и проходит, как раньше. Тот же prefix вместе с `..` теперь получает отказ: Windows и
+  `path.win32` читают такой путь по-разному.
+- Ссылка внутри Project-а, которая ведёт на share, здесь не проверяется: Ticket просит лексическую проверку.
+- `gate fast` локально не запускался (указание к Wave): полный набор test-ов — в CI.
+- Ветка — `audit-2026-12-21-21`: имя `audit-2026-12-21/21` git не создаёт, пока есть ветка `audit-2026-12-21`.
