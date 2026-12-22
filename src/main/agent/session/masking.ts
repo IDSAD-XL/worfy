@@ -23,7 +23,8 @@
 //   masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be written, is left
 //   out of the message with a notice, and the message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
-//   before, and the store is not touched.
+//   before, and the store is not touched. A live Session whose Project left the list, and a resumed one with a table in
+//   a folder of no Project, are masked still: MaskingMemory (worfy-polish ticket 301).
 // - The input field (ticket 06) masks a paste into the same table at once (paste), and a selection by hand
 //   (maskPiece); a message may carry the person's choices (MessageMasking): the shield's level, categories and mode in
 //   place of the Project's — never written to them —, and placeholders to send as is, whose real values the agent
@@ -44,6 +45,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedSession, MaskingStore } from '../../masking/store'
+import type { WorktreeMemory } from '../../projects/project-of-folder'
 
 // MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
 // renderer alike (worfy-habits ticket 04).
@@ -58,13 +60,39 @@ export const MASKED_FILE_LIMIT_BYTES = 4 * 2 ** 20
 /** The notice of an attached file left out of a message, its real values not to reach the agent. */
 export const leftOut = (name: string, why: string): string => `worfy: ${name} was left out of the message: ${why}`
 
+/** A Project as a Session remembers it, listed or not: its data folder goes by the id. */
+interface RememberedProject {
+  readonly id: string
+  readonly path: string
+}
+
+/**
+ * What a live Session remembers for its Masking settings (worfy-polish ticket 301). It lies in the Session's own masker,
+ * so it ends with the Session and never reaches another one, a second Session of the same folder included; a restart of
+ * the Session's process keeps it. Whoever reads the settings gives it along when a Session is meant (SessionMasking.settings).
+ */
+export interface MaskingMemory {
+  /** The Project the Session's settings were last found in; null until one is. Written by SessionMasking.settings. */
+  project: RememberedProject | null
+  /** The Projects around `project` that masked the Session too since that one left the list. Written there as well. */
+  around: readonly RememberedProject[]
+  /** The Session's folder as a git worktree of `project`, for when the worktree is removed (projectOfFolder). */
+  readonly worktrees: WorktreeMemory
+  /** Whether the conversation has a table of masked values from before this Session: it was masked once. */
+  readonly hadTable: boolean
+}
+
+/** The memory of a Session that has asked for no settings yet. */
+export const newMaskingMemory = (hadTable: boolean): MaskingMemory => ({ project: null, around: [], worktrees: new Map(), hadTable })
+
 /** What the Sessions of a registry mask with; the app's is appSessionMasking (app-registry.ts). */
 export interface SessionMasking {
   /**
    * The Masking settings of the Project the Session's `cwd` is in, read at each message; null when the cwd is in
-   * no Project. May throw: the message then goes as it is.
+   * no Project. May throw: the message then goes as it is. With the `memory` of the Session that asks, a Project that
+   * left the list does not turn its Masking off; without it the folder alone decides.
    */
-  settings(cwd: string): MaskingSettings | null
+  settings(cwd: string, memory?: MaskingMemory): MaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
   store: Pick<MaskingStore, 'table' | 'saveTable'>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
@@ -556,6 +584,8 @@ export class SessionMasker {
   private lineGiven: boolean
   /** The masked copies made for this Session: a message with one is a masked message. */
   private readonly copies = new Set<string>()
+  /** What this Session's settings are read with, for each reader of them (MaskingMemory). */
+  readonly memory: MaskingMemory
 
   constructor(
     private readonly deps: SessionMasking,
@@ -566,6 +596,7 @@ export class SessionMasker {
     this.keep = new Set([cwd])
     // A resumed conversation whose table holds values has had masked messages, and so the line.
     this.lineGiven = resume !== undefined && !empty(this.tableOf(resume))
+    this.memory = newMaskingMemory(this.lineGiven)
     if (resume !== undefined) this.savedAs = resume
   }
 
@@ -679,7 +710,7 @@ export class SessionMasker {
 
   /** The level, categories and mode of the Project the Session is in; null outside a Project. May throw. */
   projectSettings(): MaskingOverride | null {
-    const settings = this.deps.settings(this.cwd)
+    const settings = this.deps.settings(this.cwd, this.memory)
     if (settings === null) return null
     return { level: settings.level, ...(settings.categories === undefined ? {} : { categories: settings.categories }), mode: settings.mode ?? 'mask' }
   }
@@ -724,7 +755,7 @@ export class SessionMasker {
   private settingsNow(override?: MaskingOverride): MaskingSettings | null {
     let settings: MaskingSettings | null
     try {
-      settings = this.deps.settings(this.cwd)
+      settings = this.deps.settings(this.cwd, this.memory)
     } catch (error) {
       console.warn('[masking] could not read the Masking settings; the message goes as it is', error)
       if (override === undefined) return null

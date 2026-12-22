@@ -413,7 +413,8 @@ const entriesOf = (record: LiveSession): number => record.queue.items.length
 
 /**
  * The queue in the record of a Run put in a record apart, as one that waits (queueOnly), behind the one that waited
- * already: the Run goes on with none of it, and a person's message is not lost with it (worfy-polish ticket 298).
+ * already, since a restart before or put aside by Start now (LiveSessions.setAside): the Run goes on with none of it, and
+ * a person's message is not lost with it (worfy-polish ticket 298).
  */
 function runQueuesApart(records: readonly LiveSession[]): LiveSession[] {
   const queued = (record: LiveSession): boolean => record.kind === 'orchestrator' && record.runId !== null && entriesOf(record) > 0

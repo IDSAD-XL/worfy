@@ -2,7 +2,7 @@
 // an unknown version, broken JSON, an empty file — and the watcher of src/main/agent/live-sessions.ts over a fake
 // registry: a write that crashes halfway leaves the file as it was and no temporary file; changes made while a
 // write runs wait for it and end in the latest state; a resumed Session keeps its record through its rename.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -239,6 +239,69 @@ describe('a record held for the pause of its Project (worfy-polish ticket 183)',
     registry.state('o1', 'idle')
     await live.settled()
     expect(recordsOf()).toEqual([])
+  })
+})
+
+describe('the queue Start now puts aside (worfy-polish ticket 302)', () => {
+  const HELD: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator' }
+  const entry = (text: string, own?: true) => ({ id: text, text, attachments: [], ...(own === undefined ? {} : { own }) })
+  const aside = { projectId: 'p1', nodeId: 'orch', vendor: 'claude' as const, account: { account: 'work-0123456789', signInFingerprint: null }, sessionId: 'sdk-saved' }
+
+  it('is a record of its own that waits, held, under the session the Orchestrator runs now; given back, it goes', async () => {
+    const { registry, live } = watcher()
+    live.setAside({ ...aside, items: [entry('one'), entry('two')] })
+    await live.settled()
+    const waits = {
+      nodeId: 'orch',
+      kind: 'orchestrator',
+      vendor: 'claude',
+      account: 'work-0123456789',
+      vendorSessionId: 'sdk-saved',
+      state: 'idle',
+      queue: { items: [{ text: 'one', files: [], images: [] }, { text: 'two', files: [], images: [] }], held: true },
+      runId: null,
+      lastEventAt: 1_000,
+      continuedAt: [],
+      paused: true,
+    }
+    expect(recordsOf()).toEqual([waits])
+
+    registry.sessions.set('o1', { sdkId: 'sdk-wave-2', unattended: true })
+    live.orchestrator(orchestratorView('o1'))
+    live.autopilot({ projectId: 'p1', status: 'running', run: RUN })
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toEqual([expect.objectContaining({ runId: RUN, state: 'busy', queue: { items: [], held: false } }), { ...waits, vendorSessionId: 'sdk-wave-2' }])
+
+    registry.state('o1', 'idle')
+    live.setAside({ ...aside, items: [] })
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it('beside a queue that waits since a restart: one record of the Node, the older queue first', async () => {
+    const { live } = watcher()
+    live.hold('p1', HELD)
+    live.hold('p1', { ...record, nodeId: 'node-2' })
+    live.setAside({ ...aside, items: [entry('later')] })
+    await live.settled()
+    expect(recordsOf()).toEqual([
+      { ...record, nodeId: 'node-2', paused: true },
+      { ...HELD, paused: true, queue: { items: [...HELD.queue.items, { text: 'later', files: [], images: [] }], held: true } },
+    ])
+    live.release('p1', 'orch')
+    await live.settled()
+    expect(recordsOf().map((each) => each.queue.items.map((item) => item.text))).toEqual([record.queue.items.map((item) => item.text), ['later']])
+  })
+
+  it("leaves out worfy's own messages, and writes nothing for a queue of them alone", async () => {
+    const { live } = watcher()
+    live.setAside({ ...aside, items: [entry('continue demo', true)] })
+    await live.settled()
+    expect(existsSync(fileOf())).toBe(false)
+    live.setAside({ ...aside, items: [entry('continue demo', true), entry('mine')] })
+    await live.settled()
+    expect(recordsOf()).toMatchObject([{ queue: { items: [{ text: 'mine' }] } }])
   })
 })
 

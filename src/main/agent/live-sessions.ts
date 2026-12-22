@@ -17,6 +17,13 @@
 // What an Autopilot run queued (SendOptions.run) is in no record: after a restart the run goes on by its Journal and
 // sends its own again, and the queue of its Orchestrator goes back to the person (continuity.ts, worfy-polish ticket 298).
 //
+// The person's queue that Start now puts aside for the time of a run is in no Session: orchestrator.ts tells of it
+// (setAside, worfy-polish ticket 302). It is written as a queue that waits, the record `hold` leaves of an Orchestrator
+// that works again: a start gives it back held once no run has a claim on the Orchestrator, and so does the build before
+// this one. A Node has one such record at most, so it stands in the held one, behind its messages. worfy's own messages
+// in it (SendOptions.own: the "continue" of an Update, Auto-continue) are left out: after a restart they would look like
+// the person's.
+//
 // main is the only writer. Each change of a record is written at once, through a temporary file in the same folder
 // renamed over the target, so a crash mid-write leaves the old file or the new one, never half of one. One write
 // of a Project runs at a time: changes made meanwhile are written together after it, the latest state last. A
@@ -31,14 +38,15 @@
 // closes the Sessions, so the closing does not empty the file: it keeps the Sessions cut off by the quit.
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { attachmentLines } from '../../shared/agent/attachments'
+import { attachmentLines, messageText } from '../../shared/agent/attachments'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession } from '../schedules/run-sessions'
+import type { QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
 
 /** How often the time of the last event alone rewrites a record. */
@@ -83,6 +91,18 @@ export interface LiveSessionsDeps {
   scheduled?(sessionId: string): boolean
 }
 
+/** The person's queue an Orchestrator keeps aside while a run has it (Orchestrators.takeNow); no items: none any more. */
+export interface SetAside {
+  projectId: string
+  nodeId: string
+  vendor: VendorId
+  account: SessionAccount | null
+  /** The saved session of the Orchestrator's Node; null without one. */
+  sessionId: string | null
+  /** Oldest first. */
+  items: readonly QueueEntry[]
+}
+
 /** What a view says of the Session behind a Node. */
 interface Owner {
   projectId: string
@@ -106,6 +126,12 @@ interface Slot {
 }
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
+
+/** A message as the record keeps it, from its text as the queue shows it (messageText). */
+function recorded(text: string): LiveQueuedMessage {
+  const lines = attachmentLines(text)
+  return { text: lines.typed, files: lines.files, images: lines.images }
+}
 
 /** The events after which a record may be different, besides its time. */
 const CHANGES = new Set<AgentEvent['type']>(['state', 'queue', 'init', 'renamed'])
@@ -139,6 +165,8 @@ export class LiveSessions {
   private readonly continued = new Map<string, number[]>()
   /** The records a paused Project's lift will continue, by Project and Node (hold). */
   private readonly held = new Map<string, Map<string, LiveSession>>()
+  /** The person's queue each Project's Orchestrator keeps aside while a run has it, as its record (setAside). */
+  private readonly aside = new Map<string, LiveSession>()
   private readonly slots = new Map<string, Slot>()
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
@@ -189,6 +217,28 @@ export class LiveSessions {
   /** The Session of Node `nodeId` waits for the lift no more. */
   release(projectId: string, nodeId: string): void {
     if (this.held.get(projectId)?.delete(nodeId) === true) this.schedule(projectId)
+  }
+
+  /** The person's queue Start now put aside is this one from now on, or was given back: no items. */
+  setAside({ projectId, nodeId, vendor, account, sessionId, items }: SetAside): void {
+    const persons = items.filter((item) => item.own !== true)
+    if (persons.length === 0) this.aside.delete(projectId)
+    else {
+      this.aside.set(projectId, {
+        nodeId,
+        kind: 'orchestrator',
+        vendor,
+        ...sessionAccountFields(account),
+        vendorSessionId: sessionId,
+        state: 'idle',
+        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true },
+        runId: null,
+        lastEventAt: this.now(),
+        continuedAt: [],
+        paused: true,
+      })
+    }
+    this.schedule(projectId)
   }
 
   /** Stops following the registry: nothing is written after it; a write under way still ends. */
@@ -281,7 +331,7 @@ export class LiveSessions {
     return (this.continued.get(nodeId) ?? []).filter((at) => at > since)
   }
 
-  /** The records of the Project's Sessions that have a turn or a queue, by Node, and those held for its pause. */
+  /** The records of the Project's Sessions that have a turn or a queue, by Node, and those that wait (waiting). */
   private records(projectId: string): LiveSession[] {
     const records: LiveSession[] = []
     const held = this.held.get(projectId)
@@ -306,10 +356,7 @@ export class LiveSessions {
         vendorSessionId: session?.sdkId ?? null,
         state: unconfirmed.length > 0 ? 'starting' : track.state,
         queue: {
-          items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined).map((item) => item.text)].map((text) => {
-            const lines = attachmentLines(text)
-            return { text: lines.typed, files: lines.files, images: lines.images }
-          }),
+          items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined).map((item) => item.text)].map(recorded),
           held: track.queue.paused || unconfirmed.length > 0,
         },
         runId: run,
@@ -317,8 +364,23 @@ export class LiveSessions {
         continuedAt: this.continuedOf(owner.nodeId),
       })
     }
-    records.push(...(held?.values() ?? []))
+    records.push(...this.waiting(projectId))
     return records.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+  }
+
+  /** The held records and the queue put aside, one record a Node: what waited since a restart is older than what Start now put aside. */
+  private waiting(projectId: string): LiveSession[] {
+    const held = [...(this.held.get(projectId)?.values() ?? [])]
+    const aside = this.aside.get(projectId)
+    if (aside === undefined) return held
+    const before = held.find((record) => record.nodeId === aside.nodeId)
+    if (before === undefined) {
+      // A run starts a new session with each Wave: the one its process runs now is the one to be gone at the next start.
+      const now = this.nodeSessions.get(aside.nodeId)
+      const running = now === undefined ? null : (this.deps.session(now)?.sdkId ?? null)
+      return [...held, { ...aside, vendorSessionId: running ?? aside.vendorSessionId }]
+    }
+    return held.map((record) => (record === before ? { ...record, queue: { items: [...record.queue.items, ...aside.queue.items], held: true } } : record))
   }
 
   /**

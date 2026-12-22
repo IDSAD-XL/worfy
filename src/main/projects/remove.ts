@@ -20,7 +20,8 @@
 //   2. a default Workflow folder that holds files or commits is refused here, before anything closes;
 //   3. the Orchestrators of the Project and of every other listed Project inside its folder that shares
 //      its Profile (one whose Profile cannot be told counts as sharing it) stop and stay closed, and every
-//      Session whose folder is inside the Project's is closed and waited for — except the Sessions inside a
+//      Session of these Projects is closed and waited for: by its folder, one in a git worktree outside the root
+//      included (projectOfFolder, worfy-polish ticket 301) — except the Sessions of a
 //      listed Project with a Profile of its own (a repository registered on its own inside a monorepo,
 //      worfy-polish ticket 147), which the removal leaves alone; then worfy's own watches of the Projects
 //      that go or share the Profile (Tickets, documents) close
@@ -43,6 +44,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { RemovalPreview } from '../../shared/ipc/projects'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript, ScriptRun } from './connect'
+import { projectOfFolder } from './project-of-folder'
 import { realpathOrSelf } from './real-path'
 
 interface ListedProject {
@@ -139,11 +141,11 @@ function workflowFolderOf(profile: Record<string, unknown>, profileDir: string):
 const LIST_ONLY = '"Remove from list" takes it out of worfy\'s list only.'
 
 /**
- * The other listed Projects inside the folder of `project` that resolve to its Profile `profileDir`, and the ones
- * inside it that resolve to a Profile of their own (a repository registered on its own inside a monorepo,
- * worfy-polish ticket 147): the removal leaves those alone. One whose Profile cannot be told counts as sharing it.
+ * The other listed Projects inside the folder of `project` that resolve to its Profile `profileDir`. The ones inside it
+ * that resolve to a Profile of their own (a repository registered on its own inside a monorepo, worfy-polish ticket 147)
+ * are left out: the removal leaves those alone. One whose Profile cannot be told counts as sharing it.
  */
-async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'profileDir'>, project: ListedProject, profileDir: string): Promise<{ sharing: ListedProject[]; own: ListedProject[] }> {
+async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'profileDir'>, project: ListedProject, profileDir: string): Promise<ListedProject[]> {
   const inside = deps.projects.list().filter((other) => other.id !== project.id && within(other.path, project.path))
   const owns = await Promise.all(
     inside.map(async (other) => {
@@ -154,7 +156,7 @@ async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'profile
       }
     }),
   )
-  return { sharing: inside.filter((_, index) => !owns[index]), own: inside.filter((_, index) => owns[index]) }
+  return inside.filter((_, index) => !owns[index])
 }
 
 /** What "Remove project…" would remove for the Project `id`, or why it cannot. Never throws. */
@@ -200,7 +202,7 @@ export async function removalPreview(deps: Pick<ProjectRemovalDeps, 'projects' |
       qmd,
       mode: stored.mode === 'silent' ? 'silent' : 'full',
       workflowFolder: workflowFolderOf(stored, profileDir),
-      alsoListed: (await listedInside(deps, project, profileDir)).sharing.map((other) => `${other.name} (${other.path})`),
+      alsoListed: (await listedInside(deps, project, profileDir)).map((other) => `${other.name} (${other.path})`),
     }
   } catch (error) {
     return { status: 'refused', reason: messageOf(error) }
@@ -243,11 +245,21 @@ function notesOf(run: ScriptRun): string[] {
 
 const UPDATE_HARNESS = "This Harness's project-connect does not know --remove. Update the Harness plugin in the first-run checks (Command palette: First-run checks), then try again."
 
-/** Closes every Session whose folder is inside `folder` and not inside one of `kept`, and waits for them. */
-async function closeInside(deps: ProjectRemovalDeps, folder: string, kept: readonly string[]): Promise<void> {
+/**
+ * Closes every Session of `project` and of the Projects inside it that go with it (`others`), and waits for them: by the
+ * Project of its folder (projectOfFolder), and by the path, as a link inside the root may lead out of it. The Sessions
+ * inside a listed Project that stays are left alone.
+ */
+async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, others: readonly ListedProject[]): Promise<void> {
+  const listed = deps.projects.list()
+  const goes = (one: ListedProject): boolean => [project, ...others].some((each) => each.id === one.id)
+  const staying = listed.filter((each) => !goes(each) && within(each.path, project.path))
   const closing = deps.sessions
     .list()
-    .filter((session) => within(session.cwd, folder) && !kept.some((path) => within(session.cwd, path)))
+    .filter((session) => {
+      const of = projectOfFolder(listed, session.cwd)
+      return (of !== undefined && goes(of)) || (within(session.cwd, project.path) && !staying.some((each) => within(session.cwd, each.path)))
+    })
     .map((session) => deps.sessions.close(session.sessionId))
   for (const result of await Promise.allSettled(closing)) {
     // Gone already: nothing holds the Profile then.
@@ -268,18 +280,17 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string): Promi
     }
   }
   let project: ListedProject
-  let inside: { sharing: ListedProject[]; own: ListedProject[] }
+  let others: ListedProject[]
   try {
     project = deps.projects.get(id)
-    inside = await listedInside(deps, project, preview.profileDir)
+    others = await listedInside(deps, project, preview.profileDir)
   } catch (error) {
     return { status: 'refused', reason: messageOf(error), workflowFolder: null }
   }
-  const others = inside.sharing
   const release = deps.stopOrchestrators([project.id, ...others.map((other) => other.id)])
   let watchAgain: () => Promise<void> = () => Promise.resolve()
   try {
-    await closeInside(deps, project.path, inside.own.map((other) => other.path))
+    await closeInside(deps, project, others)
     watchAgain = await deps.holdWatches([project, ...others])
     let run: ScriptRun
     try {

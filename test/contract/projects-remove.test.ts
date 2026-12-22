@@ -6,7 +6,7 @@
 // (the Profile, its gate registry entries, its runs folder) and what never goes (the repositories, their
 // files, a Workflow folder the user chose, tickets in the default Workflow folder, other Profiles).
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocsHub } from '../../src/main/docs/watch'
 import { gateRegistryRepos } from '../../src/main/getting-started/demo'
 import type { ConnectScript, ScriptRun } from '../../src/main/projects/connect'
+import { projectOfFolder } from '../../src/main/projects/project-of-folder'
 import { ProjectRemover, removalPreview, removeProject, type ProjectRemovalDeps } from '../../src/main/projects/remove'
 import { readProfileDir } from '../../src/main/projects/review-offer'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
@@ -382,6 +383,58 @@ describe('Remove project of a Full mode repository', () => {
     expect(log).toStrictEqual(['stop mono', 'close mono-session', 'hold watches mono', 'project-connect --remove mono', 'list remove mono', 'release', 'watch again'])
     expect(store.list().map((each) => each.id)).toStrictEqual([own.id])
     expect(existsSync(join(harnessHome, 'projects', 'inner', 'profile.json'))).toBe(true)
+  })
+
+  // worfy-polish ticket 301: the Sessions of a Project are found by projectOfFolder, not by the path.
+  it('closes a Session in a git worktree outside the root, also one removed since; those of another repository and of an inner Project live on', async () => {
+    const mono = makeRepo(join(scratch, 'mono'))
+    const inner = makeRepo(join(mono, 'packages', 'inner'))
+    const foreign = makeRepo(join(scratch, 'foreign'))
+    await connect('mono', 'full', null, [mono])
+    await connect('inner', 'full', null, [inner])
+    const project = await listed(mono)
+    await listed(inner)
+    const beside = (repo: string, name: string): string => {
+      git(repo, 'worktree', 'add', '-q', '-b', name, join(scratch, name))
+      return join(scratch, name)
+    }
+    const removed = beside(mono, 'mono-removed')
+    const sessions = [
+      { sessionId: 'inside', cwd: join(mono, 'src') },
+      { sessionId: 'beside', cwd: beside(mono, 'mono-beside') },
+      { sessionId: 'removed', cwd: removed },
+      { sessionId: 'inner', cwd: inner },
+      { sessionId: 'inner-beside', cwd: beside(inner, 'inner-beside') },
+      { sessionId: 'foreign', cwd: foreign },
+      { sessionId: 'foreign-beside', cwd: beside(foreign, 'foreign-beside') },
+    ]
+    // As the app looks a Session's folder up when it starts (sharedRegistry).
+    expect(projectOfFolder(store.list(), removed)?.id).toBe(project.id)
+    git(mono, 'worktree', 'remove', '--force', removed)
+    expect(await removeProject(deps(sessions), project.id)).toStrictEqual({ status: 'removed', notes: [] })
+    expect(log.filter((line) => line.startsWith('close '))).toStrictEqual(['close inside', 'close beside', 'close removed'])
+  })
+
+  it('closes a Session whose folder is a link inside the root that leads out of it, but not one in a Project inside that stays', async () => {
+    const mono = makeRepo(join(scratch, 'mono'))
+    const inner = makeRepo(join(mono, 'packages', 'inner'))
+    await connect('mono', 'full', null, [mono])
+    await connect('inner', 'full', null, [inner])
+    const project = await listed(mono)
+    await listed(inner)
+    const elsewhere = join(scratch, 'elsewhere')
+    mkdirSync(elsewhere)
+    const link = (at: string): string => {
+      symlinkSync(elsewhere, join(at, 'link'), 'junction')
+      return join(at, 'link')
+    }
+    const sessions = [
+      { sessionId: 'link', cwd: link(mono) },
+      { sessionId: 'inner-link', cwd: link(inner) },
+      { sessionId: 'elsewhere', cwd: elsewhere },
+    ]
+    expect(await removeProject(deps(sessions), project.id)).toStrictEqual({ status: 'removed', notes: [] })
+    expect(log.filter((line) => line.startsWith('close '))).toStrictEqual(['close link'])
   })
 
   it('a listed Project inside the folder whose Profile cannot be told counts as sharing it: held, its Sessions closed, named', async () => {

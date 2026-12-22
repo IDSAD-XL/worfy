@@ -49,7 +49,10 @@ interface FoundWorktree {
 }
 
 /** The folders found through their git files, by the cwd they were asked for with. */
-const foundWorktrees = new Map<string, FoundWorktree>()
+export type WorktreeMemory = Map<string, FoundWorktree>
+
+/** The memory of the whole app. */
+const foundWorktrees: WorktreeMemory = new Map()
 
 /**
  * Whether another repository stands now where `found` was: in the worktree's own folder, not above it. While the worktree
@@ -77,23 +80,27 @@ function isAnotherRepository(found: FoundWorktree): boolean {
  * remove` may leave files behind, and a Session that lives on writes into it. A cwd that is a symbolic link leading to
  * another folder now is forgotten too. The memory is this process's own: after a restart of worfy the folder of a removed
  * worktree is in no Project. Resume refuses a Session whose folder is gone (resumeVerdict, src/main/agent/resume.ts); in
- * a folder left behind or made again without git files it goes on, without its Project.
+ * a folder left behind or made again without git files it goes on, without its Project. What masks it there, and a live
+ * Session whose Project left the list, is appSessionMasking's (src/main/agent/app-registry.ts).
+ *
+ * With `own`, a memory of the caller's, only that one is written; the app's is read where `own` knows nothing. A lookup
+ * over more than the listed Projects gives one (worfy-polish 301): what it finds must not change the answer of others.
  */
-export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string): P | undefined {
+export function projectOfFolder<P extends Rooted>(projects: readonly P[], cwd: string, own: WorktreeMemory = foundWorktrees): P | undefined {
   const holds = projectForCwd(projects, cwd)
   if (holds !== undefined) return holds
   const folder = realpathOrSelf(cwd)
   const linked = projectForCwd(projects, claudeConfigKey(folder))
   if (linked !== undefined) {
     const git = gitRootOf(folder)
-    if (git !== null && git.link !== null) foundWorktrees.set(cwd, { project: linked.path, folder, worktree: git.root, link: git.link })
+    if (git !== null && git.link !== null) own.set(cwd, { project: linked.path, folder, worktree: git.root, link: git.link })
     return linked
   }
-  const found = foundWorktrees.get(cwd)
+  const found = own.get(cwd) ?? foundWorktrees.get(cwd)
   if (found === undefined) return undefined
   const movedLink = folder !== found.folder && existsSync(folder)
   if (movedLink || isAnotherRepository(found)) {
-    foundWorktrees.delete(cwd)
+    own.delete(cwd)
     return undefined
   }
   return projects.find((project) => project.path === found.project)
