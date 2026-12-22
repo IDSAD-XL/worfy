@@ -52,14 +52,18 @@ A Session does not go on by itself in these cases:
 - worfy already continued it twice within the hour;
 - its previous Claude Code process still runs under another program;
 - its Session Node names another session than the one the restart cut off. Continue then resumes the Node's own
-  session, sends no message, and brings the queue back held.
+  session, sends no message, and brings the queue back held;
+- its agent had not named its session yet, so there is nothing to resume. Continue then starts a new conversation, sends
+  no message, and brings the queue back held;
+- its start failed. The reason is the error of the start, and Continue tries again.
 
 A previous Claude Code process that the dead worfy left behind is waited for, then killed, before the Session goes on. A
 Session Node that does not go on shows the chip **Interrupted by restart**, with the reason in its tooltip, and
 **Continue**. Continue resumes the Session and sends the same message; the Session view then shows
 `worfy: not continued: …` with the reason, then the line above. Resuming the Session from History instead drops that
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-An Orchestrator that does not go on is only logged.
+An Orchestrator that does not go on is only logged. One whose agent had not named its session yet gets its queue back,
+held, and no message.
 
 In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
 waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the
