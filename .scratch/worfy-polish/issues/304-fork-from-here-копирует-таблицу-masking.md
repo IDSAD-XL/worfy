@@ -27,11 +27,17 @@ Masking остаётся у прежнего id. В transcript-е копии с�
 ## Готово, когда
 
 - [ ] Contract test сначала воспроизводит следствия на Claude Code и на Codex, если его driver умеет fork.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: прежний placeholder в копии раскрывается, новое значение получает свободный номер, таблица источника не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: копия в папке без Project-а маскируется, как Resume (301).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Contract test: ошибка таблицы — отказ, без Node и без лишних файлов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork-masking.test.ts --repeats 9` exit 0 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] Mutant-ы (не копируется; копируется ссылкой; ошибка проглочена) — test-ы красные.
+  - evidence: test-run pass · `python3 mut.py` 18 mutants, each run of the tests exit 1 · mac - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] `docs/features/masking.md` и `docs/features/sessions.md` говорят об этом.
+  - evidence: commit pass · docs: worfy-polish/304, line breaks of the two feature pages · - - · 18a5305bac49293968e9b09247a4054d9cdb2543
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
