@@ -82,8 +82,9 @@ describe('closeForGood gives the event loop back while it closes (worfy-polish t
     setImmediate(() => log.push('turn'))
     await closeForGood(watcher)
     expect(log.filter((entry) => entry.startsWith('close-'))).toHaveLength(count)
-    // Two closers fill a slice: the event loop gets its turn before the last of them, not after all.
-    expect(log.indexOf('turn')).toBeGreaterThan(0)
+    // Two closers fill a slice: the event loop gets its turn before the last of them, not after all. It may
+    // come before the first of them: the folder's own handle closes ahead of them and, on a loaded Mac, fills a slice alone.
+    expect(log).toContain('turn')
     expect(log.indexOf('turn')).toBeLessThan(log.length - 1)
     expect(watcher._closers.size).toBe(0)
     await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
