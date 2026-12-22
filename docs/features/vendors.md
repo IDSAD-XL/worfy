@@ -104,7 +104,9 @@ per Node, as for Claude Code.
 
 **Permission requests of a Codex Session.** Codex asks before a command or a file change, and the same card as for Claude
 Code appears in the transcript, headed "Permission request". A command shows whole, with the folder it runs in, `in
-<folder>`; a file change shows its files, one per line. The answers are Codex's, in its order:
+<folder>`; a file change shows its files, one per line. A file the change also moves shows both paths whole, the old one,
+an arrow and the new one; the head of the card and the line about a request refused in an unattended run, in the run's
+journal, name the files the same way. The answers are Codex's, in its order:
 
 - Accept: this one request.
 - Accept for this Session: this request and the same one again, until the Session ends. A command is the same when its

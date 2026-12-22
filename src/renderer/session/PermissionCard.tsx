@@ -12,9 +12,9 @@ import { useSessionLog } from './store'
 // order (worfy-multi-vendor ticket 14; Claude: Allow / Always allow / Deny; Codex: Accept, Accept for
 // this Session, Decline, Decline and stop the turn). The input is read by its shape, not by the
 // Vendor (ticket 25): one that names a command and the folder it runs in shows the command whole and
-// the folder under it; one that lists file changes shows the files, one per line. The answer — the
-// option's id — goes to main with `agent.permission`; once the request is resolved (answered here,
-// or refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An
+// the folder under it; one that lists file changes shows the files, one per line, a file the change
+// moves as `<from> → <to>` (worfy-polish ticket 266). The answer — the option's id — goes to main
+// with `agent.permission`; once the request is resolved (answered here, or refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An
 // option of kind `allow_always` covers what its label names (Claude: this command, file, host or tool;
 // Codex: the subject) until the end of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
@@ -195,12 +195,19 @@ function ProposalRows({ proposal }: { proposal: ProfileProposal }) {
   )
 }
 
-/** The files a request would change, in its order: an input whose `changes` each name a `path`; null for any other request. */
+/**
+ * The files a request would change, in its order, each with the place the change moves it to (Codex's `kind.move_path`):
+ * an input whose `changes` each name a `path`; null for any other request.
+ */
 function filesOf(input: unknown): string[] | null {
   const changes = fields(input)?.changes
   if (!Array.isArray(changes) || changes.length === 0) return null
-  const paths = changes.map((change) => fields(change)?.path)
-  return paths.every((path): path is string => typeof path === 'string') ? paths : null
+  const files = changes.map((change) => {
+    const path = fields(change)?.path
+    const movePath = fields(fields(change)?.kind)?.move_path
+    return typeof path === 'string' && typeof movePath === 'string' ? `${path} → ${movePath}` : path
+  })
+  return files.every((file): file is string => typeof file === 'string') ? files : null
 }
 
 /** What a request's input shows: the command whole, the files one per line, else the input as JSON. */
