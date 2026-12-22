@@ -25,10 +25,13 @@
 // and its `run` is the one of the start marker.
 //
 // --json prints one JSON object:
-//   {"outcome", "current", "run", "at", "head", "steps", "cached", "reason", "profile"}
+//   {"outcome", "current", "run", "at", "head", "steps", "cached", "reason", "profile", "worktree"}
 // run, at, head, steps, cached and profile are those of the verdict file (null and [] without one);
 // reason is one line in English that says why the outcome is what it is (null for a current green
-// or red). Without --json: one line, «[verify] <outcome> (<profile>): <what it means>».
+// or red); worktree is the root of the worktree the answer is about, the one <path> is in, as
+// `git rev-parse --show-toplevel` prints it (null outside git): a reader compares it with the worktree
+// it checks, and an answer about another one is not green for it. Without --json: one line,
+// «[verify] <outcome> (<profile>): <what it means>».
 //
 // Exit codes: 0 — green and current; 2 — red; 3 — anything else, a usage error among them (the usage
 // on stderr): this is not green. --help prints the usage with 0.
@@ -67,6 +70,10 @@ function readObject(file) {
 
 // The answer for the worktree `dir` is in, wanted `profile` (null — any).
 function answer(dir, profile) {
+    let root = null
+    try {
+        root = worktreeRoot(dir)
+    } catch {}
     const result = (outcome, reason, verdict = null, current = false) => ({
         outcome,
         current,
@@ -77,11 +84,8 @@ function answer(dir, profile) {
         cached: Array.isArray(verdict?.cached) ? verdict.cached : [],
         reason,
         profile: verdict?.profile ?? null,
+        worktree: root,
     })
-    let root = null
-    try {
-        root = worktreeRoot(dir)
-    } catch {}
     if (!root) return result("missing", `${dir ?? "the current folder"} is not in a git worktree, or git does not answer there`)
     const state = gateStateDir(process.env, root)
     const tag = worktreeTag(root)

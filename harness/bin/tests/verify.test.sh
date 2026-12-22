@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tests of harness/bin/verify: one answer about the gate check of the worktree as it is now.
 #   - green and current after a green run (exit 0), from the worktree root, a subfolder and in one line;
+#   - `worktree`: the root of the tree the answer is about (-C, else the current folder), whatever folder
+#     verify runs in; null outside git;
 #   - stale after an edit of an untracked or a tracked file and after a commit (exit 3), and green
 #     again once the edit is undone;
 #   - interrupted after a run killed by SIGKILL, whose start marker is newer than the green verdict
@@ -28,7 +30,7 @@ v() { local dir="$1"; shift; vout="$(node "$VERIFY" --json -C "$dir" "$@" 2>/dev
 answer() {
     local d="$1" want="$2" cond="$3"; shift 3
     if [ "$vrc" -eq "$want" ] && printf '%s\n' "$vout" | jq -e "$@" '
-        (keys == ["at", "cached", "current", "head", "outcome", "profile", "reason", "run", "steps"])
+        (keys == ["at", "cached", "current", "head", "outcome", "profile", "reason", "run", "steps", "worktree"])
         and (.outcome | IN("green", "red", "unverified", "none", "interrupted", "stale", "missing"))
         and (.current | type == "boolean") and (.steps | type == "array") and (.cached | type == "array")
         and ('"$cond"')' >/dev/null 2>&1; then
@@ -44,9 +46,9 @@ statesum() { (cd "$STATE" && find . -type f | sort && find . -type f -exec cat {
 
 # --- 1. missing: no run yet, a folder outside git --------------------------------------------------
 v "$Q"
-answer "no verdict file and no start marker -> missing, exit 3" 3 '.outcome == "missing" and .current == false and .run == null and .at == null and .profile == null'
+answer "no verdict file and no start marker -> missing, exit 3" 3 '.outcome == "missing" and .current == false and .run == null and .at == null and .profile == null and .worktree == $wt' --arg wt "$Q"
 v "$T"
-answer "a folder outside git -> missing, exit 3" 3 '.outcome == "missing" and (.reason | type == "string")'
+answer "a folder outside git -> missing, exit 3" 3 '.outcome == "missing" and .current == false and .worktree == null and (.reason | type == "string")'
 
 # --- 2. green and current -------------------------------------------------------------------------
 mode ok; touched
@@ -67,6 +69,21 @@ answer "--profile full, the verdict is of fast -> stale, exit 3" 3 '.outcome == 
 line="$(cd "$R" && node "$VERIFY" 2>&1)"; lrc=$?
 if [ "$lrc" -eq 0 ] && [ "$(printf '%s\n' "$line" | wc -l | tr -d ' ')" = 1 ] && [[ "$line" == "[verify] green (fast): "* ]]; then ok "without --json: one line «[verify] green (fast): …», exit 0"
 else bad "without --json: exit $lrc, out: $line"; fi
+# The answer names its tree. R is green here, Q has no verdict: from the folder of one, -C <the other> answers about the
+# other, and without -C a green, current answer about R is told from one about Q by `worktree` alone.
+from() { local dir="$1"; shift; vout="$(cd "$dir" && node "$VERIFY" --json "$@" 2>/dev/null)"; vrc=$?; }   # from <folder> [args…]
+from "$Q" -C "$R"
+answer "in another tree, -C <R> -> the green of R, worktree R" 0 '.outcome == "green" and .current == true and .worktree == $wt' --arg wt "$R"
+from "$R" -C "$Q"
+answer "in R (green), -C <another tree> -> that tree's missing, its worktree" 3 '.outcome == "missing" and .worktree == $wt' --arg wt "$Q"
+from "$R"
+answer "in R without -C -> worktree R" 0 '.outcome == "green" and .worktree == $wt' --arg wt "$R"
+from "$R" -C "$T"
+answer "in R (green), -C <a folder outside git> -> missing, worktree null" 3 '.outcome == "missing" and .current == false and .worktree == null'
+from "$R" -C "$T/no-such-folder"
+answer "in R (green), -C <no such folder> -> missing, worktree null" 3 '.outcome == "missing" and .current == false and .worktree == null'
+from "$Q" -C "$R/sub/deeper"
+answer "-C <a subfolder of R> -> worktree is the root of R, not the subfolder" 0 '.outcome == "green" and .worktree == $wt' --arg wt "$R"
 before="$(statesum)" status_before="$(git -C "$R" status --porcelain)"
 v "$R"; v "$R" --profile full; (cd "$R" && node "$VERIFY" >/dev/null 2>&1)
 if [ "$(statesum)" = "$before" ] && [ "$(git -C "$R" status --porcelain)" = "$status_before" ]; then ok "verify writes nothing: the state folder and the worktree are as they were"
@@ -220,7 +237,7 @@ answer "a verdict file without run and tree, no start marker (an older gate) -> 
 cp "$T/started.saved" "$SR"
 jq -c '.worktree = "/elsewhere"' "$T/verdict.saved" >"$VR"
 v "$R"
-answer "a verdict file of another worktree -> stale" 3 '.outcome == "stale" and (.reason | contains("/elsewhere"))'
+answer "a verdict file of another worktree -> stale" 3 '.outcome == "stale" and (.reason | contains("/elsewhere")) and .worktree == $wt' --arg wt "$R"
 jq -c '.tree = null' "$T/verdict.saved" >"$VR"
 v "$R"
 answer "a verdict file with tree null -> stale" 3 '.outcome == "stale"'

@@ -42,7 +42,7 @@ gathers the evidence itself:
 cd <implementer worktree>                                     # the tree with <branch> checked out (git worktree list) or <repo>
 git diff --name-only <base>...HEAD                            # compare with files_changed
 node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # then:
-"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"     # the gate's answer: see below
+"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <implementer worktree>; echo "EXIT=$?"  # the gate's answer: see below
 gh pr view <N> --json mergeStateStatus,headRefOid             # pr-green-ci only
 ```
 
@@ -92,7 +92,9 @@ sha=$(git -C <implementer worktree> rev-parse HEAD)          # pr-green-ci: the 
 A mark that fails (`EXIT=1`: no network, `gh` refused) changes no verdict: say it in the wave report
 and set it again later on the same SHA.
 
-The gate's answer is the JSON of `bin/verify --json` after it, in the same worktree: the gate is
+The gate's answer is the JSON of `bin/verify --json -C <implementer worktree>` after it. Its
+`worktree` must be that worktree, as `git rev-parse --show-toplevel` prints it there: any other
+value, `null` too, is not green, like `stale` — the answer is about another tree. The gate is
 green only with `"outcome": "green"` and `"current": true` (exit `0`). `red` (exit `2`) — red.
 A gate exit `3` or `127` (node is not on PATH; neither gate nor verify ran), whatever `bin/verify`
 answers after it (a crashed gate shows as `interrupted`), is a broken environment, not broken code:

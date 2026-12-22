@@ -147,11 +147,14 @@ verdict's `green`, `red`, `unverified` or `none` only when that verdict is about
 
 - `interrupted`: a run began after the verdict and wrote none. Its start marker has another `run` and is not older than the verdict, or there is a marker and no verdict file.
 - `stale`: the verdict's `tree` is not the worktree's now, the verdict has no `tree`, it names another worktree, or it is of another profile than `--profile`.
-- `missing`: there is no verdict file and no start marker.
+- `missing`: there is no verdict file and no start marker, or the folder is not in a git worktree.
 
 So an older green after a stopped or killed run, or after an edit, is never green. `--json` prints
-`{outcome, current, run, at, head, steps, cached, reason, profile}`. `current` is true only when the worktree, the `tree` and the
+`{outcome, current, run, at, head, steps, cached, reason, profile, worktree}`. `current` is true only when the worktree, the `tree` and the
 start marker's `run` all match. The exit code is 0 for a current green, 2 for red and 3 for anything else.
+`worktree` is the root of the worktree the answer is about, as `git rev-parse --show-toplevel` prints it: the one that holds `<path>`, or the
+current folder without `-C`. It is `null` outside git. The Harness rules pass `-C <worktree>` and compare this field with the worktree
+they check: an answer about another one is not green, like `stale`.
 
 **The launcher.** A hook command that named `node` would fail with 127 where node is not on the PATH, and the verdict of an earlier
 run would stay. So the hooks call `gate.sh`, which looks on the PATH, then in `/opt/homebrew/bin` and `/usr/local/bin`, then in

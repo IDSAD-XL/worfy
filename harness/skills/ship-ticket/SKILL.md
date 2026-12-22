@@ -186,10 +186,11 @@ Contract tests are not part of `commands.verify`: if the profile has `F commands
 separately.
 Test runners run once only, never in watch mode (vitest — `vitest run`): a watch process never
 exits, and the agent hangs.
-The gate gives the verdict: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`
+The gate gives the verdict, and `bin/verify` right after it says which tree that verdict is about; both in one line, run in `<worktree>`, the tree you check:
+`node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <worktree>; echo "EXIT=$?"`
 — always with stdin closed: the script is written for a hook and first reads the hook's JSON from
 stdin.
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true`: what each answer means and what to do.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-gate-codes.md` when `bin/verify --json` after the gate answers anything but `"outcome": "green"` with `"current": true` and that tree as `worktree`: what each answer means and what to do.
 
 With `local-green` a green step 6 is the ticket's finish as far as code goes: next are step 7
 (review) and step 11 (close, with the local merge), steps 8–10 are skipped.

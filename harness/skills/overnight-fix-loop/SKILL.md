@@ -208,19 +208,21 @@ once, run the mutations again. A second shortfall — `FAILURE.md` listing the s
 ### 1e. Gate
 
 The gate is `gate.mjs fast`: the root lint plus `typecheck` and `test` of the changed packages. After it,
-`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"` in the module tree (the block below). The gate is green
+`"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <module tree>; echo "EXIT=$?"` (the block below). The answer's
+`worktree` must be the module tree, as `git rev-parse --show-toplevel` prints it there: any other value, `null` too, is
+not green, like `stale` — the answer is about another tree. The gate is green
 only with `"outcome": "green"` and `"current": true` (exit `0`). Any other answer is not green: `red`; `unverified`
 (its `reason` names why: project not registered, registry unreadable, resolver crashed, environment unavailable);
 `none` (nothing ran); `interrupted` (a run began and wrote no verdict: still running, or stopped by a signal); `stale`
 (the verdict is not about the tree as it is now); `missing`. Exit `127`: node is not on PATH; neither gate nor verify
-ran. Any answer but green with `current: true`, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the
+ran. Any answer but green with `current: true` about the module tree, and exit `127` — `FAILURE.md` with its `outcome`, its `reason` and the
 exit code, no review, no PR, no merge. Before the gate everything is committed: the reviewer looks at the diff of the commits,
 the push in 1g sends only commits. Rebuilds that the profile section requires before
 `typecheck` and the gate — once before the gate; after each mutation — only if the section says so.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"   # stdin closed: on an open one the gate first waits 2 s for the hook's JSON
-"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json; echo "EXIT=$?"   # the verdict: green only with "outcome": "green" and "current": true
+"${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <module tree>; echo "EXIT=$?"   # the verdict: green only with "outcome": "green", "current": true and the module tree as "worktree"
 ```
 
 ### 1f. Review — the orchestrator runs a `worfy:reviewer` agent after the implementer's report

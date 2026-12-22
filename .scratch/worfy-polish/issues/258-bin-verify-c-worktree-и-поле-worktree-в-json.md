@@ -1,7 +1,8 @@
 # 258 — `bin/verify -C <worktree>` во всех правилах и поле `worktree` в его JSON
 
 Type: bug
-Status: open
+Status: claimed 2026-12-22T03:55Z
+Branch: worfy-polish/258
 Blocked by: —
 Source: max-review 2026-12-21 (Orchestrator) — вердикт REJECTED по Epic-у worfy-adaptive-rules, находка (2) (Sonnet
 medium, Opus low, sceptic подтвердил) и Consider про step 5 implementer-а и fallback `commands.verify`.
