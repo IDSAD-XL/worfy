@@ -19,6 +19,11 @@ export interface Run {
   handle: SessionHandle | null
   /** Messages sent while the start runs: they go to the handle as soon as it is there. */
   waiting: MaskedOutgoing[]
+  /**
+   * Messages given to the handle whose turn has not begun (no `init`, no `result` since): should the process die now,
+   * nobody can tell whether the agent took them.
+   */
+  given: MaskedOutgoing[]
   stderr: string[]
   /** The settings this process runs with: those it started with, then each change that succeeded. */
   applied: SessionSettings

@@ -269,6 +269,82 @@ describe('a record whose agent had not named its session yet', () => {
   })
 })
 
+describe('the queue of an Orchestrator that does not go on (audit-2026-12-21 ticket 14)', () => {
+  const PROJECT: ContinuityProject = { id: 'demo', root: '/projects/demo', dataDir: '/data/projects/demo' }
+  const ORCHESTRATOR: LiveSession = { ...RECORD, kind: 'orchestrator', state: 'idle', queue: { items: [{ text: 'the docs', files: [], images: [] }], held: false } }
+
+  /** `refuses`: the Session is open and throws on the queue; `closed`: the Orchestrator does not open; `elsewhere`: another program runs its session. */
+  function start(record: LiveSession, state: { refuses: boolean; closed: boolean; elsewhere?: boolean }) {
+    const given: unknown[] = []
+    const session = {
+      send: (text: string) => given.push(text),
+      notice: () => undefined,
+      adoptQueue: (queue: Parameters<ContinuityDeps['interrupted']>[2]['delivery']['queue']) => {
+        if (state.refuses) throw new Error('the Session is closed')
+        given.push({ texts: queue.items.map((item) => item.text), paused: queue.paused })
+      },
+    }
+    const hold = vi.fn<NonNullable<ContinuityDeps['hold']>>()
+    const made = new Continuity({
+      projects: () => [PROJECT],
+      liveFile: () => 'live-sessions.json',
+      readFile: () => Promise.resolve(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] })),
+      transcript: () => Promise.resolve(null),
+      previous: () => Promise.resolve(state.elsewhere === true ? { pid: 77, orphan: false } : null),
+      exited: () => Promise.resolve(true),
+      kill: () => undefined,
+      orchestrator: () => (state.closed ? Promise.reject(new Error('it does not open')) : Promise.resolve(session)),
+      node: () => Promise.reject(new Error('no Node in this test')),
+      keptSession: () => null,
+      interrupted: () => undefined,
+      noteContinued: () => undefined,
+      updatedAt: () => Promise.resolve(null),
+      now: () => START,
+      clock: () => '14:05',
+      log: () => undefined,
+      hold,
+    })
+    return { made, given, hold }
+  }
+
+  it('cut off more than an hour ago: no message goes, and the queue is back at once, held', async () => {
+    const { made, given, hold } = start({ ...ORCHESTRATOR, state: 'busy', lastEventAt: START - 61 * MINUTE }, { refuses: false, closed: false })
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted' }])
+    expect(given).toEqual([{ texts: ['the docs'], paused: true }])
+    expect(hold).not.toHaveBeenCalled()
+    expect(made.heldProjects()).toEqual([])
+  })
+
+  for (const [name, state, reason] of [
+    ['it does not open', { refuses: false, closed: true }, 'it does not open'],
+    ['it opens and refuses the queue', { refuses: true, closed: false }, 'the Session is closed'],
+  ] as const) {
+    it(`${name}: the queue waits, in the record too, and is given once, held, at the next occasion`, async () => {
+      const now = { ...state }
+      const { made, given, hold } = start(ORCHESTRATOR, now)
+      expect(await made.run()).toMatchObject([{ reason }])
+      expect(given).toEqual([])
+      expect(hold).toHaveBeenCalledWith('demo', expect.objectContaining({ state: 'idle', queue: { items: ORCHESTRATOR.queue.items, held: true } }))
+      Object.assign(now, { refuses: false, closed: false })
+      await made.resume('demo')
+      await made.resume('demo')
+      expect(given).toEqual([{ texts: ['the docs'], paused: true }])
+    })
+  }
+
+  it('another program runs its session: the queue waits as long as it does, and the Orchestrator is not opened beside it', async () => {
+    const state = { refuses: false, closed: false, elsewhere: true }
+    const { made, given } = start(ORCHESTRATOR, state)
+    const reason = 'it runs in another program (pid 77)'
+    expect(await made.run()).toMatchObject([{ reason }])
+    expect(await made.resume('demo')).toMatchObject([{ outcome: 'skipped', reason }])
+    expect(given).toEqual([])
+    state.elsewhere = false
+    await made.resume('demo')
+    expect(given).toEqual([{ texts: ['the docs'], paused: true }])
+  })
+})
+
 describe('runRestartChecks: the checks of a scheduled run a restart cut off (worfy-schedules ticket 16)', () => {
   const PROJECT: ContinuityProject = { id: 'demo', root: '/projects/demo', dataDir: '/data/projects/demo' }
   const CLEAN = parseTranscriptLines([userLine('Audit the modules.', 1), useLine('t-1', 'ls src', 2), resultLine('t-1', 3)])

@@ -3,15 +3,20 @@
 // of the registry — every Session interrupted, closed, and its process killed with SIGKILL after EXIT_WAIT_MS
 // (ADR-0064) before the records are written.
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LiveSessions } from '../../src/main/agent/live-sessions'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from '../../src/main/agent/session/process'
 import { SessionRegistry } from '../../src/main/agent/session/registry'
 import { followShutdown, GRACE_MS, OpenCalls, QuitGrace, quitSteps, SUBAGENT_LOOK_MS, subagentOpenCalls, type OpenCall, type QuitClock, type QuitGraceDeps } from '../../src/main/quit-grace'
 import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 import type { QuitGraceView } from '../../src/shared/ipc/quit-grace'
+import { removeTestTree } from '../remove'
 
 /** The test's clock: time moves and timers fire only when the test says so. */
 class TestClock implements QuitClock {
@@ -412,6 +417,78 @@ describe('the registry while worfy quits', () => {
     expect(later.send('three')).toBe('queued')
     expect(later.queued()).toMatchObject({ items: [{ text: 'three' }], paused: false })
     registry.closeAll()
+  })
+})
+
+describe('a message whose turn has not begun, in the record of live Sessions (audit-2026-12-21 ticket 14)', () => {
+  const SDK = 'f0000000-0000-4000-8000-0000000000a1'
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'worfy-quit-live-'))
+  })
+  afterEach(() => removeTestTree(dir))
+
+  /** A resumed Session on a Node with its record in `dir`; its process starts when the test says so (`up`). */
+  function resumed() {
+    const agent = controlledPart()
+    let up: () => void = () => undefined
+    const gate = new Promise<void>((open) => (up = open))
+    const registry = new SessionRegistry({ start: agent.part.start, resume: (id, opts) => gate.then(() => agent.part.resume(id, opts)) })
+    const live = new LiveSessions({
+      observe: (sink) => registry.observe(sink),
+      observeInput: (listener) => registry.observeInput(listener),
+      session: (id) => registry.find(id) ?? null,
+      dirOf: () => dir,
+    })
+    const session = registry.start('/tmp', SDK, () => undefined)
+    live.node({ projectId: 'p1', nodeId: 'node-1', vendor: 'claude', sessionId: session.id, sdkSessionId: SDK, state: 'starting', error: null, cwd: '/tmp', model: null, version: 1 })
+    const record = async (): Promise<LiveSession | undefined> => {
+      await live.settled()
+      return parseLiveSessions(readFileSync(path.join(dir, LIVE_SESSIONS_FILE), 'utf8'), (line) => expect.fail(line))[0]
+    }
+    const quit = () => {
+      const steps = quitSteps(() => ({ registry, live, haltTurnMs: 0 }))
+      steps.depart()
+      return steps
+    }
+    return { agent, registry, live, session, record, quit, up }
+  }
+  const items = (...texts: string[]) => texts.map((text) => ({ text, files: [], images: [] }))
+
+  it('worfy quits while a message waits for the process: the record has it first in the queue, not held; the process that comes up meanwhile does not get it', async () => {
+    const h = resumed()
+    expect(h.session.send('fix the test')).toBe('sent')
+    expect(h.session.send('then push')).toBe('queued')
+    const steps = h.quit()
+    // The process is up before the halt: what the record keeps must not go into it.
+    h.up()
+    await flush()
+    await steps.halt()
+    expect(h.agent.sent).toEqual([])
+    expect(await h.record()).toMatchObject({ vendorSessionId: SDK, state: 'starting', queue: { items: items('fix the test', 'then push'), held: false } })
+  })
+
+  it('a crash of worfy then: the record has it too, held, as the process may have got it since', async () => {
+    const h = resumed()
+    h.session.send('fix the test')
+    expect(await h.record()).toMatchObject({ state: 'starting', queue: { items: items('fix the test'), held: true } })
+    h.live.stop()
+    h.registry.closeAll()
+  })
+
+  it('the process got it and began no turn: held in the record; once the turn begins the record is of the turn, without it', async () => {
+    const h = resumed()
+    h.up()
+    await flush()
+    h.session.send('fix the test')
+    await flush()
+    expect(h.agent.sent).toEqual(['fix the test'])
+    expect(await h.record()).toMatchObject({ state: 'starting', queue: { items: items('fix the test'), held: true } })
+    h.agent.emit({ type: 'init', sdkSessionId: SDK, cwd: '/tmp', model: 'm', permissionMode: 'default', tools: [], mcpServers: [], slashCommands: [], claudeCodeVersion: '2.1.289' } as unknown as AgentEvent)
+    await flush()
+    expect(await h.record()).toMatchObject({ state: 'busy', queue: { items: [], held: false } })
+    h.live.stop()
+    h.registry.closeAll()
   })
 })
 

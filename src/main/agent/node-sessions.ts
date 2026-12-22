@@ -71,7 +71,7 @@ import type { RegistryRoot } from '../claude-home/registry'
 import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
-import { deliverRestart, type RestartMark } from './continuity'
+import { deliverRestart, queueAlone, type RestartMark } from './continuity'
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -299,6 +299,8 @@ export class NodeSessions {
   private readonly inFlight = new Map<string, Promise<SessionNodeView>>()
   /** What each Node a restart cut off, and worfy did not continue, gets when its Session starts (interrupted()). */
   private readonly marks = new Map<string, RestartMark>()
+  /** The Nodes whose mark was given, or dropped by a Resume from History: a mark that comes late gives nothing twice. */
+  private readonly settled = new Set<string>()
   private version = 0
 
   constructor(private readonly deps: NodeSessionsDeps) {
@@ -399,10 +401,17 @@ export class NodeSessions {
   /**
    * A restart of worfy cut off the Session of the Node and worfy did not continue it by itself (continuity.ts): its
    * view, closed, carries `restart` — the Node shows «Interrupted by restart» and Continue — until it starts again.
-   * A Node whose Session runs already is left as it is.
+   * A Session that runs already, started by hand, gets the queue alone, held. A Node that got its mark gets no other.
    */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void {
-    if (this.runs.has(nodeId)) return
+    if (this.settled.has(nodeId)) return
+    if (this.runs.has(nodeId)) {
+      // A mark still there goes to the Session that is starting (start()).
+      if (this.marks.has(nodeId) || mark.delivery.queue.items.length === 0) return
+      this.marks.set(nodeId, { ...mark, delivery: queueAlone(mark.delivery, mark.delivery.before) })
+      this.deliverMark(nodeId)
+      return
+    }
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
     if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
     const saved = keptSession(node) ?? mark.sessionId
@@ -437,17 +446,22 @@ export class NodeSessions {
     return this.marks.has(nodeId) && !this.runs.has(nodeId)
   }
 
-  /** Gives the Session that just started on the Node what continuity.ts kept for it after the restart, once. */
+  /**
+   * Gives the Session that just started on the Node what continuity.ts kept for it after the restart, once. What the
+   * Session refused, the queue without the message, waits for the Node's next start.
+   */
   private deliverMark(nodeId: string): void {
     const mark = this.marks.get(nodeId)
     const session = this.runs.get(nodeId)?.session
     if (mark === undefined || session === null || session === undefined) return
     this.marks.delete(nodeId)
-    try {
-      deliverRestart(session, mark.delivery)
-    } catch (error) {
-      console.warn(`[sessions] could not give ${nodeId} its message after the restart`, error)
-    }
+    this.settled.add(nodeId)
+    const refused = deliverRestart(session, mark.delivery)
+    if (refused === null) return
+    console.warn(`[sessions] could not give ${nodeId} its message and queue after the restart: ${refused.reason}`)
+    this.marks.set(nodeId, { ...mark, delivery: refused.rest })
+    // Closed meanwhile: the Node shows the chip again, with this reason.
+    if (!this.runs.has(nodeId)) this.setView({ ...this.view(nodeId), restart: { at: mark.at, reason: refused.reason } })
   }
 
   /**
@@ -465,7 +479,7 @@ export class NodeSessions {
     const view = await this.once([`session:${sessionId}`, ...(node ? [`node:${node.id}`] : [])], () => this.resumeOn(projectId, root, node, sessionId, vendor, kind))
     // Resumed from History, not by Continue: the restart's message and queue are stale now, and a later start must
     // not deliver them.
-    this.marks.delete(view.nodeId)
+    if (this.marks.delete(view.nodeId)) this.settled.add(view.nodeId)
     return view
   }
 

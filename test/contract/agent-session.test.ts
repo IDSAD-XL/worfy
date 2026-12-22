@@ -216,6 +216,58 @@ describe('agent channels on the fake agent', () => {
     expect(h.requests).toHaveLength(2)
   })
 
+  // audit-2026-12-21 ticket 14. `refused`: the resume fails while the message waits for the process; `dies`: the process
+  // got the message and dies before the turn's init, so nobody can tell whether it took it.
+  for (const [name, got] of [
+    ['refused', []],
+    ['dies', ['try again']],
+  ] as const) {
+    it(`a resume that fails (${name}) puts the message sent meanwhile first in the queue, held; it goes once, by "Send queued"`, async () => {
+      const calls: FakeCall[] = []
+      let resumes = 0
+      const h = await harness(
+        (request) => {
+          if (request.resume === undefined) return 'crash'
+          resumes += 1
+          if (resumes > 1) return 'turn'
+          if (name === 'refused') throw new Error('No conversation found')
+          return 'crash-before-init'
+        },
+        undefined,
+        (call) => calls.push(call),
+      )
+      const id = await h.start()
+      await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('idle'))
+      const session = h.registry.get(id)
+      session.send('commit the fix')
+      await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('error'))
+
+      expect(session.send('try again')).toBe('sent')
+      expect(session.send('then merge the PR')).toBe('queued')
+      await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('error'))
+      expect(session.queued()).toMatchObject({ items: [{ text: 'try again' }, { text: 'then merge the PR' }], paused: true })
+      expect(ofType(h.eventsOf([id]), 'queue').at(-1)).toMatchObject({ items: [{ text: 'try again' }, { text: 'then merge the PR' }], paused: true })
+      expect(session.unconfirmed()).toEqual([])
+      expect(messagesPerProcess(calls).slice(1).flat()).toEqual(got)
+
+      await h.ok('agent.queueSend', { sessionId: id })
+      await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'result')).toHaveLength(2))
+      expect(messagesPerProcess(calls).at(-1)).toEqual(['try again', 'then merge the PR'])
+      expect(session.queued()).toMatchObject({ items: [], paused: false })
+    })
+  }
+
+  it('an unattended Session whose process dies before the turn keeps no message of the run in its queue, and says so', async () => {
+    const h = await harness('crash-before-init')
+    const events: AgentEvent[] = []
+    const session = h.registry.start(cwd, undefined, (_id, event) => events.push(event), undefined, { unattended: true })
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    session.send('/epic-wave demo 1')
+    await vi.waitFor(() => expect(session.state).toBe('error'))
+    expect(session.queued().items).toEqual([])
+    expect(ofType(events, 'notice').map((notice) => notice.text)).toEqual([expect.stringContaining('it was not sent again')])
+  })
+
   it('a Claude Code that died before the first turn is replaced under a new id, never the one it was given', async () => {
     // Claude Code refuses a --session-id it already has a transcript for («is already in use»).
     const h = await harness(() => (h.requests.length <= 1 ? 'account-error' : 'turn'))

@@ -40,7 +40,10 @@
 //
 // A Session Node that is not continued gets the chip «Interrupted by restart» and Continue (NodeSessions.interrupted):
 // Continue is Resume, then the same message and queue; so does one whose start failed. An Orchestrator that is not
-// continued is only logged: the spec puts the chip on the Session Node. A Session whose agent had not named its session
+// continued is only logged: the spec puts the chip on the Session Node. It gets its queue back, held, all the same;
+// while it cannot — it does not open, another program runs its session, a Run has it — the queue waits for the next
+// occasion: the lift of a pause, the end of a Run, the next start. A Session that started and then refused what it was given
+// (deliverRestart) keeps the queue the same way, without the message. A Session whose agent had not named its session
 // yet has nothing to resume (vendorSessionId null): its Node's Continue starts a new conversation with the queue, held,
 // and no message; an Orchestrator gets its queue back held, as one that waited for the lift of a pause.
 //
@@ -231,13 +234,35 @@ export interface ContinuedSession {
   keepUnmasked?(names: readonly string[]): void
 }
 
-/** Gives the Session its message, its queue and the notice lines; a failure of one notice does not stop the rest. */
-export function deliverRestart(session: ContinuedSession, delivery: RestartDelivery): void {
-  for (const line of delivery.before) session.notice(line)
-  if (delivery.text !== null) session.send(delivery.text)
-  if (delivery.queue.items.length > 0) session.adoptQueue({ items: delivery.queue.items, paused: delivery.queue.paused })
-  for (const line of delivery.after) session.notice(line)
-  if (delivery.queue.lostImages > 0) session.notice(`worfy: ${delivery.queue.lostImages} image${delivery.queue.lostImages === 1 ? '' : 's'} of the queue did not survive the restart`)
+/** `delivery` with its queue alone, held: nothing of it is sent until "Send queued". */
+export const queueAlone = (delivery: RestartDelivery, before: string[]): RestartDelivery => ({ text: null, queue: { ...delivery.queue, paused: true }, before, after: [] })
+
+/**
+ * Gives the Session its message, its queue and the notice lines; a failure of one notice does not stop the rest. Null
+ * once all is given. A Session that refuses the message or the queue did not take the queue (Session.adoptQueue throws
+ * before it takes anything): `rest` is what a later delivery may still give — the queue, held, and never the message,
+ * which the Session may have got.
+ */
+export function deliverRestart(session: ContinuedSession, delivery: RestartDelivery): { reason: string; rest: RestartDelivery } | null {
+  const tell = (line: string): void => {
+    try {
+      session.notice(line)
+    } catch (error) {
+      console.warn(`[continuity] could not show "${line}"`, error)
+    }
+  }
+  const { text, queue } = delivery
+  for (const line of delivery.before) tell(line)
+  try {
+    if (text !== null) session.send(text)
+    if (queue.items.length > 0) session.adoptQueue({ items: queue.items, paused: queue.paused })
+  } catch (error) {
+    const reason = messageOf(error)
+    return { reason, rest: queueAlone(delivery, [`worfy: not given after the restart: ${reason}`]) }
+  }
+  for (const line of delivery.after) tell(line)
+  if (queue.lostImages > 0) tell(`worfy: ${queue.lostImages} image${queue.lostImages === 1 ? '' : 's'} of the queue did not survive the restart`)
+  return null
 }
 
 /** What a Session Node not continued by itself keeps until Continue: the chip's reason and the delivery. */
@@ -388,13 +413,13 @@ const entriesOf = (record: LiveSession): number => record.queue.items.length
  * The records of a Project, an Orchestrator's queue that waits (queueOnly) put before the queue of its record of a turn
  * of its own, held: one Session goes on once. The record of a Run stays apart: the Run goes on with none of it.
  */
-function withWaiting(records: readonly LiveSession[]): { record: LiveSession; queue: LiveSession | null }[] {
+function withWaiting(records: readonly LiveSession[]): LiveSession[] {
   const ownOf = (queue: LiveSession): LiveSession | undefined => records.find((each) => each !== queue && each.nodeId === queue.nodeId && each.runId === null)
-  return records.flatMap((record): { record: LiveSession; queue: LiveSession | null }[] => {
+  return records.flatMap((record): LiveSession[] => {
     if (queueOnly(record) && ownOf(record) !== undefined) return []
     const queue = record.runId !== null ? undefined : records.find((each) => queueOnly(each) && ownOf(each) === record)
-    if (queue === undefined) return [{ record, queue: null }]
-    return [{ record: { ...record, vendorSessionId: record.vendorSessionId ?? queue.vendorSessionId, queue: { items: [...queue.queue.items, ...record.queue.items], held: true } }, queue }]
+    if (queue === undefined) return [record]
+    return [{ ...record, vendorSessionId: record.vendorSessionId ?? queue.vendorSessionId, queue: { items: [...queue.queue.items, ...record.queue.items], held: true } }]
   })
 }
 
@@ -520,7 +545,7 @@ export class Continuity {
 
   /**
    * Gives the Orchestrator its queue of before the restart, held; or leaves it waiting and answers why: a Run has a claim
-   * on the Orchestrator (a held queue would stop its Waves), or it did not open.
+   * on the Orchestrator (a held queue would stop its Waves), its previous process still runs, or it did not open.
    */
   private async giveBack(queue: WaitingQueue): Promise<string | null> {
     const { project, record } = queue
@@ -530,12 +555,15 @@ export class Continuity {
     }
     let reason = claimed()
     try {
+      // Opening it resumes its session: never beside a process of before the restart that still writes it (ADR-0064).
+      if (reason === null && record.vendorSessionId !== null) reason = await previousGone(this.deps, record, project)
       if (reason === null) {
         const session = await this.deps.orchestrator(project.id)
         // Asked again: opening takes a moment.
         reason = claimed()
         if (reason === null) {
-          deliverRestart(session, queue.delivery)
+          const refused = deliverRestart(session, queue.delivery)
+          if (refused !== null) throw new Error(refused.reason)
           // At once, before the record is written with the same queue twice.
           this.deps.release?.(project.id, record.nodeId)
           return null
@@ -594,10 +622,10 @@ export class Continuity {
         this.log(`worfy: ${LIVE_SESSIONS_FILE} of ${project.id} could not be read (${messageOf(error)}); no Session of it is continued`)
         continue
       }
-      for (const { record, queue } of withWaiting(records)) {
+      for (const record of withWaiting(records)) {
         if (record.kind === 'orchestrator' && (inTurn(record) || record.runId !== null)) leftToRecord.add(project.id)
         try {
-          outcomes.push(await this.one(project, record, startedAt, updatedAt, { queue }))
+          outcomes.push(await this.one(project, record, startedAt, updatedAt))
         } catch (error) {
           this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${messageOf(error)}`)
           outcomes.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome: 'skipped', reason: messageOf(error) })
@@ -696,10 +724,9 @@ export class Continuity {
   }
 
   /**
-   * Decides on one record; `lifted`: the second time, after the lift of the pause that held it; `queue`: the record of
-   * the same Orchestrator's queue that waits on from a start before, which is in the record's own queue already.
+   * Decides on one record; `lifted`: the second time, after the lift of the pause that held it.
    */
-  private async one(project: ContinuityProject, record: LiveSession, startedAt: number, updatedAt: number | null, { lifted = false, queue: waiting = null }: { lifted?: boolean; queue?: LiveSession | null } = {}): Promise<ContinuityOutcome> {
+  private async one(project: ContinuityProject, record: LiveSession, startedAt: number, updatedAt: number | null, { lifted = false }: { lifted?: boolean } = {}): Promise<ContinuityOutcome> {
     const done = (outcome: ContinuityOutcome['outcome'], reason: string | null): ContinuityOutcome => ({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome, reason })
     // 1. A Run's Session: the Run continues it (ticket 06).
     if (record.runId !== null) return done('skipped', `the Run ${record.runId} owns it`)
@@ -713,16 +740,15 @@ export class Continuity {
       from.kind !== 'orchestrator' || entriesOf(from) === 0
         ? null
         : { project, record: from, delivery: { text: null, queue: { ...queueEntries(from.queue), paused: true }, before: [], after: [`${said}; the queue is back, held`] } }
-    /** At a start a record that does not go on is gone, as ever; a queue that waited through the pause waits on (at a lift: resume()). */
+    /** An Orchestrator that did not open at a start, or refused its queue, keeps it waiting (at a lift: resume()). */
     const keepWaiting = (): void => {
-      const from = waiting ?? (record.paused === true ? record : null)
-      const back = from === null ? null : waitingOf(from)
+      const back = waitingOf(record)
       if (back !== null) this.keepQueue(back)
     }
     /** The Session Node keeps the chip, and its Continue gives the queue alone, held: nothing is sent. */
     const queueKept = (reason: string): ContinuityOutcome => {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      const delivery: RestartDelivery = { text: null, queue: { ...queue, paused: true }, before: [`worfy: not continued: ${reason}`], after: [] }
+      const delivery = queueAlone({ text: null, queue, before: [], after: [] }, [`worfy: not continued: ${reason}`])
       this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason, sessionId, delivery })
       return done('interrupted', reason)
     }
@@ -784,11 +810,16 @@ export class Continuity {
           kind: record.kind,
           sessionId,
           queue: waitingOf(record),
-          again: () => this.one(project, record, startedAt, updatedAt, { lifted: true, queue: waiting }),
+          again: () => this.one(project, record, startedAt, updatedAt, { lifted: true }),
           failed: chip,
         })
         this.deps.hold?.(project.id, record)
-      } else if (!lifted) keepWaiting()
+      } else if (!lifted) {
+        // No message goes to an Orchestrator, but its queue is not lost: back now, held, or at the next occasion.
+        const back = waitingOf(record)
+        if (back !== null && this.paused(project.id)) this.keepQueue(back)
+        else if (back !== null) await this.giveBack(back)
+      }
       return done('interrupted', reason)
     }
 
@@ -808,8 +839,11 @@ export class Continuity {
         return done('interrupted', why)
       }
       // A Node the pause held keeps its delivery (interrupted), and its start has just given it.
-      if (!lifted) deliverRestart(session, { text, queue, before: [], after })
-      return done('continued', null)
+      const refused = lifted ? null : deliverRestart(session, { text, queue, before: [], after })
+      if (refused === null) return done('continued', null)
+      this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was started but not continued: ${refused.reason}`)
+      this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: refused.reason, sessionId, delivery: refused.rest })
+      return done('interrupted', refused.reason)
     }
     let session: ContinuedSession
     try {
@@ -818,7 +852,12 @@ export class Continuity {
       if (!lifted) keepWaiting()
       throw error
     }
-    deliverRestart(session, { text, queue, before: [], after })
+    const refused = deliverRestart(session, { text, queue, before: [], after })
+    if (refused !== null) {
+      this.log(`worfy: the Orchestrator of ${project.id} was opened but not continued: ${refused.reason}`)
+      if (!lifted) keepWaiting()
+      return done('interrupted', refused.reason)
+    }
     // At once, before the record is written with the same queue twice.
     if (lifted) this.deps.release?.(project.id, record.nodeId)
     return done('continued', null)
