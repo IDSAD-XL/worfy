@@ -280,7 +280,8 @@ for sh in "${SHELLS[@]}"; do
     run_each "$L" "bash -c 'exit 2'"; finish "$each" 60; got="$(cat "$W/each.out")"
     [[ "$got" == *"EXIT=2"* ]] && [ ! -e "$L" ] && ok "$sh: the one-PR gate full block prints the exit code of a red gate" || bad "$sh: the one-PR block, a red gate, exit $rc: [$got]"
     # no workflow.e2e_lock in the profile (`null`): the gate runs without a lock, and no folder `null` is made for one
-    unset GATE_LOCK; run_each null "bash -c '[ ! -e null ]' && $stub"; finish "$each" 60; got="$(cat "$W/each.out")"
+    # No `&` in the command: bash 5.2 puts the matched text in its place in a ${b//…/…} (Linux, Git for Windows).
+    unset GATE_LOCK; run_each null "bash -c '[ ! -e null ] || exit 1; $stub'"; finish "$each" 60; got="$(cat "$W/each.out")"
     [[ "$got" == *"EXIT=0"* && "$got" != *e2e-lock* ]] && [ "$(gate_count)" = 2 ] && grep -q "^2 .*scope=all arg=full lock=none" "$GATE_DIR/log" \
         && ok "$sh: the one-PR gate full block without a lock in the profile runs the gate alone" || bad "$sh: the one-PR block without a lock, exit $rc: [$got] $(cat "$GATE_DIR/log")"
 done
