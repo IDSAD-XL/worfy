@@ -3,7 +3,7 @@
 // the model, an explicit "yes", "no" deletes raw/, the short-history branch writes only meta.json — and the format
 // of research.md that analyse.md describes, run through `review-draft-lint --skill` on a fixture built from it.
 // No model runs and nothing reads GitHub here; every run of the lint gets a temporary HOME and Harness home.
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import { ms } from '../time-scale'
 
 const DIR = join(process.cwd(), 'harness', 'skills', 'human-review-setup')
 const LINT = join(process.cwd(), 'harness', 'bin', 'review-draft-lint')
+const HISTORY = join(process.cwd(), 'harness', 'bin', 'review-history')
 const COVERAGE = join(process.cwd(), 'harness', 'evals', 'lib', 'coverage.json')
 const PRIVACY = join(process.cwd(), 'harness', 'lib', 'privacy.cjs')
 
@@ -449,13 +450,13 @@ describe('write.md', () => {
   })
 
   it('installs into .claude/skills/human-review/ and moves the skill before it to previous/', () => {
-    const install = write.slice(write.search(/^## 6\. Install$/m))
+    const install = write.slice(write.search(/^## 6\. Install$/m)).replace(/\s+/g, ' ')
     expect(install).toContain('<private folder>/.claude/skills/human-review/')
-    expect(install).toContain('`mkdir -p`')
+    expect(install).toContain('"<plugin>/bin/review-history" install; echo "EXIT=$?"')
     expect(install).toContain('previous/SKILL-<stamp>.md')
     expect(install).toContain('YYYY-MM-DDTHH-MM-SS')
     expect(install).toContain('`<private folder>/lint.json`, next to `research.md`')
-    expect(install.indexOf('previous/')).toBeLessThan(install.indexOf('Copy `raw/skill/SKILL.md`'))
+    expect(install.indexOf('previous/')).toBeLessThan(install.indexOf('puts `raw/skill/SKILL.md`'))
   })
 })
 
@@ -578,7 +579,7 @@ describe('check.md', () => {
   it('records the result of the check in meta.json under its own key', () => {
     expect(flat).toContain('`meta.json`')
     expect(flat).toContain('`check`')
-    expect(flat).toMatch(/Change only this key/)
+    expect(flat).toContain('Put the result in `meta.json` under the key `check`')
   })
 
   it('goes on to step 7 even when there is nothing to check', () => {
@@ -825,6 +826,7 @@ describe('refresh.md: the update with --refresh (worfy-human-review ticket 10)',
 
   it('"Accept" moves the old files to previous/, puts the new ones in place and records kept_at and analysed_through', () => {
     const accept = choice('Accept')
+    expect(accept).toContain('"<plugin>/bin/review-history" install --refresh; echo "EXIT=$?"')
     expect(accept).toContain('previous/')
     for (const file of ['SKILL.md', 'voice-examples.md', 'research.md', 'lint.json']) expect(accept, file).toContain(file)
     expect(accept.indexOf('previous/')).toBeLessThan(accept.indexOf('raw/skill/SKILL.md'))
@@ -843,6 +845,75 @@ describe('refresh.md: the update with --refresh (worfy-human-review ticket 10)',
     // No deletion command anywhere in the update but the script's own clean.
     expect(refresh).not.toMatch(/\brm\s/)
     expect(flat).toMatch(/Without an answer, do what \*\*Reject\*\* does/)
+  })
+})
+
+// The private folder is a protected area of the Harness: a write by a file tool or the shell is a question of the guard and
+// a refusal in a Session no person is at, so only review-history writes there (worfy-polish 286). That the guard passes
+// the commands of these texts is harness/hooks/tests/guard-private-folder.test.sh.
+describe('the private folder is written by review-history put and install only', () => {
+  const texts = Object.entries({ 'SKILL.md': skill, 'analyse.md': analyse, 'write.md': write, 'check.md': check, 'refresh.md': refresh })
+  const FILE = '`(?:<private folder>/)?(?:raw/|check/|previous/|research\\.md|lint\\.json|meta\\.json|\\.claude/skills/human-review)'
+  const told = new RegExp(`(?<!\\b(?:a|the) )\\b(?:write|save|copy|move|record|append|create)\\b(?:[^.;:\\x60]|\\x60[^\\x60]*\\x60)*${FILE}`, 'i')
+
+  it('no step tells to write, copy or move a file there another way', () => {
+    for (const [name, text] of texts) {
+      const other = blocks(text).filter((b) => told.test(b) && !/"[^"]*\/bin\/review-history" (?:-C "[^"]+" )?(?:put|install)\b|`put …/.test(b))
+      expect(other, name).toEqual([])
+      expect(text, name).not.toMatch(/(?:>\s*"|\b(?:tee|cp|mv|mkdir|touch|ln|sed -i)\b[^\n`]*)<private folder>/)
+      if (name !== 'SKILL.md') expect(text.replace(/\s+/g, ' '), name).toContain('put as step 1 of SKILL.md says ("Writing there")')
+    }
+    // The rule catches the forms the steps had before.
+    for (const old of ['Copy `template/lint.json` to `raw/skill/lint.json`.', 'Write them to `raw/refresh/held_out.json`, in the format', 'Write the plan to `raw/batches.json`']) expect(old).toMatch(told)
+  })
+
+  it('step 1 names the command, forbids the other ways, and keeps the removal of the folder a question', () => {
+    const rule = step(1).slice(step(1).indexOf('**Writing there.**')).replace(/\s+/g, ' ')
+    expect(rule).toContain('"${CLAUDE_PLUGIN_ROOT}/bin/review-history" put <name> <<\'EOF\'')
+    expect(rule).toContain('put <name> --from "<a file>"')
+    expect(rule).toMatch(/no Write or Edit tool, redirection, `cp`, `mv` or `mkdir` there/)
+    expect(blocks(step(7)).find((b) => b.startsWith('- **Refuse**'))).toContain('The guard asks the person about it once more')
+  })
+
+  it('the briefs of the Subagents that write carry the whole command, with the project named', () => {
+    expect(analyse).toContain('"<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl <<\'EOF\'')
+    expect(check).toContain('"<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json <<\'EOF\'')
+    expect(check.replace(/\s+/g, ' ')).toContain('`raw/check/<PR>-verdicts.json` with the command that puts it')
+  })
+
+  it('every file the steps name in raw/, check/ and previous/ is a name put writes', { timeout: ms(60_000) }, () => {
+    const names = new Set(['research.md', 'lint.json', 'meta.json', '.claude/skills/human-review/SKILL.md'])
+    for (const [, text] of texts)
+      for (const m of text.matchAll(/(?<![\w/])(?:<private folder>\/)?((?:raw|check|previous)\/[\w<>./-]+\.(?:jsonl|json|md))/g))
+        if (!/<stamp>|^raw\/prs\.jsonl$/.test(m[1]!)) names.add(m[1]!)
+    expect([...names]).toEqual(expect.arrayContaining(['raw/batches.json', 'raw/analysis/<batch>.jsonl', 'raw/check/<PR>-pairs.json', 'raw/refresh/check/<PR>.md', 'previous/research-<YYYY-MM-DD>.md']))
+    const profileDir = join(root, 'put-profile')
+    mkdirSync(join(profileDir, 'state', 'human-review', 'raw'), { recursive: true })
+    writeFileSync(join(profileDir, 'state', 'human-review', 'meta.json'), '{"counts":{}}')
+    const profile = join(root, 'profile.cjs')
+    writeFileSync(profile, `console.log(${JSON.stringify(JSON.stringify({ _resolved: { dir: profileDir } }))})\n`)
+    for (const name of names) {
+      const file = name.replace('<batch>', 'src-1').replace('<PR>', 'web-412').replace('<YYYY-MM-DD>', '2026-06-01')
+      const input = name === 'meta.json' ? '{"kept_at":"2026-06-01"}' : '{}'
+      const run = spawnSync(scriptNode(), [HISTORY, '-C', root, 'put', file], { input, encoding: 'utf8', env: { ...process.env, CLAUDE_PROFILE_BIN: profile } })
+      expect(run.status, `${name}: ${run.stderr}`).toBe(0)
+      expect(readFileSync(join(profileDir, 'state', 'human-review', ...file.split('/')), 'utf8'), name).toContain(name === 'meta.json' ? 'kept_at' : '{}')
+    }
+  })
+
+  it('the script of write.md fills the template line by line, and prints nothing with too few places', { timeout: ms(30_000) }, () => {
+    const code = /put raw\/skill\/SKILL\.md; echo "EXIT=\$\?"\n([\s\S]*?)\nEOF\n/.exec(write)?.[1] ?? ''
+    const file = join(DIR, 'template', 'SKILL.template.md')
+    const count = template.match(/^\{\{.*\}\}$/gm)!.length
+    const fill = (n: number): SpawnSyncReturns<string> =>
+      spawnSync(scriptNode(), ['-', file], { input: code.replace(/const places = .*/, () => `const places = ${JSON.stringify(Array.from({ length: n }, (_, i) => [`- Rule ${i} costs $& [R${i + 1}]`]))}`), encoding: 'utf8' })
+    const good = fill(count)
+    expect(good.status, good.stderr).toBe(0)
+    expect(good.stdout).not.toMatch(/^\{\{/m)
+    expect(good.stdout).toContain(`- Rule ${count - 1} costs $& [R${count}]`)
+    const short = fill(count - 1)
+    expect(short.status).not.toBe(0)
+    expect(short.stdout).toBe('')
   })
 })
 

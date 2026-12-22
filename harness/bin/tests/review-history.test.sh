@@ -18,7 +18,9 @@
 # the same page after a pause of 1×, then 2× the wait; HTTP 400 is not retried; a rate limit keeps a count of its own,
 # at most 3 for a page across its sizes; a read-on request is retried too; the global gh account
 # is never switched; clean removes raw/ and nothing else; upgrade puts the template's read-only step 1 and the line of
-# step 3 into an installed skill built before them, keeps the file before in previous/, and changes no rule; stats names no login; profiles/README.md names the folder.
+# step 3 into an installed skill built before them, keeps the file before in previous/, and changes no rule; put writes
+# every name of its closed list and refuses any other, `..`, an absolute path and a symbolic link with nothing on the disk;
+# install puts the draft of raw/ in place and keeps the files before; stats names no login; profiles/README.md names the folder.
 # Run: bash harness/bin/tests/review-history.test.sh; exit code 0 — everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -135,7 +137,7 @@ project() { # project <name> <origin url or "">
     mkdir -p "$HH/projects/$1" && printf '{"schema":2,"name":"%s","mode":"full"}\n' "$1" >"$HH/projects/$1/profile.json"
     entries="$entries${entries:+,}{\"key\":\"$1\",\"match\":\"$TN/r/$1\",\"profile\":\"$1\"}"
 }
-for p in filt readon v29 v30 chars cap since probe probe2 rl rlmid rlsec rlpri deny nogh clean upg upgnone upgbad trbase tr504 trtrunc trshrink trfloor tr502 tr502b tr503 trempty tr400 trrl trrlpage trrlmix tron; do project "$p" "git@github.com:acme/$p.git"; done
+for p in filt readon v29 v30 chars cap since probe probe2 rl rlmid rlsec rlpri deny nogh clean upg upgnone upgbad put putlink inst trbase tr504 trtrunc trshrink trfloor tr502 tr502b tr503 trempty tr400 trrl trrlpage trrlmix tron; do project "$p" "git@github.com:acme/$p.git"; done
 project local "$T/elsewhere.git"
 printf '{"repos":[%s]}\n' "$entries" >"$HH/gate/config.json"
 state() { echo "$HH/projects/$1/state/human-review"; }
@@ -480,6 +482,128 @@ B="$(state upgbad)/.claude/skills/human-review"; mkdir -p "$B" && printf '# a re
 rh upgbad "$FIX/filter" upgrade; rc=$?
 [ "$rc" -eq 1 ] && grep -q "human-review-setup" "$T/err" && [ "$(cat "$B/SKILL.md")" = "$(printf '# a reviewer by hand\n\nNo steps.')" ] && [ ! -e "$(state upgbad)/previous" ] \
     && ok "upgrade of a skill with no step 1: exit 1, says to build it again, writes nothing" || bad "upgrade bad: exit $rc $(cat "$T/err")"
+
+# --- 8c. put: a text into the private folder under a closed list of names ------------------------------
+make "$T/fx-put" voice 3
+rh put "$T/fx-put" fetch
+Q="$(state put)"
+# put_ <name> <text> [args…]: the text on stdin
+put_() { local name="$1" text="$2"; shift 2; printf '%s' "$text" | rh put "$T/fx-put" put "$name" "$@"; }
+tree() { (cd "$1" && find . | sort | tr '\n' ' '); }
+while IFS='|' read -r name text; do
+    put_ "$name" "$text"; rc=$?
+    [ "$rc" -eq 0 ] && [ "$(cat "$Q/$name")" = "$text" ] && grep -q "^wrote $name" "$T/out" && ok "put $name" || bad "put $name: exit $rc $(cat "$T/err")"
+done <<'NAMES'
+raw/stats.json|{"a":1}
+raw/reviewers.json|{"mira-dev":"reviewer A"}
+raw/batches.json|[]
+raw/analysis/src-1.jsonl|{"tier":"nit"}
+raw/skill/SKILL.md|# draft
+raw/skill/voice-examples.md|# examples
+raw/skill/research.md|## R1 — x
+raw/skill/lint.json|{"schema":1}
+raw/skill/empty-draft.json|{"tiers":[]}
+raw/check/web-412-draft.json|{"payload":{}}
+raw/check/.github-7-pairs.json|[]
+raw/check/web-412-verdicts.json|{"pairs":[]}
+raw/refresh/new.json|{"comments":0}
+raw/refresh/held_out.json|[]
+raw/refresh/check.json|{}
+raw/refresh/research-before.md|# before
+raw/refresh/research.md|# now
+raw/refresh/diff.md|# diff
+raw/refresh/check/web-412.md|# page
+research.md|# Research — «кавычки» $HOME `x`
+lint.json|{"schema":1,"forbidden":[]}
+check/web-412.md|# a page
+previous/research-2026-06-01.md|# old
+.claude/skills/human-review/SKILL.md|# skill
+.claude/skills/human-review/voice-examples.md|# voices
+NAMES
+[ "$(cat "$Q/raw/prs.jsonl" | wc -l | tr -d ' ')" -gt 0 ] && ! find "$Q" -name '*.tmp' | grep -q . && ok "put leaves raw/prs.jsonl and no temporary file" || bad "put: $(tree "$Q")"
+printf 'from a file\n' >"$T/text.md"
+rh put "$T/fx-put" put research.md --from "$(node_path "$T/text.md")" </dev/null; rc=$?
+[ "$rc" -eq 0 ] && cmp -s "$Q/research.md" "$T/text.md" && ok "put --from takes the text of a file, and replaces the file before" || bad "put --from: exit $rc $(cat "$T/err")"
+: | rh put "$T/fx-put" put raw/analysis/quiet.jsonl; rc=$?
+[ "$rc" -eq 0 ] && [ -f "$Q/raw/analysis/quiet.jsonl" ] && ok "put: a batch without a comment is an empty .jsonl" || bad "put empty jsonl: exit $rc $(cat "$T/err")"
+
+before="$(tree "$Q")"; outside="$(ls -A "$HH/projects/put" "$HH/projects/put/state" "$T/r/put")"
+for name in notes.md raw raw/ raw/prs.jsonl raw/x.txt raw/sub/x.json raw/analysis/x.json raw/analysis/a/b.jsonl raw/skill/run.mjs raw/check/web.json raw/refresh/other.json \
+    check/web.md check/x/web-1.md previous/research-new.md previous/SKILL-2026-06-01.md .claude/settings.json .claude/skills/human-review/run.sh .claude/skills/other/SKILL.md \
+    ignore.json Research.md RAW/x.json ../research.md raw/../research.md raw/../../../profile.json raw/analysis/../../research.md ./research.md .. \
+    "$Q/research.md" /etc/x.json 'C:/x/research.md' 'raw\x.json' 'raw/a\..\..\x.json' 'raw/a:b.json' "raw/a
+b.json"; do
+    printf '{}' | MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 rh put "$T/fx-put" put "$name"; rc=$?
+    [ "$rc" -eq 2 ] && grep -q "is no file put writes" "$T/err" && ok "put refuses the name $(printf '%q' "$name")" || bad "put $name: exit $rc $(cat "$T/out" "$T/err")"
+done
+[ "$(tree "$Q")" = "$before" ] && cmp -s "$Q/research.md" "$T/text.md" && [ "$(ls -A "$HH/projects/put" "$HH/projects/put/state" "$T/r/put")" = "$outside" ] \
+    && ok "put: after the refusals nothing is written, in the folder or beside it" || bad "put wrote: $(tree "$Q")"
+bad_text() { # <what> <name> <text> <part of the reason>
+    put_ "$2" "$3"; rc=$?
+    [ "$rc" -eq 1 ] && grep -q "$4" "$T/err" && [ "$(tree "$Q")" = "$before" ] && ok "put refuses $1" || bad "put $1: exit $rc $(cat "$T/out" "$T/err")"
+}
+bad_text "an empty text: the command before the pipe failed" research.md "" "no text"
+bad_text "a .json that is not JSON" raw/stats.json '{"a":' "not valid JSON"
+bad_text "a .jsonl with a line that is not JSON" raw/analysis/src-1.jsonl '{"a":1}
+half' "line 2 is not valid JSON"
+cmp -s "$Q/research.md" "$T/text.md" && [ "$(cat "$Q/raw/stats.json")" = '{"a":1}' ] && ok "put: a refused text leaves the file before" || bad "put replaced a file by a refused text"
+rh put "$T/fx-put" put research.md --from "$T/none.md"; rc=$?
+[ "$rc" -eq 1 ] && grep -q "none.md" "$T/err" && ok "put --from a missing file: exit 1" || bad "put --from missing: exit $rc $(cat "$T/err")"
+
+# meta.json: the keys of the skill only, the others stay
+put_ meta.json '{"kept_at":"2026-06-01T00:00:00Z","decision":{"choice":"keep"}}'; rc=$?
+[ "$rc" -eq 0 ] && [ "$(jfield kept_at <"$Q/meta.json")" = "2026-06-01T00:00:00Z" ] && [ "$(jfield decision.choice <"$Q/meta.json")" = keep ] && [ "$(jfield window.months <"$Q/meta.json")" = 12 ] \
+    && ok "put meta.json changes the keys it is given and keeps the rest" || bad "put meta.json: exit $rc $(cat "$T/err" "$Q/meta.json")"
+put_ meta.json '{"held_out":[],"check":{},"analysed_through":"x","analysed_pull_requests":3}'; rc=$?
+[ "$rc" -eq 0 ] && [ "$(jfield analysed_pull_requests <"$Q/meta.json")" = 3 ] && [ "$(jfield kept_at <"$Q/meta.json")" = "2026-06-01T00:00:00Z" ] \
+    && ok "put meta.json: every key of the skill" || bad "put meta.json keys: exit $rc $(cat "$T/err")"
+cp "$Q/meta.json" "$T/meta-before.json"
+for text in '{"counts":{},"kept_at":"y"}' '{}' '[]' 'null'; do
+    put_ meta.json "$text"; rc=$?
+    [ "$rc" -eq 1 ] && cmp -s "$Q/meta.json" "$T/meta-before.json" && ok "put meta.json refuses $text" || bad "put meta.json $text: exit $rc"
+done
+put_ raw/x.json '{}' ; rh put "$T/fx-put" clean
+put_ raw/x.json '{}'; rc=$?
+[ "$rc" -eq 1 ] && [ ! -e "$Q/raw" ] && ok "put into raw/ after clean: refused, raw/ does not come back" || bad "put after clean: exit $rc"
+rh put "$T/fx-put" put; rc=$?
+[ "$rc" -eq 2 ] && ok "put without a name: usage, exit 2" || bad "put without a name: exit $rc"
+rh put "$T/fx-put" clean --from x; [ $? -eq 2 ] && rh put "$T/fx-put" put research.md --refresh; [ $? -eq 2 ] && ok "--from goes with put only, --refresh with install only" || bad "flags of put and install"
+
+# A symbolic link anywhere on the way: refused, and what it points at stays.
+if on_windows; then echo "skip symbolic links: Git Bash makes copies"; else
+    L="$(state putlink)"; mkdir -p "$L/raw" "$T/target"; echo keep >"$T/target/research.md"
+    link_case() { # <what> <name>
+        printf '{}' | rh putlink "$T/fx-put" put "$2"; rc=$?
+        [ "$rc" -eq 1 ] && grep -q "symbolic link" "$T/err" && [ "$(ls "$T/target")" = research.md ] && [ "$(cat "$T/target/research.md")" = keep ] && ok "put refuses $1" || bad "put $1: exit $rc $(cat "$T/err")"
+    }
+    ln -s "$T/target/research.md" "$L/research.md"; link_case "a file that is a link" research.md
+    ln -s "$T/target/new.json" "$L/lint.json"; link_case "a link to no file" lint.json
+    ln -s "$T/target" "$L/check"; link_case "a folder that is a link" check/web-1.md
+    mv "$L" "$T/moved" && ln -s "$T/target" "$L"; link_case "a private folder that is a link" lint.json
+fi
+
+# --- 8d. install: the draft of raw/ in place of the installed files ------------------------------------------------------
+I="$(state inst)"; S="$I/.claude/skills/human-review"; mkdir -p "$I/raw/skill"
+rh inst "$FIX/filter" install; rc=$?
+[ "$rc" -eq 1 ] && grep -q "raw/skill/SKILL.md" "$T/err" && [ ! -e "$S" ] && ok "install without a whole draft: exit 1, names the file, changes nothing" || bad "install without a draft: exit $rc $(cat "$T/err")"
+draft() { for x in SKILL.md voice-examples.md lint.json; do echo "$1 $x" >"$I/raw/skill/$x"; done; }
+draft one; echo "one research.md" >"$I/research.md"
+rh inst "$FIX/filter" install; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md" "$S/voice-examples.md" "$I/lint.json" | tr '\n' ' ')" = "one SKILL.md one voice-examples.md one lint.json " ] && [ ! -e "$I/previous" ] \
+    && ok "install: the first build, nothing to keep" || bad "install first: exit $rc $(cat "$T/err") $(tree "$I")"
+draft two; mkdir -p "$I/check"; echo page >"$I/check/web-1.md"
+rh inst "$FIX/filter" install; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md")" = "two SKILL.md" ] && [ "$(ls "$I/previous" | tr '\n' ' ')" = "SKILL-2026-06-01T00-00-00.md lint-2026-06-01T00-00-00.json voice-examples-2026-06-01T00-00-00.md " ] \
+    && [ "$(cat "$I/previous/SKILL-2026-06-01T00-00-00.md")" = "one SKILL.md" ] && [ "$(cat "$I/research.md")" = "one research.md" ] && [ -f "$I/check/web-1.md" ] \
+    && ok "install: the files before go to previous/, research.md and check/ stay" || bad "install again: exit $rc $(cat "$T/err") $(tree "$I")"
+draft three
+rh inst "$FIX/filter" install --refresh; rc=$?
+[ "$rc" -eq 1 ] && grep -q "raw/refresh/research.md" "$T/err" && [ "$(cat "$S/SKILL.md")" = "two SKILL.md" ] && ok "install --refresh without its research.md: exit 1, nothing changes" || bad "install --refresh without research: exit $rc"
+mkdir -p "$I/raw/refresh/check"; echo "three research.md" >"$I/raw/refresh/research.md"; echo new >"$I/raw/refresh/check/web-2.md"
+REVIEW_HISTORY_NOW="2026-07-01T00:00:00Z" rh inst "$FIX/filter" install --refresh; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md" "$I/research.md" | tr '\n' ' ')" = "three SKILL.md three research.md " ] && [ "$(ls "$I/check")" = web-2.md ] \
+    && [ "$(cat "$I/previous/check-2026-07-01T00-00-00/web-1.md")" = page ] && [ "$(cat "$I/previous/research-2026-07-01T00-00-00.md")" = "one research.md" ] \
+    && ok "install --refresh: research.md and the pages of check/ too, the ones before kept in previous/" || bad "install --refresh: exit $rc $(cat "$T/err") $(tree "$I")"
 
 # --- 9. usage ------------------------------------------------------------------------------------------------------------
 rh filt "$FIX/filter" probe --since 2026-01-01; rc=$?

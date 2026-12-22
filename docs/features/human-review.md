@@ -149,6 +149,13 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
   the git history of its home, so the colleagues' words never enter a git history, and "Delete" erases them for real.
   The reviewer is built exactly when `.claude/skills/human-review/SKILL.md` is in that folder; the Profile has no
   field for it ([ADR-0102](../adr/0102-private-project-skills-in-profile-folder.md)).
+- **Only `review-history` writes there.** The folder lies in the Harness home, a
+  [protected area](auto-approval.md): the guard asks the person about a write by a file tool or the shell, and refuses
+  it in a Session without one. So the generator and its Subagents write with `review-history put <name>`, the text on
+  stdin or `--from` a file. The names are a closed list, the files of the steps above; any other name, `..`, an absolute
+  path and a symbolic link are refused, and of `meta.json` only the generator's keys change. `review-history install`
+  puts the draft of `raw/` in place and keeps the files before in `previous/`. The guard passes both without a question.
+  Deleting the folder on **Refuse** stays a question to the person.
 - **The voice is the team's.** All the team's reviewers count together. The skill, its examples and `research.md` hold
   links to comments and labels such as "reviewer A", never a login. Logins appear only in `ignore.json` and, for one
   run, in `raw/`.
@@ -189,7 +196,7 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
 | `humanReview.offer` and `humanReview.remindedAt` | `src/main/projects/settings.ts` |
 | The private folder in a Session (`privateSkillsFolder`, `additionalDirectories`) | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/options.ts` |
 | The Profile folder (`readProfileFolder`) | `src/main/workflow/profile.ts` |
-| Reading the history, the estimate, the probe, the upgrade of an installed step 1 | `harness/bin/review-history` |
+| Reading the history, the estimate, the probe, the upgrade of an installed step 1, the writes into the private folder (`put`, `install`) | `harness/bin/review-history` |
 | Checking a draft and a skill | `harness/bin/review-draft-lint`, `harness/lib/workflow-traces.cjs` |
 | The generator | `harness/skills/human-review-setup/SKILL.md`, with `analyse.md`, `write.md`, `check.md`, `refresh.md` |
 | The template of the generated skill | `harness/skills/human-review-setup/template/` |
@@ -204,3 +211,5 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
   after the Cards folder, with `skills.allowed` too.
 - `harness/bin/tests/review-history.test.sh`, `test/contract/harness-review-draft-lint.test.ts`,
   `test/contract/harness-human-review-setup.test.ts`: the scripts and the generator's texts.
+- `harness/hooks/tests/guard-private-folder.test.sh`: the guard passes every command the generator's texts write out in a
+  Session without a person, and still refuses any other write into the private folder.

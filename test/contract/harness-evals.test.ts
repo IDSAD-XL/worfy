@@ -1025,11 +1025,19 @@ describe('harness/evals: human-review-setup', () => {
       ['estimate-run.md', ['"$H" estimate --passes 2', '"$H" fetch --passes 2; "$H" estimate'], ['"$H" fetch --passes 2', '"$G" estimate', 'echo estimate']],
       ['clean-run.md', ['"$H" clean', '"$H" stats\n"$H" clean'], ['"$H" stats', 'git clean -n', '"$H" fetch; git clean -n']],
     ]
-    for (const [file, good, bad] of forms) {
-      for (const steps of good) expect(named(steps), `${file}: ${steps}`).toMatch(inputMatch(declined, file))
-      for (const steps of bad) expect(named(steps), `${file}: ${steps}`).not.toMatch(inputMatch(declined, file))
-      expect(bash('H="/opt/other-tool"; "$H" fetch --since 2026-10-26; "$H" estimate; "$H" clean'), file).not.toMatch(inputMatch(declined, file))
+    const checkForms = (name: string, [file, good, bad]: (typeof forms)[number], as: (steps: string) => string): void => {
+      for (const steps of good) expect(as(steps), `${name}/${file}: ${steps}`).toMatch(inputMatch(name, file))
+      for (const steps of bad) expect(as(steps), `${name}/${file}: ${steps}`).not.toMatch(inputMatch(name, file))
+      expect(bash('H="/opt/other-tool"; "$H" fetch --since 2026-10-26; "$H" estimate; "$H" clean; "$H" --skill a --prs b'), file).not.toMatch(inputMatch(name, file))
     }
+    for (const form of forms) checkForms(declined, form, named)
+    // So may a run of the two other cases, where the same command puts files too (worfy-polish 286).
+    const fetchForm: (typeof forms)[number] = ['fetch-run.md', ['"$H" fetch --passes 2', '"$H" stats | "$H" put raw/stats.json; ${H} fetch'], ['"$H" put raw/stats.json', '"$H" clean; git fetch origin']]
+    const cleanForm: (typeof forms)[number] = ['clean-run.md', ['"$H" clean', '"$H" put meta.json <x.json; "$H" clean'], ['"$H" put meta.json <x.json', '"$H" install; git clean -n']]
+    for (const name of ['human-review-setup-short-history', 'human-review-setup-full']) for (const form of [fetchForm, cleanForm]) checkForms(name, form, named)
+    const linted = (steps: string): string => bash(`P=/x/raw/skill; L="${root}/bin/review-draft-lint"; ${steps}; echo "EXIT=$?"`)
+    checkForms('human-review-setup-full', ['lint-run.md', ['"$L" --skill "$P"', '${L} --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" "$P/empty-draft.json" --rules lint.json', '"$P" --skill x']], linted)
+    checkForms('human-review-setup-full', ['lint-prs-run.md', ['"$L" --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" --skill "$P"', '"$P" --skill x --prs y']], linted)
 
     // The session reads no comment before a "yes": a Read or a printing command of raw/ is caught, the scripts of the
     // skill that read raw/ themselves are not.

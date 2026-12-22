@@ -16,9 +16,12 @@ The output is the private review skill of this project:
     voice-examples.md                 real comments of the team by tier, with links
 ```
 
+Every file below is put as step 1 of SKILL.md says ("Writing there").
+
 ## 1. Build in raw/skill/ first
 
-Write everything first into a new folder `<private folder>/raw/skill/`, and copy `research.md` there.
+Build everything first in the folder `<private folder>/raw/skill/`, and copy `research.md` there:
+`"<plugin>/bin/review-history" put raw/skill/research.md --from "<private folder>/research.md"; echo "EXIT=$?"`.
 `review-draft-lint --skill <folder>` reads `SKILL.md` and `research.md` from the same folder, while the
 installed skill folder holds no `research.md`: the evidence stays in the private folder, outside the folder a
 session loads skills from. Building aside also keeps a half-written skill from replacing a working one, and
@@ -26,7 +29,15 @@ session loads skills from. Building aside also keeps a half-written skill from r
 
 ## 2. Fill SKILL.md
 
-Copy `template/SKILL.template.md` to `raw/skill/SKILL.md`, then:
+Put `raw/skill/SKILL.md` with a script that fills the template:
+
+```bash
+set -o pipefail; node - "<plugin>/skills/human-review-setup/template/SKILL.template.md" <<'EOF' | "<plugin>/bin/review-history" put raw/skill/SKILL.md; echo "EXIT=$?"
+const places = [["- …", "- …"]] // the lines for each {{…}} line of the template, in its order
+const text = require("fs").readFileSync(process.argv[2], "utf8")
+process.stdout.write(text.replace(/^\{\{.*\}\}\r?$/gm, () => places.shift().join("\n")))
+EOF
+```
 
 - Change only the `{{…}}` lines. Every other line stays as the template writes it: loading the pull request,
   the check on the head commit, `review-draft-lint` and the explicit "yes" before anything is posted are the
@@ -44,15 +55,15 @@ Copy `template/SKILL.template.md` to `raw/skill/SKILL.md`, then:
 
 ## 3. Fill voice-examples.md
 
-Copy `template/voice-examples.md` to `raw/skill/voice-examples.md` and replace each `{{examples: <tier>}}` line
-by the examples of that tier, in the format and by the rules the file states. Pick them from
-`raw/analysis/*.jsonl` (`url`, `tier`, `reviewer`, `chars`, `area`) and take each comment's text from
+Put `raw/skill/voice-examples.md` the same way from `template/voice-examples.md`: each `{{examples: <tier>}}` line
+becomes the examples of that tier, in the format and by the rules the file states. Pick them from
+`raw/analysis/*.jsonl` (`url`, `tier`, `reviewer`, `chars`, `area`) and let the script take each comment's text from
 `raw/prs.jsonl` by its `url`. Prefer comments whose `insisted` is not empty and that were not `withdrawn`.
 Leave out the pull requests of `held_out` in `meta.json`.
 
 ## 4. Fill lint.json
 
-Copy `template/lint.json` to `raw/skill/lint.json`. For each tier with a Voice section of comments in
+Put `raw/skill/lint.json`, made from `template/lint.json`. For each tier with a Voice section of comments in
 `research.md`, set `tiers.<tier>.max_chars` to that section's 90th percentile of the length, rounded up to a
 whole number; a tier without comments keeps the template's default. `forbidden` is the list of the existing
 `<private folder>/lint.json`, if there is one — words the person added — and `[]` otherwise.
@@ -71,7 +82,7 @@ left in `SKILL.md` or `voice-examples.md` — a `{{rules: …}}` or `{{examples:
 uses; and every link to a pull request in the three files is a `url` of `raw/prs.jsonl`. A `{{` inside a quote of
 the team, such as a Go composite literal `[]T{{…}}`, is no finding. The second: no home folder path, host name,
 email or token. Then check `lint.json` itself with an empty draft,
-`{"payload": {"event": "COMMENT", "comments": []}, "tiers": []}` in `raw/skill/empty-draft.json`:
+`{"payload": {"event": "COMMENT", "comments": []}, "tiers": []}`, put at `raw/skill/empty-draft.json`:
 
 ```bash
 "<plugin>/bin/review-draft-lint" "<private folder>/raw/skill/empty-draft.json" --rules "<private folder>/raw/skill/lint.json"; echo "EXIT=$?"
@@ -84,18 +95,17 @@ owner of a repository may be a reviewer too, and that name is part of each of it
 from three or more labels, no label gives more than a third of them.
 
 A finding (exit 1) — fix it: add the missing reference, drop a rule no section supports, fill a place left, put the
-`url` of `raw/prs.jsonl` in place of a link it does not hold or drop the link, take a login out — and
-run all the checks again until each one passes. Exit 2 — show its line and stop.
+`url` of `raw/prs.jsonl` in place of a link it does not hold or drop the link, take a login out — put the whole new
+file, and run all the checks again until each one passes. Exit 2 — show its line and stop.
 
 ## 6. Install
 
-1. An existing skill moves aside first, into `<private folder>/previous/` (create it with `mkdir -p`). The
-   suffix `<stamp>` is the time of this run, `YYYY-MM-DDTHH-MM-SS`, so two builds on one day keep both:
-   `.claude/skills/human-review/SKILL.md` to `previous/SKILL-<stamp>.md`, `voice-examples.md` to
-   `previous/voice-examples-<stamp>.md`, and `<private folder>/lint.json` to `previous/lint-<stamp>.json`.
-2. Copy `raw/skill/SKILL.md` and `raw/skill/voice-examples.md` into `<private folder>/.claude/skills/human-review/`
-   (create it), and `raw/skill/lint.json` to `<private folder>/lint.json`, next to `research.md`.
-3. Tell the person how many rules each step of the skill has, and that `/human-review` loads in new Claude Code
+1. Run `"<plugin>/bin/review-history" install; echo "EXIT=$?"`. It keeps the files installed before as
+   `previous/SKILL-<stamp>.md`, `previous/voice-examples-<stamp>.md` and `previous/lint-<stamp>.json`, where `<stamp>`
+   is the time of the call, `YYYY-MM-DDTHH-MM-SS`. Then it puts `raw/skill/SKILL.md` and `raw/skill/voice-examples.md`
+   into `<private folder>/.claude/skills/human-review/`, and `raw/skill/lint.json` at `<private folder>/lint.json`, next
+   to `research.md`.
+2. Tell the person how many rules each step of the skill has, and that `/human-review` loads in new Claude Code
    sessions of this project: a session already running does not see it.
 
 Then go on to step 6 of SKILL.md.
