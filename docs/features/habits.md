@@ -263,9 +263,11 @@ permission ("local actions are safe") is what the request is told not to write: 
 does not work. Nor a class of situations ("hung test processes"): the request is told to name the very thing the agent
 stopped on (the port, the lock file, the folder, the process by its role, as in "Kill the process that holds the test
 lock or blocks the test run yourself, and go on."), because in the experiment the class did not reach the case in front
-of the agent and the named thing did. When the model's phrase is not one line of 3 to 120 characters, it is not cut: the
-draft is the question itself, on one line, for the owner to rewrite. So it is when the request fails, takes more than a
-minute, or Claude Code is not there, and for a question or an answer longer than 20,000 characters.
+of the agent and the named thing did. What will not come back (a process id, a migration's number, a version, the name
+of one branch) is left out for its role, and an answer wider than the question gives the wider rule. When the model's
+phrase is not one line of 3 to 120 characters, it is not cut: the draft is the question itself, on one line, for the
+owner to rewrite. So it is when the request fails, takes more than a minute, or Claude Code is not there, and for a
+question or an answer longer than 20,000 characters.
 
 **Saving.** The Session view shows, and the chip's popover opens with the draft in its **+ New habit** field and the
 focus in it, whatever view the owner has gone to meanwhile. A draft never replaces a text the field holds: it then

@@ -63,8 +63,9 @@ max-review Ticket-а 07 (находки low и упрощения)
   - evidence: test-run pass · mutants (context not cut, refusal without the Project name, no sort on read, chip count ignores zero, prompt rule dropped, channel keeps from): each turns `node scripts/vitest-electron.mjs <module tests>` red, exit 1 · mac - · 35a26ec27d4cf05a4faf198bf20d63e6c2d12ec0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 88195b8a3
-- [ ] (не блокирует) Платная проверка prompt-а на 5–10 вопросах из второго раунда — только с одобрения владельца на
+- [x] (не блокирует) Платная проверка prompt-а на 5–10 вопросах из второго раунда — только с одобрения владельца на
       расход; без него — строка в «Итог».
+  - evidence: test-run pass · live run on Claude Haiku 5.5, 9 questions: 9 of 9 drafts from the model, each names the very thing; five were tied to one case, fixed in worfy-polish/300, then 24 of 24 good · mac - · 53cd602e02dd5d6634c95b0d21f57116b18a5569
 
 ## Test-ы
 

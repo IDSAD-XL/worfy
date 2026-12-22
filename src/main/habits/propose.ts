@@ -8,7 +8,8 @@
 // without asking.») went through 5 of 5 times, a general one («actions on this machine are safe») 2 of 20. Its round 2
 // (ticket 11) found that a class of situations fails too: «hung test processes» did not reach the process that held the
 // test lock, 0 of 10, while the phrase naming that process did, 10 of 10. The prompt below asks for exactly that, from
-// the question and the owner's answer when there is one.
+// the question and the owner's answer when there is one. A phrase tied to one case (a pid, a migration's number)
+// works once only, so the prompt asks for the role of such a thing (worfy-polish ticket 300).
 //
 // One one-shot request (src/main/vendors/one-shot.ts) on the cheapest model (Haiku, by its id), with no tools, a
 // structured answer, no transcript, in worfy's own folder outside every Project. An answer that is not one line of
@@ -91,6 +92,8 @@ export function proposePrompt(input: ProposeInput): string {
     '- Name the very thing the agent stopped on: the port, the lock file, the folder, the process by its role. Name that thing, not a class of situations ("hung processes", "temporary files"): the agent does not apply a class to the case in front of it.',
     '  Good: "Kill the process that holds the test lock or blocks the test run yourself, and go on."',
     '  Bad: "Kill hung test processes and dev servers yourself and go on."',
+    '- The instruction is read in later sessions, about later cases. Leave out what will not come back: a process id, the number of a migration, a version, the name of one branch or worktree, the files of this one change. Say its role instead: "the process that holds .vitest.lock", "a worktree I ask you to remove", "a migration of the local database". Keep a name that stays, such as a port of the project, a lock file, dist/ or CHANGELOG.md.',
+    ...(answer === '' ? [] : ['- When the answer gives a wider rule than the question asks about, write that rule.']),
     '- Write in the language of the question. No quotes, no preamble, nothing but the instruction.',
     '',
     // The end of the message: the part next to the question says what it is about.
