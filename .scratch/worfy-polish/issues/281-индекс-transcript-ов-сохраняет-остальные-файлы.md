@@ -1,7 +1,8 @@
 # 281 — Ошибка записи одного файла индекса transcript-ов не отменяет запись остальных
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T05:43Z
+Branch: worfy-polish/281
 Blocked by: —
 Source: проверка PR #3242 (worfy-polish/268), 2026-12-22
 
@@ -23,3 +24,5 @@ restart-а worfy читает эти transcript-ы заново; данные н
 ## Где в коде
 
 - `src/main/usage/transcript-index/store.ts` — `flush`
+- `test/contract/transcript-index-store.test.ts`
+- `docs/features/limits-ledger.md`
