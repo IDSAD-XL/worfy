@@ -98,7 +98,8 @@ Session's table: a value of a detected category or a word of the Project's own l
 placeholder. The chip shows the text as it is saved.
 
 **Which Project.** The one whose root holds the Session's folder; for a folder outside every root, the one whose
-repository it is a git worktree of, wherever that worktree lies. A separate clone of the repository is not the Project.
+repository it is a git worktree of, wherever that worktree lies. A separate clone of the repository is not the Project. A Session
+that runs in such a worktree keeps its Project when the worktree is removed, until worfy is restarted.
 
 **Who gets none.**
 

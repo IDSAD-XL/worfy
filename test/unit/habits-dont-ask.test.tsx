@@ -427,8 +427,34 @@ describe('the draft', () => {
     await settle()
     act(() => pressToastAction(toasts.getState().toasts[0]!.id, 0))
     expect(toasts.getState().toasts).toEqual([])
+    // In the Session view, where a draft that still waited would open.
+    const { setView } = await import('../../src/renderer/session/navigation')
+    act(() => setView('session'))
     await show(true)
+    expect(screen.getByTestId('habits-chip')).toBeTruthy()
     expect(popover()).toBeNull()
+  })
+
+  it('that stands under the field opens the popover once, not at each return to the Session view', async () => {
+    const { setView } = await import('../../src/renderer/session/navigation')
+    await mount([prompt('start the server'), says(QUESTION), result()])
+    fireEvent.click(screen.getByTestId('habits-chip'))
+    await settle()
+    fireEvent.change(newField(), { target: { value: 'Restart the dev server when it' } })
+    await press(actions()[0]!)
+    expect(screen.getByTestId('habit-draft')).toBeTruthy()
+    fireEvent.keyDown(newField(), { key: 'Escape' })
+    await settle()
+    expect(popover()).toBeNull()
+    act(() => setView('canvas'))
+    await settle()
+    act(() => setView('session'))
+    await settle()
+    expect(popover()).toBeNull()
+    // The draft still stands there when the owner opens it.
+    fireEvent.click(screen.getByTestId('habits-chip'))
+    await settle()
+    expect(screen.getByTestId('habit-draft').textContent).toContain(DRAFT)
   })
 
   // worfy-polish 292: the draft replaced what was typed.

@@ -72,14 +72,32 @@ export function quietMarkSeam(env: NodeJS.ProcessEnv, packaged: boolean): Partia
   return { markMs, lookMs: Math.min(markMs, QUIET_LOOK_MS) }
 }
 
+/** The id of the Project each folder outside every root was found in through its git files (projectOfFolder). */
+const projectOfWorktree = new Map<string, string>()
+
 /**
  * The Project of a Session's folder: the one that holds it, else the one whose repository the folder is a linked git
- * worktree of (worfy-polish 292), as the canvas tools of the Session find it (projectOfSession,
+ * worktree of (worfy-polish 292), much as the canvas tools of the Session find it (projectOfSession,
  * src/main/mcp/canvas-server.ts). The common git folder is read from the worktree's own files (claudeConfigKey), not
- * asked of git: a message waits for the answer, and both Vendors read the Habits synchronously.
+ * asked of git: a message waits for the answer, and both Vendors read the Habits synchronously. The two differ for a
+ * worktree of a submodule: its common folder lies inside the repository that holds the submodule, so this gives that
+ * Project, as for the submodule itself, and the canvas tools give none.
+ *
+ * A worktree removed while its Session lives takes its git files along, and Masking must not go off with them: where
+ * both searches give nothing, the Project found for the folder before answers, while it is listed. The memory is this
+ * process's own. After a restart of worfy a removed worktree is in no Project, and no Session goes on in one: Resume
+ * refuses a folder that is gone (resumeVerdict, resume.ts).
  */
 function projectOfFolder(projects: readonly StoredProject[], cwd: string): StoredProject | undefined {
-  return projectForCwd(projects, cwd) ?? projectForCwd(projects, claudeConfigKey(realpathOrSelf(cwd)))
+  const holds = projectForCwd(projects, cwd)
+  if (holds !== undefined) return holds
+  const linked = projectForCwd(projects, claudeConfigKey(realpathOrSelf(cwd)))
+  if (linked !== undefined) {
+    projectOfWorktree.set(cwd, linked.id)
+    return linked
+  }
+  const known = projectOfWorktree.get(cwd)
+  return known === undefined ? undefined : projects.find((project) => project.id === known)
 }
 
 /**
@@ -200,6 +218,11 @@ export function sharedRegistry(): SessionRegistry {
       registry.closeAll()
     })
     registry.observe(turnCostObserver())
+    // The Project of each Session's folder is looked up as the Session starts (its first `settings`), so a worktree
+    // removed before the first message is known too (projectOfFolder).
+    registry.observe((sessionId, event) => {
+      if (event.type === 'settings') projectOfFolder(projectStore().list(), registry.get(sessionId).info().cwd)
+    })
     // The journal of every Session's states, in worfy's data folder (session-states.ts, worfy-agent-turn ticket 02).
     appSessionStates = journalSessionStates(registry)
     exposeBrowserToolsForFakeAgent(registry)
