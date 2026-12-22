@@ -2907,8 +2907,9 @@
   font-size: var(--text-12);
   font-weight: 600;
 }
-/* Why no position can be chosen, under the heading: the kit's note (theme/kit/menu.css), which wraps to the
-   width the items give the menu. `flex: none`: the note's basis of 100 % is for a row, the group is a column. */
+/* Why an item cannot be chosen, under it or under the heading of the positions: the kit's note
+   (theme/kit/menu.css), which wraps to the width the items give the menu. `flex: none`: the note's basis of
+   100 % is for a row, the menu and the group are columns. */
 .w-modes__reason {
   flex: none;
   padding: 0 var(--space-2) var(--space-1);
