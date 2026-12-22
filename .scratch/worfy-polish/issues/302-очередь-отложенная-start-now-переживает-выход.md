@@ -1,7 +1,8 @@
 # 302 — Очередь человека, отложенная Start now, переживает выход из приложения
 
 Type: task
-Status: claimed 2026-12-22T20:25Z
+Status: done 2026-12-22T21:15Z
+PR: #3293
 Branch: worfy-polish/302
 Blocked by: 298
 Source: review PR #3286 (worfy-polish/298), сосед вне diff-а, 2026-12-22
@@ -35,6 +36,7 @@ Start now откладывает очередь Orchestrator-а на время 
 - [ ] `docs/features/sessions.md` говорит об этом случае.
   - evidence: commit pass · fix: the queue Start now puts aside survives a quit of worfy · - - · 9312ed3f20a3480e5b447951f8d0b3e6734f909b
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3291 · - - · 46af43f177b675a45fd91136cdcf6d025939be43
 
 ## Где в коде
 

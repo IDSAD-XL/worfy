@@ -1,7 +1,8 @@
 # 301 — Живая Session не теряет Masking вместе с Project-ом
 
 Type: task
-Status: claimed 2026-12-22T20:25Z
+Status: done 2026-12-22T21:15Z
+PR: #3293
 Branch: worfy-polish/301
 Blocked by: 296
 Source: review PR #3285 (worfy-polish/296), 2026-12-22
@@ -55,6 +56,7 @@ Masking Session-а берётся из настроек Project-а, к кото�
 - [ ] `docs/features/masking.md` и `docs/features/projects.md` говорят то, что происходит.
   - evidence: commit pass · worfy-polish/301: a live Session keeps its Masking when its Project leaves the list · - - · 886f185e7bcdd57d154a4cd42f79e30154f6bfdc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3290 · - - · 46af43f177b675a45fd91136cdcf6d025939be43
 
 ## Где в коде
 

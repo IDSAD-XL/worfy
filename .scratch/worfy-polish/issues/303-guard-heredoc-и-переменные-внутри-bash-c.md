@@ -1,7 +1,8 @@
 # 303 — Guard: heredoc и переменные внутри `bash -c`
 
 Type: task
-Status: claimed 2026-12-22T20:26Z
+Status: done 2026-12-22T21:15Z
+PR: #3293
 Branch: worfy-polish/303
 Blocked by: 297
 Source: review PR #3288 (пачка 9, стыки), 2026-12-22
@@ -28,6 +29,7 @@ Source: review PR #3288 (пачка 9, стыки), 2026-12-22
 - [ ] Mutant-ы на оба правила — красные; ответы guard на остальных случаях test-а прежние.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · b4925d144eaee01fcaee80961f63c787696de5a5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3292 · - - · 46af43f177b675a45fd91136cdcf6d025939be43
 
 ## Где в коде
 
