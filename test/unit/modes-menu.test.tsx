@@ -493,11 +493,15 @@ describe('the keyboard', () => {
       fireEvent.pointerDown(trigger())
     })
     expect(menu()).not.toBeNull()
+    // Base UI takes every event up to its next zero timer for a part of the press inside (useDismiss,
+    // `insideReactTree`). A person's next press always comes after that timer; under load this one came before.
+    await settle()
     await act(async () => {
       fireEvent.pointerDown(document.body)
     })
     expect(menu()).toBeNull()
     await openMenu()
+    expect(menu()).not.toBeNull()
     await openMenu()
     expect(menu()).toBeNull()
     expect(modeCalls()).toHaveLength(3)

@@ -142,6 +142,21 @@ describe('the watchdog of the main thread', () => {
     expect(written.map(({ label, ms }) => ({ label, ms }))).toEqual([{ label: 'claudeHome.subagents', ms: 400 }])
   })
 
+  // Why test/e2e/epic-overview.spec.ts lets the ticks of the start go by before it notes when its measure starts
+  // (worfy-polish ticket 277): a block of the start counted as one of the opening.
+  it('dates a delay only the histogram saw by the tick, up to a tick after it happened; a tick before a moment keeps it before that moment', () => {
+    watch({ histogram: histogram(214) })
+    // The delay was over by 550 ms, a measure started at 560 ms, the tick comes at 1000 ms.
+    const measured = BASE + 560
+    cpu = 214
+    now = 1000
+    dog!.tick()
+    expect(written).toEqual([{ at: BASE + 786, label: 'unknown', ms: 214 }])
+    expect(written[0]!.at).toBeGreaterThan(measured)
+    // A measure that starts after that tick does not count it.
+    expect(written.filter((each) => each.at >= BASE + 1010)).toEqual([])
+  })
+
   it('a 200 ms block writes nothing and a 201 ms block writes, through the hook', async () => {
     watch()
     await nextTimer(() => block(200))
