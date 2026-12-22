@@ -47,6 +47,8 @@ let home: string
 let runs: { registry: SessionRegistry; live: LiveSessions }[]
 /** The texts of every queue in each version of the file any run of the app wrote. */
 let versions: string[][]
+/** The Project was taken off the list: the app then refuses its data folder (app-registry.ts, projectStore().get). */
+let removed: boolean
 
 beforeEach(async () => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-set-aside-')))
@@ -55,6 +57,7 @@ beforeEach(async () => {
   home = join(scratch, 'claude-home')
   runs = []
   versions = []
+  removed = false
   mkdirSync(repo)
   mkdirSync(join(data, PROJECT), { recursive: true })
   writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'repo', path: repo }], activeId: PROJECT }))
@@ -111,7 +114,10 @@ async function start({ owned = false }: { owned?: boolean } = {}) {
   // Whether the Harness's hooks run in Claude Code is not this test's: the Run's own check of them is left out.
   const { vendorDriver } = await import('../../src/main/vendors/registry')
   Object.assign(vendorDriver('claude'), { harnessHooks: undefined })
-  const live = (stand.liveSessionsOf as typeof AppRegistry.liveSessionsOf)(registry, (projectId) => join(data, projectId))
+  const live = (stand.liveSessionsOf as typeof AppRegistry.liveSessionsOf)(registry, (projectId) => {
+    if (removed) throw new Error(`unknown project: ${projectId}`)
+    return join(data, projectId)
+  })
   const { fs } = live as unknown as { fs: LiveSessionsFs }
   const write = fs.writeFile
   ;(live as unknown as { fs: LiveSessionsFs }).fs = {
@@ -334,16 +340,74 @@ describe('the queue Start now puts aside, over a quit of worfy (worfy-polish tic
     alwaysOnce('how is it going?')
   })
 
-  it('a Project taken off the list in the Run leaves its queue to nobody, as its Session', async () => {
+  for (const [name, closed] of [
+    ['with its Session', false],
+    ["after the Run's Session closed", true],
+  ] as const) {
+    it(`a Project taken off the list in the Run, ${name}, and added again: its queue does not come back, and its record goes`, async () => {
+      const first = await start()
+      await first.turnWithQueue('then the docs')
+      await first.startNow()
+      if (closed) {
+        first.session().close()
+        await vi.waitFor(() => expect(first.orchestrators.liveSession(PROJECT)).toBeNull(), UNTIL)
+      }
+      expect(await first.written()).toHaveLength(1)
+      removed = true
+      first.orchestrators.retain(new Set())
+      // Its data folder is refused by then, so the file stays as it was.
+      expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'then the docs' }] } }])
+
+      removed = false
+      await first.orchestrators.open(PROJECT)
+      await first.state('idle')
+      expect(first.queue()).toEqual({ items: [], paused: false })
+      expect(await first.written()).toEqual([])
+    })
+  }
+
+  it('a Project taken off the list in the Run, worfy quits, and it is in the list again at a later start: the file that stayed brings the queue back, held', async () => {
     const first = await start()
     await first.turnWithQueue('then the docs')
     await first.startNow()
+    expect(await first.written()).toHaveLength(1)
+    removed = true
     first.orchestrators.retain(new Set())
-    expect(await first.written()).toEqual([])
-    await first.orchestrators.open(PROJECT)
-    await first.state('idle')
-    expect(first.queue()).toEqual({ items: [], paused: false })
+    await first.quit()
+    removed = false
+    const second = await start()
+    expect(second.queue()).toEqual(HELD('then the docs'))
+    expect(second.prompts).toEqual([])
   })
+
+  for (const [name, inPlace] of [
+    ['as it runs', true],
+    ['by a new start', false],
+  ] as const) {
+    it(`the Session given back ${name} refuses the queue: it stays kept and in the file, and the next Session gets it once`, async () => {
+      const first = await start()
+      await first.turnWithQueue('then the docs')
+      await first.startNow()
+      if (inPlace) await first.wave()
+      const refused = vi.spyOn(Session.prototype, 'adoptQueue').mockImplementationOnce(() => {
+        throw new Error('the Session is closed')
+      })
+      if (inPlace) await first.orchestrators.setUnattended(PROJECT, false)
+      else await first.orchestrators.giveBackNow(PROJECT)
+      expect(refused).toHaveBeenCalledTimes(1)
+      expect(first.session().unattended).toBe(false)
+      expect(first.queue()).toEqual({ items: [], paused: false })
+      expect((await first.written()).flatMap((record) => record.queue.items)).toMatchObject([{ text: 'then the docs' }])
+
+      for (const items of [['then the docs'], []]) {
+        first.session().close()
+        await vi.waitFor(() => expect(first.orchestrators.liveSession(PROJECT)).toBeNull(), UNTIL)
+        await first.orchestrators.open(PROJECT)
+        await first.state('idle')
+        expect(first.queue()).toEqual({ items, paused: items.length > 0 })
+      }
+    })
+  }
 
   it('Start now a second time, over the queue the first one put aside and gave back: one record, in order', async () => {
     const first = await start()

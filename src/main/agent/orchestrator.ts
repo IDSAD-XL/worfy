@@ -393,7 +393,7 @@ export class Orchestrators {
    * By Project, the queue of a Session that Start now halted (takeNow): a person's messages, kept for the attended
    * Session that gives the Orchestrator back. Not in the entry: that goes when its Session closes.
    */
-  private readonly kept = new Map<string, readonly QueueEntry[]>()
+  private readonly kept = new Map<string, SetAside>()
 
   constructor(private readonly deps: OrchestratorDeps) {}
 
@@ -630,7 +630,7 @@ export class Orchestrators {
       }
       for (const task of session.backgroundTasks()) killed.set(task.taskId, task)
       // Taken here, while the Session is the current one: relaunch hands an empty queue over.
-      if (entry.run?.session === session) this.setKept(entry, [...(this.kept.get(projectId) ?? []), ...session.handOverQueue().items])
+      if (entry.run?.session === session) this.keep(entry, session.handOverQueue().items)
     }
     entry.wanted = null
     this.cancelGrace(entry)
@@ -641,22 +641,30 @@ export class Orchestrators {
     return { view, killed: [...killed.values()] }
   }
 
-  /** The queue kept for the person's Session is `items` from now on; its record follows at once, before anything is written. */
-  private setKept(entry: Entry, items: readonly QueueEntry[]): void {
+  /** Adds a halted Session's queue to the one kept for the person's Session; its record follows at once, before anything is written. */
+  private keep(entry: Entry, queue: readonly QueueEntry[]): void {
+    if (queue.length === 0) return
     const { projectId, nodeId, vendor, account, savedSessionId } = entry
-    if (items.length === 0 && !this.kept.has(projectId)) return
-    if (items.length === 0) this.kept.delete(projectId)
-    else this.kept.set(projectId, items)
-    this.deps.setAside?.({ projectId, nodeId, vendor, account, sessionId: savedSessionId, items })
+    const aside: SetAside = { projectId, nodeId, vendor, account, sessionId: savedSessionId, items: [...(this.kept.get(projectId)?.items ?? []), ...queue] }
+    this.kept.set(projectId, aside)
+    this.deps.setAside?.(aside)
+  }
+
+  /** Nothing is kept for the person's Session any more, and no record of it. */
+  private forgetKept(projectId: string): void {
+    const aside = this.kept.get(projectId)
+    if (aside === undefined) return
+    this.kept.delete(projectId)
+    this.deps.setAside?.({ ...aside, items: [] })
   }
 
   /** The queue kept for the person's Session goes into `session`, first and held; it stays kept when the Session refuses it. */
   private giveKept(entry: Entry, session: Session): void {
-    const items = this.kept.get(entry.projectId)
+    const items = this.kept.get(entry.projectId)?.items
     if (items === undefined) return
     try {
       session.adoptQueue({ items, paused: true })
-      this.setKept(entry, [])
+      this.forgetKept(entry.projectId)
     } catch (error) {
       console.warn(`[orchestrator] could not give the queue kept aside back to the Session of ${entry.projectId}`, error)
     }
@@ -761,12 +769,13 @@ export class Orchestrators {
     return this.entries.get(projectId)?.run?.session ?? null
   }
 
-  /** Stops the Orchestrators of Projects that are no longer in the list. */
+  /** Stops the Orchestrators of Projects that are no longer in the list, and forgets what Start now kept aside in them. */
   retain(projectIds: ReadonlySet<string>): void {
+    // Also without an entry: that went with the Session of the run, and the Project may come back under the same id.
+    for (const projectId of [...this.kept.keys()]) if (!projectIds.has(projectId)) this.forgetKept(projectId)
     for (const [projectId, entry] of [...this.entries]) {
       if (projectIds.has(projectId)) continue
       this.entries.delete(projectId)
-      this.setKept(entry, [])
       entry.cancelled = true
       this.views.delete(entry.nodeId)
       const run = entry.run
@@ -1086,7 +1095,7 @@ export class Orchestrators {
     const old = entry.run
     let queue = old?.session?.handOverQueue() ?? { items: [], paused: false }
     // Back to a person: the messages Start now kept aside come first, held (worfy-autopilot-queue ticket 07).
-    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)
+    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)?.items
     if (kept !== undefined) queue = { items: [...kept, ...queue.items], paused: true }
     let oldExit: Promise<void> | undefined
     if (old) {
@@ -1104,7 +1113,7 @@ export class Orchestrators {
     if (queue.items.length > 0) {
       try {
         next.session.adoptQueue(queue)
-        if (kept !== undefined) this.setKept(entry, [])
+        if (kept !== undefined) this.forgetKept(entry.projectId)
       } catch (error) {
         console.warn(`[orchestrator] could not carry the queue of ${entry.projectId} over`, error)
       }
