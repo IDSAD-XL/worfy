@@ -15,6 +15,8 @@ Ticket 272 маскирует Asks, уведомления и ошибку Sessi
   форматов, таблица Session и список слов не применяются;
 - `src/main/ipc/claude-home.ts` — имена живых Session терминала в `claudeHome.live`;
 - `src/shared/ipc/autopilot.ts` — сообщение Autopilot-а и описание фоновых задач;
+- `src/main/notify.ts` — уведомление о Ticket-е (`ticket-note`) уходит с `Blocked reason` как есть, а в Asks тот же текст
+  замаскирован (review PR #3263);
 - `runs.*`, причина ошибки в `schedules.history`, тексты ошибок, брошенных `sessions.start` и похожими вызовами.
 
 Отдельно: ответ на карточку вопроса из окна этого компьютера (поле «Other», `src/main/agent/session.ts`) уходит агенту
