@@ -107,7 +107,10 @@ Code appears in the transcript, headed "Permission request". A command shows who
 <folder>`; a file change shows its files, one per line. The answers are Codex's, in its order:
 
 - Accept: this one request.
-- Accept for this Session: this request and the same command or files again, until the Session ends.
+- Accept for this Session: this request and the same one again, until the Session ends. A command is the same when its
+  text, its folder and its kind (a command, or input to a command that runs) are, and, for a request for network access,
+  the host and the protocol. A file change is the same when it names the same files and the same folder to write under
+  for the rest of the Session, or none. When one of these differs, Codex's request opens a card again.
 - Decline: refuses this request, and the turn goes on.
 - Decline and stop the turn: refuses it and stops the turn.
 

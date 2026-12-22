@@ -1,7 +1,8 @@
 # 03 — Codex: «Accept for this Session» помнит вид запроса, cwd, network host и `grantRoot`, а не только текст
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:21Z
+Branch: audit-2026-12-21-03
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Permissions Codex», находки codex-1, codex-2 (permissions-2 — её дубликат)
 
