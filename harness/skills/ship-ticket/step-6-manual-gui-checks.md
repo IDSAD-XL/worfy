@@ -78,5 +78,7 @@ is the script of `F tickets.status_tool`; its line goes under the item of `F tic
   once a person has checked its pixels: no Machine, host or user names and no terminal text that must
   not be public. `--scrub` is the date of that check, and a screenshot line needs it: without it the
   privacy check (`evidence-check`) reports the new screenshot as one that needs a human check.
+  Put the file in its place first: the path comes first in `--ref`, and with no file there, or a
+  symbolic link, `ticket` refuses the line (`EXIT=2`).
 - A screenshot no person has checked yet gets no line and is not committed: name it in the report,
   for the person who checks it.
