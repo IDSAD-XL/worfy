@@ -92,6 +92,34 @@ fs.appendFileSync("package.json", "\n")
 fs.writeFileSync("package.json", was)
 EOF
 during "a tracked file edited and returned during the run" : '.reason == "the worktree changed during the run: package.json"'
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("n.txt")
+fs.appendFileSync("n.txt", "\n")
+fs.writeFileSync("n.txt", was)
+EOF
+during "an untracked file edited and returned during the run" : '.reason == "the worktree changed during the run: n.txt"'
+# Put back with the time of its last write kept, as `cp -p` and `sed -i` with a backup do. That time is
+# made a whole second first, so that utimesSync gives back exactly the same one.
+whole_second() { node -e 'const t = Math.floor(Date.now() / 1000) - 60; require("node:fs").utimesSync(process.argv[1], t, t)' "$R/package.json"; }
+whole_second
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+const was = fs.readFileSync("package.json")
+const { atime, mtime } = fs.statSync("package.json")
+fs.appendFileSync("package.json", "\n")
+fs.writeFileSync("package.json", was)
+fs.utimesSync("package.json", atime, mtime)
+EOF
+during "a tracked file returned with its write time, as cp -p does" : '.reason == "the worktree changed during the run: package.json"'
+whole_second
+cat >"$T/script.cjs" <<'EOF'
+const fs = require("node:fs")
+fs.renameSync("package.json", "package.json.bak")
+fs.writeFileSync("package.json", "edited")
+fs.renameSync("package.json.bak", "package.json")
+EOF
+during "a tracked file moved away and moved back, as after sed -i with a backup" : '.reason == "the worktree changed during the run: package.json"'
 mode ok
 out="$(cd "$R" && GATE_SCOPE=all node "$GATE" fast </dev/null 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [[ "$out" == *"[gate] green (fast): t/.:check"* ]] && [[ "$out" != *"(cache)"* ]]; then ok "the run after it runs the scripts again, not the cache"

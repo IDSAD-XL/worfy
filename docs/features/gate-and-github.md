@@ -132,11 +132,13 @@ read permission): such a verdict is never current. An untracked symbolic link co
 is never followed, so a broken one does not keep the worktree from a current verdict.
 
 **A worktree that changed during the run.** Right before it writes the outcome down, the Gate counts the fingerprint a second time and
-compares when each tracked and untracked file was last written. A fingerprint that differs, or a file written meanwhile, means that the
-scripts may have seen other content than `tree` names. Then `tree` is `null`, the reason is `the worktree changed during the run` with the first
-such file, and `bin/verify` answers `stale`. The write time also catches a file edited and put back before the end, whose two fingerprints
-are equal. It cannot tell such a file from one that a script wrote again with the same content, so a check script that rewrites a tracked
-file on each run never gets a current verdict. A file that was created and removed during the run leaves no trace and does not count.
+compares three things of each tracked and untracked file: its size, the time of its last write (mtime) and the time of its last change
+(ctime). A fingerprint that differs, or a file written or changed meanwhile, means that the scripts may have seen other content than `tree`
+names. Then `tree` is `null`, the reason is `the worktree changed during the run` with the first
+such file, and `bin/verify` answers `stale`. The times also catch a file edited and put back before the end, whose two fingerprints
+are equal, and the ctime catches it when the mtime was put back too (`cp -p`, `mv` of a backup over the file). They cannot tell such a file
+from one that a script wrote again with the same content or whose mode it set again, so a check script that does this to a tracked file on
+each run never gets a current verdict. A file that was created and removed during the run leaves no trace and does not count.
 
 A run that gets as far as knowing its worktree replaces the file whole or removes it. So a file from an older run
 stays only when another process holds it open on Windows, when a run was killed with SIGKILL, or when a run ended before that

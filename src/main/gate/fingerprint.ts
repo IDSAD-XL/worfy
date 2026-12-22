@@ -39,7 +39,7 @@ export async function treeFingerprint(worktree: string, head: string): Promise<s
   const names: Buffer[] = []
   try {
     await Promise.all([
-      gitOutput(worktree, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--'], (chunk) => hash.update(chunk)),
+      gitOutput(worktree, ['diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', 'HEAD', '--'], (chunk) => hash.update(chunk)),
       gitOutput(worktree, ['ls-files', '--others', '--exclude-standard', '-z'], (chunk) => names.push(chunk)),
     ])
     for (const file of Buffer.concat(names).toString('utf8').split('\0')) {

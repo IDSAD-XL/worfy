@@ -67,8 +67,8 @@
 //              when there is none (no commit yet, or an untracked entry that cannot be read as a file,
 //              such as a nested git repository). Null too when the worktree changed during the run: the
 //              gate counts the fingerprint again right before it writes the outcome down, and looks
-//              whether a file was written meanwhile, even with the same content — edited and put
-//              back, or written anew by a script. What the scripts saw is then unknown: `reason` says
+//              whether a file was written or changed meanwhile (writeStamps), even with the same
+//              content — edited and put back, or written anew by a script. What the scripts saw is then unknown: `reason` says
 //              «the worktree changed during the run» and names the first such file, and no package
 //              of the run gets an entry in the green cache.
 // `run` and `tree` came later than the rest, under the same version: a reader that does not know

@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GateReader, listWorktrees } from '../../src/main/gate/state'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -59,7 +59,10 @@ beforeEach(() => {
   if (process.platform !== 'win32') symlinkSync('no-such-target', inRepo('dangling'))
   gate()
 })
-afterEach(() => removeTestTree(base))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  return removeTestTree(base)
+})
 
 /** What bin/verify answers, and whether the app shows green. */
 async function both(): Promise<{ verify: string; app: boolean }> {
@@ -104,6 +107,17 @@ describe('the app shows green exactly when bin/verify answers green and current'
     ['a removed file', 'stale', () => renameSync(inRepo('package.json'), join(base, 'package.json'))],
     ['a commit that changes no file', 'stale', () => void git('commit', '-q', '--allow-empty', '-m', 'another')],
     ['a file git ignores', 'green, current', () => (mkdirSync(inRepo('ignored')), writeFileSync(join(repo, 'ignored', 'x'), 'x'))],
+    ['a diff program in the git config', 'green, current', () => void git('config', 'diff.external', 'echo')],
+    [
+      'a text conversion in the git config',
+      'green, current',
+      () => {
+        writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt diff=upper\n')
+        git('config', 'diff.upper.textconv', 'sed s/t/T/')
+      },
+    ],
+    // As when worfy is started from a git hook: the worktree asked about is not the one these name.
+    ['git variables of another repository in the environment', 'green, current', () => (vi.stubEnv('GIT_DIR', join(base, 'elsewhere')), vi.stubEnv('GIT_INDEX_FILE', join(base, 'index')))],
     ['a run that began and wrote no verdict', 'interrupted', () => rewrite(stateFile('started'), (started) => Object.assign(started, { run: '1-0000000a', at: '2999-01-01T00:00:00Z' }))],
     ['a start marker of an earlier run', 'green', () => rewrite(stateFile('started'), (started) => Object.assign(started, { run: '1-0000000a', at: '2000-01-01T00:00:00Z' }))],
     ['no start marker', 'green', () => renameSync(stateFile('started'), join(base, 'started'))],
@@ -120,6 +134,19 @@ describe('the app shows green exactly when bin/verify answers green and current'
   ])('after %s bin/verify answers «%s», and so does the app', { timeout: LIMIT }, async (_what, answer, change) => {
     change()
     expect(await both()).toEqual({ verify: answer, app: answer === 'green, current' })
+  })
+
+  it('copies looked for by the git config, and the time alone of the copied file changed: green in both', { timeout: LIMIT }, async () => {
+    git('config', 'diff.renames', 'copies')
+    writeFileSync(inRepo('copy.json'), readFileSync(inRepo('package.json')))
+    git('add', 'copy.json')
+    gate()
+    const later = new Date(Date.now() + 5_000)
+    utimesSync(inRepo('package.json'), later, later)
+    // The app first: `git diff` of bin/verify writes the new time into the index.
+    const [worktree] = await new GateReader({ home }).read(repo, await listWorktrees(repo))
+    expect(worktree!.gate.outcome).toBe('green')
+    expect(await both()).toEqual({ verify: 'green, current', app: true })
   })
 
   it('a nested repository has no fingerprint: green in neither', { timeout: LIMIT }, async () => {

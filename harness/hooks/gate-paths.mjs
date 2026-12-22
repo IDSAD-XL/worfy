@@ -111,13 +111,14 @@ function treeOutput(worktree, args, encoding) {
 // verdict file as `tree`, bin/verify counts it again; null never matches, so such a worktree never
 // has a current verdict. The cache of green runs keeps its own fingerprint and is not affected.
 // Throws when a signal ended git, as gitLine does: gate.mjs ends the run on it.
-// The worfy app counts the same fingerprint with a git it does not wait for (src/main/gate/fingerprint.ts);
-// test/contract/gate-verify-agreement.test.ts holds the two together.
+// The worfy app counts the same fingerprint with a git it does not wait for; a contract test of the app
+// holds the two together. --no-renames: with `diff.renames=copies` in the user's config the patch would
+// depend on which unchanged files git takes for touched, not on the content alone.
 export function treeFingerprint(worktree) {
     const out = (args, encoding) => treeOutput(worktree, args, encoding)
     const head = out(["rev-parse", "--verify", "--quiet", "HEAD"], "utf8")?.trim()
     if (!head) return null
-    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--"], "buffer")
+    const diff = out(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "HEAD", "--"], "buffer")
     const others = out(["ls-files", "--others", "--exclude-standard", "-z"], "utf8")
     if (diff === null || others === null) return null
     const hash = crypto.createHash("sha1")
@@ -144,12 +145,14 @@ export function treeFingerprint(worktree) {
     return hash.digest("hex")
 }
 
-// When a file was last written: its size and modification time. Empty for one that is gone, and for a
+// When a file was last written or changed: its size, the time of the last write (mtime) and of the last
+// change of the file itself (ctime). A program can set the first time back (`cp -p`, `mv` of a backup
+// over the file), not the second. Empty for one that is gone, and for a
 // folder (a submodule, a nested repository), whose time says nothing of the files in it.
 function writeStamp(file) {
     try {
         const info = fs.lstatSync(file, { bigint: true })
-        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs}`
+        return info.isDirectory() ? "" : `${info.size} ${info.mtimeNs} ${info.ctimeNs}`
     } catch {
         return ""
     }
