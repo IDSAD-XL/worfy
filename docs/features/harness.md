@@ -622,7 +622,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `profile-set` | Writes the Pipeline, or with `--field` other fields of a Profile, checked by the draft schema and by the rules `bin/profile` reads a Profile by (not `name`, `mode`, `schema`, `workflow.folder`). `--check` only checks |
 | `project-connect` | Writes or removes the Profile and registry entries of a Project |
 | `ticket` | The one writer of a Ticket's status lines. Also writes the marks |
-| `epic-status` | The Stage line of an Epic, or every Ticket as JSON |
+| `epic-status` | The Stage line of an Epic, or every Ticket as JSON. An Epic it does not find, or a Project without a Tickets folder when an Epic is named, is exit 1 |
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |

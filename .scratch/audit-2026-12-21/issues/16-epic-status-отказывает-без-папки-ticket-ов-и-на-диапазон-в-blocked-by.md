@@ -1,7 +1,8 @@
 # 16 — `epic-status <epic>` отказывает без папки Ticket-ов и на диапазон в `Blocked by`
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T03:29Z
+Branch: audit-2026-12-21-16
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находки harness-bin-1, workflow-5
 
