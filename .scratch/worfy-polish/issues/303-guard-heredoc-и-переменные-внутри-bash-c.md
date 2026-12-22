@@ -1,7 +1,8 @@
 # 303 — Guard: heredoc и переменные внутри `bash -c`
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T20:26Z
+Branch: worfy-polish/303
 Blocked by: 297
 Source: review PR #3288 (пачка 9, стыки), 2026-12-22
 

@@ -104,6 +104,35 @@ for c in 'env -u X git commit -m "Fix the button"' "bash -c 'git commit -m \"Fix
     expect "silent: $c -> allow" allow "$R" "$c"
 done
 expect "silent: echo of such a command is data -> allow" allow "$R" "echo 'git commit -m \"Ticket 05\"'"
+# A heredoc inside a shell's script is text there too: no command, and what a commit or a PR sends from it is judged. The
+# closing word stands right before the quote that ends the script, as agents write it, or the opening one is <<\"EOF\":
+# with a plain pair of lines the reading of the whole command takes the body out before the script is read.
+TRACED=$'\ngit commit -m "Ticket 05"\ngh pr create --title Fix --body ADR-0042\nEOF'
+for c in $'bash -lc "cat > body.md <<\'EOF\'\ngh pr create --title Fix --body ADR-0042\nEOF"' "bash -c 'cat > body.md <<EOF$TRACED'" \
+         "env -u X zsh -c 'tee body.md <<EOF$TRACED'" "sh -lc 'cd . && cat >> body.md <<-EOF$TRACED'" "bash -c 'bash x.sh <<EOF$TRACED'" \
+         $'bash -c "bash -c \'cat > body.md <<EOF\ngit commit -m Ticket-05\nEOF\'"' \
+         $'bash -c \'bash <<EOF\ncat > body.md <<X\ngit commit -m "Ticket 05"\nX\nEOF\'' "bash -c 'cat > body.md <<EOF$TRACED'; git commit -m 'Fix the button'" \
+         $'bash -c \'git commit -F - <<EOF\nFix the button\nEOF\'' $'bash -c \'bash <<EOF\nls .scratch\ngit commit -m "Fix the button"\nEOF\''; do
+    expect "silent: a heredoc in a script, no trace sent: $c -> allow" allow "$R" "$c"
+done
+for c in $'bash -c "git commit -F - <<\'EOF\'\nFix the button\n\nTicket 05\nEOF"' $'env -u X sh -lc \'git commit -F - <<EOF\nTicket 05\nEOF\'' \
+         $'bash -c \'gh pr create --title Fix --body-file - <<EOF\nWhy: Ticket 05\nEOF\'' $'bash -c "bash -c \'git commit -F - <<EOF\nTicket 05\nEOF\'"' \
+         $'bash -c "git commit -F -" <<EOF\nTicket 05\nEOF' $'bash -c \'bash <<EOF\ngit commit -m "Ticket 05"\nEOF\'' \
+         $'bash -c \'cat <<EOF | sh -s\ngit commit -m "Ticket 05"\nEOF\'' $'bash -c \'bash <<EOF\ngit commit -F - <<X\nTicket 05\nX\nEOF\'' \
+         $'bash -c "cat > body.md <<\\"EOF\\"\nIt\'s safe\nEOF\ngit commit -m \'Ticket 05\'"' $'bash -c \'cat <<EOF\ngit commit -m "Ticket 05"\''; do
+    expect "silent: a heredoc in a script, a trace sent: $c -> deny" deny "$R" "$c" 'Ticket 05'
+done
+# A variable of a script ends with it; one set before the script is known inside.
+for c in "M=$T; bash -c 'M=/nowhere; ls'; git commit -F \$M/msg.txt" "M=$T; env -u X sh -lc 'export M=/nowhere'; git commit -F \$M/msg.txt" \
+         "M=$T; bash -c 'M=\$(pwd)'; git commit -F \$M/msg.txt" "M=$T; bash -c 'M=/nowhere; bash -c \"M=$T; git commit -F \\\$M/msg.txt\"'" \
+         "bash -c 'M=$T; bash -c \"M=/nowhere\"; git commit -F \$M/msg.txt'" "M=$T; bash -c 'git commit -F \$M/msg.txt'" \
+         "M=$T; bash -c 'bash <<EOF"$'\nM=/nowhere\nEOF\'; git commit -F $M/msg.txt'; do
+    expect "silent: $c -> deny" deny "$R" "$c" 'HANDOFF'
+done
+expect "silent: a file behind a variable only a script before it set is not found -> deny" deny "$R" \
+    "bash -c 'M=$T'; gh api repos/o/r/issues/7/comments -F body=@\$M/reply-clean.md" 'cannot expand'
+# The merge rules, which run after this section, still expand such a variable where the script itself uses it.
+expect "a merge in a folder behind a variable of the same script is asked about -> deny" deny "$T" "bash -c 'M=$R; cd \$M && gh pr merge 1 --squash'" 'land --check'
 expect "silent: commits in the Workflow folder are not checked -> allow" allow "$WF" 'git commit -m "checkout-flow: Ticket 05 done, HANDOFF"'
 mkdir -p "$R/.scratch/checkout-flow"; echo n >"$R/.scratch/checkout-flow/n.md"
 expect "silent: git add -A && git commit takes an untracked .scratch file -> deny" deny "$R" 'git add -A && git commit -m "Fix it"' '.scratch'
