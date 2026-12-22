@@ -121,6 +121,8 @@ export PATH="$STUBS:$PATH"
 # On Windows node runs the stub through a node stand-in named by $REVIEW_HISTORY_GH; the guard stops the test
 # before anything runs if any gh it can start is not the stub. It sets GH_TOKEN to a fixed invalid value.
 . "$HERE/gh-stand-in.sh"
+# In node's spelling: the calls of section 8c turn off the conversion of arguments in Git for Windows, this path included.
+RH="$(node_path "$RH")"
 if on_windows; then node_stand_in "$STUBS/gh" "$STUBS/gh.mjs"; export REVIEW_HISTORY_GH="$STUBS/gh.mjs"; fi
 gh_guard REVIEW_HISTORY_GH "$STUBS/gh" "$STUBS/gh.mjs"
 TOKEN="$GH_TOKEN"
@@ -533,7 +535,7 @@ for name in notes.md raw raw/ raw/prs.jsonl raw/x.txt raw/sub/x.json raw/analysi
     ignore.json Research.md RAW/x.json ../research.md raw/../research.md raw/../../../profile.json raw/analysis/../../research.md ./research.md .. \
     "$Q/research.md" /etc/x.json 'C:/x/research.md' 'raw\x.json' 'raw/a\..\..\x.json' 'raw/a:b.json' "raw/a
 b.json"; do
-    printf '{}' | MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 rh put "$T/fx-put" put "$name"; rc=$?
+    printf '{}' | MSYS2_ARG_CONV_EXCL='*' rh put "$T/fx-put" put "$name"; rc=$?
     [ "$rc" -eq 2 ] && grep -q "is no file put writes" "$T/err" && ok "put refuses the name $(printf '%q' "$name")" || bad "put $name: exit $rc $(cat "$T/out" "$T/err")"
 done
 [ "$(tree "$Q")" = "$before" ] && cmp -s "$Q/research.md" "$T/text.md" && [ "$(ls -A "$HH/projects/put" "$HH/projects/put/state" "$T/r/put")" = "$outside" ] \

@@ -1253,8 +1253,8 @@ describe('a cut-off Run and what else happens to its Epic (audit-2026-12-21 tick
     const first = autopilot.continueCutOff(PROJECT)
     await until(() => waits.length === 1, 'the wait for the Linked machines')
     expect(autopilot.state(SECOND)).toMatchObject({ run: SECOND_RUN, cutOff: { after: 'update', goesOn: true } })
-    // The windows were told so, of both.
-    for (const id of [PROJECT, SECOND]) expect(h.states.filter((state) => state.projectId === id).at(-1)?.cutOff).toMatchObject({ goesOn: true })
+    // The windows were told so, of both. The Autopilot before the restart may still report its own end, which has no `cutOff`.
+    for (const id of [PROJECT, SECOND]) expect(h.states.filter((state) => state.projectId === id && state.cutOff !== undefined).at(-1)?.cutOff).toMatchObject({ goesOn: true })
     await expect(autopilot.start(SECOND, EPIC)).rejects.toThrow(CUT_OFF_WAITS)
     studio.push(EPIC)
     limit()
