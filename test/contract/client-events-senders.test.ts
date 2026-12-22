@@ -225,6 +225,14 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
     expect((await read('link:alpha/1')).error).toBe(MASKED)
   })
 
+  it.each(Object.keys(KINDS))('of %s is not masked at all while no Linked machine is connected', async (kind) => {
+    const sessionId = await settled(kind)
+    const tables = vi.spyOn(store, 'table')
+    sinks.get(sessionId)!(sessionId, { type: 'state', state: 'error', error: ERROR })
+    expect(viewsOf(stand.windowEvents, KINDS[kind]!.changed).at(-1)).toMatchObject({ state: 'error', error: ERROR })
+    expect(tables).not.toHaveBeenCalled()
+  })
+
   it.each(Object.keys(KINDS))('of %s still tells a Linked machine its state when the error cannot be masked, without the text', async (kind) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const { changed, read } = KINDS[kind]!
@@ -303,16 +311,20 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
 
     it.each([
       ['a question', question, `question: password,id,login ${PASSWORD},1,ann`, 'question: password,id,login ‹PASSWORD_1›,1,ann'],
+      ['the title of a request', { ...permission, input: {}, title: TABLE }, `permission: password,id,login ${PASSWORD},1,ann`, 'permission: password,id,login ‹PASSWORD_1›,1,ann'],
+      ['the description of a request', { ...permission, input: {}, description: TABLE }, `permission: password,id,login ${PASSWORD},1,ann`, 'permission: password,id,login ‹PASSWORD_1›,1,ann'],
+      ['the name of a tool', { ...permission, input: {}, toolName: `mcp__${BY_HAND}` }, `permission: mcp__${BY_HAND}`, 'permission: mcp__‹SECRET_2›'],
+      ['the name of a tool with a command', { ...permission, input: { command: 'ls' }, toolName: `mcp__${BY_HAND}` }, `permission: mcp__${BY_HAND}: ls`, 'permission: mcp__‹SECRET_2›: ls'],
       ['a command', permission, `permission: Bash: cat <<END id,login,password 1,ann,${PASSWORD} END`, 'permission: Bash: cat <<END id,login,password 1,ann,‹PASSWORD_1› END'],
-    ])('hides a table in %s and a value over two lines, which one line would not show, in the event and in every read; a window sees them', async (_name, request, waiting, masked) => {
+    ])('hides a value in %s and one over two lines, a table too, which one line would not show, in the event and in every read; a window sees them', async (_name, request, waiting, masked) => {
       const linkedEvents = await linkedClient('link:alpha/1')
       const sessionId = await settled('the Orchestrator')
       hide(sessionId, TWO_LINES)
+      hide(sessionId)
       vi.spyOn(registry.get(sessionId), 'openRequests').mockReturnValue([request])
       const sink = sinks.get(sessionId)!
       sink(sessionId, subagent)
       sink(sessionId, tasks)
-      // An event that builds no block keeps the one before, and what it was built from.
       sink(sessionId, { type: 'state', state: 'error', error: 'stopped' })
       const last = (text: string): string => text.split('\n').slice(1).join('\n')
       const here = `— Now: background: echo first half   second half\n— Waiting: ${waiting}`
@@ -326,7 +338,17 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
       expect(last(((await call(1, 'orchestrator.open', { projectId: PROJECT })) as View).statusBlock!)).toBe(here)
       expect(last(((await call('link:alpha/1', 'orchestrator.open', { projectId: PROJECT })) as View).statusBlock!)).toBe(there)
       const heard = JSON.stringify(linkedEvents.filter((each) => each.channel === `${IPC_CHANNEL_PREFIX}orchestrator.changed`))
-      for (const value of [PASSWORD, 'first half', 'second half']) expect(heard).not.toContain(value)
+      for (const value of [PASSWORD, BY_HAND, 'first half', 'second half']) expect(heard).not.toContain(value)
+    })
+
+    it('hides the table of an open question when the Stage of a Ticket changes, with no event of the Session', async () => {
+      const linkedEvents = await linkedClient('link:alpha/1')
+      const sessionId = await settled('the Orchestrator')
+      vi.spyOn(registry.get(sessionId), 'openRequests').mockReturnValue([question])
+      const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+      sharedOrchestrators().statusChanged(PROJECT)
+      expect(viewsOf(stand.windowEvents, 'orchestrator.changed').at(-1)!.statusBlock).toContain(`question: password,id,login ${PASSWORD},1,ann`)
+      expect(viewsOf(linkedEvents, 'orchestrator.changed').at(-1)!.statusBlock).toContain('question: password,id,login ‹PASSWORD_1›,1,ann')
     })
 
     it('stays masked by its facts in a view that only another field changed, and in one whose line reads as before', async () => {

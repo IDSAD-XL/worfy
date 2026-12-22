@@ -738,7 +738,7 @@ export class Orchestrators {
     const run = entry?.run
     if (entry === undefined || run === null || run === undefined || !run.current || !this.views.has(entry.nodeId)) return
     const facts = this.statusFacts(entry, run)
-    if (facts !== null) this.setView(entry, { ...this.current(entry), statusBlock: buildStatusBlock(facts).text }, facts)
+    if (facts !== null) this.setView(entry, this.current(entry), facts)
   }
 
   /** The live Session of the Project's Orchestrator when it is open; null otherwise. Opens nothing (worfy-dev-speed ticket 07). */
@@ -1012,13 +1012,9 @@ export class Orchestrators {
         // Nothing to show, but a `renamed` event carries the Session's final id.
         break
     }
-    let facts: StatusFacts | null = null
-    if (STATUS_EVENTS.has(event.type)) {
-      noteStatusEvent(run, event)
-      facts = this.statusFacts(entry, run)
-      if (facts !== null) next.statusBlock = buildStatusBlock(facts).text
-    }
-    this.setView(entry, next, facts)
+    const builds = STATUS_EVENTS.has(event.type)
+    if (builds) noteStatusEvent(run, event)
+    this.setView(entry, next, builds ? this.statusFacts(entry, run) : null)
   }
 
   /** The status block's facts: the Project's and those of the Session's events; null when the Project's cannot be read (the block stays). */
@@ -1199,9 +1195,10 @@ export class Orchestrators {
     return view
   }
 
-  /** `built`: the facts the view's status block was built from now; null: the block is the one before, or a transcript's. */
-  private setView(entry: Entry, view: Omit<OrchestratorView, 'version'>, built: StatusFacts | null = null): void {
+  /** `built`: the facts to build the view's status block from; null: the block is the one before, or a transcript's. */
+  private setView(entry: Entry, shown: Omit<OrchestratorView, 'version'>, built: StatusFacts | null = null): void {
     if (entry.cancelled) return
+    const view = built === null ? shown : { ...shown, statusBlock: buildStatusBlock(built).text }
     const before = this.views.get(entry.nodeId)
     if (before !== undefined && sameView(before, view)) {
       // The same line may stand for another text (a line break in place of a space): the newest facts are masked.

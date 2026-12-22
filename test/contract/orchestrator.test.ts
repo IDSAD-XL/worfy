@@ -564,6 +564,21 @@ describe('Orchestrator status block built by the app', () => {
     await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
   })
 
+  it('gives the block of a transcript as the model wrote it to a reader that masks, though a block was built before', async () => {
+    savedNode({ sessionId: 'sdk-saved' })
+    const h = harness({ statusFacts: () => FACTS, transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
+    const mask = (text: string): string => `<${text}>`
+    expect(h.orchestrators.statusBlockThrough(h.view(), mask)).toContain('— Next: <Ticket 03>')
+    h.registry.closeAll()
+    const before = h.published.length
+    await h.orchestrators.open(PROJECT)
+    const resumed = h.published.slice(before).find((view) => view.statusBlock === BLOCK_TERMINAL)
+    expect(resumed).toBeDefined()
+    expect(h.orchestrators.statusBlockThrough(resumed!, mask)).toBe(`<${BLOCK_TERMINAL}>`)
+  })
+
   it('names the Subagents at work, and the Session idle once they finished', async () => {
     const scripts = join(scratch, 'status-scripts')
     mkdirSync(scripts)

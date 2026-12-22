@@ -159,6 +159,8 @@ export interface AskSourceRequest {
   at: number
   /** The question being asked now (one at a time), or the command or action whole. */
   text: string
+  /** The tool that asks to run the command `text`: named before it, and masked apart from it. */
+  tool?: string
 }
 
 /** What a Product Session's turn shows: whether it waits for the owner (Q51). */
@@ -362,7 +364,7 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
         id: `session:${session.id}:request:${request.requestId}`,
         kind: request.type === 'question' ? 'session-question' : 'permission',
         title: session.title,
-        text: (mask) => mask(request.text),
+        text: (mask) => `${request.tool === undefined ? '' : `${mask(request.tool)}: `}${mask(request.text)}`,
         since: request.at,
         target: { kind: 'session', sessionId: session.id, requestId: request.requestId },
         answerHere: true,

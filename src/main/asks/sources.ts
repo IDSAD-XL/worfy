@@ -143,8 +143,8 @@ export function requestOf(event: OpenRequestEvent, now: number): AskSourceReques
   if (event.type === 'question_request') return { requestId: event.requestId, type: 'question', at, text: event.questions[0]?.question ?? '' }
   const input = event.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  const text = command !== null ? `${event.toolName}: ${command}` : (event.title ?? event.description ?? event.toolName)
-  return { requestId: event.requestId, type: 'permission', at, text }
+  const asked = { requestId: event.requestId, type: 'permission' as const, at }
+  return command !== null ? { ...asked, text: command, tool: event.toolName } : { ...asked, text: event.title ?? event.description ?? event.toolName }
 }
 
 /**

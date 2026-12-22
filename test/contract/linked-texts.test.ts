@@ -182,6 +182,12 @@ describe('the Asks of a Project', () => {
     expect(Object.values(store.table({ vendor: 'claude', id: ID }).snapshot().values)).toEqual([BY_HAND, TOKEN])
   })
 
+  it('masks the name of a tool and its command apart: a command that begins with a table is known as one', async () => {
+    live.get(ID)!.requests = [permission({ command: 'password,id\nhunter2-Zq81,1' }, `mcp__${BY_HAND}`)]
+    expect((await one(WINDOW)).text).toBe(`mcp__${BY_HAND}: password,id\nhunter2-Zq81,1`)
+    expect((await one(LINKED)).text).toBe('mcp__‹SECRET_1›: password,id\n‹PASSWORD_1›,1')
+  })
+
   it('a value the cut of the text would split is masked whole first', async () => {
     const before = 'x'.repeat(ASK_TEXT_MAX - 15)
     live.get(ID)!.requests = [question(`${before} ${TOKEN}`)]
