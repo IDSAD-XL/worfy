@@ -1,7 +1,8 @@
 # 305 — Удаление Demo project закрывает и Session в его worktree
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T22:19Z
+Branch: worfy-polish/305
 Blocked by: 301
 Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-22
 

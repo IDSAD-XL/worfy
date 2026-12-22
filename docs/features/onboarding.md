@@ -398,8 +398,9 @@ data folder. The Harness must also know it as `worfy-demo`, with that Profile ti
 Then a native dialog asks "Remove the demo project?", names the folder and says that this cannot be undone. "Cancel" is the default and
 does nothing. After "Confirm":
 
-1. The demo's Orchestrator stops and cannot open until the removal ends, and every Session and Terminal working inside the folder is
-   closed and waited for.
+1. The demo's Orchestrator stops and cannot open until the removal ends, and every Session and Terminal working inside the folder, or in
+   a git worktree of the demo's repository elsewhere, is closed and waited for. The folder of such a worktree is not deleted: what
+   you have there stays, without its repository.
 2. The Profile goes, with its entries in the Gate registry and its runs. If this fails, nothing is deleted and the panel says why.
 3. The Project leaves the list, and its folder in worfy's data folder is deleted.
 4. Steps 2 to 6 are taken back. Step 1 stays.
