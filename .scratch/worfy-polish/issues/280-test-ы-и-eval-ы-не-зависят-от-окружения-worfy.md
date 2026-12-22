@@ -1,7 +1,8 @@
 # 280 — Test-ы и eval-ы не зависят от того, запущены ли они из worfy
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/278
 Blocked by: —
 Source: review PR #3237, #3240 и #3241, 2026-12-22
 
