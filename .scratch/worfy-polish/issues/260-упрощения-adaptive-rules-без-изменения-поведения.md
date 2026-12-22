@@ -61,13 +61,22 @@ simplification).
 ## Готово, когда
 
 - [ ] `ticketStage` и `statusByApp` убраны; `grep` по `src/` их не находит.
+  - evidence: commit pass · worfy-polish/260: one fingerprint helper, one definition of green, dead status-block options removed · - - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Один helper fingerprint-а; test-ы gate и verify зелёные без правки ожиданий.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0 · mac - · 0295bc50fb2232c54e4e9e4fb795bb1f52a126f0
+  - evidence: test-run pass · `bash harness/bin/tests/verify.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Правило green определено в одном месте; остальные места ссылаются на него (или копия с пометкой — названа в PR).
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Test: команда блока 1e overnight loop-а с `-C <repo>` и фраза «A mismatch is fine…» в конце абзаца step 6 —
       красные (сейчас оба mutant-а зелёные).
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Абзац «Without `bin/verify`» удалён.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] Test: marker и verdict удалённого worktree-а удаляются; marker живого worktree-а старше 8 дней остаётся.
+  - evidence: test-run pass · `bash harness/hooks/tests/gate-verdict.test.sh` exit 0 · mac - · 0295bc50fb2232c54e4e9e4fb795bb1f52a126f0
 - [ ] `coverage.json` больше не говорит, что verify не называет ни один skill.
+  - evidence: commit pass · worfy-polish/260: one fingerprint helper, one definition of green, dead status-block options removed · - - · 23e5298a3d11564062033a89ab95a1c16cfae522
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 через gate fast; `node scripts/check-personal.mjs` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
