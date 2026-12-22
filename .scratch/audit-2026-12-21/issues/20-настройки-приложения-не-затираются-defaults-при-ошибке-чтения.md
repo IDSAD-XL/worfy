@@ -1,7 +1,8 @@
 # 20 — Настройки приложения не затираются defaults-ами, когда файл временно не читается
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:46Z
+Branch: audit-2026-12-21-20
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Хранение», находка storage-1
 
@@ -26,7 +27,9 @@ Source: [spec.md](../spec.md), раздел «Хранение», находка
 
 - [ ] Contract test: чтение бросает EBUSY — `get` отдаёт defaults; `set()` бросает, файл на диске не изменён.
       До исправления — файл перезаписан defaults (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-settings.test.ts` exit 0; with the store of main: set does not throw and the file holds the defaults plus the change · mac - · e917d037fa1d2353eab5fbcd523a5188aada89f4
 - [ ] Contract test: после того как чтение снова проходит, `get` отдаёт настройки из файла.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-settings.test.ts` exit 0 · mac - · e917d037fa1d2353eab5fbcd523a5188aada89f4
 - [ ] Ожидание test-а на `:910-925` изменено (названо в PR); gate fast зелёный.
 
 ## Тесты
@@ -38,3 +41,18 @@ Source: [spec.md](../spec.md), раздел «Хранение», находка
 - `src/main/settings/store.ts` — чтение настроек, кэш, `set`
 - `test/contract/app-settings.test.ts` — test-ы настроек
 - `docs/features/app-shell.md` — раздел о файле настроек
+
+## Итог
+
+- `src/main/settings/store.ts`: чтение (`load`) отделено от ответа. Пока файл есть, но не читается, `get` отдаёт
+  defaults и ничего не запоминает: следующий вопрос читает файл снова. В журнале одно предупреждение, а не по одному на
+  вопрос.
+- `set`, `setAutoApproval` и `setAutoContinue` в это время бросают «app-settings.json could not be read (EBUSY), so the
+  change was not saved. Try again in a moment.» и файл не пишут. Пути к файлу в сообщении нет.
+- До исправления (проверено на store из `main`, файл без права на чтение): `set({ interfaceScale: 1.2 })` не бросал,
+  а в файле вместо `interfaceScale: 1.3`, свёрнутой секции и `revision: 7` оставались defaults, 1.2 и `revision: 1`.
+- Test «a write that fails changes nothing in memory and announces nothing» изменён: раньше папка на месте файла
+  мешала и чтению, и записи, и предупреждение ждали одно. Теперь папка появляется после чтения, то есть test проверяет
+  отказ именно записи; отказ чтения проверяют новые test-ы.
+- Не делалось: событие `changed`, когда файл снова читается. Окно, которое успело получить defaults, показывает их до
+  следующей смены настройки или перезагрузки; main отвечает уже настройками файла.

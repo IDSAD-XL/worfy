@@ -53,6 +53,10 @@
 // the Machine from WORFY_OPEN_ON (openOnFromEnv; the e2e launches start on the Canvas, test/e2e/launch-env.ts): get()
 // answers it while nothing is chosen, and it is never written to the file.
 //
+// A file that is there but cannot be read now (EBUSY, EPERM: on Windows an antivirus or the indexer holds it) is not
+// an unreadable one: get() answers the defaults and keeps none of them, so the next call reads the file again, and a
+// change is refused until a read passes. A write over the defaults would lose what the file holds.
+//
 // The file is read once, on first use; the store then answers from memory and every write puts the
 // whole state back. An edit of the file made outside worfy (by hand, or by an agent's shell command)
 // is therefore not seen until worfy starts again, and the next write of the running app replaces it
@@ -64,7 +68,7 @@
 import { EventEmitter } from 'node:events'
 import { url as inspectorUrl } from 'node:inspector'
 import { app } from 'electron'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { assistantScheduleAfter, assistantScheduleField, assistantScheduleFileSchema, sameAssistantSchedule } from '../../shared/assistant/schedule/settings'
 import { assistantAfter, assistantField, assistantFileSchema, sameAssistant } from '../../shared/assistant/settings'
@@ -554,6 +558,8 @@ export function openOnFromEnv(env: Readonly<Record<string, string | undefined>>)
 
 export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   private value: AppSettings | undefined
+  /** Whether the log already says that the file cannot be read: get() is asked often. */
+  private warned = false
 
   /**
    * Over `file`, read on first use: creating the store does no I/O. `options.now` names the
@@ -566,21 +572,37 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
     super()
   }
 
-  private current(): AppSettings {
+  /** The settings, read from the file on first use and kept from then on. Throws, keeping nothing, while the file cannot be read. */
+  private load(): AppSettings {
     if (this.value !== undefined) return this.value
-    let stored: z.output<typeof appSettingsFileSchema> | undefined
-    try {
-      stored = readJsonFile(this.file, appSettingsFileSchema, this.options)
-    } catch (error) {
-      // Not a parse problem (those are set aside above) but an I/O one, such as no permission: the
-      // window still opens, with the defaults.
-      console.warn(`worfy: ${this.file} could not be read, the app settings start from the defaults: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    const stored = readJsonFile(this.file, appSettingsFileSchema, this.options)
     // Parsed once more with the state schema: what the store holds is exactly what the channels send.
     // copy() brings the windows to the form a write leaves them in, so a file written before the mark
     // existed reads as the same state it is next written as.
     this.value = stored === undefined ? defaultAppSettings() : copy(appSettingsSchema.parse(stored))
     return this.value
+  }
+
+  /** The settings to answer with: the defaults while the file cannot be read, so the window still opens. */
+  private current(): AppSettings {
+    try {
+      return this.load()
+    } catch (error) {
+      // Not a parse problem (those are set aside by readJsonFile) but an I/O one, such as no permission.
+      if (!this.warned) console.warn(`worfy: ${this.file} could not be read, the app settings are the defaults until it can be: ${error instanceof Error ? error.message : String(error)}`)
+      this.warned = true
+      return defaultAppSettings()
+    }
+  }
+
+  /** The settings a change starts from; throws while the file cannot be read, for the write would put the defaults over it. */
+  private changeable(): AppSettings {
+    try {
+      return this.load()
+    } catch (error) {
+      const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unknown error'
+      throw new Error(`${basename(this.file)} could not be read (${reason}), so the change was not saved. Try again in a moment.`, { cause: error })
+    }
   }
 
   /** A copy of the settings, with the Machine's start view while the person chose none. */
@@ -593,11 +615,12 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   /**
    * Applies a change in parts, writes the file, then announces `changed`; answers the new state.
    * A change that changes nothing writes and announces nothing and keeps the revision. When the
-   * write throws, the settings stay as they were. A change that leaves the Start window starting and
-   * ending at the same hour throws and changes nothing.
+   * write throws, the settings stay as they were. While the file cannot be read, a change throws and
+   * writes nothing. A change that leaves the Start window starting and ending at the same hour throws
+   * and changes nothing.
    */
   set(patch: AppSettingsPatch): AppSettings {
-    const current = this.current()
+    const current = this.changeable()
     const merged = merge(current, patch, (this.options.now?.() ?? new Date()).getTime())
     if (!startWindowValid(merged.autopilotRun)) throw new Error(START_WINDOW_SAME_HOURS)
     return this.write(current, merged)
@@ -617,7 +640,7 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   setAutoApproval(projectId: string, mode: AutoApprovalMode): AppSettings {
     const id = autoApprovalProjectIdSchema.parse(projectId)
     const chosen = autoApprovalModeSchema.parse(mode)
-    const current = this.current()
+    const current = this.changeable()
     const others = Object.entries(current.autoApproval ?? {}).filter(([key]) => key !== id)
     const modes = Object.fromEntries(chosen === 'off' ? others : [...others, [id, chosen]])
     return this.write(current, { ...copy(current), autoApproval: modes })
@@ -637,7 +660,7 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   setAutoContinue(projectId: string, on: boolean): AppSettings {
     const id = autoApprovalProjectIdSchema.parse(projectId)
     const chosen = z.boolean().parse(on)
-    const current = this.current()
+    const current = this.changeable()
     const others = Object.entries(current.autoContinue ?? {}).filter(([key]) => key !== id)
     const entries: Record<string, true> = Object.fromEntries(chosen ? [...others, [id, true]] : others)
     return this.write(current, { ...copy(current), autoContinue: entries })
