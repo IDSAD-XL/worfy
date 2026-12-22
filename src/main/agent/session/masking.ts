@@ -14,8 +14,9 @@
 //   is; a value that only overlaps one (a key with a kept `api` inside it) is masked whole, and a secret or a finance
 //   value is never kept for being in the command's name (`/x:<key>`).
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
-//   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
-//   it; a fork, which has the table of its source, may not have, and gets it once (MaskingStore.lineDue). The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
+//   MODEL_LINE), at its end: a slash command stays first. A resumed Session with a table has had it, unless the table
+//   says it is due (MaskingStore.lineDue): a fork's, or one a paste or a history read filled before any such message.
+//   The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
 //   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
 //   BOM, or a file with no NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte, no UTF-16
@@ -596,7 +597,7 @@ export class SessionMasker {
     this.keep = new Set([cwd])
     const hadTable = resume !== undefined && !empty(this.tableOf(resume))
     this.memory = newMaskingMemory(hadTable)
-    // A resumed conversation whose table holds values has had masked messages, and so the line; a fork's may not have.
+    // A resumed conversation with a table has had the line, unless the table was filled by something else (lineDue).
     this.lineGiven = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true
     if (resume !== undefined) this.savedAs = resume
   }
@@ -740,7 +741,7 @@ export class SessionMasker {
     return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
   }
 
-  /** Tells the store of a fork that its model has had the line; a failure costs the line once more after a restart, not the message. */
+  /** Tells the store that the model has had the line; a failure costs the line once more after a restart, not the message. */
   private noteLineGiven(id: string): void {
     try {
       this.deps.store.lineGiven?.({ vendor: this.vendor, id })
@@ -797,7 +798,7 @@ export class SessionMasker {
       this.pending = table
       return
     }
-    this.deps.store.saveTable({ vendor: this.vendor, id }, table)
+    this.deps.store.saveTable({ vendor: this.vendor, id }, table, this.lineGiven)
     this.savedAs = id
   }
 

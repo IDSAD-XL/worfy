@@ -5,7 +5,8 @@
 //   already masked goes as it is; the attached file is given as a masked copy in worfy's data folder, the file itself
 //   unchanged;
 // - every event of the Session (`prompt` and the agent's answers) carries only placeholders;
-// - the line for the model about placeholders goes with the first masked message of the Session, and only with it;
+// - the line for the model about placeholders goes with the first masked message of the Session, and only with it; also
+//   when worfy restarted between a paste and its message (worfy-polish ticket 306);
 // - what is typed into "Other" of a question is masked as a message is, a picked label is not;
 // - Masking off: the text reaches the driver as before, and nothing is written to the store;
 // - Autopilot (faultRun, autopilot-faults-setup.ts): the Epic's, a Ticket's and a branch's name and the Project's path
@@ -48,6 +49,8 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const AGENT_SCRIPTS = join(REPO_ROOT, 'test', 'fixtures', 'agent-scripts')
 /** Three turns, on either fake; the first answer repeats the key's placeholder, as a model told to keep it does. */
 const SCRIPT = 'masking-three-turns'
+/** Two turns of a resumed thread, on the fake app-server. */
+const CODEX_RESUMED = 'masking-resume'
 const ANSWER_MS = ms(10_000)
 
 /** A GitHub token of the right shape, made up and put together here. */
@@ -102,8 +105,11 @@ function codexTurnTexts(log: string): string[] {
     .map((each) => (each.params?.input ?? []).flatMap((item) => (item.type === 'text' && item.text !== undefined ? [item.text] : [])).join('\n'))
 }
 
-/** One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. */
-function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCRIPT) {
+/**
+ * One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. A second one
+ * with `resume` stands for a restart of worfy: a new registry and a new store over the same file.
+ */
+function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCRIPT, resume?: string) {
   const store = new MaskingStore(join(scratch, 'data', 'masking', 'store.json'))
   const copiesDir = join(scratch, 'data', 'attachments', 'masked')
   const claudeTexts: string[] = []
@@ -119,12 +125,13 @@ function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCR
     }),
   )
   const log = join(scratch, 'codex.log')
+  const codexBefore = codexTurnTexts(log).length
   const codex = codexSessions(() =>
     Promise.resolve({
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO_ROOT,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: SCRIPT, WORFY_CODEX_LOG: log },
+      env: { ...process.env, WORFY_CODEX_SCRIPT: resume === undefined ? SCRIPT : CODEX_RESUMED, WORFY_CODEX_LOG: log },
       spawnProcess: (_file: string, args: readonly string[], spawnOptions: SpawnOptions): ChildProcess => {
         const child = spawn(scriptNode(), args, spawnOptions)
         children.push(child)
@@ -140,9 +147,9 @@ function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCR
   })
   registries.push(registry)
   const events: AgentEvent[] = []
-  const session = registry.start(repo, undefined, (_id, event) => events.push(event), undefined, undefined, undefined, vendor)
+  const session = registry.start(repo, resume, (_id, event) => events.push(event), undefined, undefined, undefined, vendor)
   /** What the driver gave its agent, message by message. */
-  const sent = (): string[] => (vendor === 'claude' ? [...claudeTexts] : codexTurnTexts(log))
+  const sent = (): string[] => (vendor === 'claude' ? [...claudeTexts] : codexTurnTexts(log).slice(codexBefore))
   const results = (): number => events.filter((event) => event.type === 'result').length
   /** Sends and waits for the turn's end. */
   const turn = async (send: () => void): Promise<void> => {
@@ -494,6 +501,55 @@ describe.each(['claude', 'codex'] as const)('Send as is of the input field (worf
     await h.turn(() => h.session.send(`rotate ${KEY}`, [], { override: { level: 'secrets', mode: 'mask' } }))
     expect(h.sent()[0]).toContain(`rotate ${MASKED_KEY}`)
     expect(h.sent()[0]).toContain(MODEL_LINE)
+  })
+})
+
+describe.each(['claude', 'codex'] as const)('the line for the model after a restart (worfy-polish ticket 306) on %s', (vendor) => {
+  /** The Vendor's id of the Session, once it has closed: what a Resume names. */
+  function closed(h: Harness): string {
+    const id = h.session.sdkId
+    if (id === null) throw new Error('the Session has no id yet')
+    h.registry.closeAll()
+    return id
+  }
+  const again = (id: string): Harness => harness(vendor, SECRETS, SCRIPT, id)
+  const field = (h: Harness): NonNullable<ReturnType<Harness['session']['inputMasking']>> => {
+    const masking = h.session.inputMasking()
+    if (masking === null) throw new Error('the Session masks nothing')
+    return masking
+  }
+
+  it.each([
+    ['a paste', (h: Harness) => field(h).masker.paste(`rotate ${KEY}`, field(h).id), `rotate ${MASKED_KEY}`],
+    ['Mask on a selection', (h: Harness) => `ask ${field(h).masker.maskPiece('Nightjar', field(h).id)}`, 'ask ‹SECRET_1›'],
+  ])('%s of before the restart: the first message with a placeholder has the line, the preview too, and no later one', async (_what, mask, draft) => {
+    const before = harness(vendor, SECRETS)
+    await before.turn(() => before.session.send('hello, nothing hidden here'))
+    expect(mask(before)).toBe(draft)
+
+    const h = again(closed(before))
+    expect(field(h).masker.preview(draft, field(h).id)).toBe(`${draft}\n\n${MODEL_LINE}`)
+    await h.turn(() => h.session.send(draft))
+    await h.turn(() => h.session.send(`and ${draft}`))
+    expect(h.sent()).toEqual([`${draft}\n\n${MODEL_LINE}`, `and ${draft}`])
+
+    const last = again(closed(h))
+    expect(field(last).masker.preview(draft, field(last).id)).toBe(draft)
+    await last.turn(() => last.session.send(draft))
+    expect(last.sent()).toEqual([draft])
+  })
+
+  it('a new Session, whose table goes under the id of its Vendor after the first message had the line, gets it once', async () => {
+    const before = harness(vendor, SECRETS)
+    await before.turn(() => before.session.send(`deploy with ${KEY}`))
+    expect(before.sent()).toEqual([`deploy with ${MASKED_KEY}\n\n${MODEL_LINE}`])
+    // A value found later is saved with the rest.
+    field(before).masker.paste(NPM_KEY, field(before).id)
+    expect(before.table().valueOf('‹API_KEY_2›')).toBe(NPM_KEY)
+
+    const h = again(closed(before))
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    expect(h.sent()).toEqual([`and again ${MASKED_KEY}`])
   })
 })
 
