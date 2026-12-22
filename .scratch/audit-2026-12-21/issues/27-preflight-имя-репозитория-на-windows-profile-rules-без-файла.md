@@ -1,7 +1,8 @@
 # 27 — `preflight` находит имя репозитория в пути Windows; `profile --rules` без `rules.md` описан
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T04:41Z
+Branch: audit-2026-12-21-27
 Blocked by: 16
 Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находки harness-bin-5, harness-bin-4
 
@@ -39,3 +40,12 @@ Source: [spec.md](../spec.md), раздел «Bin-ы Harness», находки h
 - `harness/bin/preflight` — имя репозитория из `repo_root`
 - `harness/bin/profile` — header, `--rules`
 - `harness/bin/tests/preflight.test.sh`, `harness/bin/tests/profile.test.sh` — test-ы
+
+## Итог
+
+- `preflight` берёт имя репозитория как последнюю часть `repo_root` и по `/`, и по `\`: `layout.repos.<name>.default_branch` находится
+  и для пути Windows.
+- `profile --rules` ведёт себя, как раньше: без `rules.md` — exit 0, пустой stdout, строка в stderr. Header называет это рядом с
+  exit 4 для `--field`; поведение теперь держит `profile.test.sh`.
+- `harness/profiles/README.md` описывает `--rules` прежней короткой строкой: файл вне «Где в коде».
+- gate fast локально не запускался (решение Orchestrator-а): полный набор — `ci-ok`.

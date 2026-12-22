@@ -154,6 +154,15 @@ out="$(cd "$T/m/bare" && CLAUDE_GATE_CONFIG="$T/m.json" CLAUDE_SESSION_ID= node 
 [ "$rc" -eq 1 ] && [[ "$(printf '%s\n' "$out" | tail -1)" == "BLOCKED: "*"no ref origin/main"* ]] \
     && ok "worktree.base null, no origin/HEAD, no layout.repos -> origin/main (BLOCKED here)" \
     || bad "no hint for the base: exit $rc, out: ${out:0:500}"
+# The root as profile prints it on Windows, with backslashes: the repository's name is still its last part, so
+# layout.repos gives the base. A stand-in profile prints that root; git runs in the repository on disk.
+git -C "$T/m/bare" update-ref refs/remotes/origin/dev HEAD
+printf '%s\n' 'console.log(JSON.stringify({ worktree: { base: null }, layout: { repos: { worfy: { default_branch: "dev" } } }, _resolved: { repo_root: "C:\\work\\worfy", mode: "full" } }))' \
+    >"$T/win-profile.cjs"
+out="$(cd "$T/m/bare" && PREFLIGHT_PROFILE_BIN="$T/win-profile.cjs" CLAUDE_GATE_CONFIG="$T/m.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | tail -1)" = GO ] && [[ "$out" == *"origin/dev: "* ]] \
+    && ok "repo_root C:\\work\\worfy, layout.repos.worfy.default_branch dev -> base origin/dev, GO" \
+    || bad "Windows repo_root: exit $rc, out: ${out:0:500}"
 
 # 4d. Silent mode: the ADR numbers are counted from the files of the ADR directory in
 # the Workflow folder, not from git ls-tree of branches; a duplicate number there is BLOCKED, exit 1.
