@@ -18,18 +18,20 @@ they do not lift and where the owner manages them. The decision behind them is
 | Source | `typed`: typed by the owner; `question`: saved from a question of the agent; `repeat`: accepted by the store, but nothing in worfy saves one |
 
 **The text.** One line of plain text, from 3 to 120 characters once the spaces at both ends are trimmed. A text with a
-line break (one at either end too), a tab, another control character or an invisible format character (a bidi
-override, a zero-width space, a byte order mark, a tag character) is refused, and so is an empty one. A refusal says why,
-and nothing is saved.
+line break (one at either end too), a tab, another control character or an invisible format character (a bidi override,
+a zero-width space, a byte order mark, a tag character) is refused, and so is an empty one. So is a text with a
+placeholder of [Masking](masking.md) in it, such as `‹EMAIL_1›`: it stands for a value of one Session and means nothing
+in another. A Habit saved with one before this check stays and is still sent. A refusal says why, and nothing is saved.
 
 **The limit.** A Session takes at most 10 enabled Habits: those of its Project and those of every Project together. A
 Habit that would make an eleventh, added enabled or turned on, is refused with the reason, which names the Project by
 its name: turn one off or remove it first. A Habit of every Project counts against each Project, so it is refused when
-any Project already has 10, and the refusal names that Project, which may be another one than the Session's. A
-disabled Habit is always accepted. A Project removed and added back keeps its Habits, and the check did not count it
-while it was away: when it comes back with more than 10 enabled, a message gets only the first 10 in the order below, and
-the list shows them all. As long as more than 10 are enabled, a new text or a new scope for an enabled Habit is refused
-too; turning one off and removing one are not.
+any Project already has 10, and the refusal names that Project, which may be another one than the Session's. A disabled
+Habit is always accepted. A Project removed and added back keeps its Habits, and the check did not count it while it was
+away: when it comes back with more than 10 enabled, a message gets only the first 10 in the order below, and the list
+shows them all. Only one more is refused then: a new text for an enabled Habit is saved, and which Habits a message gets
+does not change with it. A new scope for an enabled Habit is refused only when it would make one more in a Project that
+already has 10.
 
 **The order.** The Habits of every Project come first, then those of the Project, each group in the order they were
 created.
@@ -62,7 +64,8 @@ worfy read stays where it is: the list cannot be shown, and a message goes witho
 
 ### Implementation
 
-- `src/shared/habits.ts`: the shape of a Habit, the rules of its text and the limit of 10 enabled.
+- `src/shared/habits.ts`: the shape of a Habit, the rules of its text, the limit of 10 enabled, and `messageHabits`,
+  which of the enabled ones a message gets: main and the chip both ask it.
 - `src/main/habits/store.ts`: the store over both files, read again on each call, with the limit and its refusals. A
   Session reads its list through `sessionHabitsOf` ([below](#habits-in-a-message)). Its writes are called only by the IPC
   handlers below, and no other module names the files.
@@ -94,11 +97,12 @@ Codex thread is told so.
 Session's table: a value of a detected category or a word of the Project's own list in a Habit reaches the model as its
 placeholder. The chip shows the text as it is saved.
 
+**Which Project.** The one whose root holds the Session's folder; for a folder outside every root, the one whose
+repository it is a git worktree of, wherever that worktree lies. A separate clone of the repository is not the Project.
+
 **Who gets none.**
 
 - A Session in no Project, and a Session whose Project was removed from the list (its Habit file is not read).
-- A Session whose folder is not inside the Project's root, such as a git worktree next to it: the Project is found by the
-  folder alone. The chip under its input field still counts the Project's Habits.
 - A Subagent of a Claude Session: it has its task from the Session's agent.
 - A side question (`/btw`).
 - worfy's one-shot requests: the draft of a Habit or of a Project's profile, a Code story, the terminal's AI, the narrator.
@@ -119,11 +123,11 @@ Nor does a Habit force the model: it may still stop and ask. The wording decides
 **A file edited by hand.** The Habit files lie in worfy's data folder, where a hand edit or an agent could write a text
 the store's own checks would refuse. Before a message, the first 10 enabled Habits are taken, and one whose text is not
 one line of 3 to 120 characters is then left out, with a line in the log that has its id and the reason, never its text.
-The chip counts it all the same. A valid text goes to the model whoever wrote it. The guard of the Harness covers the
-data folder: an agent's write there is refused in a Session no person is at and in every Codex Session, and asked of the
-person in a manual Claude Code Session. It reads a command by its words, so a script that writes the file itself passes
-([Hooks](skills-agents-and-hooks.md#hooks)). worfy does not watch the files: the next message reads such an edit, and an
-open chip shows it once its popover is opened again.
+The chip does not count it, and its row in the popover says so. A valid text goes to the model whoever wrote it. The
+guard of the Harness covers the data folder: an agent's write there is refused in a Session no person is at and in every
+Codex Session, and asked of the person in a manual Claude Code Session. It reads a command by its words, so a script
+that writes the file itself passes ([Hooks](skills-agents-and-hooks.md#hooks)). worfy does not watch the files: the next
+message reads such an edit, and an open chip shows it once its popover is opened again.
 
 **In the chat.** A Claude Session's transcript keeps the Habits a message got as the context of a `UserPromptSubmit`
 hook, next to the owner's message, not in it. Reopened, the chat shows it as a folded hook row, «UserPromptSubmit
@@ -159,7 +163,9 @@ none of it.
 ### Implementation
 
 - `src/main/agent/app-registry.ts`: `sessionHabitsOf`, the one seam both Vendors read the Habits through: the Project
-  by the Session's folder among the Projects the Machine lists now, the first 10 enabled, the text check and its log line.
+  by the Session's folder among the Projects the Machine lists now (`projectOfFolder`, which `appSessionMasking` asks too,
+  so a Habit is masked by the Project it came from; the worktree's own git files say which repository it is of), the
+  Habits `messageHabits` picks, and the log line of one it refuses.
 - `src/main/agent/session.ts`: every process of a Session reads its Habits at each prompt (`SessionStart.habits` in
   `src/main/vendors/session.ts`).
 - `src/main/vendors/claude/options.ts`: `habitHooks`, the `UserPromptSubmit` hook; one-shot requests
@@ -177,13 +183,14 @@ none of it.
 ### Behaviour
 
 **The chip.** Under the input field of a Session, at the end of the Model, Effort and Permissions pickers, a chip reads
-«Habits · N»: N counts the enabled Habits the Session's Project sees, its own and those of every Project, and is at
-most 10, as many as a message gets. Until the list is read, and when it cannot be, «—» stands for the number. Where the
-line is too narrow for the pickers' captions, the chip's caption «Habits ·» goes together with «Permissions», and the
-number stays; the tooltip says what a Habit is, and the button's name is «Habits: N enabled». The count follows a change
-made elsewhere at once: in another window, through **Don't ask this again**, or a Habit of every Project changed from a
-chip of another Project. The chip is not there while no Session runs, for a Session without a Project, in a Product
-Session, whose field has no pickers, nor in a window of a Linked machine.
+«Habits · N»: N is the number of Habits a message gets, those of the Session's Project and those of every Project: at
+most 10, and without an enabled one whose text was made unfit in the file by hand. Until the list is read, and when it
+cannot be, «—» stands for the number. Where the line is too narrow for the pickers' captions, the chip's caption «Habits
+·» goes together with «Permissions», and the number stays; the tooltip says what a Habit is, and the button's name is
+«Habits: N enabled». The count follows a change made elsewhere at once: in another window, through **Don't ask this
+again**, or a Habit of every Project changed from a chip of another Project. The chip is not there while no Session
+runs, for a Session without a Project, in a Product Session, whose field has no pickers, nor in a window of a Linked
+machine.
 
 **The popover.** A press on the chip opens a popover over it with every Habit the Project sees, in the order above.
 Each row has:
@@ -194,19 +201,21 @@ Each row has:
 - the scope, **This Project** or **All Projects**: a press moves the Habit, and one moved from **All Projects** to **This
   Project** leaves the other Projects;
 - **Remove** (×);
-- for an enabled Habit past the first 10 (a Project removed and added back, see the limit above), a muted row with the
-  note «not sent: over 10»: the message does not get it.
+- for an enabled Habit the message does not get, a muted row with a note: «not sent: over 10» past the first 10 (a Project
+  removed and added back, see the limit above), «not sent: bad text» for a text written into the file by hand that the
+  store would refuse, with the reason in the row's tooltip.
 
 The head of the popover shows how many Habits a message gets out of 10.
 
 Below the list, the field **+ New habit** adds a Habit of this Project with Enter; an empty field adds nothing. A
 counter beside it shows the characters typed out of 120, and neither this field nor a Habit's text takes a 121st
-character (counted in Unicode code points, so most emoji count as one). A draft from a question (below) may be longer:
-the field then takes only edits that shorten it. When the store refuses a change, such as a text that is too short or an
-eleventh enabled Habit, its reason shows as text at the bottom of the popover and the field keeps what was typed. While
-a change is on its way to the store, another press (a second Enter, a second click of a switch) sends nothing; after an
-added Habit the field is cleared only if it still holds the text that was sent. Esc closes the popover; a text left in
-**+ New habit** is there when it opens again, until another Session is shown.
+character (counted in Unicode code points, so most emoji count as one). A draft from a question (below), or a text
+written into the file by hand, may be longer: the field then takes only edits that shorten it. When the store refuses a
+change, such as a text that is too short or an eleventh enabled Habit, its reason shows as text at the bottom of the
+popover and the field keeps what was typed. While a change is on its way to the store, another press (a second Enter, a
+second click of a switch) sends nothing; after an added Habit the field is cleared only if it still holds the text that
+was sent. Esc closes the popover; a text left in **+ New habit** is there when it opens again, until another Session is
+shown.
 
 **Add habit….** The Command palette command «Add habit…» shows the Session view and opens the same popover with the
 focus in the **+ New habit** field. Without a running Session of the Project in the Session view, the command says so
@@ -258,15 +267,20 @@ draft is the question itself, on one line, for the owner to rewrite. So it is wh
 minute, or Claude Code is not there, and for a question or an answer longer than 20,000 characters.
 
 **Saving.** The Session view shows, and the chip's popover opens with the draft in its **+ New habit** field and the
-focus in it, whatever view the owner has gone to meanwhile; the draft replaces a text typed in the field before. Nothing
-is saved until the owner presses Enter there; closing the popover saves nothing. Saved, the Habit belongs to this Project
-and its source is `question`; a Habit typed after it, or after the field was emptied, is `typed` again. When no chip of
-the Project is on the page any more as the draft arrives, because a Session of another Project or a Product Session is
-shown, the draft is dropped without a word.
+focus in it, whatever view the owner has gone to meanwhile. A draft never replaces a text the field holds: it then
+stands under the field with **Use draft**, which puts it in the text's place, and **Discard**, until the owner presses
+one of them, also after that text was saved. Nothing is saved until the owner presses Enter there; closing the popover
+saves nothing. Saved, the Habit belongs to this Project and its source is `question`; a Habit typed after it, or after
+the field was emptied, is `typed` again. When no chip of the Project is on the page any more as the draft arrives,
+because a Session of another Project or a Product Session is shown, the draft waits: a toast that stays until it is
+closed shows it and says that it is not saved, and the popover opens with it once a running Session of the Project is
+shown in the Session view. **Discard draft** in the toast drops it; closing the toast does not. A waiting draft lives as
+long as the window.
 
 **Masked values.** The request does not go through the Session's [Masking](masking.md). The agent's question holds the
-placeholders the agent wrote, such as `‹EMAIL_1›`, and one may come into the draft: it means a value of that Session only,
-so the owner replaces it before saving. The owner's answer goes into the request as it was given.
+placeholders the agent wrote, such as `‹EMAIL_1›`, and one may come into the draft: it means a value of that Session
+only, so the store refuses the draft while one stands in it: the popover names it and says why, and the owner writes
+what it stands for instead. The owner's answer goes into the request as it was given.
 
 ### How it works
 
@@ -286,5 +300,6 @@ question.
   runs it as the request's model.
 - `src/renderer/session/DontAskAgain.tsx`: the action; `src/renderer/session/asking.ts`: which message asks;
   `src/renderer/session/QuestionCard.tsx` and `src/renderer/session/Transcript.tsx` draw it.
-  `src/renderer/session/habits-asks.ts`: `openHabitDraft()`, which opens the chip of the Project with the draft.
+  `src/renderer/session/habits-asks.ts`: `openHabitDraft()`, which keeps the draft until the chip of the Project takes it
+  or the owner discards it.
 - Tests: `test/contract/habits-propose.test.ts`, `test/unit/habits-dont-ask.test.tsx`.

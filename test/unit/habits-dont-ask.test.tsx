@@ -404,6 +404,19 @@ describe('the draft', () => {
     expect(writes()).toEqual([{ channel: 'habits.add', input: { projectId: PROJECT, text: DRAFT, scope: 'project', source: 'question' } }])
   })
 
+  it('that waits beside another one does not replace it: the older fills the field, the newer stands under it', async () => {
+    const { openHabitDraft } = await import('../../src/renderer/session/habits-asks')
+    expect(openHabitDraft(PROJECT, 'The first draft.').opens).toBe(false)
+    openHabitDraft('p2', 'A draft of another Project.')
+    openHabitDraft(PROJECT, 'The second draft.')
+    const { setView } = await import('../../src/renderer/session/navigation')
+    setView('session')
+    await mount([])
+    await settle()
+    expect(newField().value).toBe('The first draft.')
+    expect(screen.getByTestId('habit-draft').textContent).toContain('The second draft.')
+  })
+
   it('that waits goes with «Discard draft» of its toast', async () => {
     const { toasts, pressToastAction } = await import('../../src/renderer/toast/toasts')
     hold = true

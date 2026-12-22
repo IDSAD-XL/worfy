@@ -45,7 +45,8 @@ it is.
 into the input field, sent by a Card, by Autopilot, by the Orchestrator or from a Linked machine, for Claude Code and
 Codex alike. An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never
 written. A text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice:
-its real values never go. A Session whose folder is in no Project is not masked.
+its real values never go. A Session whose folder is in no Project is not masked; a git worktree of a Project is in it,
+wherever the worktree lies.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
