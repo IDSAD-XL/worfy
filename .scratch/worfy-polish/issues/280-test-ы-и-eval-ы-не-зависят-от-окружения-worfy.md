@@ -23,6 +23,7 @@ Source: review PR #3237, #3240 и #3241, 2026-12-22
 
 - [ ] `status-by-app-env` зелёный с `WORFY_STATUS_BY_APP=1` в окружении.
 - [ ] Test: eval child не получает `WORFY_ASSIST_SOCKET`, `WORFY_ASSIST_TOKEN` и `GIT_CONFIG_PARAMETERS`.
+- [ ] Поиск в `eval-session-variables.test.ts` видит и `??=`, `||=`.
 - [ ] `session-node-drop` ждёт картинку, а не только chip; `--repeats 9` зелёный.
 - [ ] Два install test-а не копируют `evals`; время до и после — в «Итоге».
 - [ ] CI PR-а зелёный.
