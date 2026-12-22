@@ -26,9 +26,11 @@ audit-2026-12-21/03 (PR #3222), test-ы и `docs/features/vendors.md` есть. 
 
 - [ ] Test: карточка запроса сети называет host и протокол, с командой и без неё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · 1b8d90b0bd33efd14f276e3b6f89f4aaffb313f9
 - [ ] Test: имя файла с переводом строки и с U+202E показано одной строкой, скрытые символы видны как `\uXXXX`; то же
       для пути, куда переносят.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · 1b8d90b0bd33efd14f276e3b6f89f4aaffb313f9
 - [ ] Test: уведомление о переносе файла называет новый путь, хотя бы его конец.
 - [ ] Test: результат переноса в transcript называет оба пути.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
@@ -50,6 +52,8 @@ audit-2026-12-21/03 (PR #3222), test-ы и `docs/features/vendors.md` есть. 
 - Скрытые символы показывает одна функция, `src/shared/visible.ts`: `visible` — для имени в одну строку, `visibleLines` —
   для команды и JSON, где табуляция и перевод строки остаются. Её применяют карточка (файлы, оба пути переноса, папка,
   host, заголовок, команда, JSON, кнопка «Always allow in <folder>») и результат правки в transcript.
+- Список файлов карточка рисует только для `fileChange`; удаляемые файлы названы ещё раз строкой `Deletes: …`. Описание
+  запроса, оставленного владельцу, host не повторяет: его называет карточка.
 - Результат переноса в transcript — `update <откуда> → <куда>` (`src/main/vendors/codex/items.ts`, `changeLine`).
 - Перенос файла в папку Card записывает Session последним редактором Card, как запись в неё
   (`src/main/vendors/codex/mcp.ts`, `writtenPaths`).

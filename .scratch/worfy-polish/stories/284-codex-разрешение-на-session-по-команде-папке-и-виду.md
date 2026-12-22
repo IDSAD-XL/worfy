@@ -41,10 +41,11 @@ export const visibleLines = (text: string): string => text.replace(HIDDEN_IN_LIN
 
 ## 3. Имя файла — всегда одна строка
 
-Code: `src/renderer/session/PermissionCard.tsx:201-211` · key lines: 208
+Code: `src/renderer/session/PermissionCard.tsx:206-217` · key lines: 207, 214
 
 ```ts
-function filesOf(input: unknown): string[] | null {
+function filesOf(toolName: string, input: unknown): string[] | null {
+  if (toolName !== 'fileChange') return null
   const changes = fields(input)?.changes
   if (!Array.isArray(changes) || changes.length === 0) return null
   const files = changes.map((change) => {
@@ -57,7 +58,8 @@ function filesOf(input: unknown): string[] | null {
 }
 ```
 
-- Что делает: строка на изменение, при переносе — оба пути через стрелку, скрытые символы раскрыты в обоих.
+- Что делает: строка на изменение, при переносе — оба пути через стрелку, скрытые символы раскрыты в обоих. Только для
+  `fileChange`: инструмент MCP-сервера с полем `changes` показан целиком как JSON.
 - Почему здесь: ticket называет `filesOf` в `src/renderer/session/PermissionCard.tsx`.
 - Без него: имя с переводом строки показывает файл, которого в запросе нет.
 - Требование: [Готово, когда](../issues/284-codex-разрешение-на-session-по-команде-папке-и-виду.md#готово-когда)
@@ -83,7 +85,8 @@ Code: `src/main/vendors/codex/approvals.ts:90-96` · key lines: 94
 - Без него: у запроса без команды host виден только внутри идентификатора запроса.
 - Требование: [Готово, когда](../issues/284-codex-разрешение-на-session-по-команде-папке-и-виду.md#готово-когда)
 - Риски и пробелы test-ов: карточка проверена на том же `input`, что отдаёт `approvalAsk`, но двумя отдельными test-ами. Без
-  команды ввод остаётся JSON-ом, и host стоит в нём ещё раз.
+  команды ввод остаётся JSON-ом, и host стоит в нём ещё раз. Описание запроса, оставленного владельцу, host больше не
+  повторяет (`parkedCard`).
 
 ## 5. Результат переноса называет оба пути
 
@@ -135,7 +138,8 @@ function writtenPaths(event: Extract<AgentEvent, { type: 'tool_use' }>): string[
 - `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts test/contract/codex-session-mcp.test.ts --repeats 9` —
   exit 0; до правки новые test-ы были красными.
 - Mutants: сеть только с командой (в карточке и в `approvalAsk`), новый путь без `visible`, `\r\n` как скрытый символ,
-  обратное условие `move_path`, `writtenPaths` без нового и без старого пути — каждый даёт красный test.
+  старый путь без `visible`, обратное условие `move_path`,
+  обратное условие удаления, host снова в описании, `writtenPaths` без нового и без старого пути — каждый даёт красный test.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный набор гоняет CI.
 
 ## Проверить себя
