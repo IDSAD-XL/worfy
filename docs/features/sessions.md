@@ -232,8 +232,9 @@ forgotten. The next message starts a new process that continues the same convers
 the new one starts only after it exits, or after the SIGKILL that worfy sends it 7.5 seconds after the message; the
 message waits for the new process. If that process does not start, or dies before it begins the turn, the message goes back
 to the front of the queue, held, although the chat shows it as sent; Restart does the same with a message whose turn never
-began. worfy does not send it again by itself. In an unattended Session (an Autopilot or a scheduled run) it does not go to
-the queue: a notice line says that it was not sent again, and the run decides what follows. The same notice stands for worfy's own message ("continue"): it is not left in the queue. An
+began. worfy does not send it again by itself. The same holds for a person's message in an Autopilot run: it stands in the
+Session the person gets back after the run. worfy's own message ("continue", the Wave command of an Autopilot run) is not left
+in the queue: a notice line says that it was not sent again. An
 Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue. An Orchestrator whose saved
 conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them.

@@ -72,7 +72,8 @@ passed with no new turn. A message sent during the wait makes it longer. A held 
 the agent or a restart of worfy) counts too, and no turn empties it by itself: the run waits until the person presses
 "Send queued" or removes the messages with × in the chip "N queued", or presses **Start now**, which keeps them for the
 person's Session after the run. Then the checks above run again: a refusal at this moment stops the run with
-`start-refused` and the reason, in the journal and as a notice in the Session that asked from a chat. keep-awake starts
+`start-refused` and the reason, in the journal and as a notice in the Session that asked from a chat; a run continued
+after a restart of the app [stays cut off](autopilot-faults.md#after-a-restart-of-the-app) instead. keep-awake starts
 only with the real start. **Stop** (and Force stop) on a waiting run cancels it: `start-cancelled`, the Orchestrator
 untouched. **Start now** (channel `autopilot.startNow`) does not wait: it stops the Orchestrator's turn and background
 tasks, journals them as `tasks-killed` with the reason `start-now`, and starts the run at once. The checks above run
@@ -379,6 +380,7 @@ same PR tracker as the PR badges. The tracker limits `gh` for both together: one
 | `src/main/autopilot/power.ts` | `KeepAwake`, over Electron's `powerSaveBlocker`. |
 | `src/main/autopilot/origin.ts` | The key of remote `origin`. |
 | `src/main/link/autopilot-runs.ts` | The question about runs between Linked machines, two service messages of the link. |
+| `src/main/link/first-connection.ts` | The wait for the first connection of the Linked machines, before a run cut off by a restart goes on by itself. |
 | `src/main/autopilot/harness-drift.ts` | Whether the Harness in `main` is newer than this build's. Read-only: no `git fetch`. Packaged builds only. |
 | `src/main/mcp/browser-server.ts` | What a Session in Autopilot may do with a Browser. |
 | `src/main/ipc/card-api.ts` | The refusal of a Card's `session.ask` to an unattended Session. |
