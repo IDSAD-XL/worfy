@@ -32,8 +32,11 @@ MCP-серверы canvas, mind map и browser уже спрашивают ко�
 ## Готово, когда
 
 - [ ] Test: Session в worktree вне корня берёт account и Limits своего Project-а.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder-places.test.ts --repeats 9` exit 0 · mac - · 0f67ef95ae29c302eeb6eafb7355ee7eb949be7e
 - [ ] Test: на каждое изменённое место; mutant «поиск только по пути» красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder-places.test.ts test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 0f67ef95ae29c302eeb6eafb7355ee7eb949be7e
 - [ ] Test: папка удалённого worktree стала другим репозиторием — Project не прежний.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-of-folder.test.ts test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 0f67ef95ae29c302eeb6eafb7355ee7eb949be7e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
