@@ -79,13 +79,20 @@ describe('closeForGood gives the event loop back while it closes (worfy-polish t
     const log: string[] = []
     const count = 12
     for (let n = 0; n < count; n++) watcher._addPathCloser(`/slow-${n}`, slowCloser(log, `close-${n}`, CLOSE_SLICE_MS / 2))
-    setImmediate(() => log.push('turn'))
+    // One 'turn' entry for every turn of the event loop, until the close is over.
+    let closing = true
+    const turn = () => {
+      log.push('turn')
+      if (closing) setImmediate(turn)
+    }
+    setImmediate(turn)
     await closeForGood(watcher)
+    closing = false
     expect(log.filter((entry) => entry.startsWith('close-'))).toHaveLength(count)
-    // Two closers fill a slice: the event loop gets its turn before the last of them, not after all. It may
-    // come before the first of them: the folder's own handle closes ahead of them and, on a loaded Mac, fills a slice alone.
-    expect(log).toContain('turn')
-    expect(log.indexOf('turn')).toBeLessThan(log.length - 1)
+    // Two closers fill a slice, on a loaded machine too: never more than two of them between two turns. A turn may
+    // come before the first one: the folder's own handle closes ahead of them and can fill a slice alone.
+    const runs = log.join(' ').split('turn').map((run) => run.split(' ').filter(Boolean).length)
+    expect(Math.max(...runs)).toBeLessThanOrEqual(2)
     expect(watcher._closers.size).toBe(0)
     await vi.waitFor(() => expect(fsWatches()).toBe(before), { timeout: ms(2000), interval: 10 })
   })
