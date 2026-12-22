@@ -21,7 +21,9 @@ import { enrichSnapshot, parseEpicStatus } from '../../src/main/workflow/reader'
 import { createCardBridge, type BridgeMessage, type CardBridgeBackend, type CardFrame } from '../../src/renderer/canvas/card-bridge'
 import {
   ASK_TEXT_LIMIT,
+  cardDataSchema,
   CARD_DATA_LIMIT_BYTES,
+  jsonByteLength,
   CARD_DATA_LIMIT_LEVELS,
   CARD_OPS,
   CARD_TEXT_LIMIT,
@@ -216,6 +218,52 @@ describe('card bridge protocol: the operations', () => {
     let shared: unknown = 1
     for (let level = 0; level < 300; level += 1) shared = [shared, shared]
     expect(refusal(shared)).toContain('this value has 300')
+  })
+
+  // worfy-polish ticket 288: in memory a value with shared parts is small, its JSON is not (2^100 numbers here).
+  it('data.set: a value whose shared parts make more than 1 MB of JSON is refused at once, one that fits is taken', () => {
+    const doubled = (levels: number, inner: unknown): unknown => {
+      let value = inner
+      for (let level = 0; level < levels; level += 1) value = level % 2 === 0 ? [value, value] : { a: value, b: value }
+      return value
+    }
+    for (const value of [doubled(100, 1), doubled(100, 'text'), { rows: [0, doubled(190, [])] }]) {
+      const started = performance.now()
+      const parsed = parseCardRequest(request('data.set', { value }))
+      expect(performance.now() - started).toBeLessThan(1000)
+      expect(!parsed.ok && parsed.error).toMatch(/Card data is limited to 1048576 bytes of JSON/)
+      expect(cardApi.cardApiDataSet.input.safeParse({ projectId: 'p', cardId: 'c1', value }).success).toBe(false)
+    }
+    const fits = doubled(12, { name: 'shared' })
+    expect(parseCardRequest(request('data.set', { value: fits }))).toMatchObject({ ok: true, request: { args: { value: fits } } })
+  })
+
+  it('jsonByteLength is the length of the JSON in bytes, for any value that fits', () => {
+    const list = Object.assign([1], { toJSON: () => ({ list: [1, undefined] }) })
+    const dated = { at: new Date(0), toJSON(key: string) { return `at ${key}` } }
+    const values: unknown[] = [
+      null, true, false, 0, -0, 1.5, -1e21, 1e-7, Number.NaN, Infinity, '', 'text', 'ж🙂', '"\\\n\u0001\u007f\u2028/', '\ud800', '\udc00\ud800', 'a\ud83db',
+      [], {}, [[]], [{}], [1, [2, 3], 'x'], { a: 1, 'ж"': [null, { b: false }] }, { '': '' }, JSON.parse('{"__proto__":{"a":1}}'), Object.assign(Object.create(null), { a: 1 }),
+      [undefined, () => 1, Symbol('x'), Number.NaN], Object.assign(new Array(3), { 1: 1 }), new Array(5), { a: undefined, b: 1, c: () => 1, d: Symbol('x') }, { a: undefined }, { [Symbol('x')]: 1 },
+      new Date(0), list, dated, { dated, rows: [list, dated] }, { a: { toJSON: () => undefined }, b: [{ toJSON: () => undefined }] }, new Map([[1, 2]]),
+    ]
+    for (const value of values) expect(jsonByteLength(value), JSON.stringify(value)).toBe(new TextEncoder().encode(JSON.stringify(value)).length)
+    for (const nothing of [undefined, () => 1, Symbol('x')]) expect(jsonByteLength(nothing)).toBe(0)
+  })
+
+  it('jsonByteLength stops past the limit: a value that contains itself, a huge one, and one past the stack of a recursive walk', () => {
+    const circle: unknown[] = []
+    circle.push(circle)
+    const around: Record<string, unknown> = {}
+    around.self = { around }
+    for (const value of [circle, around, new Array(4_000_000_000), 'x'.repeat(CARD_DATA_LIMIT_BYTES)]) expect(jsonByteLength(value)).toBeGreaterThan(CARD_DATA_LIMIT_BYTES)
+    expect(cardDataSchema.safeParse(circle).success).toBe(false)
+    let deep: unknown = 1
+    for (let level = 0; level < 100_000; level += 1) deep = [deep]
+    expect(jsonByteLength(deep)).toBe(200_001)
+    // No JSON: the size check passes it on, the schema refuses it.
+    expect(cardDataSchema.safeParse(1n).success).toBe(false)
+    expect(cardDataSchema.safeParse({ a: undefined }).success).toBe(false)
   })
 
   it('finds the origin of a Card address, and nothing in other addresses', () => {

@@ -33,12 +33,64 @@ export type CardOp = (typeof CARD_OPS)[number]
 
 const requestIdSchema = z.string().min(1).max(64)
 
-/** The length of a JSON value's compact form in UTF-8 bytes. */
-export function jsonByteLength(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).length
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+
+const utf8 = new TextEncoder()
+
+/** What JSON.stringify writes for the value `holder` keeps under `key`: the answer of its `toJSON`, if it has one. */
+function jsonOf(value: unknown, key: string): unknown {
+  return isObject(value) && 'toJSON' in value && typeof value.toJSON === 'function' ? (value.toJSON(key) as unknown) : value
 }
 
-const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null
+/** The bytes of a JSON value that is no array or object; undefined for one JSON.stringify leaves out. */
+function leafBytes(value: unknown): number | undefined {
+  // No longer than its JSON: a text past the limit is not worth writing out.
+  if (typeof value === 'string') return value.length > CARD_DATA_LIMIT_BYTES ? value.length + 2 : utf8.encode(JSON.stringify(value)).length
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value).length : 4
+  if (typeof value === 'boolean' || value === null) return String(value).length
+  // A bigint, which JSON.stringify refuses, too: the schema refuses it after this count.
+  return undefined
+}
+
+/**
+ * The length of a JSON value's compact form in UTF-8 bytes, as JSON.stringify writes it; for a value over
+ * CARD_DATA_LIMIT_BYTES, some number over the limit. Counted without writing it: postMessage carries a value with one
+ * part in many places, small in memory and endless as JSON (`x = [x, x]` a hundred times), or a value that contains
+ * itself. Every array and object adds bytes, so the walk ends soon after the limit, and it takes no recursion.
+ */
+export function jsonByteLength(value: unknown): number {
+  const root = jsonOf(value, '')
+  if (!isObject(root)) return leafBytes(root) ?? 0
+  let bytes = 0
+  /** The arrays and objects not counted yet; their order does not change the sum. */
+  const left: object[] = [root]
+  for (let part = left.pop(); part !== undefined && bytes <= CARD_DATA_LIMIT_BYTES; part = left.pop()) {
+    if (Array.isArray(part)) {
+      // The brackets and the commas; an array past the limit by them alone is not walked.
+      bytes += 2 + Math.max(0, part.length - 1)
+      for (let at = 0; at < part.length && bytes <= CARD_DATA_LIMIT_BYTES; at += 1) {
+        const item = jsonOf(part[at], String(at))
+        if (isObject(item)) left.push(item)
+        // `null` stands for an item JSON has no form for, and for a hole.
+        else bytes += leafBytes(item) ?? 4
+      }
+      continue
+    }
+    bytes += 2
+    let members = 0
+    for (const [key, held] of Object.entries(part)) {
+      const member = jsonOf(held, key)
+      const size = isObject(member) ? 0 : leafBytes(member)
+      if (size === undefined) continue
+      if (isObject(member)) left.push(member)
+      // The key and its colon, and the comma after the member before it.
+      bytes += (leafBytes(key) ?? 0) + 1 + size + (members > 0 ? 1 : 0)
+      members += 1
+      if (bytes > CARD_DATA_LIMIT_BYTES) break
+    }
+  }
+  return bytes
+}
 
 /**
  * How many arrays and objects of `root` lie inside one another: 0 for a string, 1 for `[]`, Infinity for a value that
@@ -74,11 +126,12 @@ export type CardData = z.output<typeof jsonSchema>
 /**
  * A Card's own data as it is read: any JSON value up to CARD_DATA_LIMIT_BYTES. A file an older build wrote deeper than
  * CARD_DATA_LIMIT_LEVELS is still the Card's data (worfy-polish ticket 267), and it goes without z.json(): that check is
- * recursive, and in a new process it runs out of stack at a depth it took before the restart.
+ * recursive, and in a new process it runs out of stack at a depth it took before the restart. The size comes first:
+ * z.json() walks a shared part again in every place that holds it, and never leaves a value that contains itself.
  */
 export const cardDataSchema = z
-  .custom<CardData>((value) => levelsOf(value) > CARD_DATA_LIMIT_LEVELS || jsonSchema.safeParse(value).success)
-  .refine((value) => jsonByteLength(value) <= CARD_DATA_LIMIT_BYTES, `Card data is limited to ${CARD_DATA_LIMIT_BYTES} bytes of JSON`)
+  .custom<CardData>((value) => jsonByteLength(value) <= CARD_DATA_LIMIT_BYTES, `Card data is limited to ${CARD_DATA_LIMIT_BYTES} bytes of JSON`)
+  .refine((value) => levelsOf(value) > CARD_DATA_LIMIT_LEVELS || jsonSchema.safeParse(value).success)
 
 /** The data a Card may save: cardDataSchema, and no deeper than CARD_DATA_LIMIT_LEVELS. */
 export const newCardDataSchema = z

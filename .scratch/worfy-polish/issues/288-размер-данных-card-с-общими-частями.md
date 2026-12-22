@@ -1,7 +1,8 @@
 # 288 — Данные Card с общими частями не вешают окно при проверке размера
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T13:35Z
+Branch: worfy-polish/276
 Blocked by: 267
 Source: review PR #3253 (worfy-polish/267), находка вне diff-а, 2026-12-22
 
