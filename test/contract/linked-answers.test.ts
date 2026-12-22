@@ -11,15 +11,20 @@ import type { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import type { RunSubscriber } from '../../src/main/flight-recorder/service'
 import { autopilotHandlers } from '../../src/main/ipc/autopilot'
 import { claudeHomeHandlers } from '../../src/main/ipc/claude-home'
+import { projectPulseHandlers } from '../../src/main/ipc/project-pulse'
 import { runsHandlers } from '../../src/main/ipc/runs'
 import { schedulesHandlers } from '../../src/main/ipc/schedules'
+import { workTrackHandlers } from '../../src/main/ipc/work-track'
 import { setErrorMasking } from '../../src/main/link/caller'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import type { ScheduleStore } from '../../src/main/schedules/store'
+import type { WorkTrackSubscriber } from '../../src/main/work-track/service'
 import type { Span } from '../../src/shared/flight-recorder/spans'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { LiveSession } from '../../src/shared/ipc/claude-home'
+import type { ProjectPulseState } from '../../src/shared/ipc/project-pulse'
 import { applyRunPatch, diffRunView, type RunPatch, type RunView } from '../../src/shared/ipc/runs'
+import type { WorkTrackView } from '../../src/shared/ipc/work-track'
 import { SCHEDULE_REASON_MAX, type Schedule, type ScheduledRun } from '../../src/shared/schedules/schedule'
 import { BY_HAND, callsOf, leaks, maskedSessions, TABLE, TOKEN, type Calls, type MaskedStandIn } from '../masked-sessions'
 import { removeTestTree } from '../remove'
@@ -101,6 +106,94 @@ describe('the live Sessions of a terminal', () => {
   })
 })
 
+describe('the live Sessions of every Project', () => {
+  const session = (sessionId: string, name?: string): LiveSession => ({ pid: 7, sessionId, cwd: repo, status: 'busy', ...(name === undefined ? {} : { name }) })
+  const state = (word: string): ProjectPulseState => ({
+    projects: [
+      { projectId: PROJECT, live: [session(ID, `${word} ${BY_HAND} and ${TOKEN}`), session('of-a-terminal', `${word} kestrel`), session('unnamed')], busy: 3 },
+      { projectId: 'other-1', live: [session('elsewhere', `${word} kestrel`)], busy: 1 },
+      { projectId: 'gone-1', live: [session('nowhere', TOKEN)], busy: 1 },
+    ],
+  })
+  const names = (heard: unknown): (string | undefined)[][] => (heard as ProjectPulseState).projects.map((project) => project.live.map((each) => each.name))
+
+  it('projectPulse.get and projectPulse.changed: a Linked machine gets their names masked, each by its Session or its Project, a window as they are', async () => {
+    const other = join(root, 'other')
+    stand.byCwd.set(repo, { level: 'secrets', ownWords: ['kestrel'] })
+    const send: ((next: ProjectPulseState) => void)[] = []
+    const hub = { subscribe: async (_sender: unknown, listener: (next: ProjectPulseState) => void) => (send.push(listener), state('first')), unsubscribe: () => undefined }
+    const calls = await callsOf(
+      projectPulseHandlers(
+        () => hub as never,
+        () => new Set(),
+        () => stand.sessions,
+        () => [{ id: PROJECT, path: repo }, { id: 'other-1', path: other }],
+      ),
+    )
+    const masked = (word: string) => [[`${word} ‹SECRET_1› and ‹API_KEY_1›`, `${word} ‹WORD_1›`, undefined], [`${word} kestrel`], [NOT_SHOWN]]
+    expect(await tablesRead(async () => expect(await calls.here('projectPulse.get', undefined)).toEqual(state('first')))).toBe(0)
+    const there = await calls.there('projectPulse.get', undefined)
+    expect(names(there)).toEqual(masked('first'))
+    expect(leaks(there)).toEqual([])
+    for (const listener of send) listener(state('next'))
+    expect(calls.heardHere('projectPulse.changed')).toEqual([state('next')])
+    const heard = calls.heardThere('projectPulse.changed')
+    expect(heard.map(names)).toEqual([masked('next')])
+    expect(leaks(heard)).toEqual([])
+  })
+})
+
+describe('the Work track', () => {
+  const at = '2026-03-06T12:00:00.000Z'
+  const fact = (id: string, session: string | null, title: string): WorkTrackView['facts'][number] => ({ id, kind: 'subagent', start: at, end: null, outcome: null, session, source: 'transcript', title })
+  const view = (word: string): WorkTrackView => ({
+    projectId: PROJECT,
+    period: { kind: 'day', start: at },
+    now: at,
+    facts: [fact('a', ID, `${word} ${BY_HAND}`), fact('b', ID, `look for ${TOKEN}`), fact('c', 'closed', `${word} kestrel`), fact('d', null, 'demo #7')],
+    sessions: [{ id: ID, name: `${word} ${TOKEN}`, vendor: 'claude', hidden: false, archived: false }],
+    gaps: [{ source: 'transcript', start: at, end: at, why: `cannot read: kestrel ${TOKEN}` }],
+    summary: { workMs: 0, byEpic: [], prsMerged: 0, runs: 0, gaps: [{ source: 'transcript', start: 0, end: 1, why: [`cannot read: kestrel ${TOKEN}`] }], gapCount: 1, days: [] },
+    loading: [],
+  })
+  const masked = (word: string): WorkTrackView => {
+    const plain = view(word)
+    const why = 'cannot read: ‹WORD_1› ‹API_KEY_1›'
+    return {
+      ...plain,
+      facts: [fact('a', ID, `${word} ‹SECRET_1›`), fact('b', ID, 'look for ‹API_KEY_1›'), fact('c', 'closed', `${word} ‹WORD_1›`), fact('d', null, 'demo #7')],
+      sessions: [{ ...plain.sessions[0]!, name: `${word} ‹API_KEY_1›` }],
+      gaps: [{ ...plain.gaps[0]!, why }],
+      summary: { ...plain.summary, gaps: [{ ...plain.summary.gaps[0]!, why: [why] }] },
+    }
+  }
+  const INPUT = { projectId: PROJECT, period: { kind: 'day', start: at } }
+
+  it('workTrack.read, workTrack.watch and workTrack.changed: a Linked machine gets the names of Sessions and Subagents and the errors masked, a window as they are', async () => {
+    stand.byCwd.set(repo, { level: 'secrets', ownWords: ['kestrel'] })
+    const subscribers: WorkTrackSubscriber[] = []
+    const service = { read: async () => view('read'), watch: async (_project: string, _period: unknown, subscriber: WorkTrackSubscriber) => (subscribers.push(subscriber), { view: view('watch'), live: true }), unwatch: () => true, drop: () => undefined }
+    const calls = await callsOf(
+      workTrackHandlers(
+        async () => service,
+        () => [{ id: PROJECT, path: repo }],
+        () => stand.sessions,
+      ),
+    )
+    expect(await calls.there('workTrack.read', INPUT)).toEqual(masked('read'))
+    expect(await calls.there('workTrack.watch', INPUT)).toEqual({ view: masked('watch'), live: true })
+    expect(
+      await tablesRead(async () => {
+        expect(await calls.here('workTrack.read', INPUT)).toEqual(view('read'))
+        expect(await calls.here('workTrack.watch', INPUT)).toEqual({ view: view('watch'), live: true })
+      }),
+    ).toBe(0)
+    for (const subscriber of subscribers) subscriber.send(view('changed'))
+    expect(calls.heardThere('workTrack.changed')).toEqual([masked('changed')])
+    expect(calls.heardHere('workTrack.changed')).toEqual([view('changed')])
+  })
+})
+
 describe('the state of Autopilot', () => {
   const STATE: AutopilotState = {
     projectId: PROJECT,
@@ -125,6 +218,46 @@ describe('the state of Autopilot', () => {
     const input = { projectId: PROJECT, ...(name === 'start' ? { epic: 'demo' } : name === 'queue' ? { add: 'next' } : name === 'include' ? { epic: 'demo', ticket: 4 } : {}) }
     expect(await calls.there(`autopilot.${name}`, input)).toEqual({ ...STATE, message: 'masked' })
     expect(await calls.here(`autopilot.${name}`, input)).toEqual(STATE)
+  })
+})
+
+describe('the error of a call that names a folder', () => {
+  const projects = [{ id: PROJECT, path: '/demo' }, { id: 'other-1', path: '/other' }]
+  const told = (input: unknown, error: string): string => errorTextForLinked(stand.sessions, projects, input, error)
+
+  beforeEach(() => {
+    stand.byCwd.set('/demo', { level: 'secrets', ownWords: ['kestrel'] })
+    stand.byCwd.set('/other', { level: 'secrets', ownWords: ['osprey'] })
+    // As the app has it: no settings outside every Project.
+    Object.assign(stand.sessions.masking!, { settings: (cwd: string) => stand.byCwd.get(cwd) ?? null })
+  })
+
+  it.each([
+    ['a relative one', { path: 'src/main.ts' }],
+    ['one outside every Project', { cwd: '/elsewhere' }],
+    ['both', { cwd: '/elsewhere', path: 'src/main.ts' }],
+  ])('%s: is masked by every Project in turn', (_name, input) => {
+    const text = told(input, `ENOENT: Kestrel, Osprey and ${TOKEN}`)
+    expect(text).toMatch(/^ENOENT: ‹WORD_\d›, ‹WORD_\d› and ‹API_KEY_\d›$/)
+  })
+
+  it('a folder of a Project beside a relative path: that Project masks it', () => {
+    expect(told({ projectRoot: '/demo', path: 'src/main.ts' }, 'Kestrel and Osprey')).toBe('‹WORD_1› and Osprey')
+    expect(told({ path: '/demo' }, 'Kestrel and Osprey')).toBe('‹WORD_1› and Osprey')
+  })
+
+  it('a live Session is masked by its own table, with a relative path beside it too', () => {
+    stand.byCwd.set(repo, { level: 'secrets' })
+    expect(told({ sessionId: ID, path: 'src/main.ts' }, `no ${BY_HAND}`)).toBe('no ‹SECRET_1›')
+  })
+
+  it('settings that cannot be read show no text', () => {
+    Object.assign(stand.sessions.masking!, {
+      settings: () => {
+        throw new Error('EACCES')
+      },
+    })
+    expect(told({ cwd: '/demo' }, `ENOENT ${TOKEN}`)).toBe(NOT_SHOWN)
   })
 })
 

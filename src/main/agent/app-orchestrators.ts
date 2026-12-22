@@ -38,6 +38,7 @@ import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
+import type { AutopilotPrepareAnswer } from '../../shared/ipc/autopilot-prepare'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import type { Ticket } from '../../shared/workflow/types'
@@ -222,20 +223,36 @@ const savedOrchestrator = (project: StoredProject, isNode: (node: { id: string; 
   return node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
 }
 
+/** What `make` builds for a Linked machine with the texts `quoted` masks by the table of the Orchestrator's Session of `projectId`. */
+function quotingOrchestrator<T>(projectId: string, make: (quoted: (text: string) => string) => T): T {
+  const live = sharedOrchestrators().liveSession(projectId)?.id ?? null
+  const owner = orchestratorOwner(projectId, live, (project) => savedOrchestrator(project, (node) => node.kind === ORCHESTRATOR_KIND))
+  return linkedAnswer(sharedRegistry(), (textsOf) => make((text) => textsOf(owner)((mask) => maskedQuote(mask, text))))
+}
+
+/** What keeps an Orchestrator busy, the description of each background task masked. */
+const busyQuoted = <B extends { tasks: { description: string | null }[] }>(busy: B, quoted: (text: string) => string): B => ({
+  ...busy,
+  tasks: busy.tasks.map((task) => ({ ...task, description: task.description === null ? null : quoted(task.description) })),
+})
+
+/** The facts of the Start Autopilot window as a Linked machine gets them (worfy-polish ticket 290): what the Orchestrator does now, masked. */
+export function autopilotPrepareForLinked(answer: AutopilotPrepareAnswer): AutopilotPrepareAnswer {
+  const { busy } = answer
+  return busy === null ? answer : quotingOrchestrator(answer.project.id, (quoted) => ({ ...answer, busy: busyQuoted(busy, quoted) }))
+}
+
 /**
  * The state of a Project's Autopilot as a Linked machine gets it (worfy-polish ticket 290): why the run stopped, what
  * keeps its Orchestrator busy and the calls without a result, masked by the table of the Orchestrator's Session.
  */
 export function autopilotStateForLinked(state: AutopilotState): AutopilotState {
-  const live = sharedOrchestrators().liveSession(state.projectId)?.id ?? null
-  const owner = orchestratorOwner(state.projectId, live, (project) => savedOrchestrator(project, (node) => node.kind === ORCHESTRATOR_KIND))
-  return linkedAnswer(sharedRegistry(), (textsOf) => {
-    const quoted = (text: string): string => textsOf(owner)((mask) => maskedQuote(mask, text))
+  return quotingOrchestrator(state.projectId, (quoted) => {
     const { busy, unknownSideEffects } = state
     return {
       ...state,
       message: state.message === null ? null : quoted(state.message),
-      ...(busy === undefined ? {} : { busy: { ...busy, tasks: busy.tasks.map((task) => ({ ...task, description: task.description === null ? null : quoted(task.description) })) } }),
+      ...(busy === undefined ? {} : { busy: busyQuoted(busy, quoted) }),
       ...(unknownSideEffects === undefined ? {} : { unknownSideEffects: unknownSideEffects.map((left) => ({ ...left, actions: left.actions.map(quoted) })) }),
     }
   })

@@ -77,7 +77,8 @@ bare `@name` gives no hint.
 
 **In the chat.** The events of a Session carry the placeholders. The Transcript shows the real values in their place,
 with a dashed underline and the placeholder in the tooltip; «As the model saw it» above the log shows the placeholders.
-The values come back after a restart of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
+A question card shows them the same way: the question, its options and the answer, one typed into "Other" too, live and in
+the chat of a Product Session after a restart. The values come back after a restart of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 "Masked values".
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
@@ -97,11 +98,14 @@ Masked there too, each by the table of the Session it is about, else by the Proj
 
 - the Assistant's items;
 - why an Autopilot run stopped, its background tasks and its calls that brought no result;
-- the name of a live Session of a terminal;
+- the name of a live Session of a terminal, in the Sessions of a Project and in the list of Projects of the sidebar;
+- on the Work track the names of Sessions and of their Subagents, and why a source has no data;
+- in the Start Autopilot window what the Orchestrator runs in the background;
 - the prompt of a Schedule, and why a run of it failed, was skipped or waits;
 - a run in the Flight Recorder: why a step ended, its note, the names of agents, checks and scripts;
 - the reason in the notification of a Ticket;
-- the error of a call made from there, such as a Session that did not start.
+- the error of a call made from there, such as a Session that did not start; when the call names a folder of no Project,
+  by every Project in turn.
 
 In what goes there, a value of the Session's table is hidden in another spelling too, with Masking off as well: an email,
 a host, a client's or a person's name in any letter case, a card, a phone or an IBAN with other separators. A spelling
@@ -118,7 +122,10 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   from git and from GitHub, the path of a Ticket through its Stages included: the person opened the Project to that
   Machine, and Masking hides values of texts, not files. A Terminal of the Project opened there shows its output as it
   is. The name of a Schedule: the person wrote it to tell one from another. In a run of the Flight Recorder the ids, the
-  links and the names worfy gives itself: the window finds the steps by them. The list of runs holds no other text.
+  links and the names worfy gives itself: the window finds the steps by them. The list of runs holds no other text. The
+  Canvas with its notes and the titles of its Nodes and Cards, and the Project's settings: the person put them there, and
+  the Linked machine shows and edits the same Canvas. What a one-shot request of worfy's wrote, such as a Code story or
+  the draft of a Profile: no Session holds it. On the Work track the titles of runs, pull requests, gates and Tickets.
 - **A text cut before it was saved.** The journal of a run keeps the first part of a long text, and an Assistant's item
   saved by an earlier version of worfy keeps one line. Half of a value at the cut is no longer known as that value.
 - **A text of no Session.** What names no Session, such as a Ticket, the prompt of a Schedule or an item of the
@@ -167,6 +174,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
 | The Assistant's items, Autopilot, Schedules and the live Sessions of a terminal for a Linked machine | `src/main/ipc/assistant.ts`, `src/shared/assistant/linked.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/ipc/autopilot.ts`, `src/main/ipc/schedules.ts`, `src/main/ipc/claude-home.ts` |
+| The list of Projects, the Work track and the Start Autopilot window for a Linked machine | `src/main/ipc/project-pulse.ts`, `src/main/ipc/work-track.ts`, `src/main/ipc/autopilot-prepare.ts` |
 | A run of the Flight Recorder for a Linked machine | `src/main/flight-recorder/linked.ts`, `src/main/ipc/runs.ts` |
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
@@ -174,7 +182,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
-| Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx` |
+| Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
@@ -185,4 +193,4 @@ the three senders of live events and the views of Sessions in `test/contract/cli
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
 `test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field and the
 boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
-chat in `test/unit/masking-chat.test.tsx`; the built app in `test/e2e/masking.spec.ts`.
+chat in `test/unit/masking-chat.test.tsx`, a question card in `test/unit/question-card.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

@@ -264,9 +264,13 @@ and its source is `question`; a Habit typed after it, or after the field was emp
 the Project is on the page any more as the draft arrives, because a Session of another Project or a Product Session is
 shown, the draft is dropped without a word.
 
-**Masked values.** The request does not go through the Session's [Masking](masking.md). The agent's question holds the
-placeholders the agent wrote, such as `‹EMAIL_1›`, and one may come into the draft: it means a value of that Session only,
-so the owner replaces it before saving. The owner's answer goes into the request as it was given.
+**Masked values.** The request has no [Masking](masking.md) of its own: it carries the question and the answer as the
+agent of the Session has them, with placeholders such as `‹EMAIL_1›` in place of the hidden values. What the owner typed
+into the answer comes back into the draft as the owner's own words, in the window: a Habit is kept on this computer. A
+placeholder the agent wrote, in its question or in the option chosen, may come into the draft as it is: it means a value
+of that Session only, so the owner replaces it before saving. A saved Habit goes to an agent through the Masking of the
+Project: its level, its categories and its own words. A piece that only a Session's own table held,
+such as one hidden by hand, is not known there: put it on the Project's own word list, or out of the Habit.
 
 ### How it works
 

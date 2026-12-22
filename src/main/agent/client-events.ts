@@ -17,6 +17,7 @@
 // goes, with NOT_SHOWN in the text's place. An answer made of many such texts — the Assistant's items, a Run's timeline,
 // the history of a Schedule, the state of Autopilot — goes through linkedAnswer, and the error of a call through
 // errorTextForLinked (ticket 290).
+import { isAbsolute } from 'node:path'
 import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
@@ -225,16 +226,25 @@ export interface NamedProject {
 /** The fields of a call's input that name a folder in a Project. */
 const FOLDER_KEYS = ['projectRoot', 'root', 'cwd', 'path', 'project'] as const
 
+/** Whether the Masking of a Project holds in the folder `path`; so when its settings cannot be read, and the text is then not shown. */
+function inProject(sessions: MaskedSessions, path: string): boolean {
+  try {
+    return sessions.masking === null || sessions.masking.settings(path) !== null
+  } catch {
+    return true
+  }
+}
+
 /**
  * The error of a call from a Linked machine, as it gets it: masked by the Session the call's input names, else by the
- * Project it names. A call that names neither (`schedules.pause`) may fail with a text of any of `projects`: it is masked
- * by each in turn.
+ * Project it names. A call that names neither (`schedules.pause`), or a folder of no Project (a relative one names none),
+ * may fail with a text of any of `projects`: it is masked by each in turn.
  */
 export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
   const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
   const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))
-  const folder = FOLDER_KEYS.map((key) => fields[key]).find((path): path is string => typeof path === 'string' && path !== '')
+  const folder = FOLDER_KEYS.map((key) => fields[key]).find((path): path is string => typeof path === 'string' && isAbsolute(path) && inProject(sessions, path))
   const cwd = project?.path ?? folder ?? null
   const owners: TextOwner[] = cwd !== null || (id !== null && sessions.find(id) !== undefined) ? [{ id, cwd }] : projects.map(({ path }) => ({ id: null, cwd: path }))
   return owners.reduce((text, owner) => textForLinked(sessions, owner, (mask) => maskedQuote(mask, text)), error)

@@ -1,10 +1,11 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { oneLine, PROPOSE_CONTEXT_MAX } from '../../shared/habits'
 import { invoke, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { openHabitDraft, useHabitChipOf } from './habits-asks'
 import { setView } from './navigation'
 import { ProductSessionContext } from './product-session'
+import { unmask, type MaskedValues } from './transcript-view'
 import './dont-ask-again.css'
 
 // «Don't ask this again» (worfy-habits ticket 07; the epic's spec, «What we do», 5): on a question of the agent — its
@@ -33,19 +34,28 @@ export interface DontAskAgainProps {
   answer?: string | null | undefined
   /** What the agent's message said before the question, when it came as a message. */
   context?: string | null | undefined
+  /** The real values behind the placeholders in the owner's own words: put back into the draft, never sent to the model that writes it. */
+  typed?: MaskedValues | undefined
 }
 
-export function DontAskAgain({ projectId, question, answer = null, context = null }: DontAskAgainProps) {
+const NONE: MaskedValues = new Map()
+
+export function DontAskAgain({ projectId, question, answer = null, context = null, typed = NONE }: DontAskAgainProps) {
   const product = useContext(ProductSessionContext)
   const chip = useHabitChipOf(projectId)
   const [drafting, setDrafting] = useState(false)
+  // As main last answered them: the values may come while the draft is written.
+  const words = useRef(typed)
+  useEffect(() => {
+    words.current = typed
+  }, [typed])
   if (product || !chip || projectId == null || windowMachine() !== null || question.trim() === '') return null
   const draft = async (): Promise<void> => {
     if (drafting) return
     setDrafting(true)
     try {
       const result = await invoke('habits.propose', { question, answer: answer !== null && answer.trim() !== '' ? answer : null, ...(context !== null && context.trim() !== '' ? { context: contextEnd(context) } : {}) })
-      if (openHabitDraft(projectId, result.ok ? result.value.text : oneLine(question))) setView('session')
+      if (openHabitDraft(projectId, unmask(result.ok ? result.value.text : oneLine(question), words.current))) setView('session')
     } finally {
       setDrafting(false)
     }

@@ -33,6 +33,7 @@ import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/share
 import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/work-track'
 import type { Period } from '../../src/shared/work-track/facts'
 import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
+import { maskedSessions } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 
 const PROJECT = 'demo-0a1b2c3d'
@@ -810,7 +811,7 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
         held.delete(id)
       },
     }
-    const adapter = await createLinkIpc({ modules: { './work-track.ts': async () => workTrackHandlers(async () => stub) }, isLinked: () => true })
+    const adapter = await createLinkIpc({ modules: { './work-track.ts': async () => workTrackHandlers(async () => stub, () => [{ id: PROJECT, path: base }], () => maskedSessions(base).sessions) }, isLinked: () => true })
     const got: [string, unknown][] = []
     const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: (channel, payload) => got.push([channel, payload]), local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
     peer.setAccess('read')

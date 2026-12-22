@@ -1,4 +1,5 @@
 import { createContext, createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Question } from '../../shared/agent/questions'
 import { PLACEHOLDER } from '../../shared/masking/placeholders'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { hasPreloadBridge, invoke, windowMachine } from '../ipc'
@@ -216,6 +217,12 @@ export function placeholdersIn(texts: Iterable<string>): Set<string> {
   return found
 }
 
+/** Every text of a question card that may hold a placeholder: the questions as the agent wrote them, and their answers. */
+export function questionTexts(questions: readonly Question[], answers: Readonly<Record<string, string>>): string[] {
+  const asked = questions.flatMap(({ question, header, options }) => [question, header, ...options.flatMap(({ label, description, preview }) => [label, description, preview ?? ''])])
+  return [...asked, ...Object.values(answers)]
+}
+
 const MASKED_CLASS = 'w-masked'
 /** The attribute of a shown hidden value that names its placeholder: comments on quotes read the quote back by it (quote-text.ts). */
 export const MASKED_PLACEHOLDER = 'data-placeholder'
@@ -268,15 +275,17 @@ export function rehypeMaskedValues(values: MaskedValues): () => (tree: unknown) 
 /** What the rows of a chat show: the real values (none while «As the model saw it» is on), and the plugin for markdown. */
 export interface MaskingView {
   shown: MaskedValues
+  /** The real values, also while the placeholders are shown: for the person's own words taken elsewhere (a Habit's draft). */
+  values: MaskedValues
   rehypePlugins: (() => (tree: unknown) => void)[] | undefined
 }
 
-export const MaskingContext = createContext<MaskingView>({ shown: NO_VALUES, rehypePlugins: undefined })
+export const MaskingContext = createContext<MaskingView>({ shown: NO_VALUES, values: NO_VALUES, rehypePlugins: undefined })
 
 /** The view for `values`, with the real values shown or, «As the model saw it», the placeholders. */
 export function maskingView(values: MaskedValues, modelView: boolean): MaskingView {
   const shown = modelView ? NO_VALUES : values
-  return { shown, rehypePlugins: shown.size === 0 ? undefined : [rehypeMaskedValues(shown)] }
+  return { shown, values, rehypePlugins: shown.size === 0 ? undefined : [rehypeMaskedValues(shown)] }
 }
 
 /**

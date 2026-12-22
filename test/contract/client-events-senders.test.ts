@@ -399,6 +399,11 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
     const answers = autopilotHandlers(() => ({ state: () => state }) as never)
     expect(await call('link:alpha/1', 'autopilot.state', { projectId: PROJECT }, answers)).toEqual(masked)
     expect(await call(1, 'autopilot.state', { projectId: PROJECT }, answers)).toEqual(state)
+    // What the Start Autopilot window says the Orchestrator does now, on the same table.
+    const { autopilotPrepareForLinked } = await import('../../src/main/agent/app-orchestrators')
+    const facts = { project: { id: PROJECT, name: 'demo' }, busy: state.busy } as unknown as Parameters<typeof autopilotPrepareForLinked>[0]
+    expect(autopilotPrepareForLinked(facts)).toEqual({ ...facts, busy: masked.busy })
+    expect(autopilotPrepareForLinked({ ...facts, busy: null })).toEqual({ ...facts, busy: null })
     // Before its Session runs again: by the table of the one the Node keeps.
     const { autopilotStateForLinked, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
     const { layoutStore } = await import('../../src/main/layout/store')
