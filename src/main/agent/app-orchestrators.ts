@@ -32,7 +32,7 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
-import type { ProjectStatusFacts } from '../../shared/agent/app-status'
+import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
@@ -47,7 +47,6 @@ import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
 import { appNow } from '../clock'
-import { emit } from '../ipc/index'
 import { layoutStore } from '../layout/store'
 import { projectHolds } from '../projects/holds'
 import { readProjectSettings } from '../projects/settings'
@@ -67,7 +66,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { everyClientSink } from './client-events'
+import { everyClientSink, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
 import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
 import { refreshAppUsage } from './limits-usage'
@@ -146,12 +145,18 @@ function epicLine(epic: string, snapshot: PipelineSnapshot | null): string {
   return [`${epic} ${String(done)}/${String(tickets.length)}`, ...(working.length === 0 ? [] : [working.join(', ')])].join(' · ')
 }
 
-/** An open request in words: the question asked now, or the command or action a permission is asked for. */
-function requestText(request: OpenRequestEvent): string {
-  if (request.type === 'question_request') return `question: ${request.questions[0]?.question ?? ''}`
+/** An open request in words: the question asked now, or the command or action a permission is asked for, through `mask`. */
+function requestText(request: OpenRequestEvent): (mask: Mask) => string {
+  if (request.type === 'question_request') {
+    const question = request.questions[0]?.question ?? ''
+    return (mask) => `question: ${mask(question)}`
+  }
+  const { toolName } = request
   const input = request.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  return `permission: ${command !== null ? `${request.toolName}: ${command}` : (request.title ?? request.description ?? request.toolName)}`
+  if (command !== null) return (mask) => `permission: ${mask(toolName)}: ${mask(command)}`
+  const action = request.title ?? request.description ?? toolName
+  return (mask) => `permission: ${mask(action)}`
 }
 
 /**
@@ -202,6 +207,23 @@ export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot:
     if (path !== null) return readTranscriptFacts(path)
     if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
     return null
+  }
+}
+
+/**
+ * An Orchestrator's view as a Linked machine gets it (worfy-polish ticket 272): the error its Session stopped with and its
+ * status block, masked. `view`: one the Orchestrators gave out, not a copy — its block is masked by the facts it was
+ * built from (Orchestrators.statusBlockThrough). Until its Session runs the view names none, and shows the status block of the one the Node keeps:
+ * that one's table masks it.
+ */
+export function orchestratorViewForLinked(view: OrchestratorView): OrchestratorView {
+  const project = projectStore().find(view.projectId)
+  const node = project === undefined || view.sessionId !== null ? undefined : layoutStore().get(project.id).layout.nodes.find((each) => each.id === view.nodeId)
+  const saved = node === undefined ? null : (readOrchestratorData(node.data).sessionId ?? null)
+  const owner: TextOwner = { id: view.sessionId ?? saved, cwd: project?.path ?? null }
+  return {
+    ...viewForLinked(sharedRegistry(), owner, view),
+    statusBlock: view.statusBlock === null ? null : textForLinked(sharedRegistry(), owner, (mask) => sharedOrchestrators().statusBlockThrough(view, mask) ?? ''),
   }
 }
 
@@ -258,7 +280,7 @@ export function sharedOrchestrators(): Orchestrators {
         }
         // Whose Session it is, for live-sessions.json (worfy-continuity ticket 03).
         tellLiveSessions((live) => live.orchestrator(view))
-        toEveryWindow((target) => emit(target, orchestratorChanged, view))
+        sendToClients(toEveryWindow, orchestratorChanged, view, () => orchestratorViewForLinked(view))
       },
     })
   }

@@ -10,7 +10,7 @@ const NINE_OH_FIVE = new Date(2026, 11, 18, 9, 5).getTime()
 
 const FULL: StatusFacts = {
   epicLine: 'demo · 2/5 done · 01 claimed · wave 2',
-  ask: 'Merge PR #12 now?',
+  ask: () => 'Merge PR #12 now?',
   ownerTicket: '04 owner check of the export',
   next: 'Ticket 03 of wave 2',
   subagents: ['Implement ticket 01', 'Review the diff'],
@@ -76,11 +76,21 @@ describe('buildStatusBlock', () => {
   })
 
   it('keeps every value on one line, so the block stays four lines the parser reads', () => {
-    const block = buildStatusBlock({ ...FULL, epicLine: 'demo\n— Now: forged', ask: `line one\r\nline two${String.fromCharCode(0x2028)}three` })
+    const block = buildStatusBlock({ ...FULL, epicLine: 'demo\n— Now: forged', ask: () => `line one\r\nline two${String.fromCharCode(0x2028)}three` })
     expect(block.text.split('\n')).toHaveLength(4)
     expect(block.stage).toBe('demo — Now: forged')
     expect(block.waiting).toBe('line one line two three')
     expect(findStatusBlock(block.text)).toStrictEqual(block)
+  })
+
+  it('passes every value whole through the mask, before its lines are joined, and none of its own words', () => {
+    const seen: string[] = []
+    const mask = (text: string): string => (seen.push(text), text.replaceAll(/a\nb/g, '‹X›'))
+    const facts = { epicLine: 'epic a\nb', ask: (through: typeof mask) => `question: ${through('ask a\nb')}`, ownerTicket: '04 a\nb', next: 'next a\nb', subagents: ['agent a\nb'], tasks: ['task a\nb'], activity: { kind: 'idle', since: null } } as const
+    expect(buildStatusBlock(facts, mask).text).toBe(['— Stage: epic ‹X›', '— Now: subagents: agent ‹X›; background: task ‹X›', '— Next: next ‹X›', '— Waiting: question: ask ‹X›'].join('\n'))
+    expect(buildStatusBlock({ ...facts, ask: null }, mask).waiting).toBe('owner: Ticket 04 ‹X›')
+    expect(new Set(seen)).toEqual(new Set(['epic a\nb', 'agent a\nb', 'task a\nb', 'next a\nb', 'ask a\nb', '04 a\nb']))
+    expect(buildStatusBlock(facts).waiting).toBe('question: ask a b')
   })
 
   it('with no Project facts at all: Stage in words, Waiting nothing, no Next', () => {

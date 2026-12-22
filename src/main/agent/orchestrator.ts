@@ -78,7 +78,7 @@
 // (orchestrator-transcript.ts) until the first one is built.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
-import { buildStatusBlock, NO_PROJECT_FACTS, type ProjectStatusFacts, type SessionActivity } from '../../shared/agent/app-status'
+import { buildStatusBlock, NO_PROJECT_FACTS, type Mask, type ProjectStatusFacts, type SessionActivity, type StatusFacts } from '../../shared/agent/app-status'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import {
   ORCHESTRATOR_HEIGHT,
@@ -382,6 +382,8 @@ export class Orchestrators {
   private readonly entries = new Map<string, Entry>()
   /** The last view of each Orchestrator Node, also after its Session closed. */
   private readonly views = new Map<string, OrchestratorView>()
+  /** The facts the status block of a view was built from; none for a block read from a transcript. */
+  private readonly builtFrom = new WeakMap<OrchestratorView, StatusFacts>()
   private version = 0
 
   constructor(private readonly deps: OrchestratorDeps) {}
@@ -705,6 +707,17 @@ export class Orchestrators {
   }
 
   /**
+   * The status block of `view`, a view this module gave out, with what others wrote in it through `mask` (worfy-polish
+   * ticket 272): a built one built again from its facts, so a text is masked before its lines are joined; one of a
+   * transcript as the model wrote it. Null for a view without a block.
+   */
+  statusBlockThrough(view: OrchestratorView, mask: Mask): string | null {
+    const facts = this.builtFrom.get(view)
+    if (facts !== undefined) return buildStatusBlock(facts, mask).text
+    return view.statusBlock === null ? null : mask(view.statusBlock)
+  }
+
+  /**
    * The Project's Orchestrator opened (open(): its saved session resumed) and its live Session, for the continuation
    * after a restart of worfy (continuity.ts, worfy-continuity ticket 05). Rejects when no Session started.
    */
@@ -724,8 +737,8 @@ export class Orchestrators {
     const entry = this.entries.get(projectId)
     const run = entry?.run
     if (entry === undefined || run === null || run === undefined || !run.current || !this.views.has(entry.nodeId)) return
-    const block = this.builtStatus(entry, run)
-    if (block !== null) this.setView(entry, { ...this.current(entry), statusBlock: block })
+    const facts = this.statusFacts(entry, run)
+    if (facts !== null) this.setView(entry, this.current(entry), facts)
   }
 
   /** The live Session of the Project's Orchestrator when it is open; null otherwise. Opens nothing (worfy-dev-speed ticket 07). */
@@ -999,16 +1012,13 @@ export class Orchestrators {
         // Nothing to show, but a `renamed` event carries the Session's final id.
         break
     }
-    if (STATUS_EVENTS.has(event.type)) {
-      noteStatusEvent(run, event)
-      const block = this.builtStatus(entry, run)
-      if (block !== null) next.statusBlock = block
-    }
-    this.setView(entry, next)
+    const builds = STATUS_EVENTS.has(event.type)
+    if (builds) noteStatusEvent(run, event)
+    this.setView(entry, next, builds ? this.statusFacts(entry, run) : null)
   }
 
-  /** The status block of the Project's facts and the Session's events; null when the facts cannot be read (the block stays). */
-  private builtStatus(entry: Entry, run: Run): string | null {
+  /** The status block's facts: the Project's and those of the Session's events; null when the Project's cannot be read (the block stays). */
+  private statusFacts(entry: Entry, run: Run): StatusFacts | null {
     let project: ProjectStatusFacts
     try {
       project = this.deps.statusFacts?.(entry.projectId) ?? NO_PROJECT_FACTS
@@ -1018,7 +1028,7 @@ export class Orchestrators {
     }
     const subagentIds = new Set(run.subagents.keys())
     const tasks = run.tasks.filter((task) => !subagentIds.has(task.taskId)).map((task) => task.description ?? task.taskType ?? task.taskId)
-    return buildStatusBlock({ ...project, subagents: [...run.subagents.values()], tasks, activity: run.activity }).text
+    return { ...project, subagents: [...run.subagents.values()], tasks, activity: run.activity }
   }
 
   /**
@@ -1185,12 +1195,20 @@ export class Orchestrators {
     return view
   }
 
-  private setView(entry: Entry, view: Omit<OrchestratorView, 'version'>): void {
+  /** `built`: the facts to build the view's status block from; null: the block is the one before, or a transcript's. */
+  private setView(entry: Entry, shown: Omit<OrchestratorView, 'version'>, built: StatusFacts | null = null): void {
     if (entry.cancelled) return
+    const view = built === null ? shown : { ...shown, statusBlock: buildStatusBlock(built).text }
     const before = this.views.get(entry.nodeId)
-    if (before !== undefined && sameView(before, view)) return
+    if (before !== undefined && sameView(before, view)) {
+      // The same line may stand for another text (a line break in place of a space): the newest facts are masked.
+      if (built !== null) this.builtFrom.set(before, built)
+      return
+    }
     this.version += 1
     const next: OrchestratorView = { ...view, version: this.version }
+    const facts = built ?? (before?.statusBlock === view.statusBlock ? this.builtFrom.get(before) : undefined)
+    if (facts !== undefined) this.builtFrom.set(next, facts)
     this.views.set(entry.nodeId, next)
     try {
       this.deps.publish(next)

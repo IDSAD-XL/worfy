@@ -413,7 +413,7 @@ describe('ScheduledRuns: one run', () => {
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     h.session.emit(parked('r1'))
     expect(h.items).toEqual([{ scheduleId: SCHEDULE_ID, name: 'Nightly audit', projectId: 'demo-0001', kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: expect.any(String) }])
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Needs you in demo: Bash waits for your answer', sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Needs you in demo: Bash waits for your answer', sessionId: 'session-1', root: ROOT }])
     h.session.emit(resolved('r1', 'cancelled'))
     h.session.emit(result())
     const line = await ended
@@ -443,7 +443,7 @@ describe('ScheduledRuns: one run', () => {
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     h.session.emit(result({ isError: true, error: 'API Error: 500' }))
     expect((await ended).outcome).toEqual({ kind: 'error', reason: 'API Error: 500' })
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Failed in demo: API Error: 500', sessionId: 'session-1', root: ROOT }])
     expect(h.items).toEqual([])
   })
 
@@ -512,7 +512,7 @@ describe('ScheduledRuns: one run', () => {
     await h.runs.timeOut(SCHEDULE_ID)
     expect(h.session.interrupted).toBe(true)
     expect((await ended).outcome).toEqual({ kind: 'timed-out' })
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1', root: ROOT }])
   })
 
   it('Timed out with a grace: the Session is stopped only after the grace, unless the interrupted turn ends first (ticket 05)', async () => {
@@ -638,7 +638,7 @@ describe('ScheduledRuns: a run that does not start', () => {
     const { line, ended } = await h.runs.afterRestart(SCHEDULE_ID, cut, null)
     expect(line).toMatchObject({ outcome: { kind: 'interrupted' }, endedAt: PLANNED, worktree: WORKTREE })
     expect(await ended).toBe(line)
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1', root: ROOT }])
   })
 
   const cutOff = (more: Partial<ScheduledRun> = {}): ScheduledRun => ({ id: 'c0ffee00-0000-4000-8000-000000000002', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId: 'session-1', nodeId: 'node-1', worktree: WORKTREE, branch: BRANCH, base: 'abc123', pr: null, ...more })
@@ -678,7 +678,7 @@ describe('ScheduledRuns: a run that does not start', () => {
     const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff(), resume)
     expect(resume).not.toHaveBeenCalled()
     expect(line.outcome).toEqual({ kind: 'interrupted' })
-    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1' }])
+    expect(h.notes).toEqual([{ title: 'Nightly audit', body: INTERRUPTED_BODY, sessionId: 'session-1', root: ROOT }])
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
   })
 

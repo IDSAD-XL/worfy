@@ -12,14 +12,23 @@
 //   — Waiting: <an open question or permission request, else a Ticket that waits for the owner, else "nothing">
 //
 // Without a known next step the block has three lines: the app does not guess one.
+//
+// A Linked machine gets the block built again with each value masked (`mask` of buildStatusBlock, worfy-polish ticket
+// 272): a table or a value over two lines cannot be told once its lines are joined, so the block as text is too late.
 import type { StatusBlock } from './status-block'
+
+/** What a reader's texts go through: as they are for a window of this Machine, masked for a Linked machine. */
+export type Mask = (text: string) => string
 
 /** What the app knows about the Project of the Orchestrator (OrchestratorDeps.statusFacts). */
 export interface ProjectStatusFacts {
   /** The `epic-status` line of the Session's Epic: its Wave's, else the current branch's; null with no Epic in play. */
   epicLine: string | null
-  /** The open question or permission request of this Session, as worded for the owner; null when none is open. */
-  ask: string | null
+  /**
+   * The open question or permission request of this Session, as worded for the owner; null when none is open. What the
+   * agent wrote in it goes through `mask` alone, without worfy's own words before it: a table is known by its first line.
+   */
+  ask: ((mask: Mask) => string) | null
   /** A Ticket of the Epic whose `Waits:` names the owner, as "<NN> <title>"; null when none waits. */
   ownerTicket: string | null
   /** The next step when it is known: the next Ticket of the Wave plan, else the first free Ticket of the Epic. */
@@ -69,15 +78,18 @@ function oneLine(value: string | null): string {
   return (value ?? '').replace(/[\r\n\p{Zl}\p{Zp}]+/gu, ' ').trim()
 }
 
-function stageOf(facts: StatusFacts): string {
-  const epic = oneLine(facts.epicLine)
+/** The value masked whole, then put on one line. */
+const shown = (value: string | null, mask: Mask): string => oneLine(value === null ? null : mask(value))
+
+function stageOf(facts: StatusFacts, mask: Mask): string {
+  const epic = shown(facts.epicLine, mask)
   return epic === '' ? NO_EPIC : epic
 }
 
-function nowOf(facts: StatusFacts): string {
+function nowOf(facts: StatusFacts, mask: Mask): string {
   const parts: string[] = []
-  const subagents = facts.subagents.map(oneLine).filter((name) => name !== '')
-  const tasks = facts.tasks.map(oneLine).filter((name) => name !== '')
+  const subagents = facts.subagents.map((name) => shown(name, mask)).filter((name) => name !== '')
+  const tasks = facts.tasks.map((name) => shown(name, mask)).filter((name) => name !== '')
   if (subagents.length > 0) parts.push(`subagents: ${subagents.join(', ')}`)
   if (tasks.length > 0) parts.push(`background: ${tasks.join(', ')}`)
   if (parts.length > 0) return parts.join('; ')
@@ -96,19 +108,22 @@ function nowOf(facts: StatusFacts): string {
   }
 }
 
-function waitingOf(facts: StatusFacts): string {
-  const ask = oneLine(facts.ask)
+function waitingOf(facts: StatusFacts, mask: Mask): string {
+  const ask = oneLine(facts.ask === null ? null : facts.ask(mask))
   if (ask !== '') return ask
-  const ticket = oneLine(facts.ownerTicket)
+  const ticket = shown(facts.ownerTicket, mask)
   return ticket === '' ? NOTHING : `owner: Ticket ${ticket}`
 }
 
-/** The block of the facts: three or four lines with the labels the model writes (status-block.ts). */
-export function buildStatusBlock(facts: StatusFacts): StatusBlock {
-  const stage = stageOf(facts)
-  const now = nowOf(facts)
-  const next = oneLine(facts.next)
-  const waiting = waitingOf(facts)
+/**
+ * The block of the facts: three or four lines with the labels the model writes (status-block.ts), each value but worfy's
+ * own words through `mask`; without one, as they are.
+ */
+export function buildStatusBlock(facts: StatusFacts, mask: Mask = (text) => text): StatusBlock {
+  const stage = stageOf(facts, mask)
+  const now = nowOf(facts, mask)
+  const next = shown(facts.next, mask)
+  const waiting = waitingOf(facts, mask)
   const lines = [`— Stage: ${stage}`, `— Now: ${now}`, ...(next === '' ? [] : [`— Next: ${next}`]), `— Waiting: ${waiting}`]
   return { text: lines.join('\n'), stage, now, next, waiting }
 }

@@ -60,18 +60,6 @@ const TOPIC_TOOLS: ReadonlySet<string> = new Set(MIND_MAP_TOOL_NAMES.map((name) 
 /** The topic of a Product Session that has named none yet. */
 export const NO_TOPIC = 'No topic yet'
 
-/** How many lines of a Product Session's last message its Ask shows. */
-const PRODUCT_LINES = 3
-
-/** The first lines of a message that hold text, on one line. */
-export const firstLines = (text: string): string =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .slice(0, PRODUCT_LINES)
-    .join(' ')
-
 /** What the hub folded of a Product Session's events: all of ProductTurn but what is read at a build. */
 interface ProductFold {
   topic: string | null
@@ -155,8 +143,8 @@ export function requestOf(event: OpenRequestEvent, now: number): AskSourceReques
   if (event.type === 'question_request') return { requestId: event.requestId, type: 'question', at, text: event.questions[0]?.question ?? '' }
   const input = event.input as { command?: unknown } | null
   const command = typeof input?.command === 'string' ? input.command : null
-  const text = command !== null ? `${event.toolName}: ${command}` : (event.title ?? event.description ?? event.toolName)
-  return { requestId: event.requestId, type: 'permission', at, text }
+  const asked = { requestId: event.requestId, type: 'permission' as const, at }
+  return command !== null ? { ...asked, text: command, tool: event.toolName } : { ...asked, text: event.title ?? event.description ?? event.toolName }
 }
 
 /**
@@ -253,7 +241,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
     return {
       topic: fold.topic ?? NO_TOPIC,
-      lastMessage: firstLines(fold.lastMessage),
+      lastMessage: fold.lastMessage,
       turnEndedAt: fold.turnEndedAt,
       subagents,
       background: tasks.length - subagents,

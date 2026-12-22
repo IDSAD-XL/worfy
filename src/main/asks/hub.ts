@@ -12,10 +12,13 @@
 //   ms, at least), so a window takes the larger of two.
 // - The first list of a Project is not sent: whoever wants it asks for it (list), as the hub of live state does with
 //   its first state (src/main/claude-home/pulse.ts).
+// - A reader may have the texts of the Asks made its own way (AskWords): a Linked machine gets them masked
+//   (linked.ts, worfy-polish ticket 272). Its list is the windows' one, made again from the same sources at each send
+//   and each call, so it has the revision of theirs.
 // - Two records are its own (store.ts): the answers to Tickets the owner sent («Sent»), and the failed Runs dismissed.
 //   They are kept in the Project's data folder, so they live through a restart; nothing is written into a repository
 //   (ADR-0005).
-import { ANSWER_RECORD_MS, asksOf, type Ask, type AskList, type AskSources } from '../../shared/asks/asks'
+import { ANSWER_RECORD_MS, asksOf, type Ask, type AskList, type AskSources, type AskWords } from '../../shared/asks/asks'
 import { waitsForYou } from '../../shared/acceptance/queue'
 import { readAskRecords, writeAskRecords, type AskRecords } from './store'
 
@@ -52,6 +55,9 @@ export const ASKS_TIMING: AsksTiming = { gapMs: 1000, now: () => Date.now() }
 
 export type AsksSend = (list: AskList) => void
 
+/** How the texts of the Asks of `project` are made for one reader. */
+export type WordsOf = (project: AsksProject) => AskWords
+
 /** The longest delay setTimeout keeps; a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1
 
@@ -62,6 +68,8 @@ interface Kept {
   list: AskList | null
   /** The Asks of `list` as JSON: what tells a new list from the same one. */
   key: string | null
+  /** What the last build was made of, and it gave the Asks of `list`: the texts are made from it again for a reader with words of its own. */
+  made: AskSources | null
   /** The sources of the last build: an answer sent is taken against the Ticket they hold. */
   sources: ProjectAskSources | null
   /** The hub's records of the Project, read from its file at the first need. */
@@ -78,7 +86,7 @@ interface Kept {
 }
 
 export class AsksHub {
-  private readonly subscribers = new Map<number | string, AsksSend>()
+  private readonly subscribers = new Map<number | string, { send: AsksSend; words: WordsOf | undefined }>()
   private readonly kept = new Map<string, Kept>()
   private stopListening: (() => void) | null = null
   /** Bumped by stop(): a build that began before it keeps nothing. */
@@ -91,9 +99,9 @@ export class AsksHub {
     private readonly timing: AsksTiming = ASKS_TIMING,
   ) {}
 
-  /** Subscribes `id` (once; a second call replaces its `send`) to every new list of any Project. */
-  subscribe(id: number | string, send: AsksSend): void {
-    this.subscribers.set(id, send)
+  /** Subscribes `id` (once; a second call replaces its `send`) to every new list of any Project, its texts made by `words`. */
+  subscribe(id: number | string, send: AsksSend, words?: WordsOf): void {
+    this.subscribers.set(id, { send, words })
     if (this.stopListening === null) this.start()
   }
 
@@ -119,8 +127,8 @@ export class AsksHub {
     this.stop()
   }
 
-  /** The Asks of a Project now: the list kept, or a build of it when there is none. Throws for a Project not in the list. */
-  async list(projectId: string): Promise<AskList> {
+  /** The Asks of a Project now: the list kept, or a build of it when there is none; its texts made by `words`. Throws for a Project not in the list. */
+  async list(projectId: string, words?: WordsOf): Promise<AskList> {
     if (this.projectOf(projectId) === undefined) throw new Error(`No Project with id ${projectId}`)
     const kept = this.keep(projectId)
     // Without a subscriber nothing is listened to, so nothing kept is known to be current.
@@ -131,7 +139,7 @@ export class AsksHub {
     if (kept.building !== null) await kept.building
     if (kept.list === null) await this.build(projectId)
     if (kept.list === null) throw new Error(`The Asks of ${projectId} could not be read`)
-    return kept.list
+    return this.worded(kept.list, kept.made, words)
   }
 
   /**
@@ -174,7 +182,7 @@ export class AsksHub {
   private keep(projectId: string): Kept {
     let kept = this.kept.get(projectId)
     if (kept === undefined) {
-      kept = { list: null, key: null, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, again: false, recheck: null }
+      kept = { list: null, key: null, made: null, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, again: false, recheck: null }
       this.kept.set(projectId, kept)
     }
     return kept
@@ -274,14 +282,16 @@ export class AsksHub {
         records = { ticketAnswers: [], dismissedRuns: [] }
       }
       const now = this.timing.now()
-      const asks = asksOf({ ...sources, now, dismissedRuns: records.dismissedRuns, ticketAnswers: records.ticketAnswers })
+      const made: AskSources = { ...sources, now, dismissedRuns: records.dismissedRuns, ticketAnswers: records.ticketAnswers }
+      const asks = asksOf(made)
       this.recheckAt(projectId, kept, asks)
       const key = JSON.stringify(asks)
+      kept.made = made
       if (key === kept.key) return
       const first = kept.list === null
       kept.key = key
       kept.list = { projectId, revision: Math.max((kept.list?.revision ?? 0) + 1, Math.floor(now)), asks }
-      if (!first) this.send(kept.list)
+      if (!first) this.send(kept.list, made)
     })().finally(() => {
       kept.building = null
       if (kept.again && current()) {
@@ -307,10 +317,18 @@ export class AsksHub {
     kept.recheck.unref?.()
   }
 
-  private send(list: AskList): void {
-    for (const send of [...this.subscribers.values()]) {
+  /** `list`, built from `made`, with its texts made by `words`; as it is without them. */
+  private worded(list: AskList, made: AskSources | null, words: WordsOf | undefined): AskList {
+    if (words === undefined) return list
+    const project = this.projectOf(list.projectId)
+    if (project === undefined || made === null) throw new Error(`No Project with id ${list.projectId}`)
+    return { ...list, asks: asksOf(made, words(project)) }
+  }
+
+  private send(list: AskList, made: AskSources): void {
+    for (const { send, words } of [...this.subscribers.values()]) {
       try {
-        send(list)
+        send(this.worded(list, made, words))
       } catch (error) {
         this.log('[asks] a subscriber could not be told', error)
       }

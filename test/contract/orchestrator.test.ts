@@ -512,7 +512,7 @@ function messagesPerProcess(calls: readonly FakeCall[]): string[][] {
 // the Session's events, and the model's own block is never shown. The facts are the test's own: main wires the real
 // ones (ticket 15).
 describe('Orchestrator status block built by the app', () => {
-  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ask: 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
+  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ask: () => 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
   const BUILT = /^— Stage: demo · 1\/3 done · 02 claimed\n/
   /** Every status block the Node was shown, in order, without repeats. */
   const blocks = (h: ReturnType<typeof harness>) => h.published.map((each) => each.statusBlock).filter((block, index, all) => index === 0 || all[index - 1] !== block)
@@ -562,6 +562,21 @@ describe('Orchestrator status block built by the app', () => {
     await h.orchestrators.open(PROJECT)
     expect(h.published[0]?.statusBlock).toBe(BLOCK_TERMINAL)
     await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
+  })
+
+  it('gives the block of a transcript as the model wrote it to a reader that masks, though a block was built before', async () => {
+    savedNode({ sessionId: 'sdk-saved' })
+    const h = harness({ statusFacts: () => FACTS, transcript: () => ({ model: 'claude-sonnet-5', statusBlock: BLOCK_TERMINAL }) })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(h.view().statusBlock).toMatch(BUILT))
+    const mask = (text: string): string => `<${text}>`
+    expect(h.orchestrators.statusBlockThrough(h.view(), mask)).toContain('— Next: <Ticket 03>')
+    h.registry.closeAll()
+    const before = h.published.length
+    await h.orchestrators.open(PROJECT)
+    const resumed = h.published.slice(before).find((view) => view.statusBlock === BLOCK_TERMINAL)
+    expect(resumed).toBeDefined()
+    expect(h.orchestrators.statusBlockThrough(resumed!, mask)).toBe(`<${BLOCK_TERMINAL}>`)
   })
 
   it('names the Subagents at work, and the Session idle once they finished', async () => {

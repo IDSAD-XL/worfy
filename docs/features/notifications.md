@@ -24,7 +24,8 @@ both: a speech card next to its rail icon and a system notification titled "worf
 | Too many pairing attempts failed within an hour | Link a machine is paused | How many, from which addresses, until when | Nothing: it raises the window |
 
 A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is
-the command, and for another tool it is the input as JSON. A Session whose folder is not known yet is titled "Session".
+the command, for a file change of Codex that moves a file it is the old and the new path, each cut at its start to 50
+characters, with the number of the other files, and for another tool it is the input as JSON. A Session whose folder is not known yet is titled "Session".
 
 The rules:
 
@@ -123,6 +124,8 @@ The Machine of a Project decides what to notify about and hands each note to two
 - A note goes to a Linked machine that is connected now and has access: "Linked machines can work with my Projects" on, and its
   own level `read` or `all`. Read-only access gets the notes. A Machine that is not connected misses the note, and nothing is
   kept for it.
+- The note of a Session goes there with placeholders in place of the values Masking hides, and is shown here with the
+  values ([Masking](masking.md), "Masking").
 - Every Machine shows a note by its own rules: the focus of its own window, its own 10 seconds, its own system's Focus mode.
 - A click acts on the Machine where it was made: that Machine's window rises and opens the Session among the Projects of the other
   Machine.
