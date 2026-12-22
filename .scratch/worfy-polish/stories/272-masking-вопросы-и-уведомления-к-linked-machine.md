@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 272 · PR: - · Language: ru
 
 ## 2. Одно место для текста, который уходит с машины
 
-Code: `src/main/agent/client-events.ts:136-147` · key lines: 139, 140, 145
+Code: `src/main/agent/client-events.ts:143-154` · key lines: 145, 147, 152
 
 ```ts
 export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words: Words): string {
@@ -36,7 +36,7 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
 
 ## 3. Какой таблицей маскировать
 
-Code: `src/main/agent/client-events.ts:123-133` · key lines: 126, 127, 128, 131
+Code: `src/main/agent/client-events.ts:124-140` · key lines: 127, 128, 129, 134, 138
 
 ```ts
 function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner: TextOwner): HistoryMasker {
@@ -45,14 +45,20 @@ function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner:
   if (live !== undefined) return linkedMasking(sessions, live).masker
   if (cwd === null) throw new Error('the folder of the Session is not known')
   if (id?.startsWith('pending-') === true) throw new Error('the Session closed before it had an id, and its table went with it')
-  const { settings, store } = sessions.masking
+  const { store } = sessions.masking
+  let { settings } = sessions.masking
+  if (id === null) {
+    // Read here, where a failure is a failure: historyMaskers would go on by the level of secrets.
+    const own = settings(cwd)
+    settings = () => own
+  }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
   const table = tables.find((each) => Object.keys(each.snapshot().values).length > 0) ?? new PlaceholderTable()
   return historyMaskers({ settings, store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: id ?? '' })
 }
 ```
 
-- Что делает: живая Session — своя таблица, и до появления id тоже; закрытая — сохранённая, любого Vendor-а; текст без Session — категории и список слов Project-а.
+- Что делает: живая Session — своя таблица, и до появления id тоже; закрытая — сохранённая, любого Vendor-а; текст без Session — категории и список слов Project-а, а если настройки не читаются, текст не уходит.
 - Почему здесь: Ticket требует не отправлять текст без словаря: неизвестная папка и Session, закрытая до появления id, — отказ.
 - Без него: слово, скрытое в чате вручную, ушло бы в ошибке уже закрытой Session.
 - Требование: [Что делаем](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#что-делаем)
@@ -80,7 +86,7 @@ Code: `src/main/asks/hub.ts:320-326` · key lines: 322, 325
 
 ## 5. Уведомление: здесь и там — два текста
 
-Code: `src/main/notify.ts:428-437` · key lines: 431, 435, 436
+Code: `src/main/notify.ts:455-464` · key lines: 458, 462, 463
 
 ```ts
   private notify(note: SaidNote): void {
@@ -103,7 +109,7 @@ Code: `src/main/notify.ts:428-437` · key lines: 431, 435, 436
 
 ## 6. Ошибка на карточке Session и Orchestrator-а
 
-Code: `src/main/agent/client-events.ts:157-165` · key lines: 161, 162, 163
+Code: `src/main/agent/client-events.ts:163-170` · key lines: 167, 168
 
 ```ts
 export function viewForLinked<V extends ViewTexts>(sessions: MaskedSessions, owner: TextOwner, view: V): V {
@@ -111,21 +117,67 @@ export function viewForLinked<V extends ViewTexts>(sessions: MaskedSessions, own
   return {
     ...view,
     error: view.error === null ? null : masked(view.error),
-    ...(view.statusBlock == null ? {} : { statusBlock: masked(view.statusBlock) }),
     ...(view.restart === undefined ? {} : { restart: { ...view.restart, reason: masked(view.restart.reason) } }),
   }
 }
 ```
 
-- Что делает: маскирует ошибку, status block и причину обрыва при restart-е; остальные поля не трогает.
-- Почему здесь: ошибка названа в Ticket-е; status block и причина обрыва лежат в том же view и тоже несут слова агента.
+- Что делает: маскирует ошибку и причину обрыва при restart-е; остальные поля не трогает. Status block — в шаге 7.
+- Почему здесь: ошибка названа в Ticket-е; причина обрыва лежит в том же view и тоже несёт слова агента.
 - Без него: первое чтение или событие показало бы значение, скрытое в самом чате.
 - Требование: [Готово, когда](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#готово-когда)
 - Риски и пробелы test-ов: `cwd` и `model` остаются: по ним Linked machine узнаёт папку и model.
 
-## 7. Ответ с Linked machine
+## 7. Status block: маскировать до склейки в строку
 
-Code: `src/main/agent/client-events.ts:187-194` · key lines: 190, 192, 193
+Code: `src/main/agent/orchestrator.ts:714-718` · key lines: 715, 716, 717
+
+```ts
+  statusBlockThrough(view: OrchestratorView, mask: Mask): string | null {
+    const facts = this.builtFrom.get(view)
+    if (facts !== undefined) return buildStatusBlock(facts, mask).text
+    return view.statusBlock === null ? null : mask(view.statusBlock)
+  }
+```
+
+- Что делает: собирает блок заново из фактов, из которых он построен, и пропускает каждый текст через `mask` до склейки; блок из transcript-а маскирует как есть.
+- Почему здесь: review нашёл, что блок склеивается в одну строку раньше Masking. Факты есть только у того, кто строит блок.
+- Без него: вопрос с таблицей `password,id,login` и строкой под ней ушёл бы с паролем: в одной строке таблицу не узнать.
+- Требование: [Что делаем](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#что-делаем)
+- Риски и пробелы test-ов: факты привязаны к объекту view; копия view маскируется готовой строкой. Все пути приложения отдают сам объект.
+
+## 8. Уведомление о переносе файла
+
+Code: `src/main/notify.ts:258-273` · key lines: 259, 266, 267
+
+```ts
+function movedLine(toolName: string, input: unknown, mask: (text: string) => string): string | null {
+  const changes = toolName === 'fileChange' ? (input as { changes?: unknown } | null)?.changes : undefined
+  if (!Array.isArray(changes)) return null
+  const files = changes as ({ path?: unknown; kind?: { move_path?: unknown } | null } | null)[]
+  for (const file of files) {
+    const [from, to] = [file?.path, file?.kind?.move_path]
+    if (typeof from !== 'string' || typeof to !== 'string') continue
+    const named = [from, to].map((path) => {
+      const masked = mask(path)
+      return masked.length <= MOVED_PATH_LIMIT ? masked : `…${endMasked(masked, MOVED_PATH_LIMIT - 1)}`
+    })
+    const more = files.length - 1
+    return `${named.join(' → ')}${more === 0 ? '' : ` and ${more} more ${more === 1 ? 'file' : 'files'}`}`
+  }
+  return null
+}
+```
+
+- Что делает: для переноса файла в Codex показывает `откуда → куда`; каждый путь сначала маскируется целиком, потом обрезается с начала.
+- Почему здесь: пункт перенесён из worfy-polish/284, место названо там.
+- Без него: JSON запроса обрезан на 160 символах, и при длинном пути нового места в уведомлении нет.
+- Требование: [Итог](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#итог)
+- Риски и пробелы test-ов: при нескольких переносах назван первый, остальные файлы — числом.
+
+## 9. Ответ с Linked machine
+
+Code: `src/main/agent/client-events.ts:192-199` · key lines: 195, 197, 198
 
 ```ts
 function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenRequestEvent, text: string): string {
@@ -144,9 +196,9 @@ function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenR
 - Требование: [Готово, когда](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#готово-когда)
 - Риски и пробелы test-ов: имя, которого в вопросе нет, останется именем; об этом сказано в `docs/features/masking.md`.
 
-## 8. Masking не сработал
+## 10. Masking не сработал
 
-Code: `test/contract/linked-texts.test.ts:267-277` · key lines: 271, 274, 276
+Code: `test/contract/linked-texts.test.ts:282-292` · key lines: 285, 289, 291
 
 ```ts
   it('a text that cannot be masked does not go: a Linked machine reads a line without it, and the rest of the list', async () => {
@@ -168,15 +220,15 @@ Code: `test/contract/linked-texts.test.ts:267-277` · key lines: 271, 274, 276
 - Требование: [Готово, когда](../issues/272-masking-вопросы-и-уведомления-к-linked-machine.md#готово-когда)
 - Риски и пробелы test-ов: ошибка подставлена через spy, а не настоящим повреждённым файлом.
 
-## 9. Что сознательно не меняли
+## 11. Что сознательно не меняли
 
 - Список Assistant-а, ошибки Autopilot-а и прошлых run-ов Schedule, имена живых Session терминала, Flight Recorder и файлы Project-а уходят как раньше. Ticket их не называет; они перечислены в `docs/features/masking.md`.
 
-## 10. Как проверено
+## 12. Как проверено
 
-- Девять test-файлов изменённых модулей, 445 test-ов — exit 0.
-- `--repeats 9`: шесть test-файлов — exit 0. В `test/unit/notify.test.ts` два test-а красные при повторе, и точно так же на base без этого PR-а; остальные 102 — exit 0.
-- 25 mutant-ов — каждый красный; один сначала выжил, под него дописана проверка двухстрочного значения.
+- 47 test-файлов изменённых модулей и их прямых пользователей — exit 0.
+- `--repeats 9`: девять изменённых test-файлов, 422 test-а — exit 0. `test/unit/notify.test.ts` при повторе был красным до worfy-polish/291, он в этом же PR.
+- 28 mutant-ов второго круга — каждый красный; один сначала выжил, под него дописана проверка значения на двух строках.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
@@ -187,8 +239,12 @@ Code: `test/contract/linked-texts.test.ts:267-277` · key lines: 271, 274, 276
 
 ### 2. Человек на Linked machine написал в ответе имя `‹API_KEY_1›`. Когда агент получит вместо него значение?
 Ответ: когда значение стоит в самом вопросе, то есть агент его уже знает. Если имя написал сам агент, значение от него скрыто, и имя остаётся.
-Строки: `src/main/agent/client-events.ts:187-194`
+Строки: `src/main/agent/client-events.ts:192-199`
 
 ### 3. Session закрылась раньше, чем получила id. Что увидит Linked machine вместо её ошибки?
 Ответ: строку без содержания. Таблица такой Session была только в памяти и пропала с ней, а без неё неизвестно, что скрыто вручную.
-Строки: `src/main/agent/client-events.ts:123-133`
+Строки: `src/main/agent/client-events.ts:124-140`
+
+### 4. Почему status block для Linked machine строится второй раз, а не маскируется готовый?
+Ответ: в готовом блоке переводы строк уже заменены пробелами. Таблицу узнают по первой строке, а значение на двух строках — по его переводу строки, поэтому Masking идёт по исходным текстам.
+Строки: `src/main/agent/orchestrator.ts:714-718`

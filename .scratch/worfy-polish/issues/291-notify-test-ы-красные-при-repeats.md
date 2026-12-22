@@ -19,9 +19,19 @@ test-ы девять раз, поэтому следующая правка од
 ## Готово, когда
 
 - [ ] Причина названа: что остаётся от первого прохода.
+  - evidence: commit pass · worfy-polish/291: two tests of notify.test.ts leave nothing for their repeat · - - · b21d4a6cb
 - [ ] `--repeats 9` по всему файлу — exit 0; время и пороги test-ов не подняты.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/notify.test.ts --repeats 9` exit 0 · mac - · 25ef5d1f2f0baf0d4dc59889c9a6aef70291e319
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `test/unit/notify.test.ts`
+
+## Итог
+
+- От первого прохода оставались две вещи. Список открытий workflow hub-а в подставных `appHubs` не очищался, и второй
+  проход видел два открытия вместо одного. Id окна 3 оставался в `watched` (`src/main/notify.ts`): test снова открывал
+  уже закрытое окно и не закрывал его, поэтому за новым окном с тем же id main не следил.
+- `appHubs` создаётся заново в `beforeEach`; test закрывает окно и во второй раз. Время, пороги и проверки те же.
+- Код приложения не менялся: Electron не выдаёт id окна повторно.
