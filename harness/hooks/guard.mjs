@@ -241,13 +241,25 @@ const HOWTO =
 // `:/` is the root of the repository, from any folder of it.
 const WIPES_ALL = (a) => [".", "./", "*", ":/", ":/."].includes(a)
 
+// Programs that hand a quoted word to a shell, here or on another machine: `ssh pc 'cd x && git …'`, `cmd /c "…"`.
+const RUNS_QUOTED = /^(ssh|docker|podman|pwsh|powershell|cmd|wsl|fish)$/
+
 // The reason a simple command (its words past keywords and wrappers) destroys uncommitted work, or null. firstOf reads
 // the line with the shared lexer: quoted text is one word, and a subshell, an `if`, a `$( … )`, a shell's -c script and
-// eval's words are read as commands. Not pastWrappers, runOf or firstOf's `wide` here: they
-// read constants the top level has not reached yet, and the hook would die before any section judged the command.
+// eval's words are read as commands; so is each word with a space of a RUNS_QUOTED program. Not pastWrappers, runOf or
+// firstOf's `wide` here: they read constants the top level has not reached yet, and the hook would die before any
+// section judged the command.
 // Not read, as lexical as the rest of the guard: sudo, a program named through a variable, a heredoc fed to a shell.
 function destroysWork(w) {
-    if (programName(w[0] ?? "") !== "git") return null
+    const prog = programName(w[0] ?? "")
+    if (RUNS_QUOTED.test(prog)) {
+        for (const word of w.slice(1)) {
+            const found = /\s/.test(word) ? firstOf(word, destroysWork, false) : null
+            if (found) return found
+        }
+        return null
+    }
+    if (prog !== "git") return null
     // git's own options before the subcommand, as gitPush skips them
     let i = 1
     while (i < w.length && w[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(w[i]) ? 2 : 1
@@ -255,9 +267,9 @@ function destroysWork(w) {
     const args = w.slice(i + 1)
 
     // `restore --staged` without --worktree only takes files off the index: the edits stay. In a cluster of short
-    // options (`-qS`) the letters after `s` are its value, a tree, not options.
+    // options (`-qS`) the letters after `s` are its value, a tree, not options. git takes `--work` for --worktree too.
     const has = (long, short) => args.some((a) => a === long || short.test(a))
-    const indexOnly = sub === "restore" && has("--staged", /^-[pqW]*S/) && !has("--worktree", /^-[pqS]*W/)
+    const indexOnly = sub === "restore" && has("--staged", /^-[pqW]*S/) && !has("--worktree", /^-[pqS]*W|^--w/)
     if ((sub === "checkout" || sub === "restore") && !indexOnly && args.some(WIPES_ALL))
         return "`git " + sub + "` over the whole tree wipes uncommitted edits without a trace. Work has already been lost this way."
 
@@ -975,7 +987,8 @@ const capLines = (text, max) => {
 // `bodies` holds the bodies, data and not calls.
 function flattenHeredocs(src) {
     const bodies = []
-    const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
+    // the tag may be `\EOF` or hold a dash ('END-MD')
+    const HEREDOC = /<<-?[ \t]*\\?(['"]?)(\w[\w-]*)\1([^\n]*)\n([\s\S]*?)^[ \t]*\2[ \t]*$/gm
     const flat = src.replace(HEREDOC, (_m, _q, _tag, rest, body) => {
         bodies.push(body)
         return " " + rest

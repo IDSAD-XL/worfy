@@ -339,12 +339,17 @@ for c in '(cd x && git reset --hard)' 'env A=1 git reset --hard' 'if true; then 
          'git -C "/a b" reset --hard' 'git -c core.pager=cat -C /p reset --hard HEAD~1' 'git --git-dir /p/.git --work-tree /p reset --hard' \
          'git fetch && git reset --hard origin/main 2>&1 | tail -n 3' 'timeout -s KILL 5 git reset --hard' \
          'for d in a b; do git -C "$d" reset --hard; done' 'echo "$(git reset --hard)"' \
-         'git reset -q --hard' 'git reset HEAD~1 --hard' '/usr/bin/git reset --hard' 'git.exe reset --hard' 'git --namespace x reset --hard'; do
+         'git reset -q --hard' 'git reset HEAD~1 --hard' '/usr/bin/git reset --hard' 'git.exe reset --hard' 'git --namespace x reset --hard' \
+         "ssh pc 'cd /repo && git fetch && git reset --hard origin/main'" 'ssh host "cd x && git reset --hard"' \
+         "docker exec app sh -c 'git fetch && git reset --hard origin/main'" "podman exec app sh -c 'cd x; git reset --hard'" \
+         'pwsh -c "cd x; git reset --hard; ls"' 'powershell -Command "cd x; git reset --hard"' 'cmd /c "cd x && git reset --hard && dir"' \
+         "wsl bash -lc 'cd x && git reset --hard'" "fish -c 'cd x; git reset --hard'" \
+         $'cat > n.md <<\'END-MD\'\ndon\'t\nEND-MD\ngit reset --hard' $'cat > n.md <<\\EOF\ndon\'t\nEOF\ngit reset --hard'; do
     wipes "$c" 'reset --hard'
 done
 for c in 'git checkout .' 'git checkout HEAD -- .' 'git checkout -- "."' 'git checkout -- :/' 'git checkout -- :/.' 'git restore :/' \
          'git restore --staged --worktree .' 'git restore -SW .' 'git restore -W --staged .' 'git restore -sSTABLE .' \
-         'git restore -qSW .' 'git checkout ./' 'git checkout -- *' 'git restore . src'; do
+         'git restore -qSW .' 'git restore --staged --work .' 'git checkout ./' 'git checkout -- *' 'git restore . src'; do
     wipes "$c" 'over the whole tree'
 done
 for c in 'git clean --force' 'git clean -d -f'; do wipes "$c" 'force flag'; done
@@ -363,7 +368,9 @@ for c in 'git stash push -m "tag"' 'git stash push -u -m "tag"' 'git stash push 
          'if true; then git status; fi' 'bash -c "git status"' 'git -C "/a b" status' \
          'git commit -m "x; git stash pop is refused"' "git commit -m 'why: && git reset --hard && loses edits'" 'git commit -m "says \`git stash pop\` is refused"' \
          'git log --grep "a; git stash pop; b"' 'node -e "// x; git checkout . ; y"' 'echo "a; git reset --hard; b"' 'rg -n "git stash clear" docs' \
-         'git status # then; git stash pop' $'cat > n.md <<\'EOF\'\ngit reset --hard\ngit stash clear\nEOF'; do
+         'git status # then; git stash pop' $'cat > n.md <<\'EOF\'\ngit reset --hard\ngit stash clear\nEOF' \
+         $'cat > n.md <<\'END-MD\'\ngit reset --hard\nEND-MD' 'ssh pc "git status && git log -3"' \
+         "docker exec app sh -c 'git fetch && git status'" "ssh pc \"cd x && git commit -m 'a; git stash pop; b'\""; do
     keeps "$c"
 done
 expect "outside any project: a commit with Ticket 05 -> allow" allow "$T" 'git commit -m "Ticket 05"'
