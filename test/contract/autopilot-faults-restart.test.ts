@@ -704,7 +704,7 @@ describe('a start that fails after run-started (audit-2026-12-21 ticket 09)', ()
 })
 
 describe('a cut-off Run and what else happens to its Epic (audit-2026-12-21 ticket 26)', () => {
-  const ORIGIN = 'github.com/o/r'
+  const ORIGIN = 'git.example.com/o/r'
   const ELSEWHERE = `Autopilot is already running Epic ${EPIC} of this repository on Studio`
 
   /**
