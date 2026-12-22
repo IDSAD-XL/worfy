@@ -39,13 +39,17 @@ Masking дописывает строку `MODEL_LINE` (`src/main/agent/session/
 - [ ] Unit test `masking-model-line-history.test.ts`: запись transcript-а Claude с `MODEL_LINE` в конце → notice с
       текстом владельца; без неё — без изменений; `MODEL_LINE` в середине текста — не трогается.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-model-line-history.test.ts test/unit/masking-model-line-echo.test.tsx --repeats 9` exit 0 · mac - · 5ab4b955f74cc6b9f11a5ed1a8638dae1ec23018
 - [ ] Test: история Codex — то же.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-model-line-history.test.ts test/unit/masking-model-line-echo.test.tsx --repeats 9` exit 0 · mac - · 5ab4b955f74cc6b9f11a5ed1a8638dae1ec23018
 - [ ] Test: живое эхо + запись transcript-а с `MODEL_LINE` — одно сообщение, не два.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-model-line-history.test.ts test/unit/masking-model-line-echo.test.tsx --repeats 9` exit 0 · mac - · 5ab4b955f74cc6b9f11a5ed1a8638dae1ec23018
 - [ ] Test: Session, созданная Fork from here из Session с Masking-ом (новый id), показывает текст владельца без
       `MODEL_LINE`.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-model-line-history.test.ts test/unit/masking-model-line-echo.test.tsx --repeats 9` exit 0 · mac - · 5ab4b955f74cc6b9f11a5ed1a8638dae1ec23018
 - [ ] Свой mutant (вырез из любого места текста, а не из конца) — test красный.
   - evidence: review pass · PR #3217 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
