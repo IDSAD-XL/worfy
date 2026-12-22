@@ -1,7 +1,9 @@
 # 19 — Terminal: Run не прячет часть команды за пробелами; `$env` PowerShell экранирует типографские кавычки
 
 Type: task
-Status: open
+Status: done 2026-12-22T03:05Z
+PR: #3235
+Branch: audit-2026-12-21-19
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Terminal», находки terminal-1, windows-1
 
@@ -30,7 +32,11 @@ Source: [spec.md](../spec.md), раздел «Terminal», находки termina
 
 - [ ] Unit test: `git status` + 300 пробелов + `; echo x` — не runnable; многострочный блок с отступом в 8 пробелов —
       runnable.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/snippet-command.test.ts --repeats 9` exit 0 · mac - · 8d9dfebf6d539293cd23b9d51d4cbe8849b778dc
+  - evidence: review pass · PR #3228 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: значение `a’b` в `$env`-строке экранировано (`a’’b`), как в `quoted()`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-run.test.ts --repeats 9` exit 0 · mac - · 8d9dfebf6d539293cd23b9d51d4cbe8849b778dc
+  - evidence: review pass · PR #3228 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -44,3 +50,15 @@ Source: [spec.md](../spec.md), раздел «Terminal», находки termina
 - `src/main/terminal/pty.ts` — строка `$env` PowerShell
 - `src/main/terminal/windows-pty.ts` — `quoted`, экспорт
 - `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts` — test-ы
+
+## Итог
+
+- Пункт 1: `runnableText` отказывает тексту, где внутри строки после не-пробельного символа стоят подряд 16 и больше
+  пробелов или tab-ов, в любой смеси. Отступ в начале строки любой ширины не считается, 15 пробелов ещё разрешены.
+  Main проверяет текст той же функцией (`src/shared/ipc/terminal.ts`). `docs/features/sessions.md` дополнен.
+- Цена правила: команда, в которой комментарий выровнен 16 и больше пробелами, тоже остаётся без Run; Copy работает.
+- Не закрыто, как и записано в «Что делаем»: отступ. Команда после очень длинного отступа не видна, но Run у блока есть; в
+  блоке `console` отступом считаются и пробелы сразу после `$ `.
+- Пункт 2: `quoted()` экспортирован из `windows-pty.ts`, строка `$env` в `pty.ts` использует его: `'` и U+2018–U+201B
+  удваиваются. В настоящем PowerShell строка не запускалась, test сравнивает текст.
+- Ветка — `audit-2026-12-21-19`: имя `audit-2026-12-21/19` git не создаёт, пока есть ветка `audit-2026-12-21`.

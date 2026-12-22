@@ -262,7 +262,8 @@ test('A shows the Card of B from B, its own Card as before; a file change on B r
     cardOfB = await cardFrame(a, 'c1', linkedOrigin)
 
     // session.ask from the Card of B in A's window: the dialog on A once, never on B; "Cancel" sends
-    // nothing, "Send" reaches the Orchestrator of B.
+    // nothing and begins the pause of that Card on B, "Send" in the other Card of B reaches the
+    // Orchestrator of B.
     await expect(a.window.getByTestId('orchestrator-node').getByTestId('orchestrator-state')).toHaveText('idle', { timeout: ms(30_000) })
     await recordPrompts(b.window)
     await answerWith(b.app, 0)
@@ -271,16 +272,20 @@ test('A shows the Card of B from B, its own Card as before; a file change on B r
     await showStatus(cardOfB, 'Canceled: nothing was sent')
     const [canceled] = await shownDialogs(a.app)
     expect(canceled?.buttons).toEqual(['Send', 'Cancel'])
-    expect(canceled?.message).toBe('Card "Card of B v2" wants to send a message to the Orchestrator.')
-    expect(canceled?.detail).toBe('Message from Card "Card of B v2" (c1):\n\nDo not send this one')
+    expect(canceled?.message).toBe('A Card wants to send a message to the Orchestrator.')
+    expect(canceled?.detail).toBe('Card: Card of B v2\n\nMessage from Card "Card of B v2" (c1):\n\nDo not send this one')
 
     await answerWith(a.app, 0)
-    expect(await cardOfB.evaluate("window.worfy.ask('Is ticket 07 done?')")).toEqual({ sent: true })
-    await showStatus(cardOfB, 'Sent to the Orchestrator')
+    await expect(cardOfB.evaluate("window.worfy.ask('Nor this one')")).rejects.toThrow(/asked too soon after a Cancel/)
+    expect(await shownDialogs(a.app)).toHaveLength(1)
+    const otherOfB = `worfy-card://c2.${LABEL}${linkedOrigin.slice(`worfy-card://c1.${LABEL}`.length)}/index.html`
+    const otherFrame = await cardFrame(a, 'c2', otherOfB.slice(0, -'/index.html'.length))
+    expect(await otherFrame.evaluate("window.worfy.ask('Is ticket 07 done?')")).toEqual({ sent: true })
+    await showStatus(otherFrame, 'Sent to the Orchestrator')
     expect(await shownDialogs(a.app)).toHaveLength(2)
     expect(await shownDialogs(b.app)).toEqual([])
     const bWindow = b.window
-    await expect.poll(() => prompts(bWindow), { timeout: ms(10_000) }).toEqual(['Message from Card "Card of B v2" (c1):\n\nIs ticket 07 done?'])
+    await expect.poll(() => prompts(bWindow), { timeout: ms(10_000) }).toEqual(['Message from Card "Other of B" (c2):\n\nIs ticket 07 done?'])
     await evidence(a.window, 'card-of-linked-machine-sent')
 
     // Card B reaches neither the window, nor another Card, nor the own Card of A with the same ids.
@@ -289,11 +294,9 @@ test('A shows the Card of B from B, its own Card as before; a file change on B r
     expect(reach.topDocument).toBe('SecurityError')
     expect(reach.siblingCount).toBeGreaterThan(0)
     expect(reach.siblings.every((result) => result === 'SecurityError')).toBe(true)
-    const otherOfB = `worfy-card://c2.${LABEL}${linkedOrigin.slice(`worfy-card://c1.${LABEL}`.length)}/index.html`
     expect(await cardOfB.evaluate(fetchScript(`${ownOrigin}/index.html`, otherOfB))).toEqual({ ownCardOfA: 'TypeError', otherCardOfB: 'TypeError', file: 'TypeError' })
     // Both Cards of B share the site <project label>.<machine label> and try to meet there through
     // document.domain: a sandboxed iframe may not set it, so both are refused and they stay apart.
-    const otherFrame = await cardFrame(a, 'c2', otherOfB.slice(0, -'/index.html'.length))
     for (const frame of [otherFrame, cardOfB]) expect(await frame.evaluate(WIDEN_DOMAIN_SCRIPT)).toMatch(/^SecurityError: .*sandboxed/)
     const afterWidening = (await cardOfB.evaluate(REACH_SCRIPT)) as { siblings: string[] }
     expect(afterWidening.siblings.every((result) => result === 'SecurityError')).toBe(true)

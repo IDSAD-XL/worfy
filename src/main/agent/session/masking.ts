@@ -40,12 +40,14 @@ import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory } from '../../../shared/masking/categories'
 import { maskText, type MaskedValue, type MaskingSettings } from '../../../shared/masking/engine'
+import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedSession, MaskingStore } from '../../masking/store'
 
-/** The line the model gets with the first masked message of a Session. */
-export const MODEL_LINE = 'Values written as ‹TYPE_N› were hidden by the person on purpose: keep each one exactly as it is, never guess or fill in the real value.'
+// MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
+// renderer alike (worfy-habits ticket 04).
+export { MODEL_LINE }
 
 /**
  * The largest attached text file worfy masks into a copy. Session.send reads, masks and writes it at once, in main, so

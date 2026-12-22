@@ -14,6 +14,7 @@
 // CARD_DATA_LIMIT_BYTES, kept by main in the Project's data folder (ADR-0005).
 import { z } from 'zod'
 import { pullOfTicket, worktreeOfTicket, type ChecksSnapshot } from '../ipc/checks'
+import { runnableText } from '../terminal/snippet'
 import type { WorkflowModel } from '../workflow/types'
 import { waveNumbers } from '../workflow/waves'
 
@@ -41,7 +42,24 @@ export const cardDataSchema = z
   .refine((value) => jsonByteLength(value) <= CARD_DATA_LIMIT_BYTES, `Card data is limited to ${CARD_DATA_LIMIT_BYTES} bytes of JSON`)
 export type CardData = z.output<typeof cardDataSchema>
 
-export const askTextSchema = z.string().trim().min(1, 'the text is empty').max(ASK_TEXT_LIMIT, `the text is limited to ${ASK_TEXT_LIMIT} characters`)
+/**
+ * Whether the dialog of `session.ask` shows this character: the rule of Run at a code block, asked of one character
+ * at a time, because what else runnableText checks (its length limit) is about commands.
+ */
+const isShown = (char: string): boolean => runnableText(`x${char}`)
+
+/** The text of `session.ask`. One with a character the dialog does not show is refused: the user would not see what is sent. */
+export const askTextSchema = z
+  .string()
+  .trim()
+  .min(1, 'the text is empty')
+  .max(ASK_TEXT_LIMIT, { error: `the text is limited to ${ASK_TEXT_LIMIT} characters`, abort: true })
+  .refine((text) => [...text].every(isShown), 'the text holds characters the dialog does not show: control, format, bidi or special space characters')
+
+/** A Card's title as the dialog of `session.ask` shows it: one line, without the characters askTextSchema refuses. */
+export function shownTitle(title: string): string {
+  return [...title.replace(/\s/g, ' ')].filter(isShown).join('').replace(/ +/g, ' ').trim()
+}
 
 const noArgs = z.object({}).optional()
 

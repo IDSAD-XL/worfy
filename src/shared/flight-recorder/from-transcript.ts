@@ -38,6 +38,7 @@
 // transcript, its report the result of `finished`, else its own last answer. The facts are the same.
 import type { SpanOutcome, TurnFact, WorkFact } from './facts'
 import { agentSubkind } from './spans'
+import { commandArgsWithoutModelLine, withoutModelLine } from '../masking/model-line'
 import { parseTranscriptRecord, type TranscriptEntry } from '../transcript/parse'
 import { AGENT_TOOLS, readSubagentMeta, summaryLine } from '../transcript/subagents'
 import { findVerdict } from '../workflow/verdict.mjs'
@@ -121,14 +122,17 @@ function queuedNotification(record: Json): Json | null {
   return { type: 'user', timestamp: record.timestamp, message: { role: 'user', content: text } }
 }
 
-/** A prompt as typed: a slash command is recorded as its tags, an early prompt as a queue operation. */
+/**
+ * A prompt as typed: a slash command is recorded as its tags, an early prompt as a queue operation; without the line
+ * Masking added for the model (worfy-habits ticket 04), so a masked Wave prompt is found by the text the person sent.
+ */
 function promptOf(record: Json): string | null {
   const text = record.type === 'queue-operation' && record.operation === 'enqueue' ? str(record.content) : userText(record)
   if (text === undefined || text === null) return null
   const name = /<command-name>([\s\S]*?)<\/command-name>/u.exec(text)?.[1]?.trim()
-  if (name === undefined) return text.trim()
+  if (name === undefined) return withoutModelLine(text.trim())
   const args = /<command-args>([\s\S]*?)<\/command-args>/u.exec(text)?.[1]?.trim() ?? ''
-  return `${name} ${args}`.trim()
+  return `${name} ${commandArgsWithoutModelLine(name, args)}`.trim()
 }
 
 const sameText = (a: string, b: string): boolean => a.replace(/\s+/gu, ' ').trim() === b.replace(/\s+/gu, ' ').trim()

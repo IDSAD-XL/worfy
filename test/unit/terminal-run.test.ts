@@ -244,6 +244,12 @@ describe('the command typed with its variables', () => {
     )
   })
 
+  it('PowerShell: a typographic single quote ends the literal too, so it is doubled as well', () => {
+    for (const quote of ['\u2018', '\u2019', '\u201A', '\u201B']) {
+      expect(commandWithVariables({ file: WINDOWS_POWERSHELL }, 'codex login', { CODEX_HOME: `a${quote}b` }, 'win32')).toBe(`$env:CODEX_HOME = 'a${quote}${quote}b'; codex login`)
+    }
+  })
+
   it('no variables: the command as it is', () => {
     expect(commandWithVariables({ file: '/bin/zsh' }, 'gh auth login', {}, 'darwin')).toBe('gh auth login')
   })

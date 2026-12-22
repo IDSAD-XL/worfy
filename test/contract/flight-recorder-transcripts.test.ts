@@ -13,6 +13,8 @@ import { realpathSync, symlinkSync } from 'node:fs'
 import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { readNewLines } from '../../src/main/claude-home/tail'
@@ -437,6 +439,66 @@ describe('the compacted lines a live Run keeps (TranscriptCompactor, worfy-fligh
     expect(full.turns.length).toBeGreaterThan(0)
     expect(await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude }, readLines: small.read })).toEqual(full)
     expect(small.chars()).toBeLessThan(raw.chars() / 100)
+    // The read of a Run that is over (audit-2026-12-21 ticket 07): by default the parses take compacted lines too.
+    let taken = 0
+    class Counted extends TranscriptParses {
+      override orchestrator(file: string, lines: readonly string[]): TranscriptParse {
+        for (const each of lines) taken += each.length
+        return super.orchestrator(file, lines)
+      }
+      override subagent(file: string, lines: readonly string[]): SubagentParse {
+        for (const each of lines) taken += each.length
+        return super.subagent(file, lines)
+      }
+    }
+    expect(await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude }, parses: new Counted() })).toEqual(full)
+    expect(taken).toBeGreaterThan(0)
+    expect(taken).toBeLessThan(raw.chars() / 100)
+  })
+})
+
+describe('a read of a Run that is over (audit-2026-12-21 ticket 07)', () => {
+  it('gives by default the facts and the responses the raw lines give, with the Subagents', async () => {
+    const night = withSession(NIGHT, SESSION)
+    const ledger: TranscriptRun = { epic: 'shop', root: LEDGER_ROOT, startedAt: '2026-03-03T09:00:00.000Z', stoppedAt: '2026-03-03T10:00:00.000Z', waves: [{ number: 1, startedAt: '2026-03-03T09:00:00.000Z', finishedAt: null, tickets: ['shop/05'], session: S1 }] }
+    for (const [run, claude] of [[night, FIXTURE], [NIGHT, FIXTURE], [ledger, await ledgerHome(base, 'ended-ledger')]] as const) {
+      const raw = await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude }, readLines: streamLines })
+      expect(raw.work.length).toBeGreaterThan(0)
+      expect(await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: claude } })).toEqual(raw)
+    }
+  })
+
+  it('holds the lines of the Subagents\' files it is reading, not of those it has read', async () => {
+    setFlagsFromString('--expose-gc')
+    const collect = runInNewContext('gc') as () => void
+    const session = 'cccccccc-0000-4000-8000-000000000007'
+    const at = (seconds: number): string => new Date(Date.parse('2026-11-01T10:00:00.000Z') + seconds * 1000).toISOString()
+    const agents = 200
+    const orchestrator = Array.from({ length: agents }, (_, n) => [
+      line({ type: 'assistant', timestamp: at(n), cwd: ROOT, message: { role: 'assistant', content: [{ type: 'tool_use', id: `c${n}`, name: 'Agent', input: { name: 'impl-01', prompt: 'go' } }] } }),
+      line({ type: 'user', timestamp: at(n), cwd: ROOT, toolUseResult: { status: 'completed', agentId: `a${n}` }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c${n}`, content: 'done' }] } }),
+    ]).flat()
+    const read: WeakRef<string[]>[] = []
+    let held = 0
+    const readLines: ReadLines = async (file) => {
+      if (file.endsWith(`${session}.jsonl`)) return orchestrator
+      if (!file.endsWith('.jsonl')) return null
+      if (read.length % 50 === 49) {
+        // A turn of the event loop first: a WeakRef holds its target to the end of the job that made it.
+        await new Promise((resolve) => setImmediate(resolve))
+        collect()
+        held = Math.max(held, read.filter((each) => each.deref() !== undefined).length)
+      }
+      const lines = [line({ type: 'user', timestamp: at(1), cwd: ROOT, isSidechain: true, message: { role: 'user', content: 'go' } })]
+      read.push(new WeakRef(lines))
+      return lines
+    }
+    const run: TranscriptRun = { epic: 'e', root: ROOT, startedAt: at(0), stoppedAt: at(agents), waves: [{ number: 1, startedAt: at(0), finishedAt: at(agents), tickets: ['e/01'], session }] }
+    const facts = await readRunTranscripts(run, { env: { WORFY_CLAUDE_HOME: join(base, 'none') }, readLines })
+    expect(facts.work).toHaveLength(agents)
+    expect(read).toHaveLength(agents)
+    // At most 16 files are read at once.
+    expect(held).toBeLessThanOrEqual(2 * 16)
   })
 })
 

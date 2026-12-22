@@ -1,7 +1,9 @@
 # 02 — Product guard и push guard scheduled run-а пропускают значения опций обёрток; больше команд записи git и gh
 
 Type: task
-Status: open
+Status: done 2026-12-22T03:05Z
+PR: #3235
+Branch: audit-2026-12-21-02
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Guards Product Session и scheduled run-а», находки guards-2, guards-3; [ADR-0118](../../../docs/adr/0118-schedules.md)
 
@@ -39,10 +41,18 @@ Guard защищает от промаха агента, а не от вражд
 
 - [ ] Unit test: `env -u X git push`, `timeout -s KILL 5 git push`, `xargs -I {} git push`, `env -C d git commit -m x`
       — отказ в Product Session; до исправления — «можно» (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · a5e5ca63c
+  - evidence: review pass · PR #3213 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Contract test push guard-а scheduled run-а: `env -u X git push` — отказ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-claude-push.test.ts` exit 0 · mac - · a5e5ca63c
+  - evidence: review pass · PR #3213 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Unit test: `git checkout main`, `git pull`, `git stash`, `gh pr close 1`, `gh api -X POST repos/o/r/issues` —
       отказ; `git status`, `git log`, `gh pr view 1`, `gh api repos/o/r` — проходят.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts` exit 0 · mac - · a5e5ca63c
+  - evidence: review pass · PR #3213 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] `docs/features/product-session.md` перечисляет те же команды, что код.
+  - evidence: commit pass · audit-2026-12-21/02: product guard passes wrapper option values and knows more git and gh writes · - - · a5e5ca63c
+  - evidence: review pass · PR #3213 · - - · 0ad8459fca5dee88d49b5618ac905ae427d260f5
 - [ ] Прежние случаи test-ов — без правки ожиданий; gate fast зелёный.
 
 ## Тесты
@@ -56,3 +66,17 @@ Guard защищает от промаха агента, а не от вражд
 - `test/unit/product-guard.test.ts` — test-ы guard-а
 - `test/contract/schedule-claude-push.test.ts` — test-ы push guard-а scheduled run-а
 - `docs/features/product-session.md` — таблица запретов
+
+## Итог
+
+- `refusedSimple` пропускает обёртку вместе со значениями её опций (`LEADING_VALUE_OPTIONS`); правка одна на
+  Product guard и push guard scheduled run-а. Значение `env -S` не пропускается, а читается как команда: это и есть
+  команда, и пропуск открыл бы `env -S git push`, которую guard отказывал и раньше. Дробное время `timeout 0.5m` тоже
+  не принимается за программу.
+- `GIT_WRITES` и `GH_PR_WRITES` дополнены по списку ticket-а. Читающие формы новых команд проходят (`GIT_READS`):
+  `git branch` и `git tag` списком, `git stash list|show`, `git worktree list`, `git clean -n`, `git apply --check`,
+  `--stat`, `--numstat`, `--summary`. Файл перенаправления (`2>/dev/null`) больше не слово команды, иначе
+  `git branch -a 2>/dev/null` читался бы как создание branch.
+- `gh api` — запись с method не `GET`, а без method — с `-f`, `-F` или `--input`. `gh api graphql` проходит, когда
+  запрос написан в команде и начинается с `query` или `{`.
+- `sudo -u` и Monitor не тронуты: границы ticket-а и ticket 25.

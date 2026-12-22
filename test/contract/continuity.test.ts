@@ -28,7 +28,7 @@ import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEventEnvelope } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { makeRunId } from '../../src/shared/autopilot/journal'
-import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { sessionNodeViewSchema, type SessionNodeView } from '../../src/shared/ipc/sessions'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -342,6 +342,55 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     expect(await continuity(h).run()).toMatchObject([{ outcome: 'interrupted', reason: 'it was cut off more than an hour before worfy started again' }])
     expect(h.requests).toEqual([])
     expect(viewOf(h)).toMatchObject({ state: 'closed', restart: { reason: 'it was cut off more than an hour before worfy started again' } })
+  })
+
+  for (const [name, reason, fail] of [
+    ['throws', 'spawn claude ENOENT', () => { throw new Error('spawn claude ENOENT') }],
+    ['ends at once', `The Session of ${NODE} did not start`, (session: { close(): void }) => session.close()],
+  ] as const) {
+    it(`its start ${name} when it is continued: the chip with that reason, the message and the queue kept; Continue gives each once`, async () => {
+      savedNode()
+      writeRecords([{ ...RECORD, queue: { items: [{ text: 'and then the docs', files: [], images: [] }, { text: 'and the tests', files: [], images: [] }], held: false } }])
+      writeTranscript([said('go on', 3)])
+      const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+      const start = h.registry.start
+      h.registry.start = ((...args: Parameters<SessionRegistry['start']>) => {
+        const session = start(...args)
+        fail(session)
+        return session
+      }) as SessionRegistry['start']
+      expect(await continuity(h).run()).toEqual([{ projectId: PROJECT, nodeId: NODE, kind: 'session-node', outcome: 'interrupted', reason }])
+      expect(viewOf(h)).toMatchObject({ state: 'closed', sdkSessionId: SDK, restart: { reason } })
+      expect(prompts(h)).toEqual([])
+
+      // Continue, once the Session starts again.
+      h.registry.closeAll()
+      h.registry.start = start
+      await h.sessions.start(PROJECT, NODE)
+      await vi.waitFor(() => expect(prompts(h)).toHaveLength(1), UNTIL)
+      expect(prompts(h)[0]).toMatch(/^worfy restarted at/u)
+      expect(h.registry.get(viewOf(h)?.sessionId ?? '').queued()).toMatchObject({ items: [{ text: 'and then the docs' }, { text: 'and the tests' }], paused: false })
+      expect(notices(h)).toEqual([`worfy: not continued: ${reason}`, expect.stringMatching(/^worfy: restarted at \d{2}:\d{2}, sent "continue"$/u)])
+    })
+  }
+
+  it('its agent had not named its session yet: the chip; Continue starts a new conversation with the queue held and sends nothing', async () => {
+    savedNode({ origin: 'worfy', vendor: 'claude' })
+    writeRecords([{ ...RECORD, vendorSessionId: null, queue: { items: [{ text: 'and then the docs', files: [], images: [] }, { text: 'and the tests', files: [], images: [] }], held: false } }])
+    const h = app('interrupt')
+    const reason = 'its agent had not named its session yet'
+    expect(await continuity(h).run()).toMatchObject([{ outcome: 'interrupted', reason }])
+    expect(h.requests).toEqual([])
+    const view = viewOf(h)
+    expect(view).toMatchObject({ state: 'closed', sdkSessionId: null, restart: { reason } })
+    // What the windows are sent matches the format of the channel.
+    expect(sessionNodeViewSchema.parse(view)).toEqual(view)
+
+    await h.sessions.start(PROJECT, NODE)
+    expect(h.requests).toEqual([{ resume: undefined }])
+    expect(h.registry.get(viewOf(h)?.sessionId ?? '').queued()).toMatchObject({ items: [{ text: 'and then the docs' }, { text: 'and the tests' }], paused: true })
+    expect(notices(h)).toEqual([`worfy: not continued: ${reason}`])
+    expect(prompts(h)).toEqual([])
   })
 
   it('the restart is delivered once: a start after Continue delivered it, the Session closed in between, sends nothing more', async () => {

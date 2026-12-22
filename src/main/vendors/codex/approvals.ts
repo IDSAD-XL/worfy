@@ -5,7 +5,7 @@
 // with Codex's own four answers and sends the picked one back as the request's `decision`.
 //
 // The option ids are Codex's decisions themselves and the same on every request: the gate answers a
-// later request of the same subject with a remembered `allow_always` id without looking at the options
+// later request of the same `remember` key with a remembered `allow_always` id without looking at the options
 // the request offers (permissions.ts, ask()), so an id must mean the same thing on every request.
 //
 // An unattended Session at Auto-approval Shadow or On asks the approval policy instead (worfy-auto-approve
@@ -35,9 +35,9 @@ export const CODEX_APPROVAL_OPTIONS: readonly PermissionOption[] = [
 
 /**
  * The answers of an approval worfy cannot name: without "Accept for this Session". The gate remembers an
- * `allow_always` answer by its subject (permissions.ts, answer()), and the subject of such an approval
- * says nothing about what it allows: remembered, it would let through whatever later request comes
- * without a name.
+ * `allow_always` answer by its key (permissions.ts, answer()), and the key of such an approval would say
+ * nothing about what it allows: remembered, it would let through whatever later request comes without a
+ * name.
  */
 export const CODEX_UNNAMED_APPROVAL_OPTIONS: readonly PermissionOption[] = CODEX_APPROVAL_OPTIONS.filter((option) => option.kind !== 'allow_always')
 
@@ -55,12 +55,22 @@ export function isApprovalRequest(request: ServerRequest): request is CodexAppro
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)
 
 /**
+ * What "Accept for this Session" of an approval remembers (PermissionAsk.remember): `parts`, which tell the
+ * approval from another one. JSON keeps the parts apart, whatever text they hold, and writes an absent one as null.
+ */
+const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(parts)
+
+/**
  * The permission request of an approval, without its signal. `item`: the item the request is about, as
  * `item/started` gave it — a file change request names no file itself, its item does.
- * - a command: the subject is the command; the input its command and folder;
- * - a file change: the subject is the files, in the order the item lists them; the input the changes.
+ * - a command: the subject is the command; the input its command and folder. An answer for the Session remembers the
+ *   kind (`command`, also when an older Codex names none, or `writeStdin`: input to a command that runs), the command,
+ *   its folder and environment, and the host and protocol of a request for network access that names its command (one of
+ *   Codex 0.166.0 names none);
+ * - a file change: the subject is the files, in the order the item lists them; the input the changes. An answer for the
+ *   Session remembers the files, where each one moves to (move_path) and the folder it asks writes under (grantRoot).
  * One whose command or files neither the request nor its item names (an item worfy never saw) is named by
- * its item's id, so no subject the gate remembered answers it, and is offered no answer for the Session.
+ * its item's id, so no key the gate remembered answers it, and is offered no answer for the Session.
  */
 export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | undefined): Omit<PermissionAsk, 'signal'> {
   const common = {
@@ -72,9 +82,11 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
   if (request.method === 'item/commandExecution/requestApproval') {
     const command = text(request.params.command) ?? (item?.type === 'commandExecution' ? text(item.command) : null)
     const cwd = text(request.params.cwd) ?? (item?.type === 'commandExecution' ? text(item.cwd) : null)
+    const { kind, environmentId, networkApprovalContext: network } = request.params
     return {
       ...common,
       subject: command ?? `a command (item ${request.params.itemId})`,
+      ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, environmentId, network?.host, network?.protocol) }),
       options: options(command !== null),
       toolName: 'commandExecution',
       input: { command, cwd },
@@ -84,14 +96,18 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
   }
   const changes = item?.type === 'fileChange' && Array.isArray(item.changes) ? item.changes : []
   const paths = changes.map((change) => change.path)
+  // Where each file is written: its path and, for an update that renames it, the new one.
+  const places = changes.map(({ path, kind }) => [path, kind.type === 'update' ? kind.move_path : null])
+  const grantRoot = text(request.params.grantRoot)
   return {
     ...common,
     subject: paths.length > 0 ? paths.join(', ') : `file changes (item ${request.params.itemId})`,
+    ...(paths.length > 0 ? { remember: rememberKey('fileChange', places, grantRoot) } : {}),
     options: options(paths.length > 0),
     toolName: 'fileChange',
     input: { changes },
     title: 'Codex wants to change files',
-    blockedPath: text(request.params.grantRoot),
+    blockedPath: grantRoot,
   }
 }
 
