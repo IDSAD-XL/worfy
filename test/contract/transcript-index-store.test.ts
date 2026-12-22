@@ -5,12 +5,13 @@
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { indexKey } from '../../src/main/usage/transcript-index/index'
 import { HORIZON_MS, INDEX_VERSION, KEEP_ASIDE_MS, SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { TranscriptParse } from '../../src/shared/flight-recorder/from-transcript'
 import { removeTestTree } from '../remove'
 import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 
@@ -180,6 +181,56 @@ describe('the transcript index on disk', () => {
     expect((await readdir(files)).sort()).toEqual([...all].sort())
     const rebuilt = JSON.parse(await readFile(broken, 'utf8')) as { version: number }
     expect(rebuilt.version).toBe(INDEX_VERSION)
+  })
+
+  // audit-2026-12-21 ticket 08: a spread of the saved lines into `push` overflowed the stack from about 150,000 of them.
+  it.each([
+    ['a Session', 'session', (claude: string) => S1_FILE(claude)],
+    ['a Subagent', 'agent', (claude: string) => join(claude, 'projects', '-work-acme-shop', S1, 'subagents', 'agent-u1.jsonl')],
+  ])('loads the saved parse of %s with 200,000 lines, and reads its transcript no more', async (_name, kind, fileOf) => {
+    const { claude, folder } = await savedOnce()
+    const path = join(folder, 'files', savedName(fileOf(claude), process.platform))
+    const kept = JSON.parse(await readFile(path, 'utf8')) as { parses: { kind: string; value: { lines: string[] } }[] }
+    const { lines } = kept.parses.find((parse) => parse.kind === kind)!.value
+    // Lines no fact and no response is made of: the answer stays the one from the transcript.
+    while (lines.length < 200_000) lines.push('{"type":"progress"}')
+    await writeFile(path, JSON.stringify(kept))
+    const warnings: string[] = []
+    const next = saved(claude, folder, warnings)
+    const answer = await next.ask()
+    expect(warnings).toEqual([])
+    expect(next.reads).toEqual([])
+    expect(answer).toEqual(await fromTheStart(claude))
+  })
+
+  it('sets aside a saved file whose load throws, builds it again and answers this question and the next', async () => {
+    const { claude, folder } = await savedOnce()
+    const files = join(folder, 'files')
+    const all = (await readdir(files)).sort()
+    const warnings: string[] = []
+    const next = saved(claude, folder, warnings)
+    // The first parse the load makes again throws, as one too large for the stack did.
+    const append = vi.spyOn(TranscriptParse.prototype, 'append').mockImplementationOnce(() => {
+      throw new RangeError('Maximum call stack size exceeded')
+    })
+    try {
+      const answer = await next.ask()
+      expect(answer).toEqual(await fromTheStart(claude))
+      expect(await next.ask()).toEqual(answer)
+    } finally {
+      append.mockRestore()
+    }
+    expect(warnings).toEqual([expect.stringContaining('a parse in it does not load')])
+    expect(await readdir(join(folder, 'set-aside'))).toHaveLength(1)
+    // One transcript alone is read again, from its start; its saved file is built anew.
+    expect(new Set(next.reads.map((read) => read.file)).size).toBe(1)
+    expect(next.reads.every((read) => read.from === 0)).toBe(true)
+    next.index.flush()
+    expect((await readdir(files)).sort()).toEqual(all)
+    const restarted = saved(claude, folder, warnings)
+    expect(await restarted.ask()).toEqual(await fromTheStart(claude))
+    expect(restarted.reads).toEqual([])
+    expect(warnings).toHaveLength(1)
   })
 
   // Review of #2482: an index of an older version, set aside whole, is not kept forever.
