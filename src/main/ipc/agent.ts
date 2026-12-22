@@ -24,6 +24,9 @@
 // journal it as a person stepping in). Its text and its answer go into no log. A `/btw` message that comes by agent.send
 // (the field of a Session Node) is refused: Claude Code does not run it there, and it would be a message of the person.
 //
+// A Linked machine gets a Session's events, side answers, open requests, queue and MCP servers masked
+// (src/main/agent/client-events.ts, audit-2026-12-21 ticket 11); a window of this Machine gets them as they are.
+//
 // agent.maskingTable (worfy-prompt-privacy ticket 08) reads a Session's table of Masking from the store
 // (src/main/masking/store.ts), the file it survives a restart in, for the chat of a window on this Machine.
 import { readFile, stat } from 'node:fs/promises'
@@ -32,8 +35,10 @@ import { basename, join } from 'node:path'
 import type { WebContents } from 'electron'
 import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, storeImages, type AttachTarget } from '../agent/attachments'
+import { CONTROLS_SHAPE, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, picksFromLinked, requestsForLinked, sendToClients, SIDE_ANSWER_SHAPE, type Broadcast } from '../agent/client-events'
 import { closeRefusal } from '../agent/resume'
-import type { EventSink, Session, SessionRegistry } from '../agent/session'
+import type { Session, SessionRegistry } from '../agent/session'
+import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
@@ -54,7 +59,6 @@ import {
   agentCommands,
   agentConfigure,
   agentControls,
-  agentEvent,
   agentInterrupt,
   agentList,
   agentMaskAlways,
@@ -88,20 +92,14 @@ import { MAX_QUEUE_EPICS } from '../../shared/autopilot/epic-queue'
 import { acceptedEpics } from '../../shared/workflow/accepted-epics'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { waveTickets } from '../../shared/workflow/wave-plan'
-import { defineHandler, emit, type EventTarget, type HandlerModule } from './index'
+import { defineHandler, type HandlerModule } from './index'
 import { profileSetRunner, type ProfileSetRunner } from './pipeline'
 import { allowMcpServer, allowMcpServers } from './profile-edit'
 
+export { everyClientSink, type Broadcast }
+
 /** Why the input field's Masking refuses a Linked machine (worfy-prompt-privacy ticket 06). */
 export const MASKING_STAYS_HERE = 'the real values of a Session stay on this Machine'
-
-/** Sends one event to every client of the app; tests pass their own clients. */
-export type Broadcast = (send: (target: EventTarget) => void) => void
-
-/** A Session's events, each sent to every client `clients` reaches. */
-export function everyClientSink(clients: Broadcast): EventSink {
-  return (sessionId, event) => clients((target) => emit(target, agentEvent, { sessionId, event }))
-}
 
 async function assertDirectory(path: string): Promise<void> {
   const info = await stat(path).catch(() => null)
@@ -263,7 +261,7 @@ export function agentHandlers(
   /** The Masking store whose tables agent.maskingTable answers; the app's one when absent. */
   masking: () => MaskingStore = appMaskingStore,
 ): HandlerModule {
-  const sink = everyClientSink(clients)
+  const sink = everyClientSink(clients, registry)
   // The link adapter refuses a call, and a link client an event, of a Session in a Project local to
   // this Machine (src/main/link/caller.ts): it learns the Session's folder here.
   setSessionFolders((sessionId) => {
@@ -283,6 +281,9 @@ export function agentHandlers(
     if (masking === null) throw new Error('this Session has no Masking')
     return masking
   }
+  /** `value` of `session` for the one who asked: masked for a Linked machine (src/main/agent/client-events.ts), as it is for a window. */
+  const forCaller = <T>(event: { readonly sender?: unknown }, session: Session, value: T, shape: HistoryShape): T =>
+    isRemoteCall(event) ? maskedForLinked(registry(), session, value, shape) : value
   const attachAll = async (sessionId: string, sources: Parameters<typeof attach>[0][], keep = false) => {
     const imagesDir = attachments.imagesDir()
     const target = { ...attachments.target(registry().get(sessionId).cwd), imagesDir }
@@ -356,7 +357,10 @@ export function agentHandlers(
       const asked = session.askAside(question)
       if ('refused' in asked) return { refused: asked.refused }
       // Under the Session's id of then: it may have changed meanwhile, as for its events.
-      void asked.reply.then((reply) => clients((target) => emit(target, agentSideAnswer, { sessionId: session.id, id, ...reply })))
+      void asked.reply.then((reply) => {
+        const answer = { sessionId: session.id, id, ...reply }
+        sendToClients(clients, agentSideAnswer, answer, () => ({ ...answer, ...maskedForLinked(registry(), session, reply, SIDE_ANSWER_SHAPE) }))
+      })
       return { refused: null }
     }),
     defineHandler(agentAttach, ({ sessionId, sources, keep }, { event }) => {
@@ -435,8 +439,14 @@ export function agentHandlers(
     }),
     // A Linked machine does not see the Sessions of a Project local to this Machine.
     defineHandler(agentList, (_input, { event }) => registry().list().filter((session) => !isRemoteCall(event) || localProjectOf(session.cwd) === null)),
-    defineHandler(agentControls, ({ sessionId }) => registry().get(sessionId).controls()),
-    defineHandler(agentRequests, ({ sessionId }) => ({ requests: registry().get(sessionId).openRequests() })),
+    defineHandler(agentControls, ({ sessionId }, { event }) => {
+      const session = registry().get(sessionId)
+      return forCaller(event, session, session.controls(), CONTROLS_SHAPE)
+    }),
+    defineHandler(agentRequests, ({ sessionId }, { event }) => {
+      const session = registry().get(sessionId)
+      return { requests: isRemoteCall(event) ? requestsForLinked(registry(), session) : session.openRequests() }
+    }),
     defineHandler(agentConfigure, ({ sessionId, change }) => {
       const session = registry().get(sessionId)
       // A refused change of mode is a person stepping in all the same (ADR-0022).
@@ -445,22 +455,27 @@ export function agentHandlers(
     }),
     defineHandler(agentModels, async ({ sessionId }) => ({ models: await registry().get(sessionId).models() })),
     defineHandler(agentCapabilities, ({ sessionId }) => registry().get(sessionId).capabilities()),
-    defineHandler(agentMcp, async ({ sessionId, pickUp }) => ({ servers: await registry().get(sessionId).mcp({ pickUp: pickUp === true }) })),
-    defineHandler(agentMcpAction, ({ sessionId, name, action }) => {
+    defineHandler(agentMcp, async ({ sessionId, pickUp }, { event }) => {
+      const session = registry().get(sessionId)
+      return forCaller(event, session, { servers: await session.mcp({ pickUp: pickUp === true }) }, MCP_ANSWER_SHAPE)
+    }),
+    defineHandler(agentMcpAction, async ({ sessionId, name, action }, { event }) => {
       const session = registry().get(sessionId)
       // The server's name is the user's own: the journal of an Autopilot run gets the action alone.
       registry().noteInput(sessionId, `asked for ${action} of an MCP server`)
       // Allow writes the Profile's list of the Session's Project through bin/profile-set (worfy-mcp-live ticket 05);
       // the Allows of one Project take turns, whichever of its folders (a worktree) the Session runs in.
       const project = allowQueueKey(session.cwd, projects())
-      return session.mcpAction(name, action, { allow: (server) => allowMcpServer(profileSet(), session.cwd, server, project) })
+      const answer = await session.mcpAction(name, action, { allow: (server) => allowMcpServer(profileSet(), session.cwd, server, project) })
+      return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
     }),
-    defineHandler(agentMcpAllowAll, ({ sessionId, names }) => {
+    defineHandler(agentMcpAllowAll, async ({ sessionId, names }, { event }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, `asked for allow of ${names.length === 1 ? 'an MCP server' : `${names.length} MCP servers`}`)
       // Allow all (ticket 09): one write with every name, in the same per-Project queue as Allow.
       const project = allowQueueKey(session.cwd, projects())
-      return session.mcpAllowAll(names, { allowAll: (servers) => allowMcpServers(profileSet(), session.cwd, servers, project) })
+      const answer = await session.mcpAllowAll(names, { allowAll: (servers) => allowMcpServers(profileSet(), session.cwd, servers, project) })
+      return forCaller(event, session, answer, MCP_ANSWER_SHAPE)
     }),
     defineHandler(agentQueueRemove, ({ sessionId, id }) => {
       const session = registry().get(sessionId)
@@ -477,10 +492,11 @@ export function agentHandlers(
       registry().noteInput(sessionId, 'answered a permission request')
       return { answered: session.answerPermission(requestId, decision) }
     }),
-    defineHandler(agentAnswerQuestion, ({ sessionId, requestId, answers }) => {
+    defineHandler(agentAnswerQuestion, ({ sessionId, requestId, answers }, { event }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, answers === null ? 'declined a question' : 'answered a question')
-      return { answered: session.answerQuestion(requestId, answers) }
+      const picks = answers !== null && isRemoteCall(event) ? picksFromLinked(registry(), session, requestId, answers) : answers
+      return { answered: session.answerQuestion(requestId, picks) }
     }),
   ]
 }

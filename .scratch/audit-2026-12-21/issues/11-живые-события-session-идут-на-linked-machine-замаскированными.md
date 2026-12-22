@@ -1,7 +1,8 @@
 # 11 — Живые события Session, side answer и запросы идут на Linked machine замаскированными
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T02:21Z
+Branch: audit-2026-12-21-11
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Masking», находка masking-1
 

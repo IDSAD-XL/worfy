@@ -922,7 +922,7 @@ nothing is left. Hidden entries survive a restart, up to the latest 20 000 per S
 
 The answer has to fit one link message. When it does not, the texts of results and answers are cut, first to 1000 characters,
 then to 200, then to the summary line, and the answer says that it was truncated. With read-only access, Hide does not show.
-The status lines are not in that answer: the Linked machine gets the Session's events as a window of this Machine does and
+The status lines are not in that answer: the Linked machine gets the Session's events, masked ([Masking](masking.md)), and
 draws the same lines from them, from the next step after it connected.
 
 ### How it works
