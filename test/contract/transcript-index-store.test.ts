@@ -2,10 +2,10 @@
 // saved index reads no byte of a file that did not change, reads on a file that only grew, and parses anew a file
 // written anew, cut shorter or replaced; a saved file that cannot be trusted is set aside and built again. Every
 // answer equals what the readers give from the start. The Claude home is only read.
-import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { basename, join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { indexKey } from '../../src/main/usage/transcript-index/index'
@@ -14,6 +14,20 @@ import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscr
 import { TranscriptParse } from '../../src/shared/flight-recorder/from-transcript'
 import { removeTestTree } from '../remove'
 import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+
+/** The files whose removal fails, by path: permissions alone would not hold on Windows or for root. */
+const held = vi.hoisted(() => new Set<string>())
+vi.mock('../../src/main/storage/remove', async (original) => {
+  const actual = await original<typeof import('../../src/main/storage/remove')>()
+  return {
+    ...actual,
+    removeFile: (path: string, options?: Parameters<typeof actual.removeFile>[1]) => {
+      if (held.has(path)) throw Object.assign(new Error(`EACCES: permission denied, unlink '${path}'`), { code: 'EACCES' })
+      actual.removeFile(path, options)
+    },
+  }
+})
+beforeEach(() => held.clear())
 
 const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
 const NOW = '2026-03-06T12:00:00.000Z'
@@ -227,6 +241,59 @@ describe('the transcript index on disk', () => {
     expect(next.reads.every((read) => read.from === 0)).toBe(true)
     next.index.flush()
     expect((await readdir(files)).sort()).toEqual(all)
+    const restarted = saved(claude, folder, warnings)
+    expect(await restarted.ask()).toEqual(await fromTheStart(claude))
+    expect(restarted.reads).toEqual([])
+    expect(warnings).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 268: the load is kept once for the whole run, so a removal that threw failed every question.
+  it.each([
+    ['is gone', (file: string) => rm(file)],
+    ['is out of the horizon', (file: string) => utimes(file, new Date(Date.parse(NOW) - HORIZON_MS - 60_000), new Date(Date.parse(NOW) - HORIZON_MS - 60_000))],
+  ])('reads the other saved files when that of a transcript that %s cannot be removed, and tries again at the next start', async (_name, retire) => {
+    const { claude, folder } = await savedOnce()
+    const stale = join(folder, 'files', savedName(S1_FILE(claude), process.platform))
+    await retire(S1_FILE(claude))
+    const expected = await fromTheStart(claude)
+    held.add(stale)
+    // Two starts with the file held: it stays, and neither takes it for a transcript's state.
+    for (let start = 0; start < 2; start++) {
+      const warnings: string[] = []
+      const next = saved(claude, folder, warnings)
+      const answer = await next.ask()
+      expect(answer).toEqual(expected)
+      expect(await next.ask()).toEqual(answer)
+      expect(next.index.index.sessions.entry(join(claude, 'projects', '-work-acme-shop'), `${S1}.jsonl`)).toBeUndefined()
+      // The other files were loaded: none of their transcripts is read.
+      expect(next.reads).toEqual([])
+      expect(warnings).toEqual([expect.stringMatching(/was not removed, the next start tries again: .*EACCES/u)])
+      expect(await readdir(join(folder, 'files'))).toContain(basename(stale))
+      next.index.close()
+    }
+    held.clear()
+    const warnings: string[] = []
+    expect(await saved(claude, folder, warnings).ask()).toEqual(expected)
+    expect(warnings).toEqual([])
+    expect(await readdir(join(folder, 'files'))).not.toContain(basename(stale))
+  })
+
+  it('reads the other saved files when a broken one can be neither set aside nor removed, and builds it again', async () => {
+    const { claude, folder } = await savedOnce()
+    const broken = join(folder, 'files', savedName(S1_FILE(claude), process.platform))
+    await writeFile(broken, '{"version": 1, "dir": ')
+    // A file in the place of the folder: nothing can be set aside.
+    await writeFile(join(folder, 'set-aside'), '')
+    held.add(broken)
+    const warnings: string[] = []
+    const next = saved(claude, folder, warnings)
+    expect(await next.ask()).toEqual(await fromTheStart(claude))
+    expect(warnings).toEqual([expect.stringContaining('was not removed')])
+    expect(new Set(next.reads.map((read) => read.file))).toEqual(new Set([S1_FILE(claude)]))
+    expect(next.reads.every((read) => read.from === 0)).toBe(true)
+    // The new state is written over the one that stayed.
+    next.index.flush()
+    next.index.close()
     const restarted = saved(claude, folder, warnings)
     expect(await restarted.ask()).toEqual(await fromTheStart(claude))
     expect(restarted.reads).toEqual([])
