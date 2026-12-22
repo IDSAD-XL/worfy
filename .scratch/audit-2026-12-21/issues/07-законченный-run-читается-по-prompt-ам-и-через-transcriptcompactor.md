@@ -1,7 +1,8 @@
 # 07 — Законченный Run читается по prompt-ам Wave-ов и через `TranscriptCompactor`
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:22Z
+Branch: audit-2026-12-21-07
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находки transcript-2, transcript-3, transcript-6
 
@@ -29,8 +30,11 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 
 - [ ] Contract test: законченный Run с Wave без Session читает только transcript-ы с prompt-ом этой Wave (считаются
       прочитанные файлы); до исправления — все файлы папки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] Contract test: ответ по законченному Run-у тот же, что до исправления, на fixture с Subagent-ами.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] Contract test: после N+1 законченных Run-ов первый вытеснен из cache.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ledger-live-run.test.ts test/contract/flight-recorder-transcripts.test.ts test/contract/flight-recorder-live-steps.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · 0a2258d5d9fb19d35296d93297ab2272e6bf6e7c
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -43,3 +47,16 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 - `src/main/usage/run-reads.ts` — `compute`, `whole`, `over`, cache ответов
 - `src/main/flight-recorder/transcripts.ts` — `streamLines`, `subagentFiles`, `TranscriptCompactor`
 - `test/contract/ledger-live-run.test.ts`, `test/contract/flight-recorder-transcripts.test.ts` — test-ы
+
+## Итог
+
+PR #3224. Законченный Run ищет prompt Wave без Session рядом с её стартом, transcript сжимается по мере чтения потока,
+файл Subagent-а разбирается сразу после чтения.
+
+- Ответы хранятся для последних 64 законченных Run-ов (`ENDED_RUNS_KEPT`). Run-ы вопроса, на который ledger ещё отвечает,
+  не вытесняются, сколько бы их ни было: период с большим числом Run-ов читает каждый один раз. Вытеснение идёт после
+  ответа, поэтому правка задела ещё `src/main/usage/transcript-index/protocol.ts` и `src/main/usage/service.ts` (по строке).
+- Имена файлов папки для такого Run-а берутся заново: transcript, событие о котором потерялось, находится.
+- **Что изменилось в поведении.** Prompt, который стоит в transcript-е после записей на два часа позже него, у законченного
+  Run-а больше не находится, и Wave получает `transcript deleted`. Это известное ограничение поиска
+  (`DISORDER_MS` в `src/main/flight-recorder/wave-prompts.ts`), у живого Run-а оно было и раньше.

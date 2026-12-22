@@ -394,7 +394,7 @@ export class LedgerService {
       ledgerSessions: (question) => ledgerSessions(question, transcripts),
       ledgerView: (question) => {
         this.runReads.over(question.over)
-        return ledgerView(question, transcripts)
+        return ledgerView(question, transcripts).finally(() => this.runReads.answered(question.runs.map((run) => run.source)))
       },
       ledgerCache: (question) => ledgerCacheView(question, transcripts),
     }
