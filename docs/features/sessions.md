@@ -320,17 +320,21 @@ The choice is saved per Node. A damaged saved field falls back to its default.
     another command asks again. A call with `dangerouslyDisableSandbox` is another operation than the same command in the
     sandbox: its button says "Always allow this command without sandbox", and neither covers the other. So is a call with
     another list of `allowed_domains`.
-  - WebFetch and Monitor of a WebSocket (`ws`): "Always allow host <host>", that tool on that host. The button names the
-    host the URL leads to: for `https://github.com@evil.example.org/x` it is `evil.example.org`. A long host is shown by its
+  - WebFetch and Monitor of a WebSocket (`ws`): "Always allow host <host>", that tool on that host and port. The button names
+    the host the URL leads to: for `https://github.com@evil.example.org/x` it is `evil.example.org`. A long host is shown by its
     end. A URL with no host, or one that does not parse, is remembered by itself: "Always allow URL <URL>".
   - Edit, MultiEdit, Write and NotebookEdit: "Always allow edits of this file", that tool on that file path.
-  - MCP tools and Claude Code's tools that run no code of their own (Read, Glob, Grep, WebSearch, Agent, Task, the task list
-    and the like): "Always allow this tool", the tool by its name, since its input names no one stable target.
+  - Skill: "Always allow skill <name>", that skill with exactly these arguments, or with none. SendMessage: "Always allow
+    messages to <agent>", text messages to that agent.
+  - MCP tools and Claude Code's tools that run no code of their own (Read, Glob, Grep, WebSearch, the task list and the like):
+    "Always allow this tool", the tool by its name, since its input names no one stable target. Agent and Task too: the tools
+    a Subagent on this machine calls are asked about themselves.
 
   Everything else offers no Always allow and asks each time: a tool worfy does not know, a tool that runs or schedules code
-  of its own (REPL, Skill, Workflow, CronCreate, RemoteTrigger), a call with no command, path or URL, and a Bash, PowerShell
-  or Monitor call whose input has a field or a form worfy does not know. So does a request on which Claude Code says Always
-  allow must not be offered, even when the same operation was always allowed before.
+  of its own (REPL, Workflow, CronCreate, RemoteTrigger), a plan to approve (ExitPlanMode), an Agent or Task that runs
+  remotely (`isolation: "remote"`), a message that approves a plan or a shutdown, a call with no command, path, URL, skill or
+  agent, and a Bash, PowerShell, Monitor or Skill call whose input has a field or a form worfy does not know. So does a
+  request on which Claude Code says Always allow must not be offered, even when the same operation was always allowed before.
 
   The folder the shell stands in is not part of a remembered command: Always allow of `rm -rf build` also covers the same
   text after a `cd` to another folder. `cd x` and `cd x && rm -rf build` are commands of their own and ask.
