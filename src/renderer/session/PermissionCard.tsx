@@ -14,8 +14,9 @@ import { useSessionLog } from './store'
 // this Session, Decline, Decline and stop the turn). The input is read by its shape, not by the
 // Vendor (ticket 25): one that names a command and the folder it runs in shows the command whole and
 // the folder under it; one that lists file changes shows the files, one per line, a file the change
-// moves as `<from> → <to>` (worfy-polish ticket 266). Under the input stands what else the person allows with it: the
-// host and protocol of a Codex request for network access (ticket 284). Whatever names what is allowed shows
+// moves as `<from> → <to>` (worfy-polish ticket 266). Under the input stands what else the person allows with it: a shell
+// call of Claude Code that asks to run outside the sandbox, the domains it asks the sandbox to open (worfy-polish ticket
+// 282), the host and protocol of a Codex request for network access (ticket 284). Whatever names what is allowed shows
 // its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own. The answer —
 // the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or refused by
 // Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind `allow_always`
@@ -218,8 +219,19 @@ function permissionInputText(toolName: string, input: unknown): string {
   return visibleLines(JSON.stringify(input, null, 2) ?? String(input))
 }
 
+/** Claude Code's tools that run a shell command: SHELL_TOOLS of src/main/agent/tool-targets.ts. WebSearch has an `allowed_domains` of another meaning. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Monitor'])
+
+/** The domains a shell call asks the sandbox to open: each entry of its `allowed_domains`; one of a form worfy does not know, as JSON. */
+function domainsOf(value: unknown): string[] {
+  if (value === undefined || value === null) return []
+  return (Array.isArray(value) ? value : [value]).map((domain) => (typeof domain === 'string' ? visible(domain) : jsonValue(domain)))
+}
+
 /**
- * What a request asks for besides what its input shows, a line each: the network access of a Codex request (approvalAsk of src/main/vendors/codex/approvals.ts).
+ * What a request asks for besides what its input shows, a line each: a shell call of Claude Code that asks to run outside
+ * the sandbox (any `dangerouslyDisableSandbox` but false: a form worfy does not know is not hidden) and the domains it
+ * asks the sandbox to open; the network access of a Codex request (approvalAsk of src/main/vendors/codex/approvals.ts).
  */
 function accessNotes(toolName: string, input: unknown): { testId: string; text: string }[] {
   const record = fields(input)
@@ -229,7 +241,13 @@ function accessNotes(toolName: string, input: unknown): { testId: string; text: 
     if (typeof network?.host !== 'string') return []
     return [{ testId: 'permission-network', text: `Network access to ${visible(network.host)} (${visible(String(network.protocol))})` }]
   }
-  return []
+  if (!SHELL_TOOLS.has(toolName)) return []
+  const unsandboxed = record.dangerouslyDisableSandbox ?? false
+  const domains = domainsOf(record.allowed_domains)
+  return [
+    ...(unsandboxed === false ? [] : [{ testId: 'permission-unsandboxed', text: 'Asks to run outside the sandbox' }]),
+    ...(domains.length === 0 ? [] : [{ testId: 'permission-domains', text: `Asks the sandbox to open: ${domains.join(', ')}` }]),
+  ]
 }
 
 /** How a request was resolved, from the Session's events; null while it is open. */

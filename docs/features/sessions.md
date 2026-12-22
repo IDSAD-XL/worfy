@@ -370,8 +370,10 @@ The choice is saved per Node. A damaged saved field falls back to its default.
   remembered answer cannot be taken back during the Session.
 - Deny: refuses this call.
 
-The card shows a Bash command whole, and the input of any other tool as JSON. Hidden characters — control,
-format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths and
+The card shows a Bash command whole, and the input of any other tool as JSON. Under it stands what else a Bash, PowerShell or
+Monitor call asks for: "Asks to run outside the sandbox" for one with `dangerouslyDisableSandbox`, and "Asks the sandbox to
+open: <domains>" with every entry of its `allowed_domains`. A call without them has no such line. Hidden characters — control,
+format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths, the domains and
 the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
 it wrote it.
 

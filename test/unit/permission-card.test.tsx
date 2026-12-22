@@ -319,6 +319,28 @@ describe('the permission card', () => {
       view.unmount()
       return texts
     }
+    const UNSANDBOXED = 'Asks to run outside the sandbox'
+
+    // worfy-polish ticket 282: the fields of the shell tools (SHELL_FIELDS of src/main/agent/tool-targets.ts).
+    it.each(['Bash', 'PowerShell', 'Monitor'])('%s: running outside the sandbox and every domain it asks to open; nothing without the fields', async (tool) => {
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: true, allowed_domains: ['registry.npmjs.org', '*.example.org:8443'] })).toEqual([
+        UNSANDBOXED,
+        'Asks the sandbox to open: registry.npmjs.org, *.example.org:8443',
+      ])
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: true })).toEqual([UNSANDBOXED])
+      expect(await notesOf(tool, { command: 'npm ci', allowed_domains: ['registry.npmjs.org'] })).toEqual(['Asks the sandbox to open: registry.npmjs.org'])
+      expect(await notesOf(tool, { command: 'npm ci' })).toEqual([])
+      expect(await notesOf(tool, { command: 'npm ci', dangerouslyDisableSandbox: false, allowed_domains: [] })).toEqual([])
+    })
+
+    it('a value of a form worfy does not know is shown, not passed over, and a domain spells out its hidden characters', async () => {
+      expect(await notesOf('Bash', { command: 'npm ci', dangerouslyDisableSandbox: 'true', allowed_domains: 'one.example' })).toEqual([UNSANDBOXED, 'Asks the sandbox to open: one.example'])
+      expect(await notesOf('Bash', { command: 'npm ci', allowed_domains: ['\u202Emoc.live', { host: 'x' }] })).toEqual(['Asks the sandbox to open: \\u202Emoc.live, {"host":"x"}'])
+    })
+
+    it('the `allowed_domains` of WebSearch filters its results: no note', async () => {
+      expect(await notesOf('WebSearch', { query: 'x', allowed_domains: ['example.com'] })).toEqual([])
+    })
 
     // worfy-polish ticket 284: the input as approvalAsk of src/main/vendors/codex/approvals.ts puts it.
     it('a Codex request for network access: the host and the protocol, with a command and without one', async () => {
