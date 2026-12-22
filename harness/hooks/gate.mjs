@@ -80,6 +80,7 @@
 // stopped, or killed with no chance to clean up (SIGKILL), leaves a marker newer than the verdict
 // file and with another id. bin/verify reads both and answers whether the verdict is about this
 // worktree as it is now: an older green after such a run is never taken for the new run's.
+// A run removes the marker and the verdict file of every other worktree that is gone (removeGone).
 // The output logs (see gate-log.mjs). The whole output of every script the gate runs, green ones
 // too, goes to <state>/logs/<tag>/<run>/<NN>-<label>.log. The report of a failed script keeps its
 // last 40 lines right under «--- FAILED: <label>», then, for Playwright-shaped output, the failure
@@ -485,6 +486,38 @@ function removeOld(dir, mine) {
     }
 }
 
+// Removes the start marker and the verdict file of every worktree that is gone (`git worktree remove`);
+// the verdict file names it. Never by age: bin/verify takes a verdict for current only with the start
+// marker of its own run, so a marker of a worktree that is still there stays however old it is. The
+// marker goes first: if the removal stops between the two, the verdict file still names the worktree
+// for the next run.
+function removeGone() {
+    let names = []
+    try {
+        names = fs.readdirSync(STATE)
+    } catch {}
+    for (const name of names) {
+        const other = /^verdict-([0-9a-f]{8})\.json$/.exec(name)?.[1]
+        if (!other || other === tag) continue
+        const file = path.join(STATE, name)
+        try {
+            const { worktree } = JSON.parse(fs.readFileSync(file, "utf8"))
+            if (typeof worktree !== "string" || !path.isAbsolute(worktree) || !isGone(worktree)) continue
+            fs.rmSync(path.join(STATE, startedFileName(other)), { force: true })
+            fs.rmSync(file, { force: true })
+        } catch {}
+    }
+}
+// Only "no such folder" counts: a folder that cannot be looked at may still be there.
+function isGone(dir) {
+    try {
+        fs.statSync(dir)
+        return false
+    } catch (error) {
+        return error?.code === "ENOENT" || error?.code === "ENOTDIR"
+    }
+}
+
 // "Could not verify" without a project key: code 3, the line «[gate] not
 // verified: …» and a marker for stop.mjs. The marker is per tree and per session
 // (nokey-<kind>-<tree>-<session>); with no session it is "anon", and stop.mjs takes such a
@@ -591,28 +624,6 @@ function sizeWarnings() {
             say(`[gate] warning: file over ${FILE_LINES_MAX} lines: ${file} (${before} → ${now})`)
         }
     }
-}
-
-// --- the cache of green runs ---------------------------------------------------------------
-// A fingerprint without HEAD is a fingerprint of nothing, that is, an eternal constant: such a thing
-// must not be cached (empty = no fingerprint).
-// The paths are the package itself and its workspace dependencies: an uncommitted edit in
-// packages/shared must change the fingerprint of every package that depends on it.
-function fingerprint(paths) {
-    const head = gitText("rev-parse", "HEAD")
-    if (!head) return ""
-    const hash = crypto.createHash("sha1")
-    hash.update(`${head}\nscope: ${paths.join(" ")}\n`)
-    hash.update(git(["diff", "HEAD", "--", ...paths], { encoding: "buffer" }).stdout ?? "")
-    for (const file of git(["ls-files", "-z", "--others", "--exclude-standard", "--", ...paths]).stdout?.split("\0") ?? []) {
-        if (!file) continue
-        try {
-            const content = fs.readFileSync(path.join(repo, file))
-            hash.update(`${file}\0${content.length}\0`)
-            hash.update(content)
-        } catch {}
-    }
-    return hash.digest("hex")
 }
 
 // --- starting the package manager ----------------------------------------------------------
@@ -1029,6 +1040,7 @@ async function main() {
     // of a gate that was killed before it removed them.
     removeOld(STATE, (name) => /^(nokey-|\.run-|\.verdict-|\.started-)/.test(name))
     removeOld(BLOCKS, (name) => name.includes("__"))
+    removeGone()
 
     const which = spawnSync(process.execPath, [RESOLVE, "--which", canon], { encoding: "utf8", windowsHide: true })
     await stopIfTold(outsideSignal(which))
@@ -1183,7 +1195,10 @@ async function main() {
         // folders that give the same name.
         const cacheName = [KEY, tag, wsdir, PROFILE].map(fileNamePart).join("__")
         const cacheFile = path.join(CACHE, `${cacheName}__${sha1(`${wsdir}\n${scriptList}`).slice(0, 8)}`)
-        const fp = fingerprint(fpscope.length ? fpscope : [wsdir])
+        // The cache of green runs is keyed by the fingerprint of the package itself and its workspace
+        // dependencies: an uncommitted edit in packages/shared must change the fingerprint of every
+        // package that depends on it. null (no commit yet) is no fingerprint: such a run is not cached.
+        const fp = treeFingerprint(repo, fpscope.length ? fpscope : [wsdir])
         // Before the cache answers and before a script starts: a gate that was told to stop
         // starts nothing.
         await stopIfTold()

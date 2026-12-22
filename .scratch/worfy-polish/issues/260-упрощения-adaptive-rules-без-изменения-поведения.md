@@ -1,7 +1,8 @@
 # 260 — Упрощения после worfy-adaptive-rules, без изменения поведения
 
 Type: chore
-Status: open
+Status: claimed 2026-12-22T05:06Z
+Branch: worfy-polish/260
 Blocked by: 258, 259
 Source: max-review 2026-12-21 (Orchestrator) — вердикт по Epic-у worfy-adaptive-rules, Noted (обе модели в линзе
 simplification).
@@ -89,4 +90,30 @@ simplification).
 
 ## Итог
 
-Заполняется при закрытии.
+Все шесть пунктов на базе были верны и сделаны. Ответы gate и verify, коды выхода и то, что показывает Orchestrator
+Node, прежние.
+
+- `ticketStage` и опция `statusByApp` убраны. `findStatusBlock` остался: его читает `orchestrator-transcript.ts` (блок
+  сохранённой Session до первого построенного).
+- Cache green run-ов берёт `treeFingerprint(worktree, paths)`. Два отличия cache сохранены при заданных путях: untracked
+  запись, которая не читается как файл (вложенный репозиторий), пропускается, а не отменяет fingerprint; untracked symlink
+  считается по содержимому файла. После обновления — один промах cache на package. Один край другой: diff больше 1 GiB
+  раньше давал «not verified», теперь package идёт без cache.
+- Правило green определено только в `common.md`: `worktree` сравнивают с путём из `git worktree list`,
+  незарегистрированный проект узнают по `unverified` и `reason`. Копий с пометкой нет: `common.md` получают Session-ы и
+  subagent-ы и на Claude Code, и на Codex. На раздел ссылаются пять мест ticket-а и ещё три, где правило было повторено:
+  `agents/implementer.md`, `agents/reviewer.md`, `skills/ship-ticket/SKILL.md`.
+- Рецепт Temporary HOME даёт строку verify с тем же HOME, что у gate: git берёт оттуда глобальные правила ignore, с другим
+  HOME ответ мог бы стать `stale`. Отчёт overnight loop-а несёт `worktree`.
+- Предел `common.md` (3805 bytes) не поднят; ради места короче стали три строки раздела Context hygiene.
+- Gate удаляет marker и verdict worktree-а, которого больше нет. Marker без verdict-а остаётся: он не называет свой
+  worktree.
+- `bin/verify` в `coverage.json` остался в `uncovered`: ни один grader не читает его ответ.
+
+Ожидания test-ов, которые пришлось менять. `orchestrator.test.ts` и `orchestrator-new-session.test.ts` ждали блок из ответа
+модели, то есть удалённую ветку; теперь они ждут сам ответ, а блок transcript-а смотрят в первом view.
+`gate-verdict-signals.test.sh` находит `git diff` cache по его аргументам, а они теперь другие. В том же файле исправлена
+строка, красная уже на базе: 259 добавил `--no-renames`, а test ждал команду без него.
+
+Незарегистрированный проект в `step-6-gate-codes.md` и epic-wave по-прежнему чинит человек: это строже `common.md`. Gate
+fast не запускался: полный прогон делает CI. Платный eval не запускался.

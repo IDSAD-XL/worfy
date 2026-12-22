@@ -13,6 +13,7 @@ import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
+import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 
 const PROJECT = 'demo-00000052'
 
@@ -90,6 +91,7 @@ function setup() {
       return session as unknown as Session
     },
   }
+  const views: OrchestratorView[] = []
   const orchestrators = new Orchestrators({
     layout,
     projectPath: () => scratch,
@@ -97,7 +99,7 @@ function setup() {
     settings: { read: () => undefined, write: () => undefined },
     transcript: () => Promise.resolve({ model: null, statusBlock: 'the last status block' }),
     broadcast: () => undefined,
-    publish: () => undefined,
+    publish: (view) => views.push(view),
   })
   const data = () => layout.get(PROJECT).layout.nodes[0]!.data
   /** The unattended Orchestrator, as a run has it: its Session is the last one started. */
@@ -107,7 +109,7 @@ function setup() {
   }
   const init = (session: FakeSession, sdkSessionId: string) =>
     session.emit({ type: 'init', sdkSessionId, model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: scratch, claudeCodeVersion: null, slashCommands: [] } as unknown as AgentEvent)
-  return { orchestrators, sessions, data, unattended, init }
+  return { orchestrators, sessions, views, data, unattended, init }
 }
 
 describe('Orchestrators.setUnattended(false) and parked requests (worfy-auto-approve ticket 07)', () => {
@@ -174,12 +176,15 @@ describe('Orchestrators.newUnattendedSession (worfy-throughput ticket 52)', () =
     const h = setup()
     const session = await h.unattended()
     expect(session.resume).toBe('sdk-0')
-    expect(h.orchestrators.view('orch')?.statusBlock).toBe('the last status block')
+    expect(h.views[0]?.statusBlock).toBe('the last status block')
+    const shown = h.views.length
     const view = await h.orchestrators.newUnattendedSession(PROJECT)
     const fresh = h.sessions.at(-1)!
     expect(session.closed).toBe(true)
     expect(fresh).toMatchObject({ resume: undefined, launch: { unattended: true } })
-    expect(view).toMatchObject({ sessionId: fresh.id, statusBlock: null })
+    expect(view).toMatchObject({ sessionId: fresh.id })
+    // The new Session opens with no block; its first event builds the app's own.
+    expect(h.views[shown]?.statusBlock).toBeNull()
     expect(h.data()).toMatchObject({ sessionId: 'sdk-0', costUsd: 1.5 })
     // A Stop before the new session's first prompt: the person gets the saved session back.
     await h.orchestrators.setUnattended(PROJECT, false)

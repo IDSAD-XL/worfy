@@ -70,17 +70,16 @@
 // holds another sign-in since) is not resumed: the Orchestrator starts a new session, exactly as on another Vendor, and
 // the Node keeps the old session, its account and its cost until the new session's first init.
 //
-// The status block the Node shows (worfy-adaptive-rules ticket 14): with deps.statusByApp the app builds it
+// The status block the Node shows (worfy-adaptive-rules ticket 14): the app builds it
 // (src/shared/agent/app-status.ts) from the Project's facts (deps.statusFacts) and the Session's own events — its
 // Subagents, background tasks and turns — after each such event, for either Vendor alike; the block of the model's
 // answer is not read. When the Project's facts change without an event of the Session (a Stage moved), the app calls
-// statusChanged (worfy-adaptive-rules ticket 15). A saved session opens with the block of its transcript until the first one is built. Without
-// statusByApp the block is the last one of the Orchestrator's own answers, as the model wrote it (status-block.ts).
+// statusChanged (worfy-adaptive-rules ticket 15). A saved session opens with the block of its transcript
+// (orchestrator-transcript.ts) until the first one is built.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
 import { buildStatusBlock, NO_PROJECT_FACTS, type ProjectStatusFacts, type SessionActivity } from '../../shared/agent/app-status'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
-import { findStatusBlock } from '../../shared/agent/status-block'
 import {
   ORCHESTRATOR_HEIGHT,
   ORCHESTRATOR_KIND,
@@ -221,11 +220,6 @@ export interface OrchestratorDeps {
    * environment of a process is fixed when it starts. Absent: no Session gets an Epic.
    */
   waveEpic?(projectId: string): string | null
-  /**
-   * worfy builds the Orchestrator's status block (worfy-adaptive-rules ticket 14) rather than reading it from the
-   * model's answers. Absent or false: the block is the one the model wrote.
-   */
-  statusByApp?: boolean
   /**
    * What the app knows of the Project for the status block it builds: the Epic's line, an open question, a Ticket that
    * waits for the owner, the next step. Asked after every event that rebuilds the block. Absent: nothing is known.
@@ -722,12 +716,11 @@ export class Orchestrators {
   }
 
   /**
-   * The Project's facts of the status block may answer otherwise (a Stage moved, worfy-adaptive-rules ticket 15): with
-   * deps.statusByApp the open Orchestrator's block is built again now, without an event of its Session. Nothing for a
-   * Project with no Orchestrator open, or without statusByApp.
+   * The Project's facts of the status block may answer otherwise (a Stage moved, worfy-adaptive-rules ticket 15): the
+   * open Orchestrator's block is built again now, without an event of its Session. Nothing for a Project with no
+   * Orchestrator open.
    */
   statusChanged(projectId: string): void {
-    if (this.deps.statusByApp !== true) return
     const entry = this.entries.get(projectId)
     const run = entry?.run
     if (entry === undefined || run === null || run === undefined || !run.current || !this.views.has(entry.nodeId)) return
@@ -1002,20 +995,11 @@ export class Orchestrators {
         // turn/started), so the Node already names the new Vendor's session here (leaveSession).
         this.patch(entry, { costUsd: next.costUsd, ...(entry.cost.reported === undefined ? {} : { reportedUsd: entry.cost.reported }) })
         break
-      case 'text': {
-        // The app builds the block: the model's own block in the answer is not read.
-        if (this.deps.statusByApp === true) break
-        // Only the Orchestrator's own answers: not a subagent's, and not text Claude Code wrote.
-        if (event.parentToolUseId !== null || event.synthetic) break
-        const block = findStatusBlock(event.text)
-        if (block !== null) next.statusBlock = block.text
-        break
-      }
       default:
         // Nothing to show, but a `renamed` event carries the Session's final id.
         break
     }
-    if (this.deps.statusByApp === true && STATUS_EVENTS.has(event.type)) {
+    if (STATUS_EVENTS.has(event.type)) {
       noteStatusEvent(run, event)
       const block = this.builtStatus(entry, run)
       if (block !== null) next.statusBlock = block

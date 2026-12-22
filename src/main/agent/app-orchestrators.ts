@@ -21,7 +21,7 @@
 // An unattended Orchestrator starts with the Epic of the Autopilot run that holds it (waveEpic,
 // Autopilot.runningEpic; worfy-continuity ticket 12): WORFY_EPIC for the Harness's after-compact hook.
 //
-// worfy builds each Orchestrator's status block (statusByApp, worfy-adaptive-rules ticket 15) from the facts of
+// worfy builds each Orchestrator's status block (worfy-adaptive-rules ticket 15) from the facts of
 // projectStatusFacts: the Stages of the Project's Tickets as the app computes them for its windows (the StageHub of
 // ipc/pipeline.ts, read without starting a computation, as the live state of the Projects reads it), the Epic of the
 // Autopilot run, the open questions and permission requests of the Orchestrator's own Session, and the Tickets of the
@@ -174,7 +174,6 @@ export function projectStatusFacts(input: StatusFactsInput): ProjectStatusFacts 
           .sort((a, b) => a.num - b.num)[0]
   return {
     epicLine: epic === null ? null : epicLine(epic, input.snapshot),
-    ticketStage: null,
     ask: request === undefined ? null : requestText(request),
     ownerTicket: owner === undefined ? null : ticketNumber(owner.num),
     // As the epic-status line names a Ticket: «ticket 04: <title>».
@@ -239,9 +238,8 @@ export function sharedOrchestrators(): Orchestrators {
       capabilities: (vendor) => vendorDriver(vendor).capabilities(),
       harnessHooks: (vendor) => vendorDriver(vendor).harnessHooks,
       waveEpic: runningEpic,
-      // worfy builds the status block (worfy-adaptive-rules ticket 15); an Orchestrator's launch carries
-      // WORFY_STATUS_BY_APP (session.ts), so the Harness does not ask the model for it.
-      statusByApp: true,
+      // The facts of the status block worfy builds (worfy-adaptive-rules ticket 15); an Orchestrator's launch
+      // carries WORFY_STATUS_BY_APP (session.ts), so the Harness does not ask the model for the block.
       statusFacts: (projectId) => {
         const root = projectStore().get(projectId).path
         return projectStatusFacts({
