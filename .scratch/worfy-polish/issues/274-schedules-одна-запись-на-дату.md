@@ -1,7 +1,8 @@
 # 274 — Schedules: одна запись истории на дату и верная причина пропуска
 
 Type: task
-Status: claimed 2026-12-22T05:07Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/274
 Blocked by: —
 Source: review PR #3233 (audit-2026-12-21/22), 2026-12-22. Начинать после merge этого PR-а.

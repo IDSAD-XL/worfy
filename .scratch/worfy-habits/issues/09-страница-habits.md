@@ -1,7 +1,8 @@
 # 09: Страница Habit-ов: всё поведение по влитому коду
 
 Type: task
-Status: claimed 2026-12-22T05:28Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-habits/09
 Blocked by: 03, 04, 06, 07, 11
 Source: [spec.md](../spec.md), «Что делаем», 7

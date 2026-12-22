@@ -1,7 +1,8 @@
 # 285 — windows-e2e: предел времени у шага, и две правки строки о длинном кадре
 
 Type: task
-Status: claimed 2026-12-22T05:26Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/285
 Blocked by: —
 Source: review PR #3244 (worfy-polish/265), 2026-12-22

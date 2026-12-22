@@ -1,7 +1,8 @@
 # 28 — Ручные проверки Ticket-а читают блоки кода по общему правилу; имя файла отметок — как у `bin/ticket`
 
 Type: task
-Status: claimed 2026-12-22T04:48Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: audit-2026-12-21-28
 Blocked by: 13
 Source: [spec.md](../spec.md), раздел «Workflow: Ticket-ы и Wave-ы», находки workflow-3, workflow-4

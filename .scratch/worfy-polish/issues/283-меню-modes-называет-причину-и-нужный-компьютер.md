@@ -1,7 +1,8 @@
 # 283 — Меню Modes: причина недоступного режима видна в меню и называет нужный компьютер
 
 Type: task
-Status: claimed 2026-12-22T05:07Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/283
 Blocked by: —
 Source: review PR #3243 (worfy-polish/270), 2026-12-22

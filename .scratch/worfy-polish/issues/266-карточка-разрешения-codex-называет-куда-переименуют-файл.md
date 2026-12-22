@@ -1,7 +1,8 @@
 # 266 — Карточка разрешения Codex называет, куда файл переименуют
 
 Type: task
-Status: claimed 2026-12-22T04:41Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/266
 Blocked by: —
 Source: review PR #3212 (audit-2026-12-21/03), находка вне diff-а.

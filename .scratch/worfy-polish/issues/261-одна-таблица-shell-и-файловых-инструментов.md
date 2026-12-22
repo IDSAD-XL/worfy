@@ -1,7 +1,8 @@
 # 261 — Одна таблица shell- и файловых инструментов вместо трёх копий
 
 Type: chore
-Status: claimed 2026-12-22T04:41Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/261
 Blocked by: 256
 Source: max-review 2026-12-21 (Orchestrator) — вердикт по PR #3182 (worfy-polish 253), Noted (обе модели в линзе
@@ -32,6 +33,7 @@ simplification).
 ## Готово, когда
 
 - [ ] Таблицы определены в одном модуле; `grep` `FILE_TOOLS`/`SHELL_TOOLS` в `src/main` находит только его и импорты.
+  - evidence: review pass · PR #3251 · - - · bcfa1313d6e3361519038f17886d8c18443cd601
 - [ ] Test: поиск по имени `constructor` и `toString` не находит файлового инструмента.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/tool-targets.test.ts --repeats 9` exit 0 · mac - · fd4ca1e9db90c02a309452313b948ab068737f0c
 - [ ] Test-ы guard-ов и "Always allow" — без правки ожиданий.

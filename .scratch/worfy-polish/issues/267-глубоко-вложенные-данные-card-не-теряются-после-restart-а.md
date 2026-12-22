@@ -1,7 +1,8 @@
 # 267 — Глубоко вложенные данные Card не теряются после restart-а
 
 Type: task
-Status: claimed 2026-12-22T04:40Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/267
 Blocked by: —
 Source: review PR #3218 (audit-2026-12-21/04); дефект старше этого PR.

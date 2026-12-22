@@ -1,7 +1,8 @@
 # 26 — Autopilot: продолжение оборванного Run-а проверяет Linked machine и не спорит с Discard
 
 Type: task
-Status: claimed 2026-12-22T04:41Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: audit-2026-12-21-26
 Blocked by: 09
 Source: [spec.md](../spec.md), раздел «Autopilot», находки autopilot-2, autopilot-3

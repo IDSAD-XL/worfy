@@ -1,7 +1,8 @@
 # 260 — Упрощения после worfy-adaptive-rules, без изменения поведения
 
 Type: chore
-Status: claimed 2026-12-22T05:06Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/260
 Blocked by: 258, 259
 Source: max-review 2026-12-21 (Orchestrator) — вердикт по Epic-у worfy-adaptive-rules, Noted (обе модели в линзе

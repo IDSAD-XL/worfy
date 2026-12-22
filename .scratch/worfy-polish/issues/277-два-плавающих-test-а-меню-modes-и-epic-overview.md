@@ -1,7 +1,8 @@
 # 277 — Два плавающих test-а: меню Modes и e2e обзора Epic-а
 
 Type: task
-Status: claimed 2026-12-22T05:21Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: worfy-polish/277
 Blocked by: —
 Source: проверка PR #3243 и отчёт по PR #3244, 2026-12-22

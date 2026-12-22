@@ -1,7 +1,8 @@
 # 24 — Guard: merge guard пропускает значения опций обёрток и читает `pwsh -Command` и `cmd /c`
 
 Type: task
-Status: claimed 2026-12-22T04:41Z
+Status: done 2026-12-22T05:45Z
+PR: #3248
 Branch: audit-2026-12-21-24
 Blocked by: 01
 Source: [spec.md](../spec.md), раздел «Guard hook-а Harness», находки harness-hooks-4, harness-hooks-5
