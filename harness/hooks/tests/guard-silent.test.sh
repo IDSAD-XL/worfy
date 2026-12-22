@@ -97,6 +97,7 @@ for c in 'env -u X git commit -m "Ticket 05"' 'env -u X -u Y A=1 git commit -m "
     expect "silent: $c -> deny" deny "$R" "$c" 'Ticket 05'
 done
 expect "silent: cd inside a shell's script does not move the command after it -> deny" deny "$R" "bash -c 'cd $FR'; git commit -m 'Ticket 05'" 'Ticket 05'
+expect "silent: cd before a shell's script moves the script there too -> allow" allow "$R" "cd $FR && bash -c 'git commit -m \"Ticket 05\"'"
 expect "silent: cd inside a shell's script moves the command after it there -> allow" allow "$R" "bash -c 'cd $FR && git commit -m \"Ticket 05\"'"
 for c in 'env -u X git commit -m "Fix the button"' "bash -c 'git commit -m \"Fix the button\"'" 'pwsh -File x.ps1 -Command "git commit -m '"'Ticket 05'"'"' \
          "bash -c 'echo \"git commit -m Ticket 05\"'" 'env -u X git log --grep "Ticket 05"'; do
