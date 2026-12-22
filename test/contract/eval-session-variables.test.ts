@@ -4,7 +4,8 @@
 // the TypeScript parser and lists the names WORFY_* the code can set — a string constant, a key of an object literal,
 // the target of an assignment. Each is in SESSION_VARIABLES, or in NOT_OF_A_SESSION below with who gets it.
 //
-// Not covered: a name built at run time (`WORFY_${…}`), and a variable of another prefix (TMPDIR, GH_TOKEN, GIT_*).
+// Not covered: a name built at run time (`WORFY_${…}`), and a variable of another prefix (TMPDIR, GH_TOKEN, GIT_*; the
+// list has GIT_CONFIG_PARAMETERS, named in harness-evals-outcome.test.ts).
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,8 +17,6 @@ const NAME = /^WORFY_[A-Z0-9_]+$/
 
 /** The names the code sets that no Session gets, each with the process it is for. */
 const NOT_OF_A_SESSION: Readonly<Record<string, string>> = {
-  WORFY_ASSIST_SOCKET: 'the shell of a Terminal (src/main/terminal/shell-integration.ts)',
-  WORFY_ASSIST_TOKEN: 'the shell of a Terminal (src/main/terminal/shell-integration.ts)',
   WORFY_CODEX_SCRIPTS: 'the fake Codex of the tests (src/main/vendors/codex/launch.ts)',
   WORFY_PROCESS_IDS: 'the PowerShell that reads the processes on Windows (src/main/claude-home/registry.ts)',
   WORFY_REGISTRY_HIVE: 'the PowerShell that reads the registry on Windows (src/main/agent/env.ts)',
@@ -36,7 +35,9 @@ function namesSet(text: string, file = 'source.ts'): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const names = new Set<string>()
   const add = (name: string): void => void (NAME.test(name) && names.add(name))
-  const assigned = (node: ts.Node): boolean => ts.isBinaryExpression(node.parent) && node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  // Any assignment: `=`, and `??=` or `||=`, which set a name that has no value yet.
+  const assigned = (node: ts.Node): boolean =>
+    ts.isBinaryExpression(node.parent) && node.parent.left === node && node.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteralLike(node)) {
       const read = ts.isElementAccessExpression(node.parent) && !assigned(node.parent)
@@ -67,6 +68,7 @@ describe('the variables worfy gives its Sessions and the eval runs', () => {
     expect(namesSet("export const NEW_VARIABLE = 'WORFY_NEW'")).toEqual(['WORFY_NEW'])
     expect(namesSet("const env = { ...base, WORFY_KEY: '1', ['WORFY_COMPUTED']: '1', 'WORFY_QUOTED': '1' }")).toEqual(['WORFY_COMPUTED', 'WORFY_KEY', 'WORFY_QUOTED'])
     expect(namesSet("env.WORFY_DOT = '1'; env['WORFY_BRACKET'] = '1'")).toEqual(['WORFY_BRACKET', 'WORFY_DOT'])
+    expect(namesSet("env.WORFY_NULLISH ??= '1'; env['WORFY_OR'] ||= '1'")).toEqual(['WORFY_NULLISH', 'WORFY_OR'])
     expect(namesSet("// WORFY_COMMENT=1\nif (env.WORFY_READ === '1' || env['WORFY_READ_TOO']) throw new Error('WORFY_TEXT is set')")).toEqual([])
   })
 

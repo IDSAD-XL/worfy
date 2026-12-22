@@ -464,8 +464,8 @@ describe('the run environment both evals share (scripts/eval-run-env.mjs)', () =
   })
 
   // Named here one by one, not read from SESSION_VARIABLES: a name taken off the list fails this test.
-  it.each(['WORFY_STATUS_BY_APP', 'WORFY_SESSION_KIND', 'WORFY_EPIC', 'WORFY_UNATTENDED', 'WORFY_SCHEDULED_RUN', 'WORFY_GUARD_DATA_DIR', 'WORFY_GUARD_LOG', 'WORFY_MCP_TOKEN'])(
-    'takes out %s, which worfy gives its own Sessions, and keeps the other variables',
+  it.each(['WORFY_STATUS_BY_APP', 'WORFY_SESSION_KIND', 'WORFY_EPIC', 'WORFY_UNATTENDED', 'WORFY_SCHEDULED_RUN', 'WORFY_GUARD_DATA_DIR', 'WORFY_GUARD_LOG', 'WORFY_MCP_TOKEN', 'WORFY_ASSIST_SOCKET', 'WORFY_ASSIST_TOKEN', 'GIT_CONFIG_PARAMETERS'])(
+    'takes out %s, which worfy gives its own Sessions and Terminals, and keeps the other variables',
     (name) => {
       const others = { KEEP: 'yes', WORFY_DATA_DIR: 'kept', EVAL_GIT: 'kept', HARNESS_HOME: 'kept' }
       expect(runEnv.cleanEnv({ ...others, [name]: '1' })).toEqual(others)

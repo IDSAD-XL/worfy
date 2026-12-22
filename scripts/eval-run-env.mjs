@@ -54,7 +54,10 @@ export const MIN_VERSION = [2, 1, 269]
  *   WORFY_EPIC — after-compact.mjs gives the brief of the Session's Epic instead of the fixture's;
  *   WORFY_UNATTENDED, WORFY_SCHEDULED_RUN, WORFY_GUARD_DATA_DIR — guard.mjs refuses what it would ask or let pass;
  *   WORFY_GUARD_LOG — guard.mjs writes the refusals of a run into the Session's own log;
- *   WORFY_MCP_TOKEN — the token of worfy's MCP servers of one Codex Session, no business of a run.
+ *   WORFY_MCP_TOKEN — the token of worfy's MCP servers of one Codex Session, no business of a run;
+ *   WORFY_ASSIST_SOCKET, WORFY_ASSIST_TOKEN — the way of one shell of a worfy Terminal to Terminal AI, the same.
+ * GIT_CONFIG_PARAMETERS is the git config of an Autopilot run (src/main/agent/auto-approve/run-approval.ts): with its
+ * safe.bareRepository=explicit git refuses a bare repository of a fixture.
  * test/contract/eval-session-variables.test.ts fails when src/main sets a name that is not here.
  */
 export const SESSION_VARIABLES = [
@@ -77,6 +80,9 @@ export const SESSION_VARIABLES = [
   'WORFY_GUARD_DATA_DIR',
   'WORFY_GUARD_LOG',
   'WORFY_MCP_TOKEN',
+  'WORFY_ASSIST_SOCKET',
+  'WORFY_ASSIST_TOKEN',
+  'GIT_CONFIG_PARAMETERS',
 ]
 
 /**

@@ -139,7 +139,7 @@ else echo "REFUSED: '$P' is not the worktree of PR <N>: nothing pushed"; fi
 ```
 
 2. `F cross_machine_gate.check` in that worktree (`<PR worktree>` — `<scratchpad>/pr-<N>`), the way skill `/worfy:epic-wave`, section 4, `step-4-land-run-and-set.md`, runs a gate full of one PR — the
-   screen check, the e2e lock — with that command in place of the block's last line. Its verdict line
+   screen check, the e2e lock — with `bash -c '<that command>'` in place of `node …/gate.mjs full`. Its verdict line
    and exit code go into the report.
 3. The commands of the PR's section `F cross_machine_gate.checks_section`, each run in that worktree
    with its exit code. The block prints the section's lines up to the next heading: a command and its

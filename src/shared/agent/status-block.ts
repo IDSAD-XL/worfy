@@ -6,8 +6,9 @@
 //   — Next: <the single next step>
 //   — Waiting: <what the agent needs from the user>
 //
-// The labels are fixed English tokens whatever language the values are in. The Orchestrator Node
-// shows the last such block of the last answer, as written.
+// The labels are fixed English tokens whatever language the values are in. findStatusBlock reads the last such block
+// of an answer, as written: the Orchestrator Node shows the one of the transcript until worfy builds its own
+// (app-status.ts).
 
 export interface StatusBlock {
   /** The four lines as written, without their indentation and trailing spaces, joined by \n. */

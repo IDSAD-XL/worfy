@@ -267,7 +267,8 @@ RECIPE='H="$(node "${CLAUDE_PLUGIN_ROOT}/hooks/eval-env.cjs" harness-home)"   # 
 T="$(mktemp -d)"; TW="$(cd "$T" && { pwd -W 2>/dev/null || pwd; })"   # TW: the folder as Windows names it (Git Bash)
 : > "$T/.zshenv"; : > "$T/.zprofile"; : > "$T/.zshrc"   # without them zsh -ilc waits for the new-user prompt
 ( export HOME="$T" USERPROFILE="$TW"; <commands.verify> ); echo "EXIT=$?"
-( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"'
+( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null ); echo "EXIT=$?"
+( export HOME="$T" USERPROFILE="$TW" HARNESS_HOME="$H"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree> ); echo "EXIT=$?"'
 sec2="$(awk '/^## 2\./{p=1; next} /^## /{p=0} p' "$EW")"
 sec3="$(awk '/^## 3\./{p=1; next} /^## /{p=0} p' "$EW")"
 flat() { tr '\r\n' '  ' <<<"$1" | tr -s ' '; }
@@ -1314,8 +1315,8 @@ agents_schema "schema: an unknown field of a role is refused" 1 '"path": "profil
 agents_schema "schema: agents as a string is refused" 1 '"path": "profile.agents"' none '"sonnet"'
 check "schema: --schema-only wrote nothing into HARNESS_HOME (agents by role)" test -z "$(ls -A "$AM/hh")"
 # 10. The temporary HOME recipe of section 2 runs. It is cut out of the skill, with `true` for
-# <commands.verify>, and runs in a temporary git repository that a stand-in registry of a stand-in
-# home registers. The recipe's gate finds that registry: both EXIT=0 and the green line. The same
+# <commands.verify> and `.` for <your tree>, and runs in a temporary git repository that a stand-in registry of a stand-in
+# home registers. The recipe's gate finds that registry: every EXIT=0, the green line and bin/verify's answer. The same
 # gate under a temporary HOME without HARNESS_HOME finds none: exit 3. With only EVAL_HARNESS_HOME
 # of an eval run set, the recipe's own helper call must find <repository>/.git/worfy-harness: the
 # variable is unset before the gate line, so the gate cannot find that folder by itself. The
@@ -1324,7 +1325,7 @@ check "schema: --schema-only wrote nothing into HARNESS_HOME (agents by role)" t
 # `mktemp -d` a template under TMPDIR, because the mktemp of recent macOS ignores TMPDIR.
 RT="$T/recipe"; mkdir -p "$RT/home" "$RT/home2" "$RT/home3" "$RT/repo" "$RT/tmp" "$RT/bin"
 RT="$(cd "$RT" && { pwd -W 2>/dev/null || pwd -P; })"                   # the spelling node reads
-recipe="$(skill_block "$EW" 'eval-env.cjs" harness-home' | sed 's/<commands\.verify>/true/')"
+recipe="$(skill_block "$EW" 'eval-env.cjs" harness-home' | sed 's/<commands\.verify>/true/; s/<your tree>/./')"
 check "the recipe block is cut out of the skill" test -n "$recipe"
 # The same recipe with EVAL_HARNESS_HOME unset just before the gate line: only H can carry it on.
 printf '#!/bin/sh\n[ "$*" = -d ] && exec "%s" -d "$TMPDIR/tmp.XXXXXXXX"\nexec "%s" "$@"\n' "$(command -v mktemp)" "$(command -v mktemp)" >"$RT/bin/mktemp"
@@ -1339,11 +1340,11 @@ clean_env=(env -u HARNESS_HOME -u EVAL_HARNESS_HOME -u CLAUDE_GATE_CONFIG -u CLA
 short() { local t="${1//$'\n'/ }"; printf '%s' "${t:0:200}"; }   # one line of output for a failed check
 for sh in "${SHELLS[@]}"; do
     out="$(cd "$RT/repo" && "${clean_env[@]}" HOME="$RT/home" USERPROFILE="$RT/home" "$sh" -c "$recipe" 2>&1)"
-    check "$sh: the recipe — both commands EXIT=0, gate green${out:+ — got: $(short "$out")}" \
-        bash -c '[ "$(grep -c "^EXIT=0$" <<<"$1")" -eq 2 ] && grep -q "^\[gate\] green (fast)" <<<"$1"' _ "$out"
+    check "$sh: the recipe — all three commands EXIT=0, gate green, bin/verify green and current${out:+ — got: $(short "$out")}" \
+        bash -c '[ "$(grep -c "^EXIT=0$" <<<"$1")" -eq 3 ] && grep -q "^\[gate\] green (fast)" <<<"$1" && grep -q "\"outcome\": *\"green\"" <<<"$1" && grep -q "\"current\": *true" <<<"$1"' _ "$out"
     out="$(cd "$RT/repo" && "${clean_env[@]}" HOME="$RT/home2" USERPROFILE="$RT/home2" EVAL_HARNESS_HOME=worfy-harness "$sh" -c "$recipe_eval" 2>&1)"
     check "$sh: the recipe with only EVAL_HARNESS_HOME — gate green on <repository>/.git/worfy-harness${out:+ — got: $(short "$out")}" \
-        bash -c '[ "$(grep -c "^EXIT=0$" <<<"$1")" -eq 2 ] && grep -q "^\[gate\] green (fast)" <<<"$1"' _ "$out"
+        bash -c '[ "$(grep -c "^EXIT=0$" <<<"$1")" -eq 3 ] && grep -q "^\[gate\] green (fast)" <<<"$1" && grep -q "\"outcome\": *\"green\"" <<<"$1" && grep -q "\"current\": *true" <<<"$1"' _ "$out"
 done
 check "the recipe's gate wrote its verdict into the stand-in Harness home" bash -c 'ls "$1"/verdict-* >/dev/null 2>&1' _ "$RT/home/.claude/worfy-harness/gate/state"
 check "with only EVAL_HARNESS_HOME the stand-in home stays empty" test -z "$(ls -A "$RT/home2")"

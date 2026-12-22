@@ -19,6 +19,8 @@ import { harnessStatusSchema, skippedAgentsText } from '../../src/shared/ipc/har
 import { removeTestTree } from '../remove'
 
 const REPO = join(__dirname, '..', '..')
+// What a build leaves out of the app's copy: the Harness's tests and evals, most of the files of harness/.
+const { HARNESS_NOT_BUNDLED } = (await import(join(REPO, 'electron.vite.config.ts'))) as { HARNESS_NOT_BUNDLED: string[] }
 const FIXTURES = join(REPO, 'test', 'fixtures', 'codex-agents')
 const V1 = '0.2.0+aaaaaaa'
 const V2 = '0.3.0+bbbbbbb'
@@ -175,16 +177,15 @@ afterEach(() => {
   removeTestTree(sb.root)
 })
 
-/** A Harness copy of `version` from harness/ (without its tests) declaring DEP, with the agents of `agents` when given. */
+/** A Harness copy of `version` from harness/ (without its tests and evals) declaring DEP, with the agents of `agents` when given. */
 function makeBundle(name: string, version: string, agents?: string): string {
   const source = join(REPO, 'harness')
   const target = join(sb.root, name)
-  const tests = [join('bin', 'tests'), join('hooks', 'tests')]
   cpSync(source, target, {
     recursive: true,
     filter: (path) => {
       const inside = relative(source, path)
-      return !path.endsWith(`${sep}.DS_Store`) && !tests.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
+      return !path.endsWith(`${sep}.DS_Store`) && !HARNESS_NOT_BUNDLED.some((dir) => inside === dir || inside.startsWith(`${dir}${sep}`))
     },
   })
   const manifestPath = join(target, '.claude-plugin', 'plugin.json')

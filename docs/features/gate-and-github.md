@@ -337,10 +337,12 @@ Autopilot does not count it as stuck and counts it as done for its dependants; t
 does not wait for it.
 
 **The e2e lock.** With `workflow.e2e_lock` in the Profile, `wave-gate`, the skills and the Project's rules take that folder as a
-lock for each local e2e run and Gate full. The Gate itself does not take it, so a bare `node gate.mjs full` holds nothing, and CI
-jobs do not use it. A lock older than 30 minutes counts as abandoned, and its holder touches it every 5 minutes. A file inside it may name the
-PRs of the run. While the lock is taken and a Ticket stands on the Stage "Gate & merge", its Stage says `gate running`, `waiting
-for gate` or `gate busy` ([Workflow](workflow.md)).
+lock for each local e2e run and Gate full. The Gate itself does not take it, so a bare `node gate.mjs full` holds nothing, and
+CI jobs do not use it. A lock older than 30 minutes counts as abandoned, and its holder touches it every 5 minutes. `wave-gate`,
+the Gate full of one PR and an implementer's e2e files take it with `harness/lib/e2e-lock.cjs`, which also takes over at once
+the lock of a killed run, unless the command that run started still runs. A file inside the lock names the PRs of a Gate full.
+While the lock is taken and a Ticket stands on the Stage "Gate & merge", its Stage says `gate running`, `waiting for gate` or
+`gate busy` ([Workflow](workflow.md)).
 
 **A locked screen on a Mac.** A locked screen shows no Electron window, so every e2e test fails on its first window.
 `wave-gate check` asks the system before each run and, while the screen is locked, prints `screen locked: gate full waits` and
