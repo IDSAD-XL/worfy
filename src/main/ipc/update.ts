@@ -402,7 +402,7 @@ function appWaveBoundary(restarts: Pick<Restarts, 'restart' | 'pending'>): WaveB
     send: async (projectId, text) => {
       const session = (await orchestrators()).liveSession(projectId)
       if (session === null) throw new Error('its Orchestrator is not open')
-      session.send(text)
+      session.send(text, [], { own: true })
     },
     // Restarts itself, not UpdateService.restart: that one is the owner's press.
     restart: (when) => restarts.restart(when),

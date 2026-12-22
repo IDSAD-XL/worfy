@@ -53,7 +53,7 @@
 // the file (live-sessions.ts): a second restart before Continue loses the chip. Redo with a record that keeps it.
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
-import { baseName } from '../../shared/agent/attachments'
+import { baseName, type Attachment } from '../../shared/agent/attachments'
 import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../shared/agent/live-sessions'
@@ -65,6 +65,7 @@ import { subagentFile } from '../../shared/transcript/subagents'
 import { CONTINUED_WINDOW_MS } from './live-sessions'
 import type { QueueEntry } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
+import type { SendOptions } from './session/run'
 
 /** A Session cut off longer ago than this before the start is not continued by itself (spec Q3 (a)). */
 export const CONTINUE_WITHIN_MS = 60 * 60_000
@@ -227,7 +228,7 @@ export interface RestartDelivery {
 
 /** The live Session that goes on: the parts continuity uses. */
 export interface ContinuedSession {
-  send(text: string): unknown
+  send(text: string, attached?: readonly Attachment[], options?: SendOptions): unknown
   notice(text: string): void
   adoptQueue(taken: { items: readonly QueueEntry[]; paused: boolean }): void
   /** Names Masking leaves as they are in the Session's messages (Session.keepUnmasked, worfy-prompt-privacy 03). */
@@ -254,7 +255,7 @@ export function deliverRestart(session: ContinuedSession, delivery: RestartDeliv
   const { text, queue } = delivery
   for (const line of delivery.before) tell(line)
   try {
-    if (text !== null) session.send(text)
+    if (text !== null) session.send(text, [], { own: true })
     if (queue.items.length > 0) session.adoptQueue({ items: queue.items, paused: queue.paused })
   } catch (error) {
     const reason = messageOf(error)
@@ -718,7 +719,7 @@ export class Continuity {
     const session = await this.deps.orchestrator(projectId)
     // The Epic's name goes to the agent unmasked (worfy-prompt-privacy 03): `continue <epic>` and `wave-brief <epic>`.
     session.keepUnmasked?.([epic])
-    session.send(waveContinueText({ version: restart.version, epic, brief }))
+    session.send(waveContinueText({ version: restart.version, epic, brief }), [], { own: true })
     session.notice(`worfy: updated to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
     return waveOutcome(projectId, 'continued', null)
   }

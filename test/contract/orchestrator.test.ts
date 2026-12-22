@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
-import { CostCounter, Orchestrators, orchestratorPlace } from '../../src/main/agent/orchestrator'
+import { CostCounter, ORCHESTRATOR_HAS_QUEUE, Orchestrators, orchestratorPlace } from '../../src/main/agent/orchestrator'
 import type { TranscriptFacts } from '../../src/main/agent/orchestrator-transcript'
 import { UNATTENDED_DENIED_MESSAGE } from '../../src/main/vendors/claude/session'
 import { SessionRegistry, type QueryFactory, type QueryRequest } from '../../src/main/agent/session'
@@ -905,6 +905,35 @@ describe('a saved session that cannot be resumed', () => {
     await vi.waitFor(() => expect(h.view().statusBlock).toBe(BLOCK_1))
     expect(h.data().sessionId).toBe(h.view().sessionId)
     expect(h.requests).toHaveLength(2)
+  })
+
+  it.each([
+    ['Claude Code', 'No conversation found with session ID: sdk-expired'],
+    ['Codex', 'no rollout found for thread id sdk-expired'],
+  ])('that %s refuses while messages wait: the new Session has them in their order, held, and Autopilot waits for them', async (_vendor, refusal) => {
+    savedNode({ sessionId: 'sdk-expired', costUsd: 2 })
+    let refuse: (error: Error) => void = () => undefined
+    const calls: FakeCall[] = []
+    const h = harness({ script: 'turn', record: (call) => calls.push(call), factory: (fake) => (request) => (request.resume === undefined ? fake(request) : new Promise((_, reject) => (refuse = reject))) })
+    await h.orchestrators.open(PROJECT)
+    const first = h.registry.get(h.sessionId())
+    expect(first.send('one')).toBe('sent')
+    expect(first.send('two')).toBe('queued')
+    await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+    refuse(new Error(refusal))
+    await vi.waitFor(() => expect(h.requests.map((request) => request.resume)).toEqual(['sdk-expired', undefined]))
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'))
+    const next = h.registry.get(h.sessionId())
+    expect(next).not.toBe(first)
+    expect(next.queued()).toMatchObject({ items: [{ text: 'one' }, { text: 'two' }], paused: true })
+    const sent = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
+    expect(sent()).toEqual([])
+    // A run finds the Orchestrator busy with the held queue alone, until the person sends or removes it.
+    expect(h.orchestrators.busy(PROJECT)).toEqual({ turn: false, queued: 2, tasks: [] })
+    await expect(h.orchestrators.setUnattended(PROJECT, true)).rejects.toThrow(ORCHESTRATOR_HAS_QUEUE)
+    next.sendQueued()
+    await vi.waitFor(() => expect(sent()).toEqual(['one', 'two']))
+    await vi.waitFor(() => expect(h.orchestrators.busy(PROJECT)).toBeNull())
   })
 
   it('a start that fails for another reason keeps the session: the Node shows the error', async () => {

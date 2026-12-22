@@ -429,7 +429,7 @@ describe('a message whose turn has not begun, in the record of live Sessions (au
   afterEach(() => removeTestTree(dir))
 
   /** A resumed Session on a Node with its record in `dir`; its process starts when the test says so (`up`). */
-  function resumed() {
+  function resumed(kind: 'session-node' | 'orchestrator' = 'session-node') {
     const agent = controlledPart()
     let up: () => void = () => undefined
     const gate = new Promise<void>((open) => (up = open))
@@ -441,7 +441,9 @@ describe('a message whose turn has not begun, in the record of live Sessions (au
       dirOf: () => dir,
     })
     const session = registry.start('/tmp', SDK, () => undefined)
-    live.node({ projectId: 'p1', nodeId: 'node-1', vendor: 'claude', sessionId: session.id, sdkSessionId: SDK, state: 'starting', error: null, cwd: '/tmp', model: null, version: 1 })
+    const view = { projectId: 'p1', nodeId: 'node-1', vendor: 'claude', sessionId: session.id, state: 'starting', error: null, model: null, version: 1 } as const
+    if (kind === 'orchestrator') live.orchestrator({ ...view, costUsd: 0, statusBlock: null })
+    else live.node({ ...view, sdkSessionId: SDK, cwd: '/tmp' })
     const record = async (): Promise<LiveSession | undefined> => {
       await live.settled()
       return parseLiveSessions(readFileSync(path.join(dir, LIVE_SESSIONS_FILE), 'utf8'), (line) => expect.fail(line))[0]
@@ -490,6 +492,59 @@ describe('a message whose turn has not begun, in the record of live Sessions (au
     h.live.stop()
     h.registry.closeAll()
   })
+
+  it('a message queued behind it stays behind it in the record', async () => {
+    const h = resumed()
+    h.up()
+    await flush()
+    h.session.send('fix the test')
+    h.session.send('then push')
+    expect(await h.record()).toMatchObject({ state: 'starting', queue: { items: items('fix the test', 'then push'), held: true } })
+    h.live.stop()
+    h.registry.closeAll()
+  })
+
+  it('a turn that ends without its init took the message: it is not in the record any more', async () => {
+    const h = resumed()
+    h.up()
+    await flush()
+    h.session.send('fix the test')
+    h.session.send('then push')
+    h.session.removeQueued(h.session.queued().items[0]?.id ?? '')
+    h.agent.emit(result())
+    await flush()
+    expect(h.session.unconfirmed()).toEqual([])
+    expect(await h.record()).toBeUndefined()
+    h.live.stop()
+    h.registry.closeAll()
+  })
+
+  for (const kind of ['session-node', 'orchestrator'] as const) {
+    for (const [name, up] of [['waits for the process', false], ['was given to the process', true]] as const) {
+      const start = async () => {
+        const h = resumed(kind)
+        if (up) h.up()
+        await flush()
+        expect(h.session.send('worfy restarted', [], { own: true })).toBe('sent')
+        await flush()
+        return h
+      }
+
+      it(`${kind}: worfy quits while its own message ${name}: the record is of a turn cut off, and the text is not in the queue`, async () => {
+        const h = await start()
+        h.session.send('then push')
+        await h.quit().halt()
+        expect(await h.record()).toMatchObject({ kind, state: 'busy', queue: { items: items('then push'), held: false } })
+      })
+
+      it(`${kind}: worfy crashes while its own message ${name}: the same record`, async () => {
+        const h = await start()
+        expect(await h.record()).toMatchObject({ kind, state: 'busy', queue: { items: [], held: false } })
+        h.live.stop()
+        h.registry.closeAll()
+      })
+    }
+  }
 })
 
 describe('the halt of the registry (ADR-0064)', () => {

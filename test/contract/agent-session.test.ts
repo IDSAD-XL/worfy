@@ -268,6 +268,19 @@ describe('agent channels on the fake agent', () => {
     expect(ofType(events, 'notice').map((notice) => notice.text)).toEqual([expect.stringContaining('it was not sent again')])
   })
 
+  it("worfy's own message whose process dies before the turn is not kept for the person to send; a message of the person queued behind it is, held", async () => {
+    const h = await harness('crash-before-init')
+    const events: AgentEvent[] = []
+    const session = h.registry.start(cwd, undefined, (_id, event) => events.push(event))
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    session.send('worfy restarted', [], { own: true })
+    session.send('then push')
+    expect(session.unconfirmed()).toEqual([])
+    await vi.waitFor(() => expect(session.state).toBe('error'))
+    expect(session.queued()).toMatchObject({ items: [{ text: 'then push' }], paused: true })
+    expect(ofType(events, 'notice').map((notice) => notice.text)).toEqual([expect.stringContaining('it was not sent again')])
+  })
+
   it('a Claude Code that died before the first turn is replaced under a new id, never the one it was given', async () => {
     // Claude Code refuses a --session-id it already has a transcript for («is already in use»).
     const h = await harness(() => (h.requests.length <= 1 ? 'account-error' : 'turn'))

@@ -1,7 +1,7 @@
 // One process of a Session's agent (session.ts) and how a settings change reaches it.
 import type { SessionSettings } from '../../../shared/agent/settings'
 import type { SessionHandle, SessionMessage } from '../../vendors/session'
-import type { CarriedMasking } from './masking'
+import type { CarriedMasking, MessageMasking } from './masking'
 
 export const STDERR_KEEP = 20
 
@@ -11,6 +11,17 @@ export const STDERR_KEEP = 20
  */
 export interface MaskedOutgoing extends SessionMessage {
   masking?: CarriedMasking | undefined
+  own?: boolean | undefined
+}
+
+/** What Session.send takes beside the message: the Masking choice, and whose message it is. */
+export interface SendOptions extends MessageMasking {
+  /**
+   * worfy's own message about the work the Session has already (its "continue" after a restart, Auto-continue, an Update
+   * at a Wave boundary), not a person's: one whose turn never began is not kept for the person to send; the record of
+   * live Sessions says the turn was cut off, and the next start decides on it (ADR-0108).
+   */
+  own?: boolean
 }
 
 /** One process of the agent and what belongs to it; replaced when a crashed Session is resumed. */

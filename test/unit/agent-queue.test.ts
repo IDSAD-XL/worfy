@@ -118,6 +118,23 @@ describe('Session queue', () => {
     h.registry.closeAll()
   })
 
+  it("a queued message of worfy's own stays its own through a hand-over: once it goes, unconfirmed() does not name it", async () => {
+    const h = harness('turn')
+    await idle(h.session)
+    h.session.hold()
+    expect(h.session.send('finish this Wave', [], { own: true })).toBe('queued')
+    expect(h.session.send('then push')).toBe('queued')
+    const taken = h.session.handOverQueue()
+    expect(taken.items.map((item) => item.own === true)).toEqual([true, false])
+    const next = harness('turn')
+    await idle(next.session)
+    next.session.adoptQueue(taken)
+    expect(next.session.unconfirmed()).toEqual([])
+    await vi.waitFor(() => expect(next.received()).toEqual(['finish this Wave', 'then push']))
+    h.registry.closeAll()
+    next.registry.closeAll()
+  })
+
   it('Interrupt stops the turn and the queue: nothing goes by itself until Send queued', async () => {
     const h = harness('interrupt')
     await idle(h.session)

@@ -22,6 +22,7 @@ import { Session, SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/ag
 import { hasExited } from '../../src/main/agent/session/process'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { LayoutStore } from '../../src/main/layout/store'
+import { quitSteps } from '../../src/main/quit-grace'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
@@ -301,6 +302,50 @@ describe('a Session Node cut off in a turn', () => {
   })
 })
 
+describe('worfy goes down again before the agent began the turn of the continuation (audit-2026-12-21 ticket 14)', () => {
+  for (const kind of ['session-node', 'orchestrator'] as const) {
+    for (const end of ['quits', 'crashes'] as const) {
+      it(`${kind}, worfy ${end}: the next start continues it again, and the cap of the hour ends that`, async () => {
+        savedNode()
+        writeRecords([{ ...RECORD, kind }])
+        writeTranscript([said('go on', 3)])
+        const start = () => {
+          const h = app('silent-before-init', [{ sessionId: SDK, cwd: repo }])
+          const orchestrator: ContinuityDeps['orchestrator'] = async () => {
+            const session = h.registry.start(repo, SDK, (sessionId, event) => h.broadcast.push({ sessionId, event }))
+            h.live.orchestrator({ projectId: PROJECT, nodeId: NODE, sessionId: session.id, state: 'starting', error: null, vendor: 'claude', model: null, costUsd: 0, statusBlock: null, version: 1 })
+            return session
+          }
+          return { h, made: continuity(h, { orchestrator }) }
+        }
+        for (const times of [1, 2]) {
+          const { h, made } = start()
+          expect(await made.run()).toMatchObject([{ kind, outcome: 'continued', reason: null }])
+          expect(prompts(h)).toEqual([expect.stringMatching(/^worfy restarted at/u)])
+          await vi.waitFor(async () => {
+            const [found] = JSON.parse((await textOf(join(dataDir, LIVE_SESSIONS_FILE))) ?? '{}').sessions as LiveSession[]
+            expect(found).toMatchObject({ kind, state: 'busy', queue: { items: [], held: false } })
+            expect(found?.continuedAt).toHaveLength(times)
+          }, UNTIL)
+          const steps = quitSteps(() => ({ registry: h.registry, live: h.live, haltTurnMs: 0 }))
+          if (end === 'quits') {
+            steps.depart()
+            await steps.halt()
+          } else {
+            // The file stays as the crash left it.
+            h.live.stop()
+            await closeApps()
+          }
+        }
+        const { h, made } = start()
+        expect(await made.run()).toMatchObject([{ kind, outcome: 'interrupted', reason: expect.stringMatching(/2 times within the hour/u) }])
+        expect(prompts(h)).toEqual([])
+        if (kind === 'session-node') expect(viewOf(h)).toMatchObject({ state: 'closed', restart: { reason: expect.stringMatching(/2 times within the hour/u) } })
+      })
+    }
+  }
+})
+
 describe('a Session not continued by itself: the chip and Continue', () => {
   it('a git push without a result: no continuation, the chip «Interrupted by restart»; Continue sends the message after the notice «not continued»', async () => {
     savedNode()
@@ -485,9 +530,16 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     writeRecords([{ ...RECORD, lastEventAt: Date.now() - 61 * MINUTE }])
     writeTranscript([said('go on', 62)])
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
-    await continuity(h).run()
+    let mark: Parameters<ContinuityDeps['interrupted']> | null = null
+    await continuity(h, { interrupted: (...args) => h.sessions.interrupted(...(mark = args)) }).run()
     await h.sessions.resume(PROJECT, SDK)
     expect(viewOf(h)?.restart).toBeUndefined()
+    // The same mark once more gives nothing: not to the Session that runs, and not after its close.
+    const queue = { items: [{ id: 'q1', text: 'and then the docs', attachments: [] }], paused: false, lostImages: 0 }
+    const [projectId, nodeId, dropped] = mark as unknown as Parameters<ContinuityDeps['interrupted']>
+    const late = { ...dropped, delivery: { ...dropped.delivery, queue } }
+    h.sessions.interrupted(projectId, nodeId, late)
+    expect(h.registry.get(viewOf(h)?.sessionId ?? '').queued().items).toEqual([])
     h.sessions.close(NODE)
     await vi.waitFor(() => expect(viewOf(h)?.state).toBe('closed'), UNTIL)
     await h.sessions.start(PROJECT, NODE)

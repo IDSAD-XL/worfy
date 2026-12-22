@@ -16,7 +16,7 @@ import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/ag
 import { LimitsTracker, observeSessionLimits } from '../../src/main/agent/limits'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { OrchestratorContinue } from '../../src/main/agent/orchestrator-continue'
-import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import { Session, SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { continueText } from '../../src/main/autopilot/limits-wait'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
@@ -190,7 +190,7 @@ function harness(options: HarnessOptions) {
     session: (sessionId) => {
       const live = registry.get(sessionId)
       return {
-        send: (text: string, attachments?: Parameters<typeof live.send>[1]) => live.send(text, attachments),
+        send: (...args: Parameters<typeof live.send>) => live.send(...args),
         notice: (text: string) => live.notice(text),
         get state() {
           return forceState ?? live.state
@@ -317,6 +317,7 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
 
     // The timer, even if it fires twice: one continuation, never the person's message again.
     clock = at
+    const send = vi.spyOn(Session.prototype, 'send')
     const timer = h.timers.live()[0]!
     timer.fire()
     timer.fire()
@@ -327,6 +328,9 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.messages()[1]).toBe(retryText({ attempt: 1, of: MAX_RETRIES, error: 'overloaded', actions: [] }))
     expect(h.messages()[1]).toMatch(new RegExp(`^${RETRY_START}`, 'u'))
     expect(h.messages()[1]).not.toContain(PERSON)
+    // Marked as worfy's own: a restart before its turn begins does not leave it to the person.
+    expect(send.mock.calls.map(([, , options]) => options)).toEqual([{ own: true }])
+    send.mockRestore()
     expect(h.notices()).toEqual([`worfy: API error 529, retry 1 of ${MAX_RETRIES} at ${hhmm(at)}`, `worfy: sent "continue" (retry 1 of ${MAX_RETRIES})`])
     // The continuation's turn went through: nothing waits, and no line came after it.
     expect(h.results()).toEqual([true, false])
