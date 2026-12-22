@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { blockLogFiles, parseBlockLine, WATCHDOG_TICK_MS } from '../../src/main/perf/watchdog'
-import { cdpEvaluate, FRAME_BUDGET, frameLine, frameStats, recordFramesIn, SLOW_FRAME_MS, wheelToEnds, type CdpSend } from './frame-budget'
+import { cdpEvaluate, CPU_SAMPLE_MS, cpuInMain, FRAME_BUDGET, frameLine, frameStats, recordFramesIn, SLOW_FRAME_MS, slowFrameLines, watchCpuInMain, wheelToEnds, type CdpSend } from './frame-budget'
 import { canvasReady, launchApp } from './helpers'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
@@ -18,7 +18,10 @@ import { ms } from '../time-scale'
 //
 // An Epic of 200+ Tickets (ticket 06, Seam 5 of the spec; ADR-0116): its overview opens and its Tickets tab scrolls to
 // the end and back with no block of main's thread over 200 ms (the watchdog's log, src/main/perf/watchdog.ts) and no
-// frame of the window longer than FRAME_BUDGET.maxMs (test/e2e/frame-budget.ts, the same measure).
+// frame of the window longer than FRAME_BUDGET.maxMs (test/e2e/frame-budget.ts, the same measure). A frame from
+// SLOW_FRAME_MS on prints how busy the app's processes and the machine were (worfy-polish ticket 277): in the retry of
+// main's run 50950222616 the window stood for 515.7 ms at a wheel step the first attempt passed in 37 ms or less, and the
+// log could not say what it waited for.
 
 const PROJECT_ID = 'ovw-0000e005'
 const EPIC = 'ep'
@@ -188,12 +191,17 @@ test('an Epic of 200+ Tickets: its overview opens and its Tickets tab scrolls wi
   const { dataDir, claudeHome } = makeProject(MANY)
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome } })
   try {
-    const { window } = launched
+    const { app, window } = launched
     const frame = window.locator(`[data-testid="epic-frame"][data-epic="${EPIC}"]`)
     const overview = window.locator(`[data-testid="epic-overview"][data-epic="${EPIC}"]`)
     await canvasReady(launched, { size: { width: 1400, height: 900 }, visible: [frame], timeout: ms(60_000) })
     const session = await window.context().newCDPSession(window)
     const send: CdpSend = (method, params) => session.send(method as never, params as never)
+    // A block only the watchdog's histogram saw is dated by the tick that found it, up to a tick after it happened
+    // (test/unit/main-watchdog.test.ts), so one of the app's start would count as one of the opening. The start is
+    // not measured here: its ticks go by before the measure starts.
+    await window.waitForTimeout(WATCHDOG_TICK_MS * 2)
+    await app.evaluate(watchCpuInMain, CPU_SAMPLE_MS)
     const startedAt = Date.now()
 
     // Opened from the palette, read from main; the Tickets tab draws its first part, then the rest as it scrolls.
@@ -207,6 +215,7 @@ test('an Epic of 200+ Tickets: its overview opens and its Tickets tab scrolls wi
       expect(await overview.getByTestId('epic-overview-ticket').count(), 'the first part only').toBeLessThan(MANY)
       await wheelToEnds(send, TICKETS_PANEL, { stepPx: 150, everyMs: 50, maxSteps: 400 })
     })
+    const { samples: cpu } = await app.evaluate(cpuInMain)
     await expect(overview.getByTestId('epic-overview-ticket')).toHaveCount(MANY)
     await expect(overview.getByTestId('epic-overview-ticket').last()).toContainText('Ticket 210')
 
@@ -217,9 +226,12 @@ test('an Epic of 200+ Tickets: its overview opens and its Tickets tab scrolls wi
       .join('\n')
       .split('\n')
       .map(parseBlockLine)
-      .filter((block) => block !== null && block.at >= startedAt)
+      .filter((block) => block !== null)
+      .filter((block) => block.at >= startedAt)
     const stats = frameStats(taken.intervals)
     console.info(frameLine('epic-overview-tickets', stats, taken.durationMs))
+    const slow = taken.slow.map((each) => ({ part: 'epic-overview-tickets', ...each }))
+    for (const line of slowFrameLines(slow, { events: [], longFrames: null, mainBlocks: blocks, cpu })) console.info(line)
     expect(blocks, "main's thread held over 200 ms while the overview opened and scrolled").toEqual([])
     expect(stats.maxMs, `the longest frame of the window, of ${stats.frames}`).toBeLessThanOrEqual(FRAME_BUDGET.maxMs)
   } finally {

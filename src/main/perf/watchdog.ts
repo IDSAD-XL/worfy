@@ -93,7 +93,7 @@ let running: Frames | undefined
 
 /** One block of the main thread. */
 export interface Block {
-  /** When it began, milliseconds since the epoch. */
+  /** When it began, milliseconds since the epoch; for a block only the histogram saw, up to a tick later than that. */
   at: number
   label: string
   /** Its length, whole ms. */
