@@ -112,7 +112,7 @@ Code: `src/main/assistant/core/sources.ts:58-59` · key lines: 59
 
 ## 7. Кеш «Needs you» не переживает папку
 
-Code: `src/main/asks/sources.ts:395-403` · key lines: 399, 400
+Code: `src/main/asks/sources.ts:396-404` · key lines: 400, 401
 
 ```ts
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
