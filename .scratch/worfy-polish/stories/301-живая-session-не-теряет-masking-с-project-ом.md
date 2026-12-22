@@ -39,7 +39,7 @@ export interface MaskingMemory {
 
 ## 3. Чьи настройки действуют
 
-Code: `src/main/agent/app-registry.ts:108-130` · key lines: 116, 117, 118, 129
+Code: `src/main/agent/app-registry.ts:108-132` · key lines: 117, 118, 123, 131
 
 ```ts
     settings: (cwd, memory) => {
@@ -56,10 +56,12 @@ Code: `src/main/agent/app-registry.ts:108-130` · key lines: 116, 117, 118, 129
           if (around !== undefined && !memory.around.some(({ id }) => id === around.id)) memory.around = [...memory.around, { id: around.id, path: around.path }]
           return [former, ...memory.around].map(settingsOf).reduce(maskedByBoth)
         }
-        if (project !== undefined) {
+        // The Session's own memory of a removed worktree goes first: the app's may name a Project around by now.
+        if (own !== undefined) {
           // An object of its own: the former Project is told from the listed one by it.
-          memory.project = { id: project.id, path: project.path }
+          memory.project = { id: own.id, path: own.path }
           memory.around = []
+          return settingsOf(own)
         }
       }
       if (project !== undefined) return settingsOf(project)
@@ -71,7 +73,7 @@ Code: `src/main/agent/app-registry.ts:108-130` · key lines: 116, 117, 118, 129
 - Почему здесь: `appSessionMasking` назван в Ticket-е.
 - Без него: после «Remove from list» следующее сообщение ушло бы с настоящими значениями.
 - Требование: [Что делаем](../issues/301-живая-session-не-теряет-masking-с-project-ом.md#что-делаем)
-- Риски и пробелы test-ов: прежний Project стоит в списке последним, поэтому добавленный снова на том же месте побеждает. Настройки читаются с диска, а не из копии: правка после последнего сообщения действует. Файл настроек, который не читается, как и раньше, пропускает сообщение без Masking.
+- Риски и пробелы test-ов: прежний Project стоит в списке последним, поэтому добавленный снова на том же месте побеждает; своя память Session-и главнее общей, которая к тому времени может называть внешний Project. Настройки читаются с диска, а не из копии: правка после последнего сообщения действует. Файл настроек, который не читается, как и раньше, пропускает сообщение без Masking.
 
 ## 4. Project вокруг удалённого
 
@@ -191,15 +193,15 @@ async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, oth
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts test/contract/projects-remove.test.ts --repeats 9` — exit 0.
-- Те же test-ы на прежнем коде — exit 1: 12 красных и 1 красный; test-ы раунда 1 на коде первого раунда — exit 1, 5 красных.
-- 27 mutant-ов: поиск по пути, настройки не держатся, default не берётся, одна память на все Session-ы, поиск прежнего Project-а в общей памяти и другие — все красные.
+- Те же test-ы на прежнем коде — exit 1: 12 красных и 1 красный; test-ы раунда 1 на коде первого раунда — exit 1, 5 красных; test-ы раунда 2 на коде раунда 1 — exit 1, 2 красных.
+- 31 mutant: поиск по пути, настройки не держатся, default не берётся, одна память на все Session-ы, поиск прежнего Project-а в общей памяти и другие — все красные.
 - Test-ы затронутых модулей, 57 файлов — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Человек добавил слово в список Project-а, не писал Session-и и убрал Project из списка. Скроется ли это слово?
 Ответ: да: Session помнит, какой это был Project, а настройки и слова читаются с диска при каждом сообщении.
-Строки: `src/main/agent/app-registry.ts:108-130`
+Строки: `src/main/agent/app-registry.ts:108-132`
 
 ### 2. Почему вторая Session, начатая в той же папке после удаления, не маскируется?
 Ответ: память лежит в masker-е первой Session-и; у второй она пуста, а таблицы у нового разговора нет.
@@ -207,4 +209,4 @@ async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, oth
 
 ### 3. На месте удалённого worktree теперь чужой репозиторий. Почему прежние настройки не действуют?
 Ответ: прежний Project ищется по папке так же, как если бы он был в списке, а чужой репозиторий к нему не относится.
-Строки: `src/main/agent/app-registry.ts:108-130`
+Строки: `src/main/agent/app-registry.ts:108-132`

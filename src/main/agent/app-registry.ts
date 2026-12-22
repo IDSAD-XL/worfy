@@ -119,10 +119,12 @@ export function appSessionMasking(): SessionMasking {
           if (around !== undefined && !memory.around.some(({ id }) => id === around.id)) memory.around = [...memory.around, { id: around.id, path: around.path }]
           return [former, ...memory.around].map(settingsOf).reduce(maskedByBoth)
         }
-        if (project !== undefined) {
+        // The Session's own memory of a removed worktree goes first: the app's may name a Project around by now.
+        if (own !== undefined) {
           // An object of its own: the former Project is told from the listed one by it.
-          memory.project = { id: project.id, path: project.path }
+          memory.project = { id: own.id, path: own.path }
           memory.around = []
+          return settingsOf(own)
         }
       }
       if (project !== undefined) return settingsOf(project)

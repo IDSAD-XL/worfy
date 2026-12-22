@@ -255,6 +255,48 @@ describe('a live Session whose Project leaves the list', () => {
     expect(session.agentText(TEXT)).toBe(TEXT)
   })
 
+  // Round 2 of the review: the app's memory of the worktree names the Project around it by then.
+  it.each(['before', 'after'])('follows its Project listed again, not the one around it that masks nothing, with the worktree removed %s that', async (when) => {
+    await listed(repo, OFF, [])
+    const inner = await listed(repository('repo', 'inner'))
+    const beside = worktree(inner.path, 'beside')
+    const session = start(app.sharedRegistry(), beside)
+    ;(await projects()).remove(inner.id)
+    expect(session.agentText(TEXT)).toBe(BY_ALL)
+    if (when === 'before') git(inner.path, 'worktree', 'remove', '--force', beside)
+    const again = await listed(inner.path)
+    if (when === 'after') git(inner.path, 'worktree', 'remove', '--force', beside)
+    expect(session.agentText(TEXT)).toBe(BY_ALL)
+    await choose(again, OFF)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+  })
+
+  it('forgets the Project around its own once its own is listed again', async () => {
+    const outer = await listed(repo, SECRETS, [])
+    const inner = await listed(repository('repo', 'inner'), OFF, [])
+    const session = start(app.sharedRegistry(), inner.path)
+    ;(await projects()).remove(inner.id)
+    expect(session.agentText(TEXT)).toBe(BY_DEFAULT)
+    await listed(inner.path, OFF, [])
+    expect(session.agentText(TEXT)).toBe(TEXT)
+    ;(await projects()).remove(outer.id)
+    ;(await projects()).remove(inner.id)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+  })
+
+  it('does not get its former settings back when the other repository made in the folder is gone too', async () => {
+    const project = await listed(repo)
+    const [beside, other] = [worktree(repo, 'beside'), repository('other')]
+    const session = start(app.sharedRegistry(), beside)
+    ;(await projects()).remove(project.id)
+    git(repo, 'worktree', 'remove', '--force', beside)
+    expect(session.agentText(TEXT)).toBe(BY_ALL)
+    git(other, 'worktree', 'add', '-q', '-b', 'beside', beside)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+    git(other, 'worktree', 'remove', '--force', beside)
+    expect(session.agentText(TEXT)).toBe(TEXT)
+  })
+
   it('holds the settings of its Project also when the worktree was removed before the Session started', async () => {
     const project = await listed(repo)
     const beside = worktree(repo, 'beside')
