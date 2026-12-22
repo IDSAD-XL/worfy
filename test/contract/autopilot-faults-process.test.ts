@@ -9,10 +9,12 @@
 import type { ChildProcess } from 'node:child_process'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { QueryRequest } from '../../src/main/agent/session'
+import { STOP_TEXT } from '../../src/main/autopilot/run'
+import { QUIET_HUNG_MS } from '../../src/shared/autopilot/cycle'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { checkRecovery } from '../autopilot-invariants'
 import { ms } from '../time-scale'
-import { EPIC, faultRun, PROJECT, until, type FaultRun, type FaultScript } from './autopilot-faults-setup'
+import { EPIC, faultRun, LIMITS_RESET_MS, PROJECT, until, type FaultRun, type FaultScript } from './autopilot-faults-setup'
 import type { StubKind } from './claude-process-stub'
 
 vi.mock('electron', () => ({
@@ -289,4 +291,74 @@ describe('the process of the Orchestrator dies before it begins the turn (worfy-
     await h.stopped(1)
     expect((await session(h)).queued()).toMatchObject({ items: [{ text: 'and look at the logs' }], paused: true })
   })
+})
+
+describe('a stopped Run takes every message it queued out of the queue (worfy-polish ticket 298)', () => {
+  const [, INIT] = HELD_TURN
+  const COMMON = { session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000000d03' }
+  /** The turn of the Wave, refused by the Limits until LIMITS_RESET_MS. */
+  const REFUSED: Readonly<Record<string, unknown>>[] = [
+    { fake: 'wait_message' },
+    INIT!,
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: LIMITS_RESET_MS / 1000, rateLimitType: 'five_hour', isUsingOverage: false }, ...COMMON },
+    { ...HELD_TURN.at(-1), is_error: true, result: "You've hit your limit · resets 7:10am (UTC)", terminal_reason: 'api_error', stop_reason: 'stop_sequence' },
+  ]
+  const interrupted = { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] }, parent_tool_use_id: null, ...COMMON }
+  const cut = { ...HELD_TURN.at(-1), subtype: 'error_during_execution', is_error: true, errors: [], result: undefined }
+  /** The person's turn: it dies once the test releases `die`, or ends when it is interrupted. */
+  const DIES: FaultScript = [...REFUSED, { fake: 'wait_message' }, INIT!, { fake: 'wait_release', name: 'die' }, { fake: 'crash', error: 'Claude Code process exited with code 1' }]
+  const UNTIL_INTERRUPT: FaultScript = [...REFUSED, { fake: 'wait_message' }, INIT!, { fake: 'wait_interrupt' }, interrupted, cut]
+
+  const session = async (h: FaultRun) => h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+  const texts = (from: Awaited<ReturnType<typeof session>>): string[] => from.queued().items.map((item) => item.text)
+  /** What another part of worfy sends (the Assistant, an Update): its own, but not the Run's. */
+  const ELSEWHERE = 'worfy: the Assistant passes on a message'
+
+  /** Wave 1 waits for the Limits; the person's turn runs, and the Run's continuation stands in the queue behind it, then a message of the person and one of another part of worfy. */
+  async function continuationBehindPerson(script: FaultScript, options: { quietHungMs?: number } = {}): Promise<{ h: FaultRun; running: Awaited<ReturnType<typeof session>> }> {
+    const h = faultRun({ scripts: [script], marks: 'claimed', processes: 'exit-at-once', prs: false, ...options })
+    runs.push(h)
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().status === 'waiting' && h.state().resumesAt !== null, 'the wait for the Limits')
+    const running = await session(h)
+    // A minute before the reset, so that the person's turn is not quiet for long when the wait ends.
+    h.clock.advanceTo(h.state().resumesAt! - 60_000)
+    running.send('how is it going?')
+    await until(() => h.messages().includes('how is it going?'), "the person's turn")
+    h.clock.advanceTo(h.state().resumesAt!)
+    await until(() => texts(running).length === 1, 'the continuation to be queued')
+    expect(texts(running)[0]).toMatch(/^Continue from where you stopped/u)
+    running.send('and look at the logs')
+    running.send(ELSEWHERE, [], { own: true })
+    return { h, running }
+  }
+
+  const STOPS: readonly { name: string; script: FaultScript; reason: string; quietHungMs?: number; stop: (h: FaultRun, running: Awaited<ReturnType<typeof session>>) => Promise<unknown> | void }[] = [
+    { name: 'Force stop', script: UNTIL_INTERRUPT, reason: 'user-force-stop', stop: (h) => h.autopilot.forceStop(PROJECT) },
+    { name: "the death of the Orchestrator's process", script: DIES, reason: 'session-error', stop: (h) => h.releases.release('die') },
+    { name: "an Interrupt of the person's turn", script: UNTIL_INTERRUPT, reason: 'interrupted', stop: (_h, running) => running.interrupt() },
+    {
+      name: "Stop, then an Interrupt of the person's turn",
+      script: UNTIL_INTERRUPT,
+      reason: 'interrupted',
+      stop: async (h, running) => {
+        await h.autopilot.stop(PROJECT)
+        await until(() => texts(running).includes(STOP_TEXT), 'the stop message to be queued')
+        await running.interrupt()
+      },
+    },
+    { name: 'a turn that hangs', script: DIES, reason: 'turn-hung', quietHungMs: QUIET_HUNG_MS, stop: (h) => h.clock.advance(QUIET_HUNG_MS + 60_000) },
+  ]
+
+  for (const { name, script, reason, stop, ...options } of STOPS) {
+    it(`${name}: the continuation behind the person's turn leaves the queue; the person's message and another part's stay in their order`, async () => {
+      const { h, running } = await continuationBehindPerson(script, options)
+      await stop(h, running)
+      await h.stopped(1)
+      expect(h.state()).toMatchObject({ reason })
+      expect(texts(await session(h))).toEqual(['and look at the logs', ELSEWHERE])
+      // Nothing of the Run went meanwhile either: the Orchestrator got the Wave and the person's message alone.
+      expect(h.messages()).toEqual([WAVE_1, 'how is it going?'])
+    })
+  }
 })

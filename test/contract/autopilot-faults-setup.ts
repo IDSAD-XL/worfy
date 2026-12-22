@@ -681,8 +681,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     limits: {
       state: () => tracker.snapshot(),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => registry.observe(sink), isSession, listener),
-      send: (sessionId, text) => {
-        registry.get(sessionId).send(text, [], { own: true })
+      send: (sessionId, text, run) => {
+        registry.get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) })
       },
       now: () => clock.now,
       schedule: clock.schedule,
@@ -693,8 +693,8 @@ export function faultRun(options: FaultRunOptions = {}) {
       ? {
           retry: {
             enabled: () => true,
-            send: (sessionId: string, text: string) => {
-              registry.get(sessionId).send(text, [], { own: true })
+            send: (sessionId: string, text: string, run?: string) => {
+              registry.get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) })
             },
             now: () => clock.now,
             schedule: clock.schedule,

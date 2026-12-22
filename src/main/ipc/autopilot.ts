@@ -247,7 +247,7 @@ export function sharedAutopilot(): Autopilot {
       observeInput: (listener) => sharedRegistry().observeInput(listener),
     },
     waves: {
-      autopilotWave: (projectId, epic, resume, brief, named, continuation) => sharedLauncher().autopilotWave(projectId, epic, resume, brief, named, continuation),
+      autopilotWave: (projectId, epic, resume, brief, named, continuation, run) => sharedLauncher().autopilotWave(projectId, epic, resume, brief, named, continuation, run),
       autopilotRefusal: (projectId) => sharedLauncher().autopilotRefusal(projectId),
       autopilotGateQueue: (projectId) => sharedLauncher().autopilotGateQueue(projectId),
     },
@@ -307,9 +307,9 @@ export function sharedAutopilot(): Autopilot {
       // A run on another Vendor than Claude reads that Vendor's windows (worfy-multi-vendor ticket 38).
       windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
       observeSession: (isSession, listener) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener),
-      send: (sessionId, text) => {
-        // The run's own message, not a person's (worfy-polish ticket 279).
-        sharedRegistry().get(sessionId).send(text, [], { own: true })
+      send: (sessionId, text, run) => {
+        // The run's own message, not a person's (worfy-polish ticket 279), and of which run (ticket 298).
+        sharedRegistry().get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) })
       },
     },
     // Auto-continue (worfy-retry ticket 04): the Project's switch of app-settings.json, read before each
@@ -322,9 +322,9 @@ export function sharedAutopilot(): Autopilot {
         store.on('changed', listener)
         return () => void store.off('changed', listener)
       },
-      send: (sessionId, text) => {
-        // The run's own message, not a person's (worfy-polish ticket 279).
-        sharedRegistry().get(sessionId).send(text, [], { own: true })
+      send: (sessionId, text, run) => {
+        // The run's own message, not a person's (worfy-polish ticket 279), and of which run (ticket 298).
+        sharedRegistry().get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) })
       },
     },
   })

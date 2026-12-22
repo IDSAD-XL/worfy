@@ -25,6 +25,8 @@ export interface QueueEntry {
   masking?: CarriedMasking | undefined
   /** worfy's own message, not a person's (SendOptions.own). */
   own?: boolean | undefined
+  /** The Autopilot run that sent it (SendOptions.run). */
+  run?: string | undefined
 }
 
 export class MessageQueue {
@@ -43,12 +45,12 @@ export class MessageQueue {
   }
 
   snapshot(): QueueSnapshot {
-    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments) })), paused: this.held }
+    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), paused: this.held }
   }
 
   /** Puts a message at the end of the queue. */
-  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false): QueuedMessage {
-    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}) }
+  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false, run?: string): QueuedMessage {
+    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}), ...(run === undefined ? {} : { run }) }
     this.items = [...this.items, item]
     this.changed()
     return { id: item.id, text: messageText(text, attachments) }

@@ -12,6 +12,7 @@ export const STDERR_KEEP = 20
 export interface MaskedOutgoing extends SessionMessage {
   masking?: CarriedMasking | undefined
   own?: boolean | undefined
+  run?: string | undefined
 }
 
 /** What Session.send takes beside the message: the Masking choice, and whose message it is. */
@@ -22,6 +23,11 @@ export interface SendOptions extends MessageMasking {
    * live Sessions says the turn was cut off, and the next start decides on it (ADR-0108).
    */
   own?: boolean
+  /**
+   * The id of the Autopilot run that sends it, beside `own`: while the message waits in the queue it is that run's, which
+   * takes it out when it stops, and no Session after this one gets it (worfy-polish ticket 298).
+   */
+  run?: string
 }
 
 /** One process of the agent and what belongs to it; replaced when a crashed Session is resumed. */

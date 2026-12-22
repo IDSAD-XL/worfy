@@ -27,7 +27,11 @@ const stringMap = z.custom<Record<string, string>>(
 )
 
 /** A message waiting in a Session's queue; `id` tells two messages with the same text apart. */
-export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string() })
+/**
+ * `run`: the id of the Autopilot run that put the message there (a continuation, a Wave, the text of a Stop), by which the
+ * run takes it out when it stops (worfy-polish ticket 298); absent for every other sender, a person among them.
+ */
+export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional() })
 export type QueuedMessage = z.output<typeof queuedMessageSchema>
 
 /** A Session's queue: its messages, oldest first, and whether it is held (after Interrupt). */
