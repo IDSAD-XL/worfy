@@ -12,7 +12,7 @@ machine со значениями. А набранное в «Other» уходи
 
 ## 2. Ответ со многими текстами
 
-Code: `src/main/agent/client-events.ts:166-206` · key lines: 168, 182, 185
+Code: `src/main/agent/client-events.ts:167-207` · key lines: 169, 183, 186
 
 ```ts
 export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner: TextOwner) => LinkedText) => T): T {
@@ -66,7 +66,7 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
 
 ## 3. Слова worfy перед чужим текстом
 
-Code: `src/main/agent/client-events.ts:213-217` · key lines: 214, 215
+Code: `src/main/agent/client-events.ts:214-218` · key lines: 215, 216
 
 ```ts
 export function maskedQuote(mask: (text: string) => string, text: string): string {
@@ -162,7 +162,106 @@ Code: `src/main/agent/session.ts:742-745` · key lines: 744
 - Требование: [Готово, когда](../issues/290-masking-остальные-тексты-к-linked-machine.md#готово-когда)
 - Риски и пробелы test-ов: кусок, скрытый вручную в прежнем сообщении, в ответе сам не ищется — как и в новом сообщении.
 
-## 8. Запрос сети от Codex в списке Asks
+## 8. Имена в списке Project-ов
+
+Code: `src/main/ipc/project-pulse.ts:41-52` · key lines: 43, 48
+
+```ts
+  const masked = (state: ProjectPulseState): ProjectPulseState => {
+    const paths = new Map(projects().map(({ id, path }) => [id, path]))
+    return linkedAnswer(sessions(), (textsOf) => ({
+      projects: state.projects.map((project) => ({
+        ...project,
+        live: project.live.map((session) => {
+          const { name } = session
+          return name === undefined ? session : { ...session, name: textsOf({ id: session.sessionId, cwd: paths.get(project.projectId) ?? null })((mask) => mask(name)) }
+        }),
+      })),
+    }))
+  }
+```
+
+- Что делает: маскирует имя каждой живой Session её таблицей, в ответе и в событиях.
+- Почему здесь: review PR #3279: `projectPulse.get` и `projectPulse.changed` несут те же имена, что `claudeHome.live`.
+- Без него: в боковой панели Linked machine имя Session стояло бы со значением, хотя список Session того же Project-а его скрывает.
+- Требование: [Готово, когда](../issues/290-masking-остальные-тексты-к-linked-machine.md#готово-когда)
+- Риски и пробелы test-ов: Project, которого уже нет в списке, даёт строку NOT_SHOWN вместо имени.
+
+## 9. Work track
+
+Code: `src/main/ipc/work-track.ts:28-49` · key lines: 29, 43, 45
+
+```ts
+  const told = (event: { readonly sender?: unknown }, view: WorkTrackView): WorkTrackView => {
+    if (!isRemoteCall(event)) return view
+    const cwd = projects().find(({ id }) => id === view.projectId)?.path ?? null
+    return linkedAnswer(sessions(), (textsOf) => {
+      // Each turn of a Session is titled by its name: masked once.
+      const known = new Map<string, string>()
+      const text = (id: string | null, words: string): string => {
+        const key = `${id ?? ''}\0${words}`
+        let masked = known.get(key)
+        if (masked === undefined) known.set(key, (masked = textsOf({ id, cwd })((mask) => maskedQuote(mask, words))))
+        return masked
+      }
+      return {
+        ...view,
+        // A fact of no Session — a run, a pull request, a gate — is worfy's own words or GitHub's.
+        facts: view.facts.map((fact) => (fact.session === null ? fact : { ...fact, title: text(fact.session, fact.title) })),
+        sessions: view.sessions.map((session) => ({ ...session, name: text(session.id, session.name) })),
+        gaps: view.gaps.map((gap) => ({ ...gap, why: text(null, gap.why) })),
+        summary: { ...view.summary, gaps: view.summary.gaps.map((gap) => ({ ...gap, why: gap.why.map((why) => text(null, why)) })) },
+      }
+    })
+  }
+```
+
+- Что делает: маскирует имена Session и Subagent-ов и причину, по которой нет данных; факты без Session не трогает.
+- Почему здесь: review PR #3279: имена Subagent-ов в `runs.*` уже скрыты, а здесь те же имена уходили как есть.
+- Без него: задание Subagent-а со значением читалось бы на Linked machine с экрана Work track.
+- Требование: [Готово, когда](../issues/290-masking-остальные-тексты-к-linked-machine.md#готово-когда)
+- Риски и пробелы test-ов: на Month с сотнями Session таблица каждой читается на каждый ответ; время не измерялось.
+
+## 10. Ответ на карточке вопроса
+
+Code: `src/renderer/session/QuestionCard.tsx:126-129` · key lines: 127, 128
+
+```ts
+function typedValues(questions: readonly Question[], answers: Readonly<Record<string, string>>, values: MaskedValues): MaskedValues {
+  const offered = placeholdersIn(questions.flatMap((each) => each.options.map((option) => option.label)))
+  return new Map([...placeholdersIn(Object.values(answers))].flatMap((placeholder) => (values.has(placeholder) && !offered.has(placeholder) ? [[placeholder, values.get(placeholder)!] as const] : [])))
+}
+```
+
+- Что делает: выбирает из ответа значения, которые набрал человек: их черновик Habit получает обратно в окне.
+- Почему здесь: review PR #3279: карточка и черновик показывали имя вместо своих слов человека. Сама карточка рисует значения через `maskedText`, как prompt.
+- Без него: черновик говорил бы «напиши на ‹EMAIL_1›» — в другой Session это имя ничего не значит.
+- Требование: [Итог](../issues/290-masking-остальные-тексты-к-linked-machine.md#итог)
+- Риски и пробелы test-ов: имя, которое написал агент (в вопросе или в выбранном варианте), в черновике остаётся: его значения человек не набирал.
+
+## 11. Ошибка с папкой вне Project-ов
+
+Code: `src/main/agent/client-events.ts:243-251` · key lines: 247, 249
+
+```ts
+export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
+  const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
+  const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))
+  const folder = FOLDER_KEYS.map((key) => fields[key]).find((path): path is string => typeof path === 'string' && isAbsolute(path) && inProject(sessions, path))
+  const cwd = project?.path ?? folder ?? null
+  const owners: TextOwner[] = cwd !== null || (id !== null && sessions.find(id) !== undefined) ? [{ id, cwd }] : projects.map(({ path }) => ({ id: null, cwd: path }))
+  return owners.reduce((text, owner) => textForLinked(sessions, owner, (mask) => maskedQuote(mask, text)), error)
+}
+```
+
+- Что делает: берёт папку из вызова, только если она абсолютная и лежит в Project-е; иначе маскирует настройками всех Project-ов по очереди.
+- Почему здесь: review PR #3279: вне Project-а настроек нет, и masker ничего не искал.
+- Без него: ошибка с относительным `path` ушла бы со значением.
+- Требование: [Что происходит](../issues/290-masking-остальные-тексты-к-linked-machine.md#что-происходит)
+- Риски и пробелы test-ов: если в worfy нет ни одного Project-а, маскировать нечем, и ошибка уходит как есть.
+
+## 12. Запрос сети от Codex в списке Asks
 
 Code: `src/shared/asks/asks.ts:359-360` · key lines: 360
 
@@ -177,7 +276,7 @@ const requestWords = ({ text, tool, network }: AskSourceRequest): Exclude<Draft[
 - Требование: [Итог](../issues/290-masking-остальные-тексты-к-linked-machine.md#итог)
 - Риски и пробелы test-ов: в этой ветке Codex ещё не присылает `network`: test даёт его сам.
 
-## 9. Уведомление о Ticket-е
+## 13. Уведомление о Ticket-е
 
 Code: `src/main/notify.ts:567-571` · key lines: 569, 570
 
@@ -195,17 +294,17 @@ Code: `src/main/notify.ts:567-571` · key lines: 569, 570
 - Требование: [Что происходит](../issues/290-masking-остальные-тексты-к-linked-machine.md#что-происходит)
 - Риски и пробелы test-ов: доставка проверена подставным link; два настоящих компьютера не проверялись.
 
-## 10. Что сознательно не меняли
+## 14. Что сознательно не меняли
 
-Файлы Project-а и то, что worfy читает из них, из git и GitHub, вывод терминала, имя Schedule, ids, ссылки и имена самого
-worfy уходят как есть. Причины — в `docs/features/masking.md`, «What Masking does not cover».
+Файлы Project-а и то, что worfy читает из них, из git и GitHub, вывод терминала, имя Schedule, Canvas с заметками, настройки Project-а,
+тексты одноразовых запросов worfy, ids, ссылки и имена самого worfy уходят как есть. Причины — в `docs/features/masking.md`, «What Masking does not cover».
 
-## 11. Как проверено
+## 15. Как проверено
 
-- 250 test-файлов изменённых модулей и их прямых пользователей — exit 0.
-- `--repeats 9`: десять из одиннадцати изменённых test-файлов — exit 0. `test/contract/link-access.test.ts` проходит один раз, а при повторе красный: пять его test-ов не рассчитаны на повтор.
+- 315 test-файлов изменённых модулей и их прямых пользователей — exit 0.
+- `--repeats 9`: семь test-файлов раунда 2 — exit 0; из раунда 1 `test/contract/link-access.test.ts` при повторе красный: пять его test-ов не рассчитаны на повтор, на базовом commit-е так же.
 - `pnpm lint` и `pnpm typecheck` — exit 0.
-- 46 mutant-ов, по одному на каждое место маскировки, — каждый красный; три сначала выжили, под них дописаны проверки.
+- 46 mutant-ов раунда 1 и 43 раунда 2, по одному на правило: красные все, кроме одного — он не меняет ответа (папка с нечитаемыми настройками даёт NOT_SHOWN обоими путями). Под восемь выживших сначала дописаны проверки.
 - Gate fast не запускался: полный запуск — CI.
 
 ## Проверить себя
@@ -216,8 +315,8 @@ worfy уходят как есть. Причины — в `docs/features/masking
 
 ### 2. Почему ответ с Linked machine маскируется раньше, чем имена в нём заменяются значениями вопроса?
 Ответ: Иначе значение, которое агент сам написал в вопросе, замаскировалось бы снова, и агент получил бы имя вместо него.
-Строки: `src/main/agent/client-events.ts:298-301`
+Строки: `src/main/agent/client-events.ts:308-311`
 
 ### 3. Что получит Linked machine, если Project-а Run-а уже нет в списке?
 Ответ: Строку «Not shown here: …» вместо каждого чужого текста: чем маскировать, неизвестно, а как есть он не уходит.
-Строки: `src/main/agent/client-events.ts:182-190`
+Строки: `src/main/agent/client-events.ts:183-191`

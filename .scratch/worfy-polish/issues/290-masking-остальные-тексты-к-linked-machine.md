@@ -27,8 +27,10 @@ Ticket 272 маскирует Asks, уведомления и ошибку Sessi
 
 - [ ] Test: каждый канал списка даёт Linked machine имя вместо значения, окну этого компьютера — значение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-answers.test.ts test/contract/linked-texts.test.ts test/contract/client-events-senders.test.ts test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · 66ed6c816981b213922fc9439f42209d3e3177df
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-answers.test.ts test/contract/linked-texts.test.ts test/contract/client-events-senders.test.ts test/contract/autopilot-prepare.test.ts test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · 3951a16d637441404d7daaa9cd54367bfb162518
 - [ ] Test: ответ в поле «Other» доходит до агента замаскированным по правилам Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · 66ed6c816981b213922fc9439f42209d3e3177df
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts test/contract/masking-link.test.ts test/unit/question-card.test.tsx test/unit/masking-chat.test.tsx test/unit/habits-dont-ask.test.tsx --repeats 9` exit 0 · mac - · 3951a16d637441404d7daaa9cd54367bfb162518
 - [ ] Каналы, которые решено оставить как есть, названы в `docs/features/masking.md` с причиной; CI PR-а зелёный.
 
 ## Где в коде
@@ -55,11 +57,27 @@ Ticket 272 маскирует Asks, уведомления и ошибку Sessi
 - Уходит как есть и почему — `docs/features/masking.md`, «What Masking does not cover»: файлы Project-а и то, что worfy
   читает из них, из git и GitHub; вывод терминала; имя Schedule; ids, ссылки и имена самого worfy в Run-е; тексты,
   обрезанные до сохранения.
+- Rework после review PR #3279 (раунд 1). Пройдены output-схемы всех 288 channels с доступом с Linked machine, не по
+  памяти: `liveSessionSchema` несут шесть; четыре `claudeHome.*` уже маскировали, `projectPulse.get` и
+  `projectPulse.changed` — нет, теперь маскируют имена. Тот же обход нашёл ещё одну дыру: описания фоновых задач
+  Orchestrator-а в `autopilot.prepare`, теперь замаскированы.
+- `workTrack.read`, `workTrack.watch`, `workTrack.changed`: имена Session и Subagent-ов — таблицей их Session, причина, по
+  которой нет данных, — настройками Project-а. Заголовки фактов без Session (Run, PR, CI, gate, Ticket) остаются.
+- Карточка вопроса в окне этого компьютера показывает настоящие значения с tooltip, как сообщение: вопрос, варианты и
+  ответ, живая и прочитанная из transcript-а в чате Product Session. На Linked machine остаются имена. В обычной Session
+  после restart-а вопрос — строка tool call, она показывает то, что запускал агент, как и раньше.
+- Черновик Habit: в `habits.propose` (его пишет model) уходят имена, а набранное человеком возвращается в черновик уже в
+  окне. Сохранённый Habit идёт агенту через Masking Project-а (`Session.agentText`); кусок, скрытый вручную только в
+  таблице одной Session, там не узнаётся — записано в `docs/features/habits.md`.
+- Ошибка вызова с относительным путём или с папкой вне всех Project-ов маскируется настройками каждого Project-а по
+  очереди.
 - Дополнение из review PR #3272 (worfy-polish/282): строка Ask о запросе сети от Codex без команды называет доступ, как
   карточка, — `Network access to <host> (<protocol>)`; host маскируется отдельно от слов worfy. Test:
   `test/contract/linked-texts.test.ts`, «names the network access a Codex request without a command asks for».
 - Кроме «Где в коде» изменены: `src/main/agent/app-orchestrators.ts`, `src/main/asks/sources.ts`, `src/main/assistant/`
   (`core/attention-core.ts`, `core/sources.ts`, `window/view.ts`), `src/main/flight-recorder/linked.ts` (новый),
-  `src/main/ipc/` (`agent.ts`, `autopilot.ts`, `runs.ts`, `schedules.ts`), `src/main/link/` (`caller.ts`,
+  `src/main/ipc/` (`agent.ts`, `autopilot.ts`, `autopilot-prepare.ts`,
+  `project-pulse.ts`, `runs.ts`, `schedules.ts`, `work-track.ts`), `src/main/link/` (`caller.ts`,
   `ipc-adapter.ts`, `notes.ts`), `src/main/notify.ts`, `src/main/push/handlers.ts`, `src/shared/` (`asks/asks.ts`,
-  `assistant/attention.ts`, `assistant/linked.ts`, `schedules/schedule.ts`).
+  `assistant/attention.ts`, `assistant/linked.ts`, `schedules/schedule.ts`),
+  `src/renderer/session/` (`QuestionCard.tsx`, `DontAskAgain.tsx`, `Transcript.tsx`, `transcript-view.ts`).
