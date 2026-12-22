@@ -1,10 +1,11 @@
 // A Card's own data (ticket 26): one JSON value per Card, at most CARD_DATA_LIMIT_BYTES, in
 // <Project data folder>/card-data/<card id>.json — worfy's own state, never the Project's
 // repository (ADR-0005). The Card reaches it only through window.worfy.data (the Card API); the
-// file is written atomically as compact JSON, the form the limit counts, and read back through the same schema
-// (src/main/storage/json-file.ts).
+// file is written atomically as compact JSON, the form the limit counts (src/main/storage/json-file.ts).
+// A write is held to CARD_DATA_LIMIT_LEVELS too; a file is read whatever its depth, so data an older
+// build saved is never set aside for it (worfy-polish ticket 267).
 import { join } from 'node:path'
-import { cardDataSchema, jsonByteLength, type CardData } from '../../shared/cards/bridge'
+import { cardDataSchema, jsonByteLength, newCardDataSchema, type CardData } from '../../shared/cards/bridge'
 import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { projectStore } from '../projects/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
@@ -27,10 +28,10 @@ export class CardDataStore {
     return readJsonFile(this.file(projectId, cardId), cardDataSchema) ?? null
   }
 
-  /** Replaces the Card's data. A value over the limit or not JSON throws before anything is written. Returns its size. */
+  /** Replaces the Card's data. A value over a limit or not JSON throws before anything is written. Returns its size. */
   set(projectId: string, cardId: string, value: CardData): number {
     const file = this.file(projectId, cardId)
-    writeJsonFile(file, cardDataSchema, value, { compact: true })
+    writeJsonFile(file, newCardDataSchema, value, { compact: true })
     for (const listener of [...dataListeners]) {
       try {
         listener(projectId, cardId)

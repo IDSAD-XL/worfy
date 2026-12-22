@@ -22,6 +22,7 @@ import { createCardBridge, type BridgeMessage, type CardBridgeBackend, type Card
 import {
   ASK_TEXT_LIMIT,
   CARD_DATA_LIMIT_BYTES,
+  CARD_DATA_LIMIT_LEVELS,
   CARD_OPS,
   CARD_TEXT_LIMIT,
   cardOriginOf,
@@ -191,15 +192,30 @@ describe('card bridge protocol: the operations', () => {
     expect(parseCardRequest(request('data.set', { value: 'ж'.repeat(CARD_DATA_LIMIT_BYTES / 2) })).ok).toBe(false)
   })
 
-  it('a value nested too deep for the checker is refused, not thrown', () => {
-    const deep: unknown[] = []
-    let cursor = deep
-    for (let index = 0; index < 50_000; index += 1) {
-      const next: unknown[] = []
-      cursor.push(next)
-      cursor = next
+  it('data.set: a value at the limit of depth is taken, a deeper one is refused with the limit and its depth, one that contains itself too', () => {
+    const nested = (depth: number): unknown => {
+      let value: unknown = 1
+      // Arrays and objects count alike.
+      for (let level = 0; level < depth; level += 1) value = level % 2 === 0 ? [0, value] : { a: 0, value }
+      return value
     }
-    expect(parseCardRequest(request('data.set', { value: deep })).ok).toBe(false)
+    const refusal = (value: unknown): string => {
+      const parsed = parseCardRequest(request('data.set', { value }))
+      return parsed.ok ? 'taken' : parsed.error
+    }
+    expect(refusal(nested(CARD_DATA_LIMIT_LEVELS))).toBe('taken')
+    expect(refusal(nested(CARD_DATA_LIMIT_LEVELS + 1))).toContain('Card data is limited to 200 levels of nesting, this value has 201')
+    // The deepest branch counts, whichever place it has among its neighbours.
+    for (const uneven of [{ a: nested(CARD_DATA_LIMIT_LEVELS), b: [] }, { a: [], b: nested(CARD_DATA_LIMIT_LEVELS) }]) expect(refusal(uneven)).toContain('this value has 201')
+    expect(refusal(nested(50_000))).toContain('Card data is limited to 200 levels of nesting, this value has 50000')
+
+    // postMessage carries both: a value that contains itself, and one part in many places, which is walked once.
+    const circle: { rows: unknown[] } = { rows: [] }
+    circle.rows.push(circle, circle)
+    expect(refusal(circle)).toContain('Card data cannot contain itself')
+    let shared: unknown = 1
+    for (let level = 0; level < 300; level += 1) shared = [shared, shared]
+    expect(refusal(shared)).toContain('this value has 300')
   })
 
   it('finds the origin of a Card address, and nothing in other addresses', () => {
