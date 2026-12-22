@@ -115,7 +115,7 @@ const GIT_READS: Readonly<Record<string, (args: readonly string[]) => boolean>> 
   branch: (args) => listsRefs(args, /^-[aiqrv]*l[ailqrv]*$/, /^-[aiqrv]+$/),
   clean: (args) => args.some((arg) => /^(--dry-run|-[dfiqxX]*n[dfinqxX]*)$/.test(arg)),
   stash: ([sub]) => sub === 'list' || sub === 'show',
-  tag: (args) => listsRefs(args, /^-(l|v|l?n\d*)$/, /^$/),
+  tag: (args) => listsRefs(args, /^-([il]*l[il]*|v|[il]*n\d*)$/, /^-i$/),
   worktree: ([sub]) => sub === 'list',
 }
 /** The `gh pr` commands that change a PR; `new` is gh's alias of `create`. */
@@ -733,13 +733,13 @@ function listsRefs(args: readonly string[], lists: RegExp, shows: RegExp): boole
  * A GraphQL call is always a POST: it only reads when its query stands in the command and is no mutation.
  */
 function ghApiWrites(args: readonly string[]): boolean {
-  if (args.includes('graphql')) return !args.some((arg) => /^(-[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
+  if (args.includes('graphql')) return !args.some((arg) => /^(-i?[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
   let method: string | null = null
   let body = false
   for (const [i, arg] of args.entries()) {
-    if (arg === '-X' || arg === '--method') method = args[i + 1] ?? ''
-    else if (/^(-X|--method=)/.test(arg)) method = arg.replace(/^(-X=?|--method=)/, '')
-    else if (/^(-[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
+    if (/^(-i?X|--method)$/.test(arg)) method = args[i + 1] ?? ''
+    else if (/^(-i?X|--method=)/.test(arg)) method = arg.replace(/^(-i?X=?|--method=)/, '')
+    else if (/^(-i?[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
   }
   return method === null ? body : method.toUpperCase() !== 'GET'
 }

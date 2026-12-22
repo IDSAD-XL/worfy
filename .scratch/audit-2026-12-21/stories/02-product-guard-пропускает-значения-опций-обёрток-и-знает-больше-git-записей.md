@@ -53,7 +53,7 @@ const GIT_READS: Readonly<Record<string, (args: readonly string[]) => boolean>> 
   branch: (args) => listsRefs(args, /^-[aiqrv]*l[ailqrv]*$/, /^-[aiqrv]+$/),
   clean: (args) => args.some((arg) => /^(--dry-run|-[dfiqxX]*n[dfinqxX]*)$/.test(arg)),
   stash: ([sub]) => sub === 'list' || sub === 'show',
-  tag: (args) => listsRefs(args, /^-(l|v|l?n\d*)$/, /^$/),
+  tag: (args) => listsRefs(args, /^-([il]*l[il]*|v|[il]*n\d*)$/, /^-i$/),
   worktree: ([sub]) => sub === 'list',
 }
 ```
@@ -81,7 +81,8 @@ Code: `src/main/agent/product-guard.ts:583-587` · key lines: 585, 587
 
 - Что делает: `2>/dev/null` и `> файл` больше не попадают в слова команды.
 - Почему здесь: `simpleCommands` раньше отдавала `2` и `/dev/null` словами; причина прежнего вида — не записано.
-- Без него: `git branch -avv 2>/dev/null` выглядит как создание branch с именем `2` и отказывается.
+- Без него: `git branch -avv 2>/dev/null` выглядит как создание branch с именем `2` и отказывается, а в
+  `> out git push` программой становится `out`.
 - Требование: [Что делаем](../issues/02-product-guard-пропускает-значения-опций-обёрток-и-знает-больше-git-записей.md#что-делаем)
 - Риски и пробелы test-ов: перенаправление ввода (`<`) читается по-прежнему, его файл остаётся словом.
 
@@ -91,13 +92,13 @@ Code: `src/main/agent/product-guard.ts:735-745` · key lines: 736, 744
 
 ```ts
 function ghApiWrites(args: readonly string[]): boolean {
-  if (args.includes('graphql')) return !args.some((arg) => /^(-[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
+  if (args.includes('graphql')) return !args.some((arg) => /^(-i?[fF]|--(raw-)?field=)?query=\s*(query\b|\{)/.test(arg))
   let method: string | null = null
   let body = false
   for (const [i, arg] of args.entries()) {
-    if (arg === '-X' || arg === '--method') method = args[i + 1] ?? ''
-    else if (/^(-X|--method=)/.test(arg)) method = arg.replace(/^(-X=?|--method=)/, '')
-    else if (/^(-[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
+    if (/^(-i?X|--method)$/.test(arg)) method = args[i + 1] ?? ''
+    else if (/^(-i?X|--method=)/.test(arg)) method = arg.replace(/^(-i?X=?|--method=)/, '')
+    else if (/^(-i?[fF]|--((raw-)?field|input)(=|$))/.test(arg)) body = true
   }
   return method === null ? body : method.toUpperCase() !== 'GET'
 }
@@ -145,15 +146,18 @@ Code: `test/contract/schedule-claude-push.test.ts:134-149` · key lines: 137, 14
 ## 7. Что сознательно не меняли
 
 - Инструмент Monitor — ticket 25 этого же Epic-а.
-- `gh pr checkout`, `git fetch`, `git config`, `git remote add` Ticket не называет: они проходят, как раньше.
+- `gh pr checkout` и `< list xargs git add` проходят, как раньше: они записаны в ticket 25.
+- `git fetch`, `git config`, `git remote add` Ticket не называет: они проходят, как раньше.
 
 ## 8. Как проверено
 
 - До исправления `node scripts/vitest-electron.mjs test/unit/product-guard.test.ts test/contract/schedule-claude-push.test.ts`
   — exit 1, 60 красных: новые случаи «отказ» проходили guard, push не ждал владельца.
 - После исправления эти два файла вместе с `test/unit/schedule-run-outcome.test.ts` и
-  `test/unit/agent-options.test.ts` — exit 0, 391 test; `pnpm typecheck` — exit 0.
-- 14 mutant-ов правил guard-а — каждый красный.
+  `test/unit/agent-options.test.ts` — exit 0, 402 test-а; `pnpm typecheck` — exit 0.
+- CI повторяет изменённые test-ы в одном процессе. `--repeats 9` на `test/unit/product-guard.test.ts` был красным,
+  exit 1: пять test-ов создавали файлы в общей папке из `beforeAll`. Теперь папка своя у каждого повтора — exit 0.
+- 22 mutant-а правил guard-а — каждый красный.
 - Разрешённые формы `git branch` и `git tag` прогнаны настоящим git во временном репозитории: ни одна не изменила refs.
 
 ## Проверить себя

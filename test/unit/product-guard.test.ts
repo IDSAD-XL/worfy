@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FileSystem } from '../../src/main/agent/auto-approve/roots'
 import { oneMacSpelling, productToolDecision, refusedCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
 import { removeTestTree } from '../remove'
@@ -23,7 +23,8 @@ describe('file tools of a Product Session on the file system of this machine', (
   const host = process.platform
   const write = (file_path: unknown, tool = 'Write', at: ProductGuardPlace = place) => productToolDecision(tool, { file_path, content: 'x' }, at, host)
 
-  beforeAll(() => {
+  // A folder per test: its tests make links and folders in it, and CI repeats each test (`--repeats`).
+  beforeEach(() => {
     // The system's own spelling (Windows: `runneradmin`, not `RUNNER~1`), as the guard's real form is.
     top = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-product-guard-')))
     root = join(top, 'project')
@@ -39,7 +40,7 @@ describe('file tools of a Product Session on the file system of this machine', (
     place = { productDir: product, cwd: root }
   })
 
-  afterAll(() => removeTestTree(top))
+  afterEach(() => removeTestTree(top))
 
   it('allows a file below docs/product/, written absolute or relative to the cwd, existing or new', () => {
     expect(write(join(product, 'x', 'map.md'))).toEqual(allowed)
@@ -357,6 +358,11 @@ describe('the shell of a Product Session', () => {
     ['git tag -a v1 -m "x"', 'git tag'],
     ['git tag -d v1', 'git tag'],
     ['git tag v1 2>/dev/null', 'git tag'],
+    ['git tag -i v1', 'git tag'],
+    // The file of a redirection is one word: what follows it, and what `>( )` runs, are read.
+    ['git log | tee >(git push)', 'git push'],
+    ['git branch > x new', 'git branch'],
+    ['> out git push', 'git push'],
     ['gh pr close 1', 'gh pr close'],
     ['gh pr reopen 1', 'gh pr reopen'],
     ['gh pr edit 1 --title x', 'gh pr edit'],
@@ -368,6 +374,9 @@ describe('the shell of a Product Session', () => {
     ['gh api repos/o/r/pulls/1/merge --method PUT', 'gh api'],
     ['gh api --method=patch repos/o/r/issues/1', 'gh api'],
     ['gh api repos/o/r/issues -f title=x', 'gh api'],
+    ['gh api -iX POST repos/o/r/issues', 'gh api'],
+    ['gh api -iXPOST repos/o/r/issues', 'gh api'],
+    ['gh api repos/o/r/issues -if title=x', 'gh api'],
     ['gh api repos/o/r/issues -Ftitle=x', 'gh api'],
     ['gh api repos/o/r/issues --raw-field title=x', 'gh api'],
     ['gh api repos/o/r/issues --input body.json', 'gh api'],
@@ -433,6 +442,8 @@ describe('the shell of a Product Session', () => {
     'git branch --sort -committerdate',
     'git tag',
     'git tag -l "v1.*"',
+    "git tag -il 'V*'",
+    "git tag -i -l 'V*'",
     'git tag -n3 --sort=-creatordate',
     'git tag --points-at HEAD',
     'git tag 2>&1 | tail -5',
@@ -450,6 +461,8 @@ describe('the shell of a Product Session', () => {
     'gh api repos/o/r',
     "gh api repos/o/r/pulls/1/comments --paginate --jq '.[].body'",
     'gh api -X GET search/issues -f q=x',
+    'gh api -iX GET search/issues -f q=x',
+    'gh api -i repos/o/r',
     'gh api --method get search/issues -f q=x',
     "gh api graphql -f query='query($n: Int!) { x }' -F n=1",
     "gh api graphql -f query='\n  { viewer { login } }'",
@@ -500,7 +513,8 @@ describe('a Product Session write outside its folder on the file system of this 
   const asked = (path: string, folder: string) => ({ allow: false, reason: expect.any(String) as unknown, ask: { path, folder } })
   const plainRefusal = (decision: ReturnType<typeof write>): boolean => !decision.allow && decision.ask === undefined
 
-  beforeAll(() => {
+  // A folder per test: its tests make links and folders in it, and CI repeats each test (`--repeats`).
+  beforeEach(() => {
     top = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-product-outside-')))
     root = join(top, 'project')
     product = join(root, 'docs', 'product')
@@ -513,7 +527,7 @@ describe('a Product Session write outside its folder on the file system of this 
     symlinkSync(data, join(root, 'context', 'to-data'), host === 'win32' ? 'junction' : 'dir')
   })
 
-  afterAll(() => removeTestTree(top))
+  afterEach(() => removeTestTree(top))
 
   it('asks about a file outside the folder: the refusal names the file and its folder', () => {
     expect(write(join(strong, 'brief.md'))).toEqual(asked(join(strong, 'brief.md'), strong))
