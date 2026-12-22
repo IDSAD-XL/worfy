@@ -16,8 +16,8 @@
 //   path the guard cannot place at all (another machine's share) is refused when its names hold a memory folder's tail
 //   (`.claude\projects\<x>\memory`, the override folder's last name); any other is let through: a Project may sit on
 //   a share (`\\nas\share`, `\\wsl.localhost\…`).
-// - Bash (and PowerShell, Claude Code's shell tool on Windows) is refused a command whose text names a memory folder:
-//   absolute, or below the home folder through `~`, `$HOME`, `$USERPROFILE`, `$env:USERPROFILE`, `%USERPROFILE%` and
+// - Bash (and PowerShell, Claude Code's shell tool on Windows, and Monitor with a `command`) is refused a command whose
+//   text names a memory folder: absolute, or below the home folder through `~`, `$HOME`, `$USERPROFILE`, `$env:USERPROFILE`, `%USERPROFILE%` and
 //   their `${…}` forms; quotes may stand around a separator (`"$HOME"/.claude/…`, `~/'.claude/…'`).
 // - A path the shell builds — from a variable, relative after a `cd`, with `./`, `..` or a glob in place of a name, or a
 //   name cut by quotes — is not in the text, and goes through. This is the known boundary (ADR of worfy-memory ticket

@@ -1,7 +1,8 @@
 # 25 — Guards судят Monitor как shell; Product Session не создаёт и не удаляет worktree
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T04:50Z
+Branch: audit-2026-12-21-25
 Blocked by: 02
 Source: [spec.md](../spec.md), раздел «Guards Product Session и scheduled run-а», находка guards-1; заметка «Вне ticket-а» в worfy-polish 256
 

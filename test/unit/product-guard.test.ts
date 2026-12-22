@@ -363,6 +363,15 @@ describe('the shell of a Product Session', () => {
     ['git log | tee >(git push)', 'git push'],
     ['git branch > x new', 'git branch'],
     ['> out git push', 'git push'],
+    // So is the file of an input redirection, and the word of a here-string (audit-2026-12-21 ticket 25).
+    ['< list xargs git add', 'git add'],
+    ['0<list xargs git add', 'git add'],
+    ['<list git push', 'git push'],
+    ['<<< x git push', 'git push'],
+    ['git branch < x new', 'git branch'],
+    ['diff <(git log) <(git push)', 'git push'],
+    ['gh pr checkout 1', 'gh pr checkout'],
+    ['gh pr co 1', 'gh pr checkout'],
     ['gh pr close 1', 'gh pr close'],
     ['gh pr reopen 1', 'gh pr reopen'],
     ['gh pr edit 1 --title x', 'gh pr edit'],
@@ -454,6 +463,11 @@ describe('the shell of a Product Session', () => {
     'git clean --dry-run',
     'git apply --check x.patch',
     'git apply --stat x.patch',
+    'sort < list.txt',
+    'sort <list.txt | uniq',
+    '< list.txt sort',
+    'git branch < list.txt',
+    'diff <(git log -1) <(git status)',
     'gh pr list',
     'gh pr diff 1',
     'gh pr status',
@@ -481,10 +495,48 @@ describe('the shell of a Product Session', () => {
     expect(ps('git log')).toEqual(allowed)
   })
 
+  // Monitor runs a shell command too (audit-2026-12-21 ticket 25).
+  it('judges the command of Monitor as Bash', () => {
+    const monitor = (input: Record<string, unknown>) => productToolDecision('Monitor', { description: 'x', timeout_ms: 1000, ...input }, { productDir: null, cwd: null }, 'darwin')
+    for (const command of ['git commit -m x', 'tail -f a.log | xargs git add', 'pnpm test', 'gh pr checkout 1']) {
+      expect(monitor({ command })).toEqual(bash(command))
+      expect(monitor({ command })).toEqual(refused)
+    }
+    for (const command of ['tail -f a.log', 'gh pr view 1', 'sort < list.txt']) expect(monitor({ command })).toEqual(allowed)
+    // A Monitor of a WebSocket runs no command; a command that is not text is refused, as Bash's is.
+    expect(monitor({ ws: { url: 'wss://example.com/feed' } })).toEqual(allowed)
+    expect(monitor({ command: ['git', 'log'] })).toEqual(refused)
+  })
+
   it('fails closed on a command that is not text', () => {
     expect(bash(undefined)).toEqual(refused)
     expect(bash(['git', 'log'])).toEqual(refused)
     expect(productToolDecision('Bash', null, { productDir: null, cwd: null }, 'darwin')).toEqual(refused)
+  })
+})
+
+// Tools of Claude Code that write git themselves, with no command to read (audit-2026-12-21 ticket 25).
+describe('the worktree tools of a Product Session', () => {
+  const decide = (tool: string, input: unknown) => productToolDecision(tool, input, { productDir: '/p/docs/product', cwd: '/p' }, 'darwin')
+  const named = (tool: string) => ({ allow: false, reason: expect.stringContaining(tool) as unknown })
+
+  it.each([
+    ['EnterWorktree', {}],
+    ['EnterWorktree', { name: 'x' }],
+    ['EnterWorktree', { path: '/p/.claude/worktrees/x' }],
+    ['ExitWorktree', { action: 'keep' }],
+    ['ExitWorktree', { action: 'remove', discard_changes: true }],
+  ])('refuses %s with %j, and names it', (tool, input) => {
+    expect(decide(tool, input)).toEqual(named(tool))
+  })
+
+  it.each(['Agent', 'Task'])('refuses %s with an isolation, and lets one without it through', (tool) => {
+    const call = { description: 'x', prompt: 'Read the docs.' }
+    expect(decide(tool, { ...call, isolation: 'worktree' })).toEqual(named('isolation'))
+    // A remote agent works where this guard judges none of its calls.
+    expect(decide(tool, { ...call, isolation: 'remote' })).toEqual(named('isolation'))
+    expect(decide(tool, call)).toEqual(allowed)
+    expect(decide(tool, { ...call, isolation: '' })).toEqual(allowed)
   })
 })
 

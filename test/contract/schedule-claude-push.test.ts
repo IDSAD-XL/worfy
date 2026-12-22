@@ -19,7 +19,7 @@ import { LayoutStore } from '../../src/main/layout/store'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { canvasRunResume, canvasRunSessions, scheduleLaunch, type RunSession } from '../../src/main/schedules/run'
 import { sessionOptions } from '../../src/main/vendors/claude/options'
-import { PUSH_DENIED_MESSAGE } from '../../src/main/vendors/claude/push-guard'
+import { PUSH_DENIED_MESSAGE, scheduledPushGuard, type ScheduledPush } from '../../src/main/vendors/claude/push-guard'
 import { fakePreToolUse } from '../../src/main/vendors/claude/query'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -146,6 +146,43 @@ describe('a scheduled run on Claude Code: the push hook', () => {
     expect(h.answer(session, 0, 'deny')).toBe(true)
     await vi.waitFor(() => expect(h.permissions()).toHaveLength(1), { timeout: WAIT_MS })
     expect(h.permissions()[0]?.result).toMatchObject({ behavior: 'deny', message: expect.stringContaining(PUSH_DENIED_MESSAGE) })
+  })
+
+  // Every shell tool of Claude Code, not Bash alone (audit-2026-12-21 ticket 25). The policy knows no Monitor, so it is
+  // asked about the Bash command it is: a force push through Monitor meets the hard deny of Bash.
+  it.each([
+    ['PowerShell', 'PowerShell', { command: 'git push -u origin HEAD', description: 'Push' }],
+    ['Monitor', 'Bash', { command: 'git push -u origin HEAD 2>&1', description: 'Push', timeout_ms: 60_000 }],
+  ])('a push through %s waits for the owner and is refused on Deny; the policy is asked about %s', async (tool, judged, input) => {
+    const scripts = join(scratch, 'agent-scripts')
+    mkdirSync(scripts)
+    const lines = readFileSync(join(AGENT_SCRIPTS, 'schedule-push.jsonl'), 'utf8').split('\n').map((line) => {
+      if (!line.startsWith('{"fake": "permission"')) return line
+      return JSON.stringify({ ...(JSON.parse(line) as object), toolName: tool, input })
+    })
+    writeFileSync(join(scripts, 'schedule-push.jsonl'), lines.join('\n'))
+    const h = setup(scripts)
+    const approval = policy()
+    const session = await canvasRunSessions(h.nodes)({ projectId: PROJECT, cwd: worktree, vendor: 'claude', model: 'claude-opus-5-5', launch: scheduleLaunch(approval), text: 'Audit.' })
+    h.follow(session)
+
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.requests()[0]).toMatchObject({ toolName: tool, parked: { rule: 'git-push' } })
+    expect(approval.pushes).toEqual([{ tool: judged, input }])
+    expect(h.answer(session, 0, 'deny')).toBe(true)
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.permissions()[0]?.result).toMatchObject({ behavior: 'deny', message: expect.stringContaining(PUSH_DENIED_MESSAGE) })
+  })
+
+  it('a Monitor without a push goes through unasked: a log it follows, a pull request it reads, a WebSocket', async () => {
+    const judge = vi.fn<ScheduledPush['judge']>()
+    const park = vi.fn<ScheduledPush['park']>()
+    const guard = scheduledPushGuard({ active: () => true, judge, park })
+    for (const input of [{ command: 'tail -f a.log' }, { command: 'gh pr view 1' }, { command: 'sort < list.txt' }, { ws: { url: 'wss://example.com/feed' } }]) {
+      expect(await guard('Monitor', input, worktree, { toolUseId: 't1', signal: new AbortController().signal })).toEqual({ allow: true })
+    }
+    expect(judge).not.toHaveBeenCalled()
+    expect(park).not.toHaveBeenCalled()
   })
 
   it("a Session continued after a restart gets the run's freshly opened launch: its push waits for the owner again", async () => {
