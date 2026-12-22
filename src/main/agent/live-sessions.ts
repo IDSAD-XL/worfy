@@ -14,6 +14,9 @@
 // the record's queue, before the rest, and holds it: the file may be older than the process that got the message, and
 // a start after a crash must not send it a second time. Such a record is in no turn: there is none to continue.
 //
+// What an Autopilot run queued (SendOptions.run) is in no record: after a restart the run goes on by its Journal and
+// sends its own again, and the queue of its Orchestrator goes back to the person (continuity.ts, worfy-polish ticket 298).
+//
 // main is the only writer. Each change of a record is written at once, through a temporary file in the same folder
 // renamed over the target, so a crash mid-write leaves the old file or the new one, never half of one. One write
 // of a Project runs at a time: changes made meanwhile are written together after it, the latest state last. A
@@ -303,7 +306,7 @@ export class LiveSessions {
         vendorSessionId: session?.sdkId ?? null,
         state: unconfirmed.length > 0 ? 'starting' : track.state,
         queue: {
-          items: [...unconfirmed, ...track.queue.items.map((item) => item.text)].map((text) => {
+          items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined).map((item) => item.text)].map((text) => {
             const lines = attachmentLines(text)
             return { text: lines.typed, files: lines.files, images: lines.images }
           }),

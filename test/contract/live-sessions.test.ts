@@ -182,6 +182,23 @@ describe('live-sessions.json on the fake agent', () => {
     })
   })
 
+  // After a restart the Run goes on by its Journal and sends its own again; a person's message only the record keeps (worfy-polish ticket 298).
+  it("what a Run queued in its Orchestrator is not in the record, a person's and another part's of worfy are", async () => {
+    const { registry, live } = harness('interrupt')
+    const session = registry.start(join(scratch, 'repo'), undefined, () => undefined, undefined, { unattended: true, orchestrator: true })
+    live.orchestrator(orchestratorView(session.id))
+    live.autopilot({ projectId: PROJECT, status: 'running', run: RUN })
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    session.send('how is it going?')
+    session.send('Continue from where you stopped', [], { own: true, run: RUN })
+    session.send('and look at the logs')
+    session.send('the Assistant passes on a message', [], { own: true })
+    await vi.waitFor(async () => {
+      await live.settled()
+      expect(records()).toMatchObject([{ state: 'busy', runId: RUN, queue: { items: [{ text: 'and look at the logs' }, { text: 'the Assistant passes on a message' }], held: false } }])
+    })
+  })
+
   it('writes through a temporary file renamed over the target: no temporary file stays', async () => {
     const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: scripts, script: 'interrupt' }))
     registries.push(registry)

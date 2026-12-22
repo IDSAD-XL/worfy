@@ -188,7 +188,7 @@ describe('a record whose agent had not named its session yet', () => {
   const UNNAMED: LiveSession = { ...RECORD, vendorSessionId: null, queue: { items: [message('the docs'), message('the tests')], held: false } }
 
   function start(records: readonly LiveSession[]) {
-    const state = { paused: false, opens: true }
+    const state: { paused: boolean; opens: boolean; run: 'none' | 'owns' } = { paused: false, opens: true, run: 'none' }
     const given: unknown[] = []
     const session = { send: (text: string) => given.push(text), notice: () => undefined, adoptQueue: (queue: Parameters<ContinuityDeps['interrupted']>[2]['delivery']['queue']) => given.push({ texts: queue.items.map((item) => item.text), paused: queue.paused }) }
     const deps = {
@@ -209,6 +209,7 @@ describe('a record whose agent had not named its session yet', () => {
       clock: () => '14:05',
       log: () => undefined,
       paused: () => state.paused,
+      run: () => state.run,
       hold: vi.fn<NonNullable<ContinuityDeps['hold']>>(),
       release: vi.fn<NonNullable<ContinuityDeps['release']>>(),
     } satisfies ContinuityDeps
@@ -261,11 +262,16 @@ describe('a record whose agent had not named its session yet', () => {
     expect(given).toEqual([{ texts: ['the docs', 'the tests'], paused: true }])
   })
 
-  it('a Session a Run owns is left to the Run, its queue too', async () => {
-    const { given, deps, made } = start([{ ...UNNAMED, kind: 'orchestrator', runId: RUN }])
-    expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: `the Run ${RUN} owns it` }])
+  // What the Run queued is not in the record (live-sessions.ts): the queue there is a person's, and the Run would not send it (worfy-polish ticket 298).
+  it('a Session a Run owns is left to the Run; its queue waits for the end of the Run and comes back held', async () => {
+    const { state, given, deps, made } = start([{ ...UNNAMED, kind: 'orchestrator', runId: RUN }])
+    state.run = 'owns'
+    expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: `the Run ${RUN} owns it` }, { outcome: 'interrupted' }])
     expect(given).toEqual([])
     expect(deps.orchestrator).not.toHaveBeenCalled()
+    state.run = 'none'
+    await made.resume('demo')
+    expect(given).toEqual([{ texts: ['the docs', 'the tests'], paused: true }])
   })
 })
 
