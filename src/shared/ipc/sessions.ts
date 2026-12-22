@@ -189,6 +189,8 @@ export const FORK_REFUSALS = {
   // worfy-accounts ticket 06: the source was started under another Vendor account than its Project uses now.
   account: 'A Session of another account cannot be forked',
   stopped: 'The copy of the transcript stopped before it was whole',
+  // worfy-polish ticket 304: the table of Masking, placeholder → value, could not be read or written.
+  table: 'The masked values of this Session could not be copied',
 } as const
 
 /**

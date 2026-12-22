@@ -13,6 +13,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, rootPath, type RegistryRoot } from '../claude-home/registry'
 import { layoutStore } from '../layout/store'
+import { appMaskingStore } from '../masking/store'
 import { readProjectSettings } from '../projects/settings'
 import { appSaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
@@ -116,7 +117,7 @@ export function sharedNodeSessions(): NodeSessions {
       },
       productEnded: (projectId) => void appSaveSignal().signal(projectId),
       narrator: (emit) => appNarrator(emit),
-      fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId) },
+      fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId), tables: appMaskingStore() },
     })
   }
   return shared

@@ -63,7 +63,15 @@ well. Another repository made in the folder of a removed worktree gets nothing o
 **Resume in a folder of no Project.** After a restart of worfy a removed worktree is in no Project. A Session whose
 folder is gone cannot be resumed ([Sessions](sessions.md)); one whose folder was left behind, or made again without git
 files, can be. If values were masked in it before (it has a table), it is masked by the default of a new Project, with no
-own words; if not, it is not masked. The same holds for a finished Session whose Project left the list.
+own words; if not, it is not masked. The same holds for a finished Session whose Project left the list, and for the
+copy that Fork from here makes in such a folder: it has the table of its source.
+
+**Fork from here.** The new Session gets the whole table of its source, also when it goes on from an earlier message:
+the chat shows the real values of the history it took over, a value keeps its placeholder, and a new one gets a number
+the source has not used. From then on each has a table of its own, and neither changes the other. The first message of
+the copy that carries a placeholder ends with the line for the model (below), as the copy may lack the message that had
+it. When the table cannot be read or saved, the fork is refused with `The masked values of this Session could not be
+copied`, and there is no new Session, transcript or table.
 
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
@@ -174,7 +182,8 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
-  Session's transcript; a table saved within the last hour is kept whatever its history says.
+  Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
+  saved anew and goes with the transcript of the fork, not with that of its source.
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
   connected before the default changed gets it with nothing rewritten on disk.
@@ -197,6 +206,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
+| The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
@@ -207,7 +217,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
-`test/contract/masking-project-gone.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+`test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in

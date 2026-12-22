@@ -15,7 +15,7 @@
 //   value is never kept for being in the command's name (`/x:<key>`).
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
-//   it. The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
+//   it; a fork, which has the table of its source, may not have, and gets it once (MaskingStore.lineDue). The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
 //   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
 //   BOM, or a file with no NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte, no UTF-16
@@ -94,7 +94,7 @@ export interface SessionMasking {
    */
   settings(cwd: string, memory?: MaskingMemory): MaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
-  store: Pick<MaskingStore, 'table' | 'saveTable'>
+  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven'>>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
   /**
@@ -594,9 +594,10 @@ export class SessionMasker {
     resume: string | undefined,
   ) {
     this.keep = new Set([cwd])
-    // A resumed conversation whose table holds values has had masked messages, and so the line.
-    this.lineGiven = resume !== undefined && !empty(this.tableOf(resume))
-    this.memory = newMaskingMemory(this.lineGiven)
+    const hadTable = resume !== undefined && !empty(this.tableOf(resume))
+    this.memory = newMaskingMemory(hadTable)
+    // A resumed conversation whose table holds values has had masked messages, and so the line; a fork's may not have.
+    this.lineGiven = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true
     if (resume !== undefined) this.savedAs = resume
   }
 
@@ -636,7 +637,10 @@ export class SessionMasker {
   forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
     const { maskedIn } = choice
     const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
-    return this.withModelLine(this.revealed(text, sameTable ? choice.reveal : undefined, id), attachments, choice.override)
+    const opened = this.revealed(text, sameTable ? choice.reveal : undefined, id)
+    const given = this.withModelLine(opened, attachments, choice.override)
+    if (given !== opened && id !== null) this.noteLineGiven(id)
+    return given
   }
 
   /**
@@ -734,6 +738,15 @@ export class SessionMasker {
   /** `text` with the placeholders of Send as is opened; the table is read only when there are some. */
   private revealed(text: string, reveal: readonly string[] | undefined, id: string | null): string {
     return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
+  }
+
+  /** Tells the store of a fork that its model has had the line; a failure costs the line once more after a restart, not the message. */
+  private noteLineGiven(id: string): void {
+    try {
+      this.deps.store.lineGiven?.({ vendor: this.vendor, id })
+    } catch (error) {
+      console.warn('[masking] could not note that the line for the model was given', error)
+    }
   }
 
   /** The Session learned its Vendor id (`init`): the table goes under it. */

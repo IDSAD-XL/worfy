@@ -86,8 +86,13 @@ function harness(options: { claude?: History; deps?: Partial<NodeSessionsDeps> }
     publish: () => undefined,
     account: () => project.account,
     fork: {
-      copier: () => (sessionId) => (copied.push(sessionId), Promise.resolve('c0000000-0000-4000-8000-0000000000c1')),
+      copier: () => (sessionId, _cwd, _message, keep) => {
+        copied.push(sessionId)
+        keep('c0000000-0000-4000-8000-0000000000c1')
+        return Promise.resolve('c0000000-0000-4000-8000-0000000000c1')
+      },
       live: () => undefined,
+      tables: { copyTable: () => () => undefined, dropTable: () => undefined },
     },
     ...options.deps,
   })

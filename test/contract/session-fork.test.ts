@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
-import { NodeSessions, type NodeSessionsDeps } from '../../src/main/agent/node-sessions'
+import { NodeSessions, type ForkDeps, type NodeSessionsDeps } from '../../src/main/agent/node-sessions'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { projectDirName } from '../../src/main/claude-home/registry'
@@ -145,9 +145,9 @@ const said = (sessionId: string): string[] =>
   mainThreadEvents(parseTranscriptLines(linesOf(sessionId))).flatMap((event) => (event.type === 'text' || (event.type === 'notice' && event.kind === 'user') ? [event.text] : []))
 const digest = (): string => createHash('sha256').update(readFileSync(file(SOURCE))).digest('hex')
 
-const fork = (messageId: string): Promise<string> => {
+const fork = (messageId: string, keep: (copyId: string) => void = () => undefined): Promise<string> => {
   if (claudeHistory.fork === undefined) throw new Error('the Claude driver cannot fork')
-  return claudeHistory.fork(SOURCE, repo, messageId)
+  return claudeHistory.fork(SOURCE, repo, messageId, keep)
 }
 
 describe("the Claude driver's fork of a transcript, over the SDK's forkSession", () => {
@@ -232,6 +232,29 @@ describe("the Claude driver's fork of a transcript, over the SDK's forkSession",
     expect(digest()).toBe(before)
   })
 
+  it('tells the id once the transcript is whole; a refusal then removes that file alone, and the source stays as it was', async () => {
+    writeSource(talk())
+    const other = 'f0000000-0000-4000-8000-0000000000f9'
+    writeFileSync(file(other), 'another Session\n')
+    const before = digest()
+    const told: string[] = []
+    const refusal = new Error('no table')
+    await expect(
+      fork(id(6), (copyId) => {
+        told.push(copyId)
+        expect(said(copyId)).toEqual(UP_TO_6)
+        throw refusal
+      }),
+    ).rejects.toBe(refusal)
+    expect(told).toHaveLength(1)
+    expect(files()).toEqual([`${SOURCE}.jsonl`, `${other}.jsonl`].sort())
+    expect(readFileSync(file(other), 'utf8')).toBe('another Session\n')
+    expect(digest()).toBe(before)
+    // A fork refused by itself has nothing to keep.
+    await expect(fork(id(5), (copyId) => void told.push(copyId))).rejects.toThrow(FORK_REFUSALS.message)
+    expect(told).toHaveLength(1)
+  })
+
   it('refuses a Session without a transcript', async () => {
     await expect(fork(id(6))).rejects.toThrow(FORK_REFUSALS.transcript)
     expect(files()).toEqual([])
@@ -297,6 +320,9 @@ describe('the copy itself, in this thread', () => {
   })
 })
 
+/** Sessions without Masking tables; with one: test/contract/session-fork-masking.test.ts. */
+const tables: ForkDeps['tables'] = { copyTable: () => () => undefined, dropTable: () => undefined }
+
 /** One run of the app on the fake agent. */
 function harness(options: { deps?: Partial<NodeSessionsDeps>; cwd?: string; script?: string } = {}) {
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
@@ -320,6 +346,7 @@ function harness(options: { deps?: Partial<NodeSessionsDeps>; cwd?: string; scri
     fork: {
       copier: (vendor) => (vendor === 'claude' ? claudeHistory.fork : undefined),
       live: (sessionId) => registry.find(sessionId),
+      tables,
     },
     ...options.deps,
   })
@@ -434,7 +461,7 @@ describe('NodeSessions.fork', () => {
     const row: McpServerRow = { name: 'notes', status: 'disabled', source: 'user', sourceWord: null, tools: null, error: null, actions: ['turn-on'] }
     writeSource(talk())
     saveNode()
-    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: true, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [row] }) } } })
+    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: true, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [row] }), tables } } })
     h.settings.write(PROJECT, NODE, { ...DEFAULT_SETTINGS, permissionMode: 'default' })
     await h.sessions.fork(PROJECT, SOURCE, id(6))
     expect(h.requests.at(-1)).toMatchObject({ unattended: false, settings: { permissionMode: 'default' }, mcpOff: ['notes'] })
@@ -472,7 +499,7 @@ describe('NodeSessions.fork', () => {
     const row: McpServerRow = { name: 'notes', status: 'disabled', source: 'user', sourceWord: null, tools: null, error: null, actions: ['turn-on'] }
     writeSource(talk())
     saveNode()
-    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: false, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [row] }) } } })
+    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: false, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [row] }), tables } } })
     const made = await h.sessions.fork(PROJECT, SOURCE, id(6))
     expect(h.requests.at(-1)?.mcpOff).toEqual(['notes'])
     const forked = h.registry.find(made.sdkSessionId ?? '')
@@ -554,7 +581,7 @@ describe('NodeSessions.fork', () => {
     writeSource(talk())
     saveNode()
     faults.writes = 0
-    const h = harness({ deps: { fork: { copier: () => (sessionId, _cwd, messageId) => copyTranscript(file(SOURCE), sessionId, messageId, () => undefined), live: () => undefined } } })
+    const h = harness({ deps: { fork: { copier: () => (sessionId, _cwd, messageId) => copyTranscript(file(SOURCE), sessionId, messageId, () => undefined), live: () => undefined, tables } } })
     await expect(h.sessions.fork(PROJECT, SOURCE, id(6))).rejects.toThrow('no space left')
     nothingMade(h)
   })

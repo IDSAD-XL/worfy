@@ -12,6 +12,9 @@
 //   `cleanupPeriodDays`, or Codex its rollout. pruneWithoutHistory drops the tables whose Session has none left.
 //   A table saved within the last FRESH_MS is kept: the agent may not have written the transcript of a new Session
 //   yet. A check that fails keeps the table too: a table lost is a value the chat can no longer show.
+// - «Fork from here» gives the copy a table of its own (copyTable, worfy-polish ticket 304): the source's whole one, also
+//   when the copy ends at an earlier message, so no number of the source is given out again. It is saved anew, so
+//   FRESH_MS counts from the fork, and from then on neither table changes the other.
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -39,6 +42,8 @@ const tableSchema = z.object({
   foreign: z.array(z.string()).default([]),
   /** Epoch milliseconds of the last save; 0 when unknown. */
   savedAt: z.number().default(0),
+  /** Copied for a fork whose model has not had MODEL_LINE from worfy since: see lineDue. */
+  lineDue: z.boolean().optional(),
 })
 const wordsSchema = z.array(z.string())
 
@@ -110,7 +115,42 @@ export class MaskingStore {
   }
 
   saveTable(session: MaskedSession, table: PlaceholderTable): void {
-    this.secrets.set(tableKey(session), JSON.stringify({ version: 1, ...table.snapshot(), savedAt: this.now() }))
+    this.write(session, table, this.lineDue(session))
+  }
+
+  /**
+   * The table of `from`, read now, for a fork of that Session; the function answered saves it as the copy's own, under
+   * the copy's id. A Session without a table gives none. Throws when the store, or the entry of `from`, cannot be read:
+   * placeholders of the copy's history would stand for nothing. The message holds no value.
+   */
+  copyTable(from: MaskedSession): (copyId: string) => void {
+    const entry = this.secrets.get(tableKey(from))
+    if (entry === undefined) return () => undefined
+    const saved = parsed(entry, tableSchema)
+    if (saved === undefined) throw new Error(`the Masking table of ${from.id} could not be read`)
+    return (copyId) => this.write({ vendor: from.vendor, id: copyId }, PlaceholderTable.restore(saved), true)
+  }
+
+  /** Drops the table of a fork that came to nothing. */
+  dropTable(session: MaskedSession): void {
+    this.secrets.delete(tableKey(session))
+  }
+
+  /**
+   * Whether the table is a fork's whose model may not know yet what a placeholder is: the copy may end before the
+   * source's first masked message, which carried MODEL_LINE. So its own first one carries the line; then lineGiven.
+   */
+  lineDue(session: MaskedSession): boolean {
+    return parsed(this.secrets.get(tableKey(session)), tableSchema)?.lineDue === true
+  }
+
+  /** The model of `session` has had MODEL_LINE. */
+  lineGiven(session: MaskedSession): void {
+    if (this.lineDue(session)) this.write(session, this.table(session), false)
+  }
+
+  private write(session: MaskedSession, table: PlaceholderTable, lineDue: boolean): void {
+    this.secrets.set(tableKey(session), JSON.stringify({ version: 1, ...table.snapshot(), savedAt: this.now(), ...(lineDue ? { lineDue } : {}) }))
   }
 
   /** The own word list of Project `projectId`; empty when it has none. */

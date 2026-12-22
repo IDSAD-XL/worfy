@@ -1,7 +1,8 @@
 # 304 — Fork from here копирует таблицу Masking
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T22:18Z
+Branch: worfy-polish/304
 Blocked by: 301
 Source: review PR #3290 (worfy-polish/301), сосед вне diff-а, 2026-12-22
 

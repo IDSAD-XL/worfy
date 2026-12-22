@@ -85,6 +85,57 @@ describe('the table of a Session', () => {
   })
 })
 
+describe.each([CLAUDE_SESSION, CODEX_SESSION])('the table of a fork of a Session of $vendor (worfy-polish ticket 304)', (source) => {
+  const copy: MaskedSession = { vendor: source.vendor, id: 'c0c0c0c0-1111-4222-8333-944455556666' }
+  const NOW = 1_800_000_000_000
+  const at = (time: number): MaskingStore => new MaskingStore(maskingFile(root), { now: () => time })
+
+  function sourceTable(): void {
+    const table = at(NOW - 5 * 3_600_000).table(source)
+    table.noteForeign('‹EMAIL_2›')
+    table.placeholderFor('EMAIL', EMAIL)
+    at(NOW - 5 * 3_600_000).saveTable(source, table)
+  }
+
+  it('holds the values and the foreign placeholders of the source, as they were when the fork began', () => {
+    sourceTable()
+    const store = at(NOW)
+    const before = store.table(source).snapshot()
+    const save = store.copyTable(source)
+    const later = store.table(source)
+    later.placeholderFor('EMAIL', OTHER_EMAIL)
+    store.saveTable(source, later)
+    save(copy.id)
+    expect(at(NOW).table(copy).snapshot()).toEqual(before)
+    expect(at(NOW).table(source).snapshot()).toEqual(later.snapshot())
+    expect(at(NOW).table(copy).placeholderFor('EMAIL', OTHER_EMAIL)).toBe('‹EMAIL_3›')
+  })
+
+  it('is fresh from the fork on, whatever the age of the source’s, and then lives by the history of the copy', async () => {
+    sourceTable()
+    const store = at(NOW)
+    store.copyTable(source)(copy.id)
+    expect(await store.pruneWithoutHistory(() => Promise.resolve(false))).toEqual([source])
+    expect(store.table(copy).valueOf('‹EMAIL_1›')).toBe(EMAIL)
+    const later = at(NOW + 2 * 3_600_000)
+    expect(await later.pruneWithoutHistory((session) => Promise.resolve(session.id === copy.id))).toEqual([])
+    // One a refused fork could not drop has no transcript: it goes here.
+    expect(await later.pruneWithoutHistory(() => Promise.resolve(false))).toEqual([copy])
+  })
+
+  it('has the line for the model due until it was given, through a save too; the source’s has not', () => {
+    sourceTable()
+    const store = at(NOW)
+    store.copyTable(source)(copy.id)
+    store.saveTable(copy, store.table(copy))
+    expect([at(NOW).lineDue(source), at(NOW).lineDue(copy)]).toEqual([false, true])
+    const before = store.table(copy).snapshot()
+    store.lineGiven(copy)
+    expect(at(NOW).lineDue(copy)).toBe(false)
+    expect(at(NOW).table(copy).snapshot()).toEqual(before)
+  })
+})
+
 describe('the own word list of a Project', () => {
   it('is kept in the same file, read after a restart, and never reaches worfy’s settings', () => {
     const data = join(root, 'data')
