@@ -126,7 +126,8 @@ plan while it is not yet written.
 
 ## 2. Fresh base, own worktree and free numbers
 
-The preflight is the Harness's own, the same for every project:
+The preflight is the Harness's own, the same for every project. A project that keeps no tickets runs it
+without `--epic`: with a name the answer is `BLOCKED`.
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/preflight" --epic <epic>; echo "EXIT=$?"

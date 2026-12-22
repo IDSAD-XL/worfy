@@ -789,6 +789,9 @@ check "ship-ticket section 6: the agent's environment on Windows is named" in_ "
 check "epic-wave section 1: cross_machine_gate" in_ "$ew1" cross_machine_gate
 check "epic-wave section 1: with serve, /worfy:gate-queue before the preflight" in_ "$ew1" 'With `serve` — before the preflight, run skill `/worfy:gate-queue`'
 check "epic-wave section 1: the gate queue before the preflight" before "$ew1" '/worfy:gate-queue' 'bin/preflight" --epic <epic>'
+# A project that keeps no tickets has no epic to name: with a name the preflight is BLOCKED (preflight.test.sh, 4a').
+check "ship-ticket section 2: a project without tickets runs the preflight without --epic, said before the command" \
+    before "$(flat "$(section "$ST" 2)")" 'A project that keeps no tickets runs it without `--epic`: with a name the answer is `BLOCKED`.' 'bin/preflight" --epic <epic>'
 check "epic-wave section 1: the gate queue's table goes into the wave report" in_ "$ew1" 'Its table goes into the wave report (section 5)'
 for w in --force-with-lease --remove-label 'report: green' 'gh pr merge' 'isCrossRepository'; do
     check "epic-wave section 1: no serve pass block left ('$w')" bash -c '[[ "$1" != *"$2"* ]]' _ "$ew1" "$w"

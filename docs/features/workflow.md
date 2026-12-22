@@ -81,7 +81,7 @@ fails, "The Ticket file could not be read" shows with the reason, and the text r
 |---|---|
 | `Done` | Done Tickets, folded into one stack with their numbers until "Expand" opens it |
 | `Level 1`, `Level 2`, … | The rest, by dependency. Level 1 has no blocker that is not done, apart from blockers in `Needs attention` |
-| `Needs attention` | Tickets whose blocking cannot be read: a "Blocked by" that is not a list, is empty or is not there at all, a blocker outside the Epic, a cycle. The card's line names the reason |
+| `Needs attention` | Tickets whose blocking cannot be read: a "Blocked by" that is not a list (a range such as `02-05` is not one: write `02, 03, 04, 05`), is empty or is not there at all, a blocker outside the Epic, a cycle. The card's line names the reason |
 
 An arrow goes from a blocker to the Ticket it blocks. It is dashed while the blocker is not done, and pale until it lies on
 the lit chain of a hovered or selected Node. The arrow of a done blocker is solid and is drawn only while lit. An arrow is
