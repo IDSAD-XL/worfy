@@ -112,6 +112,7 @@
 //   again too: run-started records `override` only when the start did go past another run; once
 //   that run has ended the start is a plain one. A Linked machine that is not connected or does not answer in time does not
 //   block; the run's state and run-started name it (`unasked`). A Project without origin asks no one.
+//   A Run a restart cut off asks again before it goes on (continueRun), and stays cut off when refused.
 // - Whether the Harness in worfy's main is newer than this build's (worfy-harness ticket 21,
 //   harness-drift.ts) is part of the Project's state, with or without a run (`harnessBehind`). A
 //   run journals `harness-behind` right after `run-started` when it is, and again before a
@@ -921,7 +922,15 @@ interface CutOffRun {
   message: string | null
   /** The pause of its Project held it (worfy-polish ticket 183): the lift of the pause continues it. */
   paused?: boolean
+  /** A Discard of it is under way: no Resume and no second Discard until it ends. */
+  discarding?: boolean
 }
+
+/** Why a Discard is refused while the cut-off Run goes through the checks of its continuation. */
+const beingResumed = (epic: string): string => `The Run of Epic ${epic} is being resumed: it cannot be discarded now`
+
+/** Why a Resume, or another Discard, is refused while the cut-off Run is being discarded. */
+const beingDiscarded = (epic: string): string => `The Run of Epic ${epic} is being discarded already`
 
 /** Why a start is refused while a Run a restart cut off waits for Resume or Discard (worfy-continuity ticket 06). */
 export const cutOffWaits = (epic: string): string => `A Run of Epic ${epic} cut off by the restart of worfy waits: Resume or Discard it first`
@@ -2181,11 +2190,24 @@ export class Autopilot {
    * Discard (worfy-continuity ticket 06): the Project's Run a restart cut off ends — `run-stopped` with `discarded` and
    * the Tickets of its cut-off Wave in work, which the next Run of the Epic takes along as after a Force stop
    * (checkpoint.ts). Nothing is sent; the Orchestrator is left as it is. Answers the stopped state; a journal that
-   * cannot be written leaves the Run cut off, with the error in `message`.
+   * cannot be written leaves the Run cut off, with the error in `message`. Refused while the Run is being resumed or
+   * discarded already (from the screen of a Linked machine, say): one journal does not get both ends.
    */
   async discardCutOff(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
     if (cut === undefined) return this.state(projectId)
+    if (this.starting.has(projectId)) throw new Error(beingResumed(cut.checkpoint.epic))
+    if (cut.discarding === true) throw new Error(beingDiscarded(cut.checkpoint.epic))
+    cut.discarding = true
+    try {
+      return await this.discard(projectId, cut)
+    } finally {
+      cut.discarding = false
+    }
+  }
+
+  /** Ends the cut-off Run `cut` as discardCutOff says. */
+  private async discard(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
     // A person decided on it, whether the journal can be written or not.
     cut.paused = false
     const checkpoint = cut.checkpoint
@@ -2207,7 +2229,6 @@ export class Autopilot {
       this.publish(projectId)
       return this.state(projectId)
     }
-    if (this.cutOffs.get(projectId) !== cut) return this.state(projectId)
     this.cutOffs.delete(projectId)
     this.revision += 1
     const marks = [...marksOf(checkpoint), ...added]
@@ -2277,7 +2298,8 @@ export class Autopilot {
    * A Run a restart cut off goes on (worfy-continuity ticket 06), by itself at the start of the app or by Resume: the
    * same id and journal (deps.reopenJournal), `run-continued` with what it goes on after, the same Epic, queue, named
    * Tickets, Run mode and continuation ladder (checkpoint.ts). The checks of a start come first (ownChecks: on Codex
-   * the refusal while the Harness's hooks are not approved), and the external calls of the cut-off Wave are read before
+   * the refusal while the Harness's hooks are not approved; then checkElsewhere over the Epics the Run has not left,
+   * past which a Run started with "Start anyway" goes), and the external calls of the cut-off Wave are read before
    * the Orchestrator is touched (deps.heldTickets): a Ticket whose implementer has one without a result stays in work and
    * is not continued. Then as a start: a busy Orchestrator is waited for (`orchestrator-busy`), and the run takes it.
    * The wait it was in (the Limits, the Start window, the budget, a retry) goes on to its until; otherwise the cycle
@@ -2289,20 +2311,30 @@ export class Autopilot {
     const live = this.runs.get(projectId)
     const checkpoint = cut.checkpoint
     if (this.starting.has(projectId) || live?.running === true) throw new Error(alreadyRunning(live?.epic ?? checkpoint.epic))
+    if (cut.discarding === true) throw new Error(beingDiscarded(checkpoint.epic))
     const after = checkpoint.cutOff?.after ?? 'crash'
     const named = checkpoint.tickets === null ? undefined : checkpoint.tickets.map(Number)
     const removed = new Set(checkpoint.finished.flatMap((each) => (each.outcome === 'removed' ? [each.epic] : [])))
     const queue = checkpoint.epics.filter((epic) => !removed.has(epic))
     const index = Math.max(0, queue.indexOf(checkpoint.epic))
-    this.starting.set(projectId, { epic: checkpoint.epic, origin: null })
+    const ahead = queue.slice(index)
+    const startedLine = cut.events.find((event): event is Extract<JournalEvent, { kind: 'run-started' }> => event.kind === 'run-started')
+    // "Start anyway" holds for the whole run, its continuations included.
+    const override = startedLine?.override === true
+    const starting = { epic: checkpoint.epic, origin: null as string | null }
+    this.starting.set(projectId, starting)
     try {
       let checked: { root: string; model: WorkflowModel }
       try {
         // The Epics the Run has not left yet must still be there.
-        checked = await this.ownChecks(projectId, queue.slice(index), named)
+        checked = await this.ownChecks(projectId, ahead, named)
       } catch (error) {
         return this.leaveCutOff(projectId, cut, messageOf(error))
       }
+      // Counted among this Machine's runs before anyone is asked, as at a start (start).
+      starting.origin = await this.originOf(projectId, checked.root)
+      const check = starting.origin === null ? { elsewhere: null, unasked: [] } : await this.checkElsewhere(projectId, ahead, starting.origin)
+      if (check.elsewhere !== null && !override) return this.leaveCutOff(projectId, cut, check.elsewhere.message)
       if (this.quitting) return this.leaveCutOff(projectId, cut, QUITTING_MESSAGE)
       const { root, model } = checked
       const inWork = checkpoint.inWork.map(Number)
@@ -2313,7 +2345,6 @@ export class Autopilot {
       // A Ticket given back by Checked, include that no Wave carried yet goes along as the cut-off Wave's do.
       const included = checkpoint.included.filter((each) => each.epic === checkpoint.epic).map((each) => Number(each.ticket))
       const resume = [...new Set([...inWork.filter((num) => !marked.has(num)), ...included])]
-      const startedLine = cut.events.find((event): event is Extract<JournalEvent, { kind: 'run-started' }> => event.kind === 'run-started')
       const run = new Run(projectId, checkpoint.epic, root, named, startedLine?.by ?? 'button', queue)
       run.index = index
       for (const each of checkpoint.finished) if (each.outcome !== 'removed') run.outcomes.set(each.epic, each.outcome)
@@ -2329,7 +2360,9 @@ export class Autopilot {
       })
       run.firstWave = checkpoint.wave
       run.mode = checkpoint.mode ?? this.defaultMode()
-      run.origin = await this.originOf(projectId, root)
+      run.origin = starting.origin
+      run.unasked = check.unasked
+      run.override = override
       const startedAt = Date.parse(startedLine?.at ?? '')
       if (Number.isFinite(startedAt)) run.startedAt = startedAt
       run.resume = resume

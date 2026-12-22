@@ -1,7 +1,8 @@
 # 26 — Autopilot: продолжение оборванного Run-а проверяет Linked machine и не спорит с Discard
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T04:41Z
+Branch: audit-2026-12-21-26
 Blocked by: 09
 Source: [spec.md](../spec.md), раздел «Autopilot», находки autopilot-2, autopilot-3
 
@@ -32,8 +33,10 @@ Source: [spec.md](../spec.md), раздел «Autopilot», находки autopi
 
 - [ ] Contract test: тот же Epic идёт на Linked machine — Resume оборванного Run-а отказывает с сообщением, Run остаётся
       оборванным. До исправления — идёт (записано в PR).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 3d674fd7fbc33bb751657c150d3f6ed5dd6e77f2
 - [ ] Contract test: Discard во время Resume — либо отказ Discard, либо Run не продолжен; Journal не содержит
       `run-continued` после `run-stopped discarded`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 3d674fd7fbc33bb751657c150d3f6ed5dd6e77f2
 - [ ] gate fast зелёный.
 
 ## Тесты
@@ -44,3 +47,21 @@ Source: [spec.md](../spec.md), раздел «Autopilot», находки autopi
 
 - `src/main/autopilot/run.ts` — `continueRun`, `checkElsewhere`, `starting`, `discardCutOff`
 - `test/contract/autopilot-faults-restart.test.ts` — test-ы
+
+## Итог
+
+- Пункт 1: `continueRun` после `ownChecks` читает origin, сразу ставит его в `starting` и зовёт `checkElsewhere` по
+  текущему и следующим Epic-ам очереди. Отказ оставляет Run оборванным с текстом отказа; в Journal не пишется ничего,
+  и Resume после конца чужого Run-а проходит. До правки Run продолжался (`status: running`) и при старте приложения, и
+  по Resume.
+- Run, начатый через «Start anyway» (`override` в `run-started`), продолжается мимо чужого Run-а и на повторных
+  проверках: иначе у него не было бы пути дальше, кроме Discard.
+- Пункт 2: Discard отказывает, пока Run продолжается; Resume и второй Discard отказывают, пока идёт Discard.
+- Отступление от «Что делаем», п. 2: сверки `this.cutOffs.get(projectId) === cut` перед `reopen` нет. При старте
+  приложения Run ещё не лежит в `cutOffs`, и сверка отменила бы любое продолжение само собой; Discard, который уже
+  пишет в Journal, она не видит. Вместо неё — отметка `discarding` на оборванном Run-е.
+- Две машины продолжают один Epic одновременно: правило старта. Обе могут получить отказ, тогда Resume на одной из них
+  идёт. Обе пойдут, только если одна не ответила другой (нет связи или больше 3 секунд).
+- Отказ после `run-continued` (Run дождался занятого Orchestrator-а, а Epic уже идёт в другом месте) не менялся: Run
+  кончается `start-refused`.
+- `gate fast` локально не запускался, полный набор — CI. Ветка — `audit-2026-12-21-26`.
