@@ -150,18 +150,19 @@ describe('the Work track', () => {
     projectId: PROJECT,
     period: { kind: 'day', start: at },
     now: at,
-    facts: [fact('a', ID, `${word} ${BY_HAND}`), fact('b', ID, `look for ${TOKEN}`), fact('c', 'closed', `${word} kestrel`), fact('d', null, 'demo #7')],
+    // The words of two Sessions may be the same; a fact of no Session keeps its title.
+    facts: [fact('e', 'closed', `${word} ${BY_HAND}`), fact('a', ID, `${word} ${BY_HAND}`), fact('b', ID, `look for ${TOKEN}`), fact('c', 'closed', `${word} kestrel`), fact('d', null, 'kestrel #7')],
     sessions: [{ id: ID, name: `${word} ${TOKEN}`, vendor: 'claude', hidden: false, archived: false }],
-    gaps: [{ source: 'transcript', start: at, end: at, why: `cannot read: kestrel ${TOKEN}` }],
-    summary: { workMs: 0, byEpic: [], prsMerged: 0, runs: 0, gaps: [{ source: 'transcript', start: 0, end: 1, why: [`cannot read: kestrel ${TOKEN}`] }], gapCount: 1, days: [] },
+    gaps: [{ source: 'transcript', start: at, end: at, why: `cannot read: ${TABLE} kestrel` }],
+    summary: { workMs: 0, byEpic: [], prsMerged: 0, runs: 0, gaps: [{ source: 'transcript', start: 0, end: 1, why: [`cannot read: ${TABLE} kestrel`] }], gapCount: 1, days: [] },
     loading: [],
   })
   const masked = (word: string): WorkTrackView => {
     const plain = view(word)
-    const why = 'cannot read: ‹WORD_1› ‹API_KEY_1›'
+    const why = 'cannot read: password,id\n‹PASSWORD_1›,1 ‹WORD_1›'
     return {
       ...plain,
-      facts: [fact('a', ID, `${word} ‹SECRET_1›`), fact('b', ID, 'look for ‹API_KEY_1›'), fact('c', 'closed', `${word} ‹WORD_1›`), fact('d', null, 'demo #7')],
+      facts: [fact('e', 'closed', `${word} ${BY_HAND}`), fact('a', ID, `${word} ‹SECRET_1›`), fact('b', ID, 'look for ‹API_KEY_1›'), fact('c', 'closed', `${word} ‹WORD_1›`), fact('d', null, 'kestrel #7')],
       sessions: [{ ...plain.sessions[0]!, name: `${word} ‹API_KEY_1›` }],
       gaps: [{ ...plain.gaps[0]!, why }],
       summary: { ...plain.summary, gaps: [{ ...plain.summary.gaps[0]!, why: [why] }] },
@@ -228,6 +229,8 @@ describe('the error of a call that names a folder', () => {
   beforeEach(() => {
     stand.byCwd.set('/demo', { level: 'secrets', ownWords: ['kestrel'] })
     stand.byCwd.set('/other', { level: 'secrets', ownWords: ['osprey'] })
+    // A relative path means the folder the app itself runs in, which may lie in a Project.
+    stand.byCwd.set('src/main.ts', { level: 'secrets' })
     // As the app has it: no settings outside every Project.
     Object.assign(stand.sessions.masking!, { settings: (cwd: string) => stand.byCwd.get(cwd) ?? null })
   })

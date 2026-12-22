@@ -459,6 +459,13 @@ describe('the question card', () => {
       const done = screen.getByTestId('question-card')
       expect(within(done).getByTestId('question-answer').textContent).toBe(`${HOST}Who may read ${HOST}?All of ${HOST}`)
     })
+
+    it('several questions, one with switches: the chips of the steps and the name of the group show the values too', async () => {
+      const card = await renderCard([request([{ ...ASKED, question: 'Which of ‹HOST_1›?', multiSelect: true }, DATABASE])])
+      await screen.findAllByText(HOST)
+      expect(within(card).getByRole('group').getAttribute('aria-label')).toBe(`Which of ${HOST}?`)
+      expect(within(within(card).getByTestId('question-steps')).getAllByRole('button').map((each) => each.textContent)).toEqual([HOST, 'Database'])
+    })
   })
 
   it('a question whose text is a name of an Object property shows its own answer, or "—" without one', async () => {
