@@ -74,6 +74,12 @@ Limits wait. A Cancel that comes after the continuation already went finds nothi
 
 #### Stopping
 
+**What stays in the queue.** However a run stops — by itself, by a Stop, a Force stop or an Interrupt, by an error or the
+death of the agent's process — every message it put into the Orchestrator's queue and that has not gone leaves the queue
+at that moment: the Wave command, a continuation after a wait, a set-aside, the gate queue, the stop message. A person's
+messages stay, in their order, and so does what another part of worfy sent (the Assistant, an Update). The run knows
+its own messages by its id, not by their text, so a person's message with the text of a Wave command stays too.
+
 **Stop autopilot** is graceful: the run sends no new Wave. A click before "Run wave" is sent keeps that Wave from going. A click
 while "Run wave" is on its way does not: the Wave goes out, and the stop message follows it, unless the Wave still waits in the
 Session's queue (the first case below).
@@ -94,14 +100,13 @@ Session's queue (the first case below).
 other item of that menu is **Run history**. Force stop does not wait. It
 interrupts the turn (up to 15 seconds), closes the Claude Code process and with it every background task, cancels any wait,
 and gives the Orchestrator back to the person. Worktrees and branches stay. A message a person queued stays, held, in the
-new Session's queue. The Wave and the stop message leave the queue.
+new Session's queue. The run's own messages leave it, also one the halt put back.
 
 **The agent's process dies before it begins a turn.** The run stops with `session-error`, and the message the process had
 taken is not sent again by itself. A person's message goes back to the front of the queue, held, with what waited behind it,
 and stands in the person's Session after the run until **Send queued**. What the run itself sent (the Wave command, the gate
 queue, a set-aside, the stop message, a continuation after a wait) does not go back to that queue, so no Wave goes after
-the run has ended: the next run sends its own. One exception: a continuation after a wait that still stood in the queue
-behind a person's message, not taken by the process yet, stays there, held, with that message.
+the run has ended: the next run sends its own.
 
 The next run of the same Epic takes the Tickets interrupted by a Force stop into its first Wave, if they are still in work
 (claimed, or open with a worktree branch whose read failed, which may hold the claim), even when nothing else is ready. So it does after a run that stopped with `session-error` during a Wave: the implementers
@@ -117,7 +122,10 @@ checkpoint](#the-journal-as-the-runs-checkpoint)).
 the system. The quit goes in four steps:
 
 1. Every run is suspended: no Wave, continuation or retry goes any more, its timers stop, and no Session takes a new
-   turn: a message sent from now on waits in the Session's queue.
+   turn: a message sent from now on waits in the Session's queue. What the run itself still has there ends with the app
+   and is not in the record of live Sessions: the run goes on by its journal and sends its own again. A person's messages
+   in that queue wait for the end of the run after the restart, and then come back, held
+   ([Sessions](sessions.md#session)).
 2. The quit waits for the external calls that have no result yet: a top-level `git push`, `gh pr merge`, a call of an
    MCP server or a Subagent of a Session's turn (the same calls a retry counts as in flight, see `in-flight` above), and
    the same calls of the Sessions' Subagents. A Subagent's calls are read from its own transcript
