@@ -1,7 +1,8 @@
 # 290 — Masking: остальные тексты Session, которые уходят на Linked machine как есть
 
 Type: task
-Status: claimed 2026-12-22T14:09Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/290
 Blocked by: 272
 Source: отчёт PR #3263 (worfy-polish/272), находки вне diff-а, 2026-12-22
@@ -32,6 +33,7 @@ Ticket 272 маскирует Asks, уведомления и ошибку Sessi
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts test/contract/masking-link.test.ts --repeats 9` exit 0 · mac - · 66ed6c816981b213922fc9439f42209d3e3177df
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-send.test.ts test/contract/masking-link.test.ts test/unit/question-card.test.tsx test/unit/masking-chat.test.tsx test/unit/habits-dont-ask.test.tsx --repeats 9` exit 0 · mac - · 3951a16d637441404d7daaa9cd54367bfb162518
 - [ ] Каналы, которые решено оставить как есть, названы в `docs/features/masking.md` с причиной; CI PR-а зелёный.
+  - evidence: review pass · PR #3279 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 289 — Merge guard: ложный отказ pwsh -File, медленное длинное слово, env -u у соседних правил
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/289
 Blocked by: —
 Source: review PR #3257 (audit-2026-12-21/24), четыре low и соседние места вне diff-а, 2026-12-22
@@ -30,6 +31,7 @@ Source: review PR #3257 (audit-2026-12-21/24), четыре low и соседн�
 - [ ] Test: `env -u X git reset --hard` и `cmd /c git reset --hard` — тот же ответ, что без обёртки.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · ded10c9e129e622e637b26e035c601d9f82ee7e8
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3278 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

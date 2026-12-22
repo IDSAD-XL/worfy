@@ -1,7 +1,8 @@
 # 293 — Остатки после #3262: комментарий status-block.ts и recipes без bin/verify
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/278
 Blocked by: —
 Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2026-12-22
@@ -21,6 +22,7 @@ Source: отчёт PR #3262 (worfy-polish/260), вне границ ticket-а, 2
 - [ ] Оба recipe называют `bin/verify`; test текстов agents (`harness/bin/tests/agents-text.test.sh`) это держит.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · db1e83a1ee4146991da4924c966c0af715cdc56b
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3276 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

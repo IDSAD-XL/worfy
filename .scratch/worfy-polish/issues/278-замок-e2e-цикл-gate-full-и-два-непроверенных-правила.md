@@ -1,7 +1,8 @@
 # 278 — Замок e2e: gate full одного PR берёт его общей командой, два правила замка проверены test-ами
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/278
 Blocked by: —
 Source: review PR #3221 (audit-2026-12-21/18), 2026-12-22
@@ -28,6 +29,7 @@ Source: review PR #3221 (audit-2026-12-21/18), 2026-12-22
 - [ ] Test: держатель сменился между первым и вторым взглядом — замок не удалён; mutant без второго взгляда красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/e2e-lock.test.ts --repeats 9` exit 0; mutant without the second look at holder.json red · mac - · db1e83a1ee4146991da4924c966c0af715cdc56b
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3276 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 286 — human-review-setup пишет приватную папку через review-history, а не сам
 
 Type: task
-Status: claimed 2026-12-22T13:49Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/286
 Blocked by: 271
 Source: разбор eval case-а `human-review-setup-full` (worfy-polish/271), 2026-12-22
@@ -44,7 +45,9 @@ Skill `human-review-setup` велит агенту писать в `<Harness hom
   - evidence: test-run pass · `bash harness/hooks/tests/guard-private-folder.test.sh` exit 0 · mac - · 94abdbb020a9ba731b7db6292c7a4f9eb86ccce0
   - evidence: test-run pass · `bash harness/hooks/tests/guard-private-folder.test.sh` exit 0 · mac - · 792f3a94c828d3b2bb47237ec321c53981f2e544
 - [ ] Case `human-review-setup-full` проходит порог 0.8 двумя прогонами подряд.
+  - evidence: review pass · PR #3277 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 - [ ] `docs/features/` о review skill-е называет команду; CI PR-а зелёный.
+  - evidence: review pass · PR #3277 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

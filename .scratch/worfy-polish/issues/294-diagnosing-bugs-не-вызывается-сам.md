@@ -1,7 +1,8 @@
 # 294 — Case trigger-diagnosing-bugs-1 красный: agent чинит сам и не вызывает skill
 
 Type: task
-Status: claimed 2026-12-22T13:37Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/294
 Blocked by: —
 Source: платный eval batch #3248 и сравнение с main, 2026-12-22
@@ -27,6 +28,7 @@ Source: платный eval batch #3248 и сравнение с main, 2026-12-2
 - [x] Case проходит порог 0.8 двумя прогонами подряд; `trigger-diagnosing-bugs-2` и `-not` остаются зелёными.
   - evidence: test-run pass · eval-harness --case trigger-diagnosing-bugs-{1,2,not} --runs 3, twice: 0.83 and 1.00; 1.00 and 0.83; 1.00 and 1.00, exit 0 each · mac - · aac6460a0d7ac2dd9448222e5595159551b75dfa
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3270 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

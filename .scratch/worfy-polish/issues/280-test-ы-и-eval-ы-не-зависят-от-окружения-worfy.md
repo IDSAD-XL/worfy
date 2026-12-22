@@ -1,7 +1,8 @@
 # 280 — Test-ы и eval-ы не зависят от того, запущены ли они из worfy
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/278
 Blocked by: —
 Source: review PR #3237, #3240 и #3241, 2026-12-22
@@ -33,6 +34,7 @@ Source: review PR #3237, #3240 и #3241, 2026-12-22
 - [ ] Два install test-а не копируют `evals`; время до и после — в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-install.test.ts test/contract/harness-codex-install.test.ts` exit 0 · mac - · db1e83a1ee4146991da4924c966c0af715cdc56b
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3276 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

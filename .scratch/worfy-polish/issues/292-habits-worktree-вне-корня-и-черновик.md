@@ -1,7 +1,8 @@
 # 292 — Habits: Session в worktree вне корня Project-а их не получает; черновик пропадает и стирает набранное
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/292
 Blocked by: —
 Source: отчёт PR #3264 (worfy-habits/09), дефекты кода, найденные при описании, 2026-12-22
@@ -36,6 +37,7 @@ Source: отчёт PR #3264 (worfy-habits/09), дефекты кода, найд
 - [ ] Test: черновик с именем Masking не сохраняется, пока имя в нём стоит; причина видна.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/habits-store.test.ts test/unit/habits-dont-ask.test.tsx --repeats 9` exit 0 · mac - · 89d59e9cbebed526f3636d6d1d4ff750b6354125
 - [ ] `docs/features/habits.md` описывает новое поведение; устаревшие комментарии об `enabledFor` исправлены; CI зелёный.
+  - evidence: review pass · PR #3273 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

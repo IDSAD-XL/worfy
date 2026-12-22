@@ -1,7 +1,8 @@
 # 272 — Masking: вопросы агента и уведомления уходят на Linked machine без имён вместо значений
 
 Type: task
-Status: claimed 2026-12-22T05:06Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/272
 Blocked by: —
 Source: review PR #3230 (audit-2026-12-21/11), 2026-12-22. Начинать после merge этого PR-а: он вводит общее место,
@@ -53,6 +54,7 @@ Audit 11 закрывает живые события Session-а: Linked machine
 - [ ] `docs/features/masking.md` больше не называет эти тексты непокрытыми.
   - evidence: commit pass · worfy-polish/272: the docs of Masking, tests of a two-line value and of the Schedule's folder · - - · e4ea3106653b259dc48197a859c168802e4cf283
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3263 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 287 — Autopilot: сбой при продолжении оборванного Run-а оставляет Resume и Discard
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/273
 Blocked by: None — can start immediately
 Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #3254), находки вне diff-а, 2026-12-22
@@ -39,6 +40,7 @@ Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #325
 - [ ] `docs/features/autopilot-faults.md` описывает эти случаи.
   - evidence: commit pass · worfy-polish/287, 279: a lifted pause waits for the Linked machines; a cut-off Run of an added Project is told · - - · e7958c90badd9601f9b39ed4d469b779e3f947f4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3275 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

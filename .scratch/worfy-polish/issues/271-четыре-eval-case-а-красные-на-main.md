@@ -1,7 +1,8 @@
 # 271 — Семь eval case-ов Harness-а красные на main: Code story implementer-а, review в два агента, ticket-ы через Write
 
 Type: task
-Status: claimed 2026-12-22T04:56Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/271
 Blocked by: —
 Source: платный `eval:harness --changed` PR #3219 и контроль на main 30244a222, 2026-12-22.
@@ -48,13 +49,17 @@ run-ов, а grader печатает лишь «pattern not found».
 
 - [x] Причина каждого из семи названа в «Итоге» с выдержкой из run-а.
   - evidence: commit pass · worfy-polish/271: the red eval cases judge the result, and a failed run leaves what the diagnosis needs · - - · 478b58436beb82dc00330e193a04a18c46afdff0
+  - evidence: review pass · PR #3271 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 - [x] Шесть case-ов (все, кроме `human-review-setup-full`) проходят порог 0.8 на main двумя прогонами подряд; седьмой
   переходит в worfy-polish/286: его держит красным guard самого Harness-а.
   - evidence: test-run pass · eval-harness: skill-wayfinder-refs 1.00 twice (3 runs each) on this branch; the other five 1.00 twice, on PR #3261 and on batch #3248 · mac - · 5f68546697a0964402c5217cc4eb254a1cda301a
+  - evidence: review pass · PR #3271 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 - [x] Для каждого изменённого grader-а есть mutant: испорченный текст skill-а или неверный файл даёт красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-story.test.ts test/contract/harness-evals-trace-excerpt.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
+  - evidence: review pass · PR #3271 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 - [x] Порог 0.8 и число run-ов не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 478b58436beb82dc00330e193a04a18c46afdff0
+  - evidence: review pass · PR #3271 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

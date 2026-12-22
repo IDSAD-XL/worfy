@@ -1,7 +1,8 @@
 # 288 — Данные Card с общими частями не вешают окно при проверке размера
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/276
 Blocked by: 267
 Source: review PR #3253 (worfy-polish/267), находка вне diff-а, 2026-12-22
@@ -22,6 +23,7 @@ Source: review PR #3253 (worfy-polish/267), находка вне diff-а, 2026-
 - [ ] Test: значение с общей частью, которое укладывается в 1 MB, по-прежнему принимается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-bridge.test.ts --repeats 9` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3274 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

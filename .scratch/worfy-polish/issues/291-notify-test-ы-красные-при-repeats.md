@@ -1,7 +1,8 @@
 # 291 — Два test-а notify.test.ts красные при повторе в одном процессе
 
 Type: task
-Status: claimed 2026-12-22T13:37Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/272
 Blocked by: —
 Source: отчёт PR #3263 (worfy-polish/272), 2026-12-22
@@ -23,6 +24,7 @@ test-ы девять раз, поэтому следующая правка од
 - [ ] `--repeats 9` по всему файлу — exit 0; время и пороги test-ов не подняты.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/notify.test.ts --repeats 9` exit 0 · mac - · 25ef5d1f2f0baf0d4dc59889c9a6aef70291e319
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3263 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

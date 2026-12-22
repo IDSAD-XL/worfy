@@ -1,7 +1,8 @@
 # 273 — Autopilot journal: оборванная строка не съедает следующую запись
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/273
 Blocked by: —
 Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать после merge этого PR-а.
@@ -35,6 +36,7 @@ Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать по
 - [ ] Test порядка `start()` и `run-stopped` краснеет, когда порядок обратный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · e7958c90badd9601f9b39ed4d469b779e3f947f4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3275 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 276 — Мелочи окна из review аудита: Continue в Needs you, Run у snippet-а, настройки после сбоя чтения
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/276
 Blocked by: —
 Source: review PR #3226, #3228, #3232 и #3227 (audit-2026-12-21/10, 19, 20 и 12), 2026-12-22. Начинать после их merge.
@@ -29,6 +30,7 @@ Source: review PR #3226, #3228, #3232 и #3227 (audit-2026-12-21/10, 19, 20 и 1
 - [ ] Tests `ticket evidence`: отказ с `-n` ничего не пишет; `screenshot fail` по тем же правилам, что `pass`.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-evidence.test.sh` exit 0 · mac - · 68179c401744904352d1838c68b12ac34c6393ed
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3274 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

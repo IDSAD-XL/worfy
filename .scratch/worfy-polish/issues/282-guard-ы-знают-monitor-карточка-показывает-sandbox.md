@@ -1,7 +1,8 @@
 # 282 — Карточка разрешения показывает запрос вне sandbox-а и домены
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/282
 Blocked by: 256, 266
 Source: PR #3245 (worfy-polish/256), «вне ticket-а», 2026-12-22
@@ -23,6 +24,7 @@ Guard-ы (Product, push, памяти) судят Monitor с audit-2026-12-21/25
 - [ ] Feature doc карточки называет это.
   - evidence: commit pass · worfy-polish/282: the permission card says a call asks to run outside the sandbox and which domains it asks to open · - - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3272 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 

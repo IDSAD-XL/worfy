@@ -1,7 +1,8 @@
 # 284 — Карточка разрешения Codex называет host и показывает пути без скрытых символов
 
 Type: task
-Status: claimed 2026-12-22T13:35Z
+Status: done 2026-12-22T15:56Z
+PR: #3280
 Branch: worfy-polish/282
 Blocked by: 266
 Source: review PR #3245 (worfy-polish/256) и PR #3249 (worfy-polish/266), находки вне diff-ов, 2026-12-22
@@ -32,11 +33,13 @@ audit-2026-12-21/03 (PR #3222), test-ы и `docs/features/vendors.md` есть. 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · 1b8d90b0bd33efd14f276e3b6f89f4aaffb313f9
 - [ ] Test: уведомление о переносе файла называет новый путь, хотя бы его конец.
+  - evidence: review pass · PR #3272 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 - [ ] Test: результат переноса в transcript называет оба пути.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/permission-card.test.tsx test/unit/codex-items.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
 - [ ] Test: перенос файла в папку Card обновляет Card так же, как запись в неё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-session-mcp.test.ts --repeats 9` exit 0 · mac - · b23eaabfc99f4f9de5fd9b258176084f7d4ef379
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3272 · - - · e6c03d7c7db88e1bfa44df7328fe97c155cee6ad
 
 ## Где в коде
 
