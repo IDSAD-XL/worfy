@@ -22,8 +22,10 @@ in a run is on [Auto-approval](auto-approval.md), and how a run waits and retrie
   Home and End move through the items, Enter and Space choose, Esc closes the menu back to the button, Tab closes it.
   Choosing an item does not close the menu: it shows the new state.
 - An item whose state is still being read is unavailable with "Reading …" in its tooltip; one whose state could not be
-  read is unavailable with the reason. A write that did not go through shows a toast with the reason, and the item reads
-  the state again.
+  read is unavailable with the reason. While the positions of Auto-approval are unavailable, for these or any other
+  reason, the reason also stands as text in the menu, under the Auto-approval heading and wrapped to the menu's width; a
+  screen reader reads it as the description of each position. A write that did not go through shows a toast with the
+  reason, and the item reads the state again.
 
 #### Eco mode
 
@@ -45,12 +47,13 @@ its own read of these fields: the menu shows the toast above, and the form refus
   of the Machine writes worfy's own state back over it.
 - While worfy runs with a debugging port or pipe (`--remote-debugging-port`, `--remote-debugging-pipe`) or the Node
   inspector (`--inspect`) open, Auto-approval is Off whatever is saved: any program on the Machine could script worfy's
-  window then. The menu shows Off, its three positions are unavailable, and their tooltip names the reason and the saved
-  mode, which applies again after a start without them. The saved mode cannot be changed from the menu meanwhile. The
-  packaged worfy has the Electron fuses RunAsNode and EnableNodeCliInspectArguments off (`electronFuses` in
-  `electron-builder.yml`): it ignores `--inspect` and its kin, `kill -USR1` opens no inspector (the signal ends worfy),
-  and `ELECTRON_RUN_AS_NODE=1` starts worfy, not a Node. A development run (`pnpm dev`) is the stock Electron and keeps
-  both.
+  window then. The menu shows Off and its three positions are unavailable. The text under the heading names the reason,
+  says to restart worfy without it, and names the saved mode unless that is Off; the tooltip of each position names the
+  reason and the saved mode too. The saved mode applies again after a start without them. The saved mode cannot be
+  changed from the menu meanwhile. The packaged worfy has the Electron fuses RunAsNode and EnableNodeCliInspectArguments
+  off (`electronFuses` in `electron-builder.yml`): it ignores `--inspect` and its kin, `kill -USR1` opens no inspector
+  (the signal ends worfy), and `ELECTRON_RUN_AS_NODE=1` starts worfy, not a Node. A development run (`pnpm dev`) is the
+  stock Electron and keeps both.
 - In an Autopilot run the mode decides the answer to a permission request: Off refuses it, Shadow refuses it and
   records what the approval policy would have done, On answers by the policy ([Auto-approval](auto-approval.md)).
 
@@ -127,8 +130,9 @@ its own read of these fields: the menu shows the toast above, and the form refus
   unavailable with the read-only hint; the Machine of the Project refuses such a write too. A change made on either
   Machine shows in an open menu on the other at once. A write whose answer did not come back shows a toast with the
   reason, and the item reads the state again; while that read fails, the item is unavailable with why.
-- While worfy on the Machine of the window runs with a debugging port or the Node inspector open, Auto-approval there
-  is unavailable with the reason, and only Off leaves that Machine; Eco mode and Auto-continue still change.
+- While worfy on the Machine of the window runs with a debugging port or the Node inspector open, Auto-approval there is
+  unavailable with the reason, in the menu and in the tooltips, and only Off leaves that Machine; Eco mode and
+  Auto-continue still change.
 - The countdown shows the wait of the Project's Orchestrator on its Machine. On a read-only window its buttons show and
   do nothing.
 
