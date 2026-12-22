@@ -53,9 +53,10 @@ masked whole, and a key or a card number in the name of the slash command is mas
 
 **The line for the model.** The first message of a Session that carries a placeholder ends with one line: values
 written as `‹TYPE_N›` were hidden on purpose, keep each as it is and never guess the real value. A slash command stays
-first. The line goes to the model only: the chat shows the message without it, live and when the history of a Claude
-Code or Codex Session (a fork made with Fork from here too) is opened again, and the name of a Codex Session leaves it
-out. The same sentence anywhere but at the end of the message is the person's own and stays.
+first. The line goes to the model only: the chat shows the message without it — a slash command's arguments too —, live
+and when the history of a Claude Code or Codex Session (a fork made with Fork from here too) is opened again; the name
+of a Codex Session and the Flight Recorder's search for a Wave's prompt leave it out. The same sentence anywhere but at
+the end of the message, or ending a message with no placeholder and no attached file, is the person's own and stays.
 
 **In the input field.** A pasted text is masked before it reaches the field, so the field and its draft hold
 placeholders. A shield on the Send button counts the masked values; its menu chooses the level, the categories and
@@ -116,7 +117,7 @@ masked all the same, by the Project's settings.
 |---|---|
 | Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
-| The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts` |
+| The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |

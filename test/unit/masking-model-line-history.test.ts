@@ -1,7 +1,8 @@
 // worfy-habits ticket 04: MODEL_LINE, the line Masking adds for the model at the end of the first masked message of a
 // Session (src/main/agent/session/masking.ts), is cut where the agent's record of the user's message becomes a `notice`
-// of kind `user` — a Claude Code transcript, a Codex thread, the live echo in the chat's store — so the person sees
-// their own text when the history is opened again. Only from the end: the same sentence anywhere else is the person's.
+// of kind `user` — a Claude Code transcript, a Codex thread, the Flight Recorder's prompts — so the person sees their own
+// text when the history is opened again. Only from the end of a message Masking gave the line: the same sentence
+// anywhere else is the person's. The live echo in the chat's store: test/unit/masking-model-line-echo.test.tsx.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,8 +11,7 @@ import { MODEL_LINE } from '../../src/main/agent/session/masking'
 import { copyTranscript } from '../../src/main/vendors/claude/fork-copy'
 import { codexHistorySessions, codexTranscript } from '../../src/main/vendors/codex/history'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
-import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
-import type { AgentEvent } from '../../src/shared/agent/events'
+import { wavePromptTimes } from '../../src/shared/flight-recorder/from-transcript'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { removeTestTree } from '../remove'
 
@@ -19,6 +19,8 @@ const OWN = 'deploy with ‹API_KEY_1›'
 const WITH_LINE = `${OWN}\n\n${MODEL_LINE}`
 /** The owner's words that happen to hold the sentence, not at the end. */
 const IN_THE_MIDDLE = `${OWN}\n\n${MODEL_LINE}\n\nwhat does this line mean?`
+/** A slash command as Claude Code records it, its arguments with the line Masking added. */
+const COMMAND_RECORD = `<command-message>ship</command-message>\n<command-name>/ship</command-name>\n<command-args>${WITH_LINE}</command-args>`
 
 const SESSION = 'f0000000-0000-4000-8000-0000000000a1'
 const uuid = (n: number): string => `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -66,6 +68,29 @@ describe('a Claude Code transcript', () => {
     expect(claudeUser(OWN)).toEqual([OWN])
     expect(claudeUser(IN_THE_MIDDLE)).toEqual([IN_THE_MIDDLE])
     expect(claudeUser(`${OWN} ${MODEL_LINE}`)).toEqual([`${OWN} ${MODEL_LINE}`])
+  })
+
+  it('leaves the sentence as the last paragraph of a message Masking gave no line: no placeholder, no attached file', () => {
+    expect(claudeUser(`what does this mean?\n\n${MODEL_LINE}`)).toEqual([`what does this mean?\n\n${MODEL_LINE}`])
+  })
+
+  it('shows a slash command whose arguments the model got with the line without it', () => {
+    const events = mainThreadEvents(parseTranscriptLines([JSON.stringify(userRecord(1, COMMAND_RECORD))]))
+    expect(events).toMatchObject([{ type: 'command', name: '/ship', args: OWN }])
+    // The placeholder may be in the command's name alone: the line was then all its arguments.
+    const named = `<command-name>/x:‹API_KEY_1›</command-name>\n<command-args>${MODEL_LINE}</command-args>`
+    expect(mainThreadEvents(parseTranscriptLines([JSON.stringify(userRecord(1, named))]))).toMatchObject([{ type: 'command', name: '/x:‹API_KEY_1›', args: '' }])
+    // Without a placeholder anywhere Masking gave no line: the arguments are the person's.
+    const plain = `<command-name>/ask</command-name>\n<command-args>why?\n\n${MODEL_LINE}</command-args>`
+    expect(mainThreadEvents(parseTranscriptLines([JSON.stringify(userRecord(1, plain))]))).toMatchObject([{ type: 'command', args: `why?\n\n${MODEL_LINE}` }])
+  })
+})
+
+describe('the Flight Recorder', () => {
+  it('finds the masked prompt of a Wave, typed or a slash command, by the text the person sent', () => {
+    const lines = [JSON.stringify(userRecord(1, WITH_LINE)), JSON.stringify(assistantRecord(2, 'done')), JSON.stringify(userRecord(3, COMMAND_RECORD))]
+    expect(wavePromptTimes(lines, OWN)).toEqual(['2026-12-21T10:00:01.000Z'])
+    expect(wavePromptTimes(lines, `/ship ${OWN}`)).toEqual(['2026-12-21T10:00:03.000Z'])
   })
 })
 
@@ -131,22 +156,6 @@ describe('a Codex thread', () => {
   it('names a thread by its first message without the line', () => {
     const [session] = codexHistorySessions([codexThread([WITH_LINE], WITH_LINE)], '/p', 'darwin')
     expect(session?.title).toBe(OWN)
-  })
-})
-
-describe('the live chat', () => {
-  const userNotices = (sessionId: string): AgentEvent[] =>
-    (useSessionLogs.getState().logs[sessionId]?.events ?? []).filter((event) => event.type === 'notice' && event.kind === 'user')
-
-  it('drops the echo of a message whose record carries MODEL_LINE: one message, not two', () => {
-    acceptAgentEvent({ sessionId: 'masked-echo', event: { type: 'prompt', text: OWN } })
-    acceptAgentEvent({ sessionId: 'masked-echo', event: { type: 'notice', kind: 'user', text: WITH_LINE } })
-    expect(userNotices('masked-echo').map((event) => (event.type === 'notice' ? event.text : ''))).toEqual([OWN])
-  })
-
-  it('shows a record with MODEL_LINE that is no echo as the owner text', () => {
-    acceptAgentEvent({ sessionId: 'masked-no-echo', event: { type: 'notice', kind: 'user', text: WITH_LINE } })
-    expect(userNotices('masked-no-echo').map((event) => (event.type === 'notice' ? event.text : ''))).toEqual([OWN])
   })
 })
 

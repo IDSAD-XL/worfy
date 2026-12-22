@@ -548,9 +548,10 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         }
       default: {
         // Claude Code's echo of the user's message holds what the model got: without the line Masking added for it,
-        // it compares with the `prompt` and shows as the person wrote it (worfy-habits ticket 04).
+        // it compares with the `prompt` and shows as the person wrote it (worfy-habits ticket 04). The uncut text
+        // compares too: a message the person ended with the same sentence, the line given before, got none.
         const shown: AgentEvent = event.type === 'notice' && event.kind === 'user' ? { ...event, text: withoutModelLine(event.text) } : event
-        if (shown.type === 'notice' && shown.kind === 'user' && log.echo !== null && shown.text === log.echo) return { ...log, echo: null }
+        if (event.type === 'notice' && shown.type === 'notice' && shown.kind === 'user' && log.echo !== null && (shown.text === log.echo || event.text === log.echo)) return { ...log, echo: null }
         const appended = append(log, shown, isHeld(sessionId))
         const steps = stepsAfter(sessionId, appended.steps ?? log.steps, shown)
         return {

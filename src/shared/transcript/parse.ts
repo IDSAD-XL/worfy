@@ -21,7 +21,7 @@
 import { z } from 'zod'
 import { attachmentLines, baseName, IMAGE_EXTENSIONS, imageMediaTypeSchema, shownFile, type ImageMediaType, type MessageAttachment } from '../agent/attachments'
 import { agentEvent, type AgentEvent } from '../agent/events'
-import { withoutModelLine } from '../masking/model-line'
+import { commandArgsWithoutModelLine, withoutModelLine } from '../masking/model-line'
 import { hookSaidSomething, LOCAL_COMMAND, toolResultText } from '../vendors/claude/events'
 
 /** What a reader of transcripts adds to the parse. */
@@ -174,7 +174,8 @@ function userString(record: Json, text: string): AgentEvent[] {
     }
   }
   const command = tag(trimmed, 'command-name')
-  if (command !== undefined) return [{ type: 'command', name: command, args: tag(trimmed, 'command-args') ?? '' }]
+  // A slash command's arguments are the rest of the message, the line Masking added for the model too (worfy-habits ticket 04).
+  if (command !== undefined) return [{ type: 'command', name: command, args: commandArgsWithoutModelLine(command, tag(trimmed, 'command-args') ?? '') }]
   const local = LOCAL_COMMAND.exec(text)
   if (local) return [{ type: 'notice', kind: 'local_command', text: local[2] ?? '' }]
   // Text the harness injected (a skill's body, a reminder) is marked `isMeta`, as the SDK marks it synthetic. The user's
