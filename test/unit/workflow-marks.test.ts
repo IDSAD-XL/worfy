@@ -1,10 +1,11 @@
 // The marks file of a Ticket (src/main/workflow/marks.ts): the name `bin/ticket mark` gives it, with the number as the
 // Ticket file spells it.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { markFilePath, SilentMarks } from '../../src/main/workflow/marks'
+import { removeTestTree } from '../remove'
 
 const SHA = 'a'.repeat(40)
 let home: string
@@ -15,7 +16,7 @@ beforeEach(() => {
   dir = join(home, 'runs', 'demo', 'marks')
   mkdirSync(dir, { recursive: true })
 })
-afterEach(() => rmSync(home, { recursive: true, force: true }))
+afterEach(() => removeTestTree(home))
 
 /** A marks file as `bin/ticket mark` leaves it: `name` is `<epic>-<NN>` with the Ticket file's own digits. */
 const write = (name: string, kind: string, at: string): void =>
