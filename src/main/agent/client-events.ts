@@ -118,7 +118,8 @@ export type Words = (mask: (text: string) => string) => string
 /**
  * What masks a text of `owner`. A live Session's is masked as its events are, by the table in memory too while the
  * Session has no id. A closed one's by the table the store keeps under its id, whichever Vendor's; a text of no Session
- * by the detectors of the Project alone. What the detectors find in those two is not saved: no chat shows it.
+ * by the detectors of the Project alone, so not at all when the Project's settings cannot be read: its own words are
+ * known from there only. What the detectors find in those two is not saved: no chat shows it.
  */
 function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner: TextOwner): HistoryMasker {
   const { id, cwd } = owner
@@ -126,7 +127,13 @@ function maskerOf(sessions: MaskedSessions & { masking: SessionMasking }, owner:
   if (live !== undefined) return linkedMasking(sessions, live).masker
   if (cwd === null) throw new Error('the folder of the Session is not known')
   if (id?.startsWith('pending-') === true) throw new Error('the Session closed before it had an id, and its table went with it')
-  const { settings, store } = sessions.masking
+  const { store } = sessions.masking
+  let { settings } = sessions.masking
+  if (id === null) {
+    // Read here, where a failure is a failure: historyMaskers would go on by the level of secrets.
+    const own = settings(cwd)
+    settings = () => own
+  }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
   const table = tables.find((each) => Object.keys(each.snapshot().values).length > 0) ?? new PlaceholderTable()
   return historyMaskers({ settings, store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: id ?? '' })
@@ -149,17 +156,15 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
 /** The texts of a Session Node's or an Orchestrator's view that are not worfy's own. */
 interface ViewTexts {
   error: string | null
-  statusBlock?: string | null
   restart?: { at: number; reason: string } | undefined
 }
 
-/** `view` of the Session `owner` as a Linked machine gets it: its error, its status block and why a restart cut it off, masked. */
+/** `view` of the Session `owner` as a Linked machine gets it: its error and why a restart cut it off, masked. */
 export function viewForLinked<V extends ViewTexts>(sessions: MaskedSessions, owner: TextOwner, view: V): V {
   const masked = (text: string): string => textForLinked(sessions, owner, (mask) => mask(text))
   return {
     ...view,
     error: view.error === null ? null : masked(view.error),
-    ...(view.statusBlock == null ? {} : { statusBlock: masked(view.statusBlock) }),
     ...(view.restart === undefined ? {} : { restart: { ...view.restart, reason: masked(view.restart.reason) } }),
   }
 }

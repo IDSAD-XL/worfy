@@ -82,7 +82,7 @@ no shield. What the agent itself read, such as a key in the output of a command,
 history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
 there by whole lines, a line behind, and whole once it is written. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
-cut it off and the status block are masked too, whole and before they are cut to fit. When such a text cannot be masked,
+cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a text cannot be masked,
 the line «Not shown here: worfy could not mask this text» stands in its place. An option of a question or an MCP server
 picked there by its masked name is found by the real one; when two look alike once masked, the choice is refused and is
 made on the Machine of the Session. In an answer typed there, a placeholder that hid a value of the question itself
@@ -104,7 +104,9 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   own words. Why an Autopilot run stopped, the error of a past run of a Schedule, the name of a live Session of a
   terminal, a run in the Flight Recorder and the Project's files, its Tickets among them, go as they are.
 - **A text of no Session.** An Autopilot run, a Ticket or a Schedule in the list of what waits for the person is masked by
-  the Project's categories and own words: a piece hidden by hand in a Session is not known there.
+  the Project's categories and own words: a piece hidden by hand in a Session is not known there. When the Project's
+  settings cannot be read, such a text is not shown there at all. The title of a line goes as it is, and so does a Ticket
+  that names no question, action or reason: its line shows its Epic, number and title.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output

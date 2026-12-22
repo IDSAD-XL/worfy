@@ -675,6 +675,20 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [], other: text }] }])
     })
 
+    it('finds a value shown in the second question or in an option alone, and each question’s own options', async () => {
+      const b = await started()
+      const option = (label: string) => ({ label, description: '', preview: null })
+      const about = (text: string, labels: string[]) => ({ question: text, header: '', multiSelect: false, options: labels.map(option) })
+      const other = ['ghp', 'Zt4W'.repeat(9)].join('_')
+      b.answers.requests = [{ ...question, questions: [about('Which one?', [`use ${TOKEN}`, 'none']), about('And then?', [`drop ${other}`, `keep ${TOKEN}`])] }]
+      const shown = JSON.stringify(await b.linked('agent.requests', { sessionId: SESSION.id }))
+      const [first, second] = [shown.match(/use (‹API_KEY_\d+›)/u)![1]!, shown.match(/drop (‹API_KEY_\d+›)/u)![1]!]
+      expect(first).not.toBe(second)
+      const answers = [{ selected: [`use ${first}`], other: `not ${second}` }, { selected: [`drop ${second}`, `keep ${first}`], other: `${first}, ${second}` }]
+      expect((await b.linked('agent.answerQuestion', { sessionId: SESSION.id, requestId: 'q1', answers })).ok).toBe(true)
+      expect(b.answered).toEqual([{ requestId: 'q1', picks: [{ selected: [`use ${TOKEN}`], other: `not ${other}` }, { selected: [`drop ${other}`, `keep ${TOKEN}`], other: `${TOKEN}, ${other}` }] }])
+    })
+
     it('finds its value though the own word list changed since the question was shown', async () => {
       const b = await started()
       b.answers.ownWords = ['Nightjar']

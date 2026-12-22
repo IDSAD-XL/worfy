@@ -512,7 +512,7 @@ function messagesPerProcess(calls: readonly FakeCall[]): string[][] {
 // the Session's events, and the model's own block is never shown. The facts are the test's own: main wires the real
 // ones (ticket 15).
 describe('Orchestrator status block built by the app', () => {
-  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ask: 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
+  const FACTS: ProjectStatusFacts = { epicLine: 'demo · 1/3 done · 02 claimed', ask: () => 'Merge PR #7?', ownerTicket: null, next: 'Ticket 03' }
   const BUILT = /^— Stage: demo · 1\/3 done · 02 claimed\n/
   /** Every status block the Node was shown, in order, without repeats. */
   const blocks = (h: ReturnType<typeof harness>) => h.published.map((each) => each.statusBlock).filter((block, index, all) => index === 0 || all[index - 1] !== block)
