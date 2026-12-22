@@ -93,6 +93,12 @@ test("Auto-approval in the Orchestrator's Modes menu under a debugging port: Off
       await expect(position(name)).toHaveAttribute('title', /^Auto-approval is off: worfy runs with a debugging port open \(--remote-debugging-port\), so any program on this Machine could turn it on\.$/u)
     }
     await expect(position('Off')).toHaveAttribute('aria-checked', 'true')
+    // The reason is text in the menu too, wrapped to its width: more than one line, no wider than a position.
+    const reason = menu.getByText('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow or On.', { exact: true })
+    await expect(reason).toBeVisible()
+    const [text, row] = [await reason.boundingBox(), await position('On').boundingBox()]
+    expect(text!.height).toBeGreaterThan(24)
+    expect(text!.width).toBeLessThanOrEqual(row!.width + 1)
     await captureScreenshot(menu, 'modes-menu-auto-approval-blocked')
     // A choice writes nothing. Dispatched: Playwright does not click an aria-disabled item, the person can.
     await position('On').dispatchEvent('click')

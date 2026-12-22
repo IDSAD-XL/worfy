@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { AUTO_APPROVAL_MODES, type AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { Menu, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../theme/kit/Menu'
@@ -23,6 +23,8 @@ import type { ComposerItemProps } from './index'
 // a Linked machine shows the modes of that Machine's Project (worfy-retry ticket 13): with full access
 // every item changes them there, with read-only access every item shows its state and is unavailable with
 // the read-only hint. A change made on either Machine shows in an open menu at once.
+// Why Auto-approval cannot be chosen stands as text under its heading (worfy-polish ticket 270), and
+// describes each of its positions to a screen reader.
 
 /** Right of the pickers (Pickers.tsx, order 10), before the queue (Queue.tsx, order 20). */
 export const order = 15
@@ -76,6 +78,7 @@ function ModesMenu({ projectId }: { projectId: string }) {
   const auto = useAutoApproval(projectId)
   const cont = useAutoContinue(projectId)
   const [open, setOpen] = useState(false)
+  const reasonId = useId()
 
   const ecoState: IconState = eco.on === null ? 'unknown' : eco.on ? 'on' : 'off'
   const autoState: IconState = auto.mode ?? 'unknown'
@@ -128,6 +131,11 @@ function ModesMenu({ projectId }: { projectId: string }) {
         className="w-modes__group"
         data-item="auto-approval"
       >
+        {auto.reason === null ? null : (
+          <span id={reasonId} className="w-kit-menu__note w-modes__reason">
+            {auto.reason}
+          </span>
+        )}
         {AUTO_APPROVAL_MODES.map((mode) => (
           <MenuRadioItem
             key={mode}
@@ -136,6 +144,7 @@ function ModesMenu({ projectId }: { projectId: string }) {
             data-mode={mode}
             disabled={auto.unavailable !== null}
             title={auto.unavailable ?? AUTO_APPROVAL_TITLES[mode]}
+            aria-describedby={auto.reason === null ? undefined : reasonId}
             data-read-only={auto.readOnly ? '' : undefined}
           >
             <span className="w-modes__check">{autoChecked(mode) ? <CheckMark /> : null}</span>

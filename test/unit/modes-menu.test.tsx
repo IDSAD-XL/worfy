@@ -206,6 +206,19 @@ const menu = () => screen.queryByRole('menu', { name: 'Modes' })
 const ecoItem = () => within(menu()!).getByRole('menuitemcheckbox', { name: /^Eco mode/u })
 const group = () => within(menu()!).getByRole('group', { name: 'Auto-approval' })
 const position = (name: Name) => within(menu()!).getByRole('menuitemradio', { name: new RegExp(`^${name}`, 'u') })
+/** The line under the heading that says why the positions cannot be chosen; null when the menu has none. */
+const reasonLine = () => group().querySelector<HTMLElement>('.w-modes__reason')
+/** The reason stands as text right under the heading, before the positions, and each position is described by it. */
+const expectReason = (text: string) => {
+  const line = reasonLine()
+  expect(line?.textContent).toBe(text)
+  expect(line!.previousElementSibling?.textContent).toBe('Auto-approval')
+  expect(line!.closest('[title], [aria-hidden]')).toBeNull()
+  for (const name of ['Off', 'Shadow', 'On'] as const) {
+    expect(position(name).getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(position(name).getAttribute('aria-describedby') ?? '')).toBe(line)
+  }
+}
 const items = () => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="menuitemradio"]')]
 /** The state icon of an item on the button: on, off, shadow or unknown. */
 const slot = (item: 'eco' | 'auto-approval' | 'auto-continue') => trigger().querySelector<HTMLElement>(`[data-mode-item="${item}"]`)!
@@ -666,6 +679,10 @@ describe('Auto-approval in the menu', () => {
     expect(position('Shadow').title).toBe(AUTO_APPROVAL_SHADOW)
     expect(position('On').title).toBe(AUTO_APPROVAL_ON)
     expect(new Set([AUTO_APPROVAL_OFF, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_ON]).size).toBe(3)
+    // Nothing in the way: no line with a reason, and the heading stands right over the positions.
+    expect(reasonLine()).toBeNull()
+    expect([...group().children].map((child) => child.getAttribute('role'))).toEqual([null, 'menuitemradio', 'menuitemradio', 'menuitemradio'])
+    expect(radios.map((item) => item.hasAttribute('aria-describedby'))).toEqual([false, false, false])
     expect(autoCalls()).toHaveLength(1)
   })
 
@@ -732,6 +749,7 @@ describe('Auto-approval in the menu', () => {
       expect(position(name).getAttribute('aria-checked')).toBe('false')
       expect(position(name).title).toBe('Auto-approval is not available: demo-0000000d is not a Project of this Machine')
     }
+    expectReason('Auto-approval is not available: demo-0000000d is not a Project of this Machine')
     await choose('On')
     expect(autoCalls().map((call) => call.channel)).toEqual(['autoApproval.read'])
     expect(ecoItem().getAttribute('aria-disabled')).toBeNull()
@@ -746,6 +764,7 @@ describe('Auto-approval in the menu', () => {
     await openMenu()
     expect(position('Off').getAttribute('aria-disabled')).toBe('true')
     expect(position('Off').title).toBe('Reading the Auto-approval mode…')
+    expectReason('Reading the Auto-approval mode…')
     expect(trigger().getAttribute('aria-label')).toBe('Modes: Eco mode off, Auto-approval being read, Auto-continue off')
   })
 
@@ -775,12 +794,49 @@ describe('Auto-approval in the menu', () => {
     expect(autoCalls().map((call) => call.channel)).toEqual(['autoApproval.read'])
   })
 
+  // worfy-polish ticket 270: the owner saw three greyed rows and no reason.
+  it('a debugging port open: the menu itself says why and what to do, and names the saved mode', async () => {
+    main = preload({ auto: [{ mode: 'off', saved: 'on', blocked: 'worfy runs with a debugging port open (--remote-debugging-port)' }] })
+    await mount()
+    await openMenu()
+    expectReason('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow or On. The saved mode, On, applies again then.')
+  })
+
+  it('the reason goes from an open menu once nothing holds the mode back', async () => {
+    main = preload({ auto: [{ mode: 'off', saved: 'on', blocked: 'worfy runs with the Node inspector open (--inspect)' }] })
+    await mount()
+    await openMenu()
+    expect(reasonLine()).not.toBeNull()
+    act(() => main.emit('autoApproval.changed', { projectId: PROJECT, state: { mode: 'on', saved: 'on', blocked: null } }))
+    expect(reasonLine()).toBeNull()
+    expect(position('On').getAttribute('aria-disabled')).toBeNull()
+    expect(position('On').hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('the reason wraps to the width of the menu: the note of the kit, which does not widen it, breaks a long word', async () => {
+    main = preload({ auto: ['x'.repeat(200)] })
+    await mount()
+    await openMenu()
+    expect(reasonLine()!.classList.contains('w-kit-menu__note')).toBe(true)
+    const rule = (file: string, selector: string) => {
+      const css = readFileSync(join(process.cwd(), 'src/renderer', file), 'utf8')
+      const start = css.indexOf(`\n${selector} {`)
+      expect(start).toBeGreaterThan(-1)
+      return css.slice(start, css.indexOf('}', start))
+    }
+    const kit = rule(join('theme', 'kit', 'menu.css'), ':where(.w-kit-menu__note)')
+    expect(kit).toContain('contain: inline-size;')
+    expect(kit).toContain('white-space: normal;')
+    expect(rule(join('session', 'session.css'), '.w-modes__reason')).toContain('overflow-wrap: anywhere;')
+  })
+
   it('a debugging port with Off saved: the tooltip names no saved mode', async () => {
     const reason = 'worfy runs with a debugging port open (--remote-debugging-port)'
     main = preload({ auto: [{ mode: 'off', saved: 'off', blocked: reason }] })
     await mount()
     await openMenu()
     expect(position('On').title).toBe(`Auto-approval is off: ${reason}, so any program on this Machine could turn it on.`)
+    expectReason(`${reason}. Restart worfy without it to choose Shadow or On.`)
   })
 })
 
@@ -877,6 +933,7 @@ describe('a window on a Linked machine', () => {
       expect(item.title).toBe(HINT)
       expect(item.hasAttribute('data-read-only')).toBe(true)
     }
+    expectReason(HINT)
     await clickEco()
     await choose('Off')
     await click(contItem())
@@ -913,11 +970,20 @@ describe('a window on a Linked machine', () => {
       expect(position(name).getAttribute('aria-disabled')).toBe('true')
       expect(position(name).title).toBe(blockedHereTitle(DEBUG))
     }
+    expectReason(`On this Machine ${DEBUG}. Restart worfy here without it to set Auto-approval.`)
     await choose('Off')
     expect(ecoItem().getAttribute('aria-disabled')).toBeNull()
     expect(contItem().getAttribute('aria-disabled')).toBeNull()
     await click(contItem())
     expect(writes()).toEqual([{ channel: 'autoContinue.set', input: { projectId: PROJECT, on: true }, machine: MACHINE }])
+  })
+
+  it('a debugging port open on the Machine of the Project: the reason says which worfy to restart', async () => {
+    onLinked()
+    main = preload({ auto: [{ mode: 'off', saved: 'shadow', blocked: DEBUG }] })
+    await mount()
+    await openMenu()
+    expectReason(`On the Machine of the Project ${DEBUG}. Restart worfy there without it to choose Shadow or On. The saved mode, Shadow, applies again then.`)
   })
 
   it('asking this Machine why it would hold Auto-approval back fails: the group stays available, and the choice goes through the link, which checks on its own', async () => {
