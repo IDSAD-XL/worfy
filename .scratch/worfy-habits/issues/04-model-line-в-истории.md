@@ -1,7 +1,8 @@
 # 04: Чат и история показывают сообщение без MODEL_LINE Masking-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-21T07:28Z
+Branch: worfy-habits/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Что делаем», 3; ADR-0126, Amendment 2026-12-21
 
