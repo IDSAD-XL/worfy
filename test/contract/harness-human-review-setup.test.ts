@@ -854,23 +854,30 @@ describe('refresh.md: the update with --refresh (worfy-human-review ticket 10)',
 describe('the private folder is written by review-history put and install only', () => {
   const texts = Object.entries({ 'SKILL.md': skill, 'analyse.md': analyse, 'write.md': write, 'check.md': check, 'refresh.md': refresh })
   const FILE = '`(?:<private folder>/)?(?:raw/|check/|previous/|research\\.md|lint\\.json|meta\\.json|\\.claude/skills/human-review)'
-  const told = new RegExp(`(?<!\\b(?:a|the) )\\b(?:write|save|copy|move|record|append|create)\\b(?:[^.;:\\x60]|\\x60[^\\x60]*\\x60)*${FILE}`, 'i')
+  const told = new RegExp(`(?<!\\b(?:a|the) )\\b(?:(?:write|store|save|move|record|append|create|edit)s?|cop(?:y|ies))\\b(?:[^.;:\\x60]|\\x60[^\\x60]*\\x60)*${FILE}`, 'i')
+  // A block that names a file tool. Only the rule of step 1 may: it forbids them.
+  const byTool = /\b(?:Write|Edit)\b(?: or \w+)? tool|\b(?:with|by|use|using|through) `?(?:Write|Edit)\b/
 
   it('no step tells to write, copy or move a file there another way', () => {
     for (const [name, text] of texts) {
       const other = blocks(text).filter((b) => told.test(b) && !/"[^"]*\/bin\/review-history" (?:-C "[^"]+" )?(?:put|install)\b|`put …/.test(b))
       expect(other, name).toEqual([])
       expect(text, name).not.toMatch(/(?:>\s*"|\b(?:tee|cp|mv|mkdir|touch|ln|sed -i)\b[^\n`]*)<private folder>/)
+      expect(blocks(text).filter((b) => byTool.test(b) && !b.startsWith('**Writing there.**')), name).toEqual([])
       if (name !== 'SKILL.md') expect(text.replace(/\s+/g, ' '), name).toContain('put as step 1 of SKILL.md says ("Writing there")')
     }
     // The rule catches the forms the steps had before.
-    for (const old of ['Copy `template/lint.json` to `raw/skill/lint.json`.', 'Write them to `raw/refresh/held_out.json`, in the format', 'Write the plan to `raw/batches.json`']) expect(old).toMatch(told)
+    for (const old of ['Copy `template/lint.json` to `raw/skill/lint.json`.', 'Write them to `raw/refresh/held_out.json`, in the format', 'Write the plan to `raw/batches.json`', 'and the drafts, given `<next>` of each pull request, writes `raw/check/<PR>-pairs.json`', 'Store the pages in `check/`', 'Edit `raw/skill/SKILL.md`']) expect(old).toMatch(told)
+    for (const tool of ['Fill the draft with the Write tool.', 'Change the line with Edit', 'the Edit tool']) expect(tool).toMatch(byTool)
   })
 
   it('step 1 names the command, forbids the other ways, and keeps the removal of the folder a question', () => {
     const rule = step(1).slice(step(1).indexOf('**Writing there.**')).replace(/\s+/g, ' ')
     expect(rule).toContain('"${CLAUDE_PLUGIN_ROOT}/bin/review-history" put <name> <<\'EOF\'')
     expect(rule).toContain('put <name> --from "<a file>"')
+    // `node … | put` may put half a file and still print "wrote": the exit code of the whole line decides.
+    expect(rule).toMatch(/When EXIT is not 0, the file is not good, whatever `put` printed: [^.]*put it again/)
+    expect(rule).toMatch(/32 767 characters[^.]*scratch folder, outside the private folder, and delete it once it is put/)
     expect(rule).toMatch(/no Write or Edit tool, redirection, `cp`, `mv` or `mkdir` there/)
     expect(blocks(step(7)).find((b) => b.startsWith('- **Refuse**'))).toContain('The guard asks the person about it once more')
   })
@@ -878,7 +885,11 @@ describe('the private folder is written by review-history put and install only',
   it('the briefs of the Subagents that write carry the whole command, with the project named', () => {
     expect(analyse).toContain('"<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl <<\'EOF\'')
     expect(check).toContain('"<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json <<\'EOF\'')
-    expect(check.replace(/\s+/g, ' ')).toContain('`raw/check/<PR>-verdicts.json` with the command that puts it')
+    // A long text does not fit the command line of Windows: a file of its own, removed once it is put.
+    expect(analyse).toContain('put raw/analysis/<batch>.jsonl --from "<file>" && rm -f "<file>"; echo "EXIT=$?"')
+    expect(check).toContain('put raw/check/<PR>-draft.json --from "<file>" && rm -f "<file>"; echo "EXIT=$?"')
+    for (const text of [analyse, check]) expect(text.replace(/\s+/g, ' ')).toMatch(/32 767 characters[^.]*scratch folder, outside the private folder/)
+    expect(check.replace(/\s+/g, ' ')).toContain('`raw/check/<PR>-verdicts.json` with the commands that put it')
   })
 
   it('every file the steps name in raw/, check/ and previous/ is a name put writes', { timeout: ms(60_000) }, () => {

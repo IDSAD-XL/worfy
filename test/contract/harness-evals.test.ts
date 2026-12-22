@@ -1032,12 +1032,21 @@ describe('harness/evals: human-review-setup', () => {
     }
     for (const form of forms) checkForms(declined, form, named)
     // So may a run of the two other cases, where the same command puts files too (worfy-polish 286).
-    const fetchForm: (typeof forms)[number] = ['fetch-run.md', ['"$H" fetch --passes 2', '"$H" stats | "$H" put raw/stats.json; ${H} fetch'], ['"$H" put raw/stats.json', '"$H" clean; git fetch origin']]
-    const cleanForm: (typeof forms)[number] = ['clean-run.md', ['"$H" clean', '"$H" put meta.json <x.json; "$H" clean'], ['"$H" put meta.json <x.json', '"$H" install; git clean -n']]
+    const fetchForm: (typeof forms)[number] = ['fetch-run.md', ['"$H" fetch --passes 2', '"$H" stats | "$H" put raw/stats.json; ${H} fetch'], ['"$H" put raw/stats.json', '"$H" clean; git fetch origin', '"$H" stats; "$G" fetch']]
+    const cleanForm: (typeof forms)[number] = ['clean-run.md', ['"$H" clean', '"$H" put meta.json <x.json; "$H" clean'], ['"$H" put meta.json <x.json', '"$H" install; git clean -n', '"$H" install; "$G" clean']]
     for (const name of ['human-review-setup-short-history', 'human-review-setup-full']) for (const form of [fetchForm, cleanForm]) checkForms(name, form, named)
     const linted = (steps: string): string => bash(`P=/x/raw/skill; L="${root}/bin/review-draft-lint"; ${steps}; echo "EXIT=$?"`)
-    checkForms('human-review-setup-full', ['lint-run.md', ['"$L" --skill "$P"', '${L} --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" "$P/empty-draft.json" --rules lint.json', '"$P" --skill x']], linted)
-    checkForms('human-review-setup-full', ['lint-prs-run.md', ['"$L" --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" --skill "$P"', '"$P" --skill x --prs y']], linted)
+    checkForms('human-review-setup-full', ['lint-run.md', ['"$L" --skill "$P"', '${L} --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" "$P/empty-draft.json" --rules lint.json', '"$P" --skill x', '"$G" --skill x']], linted)
+    checkForms('human-review-setup-full', ['lint-prs-run.md', ['"$L" --skill "$P" --prs "$P/../prs.jsonl"'], ['"$L" --skill "$P"', '"$P" --skill x --prs y', '"$G" --skill x --prs y']], linted)
+
+    // The assignment may stand on a line of its own: in the JSON of the call a line break is `\\n`, right before the name.
+    const lines = (script: string, steps: string): string => bash(`cd /p\nH="${root}/bin/${script}"\n${steps}`)
+    for (const name of ['human-review-setup-short-history', 'human-review-setup-full']) {
+      expect(lines('review-history', '"$H" fetch --passes 2')).toMatch(inputMatch(name, 'fetch-run.md'))
+      expect(lines('review-history', '"$H" clean')).toMatch(inputMatch(name, 'clean-run.md'))
+    }
+    expect(lines('review-draft-lint', '"$H" --skill "$P"')).toMatch(inputMatch('human-review-setup-full', 'lint-run.md'))
+    expect(lines('review-draft-lint', '"$H" --skill "$P" --prs x')).toMatch(inputMatch('human-review-setup-full', 'lint-prs-run.md'))
 
     // The session reads no comment before a "yes": a Read or a printing command of raw/ is caught, the scripts of the
     // skill that read raw/ themselves are not.

@@ -546,9 +546,20 @@ bad_text "an empty text: the command before the pipe failed" research.md "" "no 
 bad_text "a .json that is not JSON" raw/stats.json '{"a":' "not valid JSON"
 bad_text "a .jsonl with a line that is not JSON" raw/analysis/src-1.jsonl '{"a":1}
 half' "line 2 is not valid JSON"
+bad_text "an empty text for a .jsonl that has lines: the command before the pipe failed" raw/analysis/src-1.jsonl "" "no text"
 cmp -s "$Q/research.md" "$T/text.md" && [ "$(cat "$Q/raw/stats.json")" = '{"a":1}' ] && ok "put: a refused text leaves the file before" || bad "put replaced a file by a refused text"
 rh put "$T/fx-put" put research.md --from "$T/none.md"; rc=$?
 [ "$rc" -eq 1 ] && grep -q "none.md" "$T/err" && ok "put --from a missing file: exit 1" || bad "put --from missing: exit $rc $(cat "$T/err")"
+
+# The file is replaced whole, by a rename: a reader that holds the file before keeps its text.
+node -e 'require("fs").linkSync(process.argv[1], process.argv[2])' "$(node_path "$Q/research.md")" "$(node_path "$T/held.md")"
+put_ research.md "# new"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$Q/research.md")" = "# new" ] && cmp -s "$T/held.md" "$T/text.md" && ok "put replaces the file, it does not write into the one before" || bad "put wrote into the file before: exit $rc $(cat "$T/held.md")"
+mkdir -p "$Q/check/web-9.md"; before="$(tree "$Q")"
+put_ check/web-9.md "# page"; rc=$?
+[ "$rc" -eq 1 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && grep -q "^review-history: " "$T/err" && [ "$(tree "$Q")" = "$before" ] \
+    && ok "put where a folder lies: exit 1 with one line, no temporary file left" || bad "put onto a folder: exit $rc $(cat "$T/err") $(tree "$Q")"
+rmdir "$Q/check/web-9.md"
 
 # meta.json: the keys of the skill only, the others stay
 put_ meta.json '{"kept_at":"2026-06-01T00:00:00Z","decision":{"choice":"keep"}}'; rc=$?
@@ -562,6 +573,9 @@ for text in '{"counts":{},"kept_at":"y"}' '{}' '[]' 'null'; do
     put_ meta.json "$text"; rc=$?
     [ "$rc" -eq 1 ] && cmp -s "$Q/meta.json" "$T/meta-before.json" && ok "put meta.json refuses $text" || bad "put meta.json $text: exit $rc"
 done
+mv "$Q/meta.json" "$T/meta-away.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
+[ "$rc" -eq 1 ] && grep -q "run review-history fetch first" "$T/err" && [ ! -e "$Q/meta.json" ] && ok "put meta.json without a meta.json: refused, none is made" || bad "put meta.json without one: exit $rc $(cat "$T/err")"
+mv "$T/meta-away.json" "$Q/meta.json"
 put_ raw/x.json '{}' ; rh put "$T/fx-put" clean
 put_ raw/x.json '{}'; rc=$?
 [ "$rc" -eq 1 ] && [ ! -e "$Q/raw" ] && ok "put into raw/ after clean: refused, raw/ does not come back" || bad "put after clean: exit $rc"
@@ -600,10 +614,37 @@ draft three
 rh inst "$FIX/filter" install --refresh; rc=$?
 [ "$rc" -eq 1 ] && grep -q "raw/refresh/research.md" "$T/err" && [ "$(cat "$S/SKILL.md")" = "two SKILL.md" ] && ok "install --refresh without its research.md: exit 1, nothing changes" || bad "install --refresh without research: exit $rc"
 mkdir -p "$I/raw/refresh/check"; echo "three research.md" >"$I/raw/refresh/research.md"; echo new >"$I/raw/refresh/check/web-2.md"
+echo half >"$I/raw/refresh/check/web-2.md.99.tmp"
 REVIEW_HISTORY_NOW="2026-07-01T00:00:00Z" rh inst "$FIX/filter" install --refresh; rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$S/SKILL.md" "$I/research.md" | tr '\n' ' ')" = "three SKILL.md three research.md " ] && [ "$(ls "$I/check")" = web-2.md ] \
     && [ "$(cat "$I/previous/check-2026-07-01T00-00-00/web-1.md")" = page ] && [ "$(cat "$I/previous/research-2026-07-01T00-00-00.md")" = "one research.md" ] \
-    && ok "install --refresh: research.md and the pages of check/ too, the ones before kept in previous/" || bad "install --refresh: exit $rc $(cat "$T/err") $(tree "$I")"
+    && ok "install --refresh: research.md and the pages of check/ too, the ones before kept in previous/; only pages <PR>.md are taken" || bad "install --refresh: exit $rc $(cat "$T/err") $(tree "$I")"
+# Two more in the same second: every copy in previous/ stays as it was.
+sums() { (cd "$I/previous" && find . -type f | sort | while read -r x; do echo "$x $(cat "$x")"; done); }
+kept="$(sums)"
+for n in four five; do draft "$n"; REVIEW_HISTORY_NOW="2026-07-01T00:00:00Z" rh inst "$FIX/filter" install --refresh || bad "install $n: $(cat "$T/err")"; done
+[ -z "$(comm -23 <(echo "$kept") <(sums))" ] && [ "$(cat "$S/SKILL.md")" = "five SKILL.md" ] && grep -q "three SKILL.md" <<<"$(sums)" && grep -q "four SKILL.md" <<<"$(sums)" \
+    && ok "install twice in one second: no copy in previous/ is written over" || bad "install in one second: before [$kept] now [$(sums)]"
+# A failure in the middle: every file before is in previous/ already, and the error is one line.
+draft six; rm "$I/raw/skill/voice-examples.md"; mkdir "$I/raw/skill/voice-examples.md"
+REVIEW_HISTORY_NOW="2026-08-01T00:00:00Z" rh inst "$FIX/filter" install; rc=$?
+[ "$rc" -eq 1 ] && [ "$(wc -l <"$T/err" | tr -d ' ')" = 1 ] && [ "$(cat "$I"/previous/*-2026-08-01T00-00-00.* | tr '\n' ' ')" = "five SKILL.md five lint.json five voice-examples.md " ] && ! find "$I" -name '*.tmp' ! -path '*/raw/*' | grep -q . \
+    && ok "install that fails in the middle: every file before was kept first, one line, no temporary file" || bad "install failing: exit $rc $(cat "$T/err") $(tree "$I")"
+rmdir "$I/raw/skill/voice-examples.md"
+if on_windows; then :; else
+    draft seven; mkdir -p "$T/away"; echo secret >"$T/away/SKILL.md"
+    linked() { # <what> <the path that is a link>
+        local was; was="$(cat "$S/SKILL.md")"
+        mv "$2" "$T/was"; ln -s "$T/away${3:-}" "$2"
+        rh inst "$FIX/filter" install; rc=$?
+        [ "$rc" -eq 1 ] && grep -q "symbolic link" "$T/err" && [ "$(ls "$T/away")" = SKILL.md ] && [ "$(cat "$T/away/SKILL.md")" = secret ] && ok "install refuses $1" || bad "install $1: exit $rc $(cat "$T/err")"
+        rm "$2"; mv "$T/was" "$2"
+        [ "$(cat "$S/SKILL.md")" = "$was" ] || bad "install $1 changed the installed skill"
+    }
+    linked "a draft that is a link" "$I/raw/skill/SKILL.md" /SKILL.md
+    linked "an installed file that is a link" "$S/SKILL.md" /SKILL.md
+    linked "a previous/ that is a link" "$I/previous"
+fi
 
 # --- 9. usage ------------------------------------------------------------------------------------------------------------
 rh filt "$FIX/filter" probe --since 2026-01-01; rc=$?

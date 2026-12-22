@@ -102,9 +102,10 @@ file, and run all the checks again until each one passes. Exit 2 — show its li
 
 1. Run `"<plugin>/bin/review-history" install; echo "EXIT=$?"`. It keeps the files installed before as
    `previous/SKILL-<stamp>.md`, `previous/voice-examples-<stamp>.md` and `previous/lint-<stamp>.json`, where `<stamp>`
-   is the time of the call, `YYYY-MM-DDTHH-MM-SS`. Then it puts `raw/skill/SKILL.md` and `raw/skill/voice-examples.md`
-   into `<private folder>/.claude/skills/human-review/`, and `raw/skill/lint.json` at `<private folder>/lint.json`, next
-   to `research.md`.
+   is the time of the call, `YYYY-MM-DDTHH-MM-SS` (`-2` after it for a second install in that second). Then it
+   puts `raw/skill/SKILL.md` and `raw/skill/voice-examples.md` into
+   `<private folder>/.claude/skills/human-review/`, and `raw/skill/lint.json` at `<private folder>/lint.json`, next to
+   `research.md`.
 2. Tell the person how many rules each step of the skill has, and that `/human-review` loads in new Claude Code
    sessions of this project: a session already running does not see it.
 

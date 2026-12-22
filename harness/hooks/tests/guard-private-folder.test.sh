@@ -42,7 +42,7 @@ mkdir "$T/commands"
 node - "$SKILL" "$T/commands" "$(node_path "$HARNESS")" "$PF" "$R" <<'NODE'
 const fs = require("fs"), path = require("path")
 const [skill, out, plugin, folder, repo] = process.argv.slice(2)
-const values = { "<private folder>": folder, "<_resolved.dir>/state/human-review": folder, "<plugin>": plugin, "${CLAUDE_PLUGIN_ROOT}": plugin, "<project root>": repo, "<name>": "raw/batches.json", "<batch>": "src-1", "<PR>": "web-412", "<date>": "2026-06-01", "<YYYY-MM-DD>": "2026-06-01" }
+const values = { "<private folder>": folder, "<_resolved.dir>/state/human-review": folder, "<plugin>": plugin, "${CLAUDE_PLUGIN_ROOT}": plugin, "<project root>": repo, "<name>": "raw/batches.json", "<batch>": "src-1", "<file>": path.dirname(out) + "/scratch/src-1.jsonl", "<PR>": "web-412", "<date>": "2026-06-01", "<YYYY-MM-DD>": "2026-06-01" }
 for (const file of ["SKILL.md", "analyse.md", "write.md", "check.md", "refresh.md"]) {
     const text = fs.readFileSync(path.join(skill, file), "utf8").replace(/\r\n/g, "\n")
     const blocks = [...text.matchAll(/^( *)```bash\n([\s\S]*?)^ *```$/gm)].map((m) => m[2].replace(new RegExp(`^${m[1]}`, "gm"), ""))

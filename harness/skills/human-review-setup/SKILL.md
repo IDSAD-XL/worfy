@@ -68,15 +68,17 @@ EOF
 
 `<name>` is the path in the private folder as these texts give it (`raw/batches.json`, `research.md`); another name is
 refused. The file is written whole, its folder made: to change a file, put its whole new text. `put meta.json` takes a
-JSON object with only the keys to change and keeps the rest. On exit 1 or 2 of `put` or `install` fix what its line
-names and run it again.
+JSON object with only the keys to change and keeps the rest. When EXIT is not 0, the file is not good, whatever `put`
+printed: fix what the error names and put it again; the same for `install`. The third form is for a text too long for
+a command (Windows allows 32 767 characters): write it to a file in your own scratch folder, outside the private
+folder, and delete it once it is put, since it holds the colleagues' words.
 
 ## Update: `--refresh`
 
 With the argument `--refresh` the reviewer is built already and gets updated: run step 1 above, then read
 `${CLAUDE_PLUGIN_ROOT}/skills/human-review-setup/refresh.md` and follow it instead of steps 2 to 7. It reads with
 `review-history fetch --since` only the pull requests updated since the last analysis, asks the same "yes" after
-the estimate, analyses them together with the `research.md` of before, writes the new skill as a draft in `raw/`,
+the estimate, analyses them together with the `research.md` of before, puts the new skill as a draft in `raw/`,
 shows the rules it adds, changes and removes, each with its `[R<n>]`, checks the draft on 5 of the new pull
 requests, and replaces the installed files only when the person accepts. Without `--refresh` a skill built
 before is replaced by a whole new build, as below.

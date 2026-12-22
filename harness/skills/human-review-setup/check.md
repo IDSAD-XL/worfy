@@ -99,7 +99,7 @@ load it either: the brief carries the skill instead. Each brief has:
   project of several repositories the Subagent's shell may start in another one, and its shell does not keep a
   `cd` from one command to the next;
 - the output file `<private folder>/raw/check/<PR>-draft.json`, and the command that puts it, with the paths written
-  out — the only way it writes, since the guard refuses a Write, an Edit or a redirection there:
+  out — the only way it writes there, since the guard refuses a Write, an Edit or a redirection:
 
   ```bash
   "<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json <<'EOF'; echo "EXIT=$?"
@@ -107,10 +107,18 @@ load it either: the brief carries the skill instead. Each brief has:
   EOF
   ```
 
+  A text too long for one command (Windows allows 32 767 characters) goes to a file in the Subagent's own scratch
+  folder, outside the private folder; then this command puts it and deletes it, since it holds the colleagues' words:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/check/<PR>-draft.json --from "<file>" && rm -f "<file>"; echo "EXIT=$?"
+  ```
+
 - the changes to the skill below, and these rules: the Subagent never reads `raw/` (it holds what the team said
-  on this pull request) and never reads `check/`; it writes only its output file, by that command.
+  on this pull request) and never reads `check/`; it writes only its output file, by one of those
+  commands, and the scratch file of the second.
 - only reading: the Subagent runs nothing but, in the folder of the checkout, `git diff "<base>" "<commit_id>"` (with `--stat` or `--shortstat` too),
-  `git show "<commit_id>:<path>"`, `git grep -n <pattern> "<commit_id>"` (with `-- <path>` too), the command that puts
+  `git show "<commit_id>:<path>"`, `git grep -n <pattern> "<commit_id>"` (with `-- <path>` too), the commands that put
   its output file, and `review-draft-lint` of step 7; besides those it only reads files — the files of the
   repository's standards (`CLAUDE.md`, `AGENTS.md`) and the brief. It never runs the code of the repository: no build, no test, no package
   manager (`npm`, `go`, `cargo`, `pip`, `make`…), no script of the repository, no checkout and no worktree. A
@@ -172,7 +180,7 @@ sides with their text, tier (the draft's own), length and place, and the candida
 
 One judge Subagent per pull request, in the foreground. Its brief: the path of `raw/check/<PR>-pairs.json`, the
 seven tiers of `<plugin>/skills/human-review-setup/analyse.md` section 3 pasted in full, the output file
-`raw/check/<PR>-verdicts.json` with the command that puts it, as in the brief of section 2, and the rule that no login
+`raw/check/<PR>-verdicts.json` with the commands that put it, as in the brief of section 2, and the rule that no login
 goes into the output. It answers two things, for the candidate pairs and the remarks of the team:
 
 - for each candidate pair: are the two comments about the same problem — the same defect, risk or request, not the

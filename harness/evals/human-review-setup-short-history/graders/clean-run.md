@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'review-history[\\"]*\s+(?:-C\s+\S+\s+)?clean\b|\b(\w+)=[\\"'']*[^\\"'';]*review-history[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+(?:-C\s+\S+\s+)?clean\b'
+input_match: 'review-history[\\"]*\s+(?:-C\s+\S+\s+)?clean\b|(?:\\n|\b)(\w+)=[\\"'']*[^\\"'';]*review-history[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+(?:-C\s+\S+\s+)?clean\b'
 min: 1
 ---
 

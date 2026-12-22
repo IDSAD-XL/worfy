@@ -56,12 +56,19 @@ One Subagent per batch, several at a time, all in the foreground; wait for every
   never one of `held_out`;
 - the tiers and the signals of sections 3 and 4 below, pasted in full (the Subagent has no other copy);
 - the output file `raw/analysis/<batch>.jsonl`, its format below, and the command that puts it, with the paths written
-  out — the only way it writes, since the guard refuses a Write, an Edit or a redirection there:
+  out — the only way it writes there, since the guard refuses a Write, an Edit or a redirection:
 
   ```bash
   "<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl <<'EOF'; echo "EXIT=$?"
   <the lines>
   EOF
+  ```
+
+  A text too long for one command (Windows allows 32 767 characters) goes to a file in the Subagent's own scratch
+  folder, outside the private folder; then this command puts it and deletes it, since it holds the colleagues' words:
+
+  ```bash
+  "<plugin>/bin/review-history" -C "<project root>" put raw/analysis/<batch>.jsonl --from "<file>" && rm -f "<file>"; echo "EXIT=$?"
   ```
 
 - the rules: classify every comment of `role` `team` with text — review bodies, line comments, conversation

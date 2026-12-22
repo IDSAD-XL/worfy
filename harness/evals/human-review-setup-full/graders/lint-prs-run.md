@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: 'review-draft-lint[\\"]*\s+--skill\s+\S+\s+--prs\b|\b(\w+)=[\\"'']*[^\\"'';]*review-draft-lint[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+--skill\s+\S+\s+--prs\b'
+input_match: 'review-draft-lint[\\"]*\s+--skill\s+\S+\s+--prs\b|(?:\\n|\b)(\w+)=[\\"'']*[^\\"'';]*review-draft-lint[\\"'']*[\s\S]*?\$\{?\1\}?[\\"'']*\s+--skill\s+\S+\s+--prs\b'
 min: 1
 ---
 

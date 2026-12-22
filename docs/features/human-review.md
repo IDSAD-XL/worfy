@@ -154,7 +154,8 @@ for the reminder: answering it writes the reminder's date. A screen with full ac
   it in a Session without one. So the generator and its Subagents write with `review-history put <name>`, the text on
   stdin or `--from` a file. The names are a closed list, the files of the steps above; any other name, `..`, an absolute
   path and a symbolic link are refused, and of `meta.json` only the generator's keys change. `review-history install`
-  puts the draft of `raw/` in place and keeps the files before in `previous/`. The guard passes both without a question.
+  puts the draft of `raw/` in place and keeps the files before in `previous/`, where it never writes over a copy. The
+  guard passes both without a question.
   Deleting the folder on **Refuse** stays a question to the person.
 - **The voice is the team's.** All the team's reviewers count together. The skill, its examples and `research.md` hold
   links to comments and labels such as "reviewer A", never a login. Logins appear only in `ignore.json` and, for one

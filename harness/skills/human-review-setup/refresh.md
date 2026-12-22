@@ -53,8 +53,8 @@ Tell the person the date: "pull requests updated since <date>".
 ## 2. Read the new pull requests and ask
 
 - **Fetch.** Run `"<plugin>/bin/review-history" fetch --since <date> --passes 2; echo "EXIT=$?"`. It reads, as
-  the first run's fetch does, only pull requests updated since `<date>` into `raw/`, and records this slice in
-  `meta.json` under `update`, leaving the history's counts as they were.
+  the first run's fetch does, only pull requests updated since `<date>` into `raw/`; this slice goes into
+  `meta.json` under `update`, and the history's counts stay as they were.
 - **Estimate.** Run `"<plugin>/bin/review-history" estimate --passes 2; echo "EXIT=$?"` and
   `"<plugin>/bin/review-history" stats; echo "EXIT=$?"`: numbers and links of the slice, no text of a comment.
   Do not open, read or search anything in `raw/` yourself before the person's "yes" below.

@@ -36,11 +36,12 @@
 // area (lib/protected-areas.cjs): a write by Write, Edit or the shell is a question of the guard, and a refusal in a
 // Session no person is at. So the names are a closed list, PUT_NAMES below: any other name, `..` and an absolute path
 // are refused (exit 2), and so is a symbolic link anywhere from state/ down (exit 1); nothing is written then. A .json
-// and each line of a .jsonl must be JSON; an empty text is refused, but for a .jsonl (a batch without a comment); a name
-// in raw/ needs the raw/ of a fetch, so none comes back after `clean`. `put meta.json` takes an object with keys of
+// and each line of a .jsonl must be JSON; an empty text is refused, but for a .jsonl that has no lines yet (a batch without
+// a comment); a name in raw/ needs the raw/ of a fetch, so none comes back after `clean`. `put meta.json` takes an object with keys of
 // META_KEYS and changes only those. install copies the installed SKILL.md, voice-examples.md and lint.json to
 // previous/<name>-<stamp> and puts those of raw/skill/ in their place; with --refresh also research.md and check/, from
-// raw/refresh/. A file of the draft missing: exit 1, nothing changes.
+// raw/refresh/ (of its check/ only the <PR>.md). A copy in previous/ is never written over: a second install in the same
+// second takes <stamp>-2. A file of the draft missing: exit 1, nothing changes.
 //
 // The repositories: every registry entry of the project (`_resolved.repos`) whose origin is on GitHub, or the
 // checkout of <dir> when the registry names none. Each repository has its own window.
@@ -81,7 +82,8 @@
 // tests.
 //
 // Exit codes: 0 — done (estimate and probe: whether or not there is a voice); 1 — failed (the rate limit or a failure
-// of GitHub's side after 3 retries, a gh error, no raw/ for estimate or stats, a broken ignore.json, a text put refuses); 2 — usage, a name put does not write; 3 — not available: the
+// of GitHub's side after 3 retries, a gh error, no raw/ for estimate or stats, a broken ignore.json, a text put refuses, an error of
+// the file system); 2 — usage, a name put does not write; 3 — not available: the
 // directory is not a registered project, no origin on GitHub, no gh, or no access to the repository. A failure is
 // one line on stderr.
 "use strict"
@@ -273,8 +275,13 @@ function readJson(file) {
 function writeText(file, text) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, text)
-    fs.renameSync(tmp, file)
+    try {
+        fs.writeFileSync(tmp, text)
+        fs.renameSync(tmp, file)
+    } catch (e) {
+        fs.rmSync(tmp, { force: true })
+        throw e
+    }
 }
 const writeJson = (file, value) => writeText(file, JSON.stringify(value, null, 2) + "\n")
 
@@ -1024,9 +1031,7 @@ function cmdUpgrade(opts, R, f) {
     const previous = path.join(f.dir, "previous", `SKILL-${stamp}-step1.md`)
     fs.mkdirSync(path.dirname(previous), { recursive: true })
     fs.copyFileSync(skillFile, previous)
-    const tmp = `${skillFile}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, after)
-    fs.renameSync(tmp, skillFile)
+    writeText(skillFile, after)
     if (opts.json) return { upgraded: true, skill: skillFile, steps, previous }
     return `upgraded step ${steps.join(" and ")} of ${skillFile} to the template's read-only step 1; the file before: ${previous}`
 }
@@ -1055,8 +1060,10 @@ function cmdPut(opts, R, f) {
     if (name.startsWith("raw/") && !fs.existsSync(f.raw)) throw fail(`no ${f.raw}: run review-history fetch first`)
     const bytes = readText(opts.from)
     const text = bytes.toString("utf8")
+    // A batch with no comments is an empty .jsonl; one that had lines and gets none is a command that failed before the pipe.
+    const mayBeEmpty = name.endsWith(".jsonl") && !fs.statSync(file, { throwIfNoEntry: false })?.size
+    if (!text.trim() && !mayBeEmpty) throw fail(`no text for ${name}: ${opts.from ?? "stdin"} is empty`)
     if (name.endsWith(".jsonl")) text.split("\n").forEach((line, i) => line.trim() && parsed(line, `${name}: line ${i + 1}`))
-    else if (!text.trim()) throw fail(`no text for ${name}: ${opts.from ?? "stdin"} is empty`)
     if (name === "meta.json") {
         const value = parsed(text, name)
         const keys = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : []
@@ -1071,8 +1078,18 @@ function cmdPut(opts, R, f) {
     return opts.json ? { written: file } : `wrote ${name} in ${f.dir}`
 }
 
+// The time of this install as the names in previous/ carry it; "-2", "-3", … when a copy of the same second lies there.
+function freeStamp(R) {
+    const second = now().toISOString().slice(0, 19).replace(/:/g, "-")
+    const dir = pathIn(R, "previous")
+    const kept = fs.existsSync(dir) ? fs.readdirSync(dir).map((n) => path.parse(n).name) : []
+    let stamp = second
+    for (let n = 2; kept.some((name) => name.endsWith(`-${stamp}`)); n++) stamp = `${second}-${n}`
+    return stamp
+}
+
 function cmdInstall(opts, R, f) {
-    const stamp = now().toISOString().slice(0, 19).replace(/:/g, "-")
+    const stamp = freeStamp(R)
     const files = [
         ["raw/skill/SKILL.md", ".claude/skills/human-review/SKILL.md"],
         ["raw/skill/voice-examples.md", ".claude/skills/human-review/voice-examples.md"],
@@ -1092,7 +1109,8 @@ function cmdInstall(opts, R, f) {
         fs.renameSync(check, checkBefore)
     }
     for (const x of files) writeText(x.to, fs.readFileSync(x.from))
-    if (opts.refresh && fs.existsSync(pages)) for (const page of fs.readdirSync(pages)) writeText(pathIn(R, `check/${page}`), fs.readFileSync(pathIn(R, `raw/refresh/check/${page}`)))
+    const isPage = new RegExp(`^${PR}\\.md$`)
+    if (opts.refresh && fs.existsSync(pages)) for (const page of fs.readdirSync(pages).filter((n) => isPage.test(n))) writeText(pathIn(R, `check/${page}`), fs.readFileSync(pathIn(R, `raw/refresh/check/${page}`)))
     return opts.json ? { installed: files.map((x) => x.to), stamp } : `installed the draft in ${f.dir}; the files before, if any: previous/*-${stamp}`
 }
 
@@ -1108,7 +1126,8 @@ function main() {
         const result = run(opts, R, f)
         process.stdout.write((typeof result === "string" ? result : JSON.stringify(result, null, 2)) + "\n")
         process.exit(0)
-    } catch (e) {
+    } catch (error) {
+        const e = !(error instanceof Stop) && error.syscall ? fail(error.message) : error // the file system: one line, no stack
         if (!(e instanceof Stop)) throw e
         process.stderr.write(`review-history: ${e.message}\n`)
         if (opts?.json && e.code !== 2) process.stdout.write(JSON.stringify({ error: e.code === 3 ? "not available" : "failed", reason: e.message }) + "\n")
