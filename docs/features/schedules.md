@@ -238,10 +238,12 @@ those commits on a branch first. Only a window of this Machine has the button: t
 At the start of worfy and when the Machine wakes, the dates that passed since the last one dealt with are dealt with
 once each. When the latest of them is at most 6 hours old, it gets one catch-up run ("Catch-up for 07:40") and the
 others one line "Missed (N)". When it is older, the dates get one line "Missed (N)" and an Attention item, and no run
-starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake.
+starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake; dates that worfy has to try again keep
+the reason first found for them.
 
 A date whose run has no line yet when worfy quits (it waits for the run before it, or its checks still go) gets
-"Missed (1)", worfy closed, at the quit, and no catch-up later. A date that worfy could not deal with (its history or its
+"Missed (1)", worfy closed, at the quit, and no catch-up later. When the checks still end before worfy is gone, the line
+of the run takes the place of that one: a date has one line in the history. A date that worfy could not deal with (its history or its
 line could not be read or written) stays due, and worfy tries it again a minute later.
 
 #### A restart of worfy

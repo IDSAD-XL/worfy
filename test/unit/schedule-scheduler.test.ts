@@ -169,9 +169,9 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
     log: () => undefined,
   })
   const start = runs.start.bind(runs)
-  runs.start = (scheduleId, kind, plannedAt) => {
+  runs.start = (scheduleId, kind, plannedAt, lineId) => {
     starts.push([scheduleId, kind, plannedAt])
-    return start(scheduleId, kind, plannedAt)
+    return start(scheduleId, kind, plannedAt, lineId)
   }
   scheduler = new ScheduleScheduler({
     store: schedulerStore,
@@ -544,6 +544,85 @@ describe('ScheduleScheduler: worfy was closed, the Mac slept', () => {
     expect(starts).toEqual([[id, 'catch-up', Date.parse('2026-12-04T09:00:00Z')]])
     expect(history(id).map((line) => line.outcome?.kind ?? null)).toEqual([null, 'missed'])
   })
+
+  // worfy-polish ticket 274: the retry comes from the timer, which alone would say «Mac asleep».
+  it.each(['putRun', 'markHandled'] as const)('dates missed while worfy was closed keep that reason when %s fails and they are tried again: one line, one run', async (call) => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    vi.setSystemTime(Date.parse('2026-12-04T09:30:00Z'))
+    let broken = true
+    const failing = <Args extends unknown[], Answer>(write: (...args: Args) => Answer) => (...args: Args): Answer => {
+      if (broken) throw new Error('no space left')
+      return write(...args)
+    }
+    startScheduler(storeFor(call === 'putRun' ? { putRun: failing((scheduleId, line) => store.putRun(scheduleId, line)) } : { markHandled: failing((scheduleId, until) => store.markHandled(scheduleId, until)) }))
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    // Neither lost nor started before both writes went through.
+    expect(store.get(id).handledUntil).toBeLessThan(Date.parse('2026-12-04T07:00:00Z'))
+    expect(starts).toEqual([])
+    broken = false
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(history(id).map((line) => line.outcome)).toEqual([null, { kind: 'missed', reason: 'worfy closed', count: 2 }])
+    expect(starts).toEqual([[id, 'catch-up', Date.parse('2026-12-04T09:00:00Z')]])
+  })
+
+  it('a «Missed» line written before a restart keeps its reason when its dates are tried again after it', async () => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    const unmarked = storeFor({
+      markHandled: () => {
+        throw new Error('no space left')
+      },
+    })
+    startScheduler(unmarked)
+    scheduler?.suspend()
+    vi.setSystemTime(Date.parse('2026-12-04T09:30:00Z'))
+    scheduler?.resume()
+    expect(history(id).map((line) => line.outcome)).toEqual([{ kind: 'missed', reason: 'Mac asleep', count: 2 }])
+    scheduler?.stop()
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id).map((line) => line.outcome)).toEqual([null, { kind: 'missed', reason: 'Mac asleep', count: 2 }])
+  })
+
+  it('the reason kept for a try again is of those dates only: later ones get their own', async () => {
+    const id = scheduleAt(Date.parse('2026-12-04T06:30:00Z'), { rule: HOURLY })
+    vi.setSystemTime(Date.parse('2026-12-04T09:30:00Z'))
+    let broken = true
+    startScheduler(
+      storeFor({
+        putRun: (scheduleId, line) => {
+          if (broken) throw new Error('no space left')
+          store.putRun(scheduleId, line)
+        },
+      }),
+    )
+    // Dealt with past the scheduler, as a Resume of the Schedule does: the dates that failed are due no more.
+    store.markHandled(id, Date.parse('2026-12-04T09:00:00Z'))
+    broken = false
+    scheduler?.suspend()
+    vi.setSystemTime(Date.parse('2026-12-04T12:30:00Z'))
+    scheduler?.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)[1]).toMatchObject({ plannedAt: Date.parse('2026-12-04T10:00:00Z'), outcome: { kind: 'missed', reason: 'Mac asleep', count: 2 } })
+  })
+
+  it('a date on time that cannot be marked as dealt with starts no run until it is, and then one (worfy-polish ticket 274)', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    let broken = true
+    startScheduler(
+      storeFor({
+        markHandled: (scheduleId, until) => {
+          if (broken) throw new Error('no space left')
+          return store.markHandled(scheduleId, until)
+        },
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(starts).toEqual([])
+    broken = false
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(starts).toEqual([[id, 'scheduled', DATE]])
+    expect(history(id)).toHaveLength(1)
+  })
 })
 
 describe('ScheduleScheduler: a run a restart cut off (worfy-schedules ticket 16; ADR-0108)', () => {
@@ -758,6 +837,75 @@ describe('ScheduleScheduler: what holds a run', () => {
     expect(history(id)).toEqual([])
     scheduler?.stop()
     expect(history(id)).toEqual([expect.objectContaining({ plannedAt: DATE, outcome: { kind: 'missed', reason: 'worfy closed', count: 1 } })])
+  })
+
+  it('worfy quits while a date’s run is being checked, and its checks end after all: the run’s line takes the place of «Missed», after a restart too (worfy-polish ticket 274)', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    let release: () => void = () => undefined
+    modelGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    scheduler?.stop()
+    expect(history(id).map((line) => line.outcome?.kind)).toEqual(['missed'])
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)).toEqual([expect.objectContaining({ kind: 'scheduled', plannedAt: DATE, startedAt: DATE, outcome: null, sessionId: 'session-1' })])
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)).toEqual([expect.objectContaining({ plannedAt: DATE, startedAt: DATE, outcome: { kind: 'interrupted' } })])
+    expect(starts).toHaveLength(1)
+  })
+
+  it('worfy quits while the Session of a date’s run is starting, its line written: no «Missed» takes its place', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const [line] = history(id)
+    expect(line).toMatchObject({ plannedAt: DATE, startedAt: DATE, outcome: null })
+    scheduler?.stop()
+    expect(history(id)).toEqual([line])
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(history(id)).toEqual([expect.objectContaining({ id: line?.id, outcome: null, sessionId: 'session-1' })])
+  })
+
+  it('worfy quits under a check that never ends: the «Missed» line stays the date’s one line after a restart', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    modelGate = new Promise(() => undefined)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    scheduler?.stop()
+    const missed = history(id)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(missed.map((line) => line.outcome)).toEqual([{ kind: 'missed', reason: 'worfy closed', count: 1 }])
+    expect(history(id)).toEqual(missed)
+    expect(starts).toHaveLength(1)
+  })
+
+  it('each date and each Run now has a line of its own', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    const end = async (run: number): Promise<void> => {
+      sessions[run]?.emit(turnEnd())
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await vi.advanceTimersByTimeAsync(HOUR)
+    await end(0)
+    await scheduler?.runNow(id)
+    await end(1)
+    await scheduler?.runNow(id)
+    await end(2)
+    await vi.advanceTimersByTimeAsync(24 * HOUR)
+    await end(3)
+    expect(history(id).map((line) => [line.kind, line.outcome?.kind])).toEqual([
+      ['scheduled', 'done'],
+      ['run now', 'done'],
+      ['run now', 'done'],
+      ['scheduled', 'done'],
+    ])
   })
 
   it('worfy quits after a run ended: its date gets no second line', async () => {

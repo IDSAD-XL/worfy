@@ -1,7 +1,8 @@
 # 274 — Schedules: одна запись истории на дату и верная причина пропуска
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T05:07Z
+Branch: worfy-polish/274
 Blocked by: —
 Source: review PR #3233 (audit-2026-12-21/22), 2026-12-22. Начинать после merge этого PR-а.
 
@@ -25,4 +26,6 @@ Source: review PR #3233 (audit-2026-12-21/22), 2026-12-22. Начинать по
 ## Где в коде
 
 - `src/main/schedules/scheduler.ts`
-- `src/main/schedules/schedule-scheduler.test.ts`
+- `src/main/schedules/run.ts` — `ScheduledRuns.start`: id строки истории (добавлено в работе, причина в «Итоге»)
+- `test/unit/schedule-scheduler.test.ts`
+- `docs/features/schedules.md`
