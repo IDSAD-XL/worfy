@@ -26,15 +26,37 @@ Source: отчёт исполнителя и review audit-2026-12-21/26 (PR #325
 ## Готово, когда
 
 - [ ] Test: `continueRun` бросает при старте приложения — состояние `cutOff` с текстом ошибки, Resume и Discard работают.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] Test: отказ после ожидания занятого Orchestrator-а оставляет Run оборванным, и Resume проходит, когда Epic
       свободен; или в «Итог» названо, почему это не сделано.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] Test: выход приложения во время чтения отметок оставляет Run оборванным, Journal не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] Test: автоматическое продолжение коротко (предел назван) ждёт первого соединения с Linked machine; без Linked machine
       не ждёт ничего.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] `docs/features/autopilot-faults.md` описывает эти случаи.
+  - evidence: commit pass · worfy-polish/287, 279: describe the runs that stay cut off and the messages of a dead process · - - · 1a095d1e137da87a03003cb406ac80e8a78dd92c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/autopilot/run.ts` — `continueCutOff`, `continueRun`, `leaveCutOff`, `begin`
 - `test/contract/autopilot-faults-restart.test.ts`
+
+## Итог
+
+- Продолжение, которое бросило ошибку при старте приложения или после снятия паузы, оставляет Run в `cutOff` с её текстом;
+  Resume и Discard работают.
+- Вторая находка воспроизвелась: до правки
+  `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts -t "ticket 287"` дал exit 1, Run заканчивался
+  `start-refused`. Теперь отказ после ожидания занятого Orchestrator-а, как и Orchestrator, который не удалось взять, оставляет
+  Run оборванным без `run-stopped`, и Resume проходит, когда Epic свободен. Каждая попытка пишет `run-continued`, и правило
+  часа её считает.
+- Выход приложения проверяется ещё раз перед первой строкой: при чтении отметок или открытии Journal он остаётся прежним.
+- Автоматическое продолжение ждёт Linked machines не дольше `LINK_WAIT_MS` (5 секунд), один раз за запуск; без Linked machine
+  и для Resume ожидания нет. Подключено через `src/main/link/first-connection.ts` и `src/main/index.ts`: `src/main/ipc/**` в этой
+  Wave правит соседний Ticket.
+- Ограничение: машина, которая соединяется дольше 5 секунд, не спрошена, как и раньше.
+
+gate fast не запускался: полный run делает CI.
