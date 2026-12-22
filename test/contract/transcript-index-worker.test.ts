@@ -291,13 +291,60 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
     }
   })
 
-  it('that never answered and hangs leaves the index to this thread; one that answered once is never replaced by it', async () => {
-    const local = () => inThread(new TranscriptIndex({ home: claude }))
-    const warnings: string[] = []
-    const hung = withFallback(new WorkerIndex(() => fake('mute'), 300).port, local, (message) => warnings.push(message))
-    expect((await hung.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
-    expect(warnings).toHaveLength(1)
+  /** A worker that runs `code`, where `port` is its port to this thread. */
+  const running = (code: string) => new Worker(`const port = require('node:worker_threads').parentPort; ${code}`, { eval: true })
+  /** `starts` in turn behind the fallback, with what it did. */
+  const fallingBack = (starts: readonly (() => Worker)[], deadlineMs: number) => {
+    const seen = { started: 0, locals: 0, warnings: [] as string[] }
+    const index = new WorkerIndex(() => starts[seen.started++]!(), deadlineMs)
+    const local = () => {
+      seen.locals++
+      return inThread(new TranscriptIndex({ home: claude }))
+    }
+    return { index, seen, port: withFallback(index.port, local, (message) => seen.warnings.push(message)) }
+  }
 
+  // audit-2026-12-21 ticket 06: only a worker that could not be loaded leaves the index to this thread.
+  it.each<[how: string, first: () => Worker, deadlineMs: number, error: RegExp]>([
+    ['hangs', () => fake('mute'), 300, /did not answer otherProjects within 300 ms/u],
+    ['runs out of memory', () => running("port.on('message', () => { throw Object.assign(new Error('heap limit'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }) })"), 10_000, /heap limit/u],
+    ['quits after a note of changed files', () => running("port.postMessage({ changed: { sessions: null, at: 0 } }); port.on('message', () => process.exit(3))"), 10_000, /exit code 3/u],
+  ])('that loaded and %s at its first question fails it; the next one starts another worker, never this thread', async (_how, first, deadlineMs, error) => {
+    const { index, port, seen } = fallingBack([first, () => fake('once', { usage: [], unreadable: 7 })], deadlineMs)
+    try {
+      const caught: unknown = await port.otherProjects(OTHERS, 'linux').catch((failed: unknown) => failed)
+      expect(caught).toBeInstanceOf(Error)
+      expect((caught as Error).message).toMatch(error)
+      expect(workerStopped(caught)).toBe(true)
+      expect(await port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 7 })
+      expect(seen).toEqual({ started: 2, locals: 0, warnings: [] })
+    } finally {
+      await index.close()
+    }
+  })
+
+  it.each<[how: string, first: () => Worker]>([
+    ['cannot be made', () => { throw new Error('no thread') }],
+    ['throws while it loads', () => running("throw new Error('no module')")],
+    ['quits while it loads', () => running('process.exit(1)')],
+  ])('that %s leaves the index to this thread, said once', async (_how, first) => {
+    const { port, seen } = fallingBack([first], 10_000)
+    expect((await port.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
+    expect((await port.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
+    expect(seen).toMatchObject({ started: 1, locals: 1 })
+    expect(seen.warnings).toHaveLength(1)
+  })
+
+  it('that is closed before its first message fails its question, and this thread does not answer it', async () => {
+    const { index, port, seen } = fallingBack([() => fake('mute')], 10_000)
+    const asked = port.otherProjects(OTHERS, 'linux').catch((failed: unknown) => failed)
+    await index.close()
+    expect(workerStopped(await asked)).toBe(true)
+    expect(seen).toEqual({ started: 1, locals: 0, warnings: [] })
+  })
+
+  it('that answered once is never replaced by this thread', async () => {
+    const local = () => inThread(new TranscriptIndex({ home: claude }))
     let starts = 0
     let locals = 0
     const stopped: Worker[] = []

@@ -20,6 +20,15 @@ const STOPPED = Symbol('worker stopped')
 /** Whether the question failed because the worker stopped, not on a file. */
 export const workerStopped = (error: unknown): boolean => typeof error === 'object' && error !== null && STOPPED in error
 
+/** Marks, beside STOPPED, the error of a question whose worker could not be loaded (audit-2026-12-21 ticket 06). */
+const NOT_LOADED = Symbol('worker not loaded')
+
+/** Whether the question failed because its worker could not be loaded: not made, or gone before its first message. */
+const workerNotLoaded = (error: unknown): boolean => workerStopped(error) && NOT_LOADED in (error as object)
+
+/** Whether a worker gone before its first message had loaded all the same: it ran out of memory on its first question. */
+const outOfMemory = (error: Error): boolean => (error as { code?: unknown }).code === 'ERR_WORKER_OUT_OF_MEMORY'
+
 /**
  * The label under which the main-thread watchdog (src/main/perf/watchdog.ts) writes the time the main process spends
  * taking an answer to `method` (worfy-polish ticket 249).
@@ -94,7 +103,7 @@ export class WorkerIndex {
     try {
       worker = this.running()
     } catch (cause) {
-      return Promise.reject(Object.assign(cause instanceof Error ? cause : new Error(String(cause)), { [STOPPED]: true }))
+      return Promise.reject(Object.assign(cause instanceof Error ? cause : new Error(String(cause)), { [STOPPED]: true, [NOT_LOADED]: true }))
     }
     const id = this.next++
     return new Promise((resolve, reject) => {
@@ -139,10 +148,16 @@ export class WorkerIndex {
     const worker = this.start()
     // The worker never keeps the app running: it quits when the app does.
     worker.unref()
-    worker.on('message', (reply: IndexReply) => this.settle(reply))
+    let loaded = false
+    worker.on('message', (reply: IndexReply) => {
+      loaded = true
+      this.settle(reply)
+    })
     const stopped = (cause: Error): void => {
+      // One this side stopped (close) is no longer `this.worker`: that says nothing of its load.
+      const notLoaded = !loaded && this.worker === worker && !outOfMemory(cause)
       if (this.worker === worker) this.worker = null
-      this.fail(worker, Object.assign(cause, { [STOPPED]: true }))
+      this.fail(worker, Object.assign(cause, { [STOPPED]: true }, notLoaded ? { [NOT_LOADED]: true } : {}))
     }
     worker.on('error', stopped)
     worker.on('exit', (code) => stopped(new Error(`The transcript index stopped (exit code ${code})`)))
@@ -151,15 +166,16 @@ export class WorkerIndex {
   }
 }
 
-/** The index answering in this thread: a test's, or the app's when its worker cannot start. */
+/** The index answering in this thread: a test's, or the app's when its worker cannot be loaded. */
 export function inThread(index: IndexAnswers): TranscriptIndexPort {
   return answersOf(index)
 }
 
 /**
- * The worker's index, or `local` (the index in this thread) once the worker failed before it ever answered: a build
- * whose worker file cannot be loaded keeps the ledger and Work track working, as they worked before the worker, and
- * says so once. A worker that answered and stopped later is started again at the next question.
+ * The worker's index, or `local` (the index in this thread) once the worker could not be loaded: a build whose worker
+ * file cannot be loaded keeps the ledger and Work track working, as they worked before the worker, and says so once. A
+ * worker that loaded and then hung or stopped, even at its first question, fails that question only: the next one starts
+ * another, as the parse of the transcripts stays off this thread (ADR-0116).
  */
 export function withFallback(worker: TranscriptIndexPort, local: () => TranscriptIndexPort, warn: (message: string) => void = console.warn): TranscriptIndexPort {
   let fallback: TranscriptIndexPort | null = null
@@ -172,7 +188,7 @@ export function withFallback(worker: TranscriptIndexPort, local: () => Transcrip
       answered = true
       return answer
     } catch (error) {
-      if (answered || !workerStopped(error)) throw error
+      if (answered || !workerNotLoaded(error)) throw error
       warn(`worfy: the transcript index runs in the main process: its worker did not start (${error instanceof Error ? error.message : String(error)})`)
       fallback ??= local()
       return ask(fallback)

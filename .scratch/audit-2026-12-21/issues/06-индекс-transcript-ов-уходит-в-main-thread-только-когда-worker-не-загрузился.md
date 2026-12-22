@@ -1,7 +1,8 @@
 # 06 — Индекс transcript-ов уходит в main thread, только когда worker не загрузился
 
 Type: task
-Status: open
+Status: claimed 2026-12-22T01:22Z
+Branch: audit-2026-12-21-06
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», находка transcript-1; [ADR-0116](../../../docs/adr/0116-main-thread-budget.md)
 
