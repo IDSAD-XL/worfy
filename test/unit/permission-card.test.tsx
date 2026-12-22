@@ -364,6 +364,7 @@ describe('the permission card', () => {
     })
 
     it('a shell call: that it runs in the background, and each field worfy does not know; not its time limit or description', async () => {
+      // unscaled: a field of the tool's input the card reads, not a limit of this test
       const known = { command: 'npm ci', description: 'Install', timeout: 1000, timeout_ms: 1000 }
       expect(await notesOf('Bash', known)).toEqual([])
       expect(await notesOf('Bash', { ...known, run_in_background: false })).toEqual([])
