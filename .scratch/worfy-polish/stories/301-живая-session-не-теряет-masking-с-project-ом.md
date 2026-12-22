@@ -193,7 +193,7 @@ async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, oth
 - `node scripts/vitest-electron.mjs test/contract/masking-project-gone.test.ts test/contract/projects-remove.test.ts --repeats 9` — exit 0.
 - Те же test-ы на прежнем коде — exit 1: 12 красных и 1 красный; test-ы раунда 1 на коде первого раунда — exit 1, 5 красных.
 - 27 mutant-ов: поиск по пути, настройки не держатся, default не берётся, одна память на все Session-ы, поиск прежнего Project-а в общей памяти и другие — все красные.
-- Test-ы затронутых модулей, 52 файла — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
+- Test-ы затронутых модулей, 57 файлов — exit 0. `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
