@@ -12,18 +12,22 @@
 // - without a marker, the verdict file `verdict-<tag>.json` in the same folder: the Gate rewrites it
 //   on every run with the outcome of that run (ticket worfy-harness/09, the format is in the header
 //   of harness/hooks/gate.mjs). A marker goes first: after a red run, a run that checked nothing
-//   writes `none` into the file, and the worktree stays red while the red marker is there;
-// - without a marker or a usable verdict file (a gate older than the file, ~/.claude before the
-//   Harness moves to the plugin), the last `[gate] green | red | nothing ran | not verified` line in
+//   writes `none` into the file, and the worktree stays red while the red marker is there. A green
+//   of the file counts only while `bin/verify` calls it green and current: its `run` is the one of
+//   the start marker `started-<tag>.json`, its `tree` the fingerprint of the worktree now. Else it
+//   is "no data". Red and not verified are shown as they are: nothing merges on them;
+// - without a marker or a usable verdict file, the last `[gate] green | red | nothing ran | not verified` line in
 //   the transcripts of the Sessions started in that worktree: the output of a Bash call that ran the
 //   Gate in that worktree, and hook output. The output of other commands (the gate's own tests, `tail` of an old log, the Gate after `cd` to another repository) and a line the user
-//   or the model wrote (a prompt, a brief, a reply) do not count.
+//   or the model wrote (a prompt, a brief, a reply) do not count. A green line counts only for a gate
+//   older than its files (~/.claude before the Harness moves to the plugin): with a verdict file or a
+//   start marker of the worktree there, bin/verify answers by them, and it did not say green.
 //
 // Besides the worktrees: `main-red-<key>.json` in the same folder, which `land` keeps while the main branch
 // of the repository is red (readMainRed, worfy-stuck-agents ticket 02).
 //
 // "Nothing ran" (`none` in the file) is "no data", never green. Nothing here writes: the
-// state folder and the transcripts are only listed and read, git only lists worktrees.
+// state folder and the transcripts are only listed and read, git only reads.
 //
 // Paths of Windows (worfy-windows ticket 03): realpath gives `C:\Users\user\worfy`, git and the Gate
 // write `C:/Users/user/worfy`, Git Bash `/c/Users/user/worfy`, and NTFS does not tell letter case apart.
@@ -43,6 +47,7 @@ import { isWindowsAbsolutePath } from '../../shared/paths'
 import { projectDirName } from '../claude-home/registry'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import { readNewLines, type TailCursor } from '../claude-home/tail'
+import { treeFingerprint } from './fingerprint'
 
 const run = promisify(execFile)
 const realpathNative = promisify(realpath.native)
@@ -161,6 +166,9 @@ const verdictFileSchema = z
     exit: z.number().int(),
     at: z.iso.datetime({ offset: true }),
     reason: z.string().nullable(),
+    // Absent in the file of an older gate, which is read all the same; its green is never current.
+    run: z.string().optional(),
+    tree: z.string().nullish(),
   })
   .loose()
 export type GateVerdictFile = z.infer<typeof verdictFileSchema>
@@ -168,13 +176,17 @@ export type GateVerdictFile = z.infer<typeof verdictFileSchema>
 /** The name of the verdict file of a worktree with this tag in the gate state folder. */
 export const verdictFileName = (tag: string): string => `verdict-${tag}.json`
 
+/** The name of the start marker `{run, at}` the Gate writes as a run begins (startedFileName in harness/hooks/gate-paths.mjs). */
+export const startedFileName = (tag: string): string => `started-${tag}.json`
+
 /**
  * The verdict file of the worktree `worktree` (its path on disk): `{ verdict }` when the file is
  * the gate's format and is about this worktree, `{ problem }` with one line saying why it is not
  * taken, and null when there is no file. Two worktrees whose tags (8 hex digits) collide share a
  * file name; the `worktree` inside it tells them apart. When both the file and `head` (the
  * worktree's HEAD now) name a commit and they differ, the file is about an earlier checkout — a
- * worktree removed and created again at the same path — and is not taken either. On Windows the
+ * worktree removed and created again at the same path — and is not taken either, unless it is
+ * green: that one is judged whole by greenIsCurrent. On Windows the
  * Gate writes `worktree` as git prints it (`C:/…`) and `worktree` here comes from realpath
  * (`C:\…`): the two are compared with either separator and without regard to letter case.
  */
@@ -196,8 +208,23 @@ export async function readVerdictFile(file: string, worktree: string, head?: str
   const verdict = parsed.data
   const here = comparable(worktree, platform)
   if (comparable(verdict.worktree, platform) !== here && comparable(await onDisk(verdict.worktree), platform) !== here) return { problem: `is about another worktree: ${verdict.worktree}` }
-  if (verdict.head !== null && head && verdict.head !== head) return { problem: `is about commit ${verdict.head}, the worktree is at ${head}` }
+  if (verdict.outcome !== 'green' && verdict.head !== null && head && verdict.head !== head) return { problem: `is about commit ${verdict.head}, the worktree is at ${head}` }
   return { verdict }
+}
+
+/**
+ * Whether `bin/verify` calls this green verdict green and current now: `run` is the one of the start marker, and `tree`
+ * is the fingerprint of the worktree, whose HEAD is `head`. git runs only for a verdict nothing cheaper has refused.
+ */
+async function greenIsCurrent(verdict: GateVerdictFile, startedFile: string, worktree: string, head: string | null | undefined): Promise<boolean> {
+  if (!head || (verdict.head !== null && verdict.head !== head) || !verdict.run || !verdict.tree) return false
+  let started: unknown
+  try {
+    started = JSON.parse(await readFile(startedFile, 'utf8'))
+  } catch {
+    return false
+  }
+  return isRecord(started) && started.run === verdict.run && (await treeFingerprint(worktree, head)) === verdict.tree
 }
 
 // ── gate lines in transcripts ────────────────────────────────────────────────
@@ -547,8 +574,8 @@ export interface GateReaderOptions {
 
 /**
  * Reads the gate state of a Project's worktrees; keeps what it learned of transcripts between reads.
- * Per worktree: the red marker, the unverified marker, the verdict file, the last gate line of a
- * transcript.
+ * Per worktree: the red marker, the unverified marker, the verdict file (a green one only while it is
+ * current), the last gate line of a transcript.
  */
 export class GateReader {
   private readonly scanner = new TranscriptGateScanner()
@@ -569,7 +596,9 @@ export class GateReader {
     const read = names.has(name) ? await readVerdictFile(file, worktree, head) : null
     if (read !== null && 'verdict' in read) {
       this.reported.delete(file)
-      return { outcome: read.verdict.outcome, source: 'file', at: read.verdict.at }
+      const { outcome, at } = read.verdict
+      const shown = outcome !== 'green' || (await greenIsCurrent(read.verdict, join(gateDir, 'state', startedFileName(tag)), worktree, head))
+      return { outcome: shown ? outcome : 'none', source: 'file', at }
     }
     if (read === null) this.reported.delete(file)
     else if (this.reported.get(file) !== read.problem) {
@@ -609,6 +638,11 @@ export class GateReader {
       for (const folder of transcriptHomes) {
         const found = await this.scanner.lastIn(join(folder, 'projects', projectDirName(worktree.path)), { here: real[index]!, worktrees: real })
         if (found !== null && (sighting === null || found.at > sighting.at)) sighting = found
+      }
+      // The gate leaves files about this worktree, and they do not say green: neither does an older line.
+      if (sighting?.outcome === 'green' && (names.has(verdictFileName(tag)) || names.has(startedFileName(tag)))) {
+        result.push({ ...worktree, gate: { outcome: 'none', source: 'file', at: null } })
+        continue
       }
       result.push({
         ...worktree,

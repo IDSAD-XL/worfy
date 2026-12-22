@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import {
@@ -17,6 +18,7 @@ import {
   markerOutcome,
   readMainRed,
   readVerdictFile,
+  startedFileName,
   TranscriptGateScanner,
   verdictFileName,
   type Worktree,
@@ -616,7 +618,7 @@ describe('GateReader', () => {
 describe('GateReader and the Harness plugin (worfy-harness ticket 12)', () => {
   /**
    * The world above (its Gate state in <home>/gate) plus the Harness plugin in `harnessHome` with a
-   * Gate state of its own: the registry, the red marker of worktree 07 and a green verdict file of
+   * Gate state of its own: the registry, the red marker of worktree 07 and a red verdict file of
    * the checkout.
    */
   async function withPlugin(harnessHome?: string): Promise<World & { harnessHome: string; pluginMarker: string }> {
@@ -631,7 +633,7 @@ describe('GateReader and the Harness plugin (worfy-harness ticket 12)', () => {
     await writeFile(join(home, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: 'plugged', match: world0.root, profile: 'worfy', pm: 'pnpm' }] }))
     const pluginMarker = join(home, 'gate', 'state', `red-plugged-${gateTag(world0.worktree07)}`)
     await writeFile(pluginMarker, '')
-    await writeVerdict(home, { worktree: world0.root, outcome: 'green', key: 'plugged', at: '2026-10-05T11:00:00Z' })
+    await writeVerdict(home, { worktree: world0.root, outcome: 'red', exit: 2, key: 'plugged', at: '2026-10-05T11:00:00Z' })
     // The old Harness's state says otherwise about the checkout: unverified.
     await writeFile(join(world0.home, 'gate', 'state', `unverified-worfy-${gateTag(world0.root)}`), '')
     return { ...world0, harnessHome: home, pluginMarker }
@@ -641,7 +643,7 @@ describe('GateReader and the Harness plugin (worfy-harness ticket 12)', () => {
     const { home, root, worktrees, harnessHome, pluginMarker } = await withPlugin()
     const reader = new GateReader({ home })
     const [checkout, wt07] = await reader.read(root, worktrees)
-    expect(checkout!.gate).toEqual({ outcome: 'green', source: 'file', at: '2026-10-05T11:00:00Z' })
+    expect(checkout!.gate).toEqual({ outcome: 'red', source: 'file', at: '2026-10-05T11:00:00Z' })
     expect(wt07!.gate).toEqual({ outcome: 'red', source: 'marker', at: null })
     // Without the plugin's marker, worktree 07 falls back to its transcript in <claudeHome>/projects.
     await rm(pluginMarker)
@@ -674,7 +676,7 @@ describe('GateReader and the Harness plugin (worfy-harness ticket 12)', () => {
     // The move takes the old scripts away: the next read, by the same reader, is the plugin's.
     await rm(join(home, 'bin'), { recursive: true })
     const [checkoutAfter] = await reader.read(root, worktrees)
-    expect(checkoutAfter!.gate).toEqual({ outcome: 'green', source: 'file', at: '2026-10-05T11:00:00Z' })
+    expect(checkoutAfter!.gate).toEqual({ outcome: 'red', source: 'file', at: '2026-10-05T11:00:00Z' })
   })
 
   it('writes nothing under the Claude home, the Harness home or in the Project', async () => {
@@ -712,11 +714,11 @@ describe('GateReader and the verdict file', () => {
     return w
   }
 
-  it('takes a green verdict file when the transcript has no gate line', async () => {
+  it('takes a red verdict file when the transcript has no gate line', async () => {
     const { home, root, worktree07, worktrees } = await quiet()
-    await writeVerdict(home, { worktree: worktree07, outcome: 'green', at: '2026-10-05T09:30:00Z' })
+    await writeVerdict(home, { worktree: worktree07, outcome: 'red', exit: 2, at: '2026-10-05T09:30:00Z' })
     const [checkout, wt07] = await new GateReader({ home }).read(root, worktrees)
-    expect(wt07!.gate).toEqual({ outcome: 'green', source: 'file', at: '2026-10-05T09:30:00Z' })
+    expect(wt07!.gate).toEqual({ outcome: 'red', source: 'file', at: '2026-10-05T09:30:00Z' })
     expect(checkout!.gate).toEqual({ outcome: 'none', source: 'none', at: null })
   })
 
@@ -739,15 +741,15 @@ describe('GateReader and the verdict file', () => {
     expect((await new GateReader({ home }).read(root, worktrees))[1]!.gate).toEqual({ outcome: 'red', source: 'file', at: '2026-10-05T09:00:00Z' })
   })
 
-  it('a file about another worktree is not taken: the transcript gives the verdict, the reason is logged once', async () => {
+  it('a file about another worktree is not taken and the reason is logged once: a green line of the transcript does not stand in for it', async () => {
     const { home, root, worktree07, worktrees, marker } = await world()
     await rm(marker)
     // The name is worktree 07's, the worktree inside is another one: two tags that collide.
     await writeVerdict(home, { worktree: worktree07, outcome: 'red' }, `${JSON.stringify({ version: 1, outcome: 'red', profile: 'fast', worktree: '/elsewhere/repo', key: 'worfy', head: null, exit: 2, at: '2026-10-05T09:00:00Z', reason: null })}\n`)
     const warnings: string[] = []
     const reader = new GateReader({ home, warn: (message) => warnings.push(message) })
-    expect((await reader.read(root, worktrees))[1]!.gate).toEqual({ outcome: 'green', source: 'transcript', at: '2026-10-05T10:05:00.000Z' })
-    expect((await reader.read(root, worktrees))[1]!.gate.source).toBe('transcript')
+    expect((await reader.read(root, worktrees))[1]!.gate).toEqual({ outcome: 'none', source: 'file', at: null })
+    expect((await reader.read(root, worktrees))[1]!.gate.source).toBe('file')
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toContain('another worktree: /elsewhere/repo')
     expect(warnings[0]).not.toContain('\n')
@@ -758,15 +760,17 @@ describe('GateReader and the verdict file', () => {
     ['an unknown version', JSON.stringify({ version: 2, outcome: 'red', profile: 'fast', key: null, head: null, exit: 2, at: '2026-10-05T09:00:00Z', reason: null })],
     ['an unknown outcome', JSON.stringify({ version: 1, outcome: 'зелено', profile: 'fast', key: null, head: null, exit: 0, at: '2026-10-05T09:00:00Z', reason: null })],
     ['no time', JSON.stringify({ version: 1, outcome: 'red', profile: 'fast', key: null, head: null, exit: 2, reason: null })],
-  ])('a broken file (%s) is not taken: the transcript gives the verdict', async (_what, body) => {
-    const { home, root, worktree07, worktrees, marker } = await world()
+  ])('a broken file (%s) is not taken: a red line of the transcript gives the verdict, a green one does not', async (_what, body) => {
+    const { home, root, worktree07, worktrees, marker, transcript } = await world()
     await rm(marker)
     const text = body.startsWith('{"version":1,"outcome":"gr') ? body : JSON.stringify({ ...JSON.parse(body), worktree: worktree07 })
     await writeVerdict(home, { worktree: worktree07 }, text)
     const warnings: string[] = []
-    const [, wt07] = await new GateReader({ home, warn: (message) => warnings.push(message) }).read(root, worktrees)
-    expect(wt07!.gate).toEqual({ outcome: 'green', source: 'transcript', at: '2026-10-05T10:05:00.000Z' })
+    const reader = new GateReader({ home, warn: (message) => warnings.push(message) })
+    expect((await reader.read(root, worktrees))[1]!.gate).toEqual({ outcome: 'none', source: 'file', at: null })
     expect(warnings).toHaveLength(1)
+    await appendFile(transcript, `${toolResult('[gate] red (fast): later', '2026-10-05T11:00:00.000Z')}\n`)
+    expect((await reader.read(root, worktrees))[1]!.gate).toEqual({ outcome: 'red', source: 'transcript', at: '2026-10-05T11:00:00.000Z' })
   })
 
   it('a file about another commit than the worktree’s HEAD is not taken; one about the same commit is', async () => {
@@ -776,7 +780,7 @@ describe('GateReader and the verdict file', () => {
     const warnings: string[] = []
     const reader = new GateReader({ home, warn: (message) => warnings.push(message) })
     const recreated = [{ path: root, branch: 'main' }, { path: worktree07, branch: 'demo/07', head: 'b'.repeat(40) }]
-    expect((await reader.read(root, recreated))[1]).toEqual({ path: worktree07, branch: 'demo/07', gate: { outcome: 'green', source: 'transcript', at: '2026-10-05T10:05:00.000Z' } })
+    expect((await reader.read(root, recreated))[1]).toEqual({ path: worktree07, branch: 'demo/07', gate: { outcome: 'none', source: 'file', at: null } })
     expect(warnings).toEqual([expect.stringContaining(`is about commit ${'a'.repeat(40)}, the worktree is at ${'b'.repeat(40)}`)])
     const same = [{ path: root, branch: 'main' }, { path: worktree07, branch: 'demo/07', head: 'a'.repeat(40) }]
     // The worktree's HEAD is not passed on: the result is the path, the branch and the gate state.
@@ -850,6 +854,70 @@ describe('GateReader and the verdict file', () => {
     expect(wt!.gate).toEqual({ outcome: 'green', source: 'file', at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u) })
     // git three times and the gate, each a process of its own: over 5 seconds on a busy Windows machine.
   }, ms(60_000))
+})
+
+// worfy-polish ticket 259: a green of the file counts only while bin/verify calls it green and current.
+// The two run side by side over the Gate's own files in test/contract/gate-verify-agreement.test.ts.
+describe('GateReader and a green verdict file', () => {
+  /** The world with worktree 07 a git repository of one commit, a transcript whose last gate line is green, and a green verdict of now. */
+  async function greenWorld() {
+    const w = await world()
+    await rm(w.marker)
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', '-c', 'core.autocrlf=false', ...args], { cwd: w.worktree07, encoding: 'utf8' }).trim()
+    await writeFile(join(w.worktree07, 'a.txt'), 'one\n')
+    git('init', '-q')
+    git('add', 'a.txt')
+    git('commit', '-q', '-m', 'init')
+    const head = git('rev-parse', 'HEAD')
+    const { treeFingerprint } = (await import(pathToFileURL(join(__dirname, '..', '..', 'harness', 'hooks', 'gate-paths.mjs')).href)) as { treeFingerprint: (worktree: string) => string | null }
+    const verdict = { worktree: w.worktree07, head, run: '1-0000000a', tree: treeFingerprint(w.worktree07) }
+    await writeVerdict(w.home, verdict)
+    const started = join(w.home, 'gate', 'state', startedFileName(gateTag(w.worktree07)))
+    await writeFile(started, JSON.stringify({ run: verdict.run, at: '2026-10-05T08:59:00Z' }))
+    const reader = new GateReader({ home: w.home })
+    const gate = async () => (await reader.read(w.root, [{ path: w.root, branch: 'main' }, { path: w.worktree07, branch: 'demo/07', head }]))[1]!.gate
+    return { ...w, verdict, started, gate }
+  }
+  const GREEN = { outcome: 'green', source: 'file', at: '2026-10-05T09:00:00Z' }
+  // Never the transcript's green line of 10:05.
+  const REFUSED = { outcome: 'none', source: 'file', at: '2026-10-05T09:00:00Z' }
+
+  it('is no data after an edit without a commit, and green again once the edit is undone', async () => {
+    const { worktree07, gate } = await greenWorld()
+    expect(await gate()).toEqual(GREEN)
+    await writeFile(join(worktree07, 'a.txt'), 'two\n')
+    expect(await gate()).toEqual(REFUSED)
+    await writeFile(join(worktree07, 'a.txt'), 'one\n')
+    expect(await gate()).toEqual(GREEN)
+    await writeFile(join(worktree07, 'new.txt'), '')
+    expect(await gate()).toEqual(REFUSED)
+  })
+
+  it('is no data while the start marker is of another run, or is not there', async () => {
+    const { started, gate } = await greenWorld()
+    await writeFile(started, JSON.stringify({ run: '2-0000000b', at: '2026-10-05T09:30:00Z' }))
+    expect(await gate()).toEqual(REFUSED)
+    await rm(started)
+    expect(await gate()).toEqual(REFUSED)
+  })
+
+  it.each([['without run and tree, as an older gate wrote it', { run: undefined, tree: undefined }], ['with tree null', { tree: null }], ['of another commit', { head: 'b'.repeat(40) }]])(
+    'is no data for a file %s; red of such a file is still read',
+    async (_what, fields) => {
+      const { home, verdict, gate } = await greenWorld()
+      await writeVerdict(home, { ...verdict, ...fields })
+      expect(await gate()).toEqual(REFUSED)
+      await writeVerdict(home, { ...verdict, ...fields, head: verdict.head, outcome: 'red', exit: 2 })
+      expect(await gate()).toEqual({ outcome: 'red', source: 'file', at: '2026-10-05T09:00:00Z' })
+    },
+  )
+
+  it('is no data when a run began and left no verdict file: the green line of the transcript is of an earlier run', async () => {
+    const { home, worktree07, gate } = await greenWorld()
+    await rm(join(home, 'gate', 'state', verdictFileName(gateTag(worktree07))))
+    expect(await gate()).toEqual({ outcome: 'none', source: 'file', at: null })
+  })
 })
 
 describe('TranscriptGateScanner', () => {
