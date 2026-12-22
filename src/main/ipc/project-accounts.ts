@@ -7,8 +7,8 @@
 // module: loading the handlers starts none of them.
 import { projectsAccountsChoices, projectsAccountsSet } from '../../shared/ipc/projects'
 import { vendorLabel } from '../../shared/vendors/vendor'
-import { projectForCwd } from '../mcp/canvas-server'
 import { ProjectAccounts, type LiveProjectSession, type ProjectSessions } from '../projects/accounts'
+import { projectOfFolder } from '../projects/project-of-folder'
 import { projectStore } from '../projects/store'
 import { vendorAccountStore } from '../vendors/accounts-store'
 import { defineHandler, type HandlerModule } from './index'
@@ -32,7 +32,7 @@ async function appSessions(): Promise<ProjectSessions> {
     list: () => {
       const projects = projectStore().list()
       return registry.list().map(({ sessionId, sdkSessionId, cwd }): LiveProjectSession => {
-        const project = projectForCwd(projects, cwd)
+        const project = projectOfFolder(projects, cwd)
         const plain = { sessionId, cwd, name: `Session ${short(sdkSessionId ?? sessionId)}`, vendor: null }
         if (project === undefined) return plain
         const orchestrators = sharedOrchestrators()

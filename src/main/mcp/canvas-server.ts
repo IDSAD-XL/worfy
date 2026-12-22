@@ -27,7 +27,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync } from 'node:fs'
 import * as nativePath from 'node:path'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { AgentEvent } from '../../shared/agent/events'
 import { PROFILE_PROPOSABLE_FIELDS, type ProfileProposableField } from '../../shared/ipc/profile-edit'
@@ -61,7 +61,7 @@ import { appAutopilotStarter, CONFIRM_WAIT_MS, type AutopilotStarter } from '../
 import { harnessScriptEnv } from '../harness/script-env'
 import type { ProfileSetRunner } from '../ipc/pipeline'
 import { layoutStore } from '../layout/store'
-import { realpathOrSelf } from '../projects/real-path'
+import { projectForCwd } from '../projects/project-of-folder'
 import { projectStore, runGit, type StoredProject } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
@@ -519,28 +519,6 @@ export function observeMessages<T extends object>(query: T, onMessage: (message:
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
     },
   })
-}
-
-/**
- * A path in the spelling on disk (the native realpath, as git prints a Project root): a `cwd` in an
- * 8.3 short name, through a `subst` drive or in another letter case finds the Project it is in.
- * A path no realpath can read stays as resolved.
- */
-const onDisk = (path: string): string => realpathOrSelf(resolve(path))
-
-/**
- * The Project whose root is `cwd` or holds it (a worktree inside the repository); of nested
- * Projects, the deepest one.
- */
-export function projectForCwd(projects: readonly StoredProject[], cwd: string): StoredProject | undefined {
-  const folder = onDisk(cwd)
-  let best: { project: StoredProject; depth: number } | undefined
-  for (const project of projects) {
-    const root = onDisk(project.path)
-    if (folder !== root && !folder.startsWith(root.endsWith(sep) ? root : root + sep)) continue
-    if (best === undefined || root.length > best.depth) best = { project, depth: root.length }
-  }
-  return best?.project
 }
 
 /**

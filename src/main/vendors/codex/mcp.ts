@@ -555,10 +555,11 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
 /** The app's: the Project's canvas and Browser, the Profile's list, the Project's Integrations and the app's endpoint (loaded on first use). */
 export const appCodexMcp: CodexMcpResolver = (request) =>
   orNull('MCP servers', request.cwd, async () => {
-    const [{ canvasBindingForSession, projectForCwd }, { browserBindingForSession }, { appMcpHttpEndpoint }, { projectStore }, { integrationStore }, { integrationProxy }, { inventoryServerNames }] = await Promise.all([
+    const [{ canvasBindingForSession }, { browserBindingForSession }, { appMcpHttpEndpoint }, { projectOfFolder }, { projectStore }, { integrationStore }, { integrationProxy }, { inventoryServerNames }] = await Promise.all([
       import('../../mcp/canvas-server'),
       import('../../mcp/browser-server'),
       import('../../mcp/http-server'),
+      import('../../projects/project-of-folder'),
       import('../../projects/store'),
       import('../../integrations/store'),
       import('../../integrations/proxy'),
@@ -580,7 +581,7 @@ export const appCodexMcp: CodexMcpResolver = (request) =>
       },
       integrations: codexIntegrations({
         dataDirOf: (cwd) => {
-          const project = projectForCwd(projects.list(), cwd)
+          const project = projectOfFolder(projects.list(), cwd)
           return project === undefined ? null : projects.dataDir(project.id)
         },
         store: integrationStore(),

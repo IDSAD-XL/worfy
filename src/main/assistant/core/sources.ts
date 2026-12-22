@@ -12,6 +12,7 @@ import type { JournalEvent } from '../../../shared/autopilot/journal'
 import type { FirstRunReport } from '../../../shared/ipc/first-run'
 import { PR_INBOX_GROUP_TITLES, PR_NEED_YOU, type PrInboxSnapshot } from '../../../shared/ipc/pr-inbox'
 import { ticketKey, type Ticket, type WorkflowDelta, type WorkflowModel } from '../../../shared/workflow/types'
+import { projectOfFolder } from '../../projects/project-of-folder'
 import { waitBody, waitKey, waitsForPerson } from '../../workflow/waits-notify'
 import type { AttentionCore } from './attention-core'
 
@@ -29,7 +30,8 @@ export const SESSION_WAIT_MS = 15 * 60_000
 export const AUTOPILOT_ITEM_KINDS: ReadonlySet<string> = new Set(['run-stopped', 'ticket-set-aside', 'session-error', 'limits-hit', 'retry-refused'])
 
 /**
- * The Project whose folder holds `cwd` (a worktree under it too); null when none does. Both paths are real paths (a link
+ * The Project whose folder holds `cwd` (a worktree under it too), else the one `cwd` is a worktree of outside that
+ * folder (projectOfFolder, for paths of this system only); null when there is none. Both paths are real paths (a link
  * followed, /var as /private/var on a Mac), or resolved by the rules of `platform` when they cannot be read (a folder
  * gone); on Windows `/` and `\` are one separator and letters compare in either case.
  */
@@ -53,7 +55,8 @@ export function projectOfPath(projects: readonly { id: string; path: string }[],
     const inside = at === root || at.startsWith(root.endsWith(path.sep) ? root : root + path.sep)
     if (inside && (best === null || root.length > best.length)) best = { id: project.id, length: root.length }
   }
-  return best?.id ?? null
+  if (best !== null || platform !== process.platform) return best?.id ?? null
+  return projectOfFolder(projects, cwd)?.id ?? null
 }
 
 /** The text of an item: one line for the list, and the whole of it when the line is cut (attentionItemSchema, `whole`). */

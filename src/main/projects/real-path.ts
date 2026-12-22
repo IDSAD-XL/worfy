@@ -1,5 +1,5 @@
 // The spelling of a folder that worfy compares: one helper for the projects code (store.ts,
-// connect.ts), the Project of a Session's cwd (mcp/canvas-server.ts) and the checks of the Harness
+// connect.ts), the Project of a Session's cwd (project-of-folder.ts) and the checks of the Harness
 // move (harness/migrate/apply.ts).
 
 import { realpathSync } from 'node:fs'

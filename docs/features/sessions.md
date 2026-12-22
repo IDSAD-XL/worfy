@@ -750,6 +750,12 @@ When that Project cannot be opened, an error toast says why.
 
 - **One Session is one long-running SDK query.** Its input is an async queue, so a message to a running Session does not
   start a new process. Interrupt and a model change also go to the running query.
+- **A Session's Project comes from its folder.** It is the Project whose root holds the folder, of nested ones the
+  deepest; for a folder outside every root, the one whose repository it is a git worktree of, wherever that worktree
+  lies. A separate clone of the repository is not the Project. The Habits, Masking, the Limits of the Project's Vendor
+  account and a change of that account, the Integrations, the folder of the attachments, an Autopilot command typed in
+  the chat, the Assistant's items and "Needs you" all go by it. The worktree's own files say which repository it is of, so no git process runs. A Session
+  whose worktree is removed keeps its Project until worfy restarts, or until another repository is made in that folder.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
@@ -817,6 +823,7 @@ for a process also asks the system.
 | The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
 | The context meter and the Context Map: the parts in the `context` event, the figures, the popover and the colours of the parts | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
+| The Project of a Session's folder | `src/main/projects/project-of-folder.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
 | Codex slash menu: skills, `/compact`, `/review` | `src/main/vendors/codex/commands.ts`, `src/main/vendors/codex/session.ts` |
@@ -881,6 +888,8 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   Session over the fake agent.
 - `test/contract/orchestrator.test.ts`, `test/contract/orchestrator-relaunch.test.ts`, `test/contract/node-sessions.test.ts`,
   `test/contract/permissions.test.ts`.
+- `test/contract/project-of-folder.test.ts`, `test/contract/project-of-folder-places.test.ts`: the Project of a worktree
+  outside the root, removed or replaced by another repository, and each place that asks for it.
 - `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks.
 - `test/contract/sessions-vendor.test.ts`: the Vendor of a Node and of a Project, Claude Code on the fake agent and Codex on
   the fake app-server, and what the Vendor list of "New session" offers.

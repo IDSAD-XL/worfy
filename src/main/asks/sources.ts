@@ -202,7 +202,7 @@ const SUBSCRIBER_ID = 'asks'
 /** The hub's sources over the parts of the app (or a test's). */
 export function askSources(parts: AppAskParts): AsksHubSources {
   const log = parts.log ?? ((message: string, error: unknown) => console.warn(message, error))
-  /** The Project of a Session's cwd; cleared with the Project list. */
+  /** The Project of a Session's cwd; cleared with the Project list, a cwd's own at each `init` of a Session in it. */
   const projectOfCwd = new Map<string, string | null>()
   /** The Project of each Session seen, for an event that comes when it has left the registry. */
   const projectOfSession = new Map<string, string | null>()
@@ -394,6 +394,12 @@ export function askSources(parts: AppAskParts): AsksHubSources {
           turns.delete(event.from)
         }
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
+        // The folder may be another repository's since it was last looked up (projectOfFolder): its former Project loses the Ask.
+        let former: string | null = null
+        if (info !== undefined && event.type === 'init') {
+          former = projectOfCwd.get(info.cwd) ?? null
+          projectOfCwd.delete(info.cwd)
+        }
         if (info !== undefined) projectOfSession.set(sessionId, projectOf(info.cwd))
         const projectId = projectOfSession.get(sessionId)
         if (event.type === 'state' && event.state === 'closed') {
@@ -406,6 +412,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         if (projectId === undefined) {
           if (!stopped) changed(null)
         } else tell(projectId)
+        if (former !== projectId) tell(former)
       }
 
       const onLine = (line: JournalEvent): void => {
