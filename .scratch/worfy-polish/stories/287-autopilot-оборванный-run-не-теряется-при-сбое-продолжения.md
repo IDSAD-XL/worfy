@@ -12,7 +12,7 @@ Discard, отказ после ожидания занятого Orchestrator-а
 
 ## 2. Ошибка продолжения оставляет Run оборванным
 
-Code: `src/main/autopilot/run.ts:2192-2198` · key lines: 2198
+Code: `src/main/autopilot/run.ts:2201-2207` · key lines: 2207
 
 ```ts
   private async continueByItself(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
@@ -32,7 +32,7 @@ Code: `src/main/autopilot/run.ts:2192-2198` · key lines: 2198
 
 ## 3. Отказ после ожидания помнит время и причину обрыва
 
-Code: `src/main/autopilot/run.ts:2435-2445` · key lines: 2436, 2443
+Code: `src/main/autopilot/run.ts:2448-2458` · key lines: 2449, 2456
 
 ```ts
     const cutAt = cut.checkpoint.cutOff ?? { after: 'crash' as const, at: new Date(run.startedAt).toISOString() }
@@ -56,7 +56,7 @@ Code: `src/main/autopilot/run.ts:2435-2445` · key lines: 2436, 2443
 
 ## 4. Выход приложения во время чтения отметок
 
-Code: `src/main/autopilot/run.ts:2536-2539` · key lines: 2537
+Code: `src/main/autopilot/run.ts:2549-2552` · key lines: 2550
 
 ```ts
       // The quit came while the marks were read or the journal was opened: nothing of the Run has gone.
@@ -73,10 +73,11 @@ Code: `src/main/autopilot/run.ts:2536-2539` · key lines: 2537
 
 ## 5. Сначала journal-ы всех проектов, потом одно ожидание
 
-Code: `src/main/autopilot/run.ts:2167-2174` · key lines: 2170, 2172
+Code: `src/main/autopilot/run.ts:2165-2173` · key lines: 2169, 2171
 
 ```ts
   async readCutOffs(projectIds: readonly string[]): Promise<void> {
+    this.atStart = new Set(projectIds)
     for (const projectId of projectIds) {
       // One that fails stops neither the others nor continueCutOff, which throws it.
       await this.look(projectId).catch(() => undefined)
@@ -113,6 +114,7 @@ export async function linkedMachinesMet(limitMs: number, link: MeetingLink = app
 - `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts test/unit/link-first-connection.test.ts` — exit 0, с `--repeats 9` тоже.
 - До правки 7 новых test-ов были красными, среди них второй пункт Ticket-а: дефект воспроизвёлся.
 - После review добавлены test-ы на второй перезапуск, на два проекта и на решение человека во время ожидания.
+- Снятие паузы в первые секунды тоже ждёт Linked machines; Run проекта, добавленного после запуска, виден с Resume и Discard.
 - Mutant-ы: по одному на каждое правило выше — все красные.
 - gate fast не запускался: полный run — CI.
 
@@ -120,8 +122,8 @@ export async function linkedMachinesMet(limitMs: number, link: MeetingLink = app
 
 ### 1. Почему отказ после ожидания не пишет `run-stopped`?
 Ответ: Journal без `run-stopped` — это оборванный Run, и Resume возможен; `continue-refused` говорит, с какого времени.
-Строки: `src/main/autopilot/run.ts:2435-2445`
+Строки: `src/main/autopilot/run.ts:2448-2458`
 
 ### 2. Почему journal-ы всех проектов читаются до ожидания Linked machines?
 Ответ: пока journal не прочитан, никто не знает об оборванном Run-е, и start человека прошёл бы мимо него.
-Строки: `src/main/autopilot/run.ts:2167-2174`
+Строки: `src/main/autopilot/run.ts:2165-2173`

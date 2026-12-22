@@ -48,7 +48,7 @@ async function endsTorn(file: string): Promise<boolean> {
 
 ## 4. Обход из audit 09 убран
 
-Code: `src/main/autopilot/run.ts:4618-4623` · key lines: 4620
+Code: `src/main/autopilot/run.ts:4631-4636` · key lines: 4633
 
 ```ts
       if (fields.kind !== 'run-stopped' && fields.kind !== 'run-suspended' && fields.kind !== 'continue-refused') return

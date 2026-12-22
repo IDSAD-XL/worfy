@@ -29,11 +29,11 @@ Source: review PR #3229 (audit-2026-12-21/09), 2026-12-22. Начинать по
 ## Готово, когда
 
 - [ ] Test: запись обрывается на половине строки, следующая `run-stopped` читается целиком, и после перезапуска Run остановлен.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · e7958c90badd9601f9b39ed4d469b779e3f947f4
 - [ ] Test: первая запись в новый файл и записи без сбоев не добавляют пустых строк.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-journal.test.ts --repeats 9` exit 0 · mac - · e7958c90badd9601f9b39ed4d469b779e3f947f4
 - [ ] Test порядка `start()` и `run-stopped` краснеет, когда порядок обратный.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · f1b13787fae7119a44fecaa1bf8dbf1dec516da3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart.test.ts --repeats 9` exit 0 · mac - · e7958c90badd9601f9b39ed4d469b779e3f947f4
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
