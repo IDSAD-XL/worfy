@@ -33,8 +33,10 @@ Source: [spec.md](../spec.md), раздел «Transcript-ы и usage», нахо
 - [ ] Contract test: worker, который загрузился и молчит дольше deadline, — вопрос получает ошибку, следующий вопрос
       идёт в новый worker, `local()` не вызывается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
 - [ ] Contract test: worker, который не может загрузиться, — индекс в main thread, сказано один раз (как сейчас).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts` exit 0 · mac - · a4b410540
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · cfb5edfc6dae60edb1edb33469e793cefc3e53b8
 - [ ] `docs/features/flight-recorder.md:380` верна без правки; gate fast зелёный.
 
 ## Тесты
