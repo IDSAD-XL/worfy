@@ -1,25 +1,26 @@
 // Settings → Integrations (src/renderer/settings/IntegrationsSection.tsx; worfy-integrations ticket 08, the review's
 // debts in ticket 09): while the Machine's list of Integrations is set aside as unreadable, the line of orphans and
 // Clean up wait, and a line says why, naming the file; an OAuth Integration that needs a sign-in has Sign in here too,
-// through a Project that uses it. main is replaced: what it answers is set by each test, and what it was asked recorded.
+// through a Project that uses it. The renderer's IPC client is the real one, over a fake preload: what main answers is
+// set by each test, and what it was asked recorded.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import IntegrationsSection from '../../src/renderer/settings/IntegrationsSection'
 import { flush } from './kit-window'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
-const main = vi.hoisted(() => ({ answers: {} as Record<string, Answer>, calls: [] as { channel: string; input: unknown }[] }))
-vi.mock('../../src/renderer/ipc', () => ({
+const main = { answers: {} as Record<string, Answer>, calls: [] as { channel: string; input: unknown }[] }
+const bridge = {
   invoke: (channel: string, input?: unknown) => {
     main.calls.push({ channel, input })
     return Promise.resolve(main.answers[channel] ?? { ok: false, error: `no answer for ${channel}` })
   },
-  subscribe: () => () => undefined,
-  windowMachine: () => null,
-}))
-
-const { default: IntegrationsSection } = await import('../../src/renderer/settings/IntegrationsSection')
+  on: () => 1,
+  off: () => undefined,
+} as unknown as WorfyBridge
 
 const oauth: Integration = {
   id: 'oooo0005',
@@ -34,8 +35,13 @@ const oauth: Integration = {
 beforeEach(() => {
   main.calls.length = 0
   main.answers = {}
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+  window.history.replaceState(null, '', '/')
+})
 
 describe('Settings → Integrations', () => {
   it('says why Clean up waits while the Machine`s list is set aside, naming the file', async () => {
@@ -133,5 +139,57 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     expect(main.calls.filter((call) => call.channel === 'integrations.setOnIn').map((call) => call.input)).toEqual([{ id: oauth.id, onIn: 'all' }])
     expect(main.calls.filter((call) => call.channel === 'integrations.setAccounts').map((call) => call.input)).toEqual([{ id: oauth.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] }])
     expect(screen.getByTestId('integration-accounts-hint')).toBeTruthy()
+  })
+})
+
+// worfy-polish ticket 320: the list is this Machine's in every window. Some of its calls are `project` channels, which a
+// window on a Linked machine sends there by themselves.
+describe('Settings → Integrations in a window on a Linked machine', () => {
+  it('every change goes to this Machine, whose Integrations the section lists; nothing reaches the Linked machine', async () => {
+    window.history.replaceState(null, '', '/?machine=22222222-2222-4222-8222-222222222222&project=alpha-0000000a')
+    const listed = {
+      items: [
+        { integration: oauth, status: { state: 'needs-sign-in' }, projects: [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }] },
+        { integration: { ...oauth, id: 'ssss0006', label: 'Jira — client B' }, status: { state: 'signed-in' }, projects: [] },
+      ],
+      dangling: [{ projectId: 'beta-0000000b', name: 'beta', count: 1 }],
+      setAside: null,
+      accounts: [
+        { id: 'claude-first', vendor: 'claude', label: 'Personal' },
+        { id: 'work-0000a1b2', vendor: 'claude', label: 'Work' },
+      ],
+    }
+    main.answers = {
+      'integrations.machine': { ok: true, value: listed },
+      'integrations.signIn': { ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } },
+      'integrations.setOnIn': { ok: true, value: { integration: oauth } },
+      'integrations.setAccounts': { ok: true, value: { integration: oauth } },
+      'integrations.signOut': { ok: true, value: { status: { state: 'needs-sign-in' } } },
+      'integrations.remove': { ok: true, value: { status: 'removed' } },
+      'integrations.cleanUp': { ok: true, value: { removed: 1 } },
+    }
+    render(<IntegrationsSection />)
+    await flush()
+    const press = async (name: string, at = 0): Promise<void> => {
+      fireEvent.click(screen.getAllByRole('button', { name })[at]!)
+      await flush()
+    }
+    await press('Sign in')
+    fireEvent.change(screen.getByLabelText(`On in: ${oauth.label}`), { target: { value: 'all' } })
+    await flush()
+    fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
+    await flush()
+    await press('Sign out', 1)
+    await press('Remove', 1)
+    await press('Clean up')
+    expect(main.calls.filter(({ channel }) => channel === 'linked.invoke').map(({ input }) => (input as { channel: string }).channel)).toEqual([])
+    expect(main.calls.filter(({ channel }) => channel !== 'integrations.machine')).toEqual([
+      { channel: 'integrations.signIn', input: { projectId: 'alpha-0000000a', id: oauth.id } },
+      { channel: 'integrations.setOnIn', input: { id: oauth.id, onIn: 'all' } },
+      { channel: 'integrations.setAccounts', input: { id: oauth.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] } },
+      { channel: 'integrations.signOut', input: { id: 'ssss0006' } },
+      { channel: 'integrations.remove', input: { id: 'ssss0006', confirmed: false } },
+      { channel: 'integrations.cleanUp', input: undefined },
+    ])
   })
 })

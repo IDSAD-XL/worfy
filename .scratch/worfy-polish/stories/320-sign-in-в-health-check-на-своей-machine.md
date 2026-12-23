@@ -101,9 +101,24 @@ Code: `src/renderer/shell/FirstRunChecks.tsx:540-552` · key lines: 545
 - Почему здесь: строка и её Project — этой Machine. Окну входа Canvas не нужен, поэтому отказывать незачем.
 - Без него: канал `integrations.signIn` идёт на Machine окна, где такой Integration нет.
 - Требование: [Что делаем](../issues/320-sign-in-в-health-check-на-своей-machine.md#что-делаем)
-- Риски и пробелы test-ов: такой же вызов в Settings → Integrations не исправлен, он вне Ticket-а и назван в «Итоге».
+- Риски и пробелы test-ов: настоящее окно входа не открывалось.
 
-## 6. Test: на другую Machine не ушло ничего
+## 6. Settings → Integrations: три действия над этой Machine
+
+Code: `src/renderer/settings/IntegrationsSection.tsx:93-94` · key lines: 93, 94
+
+```tsx
+  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invokeOn(null, 'integrations.setOnIn', { id, onIn }))
+  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invokeOn(null, 'integrations.setAccounts', { id, vendor, accounts: allowed }))
+```
+
+- Что делает: «On in» и «Accounts» меняются на этой Machine. Так же исправлен «Sign in» в этом файле.
+- Почему здесь: добавлено в PR по слову Orchestrator-а. Список раздела читается с этой Machine, а каналы этих трёх действий имеют доступ `project` и следуют за окном.
+- Без него: в окне на Linked machine «On in» и «Accounts» ушли бы на неё, хотя список показан свой.
+- Требование: [Что делаем](../issues/320-sign-in-в-health-check-на-своей-machine.md#что-делаем)
+- Риски и пробелы test-ов: test нажимает все шесть действий раздела и проверяет, что на другую Machine не ушло ничего.
+
+## 7. Test: на другую Machine не ушло ничего
 
 Code: `test/unit/settings-health.test.tsx:1363-1378` · key lines: 1372, 1373, 1374
 
@@ -132,15 +147,16 @@ Code: `test/unit/settings-health.test.tsx:1363-1378` · key lines: 1372, 1373, 1
 - Требование: [Готово, когда](../issues/320-sign-in-в-health-check-на-своей-machine.md#готово-когда)
 - Риски и пробелы test-ов: e2e с двумя Machine нет.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - Окно само не переключается на Project этой Machine: Ticket просит сказать, что сделать.
+- Раздел Integrations в настройках Project-а не тронут: он и должен следовать за Machine Project-а.
 - Вход в Codex не тронут: он идёт через канал этой Machine и открывается в браузере.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- Три изменённых файла test-ов с `--repeats 9` — exit 0. Test-ы First run, Health check и Settings → Vendors — exit 0.
-- 8 mutant-ов, по одному на правило, — каждый красный.
+- Четыре изменённых файла test-ов с `--repeats 9` — exit 0. Test-ы First run, Health check и Settings → Vendors — exit 0.
+- 11 mutant-ов, по одному на правило, — каждый красный.
 - `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя

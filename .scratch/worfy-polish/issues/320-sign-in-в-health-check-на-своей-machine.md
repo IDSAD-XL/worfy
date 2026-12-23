@@ -47,6 +47,10 @@ Source: чтение Linked machines на main `f936f05b8` агентом Orches
 - Подсказка Settings → Vendors «Run claude in a Terminal Node» в таком окне уточняет: «of a Project of this Machine».
 - Окно на своей Machine ведёт себя как раньше. Вход в Codex открывается в браузере этой Machine, его ошибка не касалась.
 
-Осталось вне Ticket-а: «Sign in» в Settings → Integrations (`src/renderer/settings/IntegrationsSection.tsx`) имеет ту же
-ошибку, что строка Integration в Health check. gate fast не запускался: полный run делает CI. Вход в настоящий `gh` и две
+- **Settings → Integrations** (добавлено по слову Orchestrator-а): список там этой Machine, а три действия в окне на Linked
+  machine уходили на неё — «Sign in», «On in» и «Accounts». Теперь все идут на эту Machine. Чтение списка, «Sign out»,
+  «Remove» и «Clean up» и раньше оставались здесь. Раздел Integrations в настройках Project-а не тронут: он следует за
+  Machine Project-а.
+
+gate fast не запускался: полный run делает CI. Вход в настоящий `gh` и две
 настоящие Machine не проверялись.
