@@ -154,7 +154,8 @@ ended in a failure gives the reason from its journal. Only a failure gives an As
 cancelled, interrupted or discarded, or that quitting worfy ended, nor one that ended with every Ticket done, no ready
 Wave, only blocked Tickets left, or the last Epic of a queue waiting for you. "Start again…" opens the Start Autopilot
 window over its Epic; Dismiss takes the Ask away for good, also after a restart of worfy, and so does the next
-run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue, also when it was cut off before it got its id. A Ticket
+run of the Project. A Session in error shows the error and a field. A Session a restart cut off has Continue, also when it was cut off before it got its id;
+a Node the user hid asks too, an archived one does not. A Ticket
 left over unknown side effects has "Checked, include". A paused Schedule's Resume opens the Schedules view.
 
 **A Product Session that waits** — its turn ended, none of its Subagents or background tasks is at work, and you have

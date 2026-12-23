@@ -30,12 +30,11 @@
 // the Session (Orchestrators.statusChanged).
 import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import { codexRequestWords } from '../../shared/agent/codex-request'
 import type { OpenRequestEvent } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
+import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
@@ -578,14 +577,35 @@ export async function continueAfterRestart(): Promise<void> {
     hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
     release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
-    readFile: textOf,
-    liveFile: (project) => join(project.dataDir, LIVE_SESSIONS_FILE),
+    // From the watcher, which reads each file before this run writes it (worfy-polish ticket 332).
+    before: (project) => {
+      let records: readonly LiveSession[] = []
+      tellLiveSessions((watcher) => {
+        records = watcher.before(project.id)
+      })
+      return records
+    },
+    decided: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.decided(projectId, nodeId)),
+    keep: (projectId, nodeId, turnTold) => tellLiveSessions((watcher) => watcher.keep(projectId, nodeId, turnTold)),
+    // From the watcher too: it follows every Session from the first, before this function is called.
+    worked: (_projectId, nodeId) => {
+      let found = false
+      tellLiveSessions((watcher) => {
+        found = watcher.worked(nodeId)
+      })
+      return found
+    },
+    replaced: (projectId, sessionId) => {
+      const session = sharedOrchestrators().liveSession(projectId)
+      return session !== null && (session.unattended || session.sdkId !== sessionId)
+    },
     ...restartCheckParts(claude),
     orchestrator: (projectId) => sharedOrchestrators().openSession(projectId),
     node: (projectId, nodeId, sessionId) => sharedNodeSessions().started(projectId, nodeId, sessionId),
     keptSession: (projectId, nodeId) => sharedNodeSessions().keptSessionOf(projectId, nodeId),
     interrupted: (projectId, nodeId, mark) => sharedNodeSessions().interrupted(projectId, nodeId, mark),
     noteContinued: (nodeId, at) => tellLiveSessions((live) => live.noteContinued(nodeId, at)),
+    notContinued: (nodeId, at) => tellLiveSessions((live) => live.notContinued(nodeId, at)),
     updatedAt: async () => {
       const text = await textOf(restartFile(updateDir()))
       const parsed = text === null ? null : restartRecordSchema.safeParse(JSON.parse(text))

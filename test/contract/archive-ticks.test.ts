@@ -44,6 +44,8 @@ class World {
   now = START
   settings: ArchiveSettings = { idleMs: 24 * HOUR, ticketDone: true }
   running = new Set<string>()
+  /** The Nodes on which a restart left something that waits for a person. */
+  waiting = new Set<string>()
   workflow: BindingWorkflow = { epics: ['e'], tickets: [1, 2, 3].map((num) => ({ epic: 'e', num, state: 'open', branch: null })) }
   stored = new Map<string, ManualBinding[]>()
   /** The worktrees of each Project outside its root, and whether git fails to list them. */
@@ -176,6 +178,7 @@ function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchive
       return (await registry.sessions(local(project.path))).history
     },
     running: () => world.running,
+    waiting: (projectId) => new Set([...world.waiting].filter((id) => id.startsWith(`session:${projectId}-`))),
     workflow: async (project) => {
       opened.push(project.id)
       return structuredClone(world.workflow)
@@ -297,6 +300,20 @@ describe('a tick runs only the Projects whose run can end otherwise', () => {
     expect(await tick()).toEqual([])
     world.running.clear()
     expect(await tick()).toEqual(['p0'])
+  })
+
+  it('a Node waited for a person after a restart and does not any more: the next tick runs that Project and takes it (worfy-polish ticket 332)', async () => {
+    const { world, machine, tick } = await settledQuiet()
+    world.waiting.add('session:p0-a')
+    expect(await tick()).toEqual(['p0'])
+    world.now += 30 * HOUR
+    await tick()
+    expect(['p0', 'p1'].flatMap((id) => archivedIds(machine, id))).toEqual(['session:p1-a'])
+    // While it waits it is not due, however old: the ticks after it pass the Project by.
+    expect(await tick()).toEqual([])
+    world.waiting.clear()
+    expect(await tick()).toEqual(['p0'])
+    expect(archivedIds(machine, 'p0')).toEqual(['session:p0-a'])
   })
 
   it('an archived Node whose Session comes back right after the run read the live Sessions: the next tick brings it back', async () => {

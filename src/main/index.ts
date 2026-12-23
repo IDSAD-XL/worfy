@@ -7,7 +7,7 @@ import { quitGraceChanged } from '../shared/ipc/quit-grace'
 import { updateChanged } from '../shared/ipc/update'
 import { prInboxNotifyOf, sessionArchiveOf } from '../shared/settings/app-settings'
 import { sharedOrchestratorContinue, startOrchestrators } from './agent/app-orchestrators'
-import { madeRegistry, sharedRegistry } from './agent/app-registry'
+import { madeRegistry, sharedLiveSessions, sharedRegistry } from './agent/app-registry'
 import { installLimitsRefresh } from './agent/limits-usage'
 import { pruneSessionStates } from './agent/session-states'
 import { setTurnCostSink } from './agent/turn-cost'
@@ -464,6 +464,8 @@ function installAutoArchive(): () => void {
     live: (project) => registry.live(local(project.path)),
     history: async (project) => (await registry.sessions(local(project.path))).history,
     running: () => new Set(sharedRegistry().list().filter((session) => session.state !== 'closed').flatMap((session) => (session.sdkSessionId === null ? [session.sessionId] : [session.sessionId, session.sdkSessionId]))),
+    // Read from live-sessions.json at the first question, so the first run knows them, before continuity.ts decides.
+    waiting: (projectId) => sharedLiveSessions().waitingNodes(projectId),
     workflow: async (project) => bindingWorkflowOf(await workflowHub.open(project.path, { id: ARCHIVE_WORKFLOW_SUBSCRIBER, send: () => undefined })),
     bindings: (project, sessionIds, workflow) => {
       vendorAsked.delete(project.id)
