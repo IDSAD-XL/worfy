@@ -337,6 +337,17 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
     await autopilot.forceStop(PROJECT)
   })
 
+  it('a click on Cancel right after the wait ended by itself is no Stop: the Run goes on after the quit', async () => {
+    const h = faultRun({ scripts: ['autopilot-limits', UNTIL_INTERRUPT], marks: 'claimed' })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().waitingFor === 'limits', 'the wait for the Limits')
+    // The timer's step is first in the run's order, the click's behind it.
+    h.clock.advanceTo(h.state().resumesAt!)
+    expect(await h.autopilot.cancelContinue(PROJECT)).toBe(false)
+    await leave(h)
+    expect(h.kinds(1).at(-1)).toBe('run-suspended')
+  })
+
   it('a Stop the quit overtakes while the Run waits for its Orchestrator: run-stopped start-cancelled', async () => {
     const h = faultRun(CLAIMED)
     const busy = vi.spyOn(h.orchestrators, 'busy').mockReturnValue({ turn: true, queued: 0, tasks: [] })
@@ -409,6 +420,51 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
     })
   }
 
+  it('a Stop while the Orchestrator of a continued Run opens and turns out busy: the stopped Run does not wait for it', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    await leave(h)
+    let fail: () => void = () => undefined
+    vi.spyOn(h.orchestrators, 'setUnattended').mockImplementationOnce(() => new Promise((_done, reject) => (fail = () => reject(new Error('busy')))))
+    const next = h.restartApp()
+    h.setMarks('none')
+    const goesOn = next.continueCutOff(PROJECT)
+    await until(() => vi.mocked(h.orchestrators.setUnattended).mock.calls.length > 0, 'the Orchestrator to open')
+    await next.stop(PROJECT)
+    const busy = vi.spyOn(h.orchestrators, 'busy').mockReturnValue({ turn: true, queued: 0, tasks: [] })
+    fail()
+    expect(await goesOn).toMatchObject({ status: 'stopped', reason: 'user-stop' })
+    busy.mockRestore()
+    expect(next.running(PROJECT)).toBe(false)
+    expect(h.kinds(1).at(-1)).toBe('run-stopped')
+  })
+
+  it('a Stop while a continued Run that has its Orchestrator writes its first lines: keep-awake is not held after it', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    await leave(h)
+    const awake: string[] = []
+    let asked = false
+    let answer: () => void = () => undefined
+    const deps = depsOf(h)
+    deps.keepAwake = () => ({ start: () => void awake.push('start'), stop: () => void awake.push('stop') })
+    deps.harnessDrift = () => {
+      asked = true
+      return new Promise((done) => (answer = () => done(null)))
+    }
+    const next = h.restartApp()
+    h.setMarks('none')
+    const goesOn = next.continueCutOff(PROJECT)
+    await until(() => asked && h.orchestrators.liveSession(PROJECT)?.unattended === true, 'the read of the Harness')
+    await next.stop(PROJECT)
+    answer()
+    expect(await goesOn).toMatchObject({ status: 'stopped', reason: 'user-stop' })
+    await settled()
+    expect(awake.filter((call) => call === 'start')).toHaveLength(awake.filter((call) => call === 'stop').length)
+    expect(h.orchestrators.liveSession(PROJECT)?.unattended ?? false).toBe(false)
+    expect(waveCommands(h)).toHaveLength(1)
+  })
+
   for (const end of ['Stop', 'quit'] as const) {
     it(`${end} once a continued Run has its Orchestrator and before its cycle begins: no wait and no Wave begins`, async () => {
       const h = faultRun({ scripts: ['autopilot-limits', UNTIL_INTERRUPT], marks: 'claimed' })
@@ -425,17 +481,16 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
         told?.(state)
         if (state.status !== 'running' || gone !== null) return
         if (end === 'Stop') gone = next.stop(PROJECT)
-        else {
-          next.suspendAll()
-          gone = next.recordQuit('quit')
-        }
+        else gone = Promise.resolve(next.suspendAll())
       }
       await next.continueCutOff(PROJECT)
       expect(gone).not.toBeNull()
       await gone
       await settled()
-      expect(next.running(PROJECT)).toBe(false)
+      // The quit may wait a minute for external calls before its last line: no timer runs meanwhile.
       expect(h.clock.pending()).toEqual([])
+      if (end === 'quit') await next.recordQuit('quit')
+      expect(next.running(PROJECT)).toBe(false)
       expect(waveCommands(h)).toHaveLength(1)
       expect(h.kinds(1).at(-1)).toBe(end === 'Stop' ? 'run-stopped' : 'run-suspended')
     })
