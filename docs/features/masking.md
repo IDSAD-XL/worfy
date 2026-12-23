@@ -108,9 +108,18 @@ The choice made on the shield, and «Send as is», hold until their message is s
 view, another Project and a restart of worfy, and go with it. The level, the categories and Detect only belong to the
 draft: when another Session takes the Node, its field has the text under the level it was written with. «Send as is»
 belongs to the Session it was made in, whose table knows the value: another Session keeps that placeholder closed. A field
-with nothing in it starts by the Project's settings in a new Session, and another Node never gets the choice. A send takes them out of the field at once, so a level chosen while
-the message is on its way is the next message's; a send that fails brings them back with the text. A side question
-(`/btw`) goes by them as a message does, without the line for the model.
+with nothing in it starts by the Project's settings in a new Session, and another Node never gets the choice. A side
+question (`/btw`) goes by them as a message does, without the line for the model. While the field is open, the shield
+follows the Project's settings as they are saved.
+
+A send takes the choice out of the field at once, so a level chosen while the message is on its way is the next
+message's. A send that fails brings the choice back with what comes back, and never opens what stands in the field by
+then:
+
+- The field is empty: the level comes back with the text or the file. A level the person chose there meanwhile stays.
+- A text or a file stands in it already: the message goes by a level that hides everything either of the two would hide,
+  the one the field has, chosen or the Project's, and the one that comes back.
+- Nothing comes back, as with a file whose view was left meanwhile or a message of comments alone: no level comes back.
 
 **Boundary hints in the field.** While the message's Masking turns a category on, a line under the attachments says
 what it does not check: «Images are not checked» for an image attached to the message, and «The agent reads @… itself, without

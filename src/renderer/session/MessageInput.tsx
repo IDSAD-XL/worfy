@@ -316,7 +316,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   // On a read-only screen (worfy-link ticket 25) the field is off as when no Session runs, and says why.
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
-  const masking = useInputMasking(sessionId, conversation ?? sessionId, draft, text === '' && chips.length === 0)
+  // A window on a Linked machine has no shield, and main there refuses a choice: it neither reads nor sends a kept one.
+  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : draft, { text: text !== '', files: chips.length > 0 })
   const preview = useMaskingPreview(sessionId, text, masking)
   // The masked piece whose menu is open; it closes when the piece leaves the field.
   const [piece, setPiece] = useState<MaskedPiece | null>(null)
@@ -462,7 +463,10 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     setSending(false)
     if (failure !== null) {
       // Not sent: the text and the attachments come back so nothing is lost, and their Masking choices with them.
-      taken.giveBack({ text: (draft === undefined ? (field.current?.value ?? '') : readDraft(draft)) === '', files: attached.length > 0 })
+      // The text goes into the draft, also with this field gone; the files had this field alone.
+      const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
+      const shown = field.current !== null
+      taken.giveBack({ text: message !== '' && typed === '', files: shown && attached.length > 0, stands: typed !== '' || (shown && chipsNow.current.length > 0) })
       setText((current) => (current === '' ? message : current))
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       changeChips((current) => [...attached, ...current])

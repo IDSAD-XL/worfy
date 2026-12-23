@@ -445,8 +445,10 @@ categories with their counts, Detect only and Preview for the model, and ends wi
 what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
 to this message only — its pastes, its send and the line for the model — and never change the Project's settings; from
 the send on, the field goes by the Project's settings again, and a level chosen while the message is on its way is the
-next message's. A send that fails brings the choices back with the text; a level chosen meanwhile stays, and when the
-next message is in the field already, only the level comes back, and only with attached files. The level and the
+next message's. A send that fails brings the choices back with the text or the files that come back, and none when neither
+does; a level chosen meanwhile in the empty field stays. When a text or a file stands in the field already, the level
+after it hides what either of the two hides, and Send as is of the message comes back with its text alone. The shield
+reads the Project's settings again when they are saved with the field open. The level and the
 placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
 worfy, and go when the draft does; the storage holds a level and placeholders, never a value. The level goes with the
 draft, or with a file in the field, to whichever Session the Node has next: after "New Orchestrator Session", and after a
@@ -461,7 +463,8 @@ a Session with another table (a fresh relaunch) opens nothing. "Always mask" put
 Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
-shield and pastes as before, and `agent.send` and `agent.sideQuestion` refuse its Masking choices. Session.send still masks the whole message,
+shield and pastes as before, neither reads nor sends a choice kept with a draft, and `agent.send` and
+`agent.sideQuestion` refuse its Masking choices. Session.send still masks the whole message,
 typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
 on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
 agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension

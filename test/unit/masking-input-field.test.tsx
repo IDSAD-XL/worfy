@@ -11,6 +11,8 @@
 // - The choices live with the draft (worfy-polish ticket 309): back with it in a field made again and after a restart,
 //   gone with it. The level goes with the draft to whichever Session the Node has next, Send as is stays of the Session
 //   it was made in. A send takes the ones it carries and leaves the next message's.
+//   One that fails gives its level back only with a text or a file that came back, and never opens what stands in the
+//   field by then. A window on a Linked machine has no choice; the shield follows the Project's settings as saved.
 // - Preview for the model shows main's answer for the field's text and choices.
 // - The boundary hints (ticket 09): the shield's menu says what Masking does not cover; a pasted image and a file named
 //   with `@` each get their line under the attachments.
@@ -31,12 +33,15 @@ const LOG = `2026-12-01 12:00:01 ERROR sync failed: token ${KEY} rejected for ${
 const DRAFT_KEY = 'chat:p-00000001/node-1'
 
 let project: ProjectMasking
+let nextId = 1
 let words: string[]
 let table: PlaceholderTable
 let sent: OutgoingMessage[]
 /** While set, main answers a paste only once it settles: the person types meanwhile. */
 let pasteHeld: Promise<void> | null = null
 const asked: string[] = []
+/** The handlers the fields put on the window's events, by the name of the channel; a handler goes with its field. */
+let heard: { id: number; channel: string; handler: (payload: unknown) => void }[] = []
 
 /** The text masked by `settings` into `into`, with the placeholders of `reveal` opened. */
 function masked(text: string, settings: MaskingSettings, into: PlaceholderTable, reveal: readonly string[] = []): string {
@@ -76,6 +81,7 @@ beforeEach(() => {
   vi.resetModules()
   localStorage.clear()
   asked.length = 0
+  heard = []
   sent = []
   pasteHeld = null
   project = { level: 'secrets', mode: 'mask' }
@@ -91,8 +97,14 @@ beforeEach(() => {
         return Promise.resolve({ ok: false, error: error instanceof Error ? error.message : String(error) })
       }
     },
-    on: () => 1,
-    off: () => undefined,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      const id = nextId++
+      heard.push({ id, channel, handler })
+      return id
+    },
+    off: (id: number) => {
+      heard = heard.filter((each) => each.id !== id)
+    },
   } as unknown as WorfyBridge
 })
 
@@ -110,10 +122,43 @@ interface Field {
   draft?: string
   /** While set, the sends are answered only once it settles. */
   until?: Promise<void>
+  /** The comments that go with the message. */
+  comments?: number
+  /** False: a window with no shield, on a Linked machine. */
+  shielded?: boolean
+}
+
+/** Main saved the settings of a Project: every window hears it. */
+async function settingsSaved() {
+  await act(async () => {
+    for (const each of heard.filter(({ channel }) => channel === 'projects.settings.changed')) each.handler({ id: 'p-00000001', settings: {} })
+  })
+}
+
+/** A promise the test settles itself: `settle()` answers the sends held by it. */
+function held() {
+  let release = () => undefined as void
+  const until = new Promise<void>((done) => {
+    release = done
+  })
+  const settle = () =>
+    act(async () => {
+      release()
+      await until
+    })
+  return { until, settle }
+}
+
+/** Pastes an image into `field`, and waits for its chip. */
+async function pasteImage(field: HTMLElement) {
+  await act(async () => {
+    fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+  })
+  await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
 }
 
 /** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
-async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', draft = DRAFT_KEY, until }: Field = {}) {
+async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', draft = DRAFT_KEY, until, comments = 0, shielded = true }: Field = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const { flushDrafts } = await import('../../src/renderer/session/drafts')
   const element = ({ sessionId, conversation }: Field) => (
@@ -124,6 +169,7 @@ async function mount(failures: (string | null)[] = [], { sessionId = 's', conver
       busy={false}
       history={[]}
       recipient={recipient}
+      comments={comments}
       onSend={async (message) => {
         sent.push(message)
         const answered = failures.shift() ?? null
@@ -136,7 +182,7 @@ async function mount(failures: (string | null)[] = [], { sessionId = 's', conver
   const view = render(element({ sessionId, ...(conversation === undefined ? {} : { conversation }) }))
   const field = within(view.container).getByRole('textbox', { name: `Message ${recipient}` }) as HTMLTextAreaElement
   // Ready once main answered: the shield shows.
-  await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
+  if (shielded) await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
   const paste = async (text: string) => {
     await act(async () => {
       fireEvent.paste(field, { clipboardData: { files: [], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') } })
@@ -686,6 +732,287 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     expect(shield()).toBe(BY_PROJECT)
     await send()
     expect(sent.map((each) => each.masking)).toEqual([undefined])
+  })
+})
+
+describe('a send that fails never weakens the Masking of what stands in the field (worfy-polish ticket 309)', () => {
+  const OFF = { level: 'off', mode: 'mask' } as const
+  const masking = () => sent.map((each) => each.masking)
+
+  it('a file sent at Off comes back under a text typed meanwhile by the Project: the text keeps the Project’s level', async () => {
+    project = { level: 'secretsContacts', mode: 'mask' }
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await pasteImage(field)
+    await send()
+    await type(`ask ${EMAIL}`)
+    await settle()
+    expect(shield()).toBe(BY_CHOICE)
+    await send()
+    expect(sent[1]?.attachments).toHaveLength(1)
+    expect(masking()).toEqual([{ override: OFF, reveal: [] }, undefined])
+  })
+
+  it('a file sent at a level that hides more brings it to the text typed meanwhile, chosen or by the Project', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await choose(0)
+    await type(`ask ${EMAIL}`)
+    await settle()
+    await send()
+    expect(masking()).toEqual([{ override: CONTACTS, reveal: [] }, { override: CONTACTS, reveal: [] }])
+  })
+
+  it('a file sent by the Project’s level comes back under a text typed at Off: the message goes by the Project again', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await pasteImage(field)
+    await send()
+    await choose(0)
+    await type(`the key ${KEY}`)
+    await settle()
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(masking()).toEqual([undefined, undefined])
+  })
+
+  it('two levels that each hide what the other does not: the message hides what either would', async () => {
+    project = { level: 'off', categories: { people: true }, mode: 'mask' }
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(1)
+    await pasteImage(field)
+    await send()
+    await type('ask Anna')
+    await settle()
+    await send()
+    expect(sent[1]?.masking?.override).toEqual({ level: 'off', categories: { secrets: true, finance: true, ownWords: true, people: true }, mode: 'mask' })
+  })
+
+  it('Detect only hides nothing: a file sent so does not open the text typed meanwhile', async () => {
+    localStorage.setItem(`worfy.draft:${DRAFT_KEY}`, 'see the file')
+    localStorage.setItem(MASKING_STORED, JSON.stringify({ sessionId: 's', conversation: 's', override: { level: 'allPersonal', mode: 'detect' }, reveal: [] }))
+    const { until, settle } = held()
+    const { field, type, send, shield } = await mount(['Session is not running'], { until })
+    await pasteImage(field)
+    await send()
+    await type(`the key ${KEY}`)
+    await settle()
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(masking()).toEqual([{ override: { level: 'allPersonal', mode: 'detect' }, reveal: [] }, undefined])
+  })
+
+  it('a file added meanwhile stands in the field as a text does: the text that comes back at Off does not open it', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await type(`ask ${EMAIL}`)
+    await send()
+    await pasteImage(field)
+    await settle()
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(masking()).toEqual([{ override: OFF, reveal: [] }, undefined])
+  })
+
+  it('so does a file in another field of the same draft', async () => {
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    const two = await mount([], { recipient: 'two' })
+    await one.choose(0)
+    await one.type(`ask ${EMAIL}`)
+    await one.send()
+    await pasteImage(two.field)
+    await settle()
+    expect(two.field.value).toBe(`ask ${EMAIL}`)
+    expect([one.shield(), two.shield()]).toEqual([BY_PROJECT, BY_PROJECT])
+  })
+
+  it('goes by the Project’s settings of now, not of when the message went', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await type(`ask Anna, ${EMAIL}`)
+    project = { level: 'allPersonal', mode: 'mask' }
+    await settingsSaved()
+    await settle()
+    expect(shield()).toBe('Masking: 0 masked, All personal')
+    await send()
+    expect(sent[1]?.masking).toBeUndefined()
+  })
+})
+
+describe('a send that fails gives its level back only with what came back (worfy-polish ticket 309)', () => {
+  it('a file that went with its view brings no level: an empty field starts by the Project, in the same Session and a new one', async () => {
+    const { until, settle } = held()
+    const first = await mount(['Session is not running'], { until })
+    await first.choose(0)
+    await pasteImage(first.field)
+    await first.send()
+    first.view.unmount()
+    const same = await mount()
+    const other = await mount([], { sessionId: 'other', recipient: 'other' })
+    await settle()
+    expect([same.shield(), other.shield()]).toEqual([BY_PROJECT, BY_PROJECT])
+    await other.type(`ask ${EMAIL}`)
+    expect([same.shield(), other.shield()]).toEqual([BY_PROJECT, BY_PROJECT])
+  })
+
+  it('a message of comments alone brings no level back', async () => {
+    const { until, settle } = held()
+    const { send, choose, shield } = await mount(['Session is not running'], { until, comments: 1 })
+    await choose(0)
+    await send()
+    expect(sent).toHaveLength(1)
+    await settle()
+    expect(shield()).toBe(BY_PROJECT)
+  })
+
+  it('a file back in the field keeps the level of the Session it was chosen in: the empty field of another starts by the Project', async () => {
+    const { until, settle } = held()
+    const { field, send, choose, shield, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await settle()
+    expect(shield()).toBe(BY_CHOICE)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('attachment-remove'))
+    })
+    expect(shield()).toBe(BY_CHOICE)
+    await become({ sessionId: 'other' })
+    expect(shield()).toBe(BY_PROJECT)
+  })
+
+  it('a file back in the open field another Session took meanwhile has its level there', async () => {
+    const { until, settle } = held()
+    const { field, send, choose, shield, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await become({ sessionId: 'other' })
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+    expect(shield()).toBe(BY_CHOICE)
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('a refusal that comes at once finds the field empty, whatever is drawn yet: the file and the text have their level back', async () => {
+    const { field, type, send, choose, shield } = await mount(['Session is not running'])
+    await choose(0)
+    await type(`ask ${EMAIL}`)
+    await pasteImage(field)
+    await send()
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    expect(shield()).toBe('Masking: 0 masked, Off')
+  })
+
+  it.each(['a text', 'a file'])('files back beside %s leave no trace: what the next Session writes into the emptied field goes by the Project', async (beside) => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield, become } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await pasteImage(field)
+    await send()
+    if (beside === 'a text') await type('the next one')
+    else await pasteImage(field)
+    await settle()
+    for (let left = screen.queryAllByTestId('attachment-remove').length; left > 0; left -= 1) {
+      await act(async () => {
+        fireEvent.click(screen.getAllByTestId('attachment-remove')[0]!)
+      })
+    }
+    await type('')
+    await choose(0)
+    await become({ sessionId: 'other' })
+    await type(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_PROJECT)
+  })
+
+  it('a view left just as the refusal of its file comes leaves the level to its own Session: another one starts by the Project', async () => {
+    const { readDraftMasking } = await import('../../src/renderer/session/drafts')
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    const other = await mount([], { recipient: 'other', sessionId: 'other' })
+    await one.choose(0)
+    await pasteImage(one.field)
+    await one.send()
+    await act(async () => {
+      release()
+      // Up to the refusal, and no further: the file is not drawn yet.
+      for (let turn = 0; turn < 50 && readDraftMasking(DRAFT_KEY) === null; turn += 1) await Promise.resolve()
+      one.view.unmount()
+    })
+    expect(readDraftMasking(DRAFT_KEY)?.override).toEqual({ level: 'off', mode: 'mask' })
+    expect(other.shield()).toBe(BY_PROJECT)
+  })
+
+  it('a level chosen meanwhile in an empty field another Session took is not the text’s that comes back', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await type(`ask ${EMAIL}`)
+    await send()
+    await choose(0)
+    await become({ sessionId: 'other' })
+    await settle()
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+})
+
+describe('a window on a Linked machine (worfy-polish ticket 309)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('neither reads nor sends a kept choice: there is no shield there, and main refuses it', async () => {
+    localStorage.setItem(`worfy.draft:${DRAFT_KEY}`, 'typed before')
+    localStorage.setItem(MASKING_STORED, JSON.stringify({ sessionId: 's', conversation: 's', override: CONTACTS, reveal: ['‹API_KEY_1›'] }))
+    window.history.replaceState(null, '', '/?machine=machine-a')
+    const { field, send } = await mount([], { shielded: false })
+    expect(field.value).toBe('typed before')
+    expect(screen.queryByTestId('masking-shield')).toBeNull()
+    await send()
+    expect(sent.map((each) => [each.text, each.masking])).toEqual([['typed before', undefined]])
+  })
+})
+
+describe('the Project’s settings saved while the field is open (worfy-polish ticket 309)', () => {
+  it('the shield and the preview follow them; the level chosen for the message stays; a closed field listens no more', async () => {
+    const { type, shield, choose, view } = await mount()
+    await type(`ask ${EMAIL}`)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('masking-shield'))
+    })
+    await act(async () => {
+      fireEvent.click(within(await screen.findByTestId('masking-menu')).getByRole('checkbox', { name: 'Preview for the model' }))
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('masking-shield'))
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('masking-preview-text').textContent).toContain(EMAIL))
+    expect(shield()).toBe(BY_PROJECT)
+    project = { level: 'secretsContacts', mode: 'mask' }
+    await settingsSaved()
+    await vi.waitFor(() => expect(shield()).toBe(BY_CHOICE))
+    await vi.waitFor(() => expect(screen.getByTestId('masking-preview-text').textContent).toContain('‹EMAIL_1›'))
+    await choose(0)
+    project = { level: 'secrets', mode: 'mask' }
+    await settingsSaved()
+    expect(shield()).toBe('Masking: 0 masked, Off')
+    view.unmount()
+    expect(heard.filter(({ channel }) => channel === 'projects.settings.changed')).toEqual([])
   })
 })
 
