@@ -385,6 +385,8 @@ describe('the state of the Terminal, from the sequences with the nonce', () => {
     }
     const cases = {
       'one line': () => t.run(' echo made-up-secret'),
+      // Ctrl+V puts the tab itself into the line; alone the key completes.
+      'a tab': () => t.run('\x16\techo made-up-secret'),
       'a here-doc': async () => {
         await begin(' cat <<END')
         t.type('made-up-secret 1\rmade-up-secret 2\r')
@@ -471,13 +473,15 @@ describe('the state of the Terminal, from the sequences with the nonce', () => {
     await t.run(' zshaddhistory_functions=()')
     await t.run('echo public')
     await t.run(' echo made-up-secret')
+    await t.run('\x16\techo made-up-secret')
     expect(t.state()?.commands).toEqual(['echo public'])
     expect(linesSent(t.text())).toHaveLength(1)
   })
 
   it("global aliases of the user (`alias -g C='| wc -l'`) are not put into worfy's scripts, and go on working at the prompt", async () => {
     // One-letter names, and words the scripts have as arguments.
-    const names = ['A', 'B', 'C', 'D', 'E', 'P', 'suggestion', 'status', 'bye', 'precmd', 'preexec']
+    // The last ones are the words that turn aliases off and on again.
+    const names = ['A', 'B', 'C', 'D', 'E', 'P', 'suggestion', 'status', 'bye', 'precmd', 'preexec', 'aliases', 'setopt', 'unsetopt', 'source', 'unset']
     await userFiles({ '.zshrc': `PS1='zle%# '\n${names.map((name) => `alias -g ${name}='| wc -l'`).join('\n')}` })
     const { open } = await start()
     const t = await open()
@@ -490,6 +494,8 @@ describe('the state of the Terminal, from the sequences with the nonce', () => {
     expect((await t.run('false')).exitCode).toBe(1)
     await t.run('echo two C')
     expect(t.state()?.lastOutput).toMatch(/^\s*1\r\n/)
+    await t.run('echo "left:${(k)parameters[(I)__worfy_(aliases|rc_*)]}."')
+    expect(t.state()?.lastOutput).toMatch(/^left:\.\r\n/)
   })
 
   it('aliases the user turned off stay off', async () => {

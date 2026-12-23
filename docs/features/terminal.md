@@ -103,10 +103,11 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   worfy. The files there read the user's own startup files, unchanged, and then load worfy's script. The script prints
   OSC 633 sequences, the format of VS Code's shell integration, which say where the prompt is, which command runs, in
   which folder and how it ended. Unlike VS Code, every sequence carries a nonce that programs in the shell do not know, so
-  they cannot forge the end of a command. A command that starts with a space gets no command text, for none of its lines and
-  also with `setopt hist_reduce_blanks`, which cuts that space from the history. worfy's script is read with aliases off, so a
-  global alias of the user cannot change it. The history stays in the user's file, and a zsh started inside the Terminal runs
-  without worfy. Other shells run without any integration.
+  they cannot forge the end of a command. A command that starts with a space or a tab gets no command text, for none of its
+  lines and also with `setopt hist_reduce_blanks`, which cuts that blank from the history. worfy's script is read with aliases
+  off, so global aliases of the user stay out of it, except in its few command substitutions, which zsh parses as they run. The
+  history stays in the user's file, and a zsh started inside the Terminal runs without worfy. Other shells run without any
+  integration.
 
 #### Windows
 
@@ -223,8 +224,8 @@ editor of zsh draws the grey text.
   shown only if it starts with what was typed. Typing cancels the question, and a late answer is not shown.
 
 The model is not asked about an empty line, a line that starts with a space, a line that starts with `# `, a line worfy
-inserted or a line taken from a Suggestion, until the user changes it. When the first line of a command starts with a space,
-the model is not asked about its next lines either, such as the body of a here-doc.
+inserted or a line taken from a Suggestion, until the user changes it. When the first line of a command starts with a space
+or a tab, the model is not asked about its next lines either, such as the body of a here-doc.
 
 | Key | Effect |
 |---|---|

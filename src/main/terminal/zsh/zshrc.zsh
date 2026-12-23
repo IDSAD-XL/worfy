@@ -20,11 +20,12 @@ fi
 if [[ -n $__worfy_nonce && -f $__worfy_dir/integration.zsh ]]; then
   # Read with aliases off: zsh puts an alias in as it reads a script, and a global one (`alias -g
   # C='| wc -l'`) stands for any word that is not quoted, an argument too. The user's option comes
-  # back whatever happens, Ctrl+C while the scripts are read included.
-  [[ -o aliases ]] && __worfy_aliases=1 || __worfy_aliases=0
-  builtin unsetopt aliases
+  # back whatever happens, Ctrl+C while the scripts are read included. zsh reads this whole `if` with
+  # the aliases still on, so the words that turn them off and on again are quoted.
+  [[ -o 'aliases' ]] && __worfy_aliases=1 || __worfy_aliases=0
+  builtin 'unsetopt' 'aliases'
   {
-    builtin source "$__worfy_dir/integration.zsh"
+    builtin 'source' "$__worfy_dir/integration.zsh"
     # Read at the top level, as the user's files are: a script's `typeset` makes a global, not a local.
     () {
       builtin emulate -L zsh
@@ -32,11 +33,11 @@ if [[ -n $__worfy_nonce && -f $__worfy_dir/integration.zsh ]]; then
       __worfy_rc_scripts=("$__worfy_dir"/rc.d/*.zsh(N))
     }
     for __worfy_rc_script in "${__worfy_rc_scripts[@]}"; do
-      builtin source "$__worfy_rc_script"
+      builtin 'source' "$__worfy_rc_script"
     done
   } always {
-    (( __worfy_aliases )) && builtin setopt aliases
-    builtin unset __worfy_rc_script __worfy_rc_scripts __worfy_aliases
+    (( __worfy_aliases )) && builtin 'setopt' 'aliases'
+    builtin 'unset' __worfy_rc_script __worfy_rc_scripts __worfy_aliases
   }
   # Scripts of rc.d/ may add their own precmd hooks: worfy's comes last (integration.zsh).
   (( ${+functions[__worfy_precmd_last]} )) && __worfy_precmd_last

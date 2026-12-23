@@ -10,7 +10,7 @@
 #
 # Unlike VS Code, every sequence ends with the nonce of this shell (;<nonce>): a program run in the
 # Terminal does not know it, so it cannot forge one. A command that starts with a space gets C and D
-# but no E: none of its lines reaches worfy (zsh's HIST_IGNORE_SPACE convention).
+# but no E: none of its lines reaches worfy (zsh's HIST_IGNORE_SPACE convention; a tab counts too).
 
 builtin autoload -Uz add-zsh-hook
 
@@ -68,7 +68,7 @@ __worfy_precmd_last() {
 # has cut the space at the start. Status 0: whether the line is saved is not worfy's to say.
 __worfy_zshaddhistory() {
   builtin emulate -L zsh
-  [[ $1 == ' '* ]] && __worfy_private=1 || __worfy_private=0
+  [[ $1 == [[:blank:]]* ]] && __worfy_private=1 || __worfy_private=0
   builtin return 0
 }
 
@@ -92,7 +92,7 @@ __worfy_preexec() {
   PS1=${PS1//"$__worfy_prompt_start"/}
   PS1=${PS1//"$__worfy_prompt_end"/}
   __worfy_executed=1
-  if (( ! __worfy_private )) && [[ $1 != ' '* ]]; then
+  if (( ! __worfy_private )) && [[ $1 != [[:blank:]]* ]]; then
     __worfy_escape "$1"
     __worfy_osc "E;$__worfy_escaped"
   fi

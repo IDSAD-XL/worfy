@@ -236,11 +236,11 @@ _worfy_assist_cancel() {
 }
 
 # A command that starts with a space never leaves the shell (zsh's HIST_IGNORE_SPACE convention), and
-# neither do its next lines: the body of a here-doc, the rest of a quote. PREBUFFER is the lines of
+# neither do its next lines: the body of a here-doc, the rest of a quote. A tab counts too. PREBUFFER is the lines of
 # the command before the one that is edited, as they were typed; it is empty on the first line.
 _worfy_assist_private() {
   builtin emulate -L zsh
-  [[ $1 == ' '* || $PREBUFFER == ' '* ]]
+  [[ $1 == [[:blank:]]* || $PREBUFFER == [[:blank:]]* ]]
 }
 
 _worfy_assist_ask() {
