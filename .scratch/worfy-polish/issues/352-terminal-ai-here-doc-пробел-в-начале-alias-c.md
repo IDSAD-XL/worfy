@@ -34,8 +34,10 @@ Source: чтение `src/main/terminal/zsh/` на main `2fa900806`, 2026-12-24;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-request.test.ts` exit 0 · mac - · a9951f8ec2b8864b965e64f770e49bf513d126d8
 - [x] Test: продолжение команды с пробелом в начале не уходит; с `hist_reduce_blanks` её текста нет ни в контексте, ни в Next command; следующая команда видна.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-ai-suggest.test.ts test/contract/terminal-ai-next-command.test.ts test/contract/terminal-ai-zle.test.ts` exit 0 · mac - · a9951f8ec2b8864b965e64f770e49bf513d126d8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts test/contract/terminal-ai-suggest.test.ts` exit 0 · mac - · 3e6da1eed6bbd1342da530d67eca101ee482298f
 - [x] Test: с глобальными alias-ами `C`, `E`, `D` старт и конец команды доходят до worfy, вывод без лишнего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts` exit 0 · mac - · a9951f8ec2b8864b965e64f770e49bf513d126d8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-shell-integration.test.ts` exit 0 · mac - · 3e6da1eed6bbd1342da530d67eca101ee482298f
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · a9951f8ec2b8864b965e64f770e49bf513d126d8
 - [ ] CI PR-а зелёный.
@@ -58,11 +60,15 @@ Source: чтение `src/main/terminal/zsh/` на main `2fa900806`, 2026-12-24;
 - **Строки продолжения** смотрят на `PREBUFFER`, строки команды до текущей: here-doc из любого числа строк его не теряет, после Ctrl+C он пуст.
 - **Alias-ы: не кавычки, а чтение с выключенными alias-ами** (`zshrc.zsh`), это отступление от «Что делаем». Глобальный alias раскрывает любое
   слово без кавычек (`suggestion`, `bye`, `precmd`), а не только `C`; кавычки пришлось бы ставить в каждой строке и помнить о них дальше.
-  Настройка пользователя возвращается сразу после чтения, и после Ctrl+C во время него тоже.
+  Настройка пользователя возвращается сразу после чтения, и после Ctrl+C во время него тоже. Слова, которые выключают и включают
+  alias-ы, стоят в кавычках: zsh разбирает этот блок целиком, пока alias-ы ещё включены.
+- **Tab в начале строки** значит то же, что пробел, как и в main (`isPrivateLine`).
 
-**Остаётся.** Команда с пробелом, взятая из истории стрелкой при `hist_reduce_blanks`, приходит уже без пробела, и если его не набрать, она
+**Остаётся.** Если `zshaddhistory` самого пользователя кончается ошибкой, zsh не вызывает hook worfy: при `hist_reduce_blanks` пробел
+тогда не виден, и текст команды уходит в контекст. То же, если пользователь очистил `zshaddhistory_functions`. Слова внутри `$(…)` и `<(…)` в script-ах worfy zsh разбирает
+при выполнении, и глобальный alias с таким именем их ещё раскроет. Команда с пробелом, взятая из истории стрелкой при `hist_reduce_blanks`, приходит уже без пробела, и если его не набрать, она
 обычная. Команда, где пробел стоит только со второй строки, тоже обычная: правило смотрит на первую. Поздняя Suggestion поверх строки, найденной Ctrl+R
 (мелочь из той же проверки), не входит в этот ticket.
 
-Проверка: новые test-ы по 10 повторов, exit 0; 13 mutant-ов, все красные. gate fast не запускался: полный run делает CI. На Linux
+Проверка: новые test-ы по 10 повторов, exit 0; 13 mutant-ов и ещё 9 после review, все красные. gate fast не запускался: полный run делает CI. На Linux
 здесь не проверялось; на Windows zsh нет, и test-ы там пропускаются.

@@ -16,16 +16,16 @@ Code: `src/main/terminal/zsh/integration.zsh:69-73` · key lines: 71
 ```zsh
 __worfy_zshaddhistory() {
   builtin emulate -L zsh
-  [[ $1 == ' '* ]] && __worfy_private=1 || __worfy_private=0
+  [[ $1 == [[:blank:]]* ]] && __worfy_private=1 || __worfy_private=0
   builtin return 0
 }
 ```
 
-- Что делает: запоминает, начиналась ли команда с пробела. `$1` здесь — все её строки, как они набраны.
+- Что делает: запоминает, начиналась ли команда с пробела или tab-а. `$1` здесь — все её строки, как они набраны.
 - Почему здесь: ticket велит помнить набранное до того, как zsh изменит строку; preexec получает строку уже из истории.
 - Без него: при `hist_reduce_blanks` текст команды уходит в контекст модели.
 - Требование: [Что делаем](../issues/352-terminal-ai-here-doc-пробел-в-начале-alias-c.md#что-делаем)
-- Риски и пробелы test-ов: команду из истории, где пробел уже срезан, правило считает обычной.
+- Риски и пробелы test-ов: команду из истории, где пробел уже срезан, правило считает обычной. Если `zshaddhistory` пользователя кончается ошибкой, zsh этот hook не вызывает.
 
 ## 3. Команда без текста и сброс признака
 
@@ -37,7 +37,7 @@ __worfy_preexec() {
   PS1=${PS1//"$__worfy_prompt_start"/}
   PS1=${PS1//"$__worfy_prompt_end"/}
   __worfy_executed=1
-  if (( ! __worfy_private )) && [[ $1 != ' '* ]]; then
+  if (( ! __worfy_private )) && [[ $1 != [[:blank:]]* ]]; then
     __worfy_escape "$1"
     __worfy_osc "E;$__worfy_escaped"
   fi
@@ -58,7 +58,7 @@ Code: `src/main/terminal/zsh/rc.d/10-assist.zsh:241-249` · key lines: 243, 248
 ```zsh
 _worfy_assist_private() {
   builtin emulate -L zsh
-  [[ $1 == ' '* || $PREBUFFER == ' '* ]]
+  [[ $1 == [[:blank:]]* || $PREBUFFER == [[:blank:]]* ]]
 }
 
 _worfy_assist_ask() {
@@ -95,13 +95,13 @@ _worfy_request_ask() {
 
 ## 6. Script-ы читаются с выключенными alias-ами
 
-Code: `src/main/terminal/zsh/zshrc.zsh:24-40` · key lines: 25, 38
+Code: `src/main/terminal/zsh/zshrc.zsh:25-41` · key lines: 26, 39
 
 ```zsh
-  [[ -o aliases ]] && __worfy_aliases=1 || __worfy_aliases=0
-  builtin unsetopt aliases
+  [[ -o 'aliases' ]] && __worfy_aliases=1 || __worfy_aliases=0
+  builtin 'unsetopt' 'aliases'
   {
-    builtin source "$__worfy_dir/integration.zsh"
+    builtin 'source' "$__worfy_dir/integration.zsh"
     # Read at the top level, as the user's files are: a script's `typeset` makes a global, not a local.
     () {
       builtin emulate -L zsh
@@ -109,19 +109,19 @@ Code: `src/main/terminal/zsh/zshrc.zsh:24-40` · key lines: 25, 38
       __worfy_rc_scripts=("$__worfy_dir"/rc.d/*.zsh(N))
     }
     for __worfy_rc_script in "${__worfy_rc_scripts[@]}"; do
-      builtin source "$__worfy_rc_script"
+      builtin 'source' "$__worfy_rc_script"
     done
   } always {
-    (( __worfy_aliases )) && builtin setopt aliases
-    builtin unset __worfy_rc_script __worfy_rc_scripts __worfy_aliases
+    (( __worfy_aliases )) && builtin 'setopt' 'aliases'
+    builtin 'unset' __worfy_rc_script __worfy_rc_scripts __worfy_aliases
   }
 ```
 
-- Что делает: выключает alias-ы на время чтения файлов worfy и возвращает настройку пользователя.
+- Что делает: выключает alias-ы на время чтения файлов worfy и возвращает настройку пользователя. Слова самого переключения в кавычках: блок разбирается при включённых alias-ах.
 - Почему здесь: zsh подставляет alias при чтении script-а. Ticket просил кавычки; этот способ закрывает все слова сразу, причина записана в «Итог».
 - Без него: `__worfy_osc C` превращается в `__worfy_osc | wc -l`, и worfy не узнаёт о старте команды.
 - Требование: [Что делаем](../issues/352-terminal-ai-here-doc-пробел-в-начале-alias-c.md#что-делаем)
-- Риски и пробелы test-ов: возврат настройки после Ctrl+C проверен руками на настоящем zsh, отдельного test-а нет.
+- Риски и пробелы test-ов: возврат настройки после Ctrl+C проверен руками на настоящем zsh, отдельного test-а нет. Слова внутри `$(…)` и `<(…)` zsh разбирает при выполнении, alias там ещё сработает.
 
 ## 7. Что сознательно не меняли
 
@@ -131,7 +131,7 @@ Code: `src/main/terminal/zsh/zshrc.zsh:24-40` · key lines: 25, 38
 ## 8. Как проверено
 
 - Test-ы на настоящем zsh с временным HOME: `terminal-shell-integration`, `terminal-ai-zle`, `-suggest`, `-next-command`, `-request`, exit 0. Новые с `--repeats 9`, exit 0.
-- 13 mutant-ов, все красные.
+- 13 mutant-ов и ещё 9 после review, все красные.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
@@ -146,4 +146,4 @@ Code: `src/main/terminal/zsh/zshrc.zsh:24-40` · key lines: 25, 38
 
 ### 3. Почему возврат alias-ов стоит в блоке always?
 Ответ: прерывание во время чтения бросает остаток файла. Без always пользователь остался бы в shell без своих alias-ов.
-Строки: `src/main/terminal/zsh/zshrc.zsh:37-40`
+Строки: `src/main/terminal/zsh/zshrc.zsh:38-41`
