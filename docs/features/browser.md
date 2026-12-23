@@ -151,6 +151,13 @@ logs start at the Session's first call on a page, and a woken or moved page star
 seconds for a window to draw the page. A click or a typing waits 300 ms for a navigation it may have started. A load is
 waited for at most 20 seconds, and one command to the page gets 20 seconds.
 
+**A page that is still loading.** When a call of a Session started a navigation and its page did not come within these
+20 seconds, `browser_read` and `browser_screenshot` begin with a note: the page is still loading, and what they show may
+still be the page before it. In `browser_read` the note counts in the 60,000 characters. The note goes once the main
+frame shows a new document, whoever asked for it, or the navigation ends without one, as after an error or a cancel. It
+also goes when DevTools takes the page, because worfy cannot see what loads then, and when the page is closed, moves to
+another window or goes to sleep. A navigation that the user or the page itself starts makes no note.
+
 **A `browser_open` that fails.** What becomes of the new Browser depends on how far it got:
 
 - The attempt ended with an error and no page of a site, for example because the address refused the connection, or no

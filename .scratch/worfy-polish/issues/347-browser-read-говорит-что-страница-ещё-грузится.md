@@ -1,7 +1,8 @@
 # 347 — Browser: browser_read и browser_screenshot говорят, что страница ещё грузится
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T23:00Z
+Branch: worfy-polish/347
 Blocked by: 345
 Source: review тикета 345 (правдивые ответы `browser_open`), round 2, три замечания уровня low, 2026-12-24
 

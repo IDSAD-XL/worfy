@@ -76,9 +76,12 @@ class FakePage implements CdpContents {
   /**
    * The site does not answer: a navigation fails as Chromium reports it. `error page` — the failed
    * address is then the page's own, as Chromium's error page has it; `blank` — the page stays as it was.
-   * `silent` — nothing comes at all: the navigation is still under way, on the address it goes to.
+   * `silent` — nothing comes at all: the navigation is still under way, on the address it goes to,
+   * until the test ends it (siteAnswers, navigationFails) or the page goes away.
    */
   unreachable: 'error page' | 'blank' | 'silent' | null = null
+  /** The navigation of a `silent` site that has not ended: its answer to Page.navigate. */
+  private underway: { resolve: (answer: unknown) => void; reject: (error: Error) => void } | null = null
   /** The accessibility tree of the page; a short one of a button and a field by default. */
   tree: unknown[] | null = null
 
@@ -124,14 +127,38 @@ class FakePage implements CdpContents {
   /** The debugger is taken away, as when the user opens the page's DevTools. */
   detach(): void {
     this.attached = false
+    this.dropUnderway()
     this.fire('debugger:detach')
   }
   /** An input event as Electron's `input-event` reports it. */
   input(type: CdpInputEvent['type']): void {
     this.fire('input-event', {}, { type })
   }
+  /** Page.navigate itself fails; Electron fails every command without an answer when the debugger loses its page. */
+  dropUnderway(why = 'target closed while handling command'): void {
+    this.underway?.reject(new Error(why))
+    this.underway = null
+  }
+  /** The main frame goes to a new document at its address. */
+  commit(): void {
+    this.emit('Page.frameNavigated', { frame: { id: 'main', loaderId: 'l1', url: this.url } })
+  }
+  /**
+   * The `silent` site answered: Chromium answers Page.navigate, and the new document comes with
+   * `commit`. With `loader` false the navigation stayed inside the document, and none comes.
+   */
+  siteAnswers(loader = true): void {
+    this.underway?.resolve({ frameId: 'main', ...(loader ? { loaderId: 'l1' } : {}) })
+    this.underway = null
+  }
+  /** The navigation to the `silent` site failed, or another one took its place. */
+  navigationFails(errorText = 'net::ERR_ABORTED'): void {
+    this.underway?.resolve({ frameId: 'main', loaderId: 'l1', errorText })
+    this.underway = null
+  }
   close(): void {
     this.destroyed = true
+    this.dropUnderway()
     this.fire('destroyed')
   }
   commands(method: string): Record<string, unknown>[] {
@@ -151,7 +178,10 @@ class FakePage implements CdpContents {
     for (let wait = 0; wait < 100; wait += 1) {
       const answer = this.sent.slice(before).find((each) => each.params.requestId === requestId)
       if (answer?.method === 'Fetch.continueRequest') {
-        if (frameId === 'main' && commits) this.url = url
+        if (frameId === 'main' && commits) {
+          this.url = url
+          this.commit()
+        }
         return 'continued'
       }
       if (answer?.method === 'Fetch.failRequest') return 'failed'
@@ -174,7 +204,14 @@ class FakePage implements CdpContents {
         const target = String(params.url)
         if (this.unreachable !== null) {
           if (this.unreachable !== 'blank') this.url = target
-          if (this.unreachable === 'silent') return new Promise(() => undefined)
+          if (this.unreachable === 'silent') {
+            // A new navigation takes the place of the one under way, which then fails.
+            this.navigationFails()
+            return new Promise((resolve, reject) => {
+              if (this.destroyed) reject(new Error('target closed while handling command'))
+              else this.underway = { resolve, reject }
+            })
+          }
           return { frameId: 'main', loaderId: 'l1', errorText: 'net::ERR_CONNECTION_REFUSED' }
         }
         this.emit('Page.frameStartedLoading', { frameId: 'main' })
@@ -226,7 +263,8 @@ class FakePage implements CdpContents {
           const target = [...this.elements.values()].find((each) => each.navigatesTo !== undefined)?.navigatesTo
           if (target !== undefined) {
             this.emit('Page.frameStartedLoading', { frameId: 'main' })
-            void this.pauseRequest(target).then(() => this.emit('Page.frameStoppedLoading', { frameId: 'main' }))
+            if (this.unreachable === 'silent') void this.pauseRequest(target, 'main', { commits: false })
+            else void this.pauseRequest(target).then(() => this.emit('Page.frameStoppedLoading', { frameId: 'main' }))
           }
         }
         return {}
@@ -516,6 +554,18 @@ describe('browser_open', () => {
   })
 })
 
+/** The answer of `call`, which waits out the time limit of 20 s on a fake clock. */
+async function afterLimit<T>(call: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const answer = call()
+    await vi.advanceTimersByTimeAsync(20_500)
+    return await answer
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('a browser_open that fails (worfy-polish ticket 345)', () => {
   const open = (rpc: Rpc) => rpc.call('browser_open', { profile: 'admin-aaaaaa', url: `${SITE}/` })
   const liveIds = () => live.lives(PROJECT).filter((life) => life.live).map((life) => life.nodeId)
@@ -575,7 +625,53 @@ describe('a browser_open that fails (worfy-polish ticket 345)', () => {
     expect(liveIds()).toEqual(browserNodes().map((node) => node.id))
     expect(refused(await open(rpc))).toMatch(/^All Live Browsers are busy/)
     // The site answered meanwhile: the Session reads the page in the Browser the answer named.
-    expect(textOf(await rpc.call('browser_read', { id: browserNodes()[0]!.id }))).toContain(`${SITE}/`)
+    const { id } = browserNodes()[0]!
+    const page = pages.get(id)!
+    page.siteAnswers()
+    page.commit()
+    page.respond(200)
+    expect(textOf(await rpc.call('browser_read', { id })).split('\n')).toEqual([`Page: Fixture — ${SITE}/`, '- button "Save" [ref=12]', '- textbox "Email" value="a@b.c" [ref=13]'])
+  })
+
+  it('leaves no Browser when its page did not take the first command in time: no address was asked, so nothing is still loading', async () => {
+    const rpc = await connect()
+    onDrawn = (page) => {
+      const answer = page.debugger.sendCommand
+      page.debugger.sendCommand = (method, params) => (method === 'Page.enable' ? new Promise(() => undefined) : answer(method, params))
+    }
+    const text = await afterLimit(() => open(rpc))
+    expect(refused(text)).toBe('No Browser was opened. Page.enable did not answer within 20 s. To try again, call browser_open.')
+    expect(browserNodes()).toEqual([])
+    expect(live.lives(PROJECT)).toEqual([])
+  })
+
+  it.each([
+    ['right before the navigation', 'Fetch.enable', 'The page of this Browser is closed.'],
+    ['during the navigation', 'Page.navigate', 'The Browser could not do it: target closed while handling command'],
+  ])('leaves no Browser when its page closed %s: a closed page loads nothing', async (_when, last, why) => {
+    unreachableNew = 'silent'
+    onDrawn = (page) => {
+      page.onCommand = (method) => {
+        if (method === last) page.close()
+      }
+    }
+    expect(refused(await open(await connect()))).toBe(`No Browser was opened. ${why} To try again, call browser_open.`)
+    expect(browserNodes()).toEqual([])
+  })
+
+  it('says the user took the Browser over, not to look again later, when they did while its page was loading', async () => {
+    unreachableNew = 'silent'
+    onDrawn = (page) => {
+      page.onCommand = (method) => {
+        if (method === 'Page.navigate') page.input('mouseDown')
+      }
+    }
+    const rpc = await connect()
+    const text = refused(await afterLimit(() => open(rpc)))
+    const [node] = browserNodes()
+    expect(text).toBe(
+      `The address did not answer within 20 s, and the page is still loading. The user took over this Browser, ${node!.id}, while it was being opened, and it stays on the Canvas. Wait until they press «Return control to Claude» in it, or ask them in the chat.`,
+    )
   })
 
   it('keeps the Browser once a page of the site loaded in it, names it and points to browser_navigate', async () => {
@@ -634,6 +730,153 @@ describe('a browser_open that fails (worfy-polish ticket 345)', () => {
         : `${why} Browser ${node!.id} stays on the Canvas: go on in it with browser_navigate instead of opening another one.`,
     )
     expect(liveIds()).toEqual([node!.id])
+  })
+})
+
+describe('the note that the page is still loading (worfy-polish ticket 347)', () => {
+  const NOTE = 'The page is still loading: what is shown here may still be the page before it. Look again later.'
+  const IMAGE = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }
+
+  /** Whether both answers about Browser `id` carry the note, as a line of its own before the rest. */
+  async function noted(rpc: Rpc, id: string): Promise<boolean> {
+    const read = textOf(await rpc.call('browser_read', { id })).split('\n')
+    const { content } = await rpc.call('browser_screenshot', { id })
+    const inRead = read[0] === NOTE
+    expect(read[inRead ? 1 : 0]).toMatch(/^Page: /)
+    expect(content).toEqual(inRead ? [{ type: 'text', text: NOTE }, IMAGE] : [IMAGE])
+    return inRead
+  }
+
+  /** A Browser on a page of the site, sent to an address that did not answer in time. */
+  async function slow(rpc: Rpc): Promise<{ id: string; page: FakePage }> {
+    const { id, page } = await opened(rpc, { url: `${SITE}/old` })
+    expect(await noted(rpc, id)).toBe(false)
+    page.unreachable = 'silent'
+    expect(refused(await afterLimit(() => rpc.call('browser_navigate', { id, url: `${SITE}/slow` })))).toContain('still loading')
+    expect(await noted(rpc, id)).toBe(true)
+    return { id, page }
+  }
+
+  it('is in the answers after a browser_open whose address did not answer in time, until the page came', async () => {
+    unreachableNew = 'silent'
+    const rpc = await connect()
+    refused(await afterLimit(() => rpc.call('browser_open', { profile: 'admin-aaaaaa', url: `${SITE}/` })))
+    const { id } = browserNodes()[0]!
+    const page = pages.get(id)!
+    page.tree = []
+    expect(textOf(await rpc.call('browser_read', { id }))).toBe(`${NOTE}\nPage: Fixture — ${SITE}/`)
+    // Neither a frame inside the old page nor the end of its own loading is the new page.
+    page.emit('Page.frameNavigated', { frame: { id: 'inner', parentId: 'main', url: `${SITE}/inner` } })
+    page.emit('Page.frameStoppedLoading', { frameId: 'main' })
+    expect(await noted(rpc, id)).toBe(true)
+    // The site answered; the frame still shows the old document until the new one is there.
+    page.siteAnswers()
+    expect(await noted(rpc, id)).toBe(true)
+    page.commit()
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it.each<[string, (page: FakePage) => void]>([
+    ['failed', (page) => page.navigationFails('net::ERR_CONNECTION_REFUSED')],
+    ['was refused by Chromium', (page) => page.dropUnderway('Cannot navigate to invalid URL')],
+    ['gave way to one of the user or of the page', (page) => page.navigationFails()],
+    ['gave way to another document that came', (page) => page.commit()],
+    ['stopped after the site answered, with no new document', (page) => {
+      page.siteAnswers()
+      setTimeout(() => page.emit('Page.frameStoppedLoading', { frameId: 'main' }), 0)
+    }],
+    ['stayed inside the document', (page) => page.siteAnswers(false)],
+    ['is unknown: the debugger was taken away', (page) => page.detach()],
+  ])('goes when the navigation %s', async (_how, end) => {
+    const rpc = await connect()
+    const { id, page } = await slow(rpc)
+    end(page)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it('stays while a second navigation runs that took the place of the first, and goes with its page', async () => {
+    const rpc = await connect()
+    const { id, page } = await slow(rpc)
+    refused(await afterLimit(() => rpc.call('browser_navigate', { id, url: `${SITE}/slower` })))
+    expect(await noted(rpc, id)).toBe(true)
+    page.unreachable = null
+    json(await rpc.call('browser_navigate', { id, url: `${SITE}/quick` }))
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it('does not come back with the new page of a Browser that slept meanwhile', async () => {
+    const rpc = await connect()
+    const { id, page } = await slow(rpc)
+    page.close()
+    live.register(PROJECT, id, new FakePage())
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it('is in an answer the new page came in the middle of: the text may be of either page', async () => {
+    const rpc = await connect()
+    const { id, page } = await slow(rpc)
+    page.onCommand = (method) => {
+      if (method === 'Accessibility.getFullAXTree') page.commit()
+    }
+    expect(textOf(await rpc.call('browser_read', { id }))).toMatch(new RegExp(`^${NOTE}`))
+    expect(textOf(await rpc.call('browser_read', { id }))).toMatch(/^Page: /)
+  })
+
+  it('is in an answer a navigation of another call started in the middle of: the address is already the new one', async () => {
+    const rpc = await connect()
+    const { id, page } = await opened(rpc, { url: `${SITE}/old` })
+    page.unreachable = 'silent'
+    let other: Promise<unknown> | undefined
+    page.onCommand = (method) => {
+      if (method === 'Accessibility.getFullAXTree') other ??= live.page(PROJECT, id)!.navigate(`${SITE}/slow`)
+    }
+    expect(textOf(await rpc.call('browser_read', { id }))).toMatch(new RegExp(`^${NOTE}\nPage: Fixture — ${SITE}/slow`))
+    page.navigationFails()
+    await other
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it.each<[string, (page: FakePage) => void]>([
+    ['its page came', (page) => page.commit()],
+    ['its loading stopped without a page, as a download does', (page) => page.emit('Page.frameStoppedLoading', { frameId: 'main' })],
+    ['the debugger was taken away', (page) => page.detach()],
+  ])('is there after a click on a slow link too, until %s', async (_how, end) => {
+    const rpc = await connect()
+    const { id, page } = await opened(rpc, { url: `${SITE}/old` })
+    page.elements.set('#link', { navigatesTo: `${SITE}/slow` })
+    page.unreachable = 'silent'
+    json(await afterLimit(() => rpc.call('browser_click', { id, selector: '#link' })))
+    page.emit('Page.frameStoppedLoading', { frameId: 'inner' })
+    expect(await noted(rpc, id)).toBe(true)
+    end(page)
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
+  it('is not there after a click whose page came and goes on loading, or that made the page load with no navigation', async () => {
+    const rpc = await connect()
+    const { id, page } = await opened(rpc, { url: `${SITE}/old` })
+    page.elements.set('#button', {})
+    for (const comes of [true, false]) {
+      page.onCommand = (method, params) => {
+        if (method !== 'Input.dispatchMouseEvent' || params.type !== 'mouseReleased') return
+        page.emit('Page.frameStartedLoading', { frameId: 'main' })
+        if (comes) void page.pauseRequest(`${SITE}/endless`)
+      }
+      json(await afterLimit(() => rpc.call('browser_click', { id, selector: '#button' })))
+      expect(await noted(rpc, id), String(comes)).toBe(false)
+    }
+  })
+
+  it('counts in the limit of browser_read and is not cut off by a long page or title', async () => {
+    const rpc = await connect()
+    const { id, page } = await slow(rpc)
+    page.tree = [{ nodeId: '1', role: { value: 'button' }, name: { value: 'x'.repeat(BROWSER_SNAPSHOT_MAX) } }]
+    page.getTitle = () => 'T'.repeat(BROWSER_SNAPSHOT_MAX)
+    const text = textOf(await rpc.call('browser_read', { id }))
+    expect(text.length).toBe(BROWSER_SNAPSHOT_MAX)
+    expect(text.startsWith(`${NOTE}\nPage: `)).toBe(true)
+    expect(text.endsWith('the rest is not shown.')).toBe(true)
   })
 })
 
