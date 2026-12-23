@@ -30,14 +30,14 @@ Masking (`src/shared/masking/detectors.ts`) пропускает redis без и
 
 ## Готово, когда
 
-- [ ] Test: каждая форма выше скрыта в redact и в Masking; прежние случаи зелёные.
+- [x] Test: каждая форма выше скрыта в redact и в Masking; прежние случаи зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
-- [ ] Test: команды из списка обычных не меняются.
+- [x] Test: команды из списка обычных не меняются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
-- [ ] Test: длинные строки обрабатываются за время, которое растёт линейно.
+- [x] Test: длинные строки обрабатываются за время, которое растёт линейно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
-- [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
-  - evidence: commit pass · Hide whole secrets in every form of a command line · - - · f687b8607
+- [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: commit pass · Hide whole secrets in every form of a command line · - - · f687b8607fd57da0adc274ee965313a750673b31
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
