@@ -379,6 +379,60 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     expect(readFileSync(copy!, 'utf8')).toBe(`café;${MASKED_KEY}\n`)
   })
 
+  it('the name of the copy is masked as its text is, the extension kept; the message shows the person the real name (worfy-polish ticket 311)', async () => {
+    const h = harness(vendor, { level: 'secretsContacts', ownWords: [CLIENT] })
+    const email = 'anna.made-up@example.com'
+    const files = [
+      attachedFile(`${CLIENT} report.txt`, `client: ${CLIENT}\n`),
+      attachedFile(`${email}.csv`, `key;${KEY}\n`),
+      // A value that takes the end of the name in is masked whole.
+      attachedFile(`notes for ${CLIENT.toLowerCase()} bob@example.com`, `key;${KEY}\n`),
+      attachedFile('plain.txt', `key;${KEY}\n`),
+    ]
+    await h.turn(() => h.session.send('four files', files))
+    const sent = h.sent()[0]!
+    const names = /Attached files: (.*)/u.exec(sent)![1]!.split(', ').map((path) => [dirname(dirname(path)) === h.copiesDir, basename(path)])
+    expect(names).toEqual([
+      [true, '‹WORD_1› report.txt'],
+      [true, '‹EMAIL_1›.csv'],
+      [true, 'notes for ‹WORD_1› ‹EMAIL_2›'],
+      [true, 'plain.txt'],
+    ])
+    const copy = /Attached files: (.*?), /u.exec(sent)![1]!
+    expect(readFileSync(copy, 'utf8')).toBe('client: ‹WORD_1›\n')
+    const shown = h.events.flatMap((event) => (event.type === 'prompt' ? (event.attachments ?? []) : []))
+    expect(shown.map((each) => each.name)).toEqual(files.map((file) => file.name))
+    expect(h.table().valueOf('‹EMAIL_2›')).toBe('bob@example.com')
+  })
+
+  it("worfy's own copy of a file with a value in its name alone gets a copy with the name masked, byte for byte; a file of the Project keeps its path", async () => {
+    const h = harness(vendor, SECRETS)
+    const text = attachedFile(`${CLIENT} plan.txt`, 'nothing hidden here\n')
+    const pdf = attachedFile(`${CLIENT} contract.pdf`, '')
+    const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a])
+    writeFileSync(pdf.path, bytes)
+    const own = { ...attachedFile(`${CLIENT} notes.md`, 'nothing hidden here\n'), copied: false }
+    await h.turn(() => h.session.send('three files', [text, pdf, own]))
+    const sent = h.sent()[0]!
+    const paths = /Attached files: (.*)/u.exec(sent)![1]!.split(', ')
+    expect(paths.map((path) => basename(path))).toEqual(['‹WORD_1› plan.txt', '‹WORD_1› contract.pdf', `${CLIENT} notes.md`])
+    expect(readFileSync(paths[0]!, 'utf8')).toBe('nothing hidden here\n')
+    expect(readFileSync(paths[1]!).equals(bytes)).toBe(true)
+    expect(paths[2]).toBe(own.path)
+    // Its only placeholder stands in a path: the model is told what it means all the same.
+    expect(sent).toContain(MODEL_LINE)
+  })
+
+  it('a name the placeholders make too long for the disk is cut before its extension, never inside a placeholder', async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: ['ab'] })
+    const file = attachedFile(`${'ab '.repeat(60)}end.txt`, `key;${KEY}\n`)
+    await h.turn(() => h.session.send('one file', [file]))
+    const name = basename(/Attached files: (.*)/u.exec(h.sent()[0]!)![1]!)
+    expect(name).toMatch(/^(?:‹WORD_1› ?)+\.txt$/u)
+    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255)
+    expect(Buffer.byteLength(name)).toBeGreaterThan(230)
+  })
+
   it('a UTF-16 text file with a BOM is masked into a copy; a file with NUL bytes and no BOM goes as it is', async () => {
     const h = harness(vendor, SECRETS)
     const dir = join(scratch, 'outside')
