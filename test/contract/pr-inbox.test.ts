@@ -650,6 +650,14 @@ describe('a PR with more threads or comments than one details query takes (worfy
     expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(ids.slice(0, 51))
   })
 
+  it('a PR merged meanwhile is not read on', async () => {
+    const { gh, inbox } = await read(approved(1, threads(50)))
+    gh.set([approved(1, { ...threads(51), state: 'MERGED' })])
+    await inbox.refresh(API, 1)
+    expect(places(inbox)).toEqual([])
+    expect(detailsAsked(gh)).toHaveLength(2)
+  })
+
   it('below 10 % of the rate limit the rest is not asked, and the PR is not in Ready', async () => {
     const gh = world([approved(1, threads(51, 51))])
     const run: PrInboxOptions['run'] = async (args, ...rest) => {
