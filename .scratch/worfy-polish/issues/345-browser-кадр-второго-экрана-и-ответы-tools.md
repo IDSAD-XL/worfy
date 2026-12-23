@@ -38,14 +38,19 @@ Source: чтение `src/main/browser/` на main `2fa900806`, 2026-12-23; че
 
 - [x] Test: второй зритель неподвижной страницы получает кадр сразу; кадр прежней страницы не получает никто.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-frames.test.ts test/unit/browser-frames-watch.test.tsx` exit 0 · mac - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-frames.test.ts test/unit/browser-frames-watch.test.tsx test/unit/browser-sleep.test.ts` exit 0 · mac - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [x] Test: три `browser_open` на неотвечающий адрес не оставляют Browser-ов и мест Live не занимают; ошибка после ухода с `about:blank` называет id.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts` exit 0 · mac - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts test/unit/browser-sleep.test.ts` exit 0 · mac - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [x] Test: Project открыт, страница медленная: ответ не говорит об окне; Project не показан: прежний ответ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts` exit 0 · mac - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts test/unit/browser-sleep.test.ts` exit 0 · mac - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [x] Test: длинная страница кончается пометкой, ответ не длиннее предела; короткая не меняется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts` exit 0 · mac - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/browser-tools.test.ts test/unit/browser-sleep.test.ts` exit 0 · mac - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/345: the feature page, the result of the ticket and the Codex test of browser_open · - - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
+  - evidence: commit pass · worfy-polish/345: a failed browser_open answers by how far it got; review round 1 · - - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
