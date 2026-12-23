@@ -11,17 +11,24 @@ Changes искал worktree только среди веток `<epic>/<NN>` и 
 
 ## 2. Worktree ищется по той же ветке, что и Ticket
 
-Code: `src/main/changes/subjects.ts:95-99` · key lines: 95, 96, 98
+Code: `src/main/changes/subjects.ts:103-114` · key lines: 103, 108, 113
 
 ```ts
       const listed = await ticketWorktrees(path, run, true, (branch) => branchNamesTicket(branch, ticket)).catch(() => [])
-      const kept = await Promise.all(listed.map(async (entry) => ((await there(nativePath(entry.path, platform))) ? [entry] : [])))
+      const kept = await Promise.all(
+        listed.map(async (entry) => {
+          if (await there(nativePath(entry.path, platform))) return [entry]
+          // Of a submodule or a checkout made with --separate-git-dir git lists the git directory, not the checkout.
+          const top = (await workTreeOn(entry.branch, path, run)) ?? (await workTreeOn(entry.branch, entry.path, run))
+          return top === null ? [] : [{ ...entry, path: top }]
+        }),
+      )
       const worktrees = kept.flat()
       const worktree = worktrees.find((entry) => entry.branch === ticket.branch) ?? worktrees[0]
       if (worktree) return { repo: name, checkout: path, cwd: nativePath(worktree.path, platform), kind: 'worktree', branch: worktree.branch, head: 'HEAD', headSha: worktree.head }
 ```
 
-- Что делает: просит у `ticketWorktrees` worktree-ы своего Ticket-а, пропускает те, где git не запустить, и из оставшихся предпочитает ветку строки `Branch:`.
+- Что делает: просит у `ticketWorktrees` worktree-ы своего Ticket-а, пропускает удалённые, для папки git-а (submodule, `--separate-git-dir`) находит настоящий checkout, и из оставшихся предпочитает ветку строки `Branch:`.
 - Почему здесь: `src/main/changes/subjects.ts` назван в «Где в коде»; фильтр по умолчанию в `ticketWorktrees` остался, потому что ticket требует не менять Board и watch.
 - Без него: незакоммиченная работа в Silent mode не видна.
 - Требование: [Что делаем](../issues/346-changes-ветка-из-строки-branch-to-и-удалённый-worktree.md#что-делаем)
@@ -29,17 +36,17 @@ Code: `src/main/changes/subjects.ts:95-99` · key lines: 95, 96, 98
 
 ## 3. Папка без .git — не worktree
 
-Code: `src/main/changes/subjects.ts:65-69` · key lines: 66
+Code: `src/main/changes/subjects.ts:66-70` · key lines: 67, 69
 
 ```ts
 const hasGit = (folder: string): Promise<boolean> =>
   stat(join(folder, '.git')).then(
     () => true,
-    () => false,
+    (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)),
   )
 ```
 
-- Что делает: проверяет, что в папке worktree есть `.git`.
+- Что делает: проверяет, что в папке worktree есть `.git`. «Нет» — только ENOENT и ENOTDIR, при другой ошибке worktree остаётся.
 - Почему здесь: пометки git-а `prunable` мало: её нет у worktree с `git worktree lock`. Причина записана в комментарии и в «Итог» ticket-а.
 - Без него: git запускался бы в несуществующей папке, и ответ «ветки нет» читался бы как «нет базы».
 - Требование: [Что делаем](../issues/346-changes-ветка-из-строки-branch-to-и-удалённый-worktree.md#что-делаем)
@@ -80,13 +87,13 @@ export async function lastRecords(sources: RecordSources, root: string, sessionI
 ## 6. Как проверено
 
 - Test-ы `changes-read`, `changes-targets`, `changes-targets-app` и `workflow-reader` — exit 0; новые test-ы с `--repeats 9` — exit 0.
-- 10 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 17 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
 ### 1. Почему нельзя было просто расширить фильтр `ticketWorktrees` для всех?
 Ответ: по нему Board и watch берут статус Ticket-а из worktree. Поэтому правило передаёт только Changes, а по умолчанию оно прежнее.
-Строки: `src/main/changes/subjects.ts:95-95`
+Строки: `src/main/changes/subjects.ts:103-103`
 
 ### 2. Codex завис. Что увидит человек в «To»?
 Ответ: через 2 секунды список придёт с прежним временем Codex; если его не было, Session Codex встанет после остальных.
@@ -94,4 +101,4 @@ export async function lastRecords(sources: RecordSources, root: string, sessionI
 
 ### 3. Чем опасна папка worktree без `.git` внутри checkout-а?
 Ответ: git поднимется выше и ответит за сам checkout, и чужие изменения выйдут за изменения Ticket-а.
-Строки: `src/main/changes/subjects.ts:65-69`
+Строки: `src/main/changes/subjects.ts:66-70`

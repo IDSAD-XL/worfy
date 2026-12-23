@@ -811,6 +811,78 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
     write(inside, { 'left.log': 'left over\n' })
     expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', error: null, files: [['b.txt', false]] }])
   })
+
+  // `git worktree list` names the git directory, not the checkout, as the main worktree of these (worfy-polish 346, review).
+  describe('a checkout whose git directory lies elsewhere', () => {
+    /** A repository with the submodule `sub`, whose git directory is `.git/modules/sub` of it; the path of the submodule. */
+    function submodule(): string {
+      const above = join(root, 'super')
+      mkdirSync(above)
+      gitIn(above, 'init', '-q')
+      gitIn(above, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', repo, 'sub')
+      return join(above, 'sub')
+    }
+
+    it.each([['ep/07'], [BRANCH]])('reads a submodule on %s with what is not committed', async (branch) => {
+      repo = submodule()
+      gitIn(repo, 'checkout', '-q', '-b', branch)
+      write(repo, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+      expect(await read(named)).toEqual([{ kind: 'worktree', branch, scopes: WORKTREE_SCOPES, error: null, files: edited }])
+      const [subject] = await ticketSubjects([{ name: 'repo', path: repo }], named, git)
+      expect(subject!.cwd).toBe(repo)
+    })
+
+    it('reads a checkout made with --separate-git-dir with what is not committed', async () => {
+      repo = join(root, 'apart')
+      gitIn(root, 'init', '-q', '--separate-git-dir', join(root, 'apart.git'), repo)
+      commit(repo, 'start', { 'a.txt': 'one\n' })
+      gitIn(repo, 'checkout', '-q', '-b', 'ep/07')
+      write(repo, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+      expect(await read(named)).toEqual([{ kind: 'worktree', branch: 'ep/07', scopes: WORKTREE_SCOPES, error: null, files: edited }])
+    })
+
+    it('reads the submodule when the Project is a linked worktree of it on another branch', async () => {
+      const sub = submodule()
+      gitIn(sub, 'checkout', '-q', '-b', 'ep/07')
+      write(sub, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+      gitIn(sub, 'worktree', 'add', '-q', '-b', 'other', tree)
+      repo = tree
+      expect(await read(named)).toEqual([{ kind: 'worktree', branch: 'ep/07', scopes: WORKTREE_SCOPES, error: null, files: edited }])
+      expect((await ticketSubjects([{ name: 'repo', path: repo }], named, git))[0]!.cwd).toBe(sub)
+    })
+
+    it('reads a Project that is a linked worktree of a bare repository, and a branch checked out in no folder as a branch', async () => {
+      const bare = join(root, 'bare.git')
+      gitIn(root, 'clone', '-q', '--bare', repo, bare)
+      gitIn(bare, 'branch', 'ep/08', 'main')
+      gitIn(bare, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
+      repo = tree
+      write(tree, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+      expect(await read(named)).toEqual([{ kind: 'worktree', branch: 'ep/07', scopes: WORKTREE_SCOPES, error: null, files: edited }])
+      expect(await read({ epic: 'ep', num: 8 })).toMatchObject([{ kind: 'branch', branch: 'ep/08', error: null, files: [] }])
+    })
+  })
+
+  it('reads the commits of the branch when a file lies at the place of its worktree', async () => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
+    commit(tree, 'work', { 'b.txt': 'work\n' })
+    removeTestTree(tree)
+    writeFileSync(tree, 'a file\n')
+    expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', error: null, files: [['b.txt', false]] }])
+  })
+
+  // Windows keeps no such mode, and root reads the folder all the same.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('keeps a worktree whose folder cannot be read, and says the error of git', async () => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
+    chmodSync(tree, 0o000)
+    try {
+      const [entry] = await read({ epic: 'ep', num: 7 })
+      expect(entry).toMatchObject({ kind: 'worktree', branch: 'ep/07', files: [] })
+      expect(entry!.error).not.toBeNull()
+    } finally {
+      chmodSync(tree, 0o755)
+    }
+  })
 })
 
 // A file name with `:` or `\` is a plain name on macOS and Linux; Windows cannot hold one, so there is nothing to read.

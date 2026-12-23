@@ -59,14 +59,22 @@ export function nativePath(path: string, platform: NodeJS.Platform = process.pla
 }
 
 /**
- * Whether git can run in the folder of a worktree: its `.git` is there. git marks a deleted worktree `prunable`, but not a
- * locked one, and in a folder without `.git` inside the checkout it would walk up and answer for the checkout.
+ * Whether the folder of a worktree is still one: its `.git` is there. git marks a deleted worktree `prunable`, but not a
+ * locked one, and in a folder without `.git` inside the checkout it would walk up and answer for the checkout. A folder
+ * that cannot be read counts as there: git's own error reaches the screen.
  */
 const hasGit = (folder: string): Promise<boolean> =>
   stat(join(folder, '.git')).then(
     () => true,
-    () => false,
+    (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)),
   )
+
+/** The top folder of the work tree git finds from `folder`, when `branch` is checked out there; else null. */
+async function workTreeOn(branch: string, folder: string, run: (cwd: string, args: string[]) => Promise<string>): Promise<string | null> {
+  const said = await run(folder, ['rev-parse', '--show-toplevel', '--symbolic-full-name', 'HEAD']).catch(() => '')
+  const [top, ref] = said.split(/\r?\n/u)
+  return top && ref === `refs/heads/${branch}` ? top : null
+}
 
 /** A git runner in the form the workflow reader takes: stdout, or a rejection with git's exit code as `code`. */
 function readerRun(git: ChangesGit): (cwd: string, args: string[]) => Promise<string> {
@@ -93,7 +101,14 @@ export async function ticketSubjects(
   const found = await Promise.all(
     named.map(async ({ name, path }): Promise<RepoSubject | null> => {
       const listed = await ticketWorktrees(path, run, true, (branch) => branchNamesTicket(branch, ticket)).catch(() => [])
-      const kept = await Promise.all(listed.map(async (entry) => ((await there(nativePath(entry.path, platform))) ? [entry] : [])))
+      const kept = await Promise.all(
+        listed.map(async (entry) => {
+          if (await there(nativePath(entry.path, platform))) return [entry]
+          // Of a submodule or a checkout made with --separate-git-dir git lists the git directory, not the checkout.
+          const top = (await workTreeOn(entry.branch, path, run)) ?? (await workTreeOn(entry.branch, entry.path, run))
+          return top === null ? [] : [{ ...entry, path: top }]
+        }),
+      )
       const worktrees = kept.flat()
       const worktree = worktrees.find((entry) => entry.branch === ticket.branch) ?? worktrees[0]
       if (worktree) return { repo: name, checkout: path, cwd: nativePath(worktree.path, platform), kind: 'worktree', branch: worktree.branch, head: 'HEAD', headSha: worktree.head }

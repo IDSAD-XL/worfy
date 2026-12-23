@@ -15,7 +15,9 @@ Changes reads the Ticket's worktree: the worktree whose branch names the Ticket 
 Ticket's branch is checked out there (`parallel: single`). When both kinds of branch are checked out, the one of the
 `Branch:` line is read. Without a worktree, Changes reads the Ticket's branch: a
 local branch that names the Ticket and is checked out nowhere. A worktree whose folder was deleted by hand counts as no
-worktree, though git lists it until `git worktree prune`: its branch is read, with the commits. A Project over several repositories gives one answer
+worktree, though git lists it until `git worktree prune`: its branch is read, with the commits. A folder that cannot be
+read stays the Ticket's worktree, and the answer carries the error. A checkout whose git directory lies elsewhere (a
+submodule, `git init --separate-git-dir`) is read as any other. A Project over several repositories gives one answer
 per repository, and the repository is the top level of every answer. A repository where the Ticket has neither a
 worktree nor a branch is left out.
 
@@ -121,7 +123,8 @@ the base), `test/unit/changes-git.test.ts` (the commands the runner refuses, the
 time limits; a refused command starts no process), `test/contract/changes-read.test.ts` (the scopes over real
 repositories in a temporary folder, a Ticket in two repositories, a Ticket on the checkout itself with the edge cases
 — a staged file, Hide whitespace, type changes, a merge commit, a patch past 1 MB, paths outside the repository —, the
-branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone, the same answers whatever those settings of the user's git are, and
+branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone or cannot be
+read, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are, and
 the check that the files of `.git` are the same after every read). The contract test runs on the Windows runner of
 CI too; the type changes are skipped there, as making a link on Windows needs a privilege the runner does not have.
 
