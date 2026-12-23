@@ -15,7 +15,8 @@
 //   `log.showRoot=false` leaves the first commit of a repository without its files; `i18n.logOutputEncoding` gives names
 //   and subjects in another encoding than UTF-8; `diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix` and
 //   `diff.dstPrefix` name the sides of a patch otherwise than `a/` and `b/`; `diff.submodule` prints a list of commits in
-//   place of a patch. What only picks the lines or the algorithm (`diff.context`, `diff.algorithm`) stays the person's;
+//   place of a patch, and `diff.ignoreSubmodules=all` leaves a changed submodule out (`untracked` is git's default, not
+//   `none`). What only picks the lines or the algorithm (`diff.context`, `diff.algorithm`) stays the person's;
 // - `--no-ext-diff`, `--no-textconv`, `--no-color` on every command that prints a patch: no program of the
 //   repository's configuration runs, and the output is git's own.
 //
@@ -80,7 +81,7 @@ export const PATCH_FLAGS = ['--no-ext-diff', '--no-textconv', '--no-color'] as c
 export const READ_CONFIG = [
   ...['-c', 'core.quotePath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'],
   ...['-c', 'log.showSignature=false', '-c', 'log.showRoot=true', '-c', 'i18n.logOutputEncoding=UTF-8'],
-  ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short'],
+  ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short', '-c', 'diff.ignoreSubmodules=untracked'],
 ] as const
 
 /** The environment of every run on top of main's own. */

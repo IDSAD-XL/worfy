@@ -95,7 +95,7 @@ configuration can still run: a work-tree file whose modification time changed go
 `.gitattributes` names (git-lfs, for one), as in any `git diff`. A new file's blob id is that of its bytes as they
 are, with no filter. The settings of the user's git that would make it print something else than worfy reads are set
 back to git's defaults for the run: `log.showSignature`, `log.showRoot`, `i18n.logOutputEncoding`, `diff.noprefix`,
-`diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix` and `diff.submodule`. The number of context lines and the diff
+`diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`, `diff.submodule` and `diff.ignoreSubmodules`. The number of context lines and the diff
 algorithm stay the user's. Why it is so: [ADR-0110](../adr/0110-changes-reads-git-writes-nothing.md).
 
 The base comes from the facts of the Profile main already keeps for the workflow (`worktree.base` and
@@ -297,11 +297,13 @@ A popover belongs to the lines it was opened on. Save keeps the comment on their
 also when another scope was picked meanwhile and has no such file. A Refresh moves an open popover the way it moves the
 comments not sent yet ([After a Refresh](#after-a-refresh)). While its line is not on the screen, the popover stands at the top of the view.
 
-Send, or the Session's own input field, may take or delete a comment while its Edit is open. Save then keeps the popover
-and says that the change is not in the comment; Save once more adds the text as a new comment.
+A comment may be sent or deleted while its Edit is open: by Send, by × or Clear in the tray, or in the Session's own
+input field. Save then keeps the popover and says that the change is not in the comment; Save once more adds the text as
+a new comment. × and Clear say so at once, and close an Edit nothing was typed in. While an image is being read, from
+the moment it is pasted, Save and its keys wait, and Esc or a click outside does not close the popover.
 
 An unsaved comment and the message typed in the tray stay with their Ticket: open the Changes of another Ticket, come
-back, and both are there, with the Session picked in «To». A comment saved or cancelled and a message sent are gone. The unsaved text is kept
+back, and both are there, with the Session that stood in «To». A comment saved or cancelled and a message sent are gone. The unsaved text is kept
 while the window is open; a reload or a restart loses it.
 
 #### Picking a range
@@ -329,9 +331,12 @@ message and **Send**.
 
 «To» lists the Sessions of worfy bound to the Ticket (a manual Binding wins over the one a launch made), newest record
 first, then the Orchestrator. A Session of any Vendor may be there. The default is the bound Session with the newest
-record, however old it is; without a bound Session, the Orchestrator. Once the Session shown holds comments or has
-taken a Send, «To» keeps it until you pick another: a later default (after a Refresh, or the list read again after a
-Send) does not move «To» away from the comments. With the Orchestrator in «To» while Autopilot runs, the tray says
+record, however old it is; without a bound Session, the Orchestrator. Once the Session shown holds comments, a message
+or a comment is being written for it, or it has taken a Send, «To» keeps it until you pick another: a later default
+(after a Refresh, or the list read again after a Send) does not move «To» away. After a visit to another Ticket, «To»
+keeps its Session, the one you picked too, only while something waits there: a comment, an unsaved text or a Send on its
+way. With nothing left to send it is the default again. When the Session is no longer in the list, «To» shows the default,
+and what is written stays with that one. With the Orchestrator in «To» while Autopilot runs, the tray says
 «Autopilot is running».
 
 A comment belongs to the Session in «To»: it is a draft of that Session, the same one its input field lists in its own
@@ -350,7 +355,8 @@ clean worktree every comment names HEAD. A file that has uncommitted edits makes
 Session that runs no more is started first; one in the middle of a turn keeps the message in its queue. The comments
 that went stay dim on their lines, «sent to <Session>». While Send runs, «To», the field, × and Clear in the tray, and
 Edit and Delete under a line wait for it: the message goes to the Session it was sent to, with the comments as they
-were.
+were. A Send takes every comment the Session holds, those of other Tickets too. So the Changes of another Ticket with the
+same Session in «To» wait as well, all but the field.
 
 In the Session's chat the message shows each comment as a block with its path and lines. A click on the path opens the
 Changes view of the Ticket and scrolls to the line, which flashes; from the Session view its button back reads
@@ -378,7 +384,7 @@ can be in the list without an id, and the id of its Node is made on its own Mach
 are never those of the same Project on another Machine.
 
 What is written and not saved or sent (the popover with the place it was opened on, the message, «To», a Send on its
-way) is kept per Ticket in the window's memory, next to the scope picked. A Send or an image being read therefore ends in
+way with the Session it goes to) is kept per Ticket in the window's memory, next to the scope picked. A Send or an image being read therefore ends in
 its own Ticket when another one is shown.
 
 The comments are kept in the store of comments on quotes, in this window's localStorage, which lives in worfy's data
@@ -416,7 +422,8 @@ Tests: `test/unit/changes-line-pick.test.tsx` (the drag of «+», Shift with «+
 committed file, the tray of the Session in «To»,
 another Session takes the comments, «To» keeps a Session with comments, the locks while Send runs, a Refresh in the
 comment's own scope and after the agent's commit, a changed popover stays, Read only; what is written while another
-Ticket is shown, a popover saved on the lines it was opened on after another scope and after a Refresh, an edit of a comment sent meanwhile), `test/contract/changes-read.test.ts`
+Ticket is shown, a popover saved on the lines it was opened on after another scope and after a Refresh, an edit of a comment sent or deleted meanwhile,
+what «To» keeps and when it follows the default, two Tickets that write to one Session, an image pasted while the Session starts), `test/contract/changes-read.test.ts`
 (`uncommitted` of a file committed, edited, staged, new, on a branch), `test/contract/changes-targets.test.ts` (who is
 in «To» and the default), `test/e2e/changes-comments.spec.ts` (two comments, a reload, one message to the fake agent, the
 block in the chat opens the view on its line; on the Ticket's checkout a range by dragging «+», the hint, the commit HEAD

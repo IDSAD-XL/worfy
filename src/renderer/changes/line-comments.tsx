@@ -22,7 +22,7 @@ import { lineNumber, type FileEntry } from './diff-window'
 import { LineCommentBox, LineCommentPopover, SentLineBox } from './LineComment'
 import { lineAt, pickRange, useLinePick } from './line-pick'
 import { addSeenHeads, seenHead, seenHeadsKey } from './seen-heads'
-import { changesWritingFor, changeWriting, lineRequestFor, useChangesView, useLineRequests, type ChangesSubject, type ChangesWriting, type OpenComment } from './open'
+import { changesWritingFor, changeWriting, isSendingTo, lineRequestFor, sendKeyOf, useChangesView, useLineRequests, type ChangesSubject, type ChangesWriting, type OpenComment } from './open'
 import type { RepoList, RepoScopes } from './ScopeBar'
 import { addSentLines, sentLinesKey, useSentLines, type SentLine } from './sent-lines'
 import { Tray } from './Tray'
@@ -187,7 +187,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
 
   // ── what is written and not saved or sent: kept per Ticket past this view (open.ts) ───────
   const { epic, num } = subject
-  const { popover, general, to: chosen, sending, sendError } = useChangesView((state) => changesWritingFor(state.writing, projectId, subject))
+  const { popover, general, to: chosen, sending: sendingTo, sendError } = useChangesView((state) => changesWritingFor(state.writing, projectId, subject))
   /** As it is now, ahead of the next render: reading images and Send are async. */
   const writingNow = useCallback((): ChangesWriting => changesWritingFor(useChangesView.getState().writing, projectId, { epic, num }), [projectId, epic, num])
   const write = useCallback((change: Partial<ChangesWriting>) => changeWriting(projectId, { epic, num }, () => change), [projectId, epic, num])
@@ -201,6 +201,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   // ── «To» ──────────────────────────────────────────────────────────────────────────────────
   const [answer, setAnswer] = useState<{ targets: ChangesTarget[]; defaultNodeId: string | null; autopilot: boolean } | null>(null)
   const [asked, setAsked] = useState(0)
+  /** «To» was looked at once in this visit to the Ticket. */
+  const visited = useRef(false)
   useEffect(() => {
     if (readOnly !== null) return
     let current = true
@@ -211,22 +213,32 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         return
       }
       const value = result.value as Partial<typeof result.value> | undefined
-      setAnswer({ targets: Array.isArray(value?.targets) ? value.targets : [], defaultNodeId: value?.defaultNodeId ?? null, autopilot: value?.autopilot === true })
+      const listed = Array.isArray(value?.targets) ? value.targets : []
+      if (!visited.current) {
+        visited.current = true
+        // The Ticket is opened (again): «To» stays where it was only for what waits there — a text, a comment, a Send.
+        const { general: text, popover: open, sending: busy, to } = writingNow()
+        const kept = listed.find((each) => each.nodeId === to)
+        const waits = kept !== undefined && [kept.sessionId ?? NOT_STARTED, NOT_STARTED].some((id) => readQuotes(quoteKey(projectId, kept.nodeId, id)).drafts.length > 0)
+        if (to !== null && !waits && busy === null && text.trim() === '' && open === null) write({ to: null, sendError: null })
+      }
+      setAnswer({ targets: listed, defaultNodeId: value?.defaultNodeId ?? null, autopilot: value?.autopilot === true })
     })
     return () => {
       current = false
     }
-  }, [projectId, subject.epic, subject.num, readOnly, generation, asked])
+  }, [projectId, subject.epic, subject.num, readOnly, generation, asked, write, writingNow])
   const targets = useMemo(() => answer?.targets ?? [], [answer])
-  // The Session «To» keeps: the one the user picked, or the one shown once it held comments or took a Send. Main's
-  // default may name another Session on the next read of the list (a Refresh, after a Send); «To» does not follow it
-  // then, or the comments would stay in the store of a Session the tray no longer shows.
-  // It is kept with the text written (open.ts): after a visit to another Ticket the text would go to another agent.
+  // The Session «To» keeps: the one the user picked, or the one shown once it held comments, was written to or took a
+  // Send. Main's default may name another Session on the next read of the list (a Refresh, after a Send, the Ticket
+  // opened again); «To» does not follow it then, or the comments would stay in the store of a Session the tray no longer
+  // shows, and the text would go to another agent. A Session gone from the list gives its place to the one shown.
   const target = targets.find((each) => each.nodeId === chosen) ?? targets.find((each) => each.nodeId === answer?.defaultNodeId) ?? targets[0] ?? null
   const storeKey = target === null ? null : quoteKey(projectId, target.nodeId, target.sessionId ?? NOT_STARTED)
   const quotes = useQuotes(storeKey)
   const all = quotes.drafts
-  const holds = chosen === null && all.length > 0 ? (target?.nodeId ?? null) : null
+  const isWritten = all.length > 0 || general.trim() !== '' || (popover !== null && isUnsaved(popover))
+  const holds = target !== null && target.nodeId !== chosen && isWritten ? target.nodeId : null
   useEffect(() => {
     if (holds !== null) write({ to: holds })
   }, [holds, write])
@@ -236,16 +248,20 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   const sentKey = sentLinesKey(projectId, subject.epic, subject.num)
   const sent = useSentLines(sentKey)
   const canComment = readOnly === null && target !== null
+  // While a Send is on its way — of this Ticket, or of another one to the same Session — «To», Edit and removing a comment wait for it.
+  const targetKey = target === null ? null : sendKeyOf(projectId, target.nodeId)
+  const locked = useChangesView((state) => sendingTo !== null || (targetKey !== null && isSendingTo(state.writing, targetKey)))
 
   // The comments a Session kept before it reported its id go to its id once it has.
   useEffect(() => {
-    if (target === null || target.sessionId === null || storeKey === null) return
+    // Not while a Send takes them from where they are.
+    if (target === null || target.sessionId === null || storeKey === null || locked) return
     const early = quoteKey(projectId, target.nodeId, NOT_STARTED)
     const waiting = readQuotes(early).drafts
     if (waiting.length === 0) return
     removeDrafts(early, waiting.map((each) => each.id))
     for (const each of waiting) addDraft(storeKey, each)
-  }, [projectId, target, storeKey])
+  }, [projectId, target, storeKey, locked])
 
   /** Another Session in «To»: the comments on code of this Ticket go with the choice. */
   const pickTarget = (nodeId: string) => {
@@ -354,17 +370,22 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
 
   const openEdit = (comment: CodeComment) => {
     // A comment is not edited while Send takes it: the message would go with the text it had.
-    if (sending || keepsOpen()) return
+    if (locked || keepsOpen()) return
     const entry = entries.find((each) => onEntry(comment, each))
     putPopover({ comment, kind: 'edit', key: entry?.key ?? '', text: comment.text, images: comment.images, reading: 0, error: null, was: { text: comment.text, images: comment.images.length }, lineChanged: changed.has(comment.id) })
   }
 
-  const remove = (ids: readonly string[]) => {
+  /** Deletes comments. `withText` — with what is typed in the Edit of one of them: Delete of that popover itself. */
+  const remove = (ids: readonly string[], withText = false) => {
     // While Send runs the round is taken: a comment removed and then put back by Undo would wait twice.
-    if (storeKey === null || sending) return
+    if (storeKey === null || locked) return
     const gone = removeDrafts(storeKey, ids)
     if (gone.length === 0) return
-    putPopover((open) => (open !== null && open.kind === 'edit' && ids.includes(open.comment.id) ? null : open))
+    // The Edit of a comment removed: what was typed there stays, as for a comment that was sent. An untouched one closed with the press.
+    putPopover((open) => {
+      if (open === null || open.kind !== 'edit' || !ids.includes(open.comment.id)) return open
+      return !withText ? { ...open, kind: 'gone', error: NOT_WAITING } : null
+    })
     const key = storeKey
     const toast = showToast({
       kind: 'action',
@@ -383,9 +404,10 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     const open = writingNow().popover
     if (open === null || storeKey === null) return
     const written = { text: open.text.trim(), images: open.images }
-    if (written.text === '' && written.images.length === 0) return
+    // An image still being read would be lost: the button is locked then, and its keys are too.
+    if ((written.text === '' && written.images.length === 0) || open.reading > 0) return
     if (stillWaits(open)) {
-      if (sending) {
+      if (locked) {
         putPopover({ ...open, error: 'Send is taking this comment with the text it had; it cannot change now.' })
         return
       }
@@ -409,7 +431,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
 
   /** Delete in the popover of an edit: a comment that no longer waits cannot be taken back, and the popover says so. */
   const removeOpen = (open: OpenComment) => {
-    if (stillWaits(open)) remove([open.comment.id])
+    if (stillWaits(open)) remove([open.comment.id], true)
     else putPopover({ ...open, kind: 'gone', error: NOT_WAITING })
   }
 
@@ -424,26 +446,33 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   /** Images from a file, a paste or a drop, scaled and checked by main within the limits, as a comment on a quote takes them. */
   const addImages = async (files: readonly File[]) => {
     const images = files.filter((file) => file.type.startsWith('image/'))
-    if (writingNow().popover === null || target === null) return
+    const id = writingNow().popover?.comment.id
+    if (id === undefined || target === null) return
+    /** Changes the popover the images were given to, while it is open. */
+    const putInto = (change: (open: OpenComment) => Partial<OpenComment>) => putPopover((open) => (open !== null && open.comment.id === id ? { ...open, ...change(open) } : open))
     if (files.length > 0 && images.length === 0) {
-      putPopover((open) => open && { ...open, error: 'Only images can be attached here.' })
+      putInto(() => ({ error: 'Only images can be attached here.' }))
       return
     }
+    if (images.length === 0) return
+    // Being read from now on: a Session may take a while to start, and Save or another Ticket shown must not drop the image.
+    putInto((open) => ({ reading: open.reading + 1 }))
     const live = await liveSession(target)
+    putInto((open) => ({ reading: open.reading - 1 }))
     if ('error' in live) {
-      putPopover((open) => open && { ...open, error: `Images cannot be attached: ${live.error}` })
+      putInto(() => ({ error: `Images cannot be attached: ${live.error}` }))
       return
     }
     for (const file of images) {
       const open = writingNow().popover
-      if (open === null) return
-      const others = all.filter((each) => each.id !== open.comment.id).reduce((sum, each) => sum + each.images.length, 0)
+      if (open === null || open.comment.id !== id) return
+      const others = all.filter((each) => each.id !== id).reduce((sum, each) => sum + each.images.length, 0)
       const refused = imageRefusal(open.images.length + open.reading, others)
       if (refused !== null) {
-        putPopover({ ...open, error: refused })
+        putInto(() => ({ error: refused }))
         return
       }
-      putPopover({ ...open, reading: open.reading + 1, error: null })
+      putInto(() => ({ reading: open.reading + 1, error: null }))
       let image: CommentImage | null = null
       let error: string | null = null
       try {
@@ -464,18 +493,18 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         error = `${file.name || 'The image'} could not be read.`
         console.error('[changes] an image could not be read', reason)
       }
-      putPopover((now) => (now !== null && now.comment.id === open.comment.id ? { ...now, reading: Math.max(0, now.reading - 1), images: image === null ? now.images : [...now.images, image], error: error ?? now.error } : now))
+      putInto((now) => ({ reading: now.reading - 1, images: image === null ? now.images : [...now.images, image], error: error ?? now.error }))
     }
   }
 
   // ── Send ──────────────────────────────────────────────────────────────────────────────────
   const setError = (reason: string) => write({ sendError: reason })
   const send = async () => {
-    if (target === null || storeKey === null || writingNow().sending) return
+    if (target === null || targetKey === null || storeKey === null || writingNow().sending !== null || isSendingTo(useChangesView.getState().writing, targetKey)) return
     // «To» is locked while Send runs (Tray.tsx): the round goes to this Session and waits in its store.
     const to = target
     const key = storeKey
-    write({ sending: true, sendError: null })
+    write({ sending: targetKey, sendError: null })
     try {
       const live = await liveSession(to)
       if ('error' in live) {
@@ -525,14 +554,13 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         sentKey,
         round.filter(isMine).map((each): SentLine => ({ id: each.id, repository: each.repository, path: each.path, side: each.side, startLine: each.startLine, endLine: each.endLine, text: each.text, images: each.images.length, to: to.title, at: Date.now() })),
       )
-      // The field was locked while Send ran (Tray.tsx): what it held is what went.
-      // A Session that took a Send stays in «To» when main's default turns to another one.
-      write({ general: '', to: writingNow().to ?? to.nodeId })
+      // The field was locked while Send ran (Tray.tsx): what it held is what went. «To» kept the Session since it was written to.
+      write({ general: '' })
       showToast({ kind: 'success', key: `changes-sent:${sentKey}`, text: round.length === 0 ? `Sent to ${to.title}` : `Sent ${plural(round.length, 'comment')} to ${to.title}`, testId: 'changes-sent-toast' })
       // The Session may report its id now: the list is read again.
       setAsked((value) => value + 1)
     } finally {
-      write({ sending: false })
+      write({ sending: null })
     }
   }
 
@@ -728,7 +756,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         onGo={goTo}
         onRemove={remove}
         onSend={() => void send()}
-        sending={sending}
+        sending={sendingTo !== null}
+        locked={locked}
         error={sendError}
         sendKeys={saveKeys}
       />

@@ -20,6 +20,7 @@ const CONFIG = [
   'diff.srcPrefix=a/',
   'diff.dstPrefix=b/',
   'diff.submodule=short',
+  'diff.ignoreSubmodules=untracked',
 ].flatMap((setting) => ['-c', setting])
 const PATCH = ['--no-ext-diff', '--no-textconv', '--no-color']
 

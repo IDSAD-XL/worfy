@@ -686,6 +686,7 @@ describe('the settings of the person\'s git', () => {
     ['diff.mnemonicPrefix', '[diff]\nmnemonicPrefix = true\n'],
     ['diff.srcPrefix and diff.dstPrefix', '[diff]\nsrcPrefix = old/\ndstPrefix = new/\n'],
     ['diff.submodule', '[diff]\nsubmodule = log\n'],
+    ['diff.ignoreSubmodules', '[diff]\nignoreSubmodules = all\n'],
   ])('%s changes nothing the screen reads', async (_name, text) => {
     setGit(text)
     try {

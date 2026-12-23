@@ -81,10 +81,10 @@ export interface ChangesWriting {
   popover: OpenComment | null
   /** The message to the agent, in the tray's field. */
   general: string
-  /** The Node of the Session «To» keeps; null while it follows main's default. */
+  /** The Node of the Session «To» keeps with what is written, sent or picked; null while it follows main's default. */
   to: string | null
-  /** Send is on its way: it ends in the view of this Ticket, also when another one was shown meanwhile. */
-  sending: boolean
+  /** The Session a Send of this Ticket is on its way to (sendKeyOf), null without one: it ends here, also when another Ticket was shown meanwhile. */
+  sending: string | null
   /** Why the last Send did not go. */
   sendError: string | null
 }
@@ -108,12 +108,21 @@ export function setChangesScope(projectId: string, subject: ChangesSubject, scop
 }
 
 /** Nothing written: one object, as ALL. */
-const NOTHING: ChangesWriting = { popover: null, general: '', to: null, sending: false, sendError: null }
+const NOTHING: ChangesWriting = { popover: null, general: '', to: null, sending: null, sendError: null }
 
 /** What is written in the Ticket's view and not saved or sent. */
 export function changesWritingFor(writing: ChangesViewState['writing'], projectId: string, subject: ChangesSubject): ChangesWriting {
   return writing[scopeKeyOf(projectId, subject)] ?? NOTHING
 }
+
+/** The Session of a Node, as a Send names it: the same before and after the Session reports its id. */
+export const sendKeyOf = (projectId: string, nodeId: string): string => `${projectId}/${nodeId}`
+
+/**
+ * Whether a Send of any Ticket is on its way to the Session: it takes every comment the Session holds, those of the
+ * other Tickets too, so none of them can be sent, changed or moved until it ends.
+ */
+export const isSendingTo = (writing: ChangesViewState['writing'], key: string): boolean => Object.values(writing).some((each) => each.sending === key)
 
 /** Changes what is written in the Ticket's view, shown or not: an image read or a Send may end after another Ticket was opened. */
 export function changeWriting(projectId: string, subject: ChangesSubject, change: (now: ChangesWriting) => Partial<ChangesWriting>): void {

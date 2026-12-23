@@ -1125,3 +1125,289 @@ describe('an edit of a comment that no longer waits', () => {
     expect(inPopover('changes-comment-error').textContent).toContain('already sent or deleted')
   })
 })
+
+// ── review round 1 of ticket 340 ──────────────────────────────────────────────────────────────
+
+const KEY_B = quoteKey(PROJECT, 'session:b', 'sdk-b')
+/** Two Sessions bound to the Ticket and the Orchestrator, with main's default on one of them. */
+const twoSessions = (defaultNodeId: string) => ({ targets: [TARGETS.targets[0], { kind: 'session', nodeId: 'session:b', sessionId: 'sdk-b', title: 'Session sdk-b', lastAt: 2 }, TARGETS.targets[1]], defaultNodeId, autopilot: false })
+const started = () => calls.filter((call) => call.channel === 'sessions.start').map((call) => call.input.nodeId)
+const sentTexts = () => calls.filter((call) => call.channel === 'agent.send').map((call) => String(call.input.text))
+const press2 = (testId: string) => {
+  fireEvent.click(screen.getByTestId(testId))
+  return settle()
+}
+const saveKeys = () => {
+  fireEvent.keyDown(inPopover('changes-comment-text'), { key: 'Enter', metaKey: true })
+  return settle()
+}
+/** Pastes an image into the open popover; main answers it with one. */
+async function paste() {
+  const chooser = inPopover('changes-comment-add-image').parentElement!.querySelector('input[type="file"]')!
+  fireEvent.change(chooser, { target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'a.png', { type: 'image/png' })] } })
+  await settle()
+}
+function answerImages() {
+  const bridge = (globalThis as { worfy?: WorfyBridge }).worfy as unknown as { invoke: (channel: string, input: Record<string, unknown>) => Promise<unknown> }
+  const shared = bridge.invoke
+  bridge.invoke = (channel, input) => shared(channel, input).then((result) => (channel === 'agent.attach' ? { ok: true, value: { results: [{ ok: true, attachment: { kind: 'image', name: 'a.png', mediaType: 'image/png', size: 4, data: 'AAAA' } }] } } : result))
+}
+
+describe('«To» stays with what is written, and with nothing else', () => {
+  it('a message typed: main turns to another Session while another Ticket is shown, and the message goes to the one it was typed to', async () => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    fireEvent.change(field(), { target: { value: 'For the first one' } })
+    await show(5)
+    targets = twoSessions('session:b')
+    await show(3)
+    expect([field().value, to().textContent]).toEqual(['For the first one', 'Session sdk-a'])
+    await press2('changes-tray-send')
+    expect(started()).toEqual(['session:a'])
+  })
+
+  it('a comment in the popover: Save puts it into the Session it was begun for', async () => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    await begin(3, 'Half a thought')
+    await show(5)
+    targets = twoSessions('session:b')
+    await show(3)
+    expect(to().textContent).toBe('Session sdk-a')
+    await press('changes-comment-save')
+    expect(drafts()).toMatchObject([{ text: 'Half a thought' }])
+    expect(drafts(KEY_B)).toEqual([])
+  })
+
+  it('a Send refused: the text, the reason and the Session stay together', async () => {
+    targets = twoSessions('session:a')
+    refusals['agent.send'] = 'agent.send failed: The Session is closed'
+    await openScreen()
+    fireEvent.change(field(), { target: { value: 'For the first one' } })
+    await press2('changes-tray-send')
+    await show(5)
+    targets = twoSessions('session:b')
+    await show(3)
+    expect([field().value, to().textContent]).toEqual(['For the first one', 'Session sdk-a'])
+    expect(screen.getByTestId('changes-tray-error').textContent).toBe('agent.send failed: The Session is closed')
+  })
+
+  it('the Session the text was for is no longer in the list: the one shown in its place keeps the text', async () => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    fireEvent.change(field(), { target: { value: 'For the first one' } })
+    await settle()
+    targets = { ...twoSessions('session:b'), targets: twoSessions('session:b').targets.slice(1) }
+    await refresh()
+    expect(to().textContent).toBe('Session sdk-b')
+    targets = { ...twoSessions('orchestrator'), targets: twoSessions('session:b').targets.slice(1) }
+    await refresh()
+    expect(to().textContent).toBe('Session sdk-b')
+  })
+
+  it.each([
+    ['after a Send', async () => {
+      fireEvent.change(field(), { target: { value: 'Run the tests.' } })
+      await press2('changes-tray-send')
+    }],
+    ['after a Session picked by hand', pickOrchestrator],
+  ])('%s, with nothing left to send, the Ticket opened again takes main\'s default', async (_name, act1) => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    await act1()
+    await show(5)
+    targets = twoSessions('session:b')
+    await show(3)
+    expect(to().textContent).toBe('Session sdk-b')
+  })
+
+  it('a Send that ended while another Ticket was shown leaves nothing to keep «To» for', async () => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    fireEvent.change(field(), { target: { value: 'Run the tests.' } })
+    const release = hold('agent.send')
+    await press2('changes-tray-send')
+    await show(5)
+    await release()
+    targets = twoSessions('session:b')
+    await show(3)
+    expect([field().value, to().textContent]).toEqual(['', 'Session sdk-b'])
+  })
+
+  it('a Send on its way keeps «To», also when its comment was removed in the Session\'s own field meanwhile', async () => {
+    addDraft(KEY_A, codeComment())
+    targets = twoSessions('session:a')
+    await openScreen()
+    const release = hold('sessions.start')
+    await press2('changes-tray-send')
+    await show(5)
+    act(() => void removeDrafts(KEY_A, ['c-old']))
+    targets = twoSessions('session:b')
+    await show(3)
+    expect([to().textContent, to().disabled]).toEqual(['Session sdk-a', true])
+    await release()
+    expect(to().disabled).toBe(false)
+  })
+
+  it('with a comment not sent the Session picked by hand stays', async () => {
+    addDraft(KEY_A, codeComment())
+    targets = twoSessions('session:a')
+    await openScreen()
+    await pickOrchestrator()
+    await show(5)
+    targets = twoSessions('session:b')
+    await show(3)
+    expect(to().textContent).toBe('Orchestrator')
+    expect(screen.getByTestId('changes-tray-count').textContent).toBe('1 comment on 1 file')
+  })
+})
+
+describe('an image pasted while the Session starts', () => {
+  it('is in the comment after another Ticket was shown', async () => {
+    answerImages()
+    await openScreen()
+    fireEvent.click(within(row(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    const release = hold('sessions.start')
+    await paste()
+    await show(5)
+    await release()
+    await show(3)
+    expect(within(popoverNow()).getAllByTestId('changes-comment-image')).toHaveLength(1)
+    expect((inPopover('changes-comment-save') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('locks Save, by its keys too, and Esc closes nothing: the comment is saved with the image', async () => {
+    answerImages()
+    await open()
+    fireEvent.click(within(row(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    const release = hold('sessions.start')
+    await paste()
+    fireEvent.keyDown(inPopover('changes-comment-text'), { key: 'Escape' })
+    await settle()
+    await typeIn('Like this')
+    expect((inPopover('changes-comment-save') as HTMLButtonElement).disabled).toBe(true)
+    await saveKeys()
+    expect(drafts()).toEqual([])
+    await release()
+    await saveKeys()
+    expect(drafts()).toMatchObject([{ text: 'Like this', images: [{ name: 'a.png' }] }])
+  })
+
+  it('a Session that did not start gives Save back, and the popover says why', async () => {
+    refusals['sessions.start'] = 'sessions.start failed: no such folder'
+    await open()
+    await begin(3, 'Like this')
+    await paste()
+    expect(inPopover('changes-comment-error').textContent).toContain('no such folder')
+    await press('changes-comment-save')
+    expect(drafts()).toMatchObject([{ text: 'Like this', images: [] }])
+  })
+
+  it('does not go into another comment opened meanwhile', async () => {
+    answerImages()
+    await open()
+    fireEvent.click(within(row(3)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    const release = hold('sessions.start')
+    await paste()
+    await press('changes-comment-cancel')
+    await begin(2, 'Another one')
+    await release()
+    expect(within(popoverNow()).queryAllByTestId('changes-comment-image')).toEqual([])
+    expect(calls.some((call) => call.channel === 'agent.attach')).toBe(false)
+    await press('changes-comment-save')
+    expect(drafts()).toMatchObject([{ startLine: 2, text: 'Another one', images: [] }])
+  })
+})
+
+describe('two Tickets that write to one Session', () => {
+  const ofFive = codeComment({ id: 'c-five', subject: { kind: 'ticket', epic: 'demo', number: '05' }, startLine: 2, endLine: 2, code: '  discount?: Discount', text: 'Of the other Ticket' })
+
+  it('while one sends, the other cannot send the same comments, change one of them or move it; its field stays open', async () => {
+    addDraft(KEY_A, ofFive)
+    await openScreen()
+    await show(5)
+    await editSaved('Of the other Ticket, better')
+    await show(3)
+    const release = hold('sessions.start')
+    await press2('changes-tray-send')
+    await show(5)
+    fireEvent.change(field(), { target: { value: 'And this' } })
+    expect([field().readOnly, to().disabled]).toEqual([false, true])
+    expect((screen.getByTestId('changes-tray-send') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.keyDown(field(), { key: 'Enter', metaKey: true })
+    await settle()
+    await press('changes-comment-save')
+    expect(inPopover('changes-comment-error').textContent).toContain('cannot change now')
+    expect(typed()).toBe('Of the other Ticket, better')
+    await release()
+    expect(sentTexts()).toHaveLength(1)
+    expect(sentTexts()[0]).toContain('Of the other Ticket')
+    expect([field().value, to().disabled]).toEqual(['And this', false])
+    // The comment went as it was: the change is still here, to be saved as a new one.
+    await press('changes-comment-save')
+    expect(inPopover('changes-comment-error').textContent).toContain('already sent or deleted')
+    await press('changes-comment-save')
+    expect(drafts()).toMatchObject([{ text: 'Of the other Ticket, better' }])
+  })
+
+  it('a Ticket with another Session in «To» sends meanwhile', async () => {
+    targets = twoSessions('session:a')
+    await openScreen()
+    fireEvent.change(field(), { target: { value: 'To the first' } })
+    const release = hold('sessions.start')
+    await press2('changes-tray-send')
+    targets = twoSessions('orchestrator')
+    await show(5)
+    fireEvent.change(field(), { target: { value: 'To the Orchestrator' } })
+    expect(to().disabled).toBe(false)
+    expect((screen.getByTestId('changes-tray-send') as HTMLButtonElement).disabled).toBe(false)
+    await release()
+  })
+
+  it('a comment kept before the Session reported its id is not moved to the id while a Send takes it', async () => {
+    const early = quoteKey(PROJECT, 'orchestrator', 'not-started')
+    addDraft(early, codeComment())
+    targets = { targets: [{ ...TARGETS.targets[1], sessionId: null }], defaultNodeId: 'orchestrator', autopilot: false }
+    refusals['agent.send'] = 'agent.send failed: The Session is closed'
+    await openScreen()
+    const release = hold('orchestrator.open')
+    await press2('changes-tray-send')
+    targets = { targets: [TARGETS.targets[1]], defaultNodeId: 'orchestrator', autopilot: false }
+    await show(5)
+    expect(drafts(early).map((each) => each.id)).toEqual(['c-old'])
+    expect(drafts(KEY_ORCH)).toEqual([])
+    await release()
+    expect(drafts(KEY_ORCH).map((each) => each.id)).toEqual(['c-old'])
+  })
+})
+
+describe('× and Clear in the tray, with the Edit of the comment open', () => {
+  it.each(['changes-tray-remove', 'changes-tray-clear'])('%s keeps the popover and its text, which Save adds as a new comment', async (button) => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    await editSaved('Take it from the config.')
+    await press2(button)
+    expect(drafts()).toEqual([])
+    expect(typed()).toBe('Take it from the config.')
+    expect(inPopover('changes-comment-error').textContent).toContain('already sent or deleted')
+    await press('changes-comment-save')
+    expect(drafts()).toMatchObject([{ text: 'Take it from the config.' }])
+  })
+
+  it('an Edit nothing was typed in closes, and so does Delete of the popover itself', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    await press2('changes-comment-edit')
+    await screen.findByTestId('changes-comment-popover')
+    await press2('changes-tray-remove')
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+    act(() => void addDraft(KEY_A, codeComment()))
+    await editSaved('Take it from the config.')
+    await press('changes-comment-delete')
+    expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+    expect(drafts()).toEqual([])
+  })
+})

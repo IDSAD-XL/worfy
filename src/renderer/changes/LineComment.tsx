@@ -82,7 +82,7 @@ export function LineCommentPopover({
     element.focus({ preventScroll: true })
     element.setSelectionRange(element.value.length, element.value.length)
   }, [])
-  const changed = popover.text.trim() !== popover.was.text.trim() || popover.images.length !== popover.was.images
+  const changed = popover.text.trim() !== popover.was.text.trim() || popover.images.length !== popover.was.images || popover.reading > 0
   // A click outside or an Esc closes an unchanged popover and keeps a changed one, so no text is lost; a blur of the
   // window closes none: «Add image» opens the system's file picker. Cancel always closes it.
   const dismiss = (reason: DismissReason): boolean => {
