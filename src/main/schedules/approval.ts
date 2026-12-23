@@ -18,7 +18,7 @@
 // - `git push` and `gh pr create` have no allow rule: at most park. A push the Vendor does not ask about never gets
 //   here; the hook of ticket 06 holds it, and asks judgePush first.
 import { lstat, mkdir, realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import { scheduledRunSchema } from '../../shared/schedules/schedule'
 import { approvalMode } from '../agent/auto-approve/mode'
@@ -26,6 +26,7 @@ import { HINTS, type ApprovalRequest, type Decision } from '../agent/auto-approv
 import { gitEnvironment, policyJudge, readCheckouts, readGitFacts, readsEnv, samePath, sharesGitDir, type ApprovalAt, type JudgeSource, type LaunchApproval } from '../agent/auto-approve/run-approval'
 import { removeTreeAsync } from '../storage/remove'
 import { placeIn, repositoryRoot } from './repositories'
+import { sameFolder, straightBelow } from './same-folder'
 
 /** The folder all scheduled runs keep their folders for temporary files in. */
 export const scheduleTempsDir = (dataDir: string): string => join(dataDir, 'schedule-tmp')
@@ -102,17 +103,15 @@ async function listedWorktree(options: ScheduleApprovalOptions, commonDir: strin
  * when that folder is a link itself or holds a `.git`.
  */
 async function severalPlaces(options: ScheduleApprovalOptions, repositories: NonNullable<ScheduleApprovalOptions['repositories']>): Promise<{ root: string; worktree: string }[]> {
-  const platform = options.platform ?? process.platform
   if (repositories.length === 0) throw new Error('the run has no worktree')
-  const above = await realOf(dirname(options.worktree))
-  if (above === null || !(await isFolder(options.worktree))) throw new Error(`the folder of the run's worktrees ${options.worktree} is not there`)
-  if ((await lstat(join(options.worktree, '.git')).catch(() => null)) !== null) throw new Error(`the folder of the run's worktrees ${options.worktree} holds a .git`)
-  const folder = join(above, basename(options.worktree))
+  const folder = options.worktree
+  if (!(await isFolder(folder))) throw new Error(`the folder of the run's worktrees ${folder} is not there`)
+  if ((await lstat(join(folder, '.git')).catch(() => null)) !== null) throw new Error(`the folder of the run's worktrees ${folder} holds a .git`)
   return Promise.all(
     repositories.map(async ({ repository, worktree }) => {
       const root = await repositoryRoot(options.root, repository)
-      const real = await realOf(worktree)
-      if (real === null || !samePath(real, placeIn(folder, repository), platform)) throw new Error(`${worktree} is not the worktree of ${repository} in ${options.worktree}`)
+      const place = placeIn(folder, repository)
+      if (!(await sameFolder(worktree, place)) || !(await straightBelow(dirname(folder), place))) throw new Error(`${worktree} is not the worktree of ${repository} in ${folder}`)
       return { root, worktree }
     }),
   )
@@ -144,8 +143,13 @@ export async function openScheduleApproval(options: ScheduleApprovalOptions): Pr
   // The environment is one for all: safe without GIT_NO_LAZY_FETCH only when no repository has hooks or programs.
   const environment: Readonly<Record<string, string>> = { TMPDIR: runTemp, ...gitEnvironment(facts.every(({ hooksActive }) => hooksActive === false) ? false : null) }
   const source: JudgeSource = options.repositories === undefined ? options : { ...options, roots: places.map(({ root }) => root) }
-  // A worktree its repository lists no more (removed, moved) is no root: both paths are git's own spelling.
-  const judge = policyJudge(source, [...worktrees, runTemp], (_checkouts, _at, lists) => ({ worktrees: worktrees.filter((worktree, n) => lists[n]?.some(({ path }) => path === worktree)), scratch: null, runTemp }))
+  // A worktree its repository lists no more (removed, moved) is no root: both paths are git's own spelling. Nor is one
+  // another repository of the run lists too: one of the two lists is out of date, and nothing here tells which.
+  const judge = policyJudge(source, [...worktrees, runTemp], (_checkouts, _at, lists) => ({
+    worktrees: worktrees.filter((worktree, n) => lists[n]?.some(({ path }) => path === worktree) && !lists.some((list, other) => other !== n && list.some(({ path }) => samePath(path, worktree, options.platform ?? process.platform)))),
+    scratch: null,
+    runTemp,
+  }))
   let closed = false
   const mode = (): AutoApprovalMode => (closed ? 'off' : approvalMode(options, 'schedules'))
   return {

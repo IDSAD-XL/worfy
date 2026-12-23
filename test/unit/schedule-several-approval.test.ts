@@ -133,6 +133,36 @@ describe('openScheduleApproval: the roots of a run over several repositories', (
     await approval.close()
   })
 
+  it('a path two repositories of the run list is a root of neither', async () => {
+    const approval = await open()
+    // `apps/web` still lists its worktree, whose folder went; `api` makes one of its own there.
+    removeTestTree(wtWeb)
+    git(api, 'worktree', 'add', '-q', '-b', 'elsewhere', wtWeb)
+    expect((await judged(approval, write(join(wtWeb, 'b.txt')))).outcome).not.toBe('allow')
+    expect(await judged(approval, write(join(wtApi, 'b.txt')))).toMatchObject({ outcome: 'allow' })
+    await approval.close()
+  })
+
+  it('a hooks folder the config of one worktree alone names is guarded there', async () => {
+    git(web, 'config', 'extensions.worktreeConfig', 'true')
+    git(wtWeb, 'config', '--worktree', 'core.hooksPath', join(wtApi, 'hooks'))
+    const approval = await open()
+    expect(await judged(approval, write(join(wtApi, 'hooks', 'pre-commit')))).toMatchObject({ outcome: 'deny', rule: 'git-files' })
+    expect(await judged(approval, write(join(wtApi, 'b.txt')))).toMatchObject({ outcome: 'allow' })
+    await approval.close()
+  })
+
+  it('a worktree whose git folder is led to other shared files than its repository\'s: its git is not allowed', async () => {
+    const approval = await open()
+    // What git tells first, and may run a program by: no object is fetched lazily in this run.
+    const started = { ...approval.launch.environment(), GIT_NO_LAZY_FETCH: '1' }
+    expect(await judged(approval, bash('git status'), { cwd: wtWeb, started })).toMatchObject({ outcome: 'allow' })
+    const gitDir = git(wtWeb, 'rev-parse', '--absolute-git-dir').trim()
+    writeFileSync(join(gitDir, 'commondir'), join(api, '.git'))
+    expect(await judged(approval, bash('git status'), { cwd: wtWeb, started })).toMatchObject({ outcome: 'park', rule: 'git-hooks' })
+    await approval.close()
+  })
+
   it('a repository whose worktrees cannot be read approves nothing', async () => {
     const approval = await open()
     renameSync(join(web, '.git'), join(scratch, 'moved-git'))
@@ -187,6 +217,21 @@ describe('openScheduleApproval: the roots of a run over several repositories', (
   })
 })
 
+describe('openScheduleApproval: the spelling of the worktrees', () => {
+  // A letter and a combining breve, as an archive or an old disk leaves it: git makes the worktree with the two as one.
+  it('a repository whose folder name has its accents apart runs, on a file system that takes both spellings for one', async (context) => {
+    const apart = '\u0438\u0306'
+    const root = join(project, apart)
+    repository(root, 'main')
+    if (!existsSync(join(project, apart.normalize('NFC')))) context.skip()
+    const worktree = join(folder, apart)
+    git(root, 'worktree', 'add', '-q', '-b', BRANCH, worktree)
+    const approval = await open({ repositories: [{ repository: 'api', worktree: wtApi }, { repository: apart, worktree }] })
+    for (const path of [worktree, worktree.normalize('NFC')]) expect(await judged(approval, write(join(path, 'b.txt')))).toMatchObject({ outcome: 'allow', rule: 'edit-inside-roots' })
+    await approval.close()
+  })
+})
+
 describe('openScheduleApproval: a push is judged by the repository it leaves from', () => {
   const answer = (approval: ScheduleApproval, command: string, cwd: string) => approval.judgePush(bash(command), at(approval, { cwd }))
 
@@ -203,6 +248,37 @@ describe('openScheduleApproval: a push is judged by the repository it leaves fro
       }
       await approval.close()
     }
+  })
+
+  // The policy judges the second command in the folder `cd` leads to and, as the `cd` may fail, in the one before it: the
+  // run's folder, where git finds no repository and pushes nothing.
+  it('a push after a cd on its own line, or with `;`, reaches the owner too, on Claude Code and on Codex; one that names a default branch does not', async () => {
+    const approval = await open()
+    const codex = (command: string): Promise<Decision> => approval.launch.judge({ tool: 'commandExecution', input: { command, cwd: folder } }, at(approval))
+    for (const push of ['git push', 'git push -u origin HEAD', 'git push origin @']) {
+      for (const command of [`cd api\n${push}`, `cd api; ${push}`, `cd apps/web\n${push}`, `cd 'apps/web'; ${push}`]) {
+        expect(await answer(approval, command, folder), command).toMatchObject({ answer: 'ask', decision: { outcome: 'park' } })
+        expect((await codex(command)).outcome, command).toBe('park')
+      }
+    }
+    // A named destination stays as strict as it was, and so do the pushes that name no branch and still move many.
+    for (const [command, rule] of [
+      ['cd api\ngit push origin HEAD:main', 'git-push-default-branch'],
+      ['cd api; git push origin main', 'git-push-default-branch'],
+      ["cd api; git push origin 'refs/heads/*'", 'git-push-default-branch'],
+      ['cd api\ngit push --force', 'git-force-push'],
+      ['cd api; git push --all', 'git-push-many'],
+    ] as const) {
+      expect(await answer(approval, command, folder), command).toMatchObject({ answer: 'refuse', decision: { outcome: 'hard-deny', rule: `hard:${rule}` } })
+      expect(await codex(command), command).toMatchObject({ outcome: 'hard-deny', rule: `hard:${rule}` })
+    }
+    // From no repository the default branch of every one of the run is kept, `develop` too, which is `apps/web`'s alone.
+    expect(await answer(approval, 'git push origin HEAD:develop', folder)).toMatchObject({ answer: 'refuse', decision: { rule: 'hard:git-push-default-branch' } })
+    // In a repository that is none of the run's git does push: its branch is not known.
+    const foreign = join(scratch, 'foreign')
+    repository(foreign, 'main')
+    expect(await answer(approval, 'git push', foreign)).toMatchObject({ answer: 'refuse', decision: { rule: 'hard:git-push-default-branch' } })
+    await approval.close()
   })
 
   it('a push into the default branch of its own repository is refused; the branches of the other one are not its own', async () => {

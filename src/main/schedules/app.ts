@@ -28,18 +28,17 @@ import { readPaused } from '../projects/pause'
 import { projectStore } from '../projects/store'
 import { autoApprovalMode } from '../settings/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
-import { readResolvedProfile } from '../workflow/profile'
 import { openScheduleApproval, scheduleTempsDir } from './approval'
 import { mayStart } from './limits'
-import { profileRepositories, repositoryRoot, severalWorktrees, type ListedRepositories } from './repositories'
+import { readProfileRepositories, severalWorktrees, type ListedRepositories } from './repositories'
 import {
   canvasRunResume,
   canvasRunSessions,
+  githubOfRuns,
   gitRun,
   gitWorktrees,
   notePullRequests,
   removeKeptWorktree,
-  repositoriesWithoutPull,
   runRecord,
   ScheduledRuns,
   vendorModel,
@@ -66,7 +65,7 @@ const appWorktrees = (): ReturnType<typeof gitWorktrees> => gitWorktrees({ git: 
 
 /** The repositories the Profile of the Project at `root` names now, read at each start of a run and not from the cache of the layouts. */
 const projectRepositories = (root: string): Promise<ListedRepositories> =>
-  profileRepositories(async (fresh) => readResolvedProfile({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(fresh ? { fresh: 'always' } : {}), log: () => undefined }))
+  readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))
 
 /** The scheduled runs of the app; made on first use. Run now (ticket 08) reaches them through the scheduler (runScheduleNow). */
 export function appScheduledRuns(): ScheduledRuns {
@@ -145,19 +144,6 @@ export async function removeScheduleWorktree(scheduleId: string, runId: string):
   await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn }, scheduleId, runId)
 }
 
-/** `owner/name` on GitHub of the Project's repositories whose runs wait for a PR, by their places; read only for those. */
-async function githubOf(projectId: string): Promise<Map<string, string>> {
-  const found = new Map<string, string>()
-  const root = appProject(projectId)?.root
-  if (root === undefined) return found
-  for (const repository of repositoriesWithoutPull(scheduleStore(), projectId)) {
-    const folder = await repositoryRoot(root, repository).catch(() => null)
-    const [name] = folder === null ? [] : await remoteRepos([folder])
-    if (name !== undefined) found.set(repository, name)
-  }
-  return found
-}
-
 /** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */
 function followPullRequests(): () => void {
   const inbox = appPrInboxSource()
@@ -165,8 +151,9 @@ function followPullRequests(): () => void {
     const note = async (): Promise<void> => {
       const pulls = inbox.snapshot(projectId).groups.flatMap((group) => group.rows)
       if (pulls.length === 0) return
-      const github = await githubOf(projectId)
-      notePullRequests(scheduleStore(), projectId, pulls, (repository) => github.get(repository) ?? null)
+      const root = appProject(projectId)?.root
+      const github = root === undefined ? undefined : await githubOfRuns(scheduleStore(), { id: projectId, root }, remoteRepos)
+      notePullRequests(scheduleStore(), projectId, pulls, github)
     }
     note().catch((error: unknown) => console.warn(`[schedules] the PRs of ${projectId} could not be put on the history`, error))
   })

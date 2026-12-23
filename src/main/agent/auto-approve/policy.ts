@@ -644,9 +644,14 @@ function fetchesFromElsewhere(act: Act): boolean {
   return fetchDestinations(words).some((destination) => !isRemoteTracking(destination))
 }
 
-/** The repository whose checkout has its top at `top`: the context's own for a Project of one, and for a top that is none's. */
-function repositoryOf(top: string | null, { context, win }: Prepared): Pick<PolicyContext, 'checkouts' | 'defaultBranch'> {
-  return context.repositories?.find(({ checkouts }) => top !== null && checkouts.some((checkout) => samePath(checkout.path, top, win))) ?? context
+/**
+ * The checkouts and the default branch of the repository whose checkout has its top at `top`: the context's own for a
+ * Project of one. For a top that is none's, the checkouts and the default branches of all.
+ */
+function repositoryOf(top: string | null, { context, win }: Prepared): { checkouts: PolicyContext['checkouts']; defaults: readonly string[] } {
+  const own = context.repositories?.find(({ checkouts }) => top !== null && checkouts.some((checkout) => samePath(checkout.path, top, win)))
+  if (own !== undefined) return { checkouts: own.checkouts, defaults: [own.defaultBranch] }
+  return { checkouts: context.checkouts, defaults: [context.defaultBranch, ...(context.repositories ?? []).map(({ defaultBranch }) => defaultBranch)] }
 }
 
 function gitHard(action: ShellAction, prepared: Prepared): string | null {
@@ -657,8 +662,8 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   const caseless = win || context.platform === 'darwin'
   const sameBranch = (a: string, b: string): boolean => (caseless ? a.toLowerCase() === b.toLowerCase() : a === b)
   const top = repositoryTop(action.cwd, roots)
-  const { checkouts, defaultBranch } = repositoryOf(top, prepared)
-  const protectedBranch = (branch: string): boolean => sameBranch(branch, defaultBranch) || sameBranch(branch, 'main')
+  const { checkouts, defaults } = repositoryOf(top, prepared)
+  const protectedBranch = (branch: string): boolean => [...defaults, 'main'].some((each) => sameBranch(branch, each))
   const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, win))
   const elsewhere = (path: string): boolean => !ofRun(path) && !(top !== null && samePath(path, top, win))
   // The branch a fetch, pull or push destination names: git expands `heads/x` and `refs/heads/x` to x.
@@ -751,6 +756,9 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
     return destination === 'HEAD' || destination === '@' || destination === '' ? null : destinationBranch(destination)
   })
   for (const destination of destinations) {
+    // From no repository — the folder of a run over several, when the `cd` before the push failed — git pushes nothing,
+    // so a branch that is not named is none. A named one is judged there too.
+    if (destination === null && top === null && context.repositories !== undefined) continue
     // A push of the current branch whose name is not known may reach the default branch.
     const branch = destination ?? (current === null ? null : branchName(current))
     if (branch === null || /[*?]/.test(branch) || protectedBranch(branch)) return 'git-push-default-branch'

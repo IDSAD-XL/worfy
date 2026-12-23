@@ -238,7 +238,7 @@ says the message was not sent again.
 queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
-says "worktree kept". A branch with commits is never deleted, not even when its line leaves the 50.
+says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch holds. A branch with commits is never deleted, not even when its line leaves the 50.
 
 **Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
 branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
@@ -260,13 +260,14 @@ them. The form does not take an Accept for such a Project yet; what follows is w
   them gets `-2` in all. The base, the fetch and "offline" are each repository's own; the line says "offline" when one is.
 - **All or nothing.** When one repository fails, no run starts, the worktrees and branches already made for it go, and the
   line is an Error that names the repository. A repository outside the Project's folder, behind a link, inside another one
-  of the list or listed twice is refused in the same way. A Profile that names no repository is "Project not found".
+  of the list or listed twice is refused in the same way. A Profile that names no repository is "Project not found" and
+  pauses the Schedule; a Profile that could not be read, the script missing included, is an Error.
 - **The roots** are the worktrees, the folder of temporary files and the scratchpad; the plain folder above the worktrees is
   none. A push is judged by the repository it leaves from: its default branch is refused, any other waits for the owner.
 - **The Project's instructions.** Claude Code reads the `CLAUDE.md` of the Project's folder from the folders above it. Codex
   does not look above a folder without git, so a run on Codex gets a copy of the Project's `AGENTS.override.md` and
-  `AGENTS.md` (of `CLAUDE.md` when there is no `AGENTS.md`). The `.claude/settings.json` of the Project's folder is not
-  read in a run.
+  `AGENTS.md` (of `CLAUDE.md` when there is no `AGENTS.md`). What Claude Code ties to the Project's folder itself does not
+  reach a run: its `.claude/settings.json`, the Project's Claude memory and the servers added with `claude mcp add` there.
 - **After the run** each worktree is looked at on its own: the clean ones go with their branches, the others stay, and the
   plain folder goes once nothing is left in it. Remove worktree takes every worktree that is left, and then the files beside
   them; one that is refused stays and is named with its reason, and the others go. A git repository made in the plain folder
@@ -406,6 +407,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
 | A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
+| Whether two paths name one folder of a run | `src/main/schedules/same-folder.ts` |
 | The run's approval policy and its push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
 | The Session on the Canvas | `src/main/agent/node-sessions.ts` |

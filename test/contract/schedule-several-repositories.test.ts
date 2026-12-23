@@ -347,9 +347,33 @@ describe('the worktrees of a run over several repositories', () => {
     // The Profile of a Project of one repository names its own folder: as before the ticket.
     listed = { ok: true, paths: [project] }
     expect((await start()).line.outcome).toEqual({ kind: 'skipped', reason: 'Project not found', detail: `${project} is not a git repository` })
+    // One repository without a commit has the same answer, whatever its Profile says or fails with.
+    git(project, 'init', '-q')
+    for (const each of [{ ok: false, none: false, reason: 'no script' }, { ok: false, none: true, reason: 'no Profile' }] satisfies ListedRepositories[]) {
+      listed = each
+      expect((await start()).line.outcome).toEqual({ kind: 'skipped', reason: 'Project not found', detail: `${project} is not a git repository` })
+    }
+    expect(paused).toBe(5)
+    paused -= 2
     // Only a Project that is gone or no repository pauses: a failed read passes.
     expect(paused).toBe(3)
     nothingLeft(api, web)
+  })
+})
+
+describe('a Project folder that lies in another repository', () => {
+  it('as in a home folder kept in git: the run works over the Project\'s own repositories, and the outer one gets no branch', async () => {
+    git(scratch, 'init', '-q', '-b', 'main')
+    commit(scratch, 'dotfile')
+    const { line } = await start()
+    expect(line.repositories?.map(({ repository: name }) => name)).toEqual(['api', 'apps/web'])
+    expect(branchesOf(scratch)).toEqual(['main'])
+    // What git finds from the run's folder is then the outer repository: a push there is not the run's.
+    const approval = starts[0]!.launch.approval!
+    const judge = (command: string) => approval.judge({ tool: 'Bash', input: { command } }, { cwd: runFolder(), scratchpad: null, sessionId: 's', started: {} })
+    expect((await judge('git push')).outcome).toBe('hard-deny')
+    expect((await judge('cd api && git push')).outcome).toBe('park')
+    session.end()
   })
 })
 
@@ -414,6 +438,17 @@ describe('after the run', () => {
     expect(after).toMatchObject({ worktree: null, branch: null })
     expect(lines.get(line.id)).toEqual(after)
     nothingLeft(api, web)
+  })
+
+  it('two presses of Remove worktree at once remove it once, and the line names no branch that is gone', async () => {
+    const line = await ran((folder) => writeFileSync(join(folder, 'api', 'a.txt'), 'changed\n'))
+    const [first, second] = await Promise.all([remove(line), remove(line)])
+    expect(first).toMatchObject({ worktree: null, branch: null })
+    expect(second).toEqual(first)
+    expect(lines.get(line.id)).toEqual(first)
+    nothingLeft(api, web)
+    // Done, it is asked anew.
+    await expect(remove(line)).rejects.toThrow('The run left no worktree')
   })
 
   it('one with a commit stays; Remove worktree takes the worktree and leaves its branch with the commit', async () => {
@@ -481,6 +516,79 @@ describe('after the run', () => {
     expect(branchesOf(api)).toEqual(['feature', 'main', NAMED])
     expect(existsSync(join(project, '.claude', 'worktrees', 'feature', 'a.txt'))).toBe(true)
     expect(readFileSync(join(runFolder(), 'api', 'a.txt'), 'utf8')).toBe('changed\n')
+  })
+})
+
+describe('the spelling of the worktrees', () => {
+  const remove = (line: ScheduledRun): Promise<ScheduledRun> =>
+    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, line.id)
+  /** The checkout of the last repository fails: the worktrees of those before it are taken back. */
+  const breakLast = (place: string, root: string): void => {
+    commit(join(scratch, `origin-${place.replaceAll('/', '-')}`), '.gitattributes', 'a.txt filter=broken\n')
+    git(root, 'config', 'filter.broken.smudge', 'false')
+    git(root, 'config', 'filter.broken.required', 'true')
+  }
+
+  // A link as a junction: Windows makes one without a privilege, the other systems ignore the kind.
+  it('a `.claude` that is a link: what a failed start made goes whole, and Remove worktree takes a kept one', async () => {
+    mkdirSync(join(scratch, 'elsewhere'))
+    symlinkSync(join(scratch, 'elsewhere'), join(project, '.claude'), 'junction')
+    const kept = await ran((folder) => writeFileSync(join(folder, 'api', 'a.txt'), 'changed\n'))
+    expect(kept.repositories).toMatchObject([{ worktree: join(runFolder(), 'api'), branch: NAMED }, { worktree: null, branch: null }])
+    expect(await remove(kept)).toMatchObject({ worktree: null, branch: null })
+    nothingLeft(api, web)
+    breakLast('apps/web', web)
+    expect((await start()).line).toMatchObject({ outcome: { kind: 'error', reason: expect.stringMatching(/^The worktrees could not be made: apps\/web: /) as unknown }, worktree: null })
+    nothingLeft(api, web)
+  })
+
+  // A letter and a combining breve: git makes and lists the worktree with the two as one letter.
+  it('a repository whose folder name has its accents apart: the same, on a file system that takes both spellings for one', async (context) => {
+    const apart = '\u0438\u0306'
+    const own = repository(apart, 'main')
+    if (!existsSync(join(project, apart.normalize('NFC')))) context.skip()
+    listed = { ok: true, paths: [own, web] }
+    const kept = await ran((folder) => writeFileSync(join(folder, apart, 'a.txt'), 'changed\n'))
+    // The line names the place as the Profile does.
+    expect(kept.repositories).toMatchObject([{ repository: apart, worktree: join(runFolder(), apart), branch: NAMED }, { worktree: null, branch: null }])
+    expect(await remove(kept)).toMatchObject({ worktree: null, branch: null })
+    nothingLeft(own, web)
+    breakLast('apps/web', web)
+    expect((await start()).line.outcome).toMatchObject({ kind: 'error' })
+    nothingLeft(own, web)
+  })
+
+  it('a branch never goes while the folder of its worktree is there', async () => {
+    const { line } = await start()
+    const [first] = line.repositories!
+    const place = first!.worktree!
+    // git forgot the worktree, its folder stayed.
+    renameSync(place, `${place}-aside`)
+    git(api, 'worktree', 'prune')
+    renameSync(`${place}-aside`, place)
+    const kept = { path: place, branch: NAMED, base: first!.base }
+    expect(await worktrees().removeKept(api, kept)).toEqual({ branchRemoved: false })
+    await expect(worktrees().undo(api, NAMED, first!.base, place)).rejects.toThrow(/stays/)
+    expect(branchesOf(api)).toContain(NAMED)
+    expect(existsSync(join(place, 'a.txt'))).toBe(true)
+  })
+
+  it('Remove worktree does not follow a link put in the place of a worktree or of a folder above it', async () => {
+    const line = await ran((folder) => ['api', 'apps/web'].forEach((name) => writeFileSync(join(folder, ...name.split('/'), 'a.txt'), 'changed\n')))
+    const theirs = join(scratch, 'theirs')
+    git(web, 'worktree', 'add', '-q', '-b', 'feature', join(theirs, 'web'))
+    renameSync(join(runFolder(), 'apps'), join(scratch, 'moved-apps'))
+    symlinkSync(theirs, join(runFolder(), 'apps'), 'junction')
+    await expect(remove(line)).rejects.toThrow(/apps\/web: .*link/)
+    expect(existsSync(join(theirs, 'web', 'a.txt'))).toBe(true)
+    expect(branchesOf(web)).toEqual(['develop', 'feature', NAMED])
+    // Nor one in the place of the run's folder.
+    const whole = join(scratch, 'whole')
+    git(web, 'worktree', 'add', '-q', '-b', 'more', join(whole, 'apps', 'web'))
+    renameSync(runFolder(), join(scratch, 'moved-run'))
+    symlinkSync(whole, runFolder(), 'junction')
+    await expect(remove(lines.get(line.id)!)).rejects.toThrow(/is a link, not the worktree of the run/)
+    expect(existsSync(join(whole, 'apps', 'web', 'a.txt'))).toBe(true)
   })
 })
 

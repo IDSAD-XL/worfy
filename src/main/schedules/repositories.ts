@@ -20,8 +20,9 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { removeTreeAsync } from '../storage/remove'
-import type { ProfileMissRead, ResolvedProfile } from '../workflow/profile'
+import { profileRunner, readResolvedProfile, type ProfileEnv, type ProfileMissRead, type ProfileRunner, type ResolvedProfile } from '../workflow/profile'
 import type { KeptWorktrees, RunWorktrees } from './run'
+import { sameSpelling, straightBelow } from './same-folder'
 
 /** A repository of the Project as a run takes it. */
 export interface RunRepository {
@@ -59,6 +60,21 @@ export async function profileRepositories(read: (fresh: boolean) => Promise<{ ok
   return answer.ok ? { ok: true, paths: answer.profile.repos.map(({ path }) => path) } : { ok: false, none: answer.miss === 'none', reason: answer.reason }
 }
 
+/**
+ * profileRepositories of the Project at `root`, with the script's environment from `envOf`. No script to run is a failed
+ * read here, not a Project without a Profile: the Harness may be back at the next date.
+ */
+export function readProfileRepositories(root: string, home: string, envOf: (fresh: boolean) => Promise<ProfileEnv>, runner: typeof profileRunner = profileRunner): Promise<ListedRepositories> {
+  return profileRepositories(async (fresh) => {
+    const env = await envOf(fresh)
+    const run: ProfileRunner = (...call) =>
+      runner(home, env)(...call).catch((error: unknown) => {
+        throw codeOf(error) === 'ENOENT' ? new Error(messageOf(error)) : error
+      })
+    return readResolvedProfile({ root, claudeHome: home, env, run, log: () => undefined })
+  })
+}
+
 /** The repositories of a run, or why there is no run: `gone` — the Project has none to run in, and its Schedule pauses. */
 export type FoundRepositories = { ok: true; repositories: RunRepository[] } | { ok: false; gone: boolean; reason: string }
 
@@ -81,8 +97,6 @@ const NAME_TRIES = 20
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code
 const isThere = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null)) !== null
-/** Without case on macOS and Windows: only to tell a folder the same, never to take one. */
-const same = (a: string, b: string): boolean => (process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase())
 
 /** The folder of the place `repository` under `folder`. */
 export const placeIn = (folder: string, repository: string): string => join(folder, ...repository.split('/'))
@@ -116,7 +130,7 @@ async function placeOf(root: string, path: string): Promise<string> {
   // The outermost folder that is the Project's: a link inside it that leads back to it stays on the way, and is refused.
   for (let at = resolve(path); ; at = dirname(at)) {
     const here = await realpath(at).catch(() => null)
-    if (here !== null && same(here, real)) found = [...below]
+    if (here !== null && sameSpelling(here, real)) found = [...below]
     if (dirname(at) === at) break
     below.unshift(basename(at))
   }
@@ -135,7 +149,7 @@ async function projectRepositories(git: RepositoryGit, root: string, paths: read
     const common = await git.commonDir(folder).catch((error: unknown) => {
       throw new Error(`${repository}: ${messageOf(error)}`)
     })
-    const twin = found.find((each) => same(each.common, common))
+    const twin = found.find((each) => sameSpelling(each.common, common))
     if (twin !== undefined) throw new Error(`${repository} is the same repository as ${twin.repository}`)
     found.push({ repository, root: folder, common })
   }
@@ -215,7 +229,8 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
   return {
     repositories: async (root) => {
       const none = `${root} is not a git repository`
-      if ((await lstat(root).catch(() => null)) === null) return { ok: false, gone: true, reason: none }
+      // With a `.git` of its own it is a Project of one repository, without a commit or broken: no other is looked for.
+      if ((await lstat(root).catch(() => null)) === null || (await isThere(join(root, '.git')))) return { ok: false, gone: true, reason: none }
       try {
         const read = await listed(root)
         if (!read.ok) return read.none ? { ok: false, gone: true, reason: `${none}, and its Profile names no repositories: ${read.reason}` } : { ok: false, gone: false, reason: read.reason }
@@ -340,7 +355,8 @@ export async function removeKeptRepositories(worktrees: KeptWorktrees, root: str
     }
     try {
       // Only what a run makes: ADR-0005 lets worfy touch no other worktree or branch.
-      if (!same(resolve(each.worktree), resolve(placeIn(folder, each.repository)))) throw new Error(`${each.worktree} is not a worktree of this run`)
+      if (!sameSpelling(resolve(each.worktree), resolve(placeIn(folder, each.repository)))) throw new Error(`${each.worktree} is not a worktree of this run`)
+      if (!(await straightBelow(folder, each.worktree))) throw new Error(`a link leads to ${each.worktree} from ${folder}`)
       if (each.branch !== null && !each.branch.startsWith('schedule/')) throw new Error(`${each.branch} is not a branch of a scheduled run`)
       const { branchRemoved } = await worktrees.removeKept(await repositoryRoot(root, each.repository), { path: each.worktree, branch: each.branch, base: each.base })
       repositories.push({ ...each, worktree: null, branch: branchRemoved ? null : each.branch })

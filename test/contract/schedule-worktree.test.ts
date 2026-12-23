@@ -171,6 +171,13 @@ describe('the worktree of a scheduled run', () => {
     expect(second.path).toBe(`${first.path}-2`)
   })
 
+  it('a folder inside a repository is none: only its top is', async () => {
+    mkdirSync(join(project, 'pkg'))
+    expect(await worktrees.isRepository(join(project, 'pkg'))).toBe(false)
+    const made = await make()
+    expect(await worktrees.isRepository(made.path)).toBe(true)
+  })
+
   it('refuses a folder that is no git repository', async () => {
     expect(await worktrees.isRepository(project)).toBe(true)
     mkdirSync(join(scratch, 'plain'))
@@ -214,6 +221,29 @@ describe('after the run', () => {
     writeFileSync(join(made.path, '.claude', 'report.md'), 'found\n')
     expect(await worktrees.removeIfClean(project, made)).toBe(false)
     expect(readFileSync(join(made.path, '.claude', 'report.md'), 'utf8')).toBe('found\n')
+  })
+
+  // worfy-polish 342, round 2: its own reflog names the commit, and goes with the worktree.
+  it('a worktree where a commit was made on a detached HEAD and left stays, until a branch holds the commit', async () => {
+    const made = await make()
+    git(made.path, 'checkout', '-q', '--detach')
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found on a detached HEAD')
+    const lost = git(made.path, 'rev-parse', 'HEAD')
+    git(made.path, 'checkout', '-q', made.branch)
+    expect(await worktrees.removeIfClean(project, made)).toBe(false)
+    expect(git(made.path, 'rev-parse', 'HEAD@{1}')).toBe(lost)
+    git(project, 'branch', 'kept', lost)
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
+  it('a clean worktree of a repository that keeps no reflog goes too', async () => {
+    git(project, 'config', 'core.logAllRefUpdates', 'false')
+    const made = await make()
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
   })
 
   it('a branch the agent moved elsewhere in the worktree is kept with its commits', async () => {

@@ -4,14 +4,15 @@
 // Those are read only from the file system, and only once the agent's events alone say the turn is quiet:
 // - the output files of the Session's live background tasks, named by the tool results that started them
 //   (src/main/autopilot/task-output.ts);
-// - the output of a gate running in the Session's worktree: `.run-<tag>-<pid>.out` in the state folder of
+// - the output of a gate running in the Session's worktree, or in one of those in the folder of a scheduled run over
+//   several repositories (worfy-polish ticket 342): `.run-<tag>-<pid>.out` in the state folder of
 //   the Gate (harness/hooks/gate.mjs, captured()), `tag` as src/main/gate/state.ts computes it;
 // - the e2e lock of the Project's Profile (`workflow.e2e_lock`), held by a process that runs: its
 //   holder.json names the pid, the host and the gate's child (harness/lib/e2e-lock.cjs).
 // A read that fails is no sign of life: the turn is then judged by its events, as before.
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { QUIET_MARK_MS, type QuietFacts } from '../../../shared/agent/quiet'
 import { outputMarks } from '../../autopilot/task-output'
 import { gateTag } from '../../gate/state'
@@ -84,7 +85,8 @@ export function taskOutputAt(files: ReadonlyMap<string, string>): number | null 
 }
 
 /**
- * The latest change of an output file of a gate running in the worktree `cwd`; null when there is none.
+ * The latest change of an output file of a gate running in the worktree `cwd`, or in one in the folder `cwd`
+ * of a run (worktreesAt); null when there is none.
  * shortcut: on Windows the gate runs its commands through cmd.exe and reads their output from a pipe (throughCmd of
  * harness/hooks/gate.mjs); only one started without cmd.exe (an .exe or .com) writes a `.run-*.out`. pnpm is a .cmd,
  * so there this sign almost never fires.
@@ -93,13 +95,24 @@ export async function gateOutputAt(cwd: string, gateDir: () => string = () => cu
   try {
     const state = join(gateDir(), 'state')
     // The Gate's tag is of the worktree as git names it: its real path.
-    const prefix = `.run-${gateTag(await realpath(cwd))}-`
-    const names = (await readdir(state)).filter((name) => name.startsWith(prefix) && name.endsWith('.out'))
+    const prefixes = (await worktreesAt(await realpath(cwd))).map((worktree) => `.run-${gateTag(worktree)}-`)
+    const names = (await readdir(state)).filter((name) => prefixes.some((prefix) => name.startsWith(prefix)) && name.endsWith('.out'))
     const times = await Promise.all(names.map((name) => stat(join(state, name)).then((info) => info.mtimeMs, () => null)))
     return latest(times.filter((time): time is number => time !== null))
   } catch {
     return null
   }
+}
+
+/**
+ * The worktree at `folder` itself; for a folder of `.claude/worktrees` that holds no `.git` (a run over several
+ * repositories) the worktrees in it. No link is followed.
+ * shortcut: three folders deep, as this looks once a minute; a repository deeper in its Project gives no sign.
+ */
+async function worktreesAt(folder: string, deep = basename(dirname(folder)) === 'worktrees' ? 3 : 0): Promise<string[]> {
+  const entries = deep === 0 ? [] : await readdir(folder, { withFileTypes: true })
+  if (deep === 0 || entries.some(({ name }) => name === '.git')) return [folder]
+  return (await Promise.all(entries.flatMap((entry) => (entry.isDirectory() ? [worktreesAt(join(folder, entry.name), deep - 1)] : [])))).flat()
 }
 
 /** Whether a process with this pid runs on this machine. */

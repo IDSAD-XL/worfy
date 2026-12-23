@@ -1,13 +1,14 @@
 // The lines of a run over several repositories (worfy-polish ticket 342): the record, what an older line and an older
 // worfy read of it, the PRs, each on its own repository, and what the Profile's answer means for a start. No git: the worktrees are only named (with real git:
 // test/contract/schedule-several-repositories.test.ts).
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { profileRepositories } from '../../src/main/schedules/repositories'
-import { notePullRequests } from '../../src/main/schedules/run'
+import { profileRepositories, readProfileRepositories } from '../../src/main/schedules/repositories'
+import { githubOfRuns, notePullRequests } from '../../src/main/schedules/run'
 import { ScheduleStore } from '../../src/main/schedules/store'
+import { HarnessScriptStartError } from '../../src/main/workflow/profile'
 import { scheduledRunSchema, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
 import { removeTestTree } from '../remove'
 
@@ -128,6 +129,72 @@ describe('the PRs of a run over several repositories', () => {
     // Without the origins nothing tells whose the PR is.
     notePullRequests(store, SHOP, [{ headRefName: BRANCH, url: WEB_PR, repo: 'example/web' }])
     expect(only()).toEqual(before)
+  })
+})
+
+describe('the GitHub repositories of the runs that wait for a PR (githubOfRuns)', () => {
+  it('are asked for only those, by their folders in the Project; one that is gone or has no GitHub origin has none', async () => {
+    const root = join(scratch, 'shop')
+    for (const place of ['api', 'apps/web', 'docs', 'infra']) mkdirSync(join(root, ...place.split('/'), '.git'), { recursive: true })
+    const [api, web] = several.repositories!
+    store.putRun(id, {
+      ...several,
+      repositories: [api!, web!, { ...api!, repository: 'docs', pr: API_PR }, { ...api!, repository: 'infra', branch: null }, { ...api!, repository: 'gone' }],
+    })
+    const asked: string[] = []
+    const names: Record<string, string[]> = { api: ['example/api'], [join('apps', 'web')]: [] }
+    const of = await githubOfRuns(store, { id: SHOP, root }, (folders) => {
+      asked.push(...folders)
+      return Promise.resolve(folders.flatMap((folder) => names[relative(root, folder)] ?? []))
+    })
+    expect(asked).toEqual([join(root, 'api'), join(root, 'apps', 'web')])
+    expect(['api', 'apps/web', 'docs', 'gone'].map(of)).toEqual(['example/api', null, null, null])
+    // Another Project's lines are not its.
+    asked.length = 0
+    await githubOfRuns(store, { id: 'other-0000000b', root }, () => Promise.reject(new Error('asked')))
+    expect(asked).toEqual([])
+  })
+})
+
+describe('the script a run reads them with (readProfileRepositories)', () => {
+  const answer = { code: 0, signal: null, stdout: JSON.stringify({ _resolved: { mode: 'full', workflow_folder: '/projects/shop', workspace: '/projects/shop', repos: [{ name: 'api', path: '/projects/shop/api' }] } }), stderr: '' }
+  const read = (...results: (Partial<typeof answer> | Error)[]) => {
+    const calls: unknown[] = []
+    const listed = readProfileRepositories('/projects/shop', '/claude-home', (fresh) => Promise.resolve({ PATH: fresh ? 'fresh' : 'kept' }), (home, env) => (cwd, args) => {
+      const result = results[calls.length]!
+      calls.push([home, env['PATH'], cwd, args])
+      return result instanceof Error ? Promise.reject(result) : Promise.resolve({ ...answer, ...result })
+    })
+    return listed.then((repositories) => ({ repositories, calls }))
+  }
+
+  it('is that of the Harness, in the Project folder, with the environment of the scripts, taken anew once when it has no node', async () => {
+    const args = ['-C', '/projects/shop', '--json']
+    expect(await read({ code: 127 }, {})).toEqual({
+      repositories: { ok: true, paths: ['/projects/shop/api'] },
+      calls: [['/claude-home', 'kept', '/projects/shop', args], ['/claude-home', 'fresh', '/projects/shop', args]],
+    })
+  })
+
+  it('no script to run is a failed read, a folder in no Project is not', async () => {
+    const missing = new HarnessScriptStartError('ENOENT', 'no Harness script at /claude-home/bin/profile')
+    expect((await read(missing)).repositories).toEqual({ ok: false, none: false, reason: 'the profile script could not be run: no Harness script at /claude-home/bin/profile' })
+    expect((await read({ code: 3 })).repositories).toMatchObject({ ok: false, none: true })
+  })
+})
+
+describe('how src/main/schedules/app.ts wires a run over several repositories, read from its source', () => {
+  const code = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'main', 'schedules', 'app.ts'), 'utf8').replace(/\s+/gu, ' ')
+
+  it('the repositories are those of its Profile, by the environment of the scripts, taken anew when asked', () => {
+    expect(code).toContain("const projectRepositories = (root: string): Promise<ListedRepositories> => readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))")
+    expect(code).toContain('several: severalWorktrees({ git: appWorktrees(), listed: projectRepositories }),')
+  })
+
+  it('the policy gets them with the run, and a PR of the inbox the GitHub repositories of the runs', () => {
+    expect(code).toContain('approval: async ({ projectId, ...run }) => openScheduleApproval({ ...run,')
+    expect(code).toContain('await githubOfRuns(scheduleStore(), { id: projectId, root }, remoteRepos)')
+    expect(code).toContain('notePullRequests(scheduleStore(), projectId, pulls, github)')
   })
 })
 
