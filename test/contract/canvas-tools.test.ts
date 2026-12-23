@@ -472,6 +472,8 @@ describe("canvas tools: an agent never erases a note's text it has not read (wor
     const huge = 'c'.repeat(NOTE_TEXT_MAX + 1)
     store.apply(PROJECT, note('n1', { data: { text: huge } }))
     const rpc = await connect()
+    // One note over the whole budget still gets only its own share of the list.
+    expect(json<ListedNode[]>(await rpc.call('list_nodes'))).toMatchObject([{ text: 'c'.repeat(NOTE_LIST_TEXT_MAX), textCut: true, textLength: huge.length }])
     const [alone] = json<ListedNode[]>(await rpc.call('list_nodes', { id: 'n1' }))
     expect(alone).toMatchObject({ text: 'c'.repeat(NOTE_TEXT_MAX), textCut: true, textLength: huge.length })
     expect(alone).not.toHaveProperty('textVersion')
