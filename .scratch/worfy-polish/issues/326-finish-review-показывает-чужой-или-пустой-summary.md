@@ -28,12 +28,32 @@ Summary из draft-а, и Discard эту память не чистит.
 ## Готово, когда
 
 - [ ] Test-ы на оба случая: красные до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/finish-review-dialog.test.tsx test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] Test: изменённый текст человека переживает Cancel; рядом с новым Summary агента видны оба.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/finish-review-dialog.test.tsx test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] Test: после Discard и после Submit память пуста.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/finish-review-dialog.test.tsx test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] `docs/features/pr-inbox.md` обновлена. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mutate.py` 8 mutants, each run of the tests exit 1; docs/features/pr-inbox.md in the same commit · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/pr-review/FinishReviewDialog.tsx`
 - `src/renderer/pr-review/ReviewMode.tsx`
+
+## Итог
+
+Finish review запоминает Summary, только если человек его изменил. Текст, оставленный как есть, не запоминается, и следующий
+Summary агента или нового review виден сразу.
+
+- **Два текста.** Человек набрал свой Summary, а потом агент написал свой: в поле остаётся текст человека, под ним блок
+  «The agent wrote a summary too» с кнопкой **Add it to yours**. Она дописывает текст агента под текст человека. После
+  Cancel блок снова на месте. Если агент ничего нового не писал, блока нет.
+- **Память чистится** после Discard, после Submit и когда начато новое review, в том числе если draft удалило другое окно
+  worfy. Draft, который не удалось прочитать, удалённым не считается.
+- **Набранный текст запоминается сразу**, а не только по Cancel: диалог исчезает и тогда, когда PR ушёл из inbox.
+
+Память лежит в `src/renderer/pr-review/review-store.ts`: её читает и `ReviewMode.tsx`. 8 mutant-ов красные; два сначала
+выжили: на один дописан test, во втором условие оказалось лишним и убрано. Вид блока в приложении не проверялся. gate fast
+не запускался: полный run делает CI.

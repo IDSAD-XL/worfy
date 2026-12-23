@@ -28,10 +28,15 @@ Source: чтение Review mode на main `ffebe36ba` агентом Orchestrat
 ## Готово, когда
 
 - [ ] Test-ы на все три случая: красные до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-inbox-view.test.tsx test/unit/pr-search-view.test.tsx test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] Test: комментарий, сохранённый после нового head, стоит на commit-е draft-а и уходит на его строку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-inbox-view.test.tsx test/unit/pr-search-view.test.tsx test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] Test: PR ушёл из inbox с набранным текстом — текст не пропал.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-inbox-view.test.tsx test/unit/pr-search-view.test.tsx test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] Test: draft с комментарием, с Summary или с агентом в работе на новый head сам не переходит; «Discard is inactive with no comment» верно, пока head прежний.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-inbox-view.test.tsx test/unit/pr-search-view.test.tsx test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] `docs/features/pr-inbox.md` обновлена. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mutate.py` 25 mutants, each run of the tests exit 1; docs/features/pr-inbox.md in the same commit · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -40,3 +45,26 @@ Source: чтение Review mode на main `ffebe36ba` агентом Orchestrat
 - `src/renderer/pr-review/ReviewMode.tsx`
 - `src/renderer/pr-review/ReviewBar.tsx`
 - `src/renderer/pr-inbox/PrInboxView.tsx`
+
+## Итог
+
+1. **Комментарий после push.** Popover помнит commit, на строках которого открыт, и сохраняет комментарий на него. Нельзя
+   сохранить (draft удалён, отправлен, Submit в пути, draft уже на другом commit-е) — popover говорит почему и держит текст.
+2. **Одно правило выхода.** С набранным текстом Review mode не закрывается по Escape, Close, ← Inbox и выбору другого PR в
+   колонке. PR ушёл из списка — Review mode остаётся на нём и закрывается, когда комментарий сохранён или отменён. То же
+   после Submit и Discard: текст можно скопировать, закрывает Cancel.
+3. **Пустой draft** начинается заново на новом head сам, отметки Viewed остаются. Открытый popover, диалог Finish review и
+   набранный Summary это задерживают. Не вышло — причина над diff-ом, Discard активен и спрашивает «Discard this review?».
+
+**Вне списка файлов**, `src/main/github/pr-review-draft.ts` и канал `src/shared/ipc/pr-review.ts`:
+
+- `prReview.start` получил `restart`. Из окна это были бы Discard и Start review подряд; комментарий, записанный между ними
+  агентом или другим окном, пропал бы. Main проверяет draft под lock-ом файла.
+- `prReview.saveComment`: `head` — commit, чьи строки комментируются, и draft на другом commit-е отказывает. Без этого
+  второе окно могло бы записать комментарий со старых строк в переехавший draft, и он ушёл бы на чужую строку.
+
+Draft с агентом, даже остановленным и ничего не написавшим, сам не переезжает: для него есть Discard. Смена Project-а
+набранный текст по-прежнему теряет: она в тикет не входит.
+
+25 mutant-ов красные; четыре сначала выжили, test-ы дополнены. Место popover-а на экране после нового head, e2e и Windows
+здесь не проверялись. gate fast не запускался: полный run делает CI.
