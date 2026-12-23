@@ -31,6 +31,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import {
+  commentPlace,
   draftCommitOf,
   emptyReview,
   LISTING_WAIT_MS,
@@ -88,13 +89,9 @@ function textsEditable(draft: ReviewDraft): ReviewDraft {
   return editable(draft)
 }
 
-/** The place of the comment `ref` names: of its file and with its text, the nearest to its old place. */
+/** The place of the comment `ref` names (commentPlace); a refusal when the draft has it no more as the view showed it. */
 function locate(draft: ReviewDraft, ref: ReviewCommentRef): number {
-  let found = -1
-  draft.payload.comments.forEach((comment, index) => {
-    if (comment.path !== ref.path || comment.body !== ref.body) return
-    if (found === -1 || Math.abs(index - ref.index) < Math.abs(found - ref.index)) found = index
-  })
+  const found = commentPlace(draft.payload.comments, ref)
   if (found === -1) throw new ReviewDraftRefusal('The comment changed meanwhile (an Agent review writes the draft): look at it again')
   return found
 }
@@ -608,9 +605,11 @@ export class PrReviewDrafts {
    * A change of Submit review (pr-review-submit.ts, ticket 11): its marks `submitting` and `submitted`, written at once
    * with what waits, under the lock. `change` gets the draft as the file has it and may refuse; a change that no
    * longer applies to the file when it is written is dropped, so Submit reads the file again after it.
+   * `orDrop` — a change that could not be written does not wait for the next write either: the draft stays as it was
+   * (the mark `submitting`, without which nothing is posted).
    */
-  changeNow(root: string, repo: string, pr: number, change: (draft: ReviewDraft | null) => ReviewDraft): Promise<PrReviewDraftAnswer> {
-    return this.change(root, repo, pr, change, { now: true })
+  changeNow(root: string, repo: string, pr: number, change: (draft: ReviewDraft | null) => ReviewDraft, options: { orDrop?: boolean } = {}): Promise<PrReviewDraftAnswer> {
+    return this.change(root, repo, pr, change, { now: true, ...options })
   }
 
   /** Writes every change waiting now. */
@@ -645,7 +644,7 @@ export class PrReviewDrafts {
 
   // ── inside ──────────────────────────────────────────────────────────────
 
-  private async change(root: string, repo: string, pr: number, change: Change, options: { now?: boolean } = {}): Promise<PrReviewDraftAnswer> {
+  private async change(root: string, repo: string, pr: number, change: Change, options: { now?: boolean; orDrop?: boolean } = {}): Promise<PrReviewDraftAnswer> {
     const file = await this.file(root, repo, pr)
     return this.exclusive(file, async () => {
       // Refused now, with the reason, when it does not apply to what the view sees.
@@ -658,6 +657,13 @@ export class PrReviewDrafts {
         try {
           await this.write(file, options.now === true)
         } catch (error) {
+          // The file has it already: only the clean-up after the rename failed (the temporary file, the lock).
+          if (this.pending.get(file)?.changes.includes(change) !== true) return { repo, pr, draft, problem: null }
+          if (options.orDrop === true) {
+            pending.changes.splice(pending.changes.lastIndexOf(change), 1)
+            if (pending.changes.length === 0) this.drop(file)
+            return { ...(await this.answer(file, repo, pr)), problem: `The review draft could not be written: ${messageOf(error)}` }
+          }
           // The change is taken and waits: the view shows it, told it is not on disk yet, so it is not saved twice.
           return { repo, pr, draft, problem: `The review draft is not written yet: ${messageOf(error)}. worfy writes it with the next change, and when it quits` }
         }
