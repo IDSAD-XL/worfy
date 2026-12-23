@@ -40,12 +40,14 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9 exit 0 · mac - · f0b44731ef6f40316e11edf0e9ee96ca144201f8
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9 exit 0 · mac - · 9f8a71f93826c479ae32384cdbebf3cdbb46d7d3
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9 exit 0 · mac - · f1f3b5d2bf393a0ba8ced6b56f9da1e8c34e948f
 - [ ] Test chip-а и «What's new» с отказом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-chip.test.tsx test/unit/whats-new-view.test.tsx --repeats 9` exit 0 · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
 - [ ] `docs/features/updates.md` обновлена. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutants.py` 17 mutants of restart.ts, wave-boundary.ts, store.ts and toasts.ts, all red · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
   - evidence: test-run pass · python3 mutants2.py 36 mutants of review round 1, all red · mac - · f0b44731ef6f40316e11edf0e9ee96ca144201f8
   - evidence: test-run pass · python3 mutants3.py 19 mutants of review round 2, all red · mac - · 9f8a71f93826c479ae32384cdbebf3cdbb46d7d3
+  - evidence: test-run pass · python3 mutants4.py 7 mutants of begin() in wave-boundary.ts, all red · mac - · f1f3b5d2bf393a0ba8ced6b56f9da1e8c34e948f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
