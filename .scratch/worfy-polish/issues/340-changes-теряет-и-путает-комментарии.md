@@ -30,8 +30,11 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
 ## Готово, когда
 
 - [ ] Test-ы на каждый из случаев 1–3, случай «файла нет в commit-е» тоже.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/changes-tray.test.tsx --repeats 9` exit 0 · mac - · d05aeeb600e88fbcfb67c77c8291e127e1e73eed
 - [ ] Contract test с подписью в выводе git; настоящий ключ не нужен, если подпись можно подставить.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts -t "settings of the person" --repeats 9` exit 0 · mac - · d05aeeb600e88fbcfb67c77c8291e127e1e73eed
 - [ ] `docs/features/` о Changes обновлена. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mutate.py` 33 mutants, each run of the tests exit 1; docs/features/changes.md in the same commit · mac - · d05aeeb600e88fbcfb67c77c8291e127e1e73eed
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -39,3 +42,23 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
 - `src/renderer/changes/line-comments.tsx`, `src/renderer/changes/ChangesView.tsx`, `src/renderer/changes/open.ts`
 - `src/renderer/session/quote-store.ts` — `editDraft`
 - `src/main/changes/git.ts` — `READ_CONFIG`
+
+## Итог
+
+- **Текст у своего Ticket-а.** Несохранённый комментарий и общее сообщение лежат в store окна рядом со scope (`ChangesWriting`,
+  `src/renderer/changes/open.ts`). Там же выбор «To» и идущий Send: без первого текст после возврата ушёл бы другому агенту, без второго
+  его можно было бы отправить дважды. Reload окна и перезапуск worfy несохранённый текст теряют, как и scope.
+- **Место комментария.** Popover держит готовый комментарий с repository, commit-ом и строками. Save пишет на них, даже если в выбранном
+  scope файла нет. Refresh переносит popover той же функцией, что и сохранённые комментарии. Строк больше нет — popover говорит
+  «Line changed», Save оставляет комментарий на прежнем месте с этой пометкой.
+- **Popover на виду.** После Refresh он был прозрачным, пока его строка не нарисована: kit спрашивал место один раз, при открытии. Теперь он
+  стоит вверху экрана и возвращается под строку, когда она нарисована.
+- **Правка ушедшего комментария.** Первый Save (и Delete) говорит, что комментарий уже отправлен или удалён; второй Save сохраняет текст новым.
+- **Настройки git.** Кроме `log.showSignature` проверены соседние. Ответ меняли ещё семь: `log.showRoot`, `i18n.logOutputEncoding`,
+  `diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`, `diff.submodule`. Все возвращены к значениям git по умолчанию.
+  Не меняли разбор: `log.decorate`, `log.date`, `log.follow`, `log.mailmap`, `log.abbrevCommit`, `log.diffMerges`, `format.pretty`,
+  `diff.suppressBlankEmpty`, `diff.relative`, `diff.renames`, `diff.wordRegex`, `diff.colorMoved`. `diff.context` оставлен человеку.
+  Несуществующий `diff.orderFile` роняет любой `git diff`, не только в worfy; не трогали.
+
+**Остаётся.** Popover с текстом виден и поверх Canvas, если уйти из Changes кнопкой ← Canvas: так было и раньше. У Ticket-а, чьей ветки больше
+нет, Changes не показывает ни tray, ни popover, текст в store остаётся, но увидеть его негде.
