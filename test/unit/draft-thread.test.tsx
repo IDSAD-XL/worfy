@@ -417,6 +417,41 @@ describe('the drafts of a PR', () => {
     expect(sends()).toEqual([])
   })
 
+  // worfy-polish ticket 319.
+  it.each([
+    ['the link lost the answer', 'agent.send: Mini is unreachable', 'May have been sent: check the transcript before sending again'],
+    ['the answer came too late', 'agent.send: Mini did not answer in time', 'May have been sent: check the transcript before sending again'],
+    ['main refused it', 'The Session is closed', 'The Session is closed'],
+  ])('Ask the Session to rewrite, %s: the line says what is known', async (_name, error, line) => {
+    preload(draftsOf([item(0)]))
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke
+    bridge.invoke = ((channel: string, input: unknown) => {
+      if (channel === 'actions.prReply') return Promise.resolve({ ok: true, value: { sessionId: 'S-draft' } })
+      if (channel === 'agent.list') return Promise.resolve({ ok: true, value: [{ sessionId: 'S-draft', state: 'idle' }] })
+      if (channel === 'agent.send') return Promise.resolve({ ok: false, error })
+      return invoke(channel as never, input as never)
+    }) as WorfyBridge['invoke']
+    await showView()
+    const { DraftRepliesButton, PrDrafts } = await import('../../src/renderer/pr-inbox/DraftThread')
+    render(
+      <>
+        <DraftRepliesButton projectId={PROJECT} repo={API} number={118} readOnly={null} />
+        <PrDrafts projectId={PROJECT} repo={API} number={118} readOnly={null} threads={[{ id: 'T0', path: 'src/same.ts', line: 7 }]}>
+          {(renderItem, list) => <div>{renderItem === null ? null : list.map(renderItem)}</div>}
+        </PrDrafts>
+      </>,
+    )
+    await waitFor(() => expect(screen.getAllByTestId('pr-draft')).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('pr-inbox-draft-replies'))
+    const rewrite = (): HTMLButtonElement => within(draftAt(0)).getByTestId('pr-draft-rewrite') as HTMLButtonElement
+    await waitFor(() => expect(rewrite().disabled).toBe(false))
+    await act(async () => {
+      fireEvent.click(rewrite())
+    })
+    await waitFor(() => expect(screen.getByTestId('pr-drafts-asked').textContent).toBe(line))
+  })
+
   it('Send all sends what its dialog showed, though a read of the file brought another text meanwhile', async () => {
     await drafts([item(0), item(1)])
     fireEvent.click(screen.getByTestId('pr-drafts-send-all'))

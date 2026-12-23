@@ -98,6 +98,8 @@ const state = (extra: object = {}) => ({ projectId: 'alpha', revision: 5, epic: 
 const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let answers: Record<string, (input: unknown) => unknown>
+/** What a channel refuses with, instead of its answer. */
+let refusals: Record<string, string>
 let list: AskList
 let revision = 10
 let freshProjects = 0
@@ -107,6 +109,7 @@ const listOf = (asks: AskList['asks']): AskList => ({ projectId: 'alpha', revisi
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   asked.length = 0
+  refusals = {}
   screenState.readOnly = null
   list = listOf([])
   answers = {
@@ -136,6 +139,8 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
       const answer = answers[channel]
+      const refused = refusals[channel]
+      if (refused !== undefined) return Promise.resolve({ ok: false, error: refused })
       return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
@@ -276,6 +281,20 @@ describe('a Session in error and one a restart cut off', () => {
     await click(send)
     expect(sent('agent.send')).toEqual([{ sessionId: 's-2', text: 'Try again with the smaller model', attachments: [] }])
     expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('')
+  })
+
+  // worfy-polish ticket 319.
+  it.each([
+    ['the link lost the answer', 'agent.send: Mini is unreachable', 'May have been sent: check the transcript before sending again'],
+    ['the answer came too late', 'agent.send: Mini did not answer in time', 'May have been sent: check the transcript before sending again'],
+    ['main refused it', 'agent.send failed: The Session is closed', 'The message did not go: The Session is closed'],
+  ])('a message to a Session in error, %s: the words stay, and the line says what is known', async (_name, error, line) => {
+    refusals['agent.send'] = error
+    await mount(asksFrom({ sessions: [session('s-2', { error: { text: 'The process exited with code 1', at: NOW - HOUR } })] }))
+    fireEvent.change(body().getByLabelText('Continue the conversation'), { target: { value: 'Try again' } })
+    await click(body().getByRole('button', { name: 'Send' }))
+    expect(body().getByRole('alert').textContent).toBe(line)
+    expect((body().getByLabelText('Continue the conversation') as HTMLTextAreaElement).value).toBe('Try again')
   })
 
   it('a Session a restart cut off: why worfy did not continue it, and Continue starts its Node', async () => {

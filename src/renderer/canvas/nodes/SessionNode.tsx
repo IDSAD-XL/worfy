@@ -3,6 +3,7 @@ import type { AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
+import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
@@ -26,7 +27,7 @@ import { activeProject, useProjects, useReadOnly } from '../../projects/useProje
 import { checkFiles, readFiles, roomFor, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
-import { clearDraft, draftKey, useDraft } from '../../session/drafts'
+import { clearDraft, draftKey, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips, type Chip } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
@@ -563,7 +564,9 @@ function LiveSessionNode({
   // What is typed and not sent stays as this field's draft (session/drafts.ts; worfy-polish ticket 95).
   const draftId = draftKey('node', project.id, id)
   const [draft, setDraft] = useDraft(draftId)
-  const [problem, setProblem] = useState<string | null>(null)
+  // Its text may have been sent already: the link lost the answer to its send (worfy-polish ticket 319).
+  const doubted = useMayBeSent(draftId)
+  const [problem, setProblem] = useFieldProblem(draft)
   const [chips, setChips] = useState<Chip[]>([])
   const [dragging, setDragging] = useState(false)
   const nextKey = useRef(1)
@@ -633,6 +636,8 @@ function LiveSessionNode({
     // or removed while it is on its way (Resume can take a while) belongs to the next message.
     sendingNow.current = attached
     setProblem(null)
+    // The doubt about an earlier send of this text: it stays when this one is refused.
+    const earlier = readMayBeSent(draftId)
     setDraft('')
     clearDraft(draftId)
     changeChips(() => [])
@@ -654,10 +659,13 @@ function LiveSessionNode({
       sendingNow.current = null
     }
     if (failure === null) return
-    // Not sent: the text and the attachments come back, ahead of what came since, so nothing is lost.
+    // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
+    const typed = readDraft(draftId)
     setDraft((current) => (current === '' ? text : current))
     changeChips((current) => [...attached, ...current])
-    if (!failure.named) setProblem(failure.problem)
+    const lost = !failure.named && mayHaveBeenSent(failure.problem)
+    const marked = (lost || earlier !== undefined) && markMayBeSent(draftId, text, lost ? undefined : earlier)
+    if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : text !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
   }
 
   /** Dropped files: read here; the Session started if it is not running; checked in main. */
@@ -695,6 +703,8 @@ function LiveSessionNode({
     setDragging(false)
     void attachDropped([...event.dataTransfer.files])
   }
+
+  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, problem].filter((each) => each !== null)
 
   const act = (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setProblem(null)
@@ -813,9 +823,9 @@ function LiveSessionNode({
             {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
           </div>
         )}
-        {problem !== null ? (
+        {problems.length > 0 ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">
-            {problem}
+            {problems.join('\n')}
           </div>
         ) : null}
         {subject !== null && badges.length ? (

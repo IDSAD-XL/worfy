@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import type { Attachment } from '../../shared/agent/attachments'
 import type { ChangedFile, ChangesScope, ChangesTicketRef, DiffHunk, DiffLine, FileDiff } from '../../shared/changes/types'
 import type { changesTargetSchema } from '../../shared/ipc/changes'
+import { sendProblem } from '../../shared/ipc/linked'
 // The channels Send starts a Session with must be declared in this window too (ipc.ts).
 import '../../shared/ipc/orchestrator'
 import '../../shared/ipc/sessions'
@@ -493,7 +494,8 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       if (text.trim() === '' && attachments.length === 0) return
       const result = await invoke('agent.send', { sessionId: live.id, text, ...(attachments.length > 0 ? { attachments } : {}) })
       if (!result.ok) {
-        setError(result.error)
+        // The comments and the text stay, also when the link lost the answer and the message may have been sent.
+        setError(sendProblem(result.error))
         return
       }
       const round = composed.round
