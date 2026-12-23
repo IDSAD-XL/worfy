@@ -22,12 +22,14 @@ Source: чтение Schedules и Autopilot на main `f936f05b8` агентом
 
 - [ ] Unit test: у Epic-а нет ни одного Ticket-а в модели — исход не `done`; человек видит причину, следующий Epic начинается или нет — решение в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/contract/autopilot-queue.test.ts test/unit/autopilot-queue-line.test.ts test/unit/flight-recorder-journal.test.ts --repeats 9` exit 0 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/contract/autopilot-queue.test.ts --repeats 9` exit 0 (a read without any Ticket passes no Epic) · mac - · 5db1d5383a6d50020d230782983c9ed91df1f1e5
 - [ ] Unit test: Ticket-ы с отложенным done — следующий Epic начинается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/contract/autopilot-queue.test.ts --repeats 9` exit 0 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
 - [ ] Одно правило «сделан» на `cycle.ts`, `waves.ts` и `epic-queue.ts`, или в «Итоге» сказано, почему их два.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/unit/waves.test.ts test/unit/autopilot-cycle.test.ts` exit 0 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
 - [ ] Mutant-ы красные; `docs/features/autopilot.md` обновлена, английская и русская.
   - evidence: test-run pass · 11 mutants, each: `node scripts/vitest-electron.mjs` over the six test files of the queue, the ready Wave and Run history exit 1; `pnpm lint` exit 0 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
+  - evidence: test-run pass · 2 more mutants after the review, each: `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/contract/autopilot-queue.test.ts` exit 1 · mac - · 5db1d5383a6d50020d230782983c9ed91df1f1e5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
