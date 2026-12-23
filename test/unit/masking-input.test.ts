@@ -85,6 +85,36 @@ describe('Mask on a selection', () => {
   })
 })
 
+describe('one placeholder for a value masked by hand and by the own words (worfy-polish ticket 311)', () => {
+  it('«Mask», then «Always mask»: the detector of the own words gives the placeholder the piece has, in any case, after a restart too', () => {
+    const b = bench({ level: 'secrets', ownWords: [] })
+    const placeholder = b.masker.maskPiece('Zorblax  Ltd', 'vendor-1')
+    b.masker.alwaysMask(placeholder, 'vendor-1')
+    b.project.ownWords = b.words.get(CWD)!
+    expect(b.masker.message('ask Zorblax  Ltd or zorblax ltd', [], 'vendor-1').text).toBe('ask ‹SECRET_1› or ‹SECRET_1›')
+    expect(b.masker.values('vendor-1')).toEqual({ '‹SECRET_1›': 'Zorblax  Ltd' })
+    // The table is read back from the store each time; a second Session of the conversation reads the same one.
+    expect(b.masker.paste('ZORBLAX LTD', 'vendor-1')).toBe('‹SECRET_1›')
+  })
+
+  it('a word masked by the own words first keeps its placeholder when a selection of it is masked by hand', () => {
+    const { masker } = bench({ level: 'secretsContacts', ownWords: ['Zorblax'] })
+    expect(masker.message(`ask Zorblax at ${EMAIL}`, [], null).text).toBe('ask ‹WORD_1› at ‹EMAIL_1›')
+    expect(masker.maskPiece('Zorblax', null)).toBe('‹WORD_1›')
+    expect(masker.maskPiece(EMAIL, null)).toBe('‹EMAIL_1›')
+    // Another letter case may be another secret: the piece must come back as it was selected.
+    expect(masker.maskPiece('ZORBLAX', null)).toBe('‹SECRET_1›')
+    // Both names were given to the model: the own word keeps the one it had.
+    expect(masker.message('zorblax', [], null).text).toBe('‹WORD_1›')
+  })
+
+  it('values of other kinds stay apart: a password or a key that is an own word too has a placeholder of each kind', () => {
+    const { masker } = bench({ level: 'secrets', ownWords: ['Zorblax77'] })
+    expect(masker.message('DB_PASSWORD=Zorblax77', [], null).text).toBe('DB_PASSWORD=‹PASSWORD_1›')
+    expect(masker.message('ask Zorblax77', [], null).text).toBe('ask ‹WORD_1›')
+  })
+})
+
 describe('Always mask', () => {
   it('puts the real value of the placeholder on the own word list of the Project the Session is in', () => {
     const b = bench({ level: 'secrets' })

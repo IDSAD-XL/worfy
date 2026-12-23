@@ -23,11 +23,13 @@
 //   The line counts as given once the turn of its message began: an agent that stopped before, or refused the message, may not have taken it.
 //   The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
-//   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
-//   BOM, or a file with no NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte, no UTF-16
-//   BOM) or that cannot be read goes as it is: Masking does not cover what the agent reads itself. A text file is
-//   masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be written, is left
-//   out of the message with a notice, and the message goes without it: its real values never go.
+//   decision 1); the file itself is never written. The copy's name is masked as a text is (maskedName, worfy-polish
+//   ticket 311); the chat shows the real one. A file nothing is found in keeps its path, but worfy's own copy of a file
+//   from outside the Project, which is copied once more when its name holds a value. Text is UTF-16 with its BOM, or a
+//   file with no NUL byte, UTF-8 or else read as Latin-1. The content of a file that is not text (a NUL byte, no UTF-16
+//   BOM) goes as it is, and so does a file that cannot be read: Masking does not cover what the agent reads itself. A
+//   text file is masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be
+//   written, is left out of the message with a notice, and the message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
 //   before, and the store is not touched. A live Session whose Project left the list, and a resumed one with a table in
 //   a folder of no Project, are masked still: MaskingMemory (worfy-polish ticket 301).
@@ -41,8 +43,8 @@
 //   Session's table becomes its placeholder, and the Project's detectors mask the rest into the same table; in a record
 //   (an event, a Subagent's signal) only the fields that name its kind or link it stay as they are (HistoryShape).
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { closeSync, constants, copyFileSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, type ValueType } from '../../../shared/masking/categories'
@@ -219,6 +221,23 @@ function valuesAround(text: string, keep: ReadonlySet<string>, settings: Masking
   const slash = command ? SLASH_COMMAND.exec(text) : null
   const inCommand = (value: { end: number; category: string }): boolean => slash !== null && value.end <= slash[0].length && !NEVER_A_COMMAND.has(value.category)
   return found.filter((value) => !inCommand(value) && !spans.some(([start, end]) => start <= value.start && value.end <= end))
+}
+
+/** The longest file name, in bytes of UTF-8: the limit of Linux; macOS and Windows take as much or more. */
+const MAX_NAME_BYTES = 255
+
+/**
+ * The name of an attached file for its masked copy: masked as a text is. What stands before the extension goes first, so
+ * that the extension stays (`anna@example.com.txt`), then the whole, for a value that ends the name (`for anna@example.com`).
+ * A placeholder holds nothing Windows refuses in a name, but is longer than most values: a name too long is cut before its extension.
+ */
+function maskedName(name: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable): string {
+  const extension = extname(name)
+  const masked = maskAround(maskAround(basename(name, extension), keep, settings, table, false) + extension, keep, settings, table, false)
+  const kept = extname(masked)
+  let stem = masked.slice(0, masked.length - kept.length)
+  while (stem !== '' && Buffer.byteLength(stem + kept) > MAX_NAME_BYTES) stem = cutMasked(stem, stem.length - 1)
+  return stem + kept
 }
 
 /** The UTF-16 encoding a file's BOM names (FF FE: little-endian, as Windows PowerShell 5 `>` writes; FE FF: big). */
@@ -708,11 +727,11 @@ export class SessionMasker {
     return masked
   }
 
-  /** «Mask» on a selection of the input field: the piece's placeholder in this Session, whatever the level. */
+  /** «Mask» on a selection of the input field: the piece's placeholder in this Session, whatever the level; the one it has already, of any type. */
   maskPiece(value: string, id: string | null): string {
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
-    const placeholder = table.placeholderFor(MANUAL_TYPE, value)
+    const placeholder = table.placeholderOf(value) ?? table.placeholderFor(MANUAL_TYPE, value)
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
     return placeholder
   }
@@ -893,28 +912,32 @@ export class SessionMasker {
   /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */
   private maskedFile(attachment: Attachment, settings: MaskingSettings, table: PlaceholderTable): Attachment | string {
     if (attachment.kind !== 'file' || this.copies.has(attachment.path)) return attachment
-    let text: string | null
+    let text: string | null = null
     try {
-      if (statSync(attachment.path).size > MASKED_FILE_LIMIT_BYTES) {
-        // Whether it is text at all: its start tells, as the whole would.
-        return startIsText(attachment.path) ? leftOut(attachment.name, `a text file over ${MASKED_FILE_LIMIT_BYTES / 2 ** 20} MB is not masked, and its values could reach the agent`) : attachment
-      }
-      text = textOf(readFileSync(attachment.path))
+      if (statSync(attachment.path).size <= MASKED_FILE_LIMIT_BYTES) text = textOf(readFileSync(attachment.path))
+      // Whether it is text at all: its start tells, as the whole would.
+      else if (startIsText(attachment.path)) return leftOut(attachment.name, `a text file over ${MASKED_FILE_LIMIT_BYTES / 2 ** 20} MB is not masked, and its values could reach the agent`)
     } catch {
       return attachment
     }
-    if (text === null) return attachment
-    const masked = maskAround(text, this.keep, settings, table, false)
-    if (masked === text) return attachment
-    const copy = join(this.deps.copiesDir, randomUUID(), basename(attachment.path))
+    // null: the content goes as it is.
+    let masked = text === null ? null : maskAround(text, this.keep, settings, table, false)
+    if (masked === text) masked = null
+    // A file of the Project goes by its own path then: the agent may edit it there.
+    if (masked === null && !attachment.copied) return attachment
+    const name = basename(attachment.path)
+    const nameNow = maskedName(name, this.keep, settings, table)
+    if (masked === null && nameNow === name) return attachment
+    const copy = join(this.deps.copiesDir, randomUUID(), nameNow)
     try {
       mkdirSync(dirname(copy), { recursive: true })
-      writeFileSync(copy, masked)
+      if (masked === null) copyFileSync(attachment.path, copy, constants.COPYFILE_FICLONE)
+      else writeFileSync(copy, masked)
     } catch (error) {
       console.warn('[masking] could not write the masked copy of an attached file; it is left out', error)
       return leftOut(attachment.name, 'its masked copy could not be written to worfy’s data folder')
     }
     this.copies.add(copy)
-    return { ...attachment, path: copy, size: Buffer.byteLength(masked), copied: true }
+    return { ...attachment, path: copy, size: masked === null ? attachment.size : Buffer.byteLength(masked), copied: true }
   }
 }
