@@ -111,7 +111,7 @@ export interface BrowserSignIns {
  * The Browser profile row of one Project in Health check (worfy-auth-check ticket 08): one row per
  * Project, failed while a profile of it has an expired sign-in and naming each such profile, with
  * «Open Browser» on the Browser where the last one expired; a page that works under a profile takes
- * that profile off, and the row goes with the last one. Non-critical (src/shared/health/severity.ts).
+ * that profile off, as deleting the profile does, and the row goes with the last one. Non-critical (src/shared/health/severity.ts).
  */
 export class BrowserSignInRow implements BrowserSignIns {
   private readonly expiredOn = new Map<string, { why: string; browser: string }>()
@@ -132,7 +132,12 @@ export class BrowserSignInRow implements BrowserSignIns {
   }
 
   works(profile: BrowserProfile): void {
-    if (this.expiredOn.delete(profile.id)) this.tell()
+    this.forget(profile.id)
+  }
+
+  /** The profile is not expired any more: it works, or the user deleted it. */
+  forget(profileId: string): void {
+    if (this.expiredOn.delete(profileId)) this.tell()
   }
 
   private tell(): void {
@@ -158,6 +163,11 @@ export function appBrowserSignIns(projectId: string, name: () => string): Browse
     signInRows.set(projectId, row)
   }
   return row
+}
+
+/** The user deleted a Browser profile: its expired sign-in leaves the Project's row (worfy-polish 339). */
+export function browserProfileDeleted(projectId: string, profileId: string): void {
+  signInRows.get(projectId)?.forget(profileId)
 }
 
 export type BrowserToolContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }

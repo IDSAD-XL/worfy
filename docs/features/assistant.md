@@ -376,9 +376,13 @@ is off checks nothing.
   something today. Open goes to the issue.
 - **CI of the main branch**, of every repository of each Project on github.com, read with the GitHub account the Project
   reads its PRs with. It runs only while its switch and the duty "CI of the main branch is red" are both on. The branch
-  is as red or green as its newest commit with a result; cancelled runs and the marks of agents (`review`, `check/*`,
-  `deploy`) do not count. Once it has been red for the duty's threshold, an item comes; it closes when a check reads the
-  branch green.
+  is red from the commit where a check failed until every check that failed has passed in a later commit. A commit that
+  skipped the failed check, or does not have it, changes nothing: a push of documents only, whose tests are skipped,
+  does not make a red branch green. A check that was renamed or removed stops counting with the first commit where the
+  same GitHub Actions workflow ran to its end without it, unless that run skipped a job the red commit did not have: a
+  matrix skipped as a whole goes by another name. When the workflow itself is gone, the check counts until its commit is
+  no longer among the last 20. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
+  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen

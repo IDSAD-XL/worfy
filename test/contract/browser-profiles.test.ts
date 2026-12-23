@@ -11,6 +11,8 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appUrlMatcher, registerIpc } from '../../src/main/ipc/index'
 import { BROWSER_PROFILES_FILE, BrowserProfileStore, browserProfilePartitions, browserProfileStore } from '../../src/main/browser/profiles'
+import { healthReports } from '../../src/main/first-run/health-reports'
+import { appBrowserSignIns } from '../../src/main/mcp/browser-server'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { installWebPolicy } from '../../src/main/window'
 import { browserPartition } from '../../src/shared/browser/partition'
@@ -326,6 +328,21 @@ describe('the Browser profiles of a Project, over the channels', () => {
     expect(electron.partitions.get(browserPartition(ALPHA, 'default')!)?.cleared ?? []).toEqual([])
     // Gone: a second delete is refused.
     expect(await call('browser.profiles.delete', { projectId: ALPHA, id: admin.id })).toMatchObject({ ok: false })
+  })
+
+  it('deleting a profile whose sign-in expired takes it off the Health check row of the Project, also when its storage could not be erased (worfy-polish 339)', async () => {
+    const admin = await value<BrowserProfile>('browser.profiles.create', { projectId: ALPHA, name: 'admin' })
+    const user = await value<BrowserProfile>('browser.profiles.create', { projectId: ALPHA, name: 'user' })
+    const signIns = appBrowserSignIns(ALPHA, () => 'Alpha')
+    const failed = () => (healthReports().current()?.checks ?? []).filter((check) => check.id === 'browser-profile' && check.status === 'fail').map((check) => check.detail)
+    signIns.expired(admin, 'browser-1', 'expired')
+    signIns.expired(user, 'browser-2', 'expired')
+    expect(failed()).toEqual([expect.stringMatching(/"admin".*"user"/)])
+    await value('browser.profiles.delete', { projectId: ALPHA, id: admin.id })
+    expect(failed()).toEqual([expect.stringMatching(/^(?!.*"admin").*"user"/)])
+    electron.failing.add(browserPartition(ALPHA, user.id)!)
+    expect(await call('browser.profiles.delete', { projectId: ALPHA, id: user.id })).toMatchObject({ ok: false })
+    expect(failed()).toEqual([])
   })
 
   it('closes the pages still open on the profile before it erases the storage, and only those pages', async () => {

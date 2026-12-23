@@ -34,7 +34,7 @@ narrower than about 720 px of content the list sits above the PR, each scrolling
 | Group | Holds |
 |---|---|
 | Needs my review | A review is asked of the user, in person or through a team, or asked again after the user's review |
-| Needs my answer | An unresolved thread whose last comment is someone else's, on the user's PR or one the user wrote in; a mention of the user newer than the user's last comment there |
+| Needs my answer | An unresolved thread whose last comment is someone else's, on the user's PR or one the user wrote in; a mention of the user newer than the user's last comment there; the user's PR that would be Ready, when worfy could not read all of its review threads or older comments |
 | Needs a fix | The user's PR with red CI, changes requested, or a merge conflict |
 | Ready | The user's PR, approved, green, without a conflict. People merge it: the group is a reminder to whoever merges |
 | Waiting on others | The user's PR with no move of the user's |
@@ -50,7 +50,8 @@ When the line runs short, the repository name gives way first, then the Epic nam
 ellipsis; its number stays whole, and `<epic> <NN> — <title>` is the chip's tooltip). `#N` and the CI text stay
 whole, and nothing is drawn over anything. On
 the right: the age, the count of open threads with a speech-bubble icon (orange on the user's own PR, where someone
-waits for the user; "2 open threads" is the tooltip), a blue dot when there are new comments ("N new since you
+waits for the user; "2 open threads" is the tooltip; `2+` when threads or older comments of the PR were not read, and the
+tooltip counts them: "2 open threads, 50 review threads not read"), a blue dot when there are new comments ("N new since you
 looked" is the tooltip), and the approvals chip.
 
 - **Approvals chip**: how many approvals count and how many the rule of the base branch asks for. `0/2` and `1/2` are
@@ -94,6 +95,8 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   counts only the threads that wait for the user's answer (on a colleague's PR, those the user wrote in), with
   **Send all (N)** when two draft replies or more are ready below (it opens the dialog of Send all, below), with
   **Draft replies** when there is none yet, and with no button for one draft, whose **Send** is under its thread;
+  "Look at this PR on GitHub" with **Open the PR** when no thread read waits and a part of the PR was not read ("50 review
+  threads not read: someone may wait for your answer there.");
   "CI failing", "Changes requested", "Merge conflict" or several of them ("Merge conflict and CI failing") with the
   buttons of the PR's reasons and **Open checks**; "Ready to merge" with **Open to merge**;
   "Waiting for reviewers", or "Draft PR: no review asked yet". Needs my review is blue and Needs my answer violet in the
@@ -124,10 +127,11 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   root has one, and otherwise builds the PR's story by the button, with a progress bar in its place, or opens the one
   kept before; **Rebuild story** once one is kept ([Workflow](workflow.md)); **Draft replies** (below; in the strip instead when it is the strip's button) and
   **Mark seen**, active while the PR has new comments;
-- "Threads N open · M resolved", then the review threads, open ones first, then resolved ones dimmed. Each has its file and line, a link to the comment on
-  GitHub, which shows that code line, `Outdated` when the code moved on, and its last three comments with the author and
+- "Threads N open · M resolved", with "· K not read" when GitHub has more than worfy read, then the review threads, open ones first, then resolved ones dimmed. Each has its file and line, a link to the comment on
+  GitHub, which shows that code line, `Outdated` when the code moved on, and its last ten comments with the author and
   their age. A deleted account is `ghost`, as on GitHub;
-- **Conversation**: the last comments of the PR's conversation tab, when it has any.
+- **Conversation**: the last 20 comments of the PR's conversation tab, when it has any, and above them the older ones that
+  mention the user or are the user's own, when worfy read them for the group (see [How it works](#how-it-works)).
 
 A comment reads as it does on GitHub: its body is GitHub-flavoured markdown — bold, italic, strikethrough, inline code,
 lists (nested and numbered), quotes, code blocks (with Copy, no syntax colours), tables, task lists (read-only), headings
@@ -165,7 +169,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   label…**: both put `author:` or `label:` at the end of the field for the name to be typed.
 - **The results** stand in the left pane in place of the groups: "Search · N results" (GitHub's count) and the name of
   the saved search it is, "Searched 3 min ago · Refresh", then the rows of the inbox's list, each with its approvals
-  chip. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
+  chip. The same search again within a minute answers from memory, unless its answer failed or lacked a part of the
+  results: then it asks GitHub again. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
   next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field and gives
   the groups back. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
 - **The selected result** opens in the same pane as a PR of the inbox. A PR of the inbox keeps its group's strip, and
@@ -452,7 +457,14 @@ draft: Start review is inactive there, and Review mode opens read only through *
   reviewers. Its PULL_REQUEST rules then read as `more rules apply — GitHub decides`, so GitHub's review decision
   settles the chip. Until worfy restarts, the PRs of that repository are read so at once, by the inbox and by its
   search alike. When the query without them fails too, the read fails as before; any other error of GitHub is never
-  asked again without them. It computes the groups and the counts and sends the view a snapshot
+  asked again without them.
+- A details query takes 50 review threads of a PR and the last 20 comments of its conversation. For a PR with more
+  threads main reads the rest, 100 a call, in at most 5 calls. It reads the older comments, by the same limit, only
+  while one of them could be a mention that still waits: the user wrote nothing since, and owes no answer by what is
+  read. A PR within those numbers costs no further call. What was not read — the limit, a call that failed, a low rate
+  limit — keeps the PR out of Ready, and its row says how much. After a call that failed the next search reads the PR
+  again. The PR search does not read the rest: its row only counts the threads not read.
+- Main computes the groups and the counts and sends the view a snapshot
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), point 1). The view only draws it.
 - The words of colleagues stay in main's memory. What the user has seen goes to the Project's data folder as ids, a
   commit and a time, never a text ([ADR-0005](../adr/0005-worfy-own-state-inventory.md), amended by ADR-0105).

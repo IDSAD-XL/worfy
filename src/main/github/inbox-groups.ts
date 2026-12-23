@@ -51,6 +51,10 @@ export interface InboxPull {
   reviews: { author: string | null; state: string; submittedAt: string | null }[]
   threads: InboxThread[]
   comments: InboxComment[]
+  /** The review threads GitHub has beyond `threads`, not read (worfy-polish 339); absent — none. */
+  unreadThreads?: number
+  /** The older comments of the conversation, not read, that may hold a mention of the user (mayHideMention); absent — none. */
+  unreadComments?: number
 }
 
 export const same = (login: string | null, viewer: string): boolean => login !== null && login.toLowerCase() === viewer.toLowerCase()
@@ -98,6 +102,21 @@ function owesAnswer(pull: InboxPull, viewer: string, mine: boolean): boolean {
   return all.some((comment) => !same(comment.author, viewer) && timeOf(comment.createdAt) > lastOwn && mentions(comment.body, viewer))
 }
 
+/** Whether a comment of the conversation has a say in Needs my answer: the user wrote it, or it mentions the user. */
+export const bearsOnAnswer = (comment: InboxComment, viewer: string): boolean => same(comment.author, viewer) || mentions(comment.body, viewer)
+
+/**
+ * Whether a comment of the conversation older than `oldestRead`, the oldest one read, could be a mention that waits for
+ * the user: not when the user wrote anything since, nor when the user owes an answer by what is read already.
+ */
+export function mayHideMention(pull: InboxPull, viewer: string, oldestRead: string): boolean {
+  if (owesAnswer(pull, viewer, same(pull.author, viewer))) return false
+  return !commentsOf(pull).some((comment) => same(comment.author, viewer) && timeOf(comment.createdAt) >= timeOf(oldestRead))
+}
+
+/** Whether worfy read only a part of what decides whether someone waits for the user's answer. */
+export const partlyRead = (pull: InboxPull): boolean => (pull.unreadThreads ?? 0) + (pull.unreadComments ?? 0) > 0
+
 export interface GroupPlace {
   group: PrInboxGroup
   /** In Needs my review only: the review is asked of the user through a team, not in person. */
@@ -118,7 +137,8 @@ export function groupOf(pull: InboxPull, viewer: string, reviewRequested: boolea
   const decision = decisionOf(pull)
   if (pull.ci === 'failing' || decision === 'CHANGES_REQUESTED' || pull.mergeStateStatus === 'DIRTY') return { group: 'needs-fix', viaTeam: false }
   // A repository without CI counts as green.
-  if (decision === 'APPROVED' && pull.ci !== 'running' && !pull.isDraft) return { group: 'ready', viaTeam: false }
+  // Someone may wait for the user in what was not read: the PR asks for a look on GitHub, never for its merge.
+  if (decision === 'APPROVED' && pull.ci !== 'running' && !pull.isDraft) return { group: partlyRead(pull) ? 'needs-answer' : 'ready', viaTeam: false }
   return { group: 'waiting', viaTeam: false }
 }
 

@@ -73,6 +73,7 @@ import {
   sizeOf,
   statusLines,
   threadsText,
+  unreadText,
   ticketOfRow,
   readPrInboxOnOpen,
   usePrInbox,
@@ -316,7 +317,8 @@ const draftShown = (draft: PrReviewDraftRow | undefined): draft is PrReviewDraft
 
 /** One PR of the list: the author, the title, `name#N`, the Ticket chip and CI, the age, open threads and a new mark. */
 export function PrListItem({ group, row, ticket, viewer, now, selected, onSelect, draft }: PrListItemProps) {
-  const threads = threadsText(row.unresolvedThreads)
+  const unread = unreadText(row)
+  const threads = [threadsText(row.unresolvedThreads), unread].filter((part) => part !== null).join(', ') || null
   const fresh = newText(row.newSinceSeen)
   const age = ageOf(group, row)
   const name = row.repo.slice(row.repo.indexOf('/') + 1)
@@ -363,6 +365,7 @@ export function PrListItem({ group, row, ticket, viewer, now, selected, onSelect
                 >
                   <Icon name="chat" />
                   {row.unresolvedThreads}
+                  {unread !== null ? '+' : null}
                 </span>
               ) : null}
               {fresh !== null ? <span className="w-pr-inbox-newdot" data-testid="pr-inbox-new" role="img" title={fresh} aria-label={fresh} /> : null}
@@ -652,6 +655,7 @@ export function PrPane({ projectId, group, row, ticket, viewer, now, readOnly, s
                   Threads
                   <span className="w-pr-inbox-threads-head__count w-mono" data-testid="pr-inbox-thread-count">
                     {open} open · {resolved} resolved
+                    {row.unreadThreads === undefined ? null : ` · ${String(row.unreadThreads)} not read`}
                   </span>
                   <span style={{ flex: 1 }} />
                   {single ? null : (
