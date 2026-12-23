@@ -102,7 +102,8 @@ A resumed Session does not get the line again. It gets it when its table was fil
 placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, the table came
 from the Node's last Session, or a Linked machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
 line, once. The same when the agent stopped before it began the turn of the message with the line: that message is back
-in the queue, and has the line when it is sent again.
+in the queue, and has the line when it is sent again. A queued message handed to the Node's next Session, or kept by a
+restart, counts as one with a placeholder also when only its attached file was masked.
 A message that Codex refused to start a turn for does not count either: the next one with a placeholder has the line.
 A table saved by a version of worfy that did not note this counts as one whose line was given.
 

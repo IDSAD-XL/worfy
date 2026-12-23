@@ -113,6 +113,11 @@ export interface MaskingStoreOptions {
   now?: () => number
 }
 
+/**
+ * shortcut: the file is read and written whole, and each Session of a Node keeps a whole copy of the Node's table
+ * (SessionMasker.takeOver), so it grows with each Wave: 100 Sessions with 2000 values are 9 MB and 80 ms at a start, 300
+ * with 20 new values each 42 MB and 280 ms; redo as one table a Node's Sessions share when the store file of a real user passes 20 MB.
+ */
 export class MaskingStore {
   private readonly secrets: ListedSecretStore
   private readonly now: () => number

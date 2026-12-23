@@ -594,7 +594,7 @@ export class SessionMasker {
   private readonly keep: Set<string>
   /** MODEL_LINE for the model: `sent` — with a message whose turn has not begun, so the model may never see it. */
   private line: 'due' | 'sent' | 'given'
-  /** The masked copies made for this Session: a message with one is a masked message. */
+  /** The masked copies this masker made: they are not masked again (maskedFile). */
   private readonly copies = new Set<string>()
   /** What this Session's settings are read with, for each reader of them (MaskingMemory). */
   readonly memory: MaskingMemory
@@ -768,9 +768,17 @@ export class SessionMasker {
   /** `text` as withModelLine would give it, the line not counted as sent. */
   private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
     if (this.line !== 'due' || this.settingsNow(override) === null) return text
-    const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
+    const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.isMaskedCopy(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
+  }
+
+  /**
+   * Whether `path` is a masked copy (maskedFile), this masker's or not: a queue handed over, or kept by a restart, brings
+   * the copies of the Session before, and this model has not had the line for them. Nothing else lies in copiesDir.
+   */
+  private isMaskedCopy(path: string): boolean {
+    return dirname(dirname(path)) === this.deps.copiesDir
   }
 
   /** `text` with the placeholders of Send as is opened; the table is read only when there are some. */
@@ -842,9 +850,7 @@ export class SessionMasker {
 
   /**
    * Adds the table of the Node's last Session to `table`, this Session's under `id`, and saves it. When it cannot be
-   * saved, `table` is right all the same, and the next use adds it again.
-   * shortcut: each Session of a Node keeps a whole copy (2000 values and 100 Sessions: a file of 9 MB, 80 ms at a start),
-   * redo as one table a Node shares when the store file of a real user passes 20 MB.
+   * saved, `table` is right all the same, and the next use adds it again. What a copy each costs: MaskingStore.
    */
   private takeOver(id: string, table: PlaceholderTable): void {
     const last = this.node === undefined ? null : (this.deps.store.sessionOfNode?.(this.node) ?? null)

@@ -1,6 +1,6 @@
 # Code story — worfy-polish 308: Черновик и очередь, попавшие в другую Session, не теряют значения Masking
 
-Kind: pr · Epic: worfy-polish · Ticket: 308 · PR: - · Language: ru
+Kind: pr · Epic: worfy-polish · Ticket: 308 · PR: #3302 · Language: ru
 
 ## 1. Что было не так
 
@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 308 · PR: - · Language: ru
 
 ## 2. Новая Session берёт таблицу последней Session своего Node
 
-Code: `src/main/agent/session/masking.ts:849-864` · key lines: 850, 853, 856
+Code: `src/main/agent/session/masking.ts:855-870` · key lines: 856, 859, 862
 
 ```ts
   private takeOver(id: string, table: PlaceholderTable): void {
@@ -36,7 +36,7 @@ Code: `src/main/agent/session/masking.ts:849-864` · key lines: 850, 853, 856
 - Почему здесь: main не знает, есть ли черновик, он живёт в renderer; поэтому таблицу берёт каждая новая Session Node. Копию таблицы прежней Session требует Ticket.
 - Без него: «Send as is» в новой Session отдаёт модели bob вместо alice.
 - Требование: [Что делаем](../issues/308-черновик-и-очередь-в-session-с-другой-таблицей-masking.md#что-делаем)
-- Риски и пробелы test-ов: копия есть у каждой Session, и файл растёт; замер и предел стоят в `shortcut:`. Если диск не принял запись, таблица верна в памяти, и следующий вызов пробует снова.
+- Риски и пробелы test-ов: копия есть у каждой Session, и файл растёт; замер и предел стоят в `shortcut:` у `MaskingStore`. Если диск не принял запись, таблица верна в памяти, и следующий вызов пробует снова.
 
 ## 3. Две таблицы складываются, и свои значения важнее
 
@@ -68,7 +68,7 @@ Code: `src/shared/masking/placeholders.ts:111-125` · key lines: 114, 123
 
 ## 4. Node помнит, чья таблица была последней
 
-Code: `src/main/agent/session/masking.ts:867-875` · key lines: 868, 870
+Code: `src/main/agent/session/masking.ts:873-881` · key lines: 874, 876
 
 ```ts
   private noteNode(id: string, table: PlaceholderTable): void {
@@ -90,7 +90,7 @@ Code: `src/main/agent/session/masking.ts:867-875` · key lines: 868, 870
 
 ## 5. Чистка не трогает таблицу, на которую смотрит Node
 
-Code: `src/main/masking/store.ts:223-228` · key lines: 225
+Code: `src/main/masking/store.ts:228-233` · key lines: 230
 
 ```ts
       // Asked after the wait: a Session may have come to a Node meanwhile.
@@ -109,7 +109,7 @@ Code: `src/main/masking/store.ts:223-228` · key lines: 225
 
 ## 6. Send as is в переданной очереди
 
-Code: `src/main/agent/session/masking.ts:782-786` · key lines: 783, 785
+Code: `src/main/agent/session/masking.ts:790-794` · key lines: 791, 793
 
 ```ts
   private sameValue(placeholder: string, id: string | null, { masker, id: other }: NonNullable<CarriedMasking['maskedIn']>): boolean {
@@ -125,28 +125,44 @@ Code: `src/main/agent/session/masking.ts:782-786` · key lines: 783, 785
 - Требование: [Готово, когда](../issues/308-черновик-и-очередь-в-session-с-другой-таблицей-masking.md#готово-когда)
 - Риски и пробелы test-ов: выбор «Send as is» не переживает перезапуска worfy, как и раньше: тогда уходит placeholder.
 
-## 7. Что сознательно не меняли
+## 7. Строка для модели, когда замаскирован только файл
+
+Code: `src/main/agent/session/masking.ts:780-782` · key lines: 781
+
+```ts
+  private isMaskedCopy(path: string): boolean {
+    return dirname(dirname(path)) === this.deps.copiesDir
+  }
+```
+
+- Что делает: узнаёт замаскированную копию файла по её папке, а не по списку копий, которые сделал этот masker.
+- Почему здесь: копия из переданной очереди сделана прежним masker-ом; новый её не знал и не пояснял модели placeholder-ы.
+- Без него: модель читает файл с `‹EMAIL_1›` и не знает, что значение скрыто намеренно.
+- Требование: [Итог](../issues/308-черновик-и-очередь-в-session-с-другой-таблицей-masking.md#итог)
+- Риски и пробелы test-ов: в папку копий пишет только Masking; файл, который человек сам приложит оттуда, тоже копия, и строка к нему верна.
+
+## 8. Что сознательно не меняли
 
 - `drafts.ts`, поле ввода и каналы: renderer не сообщает main о черновиках.
 - Fork from here: своя копия по правилам 304, с отказом при ошибке. Новая Session при ошибке не отказывает.
 - Session без Node, run расписания, свежий Node и другой Project начинают с пустой таблицы.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - Новые test-ы на прежнем коде — exit 1, 15 из 19 красные на Claude Code и на Codex; на новом — exit 0.
 - `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts --repeats 9` — exit 0.
-- 23 mutant-а — все красные; четыре сначала выжили, test-ы для них усилены. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
+- 27 mutant-ов — все красные; четыре сначала выжили, test-ы для них усилены. Ещё одного нашло review: строка для модели после взятой таблицы. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему таблицу берёт и Session, у Node которой нет черновика?
 Ответ: main о черновиках не знает, а ошибиться можно только в одну сторону: лишняя копия стоит места, пропущенная отдаёт модели чужое значение.
-Строки: `src/main/agent/session/masking.ts:849-864`
+Строки: `src/main/agent/session/masking.ts:855-870`
 
 ### 2. Диск не принял копию таблицы при старте. Почему значения не потеряются при следующей смене Session?
 Ответ: пока копия не сохранена, Node называет прежнюю Session, чья таблица на диске цела.
-Строки: `src/main/agent/session/masking.ts:867-875`
+Строки: `src/main/agent/session/masking.ts:873-881`
 
 ### 3. Очередь попала в Session, где `‹EMAIL_1›` значит другого человека. Что получит модель от «Send as is»?
 Ответ: placeholder: значения в двух таблицах разные, и он не открывается.
-Строки: `src/main/agent/session/masking.ts:782-786`
+Строки: `src/main/agent/session/masking.ts:790-794`

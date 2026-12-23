@@ -198,6 +198,14 @@ const masking = (session: Session): NonNullable<ReturnType<Session['inputMasking
 const paste = (session: Session, text: string): string => masking(session).masker.paste(text, masking(session).id)
 /** The real values the field and the chat of `session` show. */
 const shown = (session: Session): Record<string, string> => masking(session).masker.values(masking(session).id)
+/** A text file outside the Project, as the input field attaches it. */
+function attachedFile(text: string): { kind: 'file'; name: string; path: string; size: number; copied: boolean } {
+  const path = join(mkdtempSync(join(scratch, 'outside-')), 'notes.txt')
+  writeFileSync(path, text)
+  return { kind: 'file', name: 'notes.txt', path, size: Buffer.byteLength(text), copied: true }
+}
+/** The path of the attached file in what the agent got. */
+const attachedPath = (given: string): string => /Attached files: (\S+)/u.exec(given)![1]!
 const saved = (): Record<string, string> => (existsSync(maskingFile(join(scratch, 'data'))) ? (JSON.parse(readFileSync(maskingFile(join(scratch, 'data')), 'utf8')) as { secrets: Record<string, string> }).secrets : {})
 
 describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s', (vendor) => {
@@ -293,6 +301,71 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     expect(shown(next)).toEqual({ '‹EMAIL_1›': ALICE, '‹EMAIL_2›': BOB })
   })
 
+  it('a queued message whose attached file alone was masked has the line for the model in the new Session', async () => {
+    const before = app(vendor)
+    await before.orchestrators.open(PROJECT)
+    const old = before.orchestrator()
+    await before.turn(old, () => old.send('hello, nothing hidden here'))
+    await before.quit()
+
+    let refuse: () => void = () => undefined
+    const h = app(vendor, { resumeRefused: new Promise((done) => (refuse = done)) })
+    await h.orchestrators.open(PROJECT)
+    const failed = h.orchestrator()
+    failed.send('read the notes', [attachedFile(`client: ${ALICE}\n`)])
+    failed.send('read the plan', [attachedFile('nothing hidden here\n')])
+    refuse()
+    await vi.waitFor(() => expect(h.orchestrator()).not.toBe(failed), WAIT)
+    const next = h.orchestrator()
+    await vi.waitFor(() => expect(next.state).toBe('idle'), WAIT)
+    next.sendQueued()
+    await vi.waitFor(() => expect(h.given()).toHaveLength(2), WAIT)
+    const [notes, plan] = h.given()
+    expect(readFileSync(attachedPath(notes!), 'utf8')).toBe('client: ‹EMAIL_1›\n')
+    expect(notes).toContain(withLine('read the notes'))
+    expect(plan).not.toContain(MODEL_LINE)
+  })
+
+  it('a queue a restart kept: a message whose attached file alone was masked has the line, one with a file as it is has none', async () => {
+    const before = app(vendor)
+    const { nodeId } = await before.nodes.open(PROJECT)
+    const { masker, id } = masking(before.onNode(nodeId))
+    const notes = masker.message('read the notes', [attachedFile(`client: ${ALICE}\n`)], id)
+    const plan = masker.message('read the plan', [attachedFile('nothing hidden here\n')], id)
+    await before.quit()
+
+    const h = app(vendor)
+    const items = [plan, notes].map(({ text, attachments }, index) => ({ id: `q${String(index)}`, text, attachments }))
+    h.nodes.interrupted(PROJECT, nodeId, { at: 1, reason: 'cut off', sessionId: null, delivery: { text: null, queue: { items, paused: true, lostImages: 0 }, before: [], after: [] } })
+    const session = await h.nodes.started(PROJECT, nodeId)
+    await vi.waitFor(() => expect(session.state).toBe('idle'), WAIT)
+    session.sendQueued()
+    await vi.waitFor(() => expect(h.given()).toHaveLength(2), WAIT)
+    expect(h.given()[0]).not.toContain(MODEL_LINE)
+    expect(h.given()[1]).toContain(withLine('read the notes'))
+  })
+
+  it('the line for the model is due in a Session that took a table over, after a turn without a placeholder and a restart', async () => {
+    const before = app(vendor)
+    await before.orchestrators.open(PROJECT)
+    const first = before.orchestrator()
+    // The first Session's model has had the line; the next one's has not.
+    expect(await before.turn(first, () => first.send(`mail ${ALICE}`))).toBe(withLine('mail ‹EMAIL_1›'))
+    const draft = paste(first, `write to ${ALICE}`)
+    await before.orchestrators.newConversation(PROJECT)
+    const next = before.orchestrator()
+    expect(await before.turn(next, () => next.send('hello, nothing hidden here'))).toBe('hello, nothing hidden here')
+    const id = next.sdkId
+    await before.quit()
+
+    const h = app(vendor)
+    await h.orchestrators.open(PROJECT)
+    const resumed = h.orchestrator()
+    expect(await h.turn(resumed, () => resumed.send(draft))).toBe(withLine('write to ‹EMAIL_1›'))
+    expect(resumed.sdkId).toBe(id)
+    expect(await h.turn(resumed, () => resumed.send(draft))).toBe('write to ‹EMAIL_1›')
+  })
+
   it('a queue a restart kept for a Node whose Session had no id yet', async () => {
     const before = app(vendor)
     const { nodeId } = await before.nodes.open(PROJECT)
@@ -324,6 +397,28 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     expect(shown(back)).toEqual({ '‹EMAIL_1›': ALICE, '‹EMAIL_2›': BOB })
     expect(paste(back, CAROL)).toBe('‹EMAIL_3›')
     expect(await h.turn(back, () => back.send(draft, [], { reveal: ['‹EMAIL_2›'] }))).toBe(`write to ${BOB}`)
+  })
+
+  it('the line for the model is due in a conversation resumed after another Session, after a turn without a placeholder and a restart', async () => {
+    const before = app(vendor)
+    await before.orchestrators.open(PROJECT)
+    const first = before.orchestrator()
+    await before.turn(first, () => first.send('hello, nothing hidden here'))
+    await before.orchestrators.setUnattended(PROJECT, true)
+    await before.orchestrators.newUnattendedSession(PROJECT)
+    const draft = paste(before.orchestrator(), `write to ${ALICE}`)
+    // The conversation takes the table over under the id it has already, on Codex too.
+    await before.orchestrators.setUnattended(PROJECT, false)
+    const back = before.orchestrator()
+    expect(back.sdkId).toBe(first.sdkId)
+    expect(await before.turn(back, () => back.send('hello again'))).toBe('hello again')
+    await before.quit()
+
+    const h = app(vendor)
+    await h.orchestrators.open(PROJECT)
+    const resumed = h.orchestrator()
+    expect(await h.turn(resumed, () => resumed.send(draft))).toBe(withLine('write to ‹EMAIL_1›'))
+    expect(resumed.sdkId).toBe(first.sdkId)
   })
 
   it('no other Session gets the table: a fresh Node, a scheduled run, another Project, a Session of no Node', async () => {
