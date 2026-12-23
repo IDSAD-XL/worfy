@@ -116,7 +116,7 @@ export default function IntegrationsSection() {
             </tr>
           </thead>
           <tbody>
-            {items.map(({ integration, status, projects }) => {
+            {items.map(({ integration, status, projects, kept }) => {
               const used = projects.filter((project) => project.enabled)
               const off = projects.filter((project) => !project.enabled)
               const everywhere = integrationOnIn(integration) === 'all'
@@ -139,7 +139,7 @@ export default function IntegrationsSection() {
                     {off.length === 0 ? null : <div className="w-int__note">Off in {off.map((project) => project.name).join(', ')}</div>}
                   </td>
                   <td className="w-int__acts">
-                    {integration.auth !== 'oauth' || status.state !== 'needs-sign-in' ? null : (
+                    {integration.auth !== 'oauth' || (status.state !== 'needs-sign-in' && status.state !== 'error') ? null : (
                       <Button
                         variant="primary"
                         disabled={used[0] === undefined || signingIn !== null}
@@ -149,7 +149,7 @@ export default function IntegrationsSection() {
                         {signingIn === integration.id ? 'Signing in…' : 'Sign in'}
                       </Button>
                     )}
-                    <Button disabled={status.state === 'needs-sign-in'} onClick={() => void signOut(integration.id)}>
+                    <Button disabled={status.state === 'needs-sign-in' && kept !== true} onClick={() => void signOut(integration.id)}>
                       Sign out
                     </Button>
                     <Button variant="danger" onClick={() => void remove(integration.id, false)}>

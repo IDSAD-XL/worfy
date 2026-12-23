@@ -233,6 +233,43 @@ describe('the Machine’s Integrations: where each is used, and orphans', () => 
     expect(readProjectIntegrations(dataDir('p1')).map((entry) => entry.id)).toEqual(['gone0001'])
   })
 
+  // worfy-polish ticket 331: the proxy learned it in a Session; Settings says what a Project's panel says.
+  it('shows a refusal of the token the proxy knows of, until another token is checked', async () => {
+    const call = handlers()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    const inSettings = async (): Promise<unknown> => ((await call('integrations.machine')) as { items: unknown[] }).items[0]
+    expect(await inSettings()).toMatchObject({ status: { state: 'signed-in' } })
+    stub.revoke(TOKEN_A)
+    await proxy
+      .sessionServer({ id, name: 'stub-a', tools: 'all' })
+      .listTools!()
+      .catch(() => undefined)
+    expect(await inSettings()).toMatchObject({ status: { state: 'needs-sign-in' }, kept: true })
+    expect(((await call('integrations.tools', { projectId: 'p1', id })) as { status: unknown }).status).toEqual({ state: 'needs-sign-in' })
+
+    // A new token, checked: the refusal was of the one before.
+    await call('integrations.setSecret', { id, part: 'access', value: TOKEN_B })
+    expect(await inSettings()).toMatchObject({ status: { state: 'signed-in' } })
+    // Signed out, whatever the proxy last heard: the secret is what a sign-in needs first.
+    await call('integrations.tools', { projectId: 'p1', id })
+    expect(proxy.status(id)?.status).toEqual({ state: 'signed-in' })
+    store.deleteSecrets(id)
+    expect(await inSettings()).toMatchObject({ status: { state: 'needs-sign-in' } })
+  })
+
+  it('shows an error of the service the proxy knows of, with its text', async () => {
+    const call = handlers()
+    const id = await added(call, 'Stub — A', TOKEN_A)
+    // The address answers nothing any more; the stub of afterEach is another one.
+    await stub.close()
+    stub = await startServiceStub({ bearer: {} })
+    await call('integrations.tools', { projectId: 'p1', id })
+    const known = proxy.status(id)?.status
+    expect(known?.state).toBe('error')
+    const { items } = (await call('integrations.machine')) as { items: { status: unknown }[] }
+    expect(items[0]?.status).toEqual(known)
+  })
+
   it('removes from Settings, without a Project: every Project that has it enabled asks for the confirmation first', async () => {
     const call = handlers()
     const id = await added(call, 'Stub — A', TOKEN_A, 'p1')

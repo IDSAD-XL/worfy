@@ -490,6 +490,26 @@ describe('Sign in with OAuth', () => {
     expect(asked('integrations.tools')).toContainEqual({ projectId: PROJECT.id, id: O.id })
   })
 
+  it.each([
+    ['something of the sign-in is still kept: Sign out is active and erases it', true],
+    ['nothing is kept: Sign out has nothing to do', undefined],
+  ])('«Sign-in needed», %s (worfy-polish ticket 330)', async (_name, kept) => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' } }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, kept }] } }
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await open()
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    const signOut = await screen.findByTestId('integration-sign-out')
+    expect(signOut.getAttribute('aria-disabled') === 'true').toBe(kept !== true)
+    if (kept !== true) return
+    fireEvent.click(signOut)
+    await flush()
+    expect(asked('integrations.signOut')).toEqual([{ id: O.id }])
+    // Erased: Sign out has nothing left to do.
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    expect((await screen.findByTestId('integration-sign-out')).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('a sign-in that fails shows why, and the row still offers Sign in', async () => {
     project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' } }])
     main.answers['integrations.signIn'] = { ok: false, error: 'Jira — client A: the service did not sign you in: access_denied' }
@@ -537,6 +557,124 @@ describe('Sign in with OAuth', () => {
 // Project — main answers it with the entry of a Project that has not touched it — and its tick is «Off here»; one the
 // Project's account is not allowed for says so on its row; «On in» and «Accounts» change from the row, by a Linked
 // machine with full access too.
+// worfy-polish ticket 331: Add integration may have added one by the time its window goes away, whatever closed it; a
+// sign-in or a check it left running ends later, and the list follows then too.
+describe('Add integration closed without Done', () => {
+  const O = integration('oooo0005', 'Linear — client A', { service: 'linear', auth: 'oauth', signIn: null })
+
+  /** Opens Add integration on Linear in a Project with no Integration; `added` — what main has once it is asked to add. */
+  async function openForm(added: Integration, status: IntegrationStatus): Promise<HTMLElement> {
+    main.answers['integrations.claudeAi'] = { ok: false, error: 'not asked' }
+    project([])
+    await open()
+    expect(screen.getByTestId('integrations-empty')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('integrations-add'))
+    await flush()
+    fireEvent.click(within(screen.getByTestId('add-integration-catalogue')).getByText('Linear'))
+    main.answers['integrations.add'] = () => {
+      project([{ integration: added, project: entry(added.id), status }])
+      return { ok: true, value: { integration: added, project: entry(added.id) } }
+    }
+    return screen.getByTestId('add-integration-form')
+  }
+
+  /** Adds one with a token, up to the window's result. */
+  async function addWithToken(): Promise<void> {
+    const form = await openForm(A, { state: 'signed-in' })
+    fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'signed-in' } } }
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    expect(screen.getByTestId('add-integration-result').textContent).toContain('is on this Machine and enabled in demo')
+  }
+
+  it.each([
+    ['Esc', (window: HTMLElement) => fireEvent.keyDown(window, { key: 'Escape' })],
+    ['a press outside the window', (window: HTMLElement) => fireEvent.mouseDown(window.parentElement!)],
+    ['Done', () => fireEvent.click(screen.getByTestId('add-integration-done'))],
+  ])('%s shows the Integration it added', async (_name, close) => {
+    await addWithToken()
+    close(screen.getByTestId('add-integration'))
+    await flush()
+    expect(screen.queryByTestId('add-integration')).toBeNull()
+    expect(screen.queryByTestId('integrations-empty')).toBeNull()
+    expect(row(A.id).dataset.status).toBe('signed-in')
+  })
+
+  it('Cancel while the sign-in window is open shows the Integration at once, and its status once the sign-in has ended', async () => {
+    const form = await openForm(O, { state: 'needs-sign-in' })
+    fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    // The person finishes in the sign-in window.
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    main.calls.length = 0
+    end({ ok: true, value: { signIn: { account: null, site: null, at: '2026-12-23T00:00:00.000Z' } } })
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    // Its tools are asked by the row, once: the window that is gone asks for none.
+    expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+  })
+
+  /** Adds one and closes the window while `channel` has not answered; what it returns answers it. */
+  async function cancelDuring(channel: 'integrations.add' | 'integrations.signIn' | 'integrations.setSecret', added: Integration): Promise<(answer: Answer) => Promise<void>> {
+    const form = await openForm(added, { state: 'needs-sign-in' })
+    if (added.auth === 'oauth') fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    else fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+    fireEvent.change(within(form).getByLabelText('Label'), { target: { value: added.label } })
+    let end: (answer: Answer) => void = () => undefined
+    main.answers[channel] = () => new Promise<Answer>((resolve) => (end = resolve))
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    return async (answer) => {
+      end(answer)
+      await flush()
+    }
+  }
+
+  it.each<[string, Parameters<typeof cancelDuring>[0], Integration, Answer, string]>([
+    // main names the Integration itself in a failed sign-in (IntegrationOAuth.signIn).
+    ['a sign-in that failed', 'integrations.signIn', O, { ok: false, error: 'Linear — client A: The sign-in window was closed before the sign-in finished.' }, 'Linear — client A: The sign-in window was closed before the sign-in finished.'],
+    ['a token that could not be kept', 'integrations.setSecret', A, { ok: false, error: 'The disk is full.' }, `${A.label}: The disk is full.`],
+    ['a token the service refused', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'needs-sign-in' } } }, `${A.label}: Sign-in needed: the service did not take the sign-in.`],
+    ['a check that failed', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'error', message: 'HTTP 503' } } }, `${A.label}: The service answered: HTTP 503`],
+    ['an add that main refused', 'integrations.add', A, { ok: false, error: 'The list cannot be written.' }, `${A.label}: The list cannot be written.`],
+  ])('%s after the window was closed says why in the section', async (_name, channel, added, answer, says) => {
+    const end = await cancelDuring(channel, added)
+    expect(screen.queryByTestId('integrations-problem')).toBeNull()
+    await end(answer)
+    expect(screen.getByTestId('integrations-problem').textContent).toBe(says)
+  })
+
+  it('a late failure with the section gone too says nothing and asks nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const end = await cancelDuring('integrations.signIn', O)
+    cleanup()
+    main.calls.length = 0
+    await end({ ok: false, error: 'The sign-in window was closed before the sign-in finished.' })
+    expect(document.body.textContent).toBe('')
+    expect(main.calls).toEqual([])
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it('Cancel while the token is checked: the row follows the check', async () => {
+    const end = await cancelDuring('integrations.setSecret', A)
+    expect(row(A.id).dataset.status).toBe('needs-sign-in')
+    project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' } }])
+    await end({ ok: true, value: { status: { state: 'signed-in' } } })
+    expect(row(A.id).dataset.status).toBe('signed-in')
+    expect(screen.queryByTestId('integrations-problem')).toBeNull()
+  })
+})
+
 describe('«On in» and «Accounts»', () => {
   const ACCOUNTS = [
     { id: 'claude-first', vendor: 'claude', label: 'Personal' },
