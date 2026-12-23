@@ -72,6 +72,12 @@ export const integrationSchema = z.object({
   /** A key of the catalogue (src/shared/integrations/catalogue.ts), `custom` for a custom server. */
   service: z.string().min(1),
   label: integrationLabelSchema,
+  /**
+   * The name of its server in every Session (src/main/integrations/server-name.ts): given once by the Machine's store, and
+   * never another Integration's. The store always gives one; absent in a list written before names were kept, and from a
+   * Linked machine whose worfy is that old.
+   */
+  serverName: z.string().max(24).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).optional(),
   transport: integrationTransportSchema,
   auth: integrationAuthSchema,
   /** The header the token goes in, for `header`; null for every other way to sign in. */

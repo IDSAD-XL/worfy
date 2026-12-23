@@ -42,42 +42,19 @@ import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session
 import { connectionHeaders, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
 import type { IntegrationRowFacts } from './rows'
+import { nameWithId, serverNameSlug, withServerNames, WORFY_PREFIX } from './server-name'
 import { integrationStore } from './store'
 
 // ── the name of an Integration's server in a Session ─────────────────────────
 
-/** The longest server name: `mcp__<server>__<tool>` then leaves a tool 97 characters (the spike of ticket 01, 3.5). */
-export const SERVER_NAME_MAX = 24
 /** The longest full name of a tool Claude Code keeps; a longer one it drops without a word. */
 export const TOOL_NAME_MAX = 128
-/** The prefix of worfy's own servers (worfy-canvas, worfy-browser, worfy-mind-map): no Integration takes a name under it. */
-const WORFY_PREFIX = 'worfy-'
-/** The slug of a label with no Latin letter or digit in it. */
-const FALLBACK_SLUG = 'integration'
 
 /** The full name Claude Code gives a tool of the server `server`. */
 export const fullToolName = (server: string, tool: string): string => `mcp__${server}__${tool}`
 
 /** Whether Claude Code keeps the tool `tool` of the server `server`: its full name is at most 128 characters. */
 export const toolNameFits = (server: string, tool: string): boolean => fullToolName(server, tool).length <= TOOL_NAME_MAX
-
-/** `slug` cut to `max` characters, without a `-` at its end. */
-const cut = (slug: string, max: number): string => slug.slice(0, max).replace(/-+$/u, '')
-
-/**
- * The slug of a label: Latin letters (accents dropped) and digits in lowercase, one `-` for each run of anything else,
- * at most SERVER_NAME_MAX characters; `integration` when nothing is left.
- */
-export function serverNameSlug(label: string): string {
-  const slug = label
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-  const short = cut(slug, SERVER_NAME_MAX)
-  return short === '' ? FALLBACK_SLUG : short
-}
 
 /** The server name of an Integration in the Sessions of a Project, and why it is not its slug, when it is not. */
 export interface IntegrationServerName {
@@ -88,26 +65,23 @@ export interface IntegrationServerName {
 }
 
 /**
- * The server names of a Project's Integrations, in their order: each its slug, unless the slug is the name of another
- * Integration before it, a name of `taken` (the servers of Claude Code from the MCP inventory's last answer; compared
- * without case) or under worfy's prefix `worfy-` — then the slug with `-2`, `-3`… (cut so the name stays within
- * SERVER_NAME_MAX), and a warning.
+ * The server names of `integrations`, in their order: each the name the Machine's store gave it (server-name.ts), so what
+ * else the Project has on changes no name. Only a name of `taken` — the servers of Claude Code from the MCP inventory's
+ * last answer, compared without case — is not used: the Integration's server is then its slug with a part of its id. A
+ * name that is not the slug has a warning.
  */
-export function integrationServerNames(integrations: readonly { id: string; label: string }[], taken: readonly string[]): IntegrationServerName[] {
+export function integrationServerNames(integrations: readonly { id: string; label: string; serverName?: string | undefined }[], taken: readonly string[]): IntegrationServerName[] {
   const claude = new Set(taken.map((name) => name.toLowerCase()))
-  const used = new Set<string>()
-  return integrations.map(({ id, label }) => {
+  const named = withServerNames(integrations)
+  const used = new Set([...claude, ...named.map((each) => each.serverName)])
+  return named.map(({ id, label, serverName }) => {
     const slug = serverNameSlug(label)
-    const clash = (name: string): string | null => (used.has(name) ? 'another Integration of this Project' : claude.has(name) ? 'a server of Claude Code' : null)
-    // A slug under worfy's prefix gets a suffix too: worfy-canvas-2 is not worfy's, and never shadows a server of it.
-    const first = slug.startsWith(WORFY_PREFIX) ? "worfy's own servers (worfy-…)" : clash(slug)
-    let name = slug
-    for (let n = 2; first !== null && (name === slug || clash(name) !== null); n++) {
-      const suffix = `-${n}`
-      name = `${cut(slug, SERVER_NAME_MAX - suffix.length)}${suffix}`
-    }
+    const shadows = claude.has(serverName)
+    const name = shadows ? nameWithId(slug, id, used) : serverName
     used.add(name)
-    return { id, name, warning: first === null ? null : `The name ${slug} is taken by ${first}: this Integration's server is ${name}.` }
+    if (name === slug) return { id, name, warning: null }
+    const by = shadows ? 'a server of Claude Code' : slug.startsWith(WORFY_PREFIX) ? "worfy's own servers (worfy-…)" : 'another Integration of this Machine, now or before'
+    return { id, name, warning: `The name ${slug} is taken by ${by}: this Integration's server is ${name}.` }
   })
 }
 
@@ -737,7 +711,7 @@ export interface SessionIntegrationName {
 
 /**
  * The Integrations a Session of the Project gets, without their servers: each enabled entry the Machine still has,
- * under its server name — the names given over every enabled Integration, so an unattended Session's are the same —
+ * under its server name, the same for every Session of the Project, attended or not (integrationServerNames) —
  * and for an unattended Session only those «Available to Autopilot». What a running Session's rows compare its own set
  * with (worfy-integrations ticket 09: an Integration turned on since is a row «not started»).
  */
@@ -745,12 +719,9 @@ export function sessionIntegrationNames(input: Omit<SessionIntegrationsInput, 'p
   const known = input.entries.flatMap((entry) => {
     if (!entry.enabled) return []
     const integration = input.store.get(entry.id)
-    return integration === undefined ? [] : [{ entry, label: integration.label }]
+    return integration === undefined ? [] : [{ entry, id: entry.id, label: integration.label, serverName: integration.serverName }]
   })
-  const names = integrationServerNames(
-    known.map(({ entry, label }) => ({ id: entry.id, label })),
-    input.taken,
-  )
+  const names = integrationServerNames(known, input.taken)
   return known.flatMap(({ entry, label }, index) => {
     if (!givenTo(entry, input.unattended)) return []
     return [{ id: entry.id, name: names[index]?.name ?? serverNameSlug(label), label, entry }]

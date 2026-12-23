@@ -523,7 +523,7 @@ export function codexMcpSessions(deps: CodexMcpDeps): CodexMcpResolver {
         const note = replaced.has(row.name) ? configReplacedNote(row.name) : null
         return codexIntegrationRow(row, integration.label, integration.signInError(), { id: integration.id, oauth: integration.oauth, attended, note })
       })
-      return facts === null ? shown : [...shown, ...joinedIntegrationRows(facts, { names: new Set(shown.map((row) => row.name)), ids }, attended)]
+      return facts === null ? shown : [...shown, ...joinedIntegrationRows(facts, ids, attended)]
     }
     const sessionId = (id: string): void => {
       canvas.setSessionId(id)

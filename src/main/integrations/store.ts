@@ -12,6 +12,8 @@
 // A label is unique on the Machine, compared without case and without the spaces around it.
 // «On in» and «Accounts» of an Integration (worfy-mcp-accounts ticket 01) are kept in the list too; which Integrations a
 // Session gets by them is src/main/integrations/session-set.ts.
+// The server name of each Integration is kept there as well, given once (server-name.ts, worfy-polish ticket 329), with the
+// names no longer anybody's (`retiredNames`); a list from before names gets them when it is first read.
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,12 +33,18 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, SECRET_DIR_MODE, type SecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
+import { freeServerName, nameWithId, serverNameSlug, withServerNames } from './server-name'
 import { mainServiceEntry } from './service-entry'
 
 export const INTEGRATIONS_FILE = 'integrations.json'
 export const INTEGRATION_SECRETS_FILE = 'secrets.json'
 
-const integrationsFileSchema = z.object({ version: z.literal(1), integrations: z.array(integrationSchema) })
+const integrationsFileSchema = z.object({
+  version: z.literal(1),
+  integrations: z.array(integrationSchema),
+  /** Server names given before, to an Integration removed or renamed since: no other gets them. Absent: none. */
+  retiredNames: z.array(z.string()).optional(),
+})
 
 /** The folder of the Machine's Integrations: <WORFY_DATA_DIR>/integrations. */
 export function integrationsDir(root: string = dataRoot()): string {
@@ -85,7 +93,25 @@ export class IntegrationStore {
 
   /** The Integrations of the Machine, in the order they were added. Read from the file on every call. */
   list(): Integration[] {
-    return readJsonFile(this.file, integrationsFileSchema)?.integrations ?? []
+    return this.read().integrations
+  }
+
+  /**
+   * The list with a server name each, and the names no longer anybody's. Names given here are written down at once; a
+   * write that fails changes no name, since the same list gives the same ones.
+   */
+  private read(): { integrations: (Integration & { serverName: string })[]; retired: string[] } {
+    const file = readJsonFile(this.file, integrationsFileSchema)
+    const retired = file?.retiredNames ?? []
+    const integrations = withServerNames(file?.integrations ?? [], retired)
+    if (integrations.some((each, index) => each.serverName !== file?.integrations[index]?.serverName)) {
+      try {
+        this.write(integrations, retired)
+      } catch (error) {
+        console.warn(`[integrations] the server names could not be kept: ${error instanceof Error ? error.name : 'an error'}`)
+      }
+    }
+    return { integrations, retired }
   }
 
   /**
@@ -115,17 +141,32 @@ export class IntegrationStore {
     return this.list().find((integration) => integration.id === id)
   }
 
-  private save(integrations: readonly Integration[]): void {
+  /** Keeps `integrations`; `retire` — a server name that is nobody's from now on. */
+  private save(integrations: readonly Integration[], retire?: string): void {
+    const { retired } = this.read()
+    this.write(integrations, retire === undefined ? retired : [...retired, retire])
+  }
+
+  private write(integrations: readonly Integration[], retired: readonly string[]): void {
     // The folder holds secrets.json too: 0700 from the first write, whichever file comes first.
     mkdirSync(this.dir, { recursive: true, mode: SECRET_DIR_MODE })
     chmodSync(this.dir, SECRET_DIR_MODE)
-    writeJsonFile(this.file, integrationsFileSchema, { version: 1, integrations: [...integrations] })
+    writeJsonFile(this.file, integrationsFileSchema, { version: 1, integrations: [...integrations], ...(retired.length === 0 ? {} : { retiredNames: [...retired] }) })
   }
 
   private existing(id: string): Integration {
     const integration = this.get(id)
     if (integration === undefined) throw new Error(`no Integration ${id} on this Machine`)
     return integration
+  }
+
+  /**
+   * A server name for `label` that no Integration of the Machine has or had. With a list set aside as unreadable the names
+   * it gave are not known, and the slug may be one of them: the name then has a part of the id.
+   */
+  private freeName(label: string, id: string, integrations: readonly { serverName: string }[], retired: readonly string[]): string {
+    const taken = new Set([...retired, ...integrations.map((each) => each.serverName)])
+    return this.setAsideFile() === null ? freeServerName(label, id, taken) : nameWithId(serverNameSlug(label), id, taken)
   }
 
   /** Adds an Integration under a new random id; a label taken on the Machine throws LabelTakenError. */
@@ -147,7 +188,7 @@ export class IntegrationStore {
     }
     if (input.auth === 'header' && input.headerName === undefined) throw new Error('sign-in with a header needs the header name')
     const label = integrationLabelSchema.parse(input.label)
-    const integrations = this.list()
+    const { integrations, retired } = this.read()
     if (integrations.some((other) => sameLabel(other.label, label))) throw new LabelTakenError(label)
     let id = randomBytes(8).toString('hex')
     while (integrations.some((other) => other.id === id)) id = randomBytes(8).toString('hex')
@@ -155,6 +196,7 @@ export class IntegrationStore {
       id,
       service: entry.key,
       label,
+      serverName: this.freeName(label, id, integrations, retired),
       transport,
       auth: input.auth,
       headerName: input.auth === 'header' ? (input.headerName ?? null) : null,
@@ -164,14 +206,21 @@ export class IntegrationStore {
     return integration
   }
 
-  /** Gives Integration `id` another label; one taken by another Integration of the Machine throws LabelTakenError. */
+  /**
+   * Gives Integration `id` another label; one taken by another Integration of the Machine throws LabelTakenError. A label of
+   * another slug brings another server name, and the one before goes to nobody.
+   */
   rename(id: string, label: string): Integration {
-    this.existing(id)
+    const was = this.existing(id)
     const next = integrationLabelSchema.parse(label)
-    const integrations = this.list()
+    const { integrations, retired } = this.read()
     if (integrations.some((other) => other.id !== id && sameLabel(other.label, next))) throw new LabelTakenError(next)
-    const renamed = integrations.map((integration) => (integration.id === id ? { ...integration, label: next } : integration))
-    this.save(renamed)
+    const moved = serverNameSlug(next) !== serverNameSlug(was.label)
+    const serverName = moved ? this.freeName(next, id, integrations, retired) : was.serverName
+    this.save(
+      integrations.map((integration) => (integration.id === id ? { ...integration, label: next, serverName } : integration)),
+      moved ? was.serverName : undefined,
+    )
     return this.existing(id)
   }
 
@@ -230,13 +279,14 @@ export class IntegrationStore {
 
   /**
    * Removes Integration `id` and every secret of it. The secrets go first: a remove cut short leaves an
-   * Integration without its sign-in, never a secret without its Integration.
+   * Integration without its sign-in, never a secret without its Integration. Its server name goes to nobody after it: a
+   * conversation and its «Always allow» may still know the account by it.
    */
   remove(id: string): void {
     const integration = this.get(id)
     if (integration === undefined) return
     for (const part of this.parts(integration)) this.secrets.delete(secretKey(id, part))
-    this.save(this.list().filter((other) => other.id !== id))
+    this.save(this.list().filter((other) => other.id !== id), integration.serverName)
   }
 }
 

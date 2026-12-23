@@ -46,13 +46,14 @@ export function integrationRow(row: McpServerRow, own: { id: string; label: stri
 /**
  * The rows «not started» of the Integrations the Project turned on since the Session started, for a Session a person
  * is at: each offers Restart, with the same conversation, which gives it to the Session. None for an unattended
- * Session, whose set is fixed for the Wave. `have` — the server names and the Integration ids the Session has.
+ * Session, whose set is fixed for the Wave. `have` — the ids of the Integrations the Session has: never their names, as
+ * another server may answer to the name one would get (worfy-polish ticket 329).
  */
-export function joinedIntegrationRows(facts: IntegrationRowFacts, have: { names: ReadonlySet<string>; ids: ReadonlySet<string> }, attended: boolean): McpServerRow[] {
+export function joinedIntegrationRows(facts: IntegrationRowFacts, have: ReadonlySet<string>, attended: boolean): McpServerRow[] {
   if (!attended) return []
   return facts
     .current()
-    .filter((each) => !have.ids.has(each.id) && !have.names.has(each.name))
+    .filter((each) => !have.has(each.id))
     .map((each) => ({ name: each.name, status: 'not-started', tools: null, error: INTEGRATION_JOINED, ...integrationFields(each.label, each.id), actions: ['restart'] }))
 }
 

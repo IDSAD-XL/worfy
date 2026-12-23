@@ -93,7 +93,7 @@ export async function claudeMcpStatus(query: QueryHandle, initServers: readonly 
   })
   if (marks?.facts === undefined) return shown
   const ids = new Set([...marks.labels.values()].flatMap((own) => (own.id === undefined ? [] : [own.id])))
-  return [...shown, ...joinedIntegrationRows(marks.facts, { names: new Set(shown.map((row) => row.name)), ids }, read.attended)]
+  return [...shown, ...joinedIntegrationRows(marks.facts, ids, read.attended)]
 }
 
 /** The marks labelIntegrations left on `query`; undefined for a query that has none. */

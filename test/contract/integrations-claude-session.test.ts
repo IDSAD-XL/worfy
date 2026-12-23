@@ -20,12 +20,14 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
+import { PermissionGate } from '../../src/main/agent/permissions'
 import type { QueryHandle, QueryRequest } from '../../src/main/agent/session'
 import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import type { CanvasSession } from '../../src/main/mcp/canvas-server'
 import { writeProjectIntegrations } from '../../src/main/projects/settings'
 import { claudeMcpStatus, INTEGRATION_JOINED } from '../../src/main/vendors/claude/mcp'
+import { claudeCanUseTool } from '../../src/main/vendors/claude/session'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { signInNeeded } from '../../src/main/integrations/proxy'
@@ -178,9 +180,9 @@ describe('a Session of the Project', () => {
     expect(serverNames(started)).toEqual([CANVAS_SERVER_NAME, 'linear'])
   })
 
-  it('a server name of Claude Code`s own is not shadowed: the Integration gets -2', async () => {
+  it('a server name of Claude Code`s own is not shadowed: the Integration`s has a part of its id', async () => {
     const started = await start({ taken: ['linear'] })
-    expect(serverNames(started)).toEqual([CANVAS_SERVER_NAME, 'jira-client-a', 'linear-2'])
+    expect(serverNames(started)).toEqual([CANVAS_SERVER_NAME, 'jira-client-a', `linear-${ids.linear.slice(0, 6)}`])
   })
 
   it('Turn off for this Session: the next start goes without it', async () => {
@@ -381,5 +383,115 @@ describe('the rows of a Session`s Integrations, ticket 09', () => {
     expect(fixed?.map((row) => row.name)).toEqual([CANVAS_SERVER_NAME, 'linear'])
     // The Restart's new start gets it.
     expect(serverNames(await start())).toEqual([CANVAS_SERVER_NAME, 'jira-client-a', 'linear', 'jira-client-b'])
+  })
+})
+
+// worfy-polish ticket 329: the conversation and «Always allow» know an account by the name of its server, and both go on
+// after a Restart. Two labels in Cyrillic after «Jira — » have one slug, `jira`.
+describe('two Integrations whose labels have one slug', () => {
+  const add = (label: string, token: string): string => {
+    const added = store.add({ service: 'custom', label, auth: 'bearer', transport: { kind: 'http', url: stub.url } })
+    store.setSecret(added.id, 'access', token)
+    return added.id
+  }
+  const entry = (id: string, enabled = true, autopilot = false): ProjectIntegration => ({ id, enabled, tools: 'all', autopilot })
+  /** What the tool `mcp__<name>__whoami` of a started Session answers; null when it has no such server. */
+  const whoami = async (started: Started, name: string): Promise<string | null> => {
+    const server = started.options.mcpServers?.[name]
+    if (server === undefined) return null
+    const [ours, theirs] = InMemoryTransport.createLinkedPair()
+    await (server.instance as { connect(transport: InMemoryTransport): Promise<void> }).connect(theirs)
+    const client = new Client({ name: 'claude-code-stand-in', version: '1.0.0' })
+    await client.connect(ours)
+    const answered = JSON.stringify(await client.callTool({ name: 'whoami', arguments: {} }))
+    await client.close()
+    return answered
+  }
+  let a: string
+  let b: string
+  let ofB: string
+
+  beforeEach(() => {
+    a = add('Jira — клиент А', TOKEN_A)
+    b = add('Jira — клиент Б', TOKEN_L)
+    ofB = `jira-${b.slice(0, 6)}`
+  })
+
+  it('after a Restart without the first, its name leads nowhere and the second keeps its own', async () => {
+    writeProjectIntegrations(projectData, [entry(a), entry(b)])
+    const before = await start()
+    expect(serverNames(before)).toEqual([CANVAS_SERVER_NAME, 'jira', ofB])
+    expect(await whoami(before, 'jira')).toContain('alpha')
+    expect(await whoami(before, ofB)).toContain('beta')
+    writeProjectIntegrations(projectData, [entry(a, false), entry(b)])
+    const after = await start()
+    expect(serverNames(after)).toEqual([CANVAS_SERVER_NAME, ofB])
+    expect(await whoami(after, ofB)).toContain('beta')
+    // Nor does the order of the Project`s entries, or a Session no person is at, change a name.
+    writeProjectIntegrations(projectData, [entry(b, true, true), entry(a)])
+    expect(serverNames(await start())).toEqual([CANVAS_SERVER_NAME, ofB, 'jira'])
+    expect(serverNames(await start({ unattended: true }))).toEqual([CANVAS_SERVER_NAME, ofB])
+  })
+
+  it('«Always allow» given to a tool of the first lets no call through to the second, nor to a new Integration of the same label', async () => {
+    const asked: string[] = []
+    const gate = new PermissionGate(
+      (event) => {
+        if (event.type === 'permission_request') asked.push(event.requestId)
+      },
+      () => undefined,
+    )
+    /** Whether a call of the tool of `server` is asked about; `answer` — the option the person picks. */
+    const isAsked = async (server: string, answer: string): Promise<boolean> => {
+      const had = asked.length
+      const signal = new AbortController().signal
+      const settled = claudeCanUseTool(gate)(`mcp__${server}__create_issue`, {}, { signal, toolUseID: 'tool-1' } as Parameters<ReturnType<typeof claudeCanUseTool>>[2])
+      await Promise.resolve()
+      const requestId = asked[had]
+      if (requestId !== undefined) gate.answer(requestId, answer)
+      await settled
+      return requestId !== undefined
+    }
+    /** The servers of the next start that are Integrations of these two labels. */
+    const jiras = async (): Promise<string[]> => serverNames(await start()).filter((name) => name.startsWith('jira'))
+
+    writeProjectIntegrations(projectData, [entry(a), entry(b)])
+    expect(await isAsked('jira', 'always_allow')).toBe(true)
+    expect(await isAsked('jira', 'deny')).toBe(false)
+
+    // Turned off.
+    writeProjectIntegrations(projectData, [entry(a, false), entry(b)])
+    for (const name of await jiras()) expect(await isAsked(name, 'deny')).toBe(true)
+
+    // Removed from the Machine, and another account added under the very same label.
+    store.remove(a)
+    const again = add('Jira — клиент А', TOKEN_L)
+    writeProjectIntegrations(projectData, [entry(b), entry(again)])
+    const names = await jiras()
+    expect(names).toEqual([ofB, `jira-${again.slice(0, 6)}`])
+    for (const name of names) expect(await isAsked(name, 'deny')).toBe(true)
+  })
+
+  it('the one turned on while the Session runs is a row «not started» with Restart, whatever the other is called', async () => {
+    writeProjectIntegrations(projectData, [entry(a, false), entry(b)])
+    const running = await start()
+    writeProjectIntegrations(projectData, [entry(a), entry(b)])
+    const rows = await claudeMcpStatus(running.handle, null, 'test', { attended: true, pickUp: false })
+    expect(rows?.find((row) => row.integrationId === a)).toMatchObject({ name: 'jira', label: 'Jira — клиент А', status: 'not-started', actions: ['restart'] })
+    // One the Session has is no such row after a Rename gave it another name.
+    store.rename(b, 'Tracker')
+    const renamed = await claudeMcpStatus(running.handle, null, 'test', { attended: true, pickUp: false })
+    expect(renamed?.filter((row) => row.integrationId === b).map((row) => row.name)).toEqual([ofB])
+  })
+
+  it('a server the Session has under the name the one turned on would get does not hide its row', async () => {
+    writeProjectIntegrations(projectData, [entry(b)])
+    const running = await start()
+    const servers = running.handle.mcpServerStatus
+    // A server of the user's Claude Code the inventory has not told of yet.
+    running.handle.mcpServerStatus = async () => [...((await servers?.()) as object[]), { name: 'jira', status: 'connected', source: 'user', tools: [] }]
+    writeProjectIntegrations(projectData, [entry(a), entry(b)])
+    const rows = await claudeMcpStatus(running.handle, null, 'test', { attended: true, pickUp: false })
+    expect(rows?.find((row) => row.integrationId === a)).toMatchObject({ status: 'not-started', actions: ['restart'] })
   })
 })

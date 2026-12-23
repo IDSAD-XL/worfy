@@ -169,6 +169,90 @@ describe('«On in» and «Accounts» in integrations.json (worfy-mcp-accounts ti
   })
 })
 
+describe('the server names in integrations.json (worfy-polish ticket 329)', () => {
+  let dir: string
+  const file = (): { integrations: Record<string, unknown>[]; retiredNames?: string[] } => JSON.parse(readFileSync(join(dir, 'integrations.json'), 'utf8')) as ReturnType<typeof file>
+  const names = (store: IntegrationStore): (string | undefined)[] => store.list().map((entry) => entry.serverName)
+  const add = (store: IntegrationStore, label: string) => store.add({ service: 'atlassian', label, auth: 'oauth' })
+  /** Writes the list as a worfy from before names kept it. */
+  const forget = (): void => {
+    const saved = file()
+    const old = { version: 1, integrations: saved.integrations.map(({ serverName: _name, ...rest }) => rest) }
+    writeFileSync(join(dir, 'integrations.json'), JSON.stringify(old))
+  }
+
+  beforeEach(() => {
+    dir = join(root, 'integrations')
+  })
+
+  it('a name is given once: the slug while it is free, a part of the id after it', () => {
+    const store = new IntegrationStore(dir)
+    const a = add(store, 'Jira — клиент А')
+    const b = add(store, 'Jira — клиент Б')
+    expect([a.serverName, b.serverName]).toEqual(['jira', `jira-${b.id.slice(0, 6)}`])
+    store.setOnIn(b.id, 'all')
+    store.setSignIn(a.id, { account: null, site: null, at: '2026-12-23T00:00:00.000Z' })
+    expect(names(new IntegrationStore(dir))).toEqual([a.serverName, b.serverName])
+    expect(add(store, 'worfy canvas').serverName).toMatch(/^worfy-canvas-[0-9a-f]{6}$/u)
+  })
+
+  it('a list from before names gets them on the first read, in its order, and keeps them from read to read', () => {
+    const store = new IntegrationStore(dir)
+    const a = add(store, 'Jira — клиент А')
+    const linear = add(store, 'Linear')
+    const b = add(store, 'Jira — клиент Б')
+    forget()
+    const given = ['jira', 'linear', `jira-${b.id.slice(0, 6)}`]
+    expect(names(new IntegrationStore(dir))).toEqual(given)
+    expect(file().integrations.map((entry) => entry.serverName)).toEqual(given)
+    const written = readFileSync(join(dir, 'integrations.json'), 'utf8')
+    expect(names(new IntegrationStore(dir))).toEqual(given)
+    expect(readFileSync(join(dir, 'integrations.json'), 'utf8')).toBe(written)
+    // Whoever leaves, the others keep theirs.
+    new IntegrationStore(dir).remove(a.id)
+    expect(new IntegrationStore(dir).list().map((entry) => [entry.id, entry.serverName])).toEqual([
+      [linear.id, 'linear'],
+      [b.id, given[2]],
+    ])
+  })
+
+  it('a removed Integration`s name goes to no other, not even one of the same label, in a store read anew too', () => {
+    const store = new IntegrationStore(dir)
+    const first = add(store, 'Jira')
+    store.remove(first.id)
+    const second = add(new IntegrationStore(dir), 'Jira')
+    expect(second.serverName).toBe(`jira-${second.id.slice(0, 6)}`)
+    store.remove(second.id)
+    const third = add(store, 'Jira')
+    expect(third.serverName).toBe(`jira-${third.id.slice(0, 6)}`)
+    expect(file().retiredNames).toEqual(['jira', second.serverName])
+  })
+
+  it('Rename gives a free name of the new label, and the one before goes to nobody; a label of the same slug keeps it', () => {
+    const store = new IntegrationStore(dir)
+    const a = add(store, 'Jira')
+    expect(store.rename(a.id, 'Jira — клиент А').serverName).toBe('jira')
+    expect(store.rename(a.id, 'Tracker').serverName).toBe('tracker')
+    const b = add(store, 'Jira')
+    expect(b.serverName).toBe(`jira-${b.id.slice(0, 6)}`)
+    expect(store.rename(b.id, 'Tracker 2').serverName).toBe('tracker-2')
+    // Not back to the Integration itself either.
+    expect(store.rename(a.id, 'Jira').serverName).toBe(`jira-${a.id.slice(0, 6)}`)
+  })
+
+  it('after a damaged list was set aside, a new Integration never gets a bare slug: the lost list may have given it', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const store = new IntegrationStore(dir)
+    add(store, 'Jira')
+    writeFileSync(join(dir, 'integrations.json'), '{"version":1,')
+    expect(store.list()).toEqual([])
+    expect(store.setAsideFile()).toMatch(/^integrations\.json\.unreadable-/u)
+    const next = add(store, 'Jira')
+    expect(next.serverName).toBe(`jira-${next.id.slice(0, 6)}`)
+    vi.restoreAllMocks()
+  })
+})
+
 describe('the field `integrations` of a Project settings.json', () => {
   it('reads an old settings.json without the field as an empty list, and a save of Project settings keeps the field', () => {
     const data = join(root, 'data', 'p1')
