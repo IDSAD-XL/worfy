@@ -19,6 +19,7 @@ import {
   prReviewStart,
   prReviewStopAgent,
   prReviewSubmit,
+  type PrReviewDraftAnswer,
 } from '../../shared/ipc/pr-review'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedRegistry } from '../agent/app-registry'
@@ -46,7 +47,7 @@ export interface PrReviewDraftsAccess {
   /** gh as the Project's account, for the files Viewed on github.com at Start review; absent — none are read. */
   github?: (projectId: string) => GhCall
   /** Agent review; absent — its channels are refused. */
-  agent?: () => Pick<PrReviewAgent, 'start' | 'stop'>
+  agent?: () => Pick<PrReviewAgent, 'start' | 'stop' | 'settled'>
   /** Submit review and the check of its dialog; absent — they are refused. */
   submitter?: () => Pick<PrReviewSubmitter, 'check' | 'submit'>
   /** The PR inbox, which reads a PR again once GitHub has its review (the approvals chip of its row); absent — none. */
@@ -56,15 +57,20 @@ export interface PrReviewDraftsAccess {
 /** The handlers over the drafts; tests pass their own. */
 export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): HandlerModule {
   return [
-    defineHandler(prReviewDraft, ({ projectId, repo, number }) => access.drafts().draft(access.root(projectId), repo, number)),
+    defineHandler(prReviewDraft, async ({ projectId, repo, number }) => {
+      const root = access.root(projectId)
+      return settledOf(access, { projectId, root, repo, number }, await access.drafts().draft(root, repo, number))
+    }),
     defineHandler(prReviewSaveComment, ({ projectId, repo, number, head, ref, comment, anchor }) => access.drafts().saveComment(access.root(projectId), repo, number, { head, ref, comment, anchor })),
     defineHandler(prReviewDeleteComment, ({ projectId, repo, number, ref }) => access.drafts().deleteComment(access.root(projectId), repo, number, ref)),
     defineHandler(prReviewSetViewed, ({ projectId, repo, number, head, path, blob }) => access.drafts().setViewed(access.root(projectId), repo, number, head, path, blob)),
     defineHandler(prReviewDiscard, ({ projectId, repo, number }) => access.drafts().discard(access.root(projectId), repo, number)),
     defineHandler(prReviewDrafts, ({ projectId }) => access.drafts().list(access.root(projectId))),
-    defineHandler(prReviewStart, ({ projectId, repo, number, head, files, restart }) => {
+    defineHandler(prReviewStart, async ({ projectId, repo, number, head, files, restart }) => {
       const github = access.github?.(projectId)
-      return access.drafts().start(access.root(projectId), repo, number, { head, files, restart, viewed: github === undefined ? null : () => viewedOnGithub(github, repo, number) })
+      const root = access.root(projectId)
+      const answer = await access.drafts().start(root, repo, number, { head, files, restart, viewed: github === undefined ? null : () => viewedOnGithub(github, repo, number) })
+      return settledOf(access, { projectId, root, repo, number }, answer)
     }),
     defineHandler(prReviewAgentReview, ({ projectId, repo, number, head, fill }) => agentOf(access).start({ projectId, root: access.root(projectId), repo, number, head, fill })),
     defineHandler(prReviewStopAgent, ({ projectId, repo, number }) => agentOf(access).stop({ projectId, root: access.root(projectId), repo, number })),
@@ -85,6 +91,11 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
 function submitterOf(access: PrReviewDraftsAccess): Pick<PrReviewSubmitter, 'check' | 'submit'> {
   if (access.submitter === undefined) throw new Error('Submit review is not available here')
   return access.submitter()
+}
+
+/** The draft as read for the view, without a mark `writing` an earlier run of worfy left (PrReviewAgent.settled). */
+async function settledOf(access: PrReviewDraftsAccess, pull: { projectId: string; root: string; repo: string; number: number }, answer: PrReviewDraftAnswer): Promise<PrReviewDraftAnswer> {
+  return access.agent === undefined ? answer : access.agent().settled(pull, answer)
 }
 
 function agentOf(access: PrReviewDraftsAccess): Pick<PrReviewAgent, 'start' | 'stop'> {
@@ -118,7 +129,7 @@ export function sharedPrReviewAgent(): PrReviewAgent {
     drafts: sharedPrReviewDrafts(),
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
     sessions: { create: (projectId, near, vendor) => sharedNodeSessions().create(projectId, near, vendor) },
-    registry: { get: (sessionId) => sharedRegistry().get(sessionId) },
+    registry: { find: (sessionId) => sharedRegistry().find(sessionId), get: (sessionId) => sharedRegistry().get(sessionId) },
     changed: (input) => toEveryWindow((client) => emit(client, prReviewChanged, input)),
   })
   sharedAgent = agent
