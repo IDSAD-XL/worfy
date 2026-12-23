@@ -583,6 +583,20 @@ describe('Windows (Git Bash)', () => {
   it('is not allow outside the roots', () => {
     expect(outcome('rm -rf C:/work/other/x', windows())).toBe('park')
   })
+  // `/` and `/tmp` are folders of the Git Bash mount table, and a share has no drive: the policy cannot tell where they are.
+  it('allows nothing in a folder it cannot tell', () => {
+    const commands = ['git status', 'git add a && git commit -m x', 'git push', 'touch x', 'rm -rf build', 'mkdir -p x']
+    for (const folder of ['/', '/tmp', '//server/share', '\\\\server\\share']) {
+      for (const command of commands) {
+        expect(outcome(command, { ...windows(), cwd: folder }), `${command} in ${folder}`).not.toBe('allow')
+        for (const joined of [`cd '${folder}'; ${command}`, `cd '${folder}' && ${command}`]) expect(outcome(joined, windows()), joined).not.toBe('allow')
+      }
+    }
+  })
+  it('refuses a push that names no branch from the top of a drive, in a run over several repositories too', () => {
+    const several = { ...windows(), cwd: 'C:\\work\\run', runFolder: 'C:\\work\\run', repositories: [] }
+    for (const context of [windows(), several]) expect(run("cd 'C:\\'; git push", context)).toMatchObject({ outcome: 'hard-deny', rule: 'hard:git-push-default-branch' })
+  })
   it('compares the worktrees of the Wave with the checkouts without case', () => {
     const context = { ...windows(), checkouts: [{ path: 'c:/WORK/repo', branch: 'main' }, { path: 'c:/Work/Repo/.Claude/Worktrees/03', branch: 'worfy-demo/03' }] }
     expect(outcome('rm -rf build', context)).toBe('allow')

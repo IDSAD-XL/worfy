@@ -197,13 +197,13 @@ async function dropInstructions(root: string, folder: string): Promise<void> {
   }
 }
 
-/** Removes the run's folder and the folders between it and the worktrees, each only while it is empty. */
+/** Removes the run's folder and those between it and the worktrees, each while it is empty; no link (on Windows an rmdir takes a junction) and nothing behind one. */
 async function dropEmpty(folder: string, repositories: readonly { repository: string }[]): Promise<void> {
   const between = new Set<string>([folder])
   for (const { repository } of repositories) {
     for (let at = dirname(placeIn(folder, repository)); at.length > folder.length; at = dirname(at)) between.add(at)
   }
-  for (const each of [...between].sort((a, b) => b.length - a.length)) await rmdir(each).catch(() => undefined)
+  for (const each of [...between].sort((a, b) => b.length - a.length)) if (await straightBelow(dirname(folder), each)) await rmdir(each).catch(() => undefined)
 }
 
 /** What is left of the run in its folder, by what `repositories` still name. */

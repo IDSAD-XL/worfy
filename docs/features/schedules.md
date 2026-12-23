@@ -273,7 +273,7 @@ them. The form does not take an Accept for such a Project yet; what follows is w
 - **After the run** each worktree is looked at on its own: the clean ones go with their branches, the others stay, and the
   plain folder goes once nothing is left in it. Remove worktree takes every worktree that is left, and then the files beside
   them; one that is refused stays and is named with its reason, and the others go. A git repository made in the plain folder
-  during the run is never removed.
+  during the run is never removed, nor a link put in the place of one of its folders, nor anything behind it.
 - **A restart of worfy** continues the run only when all its worktrees are in place.
 - A PR goes with the repository it was opened in; the line shows the first one worfy saw.
 
