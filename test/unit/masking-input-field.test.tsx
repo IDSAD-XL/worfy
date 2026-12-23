@@ -425,8 +425,9 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     const until = new Promise<void>((done) => {
       release = done
     })
-    const { field, paste, type, send, asIs } = await mount(['Session is not running'], { until })
-    await paste(LOG)
+    const { field, paste, type, send, choose, asIs } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await paste(`‹API_KEY_1› of ${EMAIL}`)
     await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
     await asIs('‹API_KEY_1›')
     await send()
@@ -436,22 +437,24 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
       await until
     })
     await send()
-    expect(sent.map((each) => each.masking)).toEqual([{ reveal: ['‹API_KEY_1›'] }, undefined])
+    expect(sent.map((each) => each.masking)).toEqual([{ override: { level: 'off', mode: 'mask' }, reveal: ['‹API_KEY_1›'] }, undefined])
   })
 
-  it('a send that fails with a file gives the file its level back, whatever was typed meanwhile', async () => {
+  it('a send that fails with a file gives the file its level back, whatever was typed meanwhile, and that text no Send as is', async () => {
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
       release = done
     })
-    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    const { field, type, send, choose, asIs } = await mount(['Session is not running'], { until })
     await choose(2)
+    await type('see ‹API_KEY_1›')
+    await asIs('‹API_KEY_1›')
     await act(async () => {
       fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
     })
     await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
     await send()
-    await type('the next one')
+    await type('the next one, with ‹API_KEY_1›')
     await act(async () => {
       release()
       await until
@@ -479,6 +482,27 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     await again.send()
     expect(sent[1]?.text).toBe('see ‹API_KEY_1›')
     expect(sent[1]?.masking).toBeUndefined()
+  })
+
+  it('a send that fails after another Session took the Node leaves the choice made there', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const before = await mount(['Session is not running'], { recipient: 'before', until })
+    await before.choose(0)
+    await before.type('see ‹API_KEY_1›')
+    await before.asIs('‹API_KEY_1›')
+    await before.send()
+    const other = await mount([], { recipient: 'other', sessionId: 'other' })
+    await other.choose(2)
+    await act(async () => {
+      release()
+      await until
+    })
+    expect(other.field.value).toBe('see ‹API_KEY_1›')
+    await other.send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
   })
 
   it('a send that fails before the resumed Session is there loses no choice of the draft', async () => {
