@@ -30,7 +30,7 @@
 // that are a claude.ai connector only — Slack first — each with «Add to claude.ai», the Claude account of the Project
 // the connector goes to, and the link «Browse Claude Marketplace» (only a link). A Project on Codex is offered none of
 // it: no claude.ai connector reaches a Codex Session (integrations.claudeAi answers `offered: false`).
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CLAUDE_AI_ONLY, CLAUDE_MARKETPLACE_URL, type CatalogueEntry, type ClaudeAiOnlyEntry } from '../../shared/integrations/catalogue'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
@@ -53,6 +53,8 @@ export interface AddIntegrationDialogProps {
   onClose: () => void
   /** Something changed: the section reads the list again. */
   onDone: () => void
+  /** An Integration this window was adding is through its sign-in or its check, and the window is gone by then. */
+  onLate?: () => void
   /**
    * The channels of the Project's Machine (IntegrationsSection's `call`): this Machine's bridge for its own Project,
    * also in a window of a Linked machine, where a bare `invoke` of a `project` channel goes to the window's Machine.
@@ -78,7 +80,7 @@ type Step =
   | { kind: 'claude-ai'; entry: ClaudeAiOnlyEntry }
   | { kind: 'result'; label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }
 
-export function AddIntegrationDialog({ project, items, machineItems, service, onClose, onDone, call = invoke }: AddIntegrationDialogProps) {
+export function AddIntegrationDialog({ project, items, machineItems, service, onClose, onDone, onLate, call = invoke }: AddIntegrationDialogProps) {
   const preset = service === undefined ? undefined : serviceEntry(service)
   const [step, setStep] = useState<Step>(preset === undefined ? { kind: 'catalogue' } : { kind: 'form', entry: preset })
   const titleId = useId()
@@ -217,7 +219,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
       ) : step.kind === 'claude-ai' ? (
         claudeAi === null ? null : <AddToClaudeAi entry={step.entry} project={project} account={claudeAi.account} call={call} onClose={onClose} />
       ) : step.kind === 'form' ? (
-        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} call={call} />
+        <ServiceForm entry={step.entry} project={project} labels={items.map((item) => item.integration.label)} onClose={onClose} onAdded={(result) => setStep({ kind: 'result', ...result })} onLate={onLate} call={call} />
       ) : (
         <div className="w-int-dialog__body" data-testid="add-integration-result">
           <p className="w-int__note">
@@ -282,13 +284,14 @@ interface ServiceFormProps {
   labels: readonly string[]
   onClose: () => void
   onAdded: (result: { label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }) => void
+  onLate: (() => void) | undefined
   call: typeof invoke
 }
 
 /** What a failed sign-in of a row that does not say how it signs in adds: the ways left. */
 const OTHER_WAYS = 'The server may let in only the clients it knows: Remove this Integration and add it again with a token, or as a Custom server.'
 
-function ServiceForm({ entry, project, labels, onClose, onAdded, call }: ServiceFormProps) {
+function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }: ServiceFormProps) {
   const fromServer = entry.authFrom === 'server'
   const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.
@@ -309,6 +312,14 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
   const id = useId()
+  // The window closed under a running sign-in or check (Esc, Cancel, a press outside): submit() goes on without it.
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+    }
+  }, [])
 
   // The Project's gh account, offered for GitHub (ticket 04): asked once, never its token.
   useEffect(() => {
@@ -410,6 +421,8 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, call }: Service
       if ('problem' in kept) failed = kept.problem
       else status = kept.status
     } else status = { state: 'signed-in' }
+    // Nobody is here for the result: the section reads the list again and asks for the tools itself.
+    if (gone.current) return onLate?.()
     let tools: string | null = null
     // The tools are asked only of an Integration whose sign-in held: nothing starts after a failure.
     if (failed === null && status?.state !== 'needs-sign-in') {

@@ -362,10 +362,24 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     return project
   }
 
-  /** The status a token sign-in answered, its error kept while `token` — the one checked — is still the Integration's. */
+  /**
+   * The status a token sign-in answered, recorded while `token` — the one checked — is still the Integration's: its error
+   * kept, and what the proxy knew forgotten, since that was heard before this check. A refusal leaves the proxy's as it is.
+   */
   const recordChecked = (machine: IntegrationStore, id: string, token: string | undefined, status: CheckedStatus): CheckedStatus => {
-    if (status.state === 'error' && isCurrentToken(machine, id, token)) errors.set(id, status.message)
+    if (status.state === 'needs-sign-in' || !isCurrentToken(machine, id, token)) return status
+    if (status.state === 'error') errors.set(id, status.message)
+    proxyOf().clearStatus(id)
     return status
+  }
+
+  /**
+   * Where Integration `integration` stands without asking its service, by the rule of integrations.tools: a sign-in it
+   * lacks first, then what the proxy last heard from the service, then the last check (worfy-polish ticket 331).
+   */
+  const lastKnown = (machine: IntegrationStore, integration: Integration): IntegrationStatus => {
+    const own = statusOf(machine, integration, errors)
+    return own.state === 'needs-sign-in' ? own : (proxyOf().status(integration.id)?.status ?? own)
   }
 
   /** The data folder of a Project of this Machine; an unknown id throws. */
@@ -562,7 +576,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const projects = projectsOf()
       const entries = projects.list().map((project) => ({ project, used: readProjectIntegrations(projects.dataDir(project.id)) }))
       const items = integrations.map((integration) => {
-        const status = statusOf(machine, integration, errors)
+        const status = lastKnown(machine, integration)
         return {
           integration,
           status,

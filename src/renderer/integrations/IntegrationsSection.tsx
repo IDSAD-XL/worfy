@@ -182,9 +182,15 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     [call, project.id],
   )
 
-  // Read again after Add integration and Remove: a new generation runs the effect below once more.
+  // Read again after Add integration, however its window closed, and Remove: a new generation runs the effect below once more.
   const [generation, setGeneration] = useState(0)
   const reload = (): void => setGeneration((was) => was + 1)
+  /** Add integration went away, whatever closed it: it may have added one by then (worfy-polish ticket 331). */
+  const closeAdd = (): void => {
+    setOpen(null)
+    setTools({})
+    reload()
+  }
 
   useEffect(() => {
     let active = true
@@ -539,12 +545,9 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
           machineItems={machineItems}
           service={open.service}
           call={call}
-          onClose={() => setOpen(null)}
-          onDone={() => {
-            setOpen(null)
-            setTools({})
-            reload()
-          }}
+          onClose={closeAdd}
+          onDone={closeAdd}
+          onLate={reload}
         />
       ) : null}
       {open?.kind === 'rename' && openOf(open.id) !== undefined ? (

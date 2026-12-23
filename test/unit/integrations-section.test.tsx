@@ -557,6 +557,87 @@ describe('Sign in with OAuth', () => {
 // Project — main answers it with the entry of a Project that has not touched it — and its tick is «Off here»; one the
 // Project's account is not allowed for says so on its row; «On in» and «Accounts» change from the row, by a Linked
 // machine with full access too.
+// worfy-polish ticket 331: Add integration may have added one by the time its window goes away, whatever closed it; a
+// sign-in or a check it left running ends later, and the list follows then too.
+describe('Add integration closed without Done', () => {
+  const O = integration('oooo0005', 'Linear — client A', { service: 'linear', auth: 'oauth', signIn: null })
+
+  /** Opens Add integration on Linear in a Project with no Integration; `added` — what main has once it is asked to add. */
+  async function openForm(added: Integration, status: IntegrationStatus): Promise<HTMLElement> {
+    main.answers['integrations.claudeAi'] = { ok: false, error: 'not asked' }
+    project([])
+    await open()
+    expect(screen.getByTestId('integrations-empty')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('integrations-add'))
+    await flush()
+    fireEvent.click(within(screen.getByTestId('add-integration-catalogue')).getByText('Linear'))
+    main.answers['integrations.add'] = () => {
+      project([{ integration: added, project: entry(added.id), status }])
+      return { ok: true, value: { integration: added, project: entry(added.id) } }
+    }
+    return screen.getByTestId('add-integration-form')
+  }
+
+  /** Adds one with a token, up to the window's result. */
+  async function addWithToken(): Promise<void> {
+    const form = await openForm(A, { state: 'signed-in' })
+    fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'signed-in' } } }
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    expect(screen.getByTestId('add-integration-result').textContent).toContain('is on this Machine and enabled in demo')
+  }
+
+  it.each([
+    ['Esc', (window: HTMLElement) => fireEvent.keyDown(window, { key: 'Escape' })],
+    ['a press outside the window', (window: HTMLElement) => fireEvent.mouseDown(window.parentElement!)],
+    ['Done', () => fireEvent.click(screen.getByTestId('add-integration-done'))],
+  ])('%s shows the Integration it added', async (_name, close) => {
+    await addWithToken()
+    close(screen.getByTestId('add-integration'))
+    await flush()
+    expect(screen.queryByTestId('add-integration')).toBeNull()
+    expect(screen.queryByTestId('integrations-empty')).toBeNull()
+    expect(row(A.id).dataset.status).toBe('signed-in')
+  })
+
+  it('Cancel while the sign-in window is open shows the Integration at once, and its status once the sign-in has ended', async () => {
+    const form = await openForm(O, { state: 'needs-sign-in' })
+    fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    // The person finishes in the sign-in window.
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    main.calls.length = 0
+    end({ ok: true, value: { signIn: { account: null, site: null, at: '2026-12-23T00:00:00.000Z' } } })
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    // Its tools are asked by the row, once: the window that is gone asks for none.
+    expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: O.id }])
+  })
+
+  it('Cancel while the token is checked: the row follows the check', async () => {
+    const form = await openForm(A, { state: 'needs-sign-in' })
+    fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.setSecret'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    fireEvent.click(screen.getByTestId('add-integration-save'))
+    await flush()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    await flush()
+    expect(row(A.id).dataset.status).toBe('needs-sign-in')
+    project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' } }])
+    end({ ok: true, value: { status: { state: 'signed-in' } } })
+    await flush()
+    expect(row(A.id).dataset.status).toBe('signed-in')
+  })
+})
+
 describe('«On in» and «Accounts»', () => {
   const ACCOUNTS = [
     { id: 'claude-first', vendor: 'claude', label: 'Personal' },
