@@ -188,8 +188,9 @@ export interface PrReplySenderOptions {
   /** For tests: runs between the last read of the draft file and the check of its stat before a rename, as a Session writing then would. */
   beforeRename?: (file: string) => Promise<void>
   /**
-   * What a Send tells Health check (worfy-auth-check ticket 07): no `github.account` or one that could not be read, no gh login for it or a sign-in
-   * GitHub refused put the Project's GitHub access row out of `ok`; a post GitHub took takes it back. Nothing by default.
+   * What a Send tells Health check (worfy-auth-check ticket 07): no `github.account` or one that could not
+   * be read, no gh login for it or a sign-in GitHub refused put the Project's GitHub access row out of `ok`; a post
+   * GitHub took takes it back. Nothing by default.
    */
   health?: GithubHealth
 }
