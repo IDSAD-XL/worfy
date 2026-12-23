@@ -406,8 +406,6 @@ function toPull(repo: string, raw: RawPull, reviewers: boolean): ReadPull {
     reviews: raw.latestOpinionatedReviews.map((review) => ({ author: review.author, state: review.state, submittedAt: review.submittedAt ?? null })),
     threads: raw.reviewThreads.nodes,
     comments: raw.comments.nodes,
-    // The inbox reads them after (readRest); the PR search, whose rows have no group, leaves them unread and says so.
-    ...unread('unreadThreads', [raw.reviewThreads]),
   }
 }
 
@@ -422,11 +420,12 @@ function unread<F extends 'unreadThreads' | 'unreadComments'>(field: F, pages: r
 /**
  * A PR of a details answer (`pN.pullRequest`) as the reader keeps it; null for a PR GitHub gave none of, or one this
  * build cannot parse. The PR search reads the PRs outside the inbox with it (worfy-pr-review ticket 04). `reviewers`
- * false — an answer of the light query (detailsArgs).
+ * false — an answer of the light query (detailsArgs). Its threads past the first page are only counted: the inbox reads
+ * them (readRest), the search, whose rows have no group, does not.
  */
 export function readPull(repo: string, raw: unknown, reviewers = true): ReadPull | null {
   const parsed = pullSchema.safeParse(raw)
-  return parsed.success ? toPull(repo, parsed.data, reviewers) : null
+  return parsed.success ? { ...toPull(repo, parsed.data, reviewers), ...unread('unreadThreads', [parsed.data.reviewThreads]) } : null
 }
 
 const foundSchema = z.object({ number: z.number().int().positive(), updatedAt: z.string(), repository: z.object({ nameWithOwner: z.string() }) })
@@ -1022,11 +1021,10 @@ export class PrInbox {
       return pages
     }
     const threadPages = await follow('reviewThreads', raw.reviewThreads, (answer) => threadsSchema.parse(answer), () => true)
-    const { unreadThreads: _, ...known } = pull
     const threads = threadPages.flatMap((each): InboxThread[] => each.nodes)
     // A failed call: the threads the last read had stay, else the next good one would bring them back as new replies (PrInboxNotices).
     const before = again ? (cache.pulls.get(keyOf(pull.repo, pull.number))?.pull.threads ?? []) : []
-    const whole: ReadPull = { ...known, threads: [...threads, ...before.filter((old) => !threads.some((thread) => thread.id === old.id))], ...unread('unreadThreads', threadPages) }
+    const whole: ReadPull = { ...pull, threads: [...threads, ...before.filter((old) => !threads.some((thread) => thread.id === old.id))], ...unread('unreadThreads', threadPages) }
     if (viewer === null) return { pull: whole, again }
     /** The conversation with its older pages: of those only what has a say in Needs my answer, which ends the reading, so one page has any. */
     const withComments = ([last, ...older]: readonly Page<InboxComment>[]): ReadPull => ({

@@ -124,7 +124,7 @@ describe('the approvals of a row of the PR inbox', () => {
     expect(query).toContain('baseRefName')
     expect(query).toMatch(/baseRef \{ rules\(first: 50\) \{ nodes \{ type parameters \{ \.\.\. on PullRequestParameters \{ requiredApprovingReviewCount dismissStaleReviewsOnPush requireCodeOwnerReview requireLastPushApproval /u)
     expect(query).toContain('branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiresCodeOwnerReviews dismissesStaleReviews requireLastPushApproval }')
-    expect(query).toContain('latestOpinionatedReviews(first: 50) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }')
+    expect(query).toContain('latestOpinionatedReviews(first: 100) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }')
     expect(query).toContain('asCodeOwner')
     // Read-only: no call names another method, and no query is a mutation.
     expect(gh.calls().flat().some((arg) => /^(?:--method|-X)/u.test(arg))).toBe(false)
