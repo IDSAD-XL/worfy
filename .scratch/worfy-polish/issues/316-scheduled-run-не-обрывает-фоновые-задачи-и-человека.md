@@ -31,17 +31,17 @@ Run по расписанию кончается на первом `result` аг
 ## Готово, когда
 
 - [ ] Contract test на каждый из трёх путей на Claude Code, на Codex — там, где он даёт те же события; красные до правки.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] Задача, которая не кончается, упирается в предел 2 часа; test.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] Interrupt самого worfy по пределу времени ведёт себя, как сейчас.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] Run без фоновых задач и без человека кончается, как сейчас: Session закрыта, чистый worktree удалён.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts --repeats 9` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] Mutant-ы красные, по одному на каждый путь.
-  - evidence: test-run pass · 33 mutants of run.ts, store.ts and node-sessions.ts, 32 red and one equivalent (exit 0): `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 1 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · 41 mutants of run.ts, store.ts and node-sessions.ts, 40 red and one equivalent (exit 0): `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 1 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] `docs/features/schedules.md` описывает все три случая.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

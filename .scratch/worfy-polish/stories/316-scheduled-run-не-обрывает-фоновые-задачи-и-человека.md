@@ -11,7 +11,7 @@ Run по расписанию кончался на первом `result` аге
 
 ## 2. Чем кончается ход
 
-Code: `src/main/schedules/run.ts:396-415` · key lines: 397, 401, 405, 409, 412, 413
+Code: `src/main/schedules/run.ts:397-415` · key lines: 398, 402, 406, 409, 412, 413
 
 ```ts
       case 'background_tasks':
@@ -26,7 +26,6 @@ Code: `src/main/schedules/run.ts:396-415` · key lines: 397, 401, 405, 409, 412,
         this.needs ??= WROTE
         return this.end({ kind: 'done' })
       case 'result': {
-        this.inTurn = false
         if (event.interrupted) this.needs ??= INTERRUPTED
         const outcome: RunOutcome = event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
@@ -44,7 +43,7 @@ Code: `src/main/schedules/run.ts:396-415` · key lines: 397, 401, 405, 409, 412,
 
 ## 3. Ход после последней задачи может не прийти
 
-Code: `src/main/schedules/run.ts:863-865` · key lines: 864, 865
+Code: `src/main/schedules/run.ts:865-867` · key lines: 866, 867
 
 ```ts
     this.follow(run, sessionId, run.watch.take(event))
@@ -60,7 +59,7 @@ Code: `src/main/schedules/run.ts:863-865` · key lines: 864, 865
 
 ## 4. Session отдаётся до первого ожидания
 
-Code: `src/main/schedules/run.ts:888-900` · key lines: 889, 892, 893, 899
+Code: `src/main/schedules/run.ts:890-902` · key lines: 891, 894, 895, 901
 
 ```ts
     let given: Promise<void> | null = null
@@ -86,7 +85,7 @@ Code: `src/main/schedules/run.ts:888-900` · key lines: 889, 892, 893, 899
 
 ## 5. Очередь ждёт, пока Session станет Session человека
 
-Code: `src/main/schedules/run.ts:1067-1077` · key lines: 1068, 1071, 1075
+Code: `src/main/schedules/run.ts:1084-1094` · key lines: 1085, 1088, 1092
 
 ```ts
     giveBack: async () => {
@@ -126,23 +125,60 @@ Code: `src/main/agent/node-sessions.ts:783-787` · key lines: 786
 - Требование: [Что делаем](../issues/316-scheduled-run-не-обрывает-фоновые-задачи-и-человека.md#что-делаем)
 - Риски и пробелы test-ов: человек, который написал до падения, получает свою очередь без текста Schedule-а — он остаётся в transcript-е, но сам не уходит снова.
 
-## 7. Что сознательно не меняли
+## 7. `busy` после запроса — не новый ход
+
+Code: `src/main/schedules/run.ts:417-422` · key lines: 418, 422
+
+```ts
+        // `busy` after a request is no new turn: the end of a turn withdraws its requests, and `busy` comes after its `result`.
+        if (event.state === 'busy' && !this.asking) {
+          this.taskEnded = false
+          this.kept = null
+        }
+        this.asking = event.state === 'needs_permission'
+```
+
+- Что делает: новый ход начинает только `busy`, перед которым Session не стояла на запросе. Тогда сохранённый конец прошлого хода и отметка о кончившейся задаче сбрасываются.
+- Почему здесь: после `result` Session сама снимает открытые запросы и на миг снова говорит `busy`, потом `idle`. Нашло review PR-а.
+- Без него: запрос фонового Subagent-а, открытый к концу основного хода, стирал бы конец хода, и run стоял бы до 2 часов.
+- Требование: [Что делаем](../issues/316-scheduled-run-не-обрывает-фоновые-задачи-и-человека.md#что-делаем)
+- Риски и пробелы test-ов: порядок событий проверен на настоящей Session с fake agent-ом, не на настоящем Claude Code.
+
+## 8. Attention item запроса закрывается с run-ом
+
+Code: `src/main/schedules/run.ts:971-975` · key lines: 974, 975
+
+```ts
+  private closeItem(schedule: Schedule, line: ScheduledRun): void {
+    try {
+      const kept = this.deps.now() - ATTENTION_KEEP_DAYS * 24 * 60 * 60_000
+      const waits = this.deps.store.history(schedule.id).some((each) => each.outcome?.kind === 'needs-you' && (each.endedAt ?? 0) >= kept)
+      if (!waits) this.deps.attention.resolve(schedule.id, schedule.projectId)
+```
+
+- Что делает: run, который поднимал item, закрывает его в конце. Исключение: у Schedule-а за 14 дней есть run с исходом Needs you, этот или более ранний.
+- Почему здесь: ядро внимания закрывает items всего Schedule-а разом. Item, который ещё ждёт человека, терять хуже, чем оставить лишний.
+- Без него: после Error или Timed out оставалось бы «waits for your answer», хотя Session уже закрыта.
+- Требование: [Что делаем](../issues/316-scheduled-run-не-обрывает-фоновые-задачи-и-человека.md#что-делаем)
+- Риски и пробелы test-ов: пока в истории есть недавний Needs you, лишний item остаётся.
+
+## 9. Что сознательно не меняли
 
 - Предел 2 часа и его Interrupt: Session закрывается, и сообщение, которое ждёт в очереди в этот момент, уходит с ней.
 - Нового исхода нет. Attention item и уведомление у Needs you — по таблице, которую подтвердил владелец.
 - Run, прерванный выходом из worfy, остаётся оборванным: его продолжает ADR-0108.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` — exit 0; на прежнем коде — exit 1, красные 8 из 9 (девятый — Interrupt самого worfy — и должен был остаться зелёным). Test-ы второго круга на коде первого — красные 16.
-- 33 mutant-а правил этого PR — красные 32. Последний (`event.tasks.length < this.tasks` заменено на `true`) ничего не меняет: без задач Session остаётся, только когда их число уменьшилось.
+- `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` — exit 0; на прежнем коде — exit 1, красные 8 из 9 (девятый — Interrupt самого worfy — и должен был остаться зелёным). Test-ы второго круга на коде первого — красные 16, третьего на коде второго — 9.
+- 41 mutant правил этого PR — красные 40. Последний (`event.tasks.length < this.tasks` заменено на `true`) ничего не меняет: без задач Session остаётся, только когда их число уменьшилось.
 - `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Ход кончился ошибкой, а фоновая задача ещё идёт. Когда run станет Error?
 Ответ: не сразу. Ошибка запоминается; следующий ход может кончиться без неё. Error — только если после последней задачи хода не будет или он тоже упадёт.
-Строки: `src/main/schedules/run.ts:396-415`
+Строки: `src/main/schedules/run.ts:397-415`
 
 ### 2. Agent упал, не начав ни одного хода. Чем кончится run?
 Ответ: Error. Текст Schedule-а — сообщение самого worfy, в очередь он не возвращается, и run не принимает его за слова человека.
@@ -150,8 +186,8 @@ Code: `src/main/agent/node-sessions.ts:783-787` · key lines: 786
 
 ### 3. Почему отдача Session начинается раньше, чем закрыта политика?
 Ответ: сразу после `result` Session отправляет следующее сообщение очереди; до первого ожидания очередь ещё можно забрать.
-Строки: `src/main/schedules/run.ts:888-900`
+Строки: `src/main/schedules/run.ts:890-902`
 
 ### 4. Vendor отказал в смене режима. Что станет с сообщением человека?
 Ответ: оно останется в очереди, удержанной до «Send queued»: Session всё ещё идёт без человека.
-Строки: `src/main/schedules/run.ts:1067-1077`
+Строки: `src/main/schedules/run.ts:1084-1094`
