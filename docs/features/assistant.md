@@ -207,7 +207,8 @@ place of the values Masking hides ([Masking](masking.md)).
 silence), Tickets that wait for a person or are blocked, PRs that need the user, the journal of Autopilot Runs, Health
 check rows, the Limits, the CI of the main branch, the rules of Projects, the checks of Slack and Jira, and the
 scheduled runs of Schedules (the source `schedule`, shown by Waits for you, see [Schedules](schedules.md)). A repeated
-event does not add an item, and the events of one subject on one day are glued into one item. "Nothing happened" is an
+event does not add an item, and the events of one subject on one day are glued into one item; each scheduled run that
+needs you is a subject of its own. "Nothing happened" is an
 item too: a Session that ended its turn and stays silent 15 minutes. An item closes when its cause is gone (the user
 answered the Session, the Ticket no longer waits, the PR left the groups that need the user). worfy checks that again on
 reads it makes anyway, with no timer and no call of its own:

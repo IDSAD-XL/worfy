@@ -26,6 +26,12 @@ export const attentionSubjectSchema = z.object({
   id: z.string().min(1),
   /** How the subject is named on screen. */
   label: z.string(),
+  /**
+   * The scheduled run of the Schedule the item is about (worfy-polish 344): each run that needs a person is a subject of
+   * its own, so one run never closes the item of another. Absent for an item about the Schedule itself, and in a file
+   * written before the field.
+   */
+  run: z.string().optional(),
 })
 export type AttentionSubject = z.infer<typeof attentionSubjectSchema>
 

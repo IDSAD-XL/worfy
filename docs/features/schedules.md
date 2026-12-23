@@ -234,9 +234,13 @@ notification; no answer within 60 minutes refuses them. On Codex the Harness gua
 ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
 "Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
-before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason. A run that ends without a
-person, Error or Timed out, closes the Attention item of its request; while an earlier run of the last 14 days ended
-Needs you, the open items of the Schedule stay.
+before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason.
+
+**A run closes its own Attention item only.** The item closes when you answer the request, when the run ends in Error,
+Timed out or Interrupted, and when worfy continues the run after a restart: the request of before the restart waits for
+nobody, and the next one opens the item again. The item of a run that ended Needs you stays until you dismiss it,
+or for 14 days, whatever later runs of the Schedule do, and so does an item about the Schedule itself, such as Missed.
+Two runs of one day that both need you give two items.
 
 **Background tasks hold the run.** When a turn ends while the Session still has live background tasks (a Subagent or a
 command the agent did not wait for), the run goes on, after an error too: worfy waits for the tasks and for the turn
@@ -356,8 +360,8 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 |---|---|---|---|---|
 | The Machine slept or worfy was closed, the latest date at most 6 h ago | One catch-up run for the latest date | Catch-up for HH:MM; Missed (N−1) when there were more dates | — | — |
 | The latest missed date more than 6 h ago | No run | Missed (N) | Yes | — |
-| worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | — | — |
-| worfy closed during a run for more than an hour | — | Interrupted | — | Yes |
+| worfy closed during a run, back within an hour | The Session goes on (ADR-0108) | The outcome at its end | —; the one of its open request closes | — |
+| worfy closed during a run for more than an hour | — | Interrupted | —; the one of its open request closes | Yes |
 | worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |

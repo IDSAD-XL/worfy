@@ -104,9 +104,9 @@ export function appScheduledRuns(): ScheduledRuns {
         const core = appAttentionCore()
         if (core !== null) scheduleAttention(core, item)
       },
-      resolve: (scheduleId, projectId) => {
+      resolve: (scheduleId, projectId, run) => {
         const core = appAttentionCore()
-        if (core !== null) scheduleAttentionResolved(core, scheduleId, projectId)
+        if (core !== null) scheduleAttentionResolved(core, scheduleId, projectId, run)
       },
     },
     notify: notifySchedule,
