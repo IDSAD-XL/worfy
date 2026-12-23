@@ -71,7 +71,6 @@ import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import type { SessionLaunch } from '../agent/session-settings'
-import { ATTENTION_KEEP_DAYS } from '../assistant/core/attention-core'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_VARIABLE } from '../vendors/session'
@@ -196,6 +195,11 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
   const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+  const placeInRepository = (root: string): Promise<string | null> =>
+    git(root, ['rev-parse', '--show-prefix']).then(
+      (prefix) => prefix.trim(),
+      () => null,
+    )
   const refExists = (root: string, ref: string): Promise<boolean> =>
     git(root, ['rev-parse', '--verify', '--quiet', ref]).then(
       () => true,
@@ -269,7 +273,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
 
   return {
     // The top of it, not a folder inside: a Project folder in a home folder kept in git is no part of that repository.
-    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')) && (await git(root, ['rev-parse', '--show-prefix']).catch(() => null))?.trim() === '',
+    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')) && (await placeInRepository(root)) === '',
+    placeInRepository,
 
     startOf,
     commonDir: async (root) => realpath(resolvePath(root, (await git(root, ['rev-parse', '--git-common-dir'])).trim())),
@@ -584,6 +589,8 @@ export interface ScheduleItem {
   kind: ScheduleItemKind
   text: string
   revision: string
+  /** The run that needs a person (worfy-polish 344); absent for an item about the Schedule itself. */
+  run?: string
 }
 
 // --- The run ---------------------------------------------------------------------------------------------------------
@@ -639,8 +646,8 @@ export interface ScheduledRunDeps {
   startSession(start: RunSessionStart): Promise<RunSession>
   attention: {
     raise(item: ScheduleItem): void
-    /** The owner answered what the Schedule waited for: its open items close. */
-    resolve(scheduleId: string, projectId: string): void
+    /** Run `run` waits for a person no more: its own open items close, no other. */
+    resolve(scheduleId: string, projectId: string, run: string): void
   }
   notify(note: ScheduleRunNote): void
   now(): number
@@ -690,7 +697,7 @@ interface Running {
   watch: RunWatch
   /** Every id the Session had: each is unmarked at the end. */
   ids: Set<string>
-  /** How many items the run raised: the revision of the next. */
+  /** How many items the run raised since it is watched: with the time, the revision of the next. */
   raised: number
   finishing: boolean
   /** While the run is timed out (timeOut): called when its interrupted turn ends; null before. */
@@ -808,6 +815,8 @@ export class ScheduledRuns {
     const continuedAt = [...(line.continuedAt ?? []).filter((at) => at > now - CONTINUED_WINDOW_MS), now]
     const current: ScheduledRun = { ...line, sessionId: session.sessionId(), nodeId: session.nodeId, lastEventAt: now, continuedAt, ...sessionAccountFields(session.account) }
     this.put(schedule, current)
+    // The request it waited on went with the process that asked.
+    this.closeItem(schedule, line.id)
     this.log(`[schedules] ${schedule.id}: run ${line.id} continued after a restart`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
   }
@@ -816,6 +825,7 @@ export class ScheduledRuns {
   private interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun): ScheduledRun {
     const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.put(schedule, ended)
+    this.closeItem(schedule, line.id)
     this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id)
     return ended
   }
@@ -957,8 +967,8 @@ export class ScheduledRuns {
 
   private follow(run: Running, sessionId: string, signals: readonly RunSignal[]): void {
     for (const signal of signals) {
-      if (signal.kind === 'needs-you') this.alert(run.schedule, run.project, { kind: 'needs-you', reason: signal.reason }, sessionId, `${run.line.id}:${++run.raised}`)
-      else if (signal.kind === 'answered') this.deps.attention.resolve(run.schedule.id, run.schedule.projectId)
+      if (signal.kind === 'needs-you') this.alert(run.schedule, run.project, { kind: 'needs-you', reason: signal.reason }, sessionId, `${run.line.id}:${this.deps.now()}:${++run.raised}`, run.line.id)
+      else if (signal.kind === 'answered') this.closeItem(run.schedule, run.line.id)
       else void this.finish(run, signal.outcome)
     }
   }
@@ -992,8 +1002,9 @@ export class ScheduledRuns {
       if (run.project !== null) line = await this.cleanUp(run.project, line, run.made)
     }
     this.put(schedule, line)
-    if (run.raised > 0) this.closeItem(schedule, line)
-    this.alert(schedule, run.project, outcome, session.sessionId(), line.id)
+    // Ended Needs you, it waits for a person still: its item stays, and says so.
+    if (run.raised > 0 && outcome.kind !== 'needs-you') this.closeItem(schedule, line.id)
+    this.alert(schedule, run.project, outcome, session.sessionId(), line.id, line.id)
     this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
     this.runs.delete(schedule.id)
     this.busy.delete(schedule.id)
@@ -1055,17 +1066,12 @@ export class ScheduledRuns {
     return { line: ended, ended: Promise.resolve(ended) }
   }
 
-  /**
-   * The run ended, so none of its requests waits for an answer any more: its Attention item closes. The core closes every
-   * open item of the Schedule, so none closes while a run that ended Needs you, this one or an earlier one, may have one.
-   */
-  private closeItem(schedule: Schedule, line: ScheduledRun): void {
+  /** Run `run` waits for no answer any more: its own Attention item closes, no other run's. */
+  private closeItem(schedule: Schedule, run: string): void {
     try {
-      const kept = this.deps.now() - ATTENTION_KEEP_DAYS * 24 * 60 * 60_000
-      const waits = this.deps.store.history(schedule.id).some((each) => each.outcome?.kind === 'needs-you' && (each.endedAt ?? 0) >= kept)
-      if (!waits) this.deps.attention.resolve(schedule.id, schedule.projectId)
+      this.deps.attention.resolve(schedule.id, schedule.projectId, run)
     } catch (error) {
-      this.log(`[schedules] ${schedule.id}: the Attention item of run ${line.id} was not closed`, error)
+      this.log(`[schedules] ${schedule.id}: the Attention item of run ${run} was not closed`, error)
     }
   }
 
@@ -1078,8 +1084,8 @@ export class ScheduledRuns {
     }
   }
 
-  /** The Attention item and the notification of a notice, by the table (noticeOf). */
-  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string): void {
+  /** The Attention item and the notification of a notice, by the table (noticeOf). `run`: the run whose item it is, the one that closes it. */
+  private alert(schedule: Schedule, project: RunProject | null, notice: RunNotice, sessionId: string | null, revision: string, run?: string): void {
     const { item, notify } = noticeOf(notice)
     const text = noticeText(notice, project?.name ?? 'its Project')
     try {
@@ -1092,6 +1098,7 @@ export class ScheduledRuns {
           kind: item,
           text: notice.kind === 'needs-you' ? `${schedule.name} needs you: ${notice.reason}` : `${schedule.name}: ${text}`,
           revision,
+          ...(run === undefined ? {} : { run }),
         })
       }
       if (notify) this.deps.notify({ title: schedule.name, body: text, sessionId, ...(sessionId === null || project === null ? {} : { root: project.root }) })

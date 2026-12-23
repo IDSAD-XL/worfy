@@ -3,7 +3,8 @@
 // (sources.ts) hand it their events, and it keeps
 //
 // - one item per event: a repeat — the same source, id and revision — gives nothing, after a restart too;
-// - one item per subject per day: the events of one PR, Ticket, Session or Run in one local day are glued into it;
+// - one item per subject per day: the events of one PR, Ticket, Session or Run in one local day are glued into it (each
+//   scheduled run that needs a person is a subject of its own);
 // - «nothing happened»: a source names a condition («this Session ended its turn; nothing since») and when it is due;
 //   when nothing came on the subject by then, the condition gives one item. The same condition never gives a second;
 //   a changed one (a new revision) gives a new item and makes the open one of the old revision stale;
@@ -55,7 +56,7 @@ export interface AttentionCoreOptions {
 
 export type AttentionListener = (scope: string | null, items: readonly AttentionItem[]) => void
 
-const sameSubject = (a: AttentionSubject, b: AttentionSubject): boolean => a.kind === b.kind && a.id === b.id
+const sameSubject = (a: AttentionSubject, b: AttentionSubject): boolean => a.kind === b.kind && a.id === b.id && a.run === b.run
 const keyOf = (source: AttentionSource | 'condition', id: string, revision: string): string => `${source}\0${id}\0${revision}`
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
 

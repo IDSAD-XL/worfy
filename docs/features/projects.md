@@ -200,7 +200,8 @@ repository.
 refuses Full mode for it at the draft and again at the write. Each Ticket says which repository it belongs to with a
 `Repo:` line. With two or more repositories a Ticket Node shows a chip with that name, or `no repo`. A Ticket shows the
 Gate, PR and CI of its own repository, and a Ticket without a repository shows none. The folder itself has no branch, so
-the list shows `—` for it.
+the list shows `—` for it. A [Schedule](schedules.md#a-project-over-several-repositories) of it runs over all its
+repositories at once, and is accepted only while each of them is a git repository.
 
 **A Ticket over several repositories.** One change may span a library and its consumer: the Ticket then has a `Repo:` line
 for each, one `Branch:` for all of them, and a `PR: <repo>#N` line for each PR. worfy shows it as one Ticket:

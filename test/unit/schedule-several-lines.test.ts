@@ -188,7 +188,12 @@ describe('how src/main/schedules/app.ts wires a run over several repositories, r
 
   it('the repositories are those of its Profile, by the environment of the scripts, taken anew when asked', () => {
     expect(code).toContain("const projectRepositories = (root: string): Promise<ListedRepositories> => readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))")
-    expect(code).toContain('several: severalWorktrees({ git: appWorktrees(), listed: projectRepositories }),')
+    expect(code).toContain('const appSeveral = (): ReturnType<typeof severalWorktrees> => severalWorktrees({ git: appWorktrees(), listed: projectRepositories })')
+    expect(code).toContain('several: appSeveral(),')
+  })
+
+  it('an Accept looks at the Project by the same parts as a run (worfy-polish 343)', () => {
+    expect(code).toContain('place: await schedulePlace(appWorktrees(), appSeveral(), project.root)')
   })
 
   it('the policy gets them with the run, and a PR of the inbox the GitHub repositories of the runs', () => {

@@ -11,6 +11,8 @@
 //   the question of the Schedules view (DeleteDialog). A change of the rule shows main's next three dates of the new rule.
 // - An Accept that cannot go is inactive and says why right above the buttons (worfy-polish ticket 341): the check of the
 //   editor and of the Assistant's tools, scheduleRefusal (src/shared/schedules/acceptance.ts).
+// - A card whose Accept gives consent names the repositories a run works in, when the Project is over several
+//   (worfy-polish ticket 343).
 // - A card never gives consent to what it does not show (review round 1): for a Schedule in Needs Accept, whose file may
 //   hold a prompt or a model nobody accepted, Accept only saves the changed fields (`schedules.update`), and the card
 //   sends the person to Review and Accept in the Schedules view.
@@ -25,8 +27,8 @@ import type { WindowProposal } from '../../shared/assistant/window'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
-import { ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
-import { editScheduleDraft, READING_PROJECTS, useNextRuns, useScheduleForm } from '../schedules/schedule-form'
+import { RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
+import { editScheduleDraft, READING_PROJECTS, useNextRuns, useReadingPlace, useScheduleForm, useSchedulePlace } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
@@ -137,14 +139,17 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
   const after = schedule !== undefined && (consent.length > 0 || newRule !== null) ? fieldsAfter(schedule, fields) : null
   const next = useNextRuns(after?.rule ?? null)
   const accepts = consent.length > 0
+  const project = accepts ? projects?.projects.find(({ id }) => id === after?.projectId) : undefined
+  const place = useSchedulePlace(project)
+  const reading = useReadingPlace(project !== undefined && place === null)
   const refusal =
     after === null
       ? null
       : accepts && projects === undefined
         ? READING_PROJECTS
-        : scheduleRefusal({ ...after, next }, projects?.projects.find(({ id }) => id === after.projectId), { accepts, ruleChanged: newRule !== null })
+        : (scheduleRefusal({ ...after, next }, project === undefined ? undefined : { place }, { accepts, ruleChanged: newRule !== null }) ?? reading)
   const whyId = useId()
-  const ready = !pending && refusal === null && (after === null || next !== null)
+  const ready = !pending && refusal === null && (after === null || next !== null) && (!accepts || place !== null)
 
   const accept = async (): Promise<void> => {
     if (schedule === undefined || !ready) return
@@ -199,6 +204,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
           ) : null}
         </div>
       ) : null}
+      <RunsIn place={place} className="w-asst-schedule__runs-in" />
       {waiting ? (
         <p className="w-sch-editor__accept-line w-asst-schedule__accept-line" data-testid="schedule-review-and-accept">
           {REVIEW_IN_SCHEDULES}

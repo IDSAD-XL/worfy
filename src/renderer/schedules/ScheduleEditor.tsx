@@ -7,7 +7,9 @@
 //   days and Time zone (the Machine's by default), Custom with its RRULE — and the Limits: the global threshold or its own.
 // - The rule is made of the fields by the shared code of recurrence.ts, whose text says why it is refused; the three
 //   dates of «Next runs:» are main's (`schedules.nextRuns`), by main's clock.
-// - A Project without git (projects.list gives it no branch) cannot Accept: each run works in a worktree of its own.
+// - A Project where a run finds no repository, or not each one its Profile names, cannot Accept; the line under the field
+//   says why, and names the one that is missing. «Runs in:» names the repositories of a Project over several: a run works
+//   in all of them, so there is nothing to choose (worfy-polish ticket 343).
 // - An inactive Accept or Save says why right above the buttons, and names that line in aria-describedby (WhyInactive;
 //   worfy-polish ticket 341); the check is scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A change of Prompt, Project, Vendor or Model needs a new Accept (Q3): the line «This change needs a new Accept» and
@@ -19,7 +21,7 @@
 //   card's fields (editScheduleDraft), and its Accept names the proposal (`from: chat`).
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { NOT_A_SHARE } from '../../shared/schedules/acceptance'
+import { NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
 import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
@@ -79,10 +81,20 @@ export function WhyInactive({ id, text, className = '' }: { id: string; text: st
   )
 }
 
+/** «Runs in: api, apps/web», for a Project over several repositories only. */
+export function RunsIn({ place, className = '' }: { place: SchedulePlace | null; className?: string }) {
+  const line = runsInLine(place)
+  return line === null ? null : (
+    <p className={`w-sch-muted w-sch-runs-in ${className}`.trim()} data-testid="schedule-runs-in">
+      {line}
+    </p>
+  )
+}
+
 /** The fields of a Schedule, the editor's and those of the card in the Assistant's chat (ticket 09). */
 export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; timeZone: string }) {
   const globalFiveHour = useAppSettings((settings) => scheduleThresholdsOf(settings).fiveHour)
-  const { form, set, projectId, project, placeRefusal, made, next, ruleError, limits, changedConsent } = state
+  const { form, set, projectId, project, place, placeRefusal, made, next, ruleError, limits, changedConsent } = state
   return (
     <>
       <Field label="Name">{(id) => <input id={id} className="w-sch-input" value={form.name} maxLength={SCHEDULE_NAME_MAX} onChange={(event) => set('name', event.target.value)} />}</Field>
@@ -103,6 +115,7 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
           {placeRefusal}
         </p>
       ) : null}
+      <RunsIn place={place} />
       <Field label="Vendor">
         {(id) => (
           <select id={id} className="w-sch-input" value={form.vendor} onChange={(event) => set('vendor', event.target.value as VendorId)}>

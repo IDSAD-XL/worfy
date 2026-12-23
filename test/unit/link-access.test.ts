@@ -189,6 +189,8 @@ describe('the initial marks', () => {
       'schedules.removeWorktree': ['local', null],
       // worfy-schedules ticket 08: the dates of the editor, which a Linked machine does not open.
       'schedules.nextRuns': ['local', null],
+      // worfy-polish 343: where a run of a Project would work, for the same editor.
+      'schedules.place': ['local', null],
     })
   })
 

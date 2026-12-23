@@ -142,13 +142,16 @@ describe('the seven sources', () => {
     h.session('run-1', { type: 'state', state: 'error', error: 'rate_limit' } as AgentEvent)
     expect(core.items(ALPHA.id)).toEqual([])
 
-    scheduleAttention(core, { scheduleId: 'sch-1', name: 'Nightly audit', projectId: ALPHA.id, kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: 'r1' })
+    scheduleAttention(core, { scheduleId: 'sch-1', name: 'Nightly audit', projectId: ALPHA.id, kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: 'r1', run: 'one' })
+    scheduleAttention(core, { scheduleId: 'sch-1', name: 'Nightly audit', projectId: ALPHA.id, kind: 'missed', text: 'Nightly audit: Missed 2 runs', revision: 'r1' })
     scheduleAttention(core, { scheduleId: 'sch-2', name: 'Weekly deps', projectId: null, kind: 'project-not-found', text: 'Weekly deps: Skipped: Project not found. The schedule is paused.', revision: 'r1' })
     const kinds = (scope: string | null) => core.items(scope).map((item) => `${item.source}:${item.kind}:${item.subject.kind}:${item.subject.id}:${item.state}`)
-    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:new'])
+    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:new', 'schedule:missed:schedule:sch-1:new'])
     expect(kinds(null)).toEqual(['schedule:project-not-found:schedule:sch-2:new'])
-    scheduleAttentionResolved(core, 'sch-1', ALPHA.id)
-    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:closed'])
+    scheduleAttentionResolved(core, 'sch-1', ALPHA.id, 'another')
+    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:new', 'schedule:missed:schedule:sch-1:new'])
+    scheduleAttentionResolved(core, 'sch-1', ALPHA.id, 'one')
+    expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:closed', 'schedule:missed:schedule:sch-1:new'])
 
     // Given back to a person, the Session's own items come again.
     unmarkRunSession('run-1')

@@ -1,6 +1,6 @@
 // Handlers of the `schedules` domain (src/shared/ipc/schedules.ts; worfy-schedules ticket 03) over the store of
 // src/main/schedules/store.ts. Run now goes to the scheduler of the app, and «Next runs:» of the editor is counted here by
-// main's clock (worfy-schedules ticket 08).
+// main's clock (worfy-schedules ticket 08). Where a run of a Project would work is the runs' own look (worfy-polish ticket 343).
 //
 // A Linked machine (its calls pass only `schedules.list`, `schedules.history` and, with full access, `schedules.pause`:
 // src/main/link/ipc-adapter.ts) sees the Schedules of the Projects it sees: those of the list that are not kept on this
@@ -17,12 +17,14 @@ import {
   schedulesList,
   schedulesNextRuns,
   schedulesPause,
+  schedulesPlace,
   schedulesRemoveWorktree,
   schedulesResume,
   schedulesRunNow,
   schedulesUpdate,
   type ScheduleView,
 } from '../../shared/ipc/schedules'
+import type { SchedulePlace } from '../../shared/schedules/acceptance'
 import { nextOccurrences, parseRule } from '../../shared/schedules/recurrence'
 import { pausedFrom, SCHEDULE_PROMPT_MAX, SCHEDULE_REASON_MAX, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sharedRegistry } from '../agent/app-registry'
@@ -51,6 +53,8 @@ export interface SchedulesDeps {
   runNow: (scheduleId: string) => Promise<void>
   /** Remove worktree of a run's line (removeScheduleWorktree, src/main/schedules/app.ts; worfy-polish 218). */
   removeWorktree: (scheduleId: string, runId: string) => Promise<void>
+  /** Where a run of the Project would work (scheduleProject, src/main/schedules/app.ts; worfy-polish 343). */
+  place: (projectId: string) => Promise<SchedulePlace>
   /** main's clock (appNow), which «Next runs:» counts from. */
   now: () => number
 }
@@ -177,6 +181,12 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
       const parsed = parseRule(rule)
       return parsed.ok ? { ok: true as const, dates: nextOccurrences(parsed.rule, deps.now(), NEXT_RUNS) } : parsed
     }),
+
+    defineHandler(schedulesPlace, async ({ projectId }) => {
+      refuseUnknownProject(projectId)
+      const place = await deps.place(projectId)
+      return place.ok ? { ok: true as const, repositories: [...place.repositories] } : place
+    }),
   ] satisfies HandlerModule
 }
 
@@ -197,5 +207,6 @@ export default schedulesHandlers({
   // Loaded at the first Run now: the scheduler's module brings the Sessions and the notifications with it.
   runNow: async (scheduleId) => (await import('../schedules/app')).runScheduleNow(scheduleId),
   removeWorktree: async (scheduleId, runId) => (await import('../schedules/app')).removeScheduleWorktree(scheduleId, runId),
+  place: async (projectId) => (await import('../schedules/app')).placeOfProject(projectId),
   now: appNow,
 })

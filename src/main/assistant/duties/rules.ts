@@ -24,7 +24,7 @@ export function projectRuleAttention(
   const arm = (rule: ProjectRule, projectId: string, subject: AttentionSubject, revision: string, from: number): void => {
     core.expect({
       source: 'rule',
-      id: `rule:${rule.id}:${subject.kind}:${subject.id}`,
+      id: `rule:${rule.id}:${subject.kind}:${subject.id}${subject.run === undefined ? '' : `:${subject.run}`}`,
       revision,
       projectId,
       subject,
