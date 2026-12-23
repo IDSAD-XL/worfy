@@ -354,6 +354,9 @@ ADR numbers, Epic names, workflow paths), AI authorship lines, personal data, an
 that could not run, and nothing is posted: the reply stays a draft and shows "Not sent: review-draft-lint found …".
 The account is the one the Profile names in `github.account`; a Profile without it gets "Not sent: the Project's
 Profile names no GitHub account (github.account) …", and nothing is posted — never as the gh login of the machine.
+When the account could not be read (no node on the PATH, no answer from `bin/profile`, a value that is no login), the
+refusal gives that reason instead: "Not sent: the Project's GitHub account could not be read from its Profile:
+<reason> …". Submit review refuses in the same two ways, with "Not submitted: …".
 A reply in a review thread goes only under the thread's first comment as GitHub has it; a draft that names another
 comment is refused. Then the reply is marked in the file as being sent, and main posts it once, the text as the body
 without a byte added: a reply in a review thread under its first comment, or a comment in the PR's conversation. The

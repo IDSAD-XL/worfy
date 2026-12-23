@@ -34,7 +34,7 @@ import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
-import { HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript } from '../workflow/profile'
+import { HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { sharedPrInbox } from './pr-inbox'
 
@@ -134,9 +134,9 @@ function appGh(): GhRunner {
   return ghRunner(stub ? { command: stub, env: () => Promise.resolve(process.env) } : { env: async () => (await agentEnv()).env })
 }
 
-/** The Project's GitHub account (`github.account`), read again on each Submit; null when the Profile names none. */
-async function projectAccount(root: string): Promise<string | null> {
-  return (await readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })).account
+/** The Project's GitHub account (`github.account`), read again on each Submit; null, with the reason, when there is none. */
+async function projectAccount(root: string): Promise<GithubAccount> {
+  return readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })
 }
 
 /**
