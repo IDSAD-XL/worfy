@@ -1,7 +1,8 @@
 # 313 — «Remove project…» работает и тогда, когда папку перенесли или удалили
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T04:40Z
+Branch: worfy-polish/313
 Blocked by: 312
 Source: чтение жизни Project-а на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
 

@@ -130,6 +130,8 @@ export const removalPreviewSchema = z.discriminatedUnion('status', [
     /** The Profile's name, and the folder `project-connect --remove` deletes. */
     profile: z.string().min(1),
     profileDir: z.string().min(1),
+    /** The Project's folder is not there (worfy-polish ticket 313): the Profile was found by its path in the gate registry. */
+    folderMissing: z.boolean(),
     /** The paths of its gate registry entries: freed for a new connection. */
     paths: z.array(z.string()),
     /** The agents' marks of the Profile, `<Harness home>/runs/<profile>/`. */
@@ -149,6 +151,10 @@ export const removalPreviewSchema = z.discriminatedUnion('status', [
 ])
 export type RemovalPreview = z.output<typeof removalPreviewSchema>
 
+/** What the dialog showed when the person said yes. Main removes only that: when either has changed, it refuses. */
+const removalConfirmedSchema = z.object({ profile: z.string().min(1), folderMissing: z.boolean() })
+export type RemovalConfirmed = z.output<typeof removalConfirmedSchema>
+
 export const projectsRemovalPreview = invokeChannel('projects.removal.preview', projectId, removalPreviewSchema, 'local')
 
 /**
@@ -158,7 +164,7 @@ export const projectsRemovalPreview = invokeChannel('projects.removal.preview', 
  */
 export const projectsRemoveProject = invokeChannel(
   'projects.removeProject',
-  projectId,
+  z.object({ id: z.string().min(1), confirmed: removalConfirmedSchema }),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('removed'), state: projectsStateSchema, notes: z.array(z.string()) }),
     z.object({ status: z.literal('refused'), reason: z.string().min(1), workflowFolder: z.string().nullable() }),

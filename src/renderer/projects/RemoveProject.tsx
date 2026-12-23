@@ -59,6 +59,7 @@ function goes(preview: Extract<RemovalPreview, { status: 'ready' }>): ReactNode[
     </>,
     <>
       The gate registry {preview.paths.length === 1 ? 'entry' : 'entries'} for {preview.paths.join(', ')}: {preview.paths.length === 1 ? 'this folder' : 'these folders'} can be connected again
+      {preview.folderMissing ? ', also from a new place' : ''}
     </>,
     <>The agents&apos; marks in {preview.runs}</>,
   ]
@@ -70,7 +71,12 @@ function goes(preview: Extract<RemovalPreview, { status: 'ready' }>): ReactNode[
 
 /** What the removal never touches. */
 function stays(project: ProjectView, preview: Extract<RemovalPreview, { status: 'ready' }>): ReactNode[] {
-  const items: ReactNode[] = [<>The repositories in {project.path} and every file in them: worfy deletes no repository, branch or file of yours</>]
+  const items: ReactNode[] = [
+    <>
+      The repositories {preview.folderMissing ? 'that were in' : 'in'} {project.path} and every file in them{preview.folderMissing ? ', wherever they are now' : ''}: worfy deletes no
+      repository, branch or file of yours
+    </>,
+  ]
   if (preview.mode === 'full') items.push(<>The tickets, spec, ADRs and state file in the repository</>)
   const folder = preview.workflowFolder
   if (folder !== null && !folder.inside) items.push(<>Your Workflow folder {folder.path} and the tickets in it</>)
@@ -97,10 +103,14 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
     }
   }, [project.id])
 
+  const preview = phase.kind === 'shown' ? phase.preview : null
+  const ready = preview?.status === 'ready' ? preview : null
+
   const remove = async (): Promise<void> => {
+    if (ready === null) return
     setBusy(true)
     setRefusal(null)
-    const result = await invoke('projects.removeProject', { id: project.id })
+    const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing } })
     setBusy(false)
     if (!result.ok) return setRefusal({ reason: readableReason(result.error), workflowFolder: null })
     if (result.value.status === 'refused') return setRefusal({ reason: result.value.reason, workflowFolder: result.value.workflowFolder })
@@ -112,8 +122,6 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
     if (!result.ok) setRefusal((current) => ({ reason: readableReason(result.error), workflowFolder: current?.workflowFolder ?? null }))
   }
 
-  const preview = phase.kind === 'shown' ? phase.preview : null
-  const ready = preview?.status === 'ready' ? preview : null
   const held = ready?.workflowFolder?.inside === true && ready.workflowFolder.holdsFiles
   // A refusal of the preview or of the try that names the Workflow folder holding the tickets.
   const heldFolder = refusal?.workflowFolder ?? (held ? (ready?.workflowFolder?.path ?? null) : null)
@@ -147,6 +155,12 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
         ) : null}
         {ready !== null ? (
           <>
+            {ready.folderMissing ? (
+              <p role="alert" style={styles.error} data-testid="remove-project-missing">
+                The folder {project.path} is not there: it was moved or deleted, or it is on a disk that is not connected, which looks the same. If it is on such a disk, connect the
+                disk first: the Project may need no removal. worfy found the Profile by this path in the gate registry.
+              </p>
+            ) : null}
             <p style={styles.heading}>Removed from the Harness of this Machine:</p>
             <ul style={styles.list} data-testid="remove-project-goes">
               {goes(ready).map((item, at) => (

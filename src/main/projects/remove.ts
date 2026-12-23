@@ -16,7 +16,11 @@
 //      in <Harness home>/projects/ — the only place `--remove` looks; a Profile in the old place
 //      (~/.claude/profiles/, before the Harness plugin) is refused — and its gate registry entries, which
 //      must all be the folder or inside it: a Profile that also covers paths outside it (the folder is
-//      one repository of a Project over several) is refused, since removing it would take the others;
+//      one repository of a Project over several) is refused, since removing it would take the others. When the
+//      Project's folder is not there (moved, deleted, or on a disk that is not connected), bin/profile cannot
+//      answer, and the Profile is the only one the gate registry has for the path (missing-folder.ts,
+//      worfy-polish ticket 313): none or several is a refusal. The removal goes on only with what the dialog
+//      showed (RemovalConfirmed): a folder that came back or went since then is a refusal too;
 //   2. a default Workflow folder that holds files or commits is refused here, before anything closes;
 //   3. the Orchestrators of the Project and of every other listed Project inside its folder that shares
 //      its Profile (one whose Profile cannot be told counts as sharing it) stop and stay closed, and every
@@ -41,11 +45,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import type { RemovalPreview } from '../../shared/ipc/projects'
+import type { RemovalConfirmed, RemovalPreview } from '../../shared/ipc/projects'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript, ScriptRun } from './connect'
+import { folderMissing, placeOf, profilesOfPath, type GateEntry } from './missing-folder'
 import { projectOfFolder } from './project-of-folder'
-import { realpathOrSelf } from './real-path'
 
 interface ListedProject {
   id: string
@@ -66,6 +70,8 @@ export interface ProjectRemovalDeps {
   profileDir: (root: string) => Promise<string>
   /** The `match` paths of the gate registry entries of a Profile. */
   registeredRepos: (profile: string) => Promise<readonly string[]>
+  /** Every entry of the gate registry; null when it is missing or cannot be read. */
+  gateEntries: () => Promise<readonly GateEntry[] | null>
   /** `bin/project-connect` of the Harness on the machine. */
   connect: ConnectScript
   /** Stops the Orchestrators of these Projects and keeps them closed; the returned function lets go. */
@@ -87,8 +93,8 @@ export type RemoveProjectResult = { status: 'removed'; notes: string[] } | { sta
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** The folder as given and as it is on disk: a link on the way (/tmp, /var on macOS) spells it twice. */
-const spellings = (path: string): string[] => [...new Set([path, realpathOrSelf(path)])]
+/** The folder as given and as it is (or was) on disk: a link on the way (/tmp, /var on macOS) spells it twice. */
+const spellings = (path: string): string[] => [...new Set([path, placeOf(path)])]
 
 /** Whether `path` is `root` or inside it, by either spelling of each. */
 function within(path: string, root: string): boolean {
@@ -140,17 +146,41 @@ function workflowFolderOf(profile: Record<string, unknown>, profileDir: string):
 
 const LIST_ONLY = '"Remove from list" takes it out of worfy\'s list only.'
 
+/** The Profile folder of a folder that is not there, by its path in the gate registry; throws with the reason when that is not exactly one Profile. */
+async function missingProfileDir(deps: Pick<ProjectRemovalDeps, 'harnessHome' | 'gateEntries'>, path: string): Promise<string> {
+  const entries = await deps.gateEntries()
+  if (entries === null) throw new Error(`The folder ${path} is not there, and the gate registry of this Machine, which would tell its Profile, is missing or cannot be read. Nothing was removed. ${LIST_ONLY}`)
+  const [profile, ...others] = profilesOfPath(entries, path)
+  if (profile === undefined) {
+    throw new Error(`The folder ${path} is not there, and no Profile in the gate registry of this Machine has this path. Nothing was removed. If the folder is on a disk that is not connected, connect it and try again. ${LIST_ONLY}`)
+  }
+  if (others.length > 0) {
+    throw new Error(
+      `The folder ${path} is not there, and several Profiles in the gate registry of this Machine have this path: ${[profile, ...others].join(', ')}. worfy cannot tell which one is this Project's, so nothing was removed. Leave the path to one of them in gate/config.json of the Harness, then try again. ${LIST_ONLY}`,
+    )
+  }
+  const profileDir = join(deps.harnessHome(), 'projects', profile)
+  if (!existsSync(join(profileDir, 'profile.json'))) {
+    throw new Error(`The folder ${path} is not there. The gate registry of this Machine gives it the Profile ${profile}, but there is no such Profile in ${dirname(profileDir)}. Nothing was removed. If it is still in the old Harness, move that to the plugin first (Command palette: First-run checks). ${LIST_ONLY}`)
+  }
+  return profileDir
+}
+
+/** The Profile folder of a listed Project's folder: bin/profile's answer, or the gate registry's when the folder is not there. */
+const profileDirOf = (deps: Pick<ProjectRemovalDeps, 'harnessHome' | 'profileDir' | 'gateEntries'>, path: string, missing: boolean): Promise<string> =>
+  missing ? missingProfileDir(deps, path) : deps.profileDir(path)
+
 /**
  * The other listed Projects inside the folder of `project` that resolve to its Profile `profileDir`. The ones inside it
  * that resolve to a Profile of their own (a repository registered on its own inside a monorepo, worfy-polish ticket 147)
  * are left out: the removal leaves those alone. One whose Profile cannot be told counts as sharing it.
  */
-async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'profileDir'>, project: ListedProject, profileDir: string): Promise<ListedProject[]> {
+async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'harnessHome' | 'profileDir' | 'gateEntries'>, project: ListedProject, profileDir: string): Promise<ListedProject[]> {
   const inside = deps.projects.list().filter((other) => other.id !== project.id && within(other.path, project.path))
   const owns = await Promise.all(
     inside.map(async (other) => {
       try {
-        return !sameFolder(await deps.profileDir(other.path), profileDir)
+        return !sameFolder(await profileDirOf(deps, other.path, folderMissing(other.path)), profileDir)
       } catch {
         return false
       }
@@ -160,14 +190,16 @@ async function listedInside(deps: Pick<ProjectRemovalDeps, 'projects' | 'profile
 }
 
 /** What "Remove project…" would remove for the Project `id`, or why it cannot. Never throws. */
-export async function removalPreview(deps: Pick<ProjectRemovalDeps, 'projects' | 'harnessHome' | 'profileDir' | 'registeredRepos'>, id: string): Promise<RemovalPreview> {
+export async function removalPreview(deps: Pick<ProjectRemovalDeps, 'projects' | 'harnessHome' | 'profileDir' | 'registeredRepos' | 'gateEntries'>, id: string): Promise<RemovalPreview> {
   try {
     const project = deps.projects.get(id)
+    const missing = folderMissing(project.path)
     let profileDir: string
     try {
-      profileDir = await deps.profileDir(project.path)
+      profileDir = await profileDirOf(deps, project.path, missing)
     } catch (error) {
       const message = messageOf(error)
+      if (missing) return { status: 'refused', reason: message }
       // bin/profile's exit 3: the folder is in no registered project; anything else is a failure to say so.
       if (/exit code 3\b/.test(message)) return { status: 'refused', reason: `The Harness of this Machine has no Profile for ${project.path}, so none of its paths is taken. ${LIST_ONLY}` }
       return { status: 'refused', reason: `The Harness could not tell which Profile ${project.path} has: ${message}` }
@@ -197,6 +229,7 @@ export async function removalPreview(deps: Pick<ProjectRemovalDeps, 'projects' |
       status: 'ready',
       profile,
       profileDir,
+      folderMissing: missing,
       paths,
       runs: join(deps.harnessHome(), 'runs', profile),
       qmd,
@@ -267,10 +300,26 @@ async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, oth
   }
 }
 
-/** Removes the Project `id` from the Harness, then from the list (see the top of this file). Never throws. */
-export async function removeProject(deps: ProjectRemovalDeps, id: string): Promise<RemoveProjectResult> {
+const ASK_AGAIN = 'Nothing was removed. Close this dialog and choose "Remove project…" again to see what it removes now.'
+
+/** The refusal of a folder that came back, or went, since the person was asked. */
+const folderChanged = (path: string, missing: boolean): RemoveProjectResult => ({
+  status: 'refused',
+  reason: `The folder ${path} ${missing ? 'is not there any more' : 'is there again'}: this changed after the dialog was opened. ${ASK_AGAIN}`,
+  workflowFolder: null,
+})
+
+/**
+ * Removes the Project `id` from the Harness, then from the list (see the top of this file), if what would be removed is
+ * still what the person `confirmed`. Never throws.
+ */
+export async function removeProject(deps: ProjectRemovalDeps, id: string, confirmed: RemovalConfirmed): Promise<RemoveProjectResult> {
   const preview = await removalPreview(deps, id)
   if (preview.status === 'refused') return { status: 'refused', reason: preview.reason, workflowFolder: null }
+  if (preview.folderMissing !== confirmed.folderMissing) return folderChanged(deps.projects.get(id).path, preview.folderMissing)
+  if (preview.profile !== confirmed.profile) {
+    return { status: 'refused', reason: `The Project has the Profile ${preview.profile} now, and the dialog showed ${confirmed.profile}. ${ASK_AGAIN}`, workflowFolder: null }
+  }
   const folder = preview.workflowFolder
   if (folder !== null && folder.inside && folder.holdsFiles) {
     return {
@@ -292,6 +341,8 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string): Promi
   try {
     await closeInside(deps, project, others)
     watchAgain = await deps.holdWatches([project, ...others])
+    // Closing the Sessions takes a while: a disk may have been connected, or disconnected, meanwhile.
+    if (folderMissing(project.path) !== preview.folderMissing) return folderChanged(project.path, !preview.folderMissing)
     let run: ScriptRun
     try {
       run = await deps.connect(['--remove', preview.profile], '')
@@ -345,11 +396,11 @@ export class ProjectRemover {
   /** `deps` is asked on each removal, so building the remover does no I/O. */
   constructor(private readonly deps: () => Promise<ProjectRemovalDeps>) {}
 
-  remove(id: string): Promise<RemoveProjectResult> {
+  remove(id: string, confirmed: RemovalConfirmed): Promise<RemoveProjectResult> {
     const current = this.running.get(id)
     if (current !== undefined) return current
     const started = this.deps()
-      .then((deps) => removeProject(deps, id))
+      .then((deps) => removeProject(deps, id, confirmed))
       .finally(() => this.running.delete(id))
     this.running.set(id, started)
     return started
