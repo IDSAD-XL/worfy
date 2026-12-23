@@ -30,12 +30,16 @@ Harness gives no answer», обещает повтор без перезапус
 
 - [ ] Contract test на настоящих скриптах `harness/bin`: папки нет при старте, затем она есть; Silent и Full mode приходят к тому же, что при папке на месте. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · a671505d59f0ec51efe0a1034c0ce45b40523db1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · 45ccb7f9feb5f3eb5fff929b1147ce00a702ba69
 - [ ] Harness-а нет вовсе — Full mode сразу, как сейчас; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · a671505d59f0ec51efe0a1034c0ce45b40523db1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · 45ccb7f9feb5f3eb5fff929b1147ce00a702ba69
 - [ ] Папка исчезла и вернулась во время работы worfy: проверено, результат в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · a671505d59f0ec51efe0a1034c0ce45b40523db1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/project-folder-later.test.ts test/contract/workflow-profile.test.ts --repeats 9` exit 0 · mac - · 45ccb7f9feb5f3eb5fff929b1147ce00a702ba69
 - [ ] Mutant-ы красные. Windows: `ENOENT` для `cwd` там тот же или другой код — test это учитывает.
   - evidence: test-run pass · `python3 mut.py` 11 mutants, each run of the tests exit 1 · mac - · a671505d59f0ec51efe0a1034c0ce45b40523db1
+  - evidence: test-run pass · `python3 mut.py` 21 mutants, each run of the tests exit 1 · mac - · 45ccb7f9feb5f3eb5fff929b1147ce00a702ba69
 - [ ] `docs/features/projects.md` называет случай «папки нет».
   - evidence: commit pass · worfy-polish/312: a Project folder that comes after worfy started is read without a restart · - - · a671505d59f0ec51efe0a1034c0ce45b40523db1
 - [ ] CI PR-а зелёный.
@@ -48,7 +52,7 @@ Harness gives no answer», обещает повтор без перезапус
 ## Итог
 
 Дефект воспроизведён на настоящих скриптах в обоих режимах; на прежнем коде все 12 test-ов
-`test/contract/project-folder-later.test.ts` красные.
+первого круга в `test/contract/project-folder-later.test.ts` красные.
 
 - **Silent mode.** Ответ «нет скрипта» оставался навсегда, и окно стояло на «Project folder not found».
 - **Full mode.** Ticket-ы читались из рабочей папки, refs не отслеживались.
@@ -70,6 +74,18 @@ Harness gives no answer», обещает повтор без перезапус
 - Silent mode: чтение, которое застало папку пропавшей, оставляло ошибку до следующей правки любого Ticket-а.
 - Теперь worfy ищет пропавшую папку каждые 2 с, как Tickets root, и на возврате делает watch refs заново. То же, если
   папку `.git` подменили между чтениями.
+- Папка вернулась копированием, и `.git` ещё не целый: git говорит «не репозиторий». Если refs раньше отслеживались, worfy
+  спрашивает git снова через 2, 4, 8 с и дальше, не реже раза в 5 минут, и Project при этом не перечитывает. Когда git
+  назвал репозиторий, Project читается из `main`, а refs отслеживаются.
+
+**Review, круг 1 (PR #3308).** Правка сама внесла дефект: git не стартовал, хотя папка на месте (git нет в `PATH` worfy), и
+Project читался каждые 2 с без конца. Теперь папку ищут, только когда её нет. Если она есть, git спрашивают ещё один раз, и
+на этом всё, как на прежнем `main`. Папка, которая репозиторием не была, timer-а не имеет. Test-ы на бесконечное чтение и на
+копирование красные на коде круга 1. Добавлены и два пропущенных: `ENOENT` из-за интерпретатора и один timer после нескольких
+чтений.
+
+Не закрыто: папка, которая впервые появляется копированием, может застать worfy с ещё не целым `.git`. Refs такого Project-а
+раньше не отслеживались, поэтому worfy принимает его за папку без репозитория, как и прежний `main`.
 
 **Настоящий диск (образ `hdiutil`, macOS).** Подключён после старта — Project читается, refs отслеживаются. При отключении
 во время работы:

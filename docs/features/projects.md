@@ -235,7 +235,10 @@ Without a Harness there is nobody to ask again: the Project is in Full mode at o
 
 **A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. The next read
 says `Project folder not found:` and the path, and worfy looks for the folder every 2 seconds. When it is back, the Project
-is read, and in Full mode the branches are followed again.
+is read, and in Full mode the branches are followed again. A folder that comes back by copying may be there before its
+repository is whole: worfy then shows the Tickets of the folder and asks git again after 2, 4, 8 seconds and so on, at most
+5 minutes apart. Once git names the repository, the Project is read from it. A folder that was in no repository is not
+asked about again, nor is one whose git does not start, unless its branches were followed before.
 
 #### Windows
 

@@ -48,7 +48,7 @@ Code: `src/main/workflow/profile.ts:552-558` · key lines: 553, 555, 558
 
 ## 4. Место Project-а в репозитории не запоминается, если git не стартовал
 
-Code: `src/main/workflow/main-ref.ts:182-187` · key lines: 184
+Code: `src/main/workflow/main-ref.ts:188-193` · key lines: 190
 
 ```ts
   const found = await place.catch(() => {
@@ -67,7 +67,7 @@ Code: `src/main/workflow/main-ref.ts:182-187` · key lines: 184
 
 ## 5. После каждого чтения watcher проверяет папку Project-а и папку git
 
-Code: `src/main/workflow/watch.ts:677-683` · key lines: 681, 682
+Code: `src/main/workflow/watch.ts:725-731` · key lines: 729, 730
 
 ```ts
   private async checkFolder(): Promise<void> {
@@ -87,10 +87,10 @@ Code: `src/main/workflow/watch.ts:677-683` · key lines: 681, 682
 
 ## 6. Watch refs закрывается и делается заново
 
-Code: `src/main/workflow/watch.ts:717-729` · key lines: 726, 727, 728
+Code: `src/main/workflow/watch.ts:770-785` · key lines: 779, 780, 782, 783
 
 ```ts
-  private async remakeRefs(): Promise<void> {
+  private async remakeRefs(read: 'always' | 'found'): Promise<void> {
     const previous = this.refsWatcher
     this.refs = null
     this.refsWatcher = null
@@ -100,28 +100,53 @@ Code: `src/main/workflow/watch.ts:717-729` · key lines: 726, 727, 728
       await closeForGood(previous).catch((error: unknown) => console.error('[workflow] closing the branches watch failed', error))
     }
     if (!this.closed) await this.refsReady().catch((error: unknown) => console.error('[workflow] the branches watch was not made anew', error))
+    if (read === 'found' && this.refs === null) return
+    // What git said of the place of the Project while its folder was not whole does not count.
+    forgetPlace(this.options.root)
     this.schedule('checkout')
     this.schedule('branches')
   }
 ```
 
-- Что делает: закрывает прежний watch, ждёт готовности нового и только потом просит чтение.
+- Что делает: закрывает прежний watch, ждёт готовности нового и только потом просит чтение. Повторный вопрос к git (`found`) без ответа чтения не просит. Место Project-а в репозитории спрашивается заново.
 - Почему здесь: тот же файл; chokidar не ждёт папку, у которой пропали и родители.
 - Без него: merge на вернувшейся папке остался бы невидим.
 - Требование: [Готово, когда](../issues/312-папка-project-а-появилась-после-старта-worfy.md#готово-когда)
 - Риски и пробелы test-ов: на Windows watch refs умеет переделывать и прежний `remakeBranches`; он уступает, если watch уже сменился. На Windows это проверяет только CI.
 
-## 7. Что сознательно не меняли
+## 7. Пропавшая папка отличается от git, который не стартует
+
+Code: `src/main/workflow/watch.ts:689-697` · key lines: 691, 694, 696
+
+```ts
+  private async commonDir(): Promise<string | null | undefined> {
+    const { root } = this.options
+    for (let ask = 0; ask < 2; ask += 1) {
+      const common = await gitCommonDir(root)
+      if (common !== undefined) return common
+      if ((await folderIdentity(root)) === null) return undefined
+    }
+    return null
+  }
+```
+
+- Что делает: `undefined` — папки нет, её ищут. `null` — смотреть не за чем. Если git не стартовал, а папка есть, его спрашивают ещё раз: папка могла прийти только что.
+- Почему здесь: найдено на review. Без git в `PATH` прежняя правка находила папку, снова не могла спросить git и читала Project каждые 2 с.
+- Без него: либо бесконечное чтение, либо refs без watch, когда папка пришла сразу после старта git.
+- Требование: [Готово, когда](../issues/312-папка-project-а-появилась-после-старта-worfy.md#готово-когда)
+- Риски и пробелы test-ов: если refs раньше отслеживались, а git ответа не даёт, `retryRefs` спрашивает его снова с растущей паузой до 5 минут. Папка, которая впервые появляется копированием, под это не попадает.
+
+## 8. Что сознательно не меняли
 
 - HANDOFF и ADR такого Project-а: их watcher не стартует без папки, и открывают его снова лишь смена списка Project-ов или view. Причина другая (`fs.watch`, а не ответ Harness-а), нужен свой Ticket.
 - `src/main/ipc/eco-mode.ts` и другие вызовы `runHarnessScript`: они `cwd` не задают.
 - `bin/epic-status`: перед ним worfy сам смотрит, есть ли папка, а потерянное чтение повторяет `checkFolder`.
 - Расписание повторов: 10, 30, 60 с и дальше каждые 5 минут.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `test/contract/project-folder-later.test.ts`, 12 test-ов на настоящих скриптах: на прежнем `src/main/workflow` все 12 красные, exit 1; на новом exit 0, с `--repeats 9` тоже.
-- 11 mutant-ов — все красные. Два сначала выжили, для них добавлены test-ы: git не стартовал, а папка пришла до первого чтения; репозиторий подменён между чтениями.
+- `test/contract/project-folder-later.test.ts`, 18 test-ов на настоящих скриптах. 12 test-ов первого круга на прежнем `src/main/workflow` красные, exit 1. Test-ы на бесконечное чтение и на копирование красные на коде первого круга. На новом коде exit 0, с `--repeats 9` тоже.
+- 21 mutant — все красные. Три сначала выжили, для них добавлены test-ы: git не стартовал, а папка пришла до первого чтения; репозиторий подменён между чтениями; `close()` во время повторных вопросов к git.
 - Все test-ы, которые берут модули `src/main/workflow`, и test-ы документов: 100 файлов, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
@@ -136,4 +161,4 @@ Code: `src/main/workflow/watch.ts:717-729` · key lines: 726, 727, 728
 
 ### 3. Папка вернулась. Почему watch refs делается заново, даже если это та же самая папка?
 Ответ: watch chokidar не пережил её исчезновения; после возвращения он молчит, хотя папка на месте.
-Строки: `src/main/workflow/watch.ts:717-729`
+Строки: `src/main/workflow/watch.ts:770-785`
