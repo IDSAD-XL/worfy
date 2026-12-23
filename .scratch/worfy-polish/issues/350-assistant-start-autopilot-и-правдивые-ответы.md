@@ -30,12 +30,37 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
 ## Готово, когда
 
 - [ ] Test: вызов Assistant-а открывает диалог и после подтверждения запускает run; отмена, неизвестная Session и Session без человека отказывают как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
 - [ ] Test: `schedules_list` для Project-а Linked machine называет Machine, для удалённого говорит, что Project-а нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
 - [ ] Test: `pr_threads_read` при выключенном, не прочитанном и ошибочном inbox называет причину; закрытый PR — прежний ответ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mut.py` 13 mutants, each run of the tests exit 1 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/mcp/app-server.ts`, `src/main/autopilot/chat-confirm.ts`
 - `src/main/vendors/claude/assistant-session.ts`
+
+## Итог
+
+Действие «Start Autopilot again» открывает диалог, а два чтения называют настоящую причину.
+
+- **Кто спросил.** Server `worfy-app` есть только у Session Assistant-а, и он сам говорит starter-у, кто спрашивает: поле `assistant` в
+  `AutopilotToolRequest`. Registry такую Session не держит, и starter её там больше не ищет. Остальные отказы прежние: id ещё не
+  известен, Session нет в registry, Session ведёт Autopilot run.
+- **После подтверждения** запуск идёт прежним путём, `startFromChat` с `by: 'tool'`. Свободный Orchestrator — run стартует сразу. Занятый —
+  run ждёт его, как при запуске кнопкой, и Assistant получает «Autopilot waits for the Orchestrator and starts when it is free».
+- **Поздний отказ.** Если ждавший run потом отказан, notice в Session Assistant-а не попадает: её уже нет, `notify` это молча пропускает.
+  Человек видит остановку run-а отдельным пунктом (`run-stopped`, причина `start-refused`).
+- **Один диалог на Project.** У `worfy-app` был свой экземпляр starter-а, поэтому рядом с ask-ом Orchestrator-а во втором окне открылся бы
+  ещё один. Теперь `appAutopilotStarter` один на приложение.
+- **`schedules_list`** с `projectId` проходит `readableProject`. В общий отказ про Linked machine добавлены Schedules.
+- **`pr_threads_read`** называет: inbox выключен, последнее чтение не удалось (с текстом ошибки, и когда раньше оно удавалось), ещё не
+  прочитан. Сверх ticket-а: PR найден поиском, но его подробности не прочитались — раньше это тоже был ответ «is not an open PR».
+
+`src/main/vendors/claude/assistant-session.ts` не менялся: id Session он уже передаёт server-у.
+
+Gate fast не запускался: полный прогон делает CI.
