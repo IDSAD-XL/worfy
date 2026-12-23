@@ -473,7 +473,7 @@ describe('two Integrations whose labels have one slug', () => {
   })
 
   it('a list from before names: a rule for mcp__jira__* reaches neither account, whichever of the two was `jira` in the Project', async () => {
-    // Б stands before А in the Project, so Б was `jira` here and А `jira-2`; in the list А is the first.
+    // The second stands before the first in the Project, so it was `jira` here and the first `jira-2`; in the list the first leads.
     writeProjectIntegrations(projectData, [entry(b), entry(a)])
     const list = join(scratch, 'integrations', 'integrations.json')
     const old = JSON.parse(readFileSync(list, 'utf8')) as { integrations: object[] }
