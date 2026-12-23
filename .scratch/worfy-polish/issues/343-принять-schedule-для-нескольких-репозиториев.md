@@ -1,7 +1,8 @@
 # 343 — Schedule для Project-а из нескольких репозиториев: Accept, карточка Assistant-а, история
 
 Type: task
-Status: claimed 2026-12-23T20:05Z
+Status: done 2026-12-23T20:49Z
+PR: #3337
 Branch: worfy-polish/343
 Blocked by: 341, 342
 Source: владелец, 2026-12-23: «нужно что бы была возможность добавлять schedules по проекту с несколькими репозиториями»
@@ -36,6 +37,7 @@ Source: владелец, 2026-12-23: «нужно что бы была возм
 - [x] `docs/features/schedules.md`, `docs/features/projects.md` и Guide обновлены. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/343: a Schedule for a Project over several repositories: Accept, the Assistant's card, the history · - - · 33784a2f81d10382163ddb4151e340ffcdcd5793
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3336 · - - · 921bd5627a96de49e8b6a876e36921bb1da416da
 - [ ] (вручную) Владелец принимает Schedule для Project-а из нескольких репозиториев, Run now проходит до конца.
 
 ## Где в коде

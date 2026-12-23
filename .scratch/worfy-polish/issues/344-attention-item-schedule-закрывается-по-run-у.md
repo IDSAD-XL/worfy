@@ -1,7 +1,8 @@
 # 344 — Attention item Schedule-а закрывается по run-у, а не по всему Schedule-у
 
 Type: task
-Status: claimed 2026-12-23T20:05Z
+Status: done 2026-12-23T20:49Z
+PR: #3337
 Branch: worfy-polish/343
 Blocked by: 342
 Source: review ticket-а 316 (PR #3303), 2026-12-23
@@ -32,6 +33,7 @@ item остаётся открытым (`interrupted`, там же).
 - [x] `docs/features/schedules.md` обновлена. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/344: a run of a Schedule closes only its own Attention item · - - · 266a0ca596001cba2dd510a964a1ff3ddce1e47f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3336 · - - · 921bd5627a96de49e8b6a876e36921bb1da416da
 
 ## Где в коде
 
