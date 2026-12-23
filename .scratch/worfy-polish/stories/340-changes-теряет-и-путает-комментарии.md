@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 340 · PR: - · Language: ru
 
 ## 2. Набранное живёт у Ticket-а, а не у экрана
 
-Code: `src/renderer/changes/open.ts:119-124` · key lines: 120, 122
+Code: `src/renderer/changes/open.ts:128-133` · key lines: 129, 131
 
 ```ts
 export function changeWriting(projectId: string, subject: ChangesSubject, change: (now: ChangesWriting) => Partial<ChangesWriting>): void {
@@ -30,7 +30,7 @@ export function changeWriting(projectId: string, subject: ChangesSubject, change
 
 ## 3. Место записано при открытии
 
-Code: `src/renderer/changes/line-comments.tsx:319-337` · key lines: 319, 324, 329, 337
+Code: `src/renderer/changes/line-comments.tsx:335-353` · key lines: 335, 340, 345, 353
 
 ```tsx
     const repo = facts(entry.repo)
@@ -62,7 +62,7 @@ Code: `src/renderer/changes/line-comments.tsx:319-337` · key lines: 319, 324, 3
 
 ## 4. Refresh переносит popover как сохранённый комментарий
 
-Code: `src/renderer/changes/line-comments.tsx:578-585` · key lines: 578, 579, 582
+Code: `src/renderer/changes/line-comments.tsx:606-613` · key lines: 606, 607, 610
 
 ```tsx
     const openNow = open === null ? null : inThisRead(open.comment)
@@ -83,11 +83,11 @@ Code: `src/renderer/changes/line-comments.tsx:578-585` · key lines: 578, 579, 5
 
 ## 5. Правка комментария, который уже ушёл
 
-Code: `src/renderer/changes/line-comments.tsx:387-400` · key lines: 387, 396, 397, 400
+Code: `src/renderer/changes/line-comments.tsx:409-422` · key lines: 409, 418, 419, 422
 
 ```tsx
     if (stillWaits(open)) {
-      if (sending) {
+      if (locked) {
         putPopover({ ...open, error: 'Send is taking this comment with the text it had; it cannot change now.' })
         return
       }
@@ -106,11 +106,11 @@ Code: `src/renderer/changes/line-comments.tsx:387-400` · key lines: 387, 396, 3
 - Почему здесь: `line-comments.tsx` назван в «Где в коде».
 - Без него: `editDraft` не нашёл бы комментарий, popover закрылся бы, и правка пропала бы.
 - Требование: [Что делаем](../issues/340-changes-теряет-и-путает-комментарии.md#что-делаем)
-- Риски и пробелы test-ов: отправленный и удалённый комментарий popover не различает, сообщение называет оба случая.
+- Риски и пробелы test-ов: × и Clear в tray ведут сюда же. Отправленный и удалённый комментарий popover не различает, сообщение называет оба случая.
 
 ## 6. Popover остаётся на виду
 
-Code: `src/renderer/changes/line-comments.tsx:659-666` · key lines: 661, 664, 665
+Code: `src/renderer/changes/line-comments.tsx:687-694` · key lines: 689, 692, 693
 
 ```tsx
     const find = () => {
@@ -129,15 +129,53 @@ Code: `src/renderer/changes/line-comments.tsx:659-666` · key lines: 661, 664, 6
 - Требование: [Что делаем](../issues/340-changes-теряет-и-путает-комментарии.md#что-делаем)
 - Риски и пробелы test-ов: место проверено по стилю popup-а в jsdom с подставленными размерами, глазами — нет.
 
-## 7. Настройки git человека
+## 7. «To» держится за написанное
 
-Code: `src/main/changes/git.ts:80-84` · key lines: 82, 83
+Code: `src/renderer/changes/line-comments.tsx:240-244` · key lines: 240, 241, 243
+
+```tsx
+  const isWritten = all.length > 0 || general.trim() !== '' || (popover !== null && isUnsaved(popover))
+  const holds = target !== null && target.nodeId !== chosen && isWritten ? target.nodeId : null
+  useEffect(() => {
+    if (holds !== null) write({ to: holds })
+  }, [holds, write])
+```
+
+- Что делает: закрепляет показанную Session, когда у неё есть комментарии, текст в поле или несохранённый popover.
+- Почему здесь: ticket просит не терять текст; review показал, что после возврата он уходил бы другой Session, которую main выбрал за это время.
+- Без него: сообщение, набранное одному агенту, ушло бы другому.
+- Требование: [Что делаем](../issues/340-changes-теряет-и-путает-комментарии.md#что-делаем)
+- Риски и пробелы test-ов: текст стёрли, но Ticket не покидали — «To» остаётся закреплённым. При следующем открытии Ticket-а с пустым tray снова выбор main.
+
+## 8. Один Send на Session
+
+Code: `src/renderer/changes/open.ts:119-125` · key lines: 119, 125
+
+```ts
+export const sendKeyOf = (projectId: string, nodeId: string): string => `${projectId}/${nodeId}`
+
+/**
+ * Whether a Send of any Ticket is on its way to the Session: it takes every comment the Session holds, those of the
+ * other Tickets too, so none of them can be sent, changed or moved until it ends.
+ */
+export const isSendingTo = (writing: ChangesViewState['writing'], key: string): boolean => Object.values(writing).some((each) => each.sending === key)
+```
+
+- Что делает: Send любого Ticket-а запирает свою Session для всех: Send, «To», правку и удаление комментариев.
+- Почему здесь: Send берёт все комментарии Session, а записан он у своего Ticket-а в `open.ts`.
+- Без него: два Ticket-а с одним Orchestrator-ом отправили бы одни комментарии дважды.
+- Требование: [Что делаем](../issues/340-changes-теряет-и-путает-комментарии.md#что-делаем)
+- Риски и пробелы test-ов: Send из поля самой Session этого lock-а не знает; так было и раньше.
+
+## 9. Настройки git человека
+
+Code: `src/main/changes/git.ts:81-85` · key lines: 83, 84
 
 ```ts
 export const READ_CONFIG = [
   ...['-c', 'core.quotePath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'],
   ...['-c', 'log.showSignature=false', '-c', 'log.showRoot=true', '-c', 'i18n.logOutputEncoding=UTF-8'],
-  ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short'],
+  ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short', '-c', 'diff.ignoreSubmodules=untracked'],
 ] as const
 ```
 
@@ -147,22 +185,23 @@ export const READ_CONFIG = [
 - Требование: [Что делаем](../issues/340-changes-теряет-и-путает-комментарии.md#что-делаем)
 - Риски и пробелы test-ов: `diff.mnemonicPrefix` виден test-у только там, где git создаёт ссылки, не на Windows.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- До правки красные 16 из 18 новых test-ов `changes-tray` и все семь случаев настроек git, exit 1; после — exit 0, с `--repeats 9` тоже. Из двух остальных один был зелёным (отправленное и отменённое не возвращается), другой (место popover-а) написан после правки; оба красные на своих mutant-ах.
-- 33 mutant-а красные.
+- Первая версия: до правки красные 16 из 18 новых test-ов `changes-tray` и семь случаев настроек git, exit 1.
+- После review: до правки красные 14 новых test-ов `changes-tray` и случай `diff.ignoreSubmodules`, exit 1. Теперь exit 0, с `--repeats 9` тоже.
+- 54 mutant-а красные. Четыре сначала выжили: два правила оказались лишними и убраны, двум добавлены проверки.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. e2e и настоящее окно не запускались.
 
 ## Проверить себя
 
 ### 1. Комментарий начат на рабочем дереве, потом выбран commit. На что он ляжет?
 Ответ: на рабочее дерево. Commit записан при открытии popover-а, выбор scope его не меняет.
-Строки: `src/renderer/changes/line-comments.tsx:319-337`
+Строки: `src/renderer/changes/line-comments.tsx:335-353`
 
 ### 2. Почему второй Save правки берёт новый id?
 Ответ: прежний id у отправленного комментария. С ним новый комментарий занял бы место отправленного на строке.
-Строки: `src/renderer/changes/line-comments.tsx:387-400`
+Строки: `src/renderer/changes/line-comments.tsx:409-422`
 
 ### 3. Send начат, открыт другой Ticket. Где он закончится?
 Ответ: в записи своего Ticket-а: сообщение уберётся там, текст другого Ticket-а не изменится.
-Строки: `src/renderer/changes/open.ts:119-124`
+Строки: `src/renderer/changes/open.ts:128-133`
