@@ -4,12 +4,18 @@
 // red run, when it went red and the PR merged as that commit. The caller runs gh as the Project's account
 // (PrTracker.gh); this file runs nothing itself.
 //
-// - The state of the branch is that of its newest settled commit: a commit whose checks still run, or that has none (a
-//   push CI skipped), says nothing, and the one before it decides. The agents' marks (`review`, `check/*`, `deploy`,
+// - Only a settled commit says something: one whose checks still run, or that has none (a push CI skipped), says nothing,
+//   and the ones before it decide. The agents' marks (`review`, `check/*`, `deploy`,
 //   MARK_CONTEXTS) are left out, as ciOf leaves them out for a PR, from the state and from the time alike. A commit whose
 //   failures are all cancelled runs says nothing either: a run displaced by a newer one is not red (ADR-0068).
-// - A red run starts at the oldest red commit after the newest green one; it went red when the first of that commit's
-//   checks failed (its committer date when no check says).
+// - A failed check breaks the branch until the same check, of the same workflow, gives SUCCESS in a later commit
+//   (worfy-polish 338). A commit that skipped it or does not list it (a push of documents) says nothing about it, however
+//   green the rest is; `harness/bin/land` holds the merges by the same rule. The branch is red while a check is broken.
+// - A check that is no longer in CI, renamed or removed, stops counting at the first commit where the run of its workflow
+//   ended without it (goneFrom). Where the workflow itself did not run, nothing tells a removed workflow from one the
+//   push did not start: such a check counts until its commit leaves the newest MAIN_CI_HISTORY.
+// - A red run starts at the first commit that broke a check while none was broken; it went red when the first of that
+//   commit's checks failed (its committer date when no check says).
 // - The PR of a commit is the one merged as it (its merge commit); else a merged PR into the branch that holds it (a
 //   rebase merge); none for a push without a PR.
 import { z } from 'zod'
@@ -49,6 +55,11 @@ const checkSchema = z
     startedAt: z.string().nullish(),
     completedAt: z.string().nullish(),
     createdAt: z.string().nullish(),
+    // The run of GitHub Actions the check is a job of; a check of another App has no `workflowRun`, a commit status no suite.
+    checkSuite: z
+      .object({ status: z.string().nullish(), workflowRun: z.object({ workflow: z.object({ id: z.string() }) }).nullish() })
+      .nullish()
+      .catch(null),
   })
   .loose()
 
@@ -72,7 +83,7 @@ const answerSchema = z.object({
   }),
 })
 
-// shortcut: the newest MAIN_CI_HISTORY commits and MAIN_CI_CHECKS checks of each; a red run longer than that starts at the oldest red commit seen, page `history` when that matters.
+// shortcut: the newest MAIN_CI_HISTORY commits and MAIN_CI_CHECKS checks of each; a red run longer than that starts at the oldest red commit seen, and one whose red commits are all older reads green; page `history` when that matters.
 const MAIN_CI_QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     defaultBranchRef {
@@ -87,7 +98,7 @@ const MAIN_CI_QUERY = `query($owner: String!, $name: String!) {
                 contexts(first: ${MAIN_CI_CHECKS}) {
                   nodes {
                     __typename
-                    ... on CheckRun { name status conclusion startedAt completedAt }
+                    ... on CheckRun { name status conclusion startedAt completedAt checkSuite { status workflowRun { workflow { id } } } }
                     ... on StatusContext { context state createdAt }
                   }
                 }
@@ -126,6 +137,44 @@ function stateOf(commit: Commit): 'failing' | 'passing' | null {
   return state === 'failing' || state === 'passing' ? state : null
 }
 
+const workflowOf = (check: Check): string | null => check.checkSuite?.workflowRun?.workflow.id ?? null
+
+/** A check as commits share it: its name in its workflow. Two workflows may each have a `test`. */
+const keyOf = (check: Check): string => JSON.stringify([workflowOf(check), check.name ?? check.context ?? ''])
+
+/** A check that failed and has not passed since: its workflow, and every check of the commit it failed in. */
+interface Broken {
+  workflow: string | null
+  listed: ReadonlySet<string>
+}
+
+/**
+ * Whether the check `key` is no longer in CI as of `commit`: the run of its workflow ended there without it. Not when
+ * that run skipped a check the red commit had not: a matrix, or a called workflow, skipped as a whole is listed under one
+ * name of its own, which stands for its jobs. Not when the read may have cut the checks short.
+ */
+function goneFrom(commit: Commit, key: string, broken: Broken): boolean {
+  if (broken.workflow === null || (commit.statusCheckRollup?.contexts.nodes.length ?? 0) >= MAIN_CI_CHECKS) return false
+  const run = checksOf(commit).filter((check) => workflowOf(check) === broken.workflow)
+  return (
+    run.length > 0 &&
+    run.every((check) => check.checkSuite?.status === 'COMPLETED' && keyOf(check) !== key && (check.conclusion !== 'SKIPPED' || broken.listed.has(keyOf(check))))
+  )
+}
+
+/** Takes a settled commit into `broken`: what passed in it, or is gone from CI, leaves; what failed in it joins. */
+function settle(broken: Map<string, Broken>, commit: Commit): void {
+  const checks = checksOf(commit)
+  for (const check of checks) if ((check.conclusion ?? check.state) === 'SUCCESS') broken.delete(keyOf(check))
+  for (const [key, each] of broken) if (goneFrom(commit, key, each)) broken.delete(key)
+  const listed = new Set(checks.map(keyOf))
+  for (const check of checks) {
+    const failure = failureOf(check)
+    // A run cancelled beside a real failure broke nothing.
+    if (failure !== null && failure !== 'CANCELLED') broken.set(keyOf(check), { workflow: workflowOf(check), listed })
+  }
+}
+
 /** When the first CI check of a red commit failed; its committer date when no failed check gives a time. */
 function failedAt(commit: Commit): number | null {
   const times = checksOf(commit).flatMap((check) => {
@@ -156,15 +205,15 @@ export async function readMainBranchCi(gh: (args: readonly string[]) => Promise<
   const ref = answerSchema.parse(JSON.parse(stdout)).data.repository.defaultBranchRef
   if (ref == null) return null
   const branch = ref.name
-  const commits = ref.target.history.nodes
-  const newest = commits.findIndex((commit) => stateOf(commit) !== null)
-  if (newest === -1) return null
-  if (stateOf(commits[newest]!) === 'passing') return { repo, branch, state: 'green' }
-  let first = commits[newest]!
-  for (const commit of commits.slice(newest + 1)) {
-    const state = stateOf(commit)
-    if (state === 'passing') break
-    if (state === 'failing') first = commit
+  const settled = ref.target.history.nodes.filter((commit) => stateOf(commit) !== null)
+  if (settled.length === 0) return null
+  const broken = new Map<string, Broken>()
+  let first: Commit | null = null
+  // From the oldest: gh gives the newest first.
+  for (const commit of settled.reverse()) {
+    settle(broken, commit)
+    first = broken.size === 0 ? null : (first ?? commit)
   }
+  if (first === null) return { repo, branch, state: 'green' }
   return { repo, branch, state: 'red', commit: first.oid, redSince: failedAt(first) ?? now(), pr: prOf(first, branch) }
 }
