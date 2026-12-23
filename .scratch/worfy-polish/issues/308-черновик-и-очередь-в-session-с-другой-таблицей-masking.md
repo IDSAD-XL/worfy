@@ -32,12 +32,16 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 
 - [ ] Contract test-ы на пути 1, 2 и 3, на Claude Code и на Codex: значение черновика и очереди прежнее, у нового значения новый номер.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts --repeats 9` exit 0 · mac - · 72672ac04ad756ee6213e79144712efd031834e6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts test/contract/masking-send.test.ts --repeats 9` exit 0 · mac - · d914726d4acacfa20fe53b117780d1f13979dc4f
 - [ ] «Send as is» отдаёт модели то значение, которое человек видел в поле.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts --repeats 9` exit 0 · mac - · 72672ac04ad756ee6213e79144712efd031834e6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts test/contract/masking-send.test.ts --repeats 9` exit 0 · mac - · d914726d4acacfa20fe53b117780d1f13979dc4f
 - [ ] Новая Session, у которой не было ни черновика, ни очереди с placeholder-ами, начинает как сейчас, или в «Итоге» сказано, почему иначе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts --repeats 9` exit 0 · mac - · 72672ac04ad756ee6213e79144712efd031834e6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts test/contract/masking-send.test.ts --repeats 9` exit 0 · mac - · d914726d4acacfa20fe53b117780d1f13979dc4f
 - [ ] Mutant-ы красные: таблица не копируется; чистка удаляет таблицу живого черновика.
   - evidence: test-run pass · `python3 mut.py` 23 mutants, each run of the tests exit 1 · mac - · 72672ac04ad756ee6213e79144712efd031834e6
+  - evidence: test-run pass · `python3 mut.py R2` 4 more mutants after the review, each run of the tests exit 1 · mac - · d914726d4acacfa20fe53b117780d1f13979dc4f
 - [ ] `docs/features/masking.md` говорит, что происходит с черновиком и очередью при смене Session.
   - evidence: commit pass · worfy-polish/308: the next Session of a Node takes over the Masking table of the last one · - - · 72672ac04ad756ee6213e79144712efd031834e6
 - [ ] CI PR-а зелёный.

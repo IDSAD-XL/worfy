@@ -150,7 +150,7 @@ Code: `src/main/agent/session/masking.ts:780-782` · key lines: 781
 ## 9. Как проверено
 
 - Новые test-ы на прежнем коде — exit 1, 15 из 19 красные на Claude Code и на Codex; на новом — exit 0.
-- `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts --repeats 9` — exit 0.
+- `node scripts/vitest-electron.mjs test/contract/masking-next-session.test.ts test/contract/masking-store.test.ts test/contract/app-registry-masking.test.ts test/contract/node-sessions.test.ts test/contract/masking-send.test.ts --repeats 9` — exit 0.
 - 27 mutant-ов — все красные; четыре сначала выжили, test-ы для них усилены. Ещё одного нашло review: строка для модели после взятой таблицы. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
