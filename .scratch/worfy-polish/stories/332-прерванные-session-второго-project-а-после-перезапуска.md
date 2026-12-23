@@ -75,7 +75,7 @@ Code: `src/main/agent/live-sessions.ts:169-186` · key lines: 169, 170, 174, 175
 
 ## 4. Continuity отмечает только то, что решено
 
-Code: `src/main/agent/continuity.ts:713-726` · key lines: 716, 719, 725, 726
+Code: `src/main/agent/continuity.ts:723-736` · key lines: 726, 729, 735, 736
 
 ```ts
           const outcome = await this.one(project, record, startedAt, updatedAt)
@@ -124,7 +124,7 @@ Code: `src/main/agent/node-sessions.ts:471-479` · key lines: 477, 478
 
 ## 6. В Session уже писали
 
-Code: `src/main/agent/continuity.ts:902-911` · key lines: 902, 905, 909, 910
+Code: `src/main/agent/continuity.ts:912-921` · key lines: 912, 915, 919, 920
 
 ```ts
     worked = workedSince() ?? worked
@@ -147,7 +147,7 @@ Code: `src/main/agent/continuity.ts:902-911` · key lines: 902, 905, 909, 910
 
 ## 7. В Session писали мимо worfy
 
-Code: `src/main/agent/continuity.ts:136-142` · key lines: 138, 140, 141
+Code: `src/main/agent/continuity.ts:137-143` · key lines: 139, 141, 142
 
 ```ts
 export function personWroteSince({ entries, since }: SessionTranscript, lastEventAt: number): boolean {
@@ -184,7 +184,7 @@ Code: `src/main/agent/app-orchestrators.ts:598-601` · key lines: 599, 600
 
 ## 9. Сообщение только с картинкой не отправляется
 
-Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
+Code: `src/main/agent/continuity.ts:290-296` · key lines: 292, 296
 
 ```ts
   const { text, queue } = delivery
@@ -202,7 +202,25 @@ Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
 - Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
 - Риски и пробелы test-ов: notice «the queue is back» показывается и тогда, когда в очереди была одна картинка.
 
-## 10. Что сознательно не меняли
+## 10. Автоматический архив не берёт Node, который ждёт
+
+Code: `src/main/layout/archive.ts:643-647` · key lines: 645, 646
+
+```ts
+  private ruleNodes(projectId: string): LayoutNode[] {
+    const { nodes } = this.deps.store.get(projectId).layout
+    const waiting = this.deps.waiting?.(projectId)
+    return waiting === undefined || waiting.size === 0 ? nodes : nodes.filter((node) => !waiting.has(node.id))
+  }
+```
+
+- Что делает: правило архива не видит Node, запись которого в `live-sessions.json` ждёт решения, снятия паузы или Continue. Список даёт `LiveSessions.waitingNodes`; он читает файл при первом вопросе, поэтому известен уже первому run-у архива.
+- Почему здесь: `archive.ts` нет в «Где в коде», но решает, кого убрать, только он. Список отдельный от `running`: Session из `running` нельзя убрать в архив руками, а её Node архив возвращает на Canvas. Сверка по id Node, а не Session: Node может называть другую session или ещё никакой.
+- Без него: worfy закрыли в пятницу посреди turn-а, открыли в понедельник, и Node ушёл в архив при первом чтении Layout. Ни chip-а, ни Ask, а запись с очередью удалялась.
+- Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
+- Риски и пробелы test-ов: Node с chip-ом сам больше не уходит никогда, только своей кнопкой Archive. Chip, за которым нет ни turn-а, ни очереди, Node не удерживает.
+
+## 11. Что сознательно не меняли
 
 - Правило часа, cap и unknown side effects (ADR-0108). Уточнено одно: отказавший старт в cap не считается.
 - Orchestrator с очередью, который не открылся: следующий старт отдаёт очередь без сообщения, как решено в тикете 183.
@@ -210,11 +228,12 @@ Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
 - Потерю самой картинки: это записанный предел.
 - `src/main/autopilot/` и `src/main/ipc/autopilot.ts`: Run-у ничего знать не нужно.
 
-## 11. Как проверено
+## 12. Как проверено
 
 - `test/contract/continuity.test.ts`: chip через несколько перезапусков, отказ старта, cap, очередь один раз, Session, в которую писали, в том числе в терминале, Node в архиве. `test/contract/continuity-order.test.ts`: два Project-а, crash после первой из трёх Session, настоящий продолженный Run. `test/unit/live-sessions.test.ts`: файл. `test/contract/app-orchestrators-pause.test.ts`: сборка приложения. Exit 0, с `--repeats 9` тоже.
 - Новые test-ы доработок на прежнем коде: 16 и 13 красных, exit 1.
 - 65 mutant-ов, все красные. Те, что сначала выжили, закрыты test-ами; одна лишняя строка кода убрана.
+- Последняя доработка: 7 новых test-ов красные на прежнем коде, 15 mutant-ов красные. `layout-archive.test.ts`, `archive-ticks.test.ts` и `main-archive-wiring.test.ts` проверяют архив и его сборку в приложении.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Настоящий crash приложения не проверялся.
 
 ## Проверить себя
@@ -229,7 +248,7 @@ Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
 
 ### 3. Почему `decided` вызывается только после последней записи Node?
 Ответ: у Orchestrator-а под Run-ом очередь человека стоит второй записью того же Node, и решение по первой убрало бы из файла обе.
-Строки: `src/main/agent/continuity.ts:713-726`
+Строки: `src/main/agent/continuity.ts:723-736`
 
 ### 4. Человек нажал Continue, Session приняла сообщение, но закрылась до очереди. Что останется в файле?
 Ответ: одна очередь, удержанная. Turn из записи убран: сообщение Session могла получить, и второй раз оно не уйдёт.
@@ -237,4 +256,8 @@ Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
 
 ### 5. Turn оборвался на `git push` без результата, а человек продолжил Session в терминале. Почему worfy не шлёт «продолжай»?
 Ответ: последний turn в transcript-е уже другой, и push в нём не виден. Поэтому сообщение новее последнего события worfy считается работой после перезапуска, и возвращается только очередь.
-Строки: `src/main/agent/continuity.ts:136-142`
+Строки: `src/main/agent/continuity.ts:137-143`
+
+### 6. Почему ждущие Node не добавлены в `running` архива?
+Ответ: `running` значит «Session живая». Тогда Archive руками был бы отклонён, а Node, убранный в архив раньше, вернулся бы на Canvas.
+Строки: `src/main/layout/archive.ts:643-647`
