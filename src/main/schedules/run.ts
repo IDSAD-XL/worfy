@@ -971,7 +971,7 @@ export class ScheduledRuns {
   private closeItem(schedule: Schedule, line: ScheduledRun): void {
     try {
       const kept = this.deps.now() - ATTENTION_KEEP_DAYS * 24 * 60 * 60_000
-      const waits = this.deps.store.history(schedule.id).some((each) => each.id !== line.id && each.outcome?.kind === 'needs-you' && (each.endedAt ?? 0) >= kept)
+      const waits = this.deps.store.history(schedule.id).some((each) => each.outcome?.kind === 'needs-you' && (each.endedAt ?? 0) >= kept)
       if (!waits) this.deps.attention.resolve(schedule.id, schedule.projectId)
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the Attention item of run ${line.id} was not closed`, error)
