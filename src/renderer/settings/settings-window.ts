@@ -37,7 +37,8 @@ export function openSettings(sectionId?: string): void {
 /**
  * Opens Health check: the Settings window on its Health section (worfy-auth-check ticket 04). The
  * button on the sidebar rail, the Command palette's "Health check" and the "Open Health check" links
- * of the features all come here.
+ * of the features all come here. It is the Health of this Machine, in a window on a Linked machine too:
+ * a feature that tells of a refusal of the Project's Machine uses OpenHealthCheck.tsx.
  */
 export function openHealthCheck(): void {
   openSettings('HealthSection')
