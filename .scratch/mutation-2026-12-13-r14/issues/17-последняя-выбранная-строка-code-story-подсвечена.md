@@ -1,7 +1,8 @@
 # 17 — последняя выбранная строка Code story подсвечена
 
 Type: task
-Status: open
+Status: done 2026-12-23T00:30Z
+PR: #3300
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S27-M11
 
@@ -38,9 +39,12 @@ selected lines…» (`test/unit/line-question.test.tsx:128`) выбирает с
       (`src/renderer/markdown/Markdown.tsx:249`) красный, без mutant-а — зелёный. Исполнитель ставит mutant в своём
       worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/line-question.test.tsx`), снимает mutant
       (`git checkout -- src/renderer/markdown/Markdown.tsx`) и записывает оба exit code как evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx` with the mutant exit 1, only the new test red; without it exit 0, 20 passed · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] Test выделяет строки, как мышь, и читает подсветку на экране; ни один существующий test не изменён; остальные
       test-ы файла, `test/unit/story-view.test.tsx` и `test/unit/markdown.test.tsx` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-view.test.tsx test/unit/markdown.test.tsx` 116 passed; only a new test added · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3297 · - - · 591a234b9e9b768eee6abbf4bc7a7bdb79850d3c
 
 ## Тесты
 
@@ -51,3 +55,9 @@ selected lines…» (`test/unit/line-question.test.tsx:128`) выбирает с
 
 - `src/renderer/markdown/Markdown.tsx` — `chosen` (`:249`), `data-selected` (`:256`).
 - `test/unit/line-question.test.tsx` — `atCodeStep` (`:76`), `selectLines` (`:83`), блок `:127`, образец `:128` (подсветка строки 11 на `:135`).
+
+## Итог
+
+Новый test «shows every line asked about as selected, the last one too, and a single line» в
+`test/unit/line-question.test.tsx`: после выделения 11–12 подсвечены ровно строки 11 и 12, после выделения одной
+строки 14 — ровно она. С mutant-ом S27-M11 красный только он. Код верен и сейчас, правки в `src/` нет.

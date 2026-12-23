@@ -27,13 +27,14 @@ ok() {
     pass=$((pass + 1))
     echo "ok   $1"
 }
+# bad <name> [<more>]: a failed check; <more> is what this check knows beyond the two parts every FAIL line has.
 bad() {
     fail=$((fail + 1))
     # On the FAIL line itself: a runner of these tests prints only the FAIL lines and the last 20 lines.
     local status="" said=""
     [ -n "${R:-}" ] && [ -d "$R" ] && status="$(git -C "$R" status --porcelain --untracked-files=all 2>&1 | head -5 | tr '\n' ' ')"
     [ -s "${T:-}/err" ] && said="$(head -c 300 "$T/err" | tr '\n' ' ')"
-    echo "FAIL $1 [status: ${status}] [stderr: ${said}]"
+    echo "FAIL $1${2:+ [$2]} [status: ${status}] [stderr: ${said}]"
     return 0
 }
 check() {
@@ -104,15 +105,31 @@ run() {
 }
 json_get() { node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]]; process.stdout.write(v===undefined?"undefined":v===null?"null":typeof v==="string"?v:JSON.stringify(v))' "$1"; }
 fp() { run "$SET" -C "$R" --field mode --field workflow.folder --read | json_get fingerprint; }
-mode_now() { run "$PROFILE" -C "$R" --field mode; }
 clean() { for d; do [ -z "$(git -C "$d" status --porcelain --untracked-files=all)" ] || return 1; done; }
 present() { for f; do [ -e "$f" ] || return 1; done; }
 absent() { for f; do [ ! -e "$f" ] || return 1; done; }
 count() { git -C "$1" rev-list --count HEAD; }
+# mode_is <name> <full|silent> [command…]: bin/profile answers that mode, and the command, when given, succeeds.
+# The FAIL line says what bin/profile answered, its exit code (128+N: ended by the signal N, of which bash says
+# nothing in a command substitution) and its stderr; [stderr: …] there is of the command before.
+mode_is() {
+    local name="$1" want="$2" got code rest=0 more
+    shift 2
+    got="$(run "$PROFILE" -C "$R" --field mode 2>"$T/mode-err")"
+    code=$?
+    if [ $# -gt 0 ]; then "$@" || rest=$?; fi
+    if [ "$got" = "$want" ] && [ "$rest" -eq 0 ]; then
+        ok "$name"
+        return 0
+    fi
+    more="profile answered '$(printf '%s' "$got" | head -c 100 | tr '\n' ' ')', exit $code, stderr '$(head -c 300 "$T/mode-err" | tr '\n' ' ')'"
+    [ $# -gt 0 ] && more="$more; $1: exit $rest"
+    bad "$name" "$more"
+}
 # back_to_full <label>: the project moved back to Full mode, so the next case starts as the first did.
 back_to_full() {
     run "$SET" -C "$R" --expect "$(fp)" --move full >/dev/null 2>"$T/err"
-    check "$1: moved back to Full mode" [ "$(mode_now)" = full ]
+    mode_is "$1: moved back to Full mode" full
 }
 
 # --- refusals of the Workflow folder's place ---------------------------------------------------------------
@@ -175,14 +192,14 @@ check "product/ already in the Workflow folder: exit 1" [ $? -eq 1 ]
 check "product/ already in the Workflow folder: the reason names it" grep -q "product is already in the Workflow folder" "$T/err"
 check "product/ already in the Workflow folder: their file untouched" [ "$(cat "$T/pre2/product/map.md")" = theirs ]
 check "the refusals: no commit in the repository" [ "$(git -C "$R" rev-parse HEAD)" = "$repo_head" ]
-check "the refusals: still Full mode" [ "$(mode_now)" = full ]
+mode_is "the refusals: still Full mode" full
 
 # --- a GIT_DIR inherited from a surrounding git hook --------------------------------------------------------------
 g -C "$R" remote add origin https://example.invalid/demo.git
 # (Its own repository's: one of another repository already stops bin/profile from finding the project.)
 GIT_DIR="$R/.git" PROFILE_SET_MOVE_FAIL_AT=copy run "$SET" -C "$R" --expect "$FP" --move silent >/dev/null 2>"$T/err"
 check "an inherited GIT_DIR: gh asked without it, the move went on to its failure at copy" grep -q "failed at copy" "$T/err"
-check "an inherited GIT_DIR: the repository clean, still Full mode" bash -c "[ -z \"\$(git -C '$R' status --porcelain --untracked-files=all)\" ] && [ \"\$1\" = full ]" _ "$(mode_now)"
+mode_is "an inherited GIT_DIR: the repository clean, still Full mode" full clean "$R"
 
 # --- the lock of a long move stays fresh ---------------------------------------------------------------------------
 # A move blocked longer than the lock's stale limit (gh slow to answer): another writer meanwhile finds the lock
@@ -217,13 +234,13 @@ for at in copy to-commit from-commit profile; do
     PROFILE_SET_MOVE_KILL_AT="$at" run "$SET" -C "$R" --expect "$FP" --move silent >/dev/null 2>"$T/err"
     check "killed at $at: exit 137" [ $? -eq 137 ]
     check "killed at $at: the marker left" present "$MARKER"
-    check "killed at $at: still Full mode" [ "$(mode_now)" = full ]
+    mode_is "killed at $at: still Full mode" full
     check "killed at $at: --read prints interrupted" [ "$(run "$SET" -C "$R" --field mode --field workflow.folder --read | json_get interrupted)" = true ]
     check "killed at $at: no lock left" absent "$HH/projects/demo/.profile-set.lock"
     out="$(run "$SET" -C "$R" --expect "$FP" --move silent 2>"$T/err")"
     check "killed at $at: the next move exits 0" [ $? -eq 0 ]
     check "killed at $at: the next move rolled it back first" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
-    check "killed at $at: Silent mode now" [ "$(mode_now)" = silent ]
+    mode_is "killed at $at: Silent mode now" silent
     check "killed at $at: the marker gone" absent "$MARKER"
     check "killed at $at: the files in the Workflow folder, once" present "$WF/HANDOFF.md" "$WF/plans/epic-a/spec.md" "$WF/.scratch/epic-a/issues/01-one.md"
     check "killed at $at: one commit more in the Workflow folder" [ "$(count "$WF")" -eq $((wf_before + 1)) ]
@@ -289,11 +306,12 @@ fi
 FP="$(fp)"
 PROFILE_SET_MOVE_KILL_AT=done run "$SET" -C "$R" --expect "$FP" --move silent >/dev/null 2>"$T/err"
 check "killed after the profile was written: exit 137" [ $? -eq 137 ]
-check "killed after the profile was written: Silent mode, the marker left" bash -c "[ \"\$1\" = silent ] && [ -e '$MARKER' ]" _ "$(mode_now)"
+mode_is "killed after the profile was written: Silent mode, the marker left" silent present "$MARKER"
 out="$(run "$SET" -C "$R" --expect "$(fp)" --move full 2>"$T/err")"
 check "killed after the profile was written: the next move exits 0" [ $? -eq 0 ]
 check "killed after the profile was written: closed, not rolled back" [ "$(json_get moved <<<"$out" | json_get recovered)" = finished ]
-check "killed after the profile was written: Full mode, the files back" bash -c "[ \"\$1\" = full ] && [ -e '$R/HANDOFF.md' ] && [ ! -e '$MARKER' ]" _ "$(mode_now)"
+files_back() { present "$R/HANDOFF.md" && absent "$MARKER"; }
+mode_is "killed after the profile was written: Full mode, the files back" full files_back
 
 # A side moved on since the kill: refused, the marker named and kept; put back by hand, the next move goes on.
 FP="$(fp)"
@@ -327,7 +345,7 @@ refused() {
     check "$label: the reason names it" grep -qF "$text" "$T/err"
     check "$label: what is left is on stdout" [ "$(json_get leftover <"$T/out")" != undefined ]
     check "$label: the marker kept" present "$MARKER"
-    check "$label: still Full mode" [ "$(mode_now)" = full ]
+    mode_is "$label: still Full mode" full
 }
 
 # recover_then_back <label>: the next move rolls the killed one back and moves; then back to Full mode.

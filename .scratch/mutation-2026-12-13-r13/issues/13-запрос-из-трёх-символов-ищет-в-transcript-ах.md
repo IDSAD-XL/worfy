@@ -1,7 +1,8 @@
 # 13 — запрос из трёх символов в Command palette ищет в transcript-ах
 
 Type: task
-Status: open
+Status: done 2026-12-23T00:30Z
+PR: #3300
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M6
 
@@ -39,8 +40,11 @@ transcript-ах, хотя main его принимает. Test-ы `test/unit/pal
       mutant в своём worktree, запускает test (`node scripts/vitest-electron.mjs test/unit/palette-transcripts.test.tsx`),
       снимает mutant (`git checkout -- src/renderer/palette/CommandPalette.tsx`) и записывает оба exit code как
       evidence.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-transcripts.test.tsx` with the mutant exit 1, only the new test red; without it exit 0, 12 passed · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-transcripts.test.tsx` exit 0; only a new test added · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3297 · - - · 591a234b9e9b768eee6abbf4bc7a7bdb79850d3c
 
 ## Тесты
 
@@ -51,3 +55,9 @@ transcript-ах, хотя main его принимает. Test-ы `test/unit/pal
 - `src/renderer/palette/CommandPalette.tsx` — `useTranscriptSearch` (`:297`, граница на `:300`), note «Searching…» (`:351`).
 - `src/shared/ipc/claude-home.ts` — `TRANSCRIPT_SEARCH` (`:325`), схема запроса (`:360`).
 - `test/unit/palette-transcripts.test.tsx` — `beforeEach` (`:33`), `open` (`:61`), `type` (`:66`), `wait` (`:67`), `note` (`:70`), блок `:72`.
+
+## Итог
+
+Новый test «searches a query of exactly 3 characters, the shortest main takes» в `test/unit/palette-transcripts.test.tsx`:
+набрано `jwt`, видно «Searching…», после паузы один вызов `claudeHome.search` с этим запросом. С mutant-ом S22-M6 красный
+только он. Код верен и сейчас, правки в `src/` нет.

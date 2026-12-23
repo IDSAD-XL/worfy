@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { maskText } from '../../src/shared/masking/engine'
+import { historyMaskers, MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
+import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
@@ -124,9 +125,10 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the table of a fork of a Session
     expect(await later.pruneWithoutHistory(() => Promise.resolve(false))).toEqual([copy])
   })
 
-  it('has the line for the model due until it was given, through a save too; the source’s has not', () => {
+  it('has the line for the model due until it was given, through a save too; the source’s, whose model had it, has not', () => {
     sourceTable()
     const store = at(NOW)
+    store.lineGiven(source)
     store.copyTable(source)(copy.id)
     store.saveTable(copy, store.table(copy))
     expect([at(NOW).lineDue(source), at(NOW).lineDue(copy)]).toEqual([false, true])
@@ -147,6 +149,83 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the table of a fork of a Session
     expect(readFileSync(file, 'utf8')).toContain('ofALaterVersion')
     at(NOW).copyTable(source)(copy.id)
     expect(at(NOW).table(copy).valueOf('‹EMAIL_1›')).toBe(EMAIL)
+  })
+})
+
+describe.each([CLAUDE_SESSION, CODEX_SESSION])('the line for the model of a Session of $vendor (worfy-polish ticket 306)', (session) => {
+  const CWD = '/projects/demo'
+  const settings = (): MaskingSettings => ({ level: 'secretsContacts' })
+  const store = (): MaskingStore => new MaskingStore(maskingFile(root))
+  const masker = (resume?: string): SessionMasker => new SessionMasker({ settings, store: store(), copiesDir: join(root, 'masked') }, session.vendor, CWD, resume)
+  /** What the driver gets for `text`, as Session.send gives it; its turn begins. */
+  const give = (of: SessionMasker, text: string, id: string | null = session.id): string => {
+    const given = of.forDriver(of.message(text, [], id).text, [], id)
+    of.turnBegan(id)
+    return given
+  }
+
+  it('is not due in a table a worfy without the field saved, nor once that table takes a new value', () => {
+    masker().paste(EMAIL, session.id)
+    const file = maskingFile(root)
+    const saved = z.object({ version: z.number(), secrets: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(file, 'utf8')))
+    const secrets = Object.fromEntries(
+      Object.entries(saved.secrets).map(([key, entry]) => {
+        const { lineDue, ...rest } = z.record(z.string(), z.unknown()).parse(JSON.parse(entry))
+        expect(lineDue).toBe(true)
+        return [key, JSON.stringify(rest)]
+      }),
+    )
+    writeFileSync(file, JSON.stringify({ ...saved, secrets }))
+    const old = masker(session.id)
+    expect(old.preview(`ask ${EMAIL}`, session.id)).toBe('ask ‹EMAIL_1›')
+    old.paste(OTHER_EMAIL, session.id)
+    const history = historyMaskers({ settings, store: store() }, CWD)(session)
+    history.text('clara.made-up@example.net')
+    history.save()
+    expect(give(old, `ask ${EMAIL}`)).toBe('ask ‹EMAIL_1›')
+    expect(give(masker(session.id), `ask ${EMAIL}`)).toBe('ask ‹EMAIL_1›')
+  })
+
+  it('is not due under the id the Session learns after its message had the line, and is when only a paste came before', () => {
+    const talked = masker()
+    expect(give(talked, `ask ${EMAIL}`, null)).toBe(`ask ‹EMAIL_1›\n\n${MODEL_LINE}`)
+    talked.rekey(session.id)
+    expect(give(masker(session.id), `ask ${EMAIL}`)).toBe('ask ‹EMAIL_1›')
+
+    const pasted = masker()
+    pasted.paste(EMAIL, null)
+    pasted.rekey('learned-later')
+    expect(give(masker('learned-later'), `ask ${EMAIL}`, 'learned-later')).toBe(`ask ‹EMAIL_1›\n\n${MODEL_LINE}`)
+  })
+
+  it('stays given when a masker or a history read made before it saves after it', () => {
+    const shared = store()
+    const one = (resume?: string): SessionMasker => new SessionMasker({ settings, store: shared, copiesDir: join(root, 'masked') }, session.vendor, CWD, resume)
+    const [first, second] = [one(), one(session.id)]
+    const history = historyMaskers({ settings, store: shared }, CWD)(session)
+    history.text(OTHER_EMAIL)
+    expect(give(second, `ask ${EMAIL}`)).toContain(MODEL_LINE)
+    history.save()
+    first.paste('clara.made-up@example.net', session.id)
+    expect(shared.lineDue(session)).toBe(false)
+  })
+
+  it('stays given when the process goes after the turn of its message began, whatever turn it never began then', () => {
+    const talked = masker()
+    expect(give(talked, `ask ${EMAIL}`)).toContain(MODEL_LINE)
+    talked.turnNeverBegan()
+    expect(give(talked, `ask ${EMAIL}`)).toBe('ask ‹EMAIL_1›')
+    expect(store().lineDue(session)).toBe(false)
+  })
+
+  it('is due when the history held only a placeholder of no value here', () => {
+    const history = historyMaskers({ settings, store: store() }, CWD)(session)
+    history.text('see ‹EMAIL_7›')
+    history.save()
+    expect(store().table(session).snapshot()).toEqual({ values: {}, foreign: ['‹EMAIL_7›'] })
+    const resumed = masker(session.id)
+    expect(give(resumed, 'what is ‹EMAIL_7›')).toBe(`what is ‹EMAIL_7›\n\n${MODEL_LINE}`)
+    expect(give(masker(session.id), 'what is ‹EMAIL_7›')).toBe('what is ‹EMAIL_7›')
   })
 })
 

@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
-import { SessionMasker } from '../../src/main/agent/session/masking'
+import { MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
 import { agentHandlers, MASKING_STAYS_HERE } from '../../src/main/ipc/agent'
@@ -1062,6 +1062,37 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       expect(JSON.stringify(linked)).toContain(placeholderOf(h.store, CODEX, KEY))
       expect(JSON.stringify(linked)).toContain(placeholderOf(h.store, CODEX, TOKEN))
       expect(realIn([await h.window('claudeHome.transcript', read)])).toEqual([KEY, EMAIL, TOKEN])
+    } finally {
+      await h.close()
+    }
+  })
+
+  it.each([
+    ['Claude Code', SESSION],
+    ['Codex', CODEX],
+  ])('a Session of %s without a table, read by a Linked machine and resumed here: its first message with a placeholder has the line for the model, the next one not (worfy-polish ticket 306)', async (_name, read) => {
+    const h = await history()
+    try {
+      // Masking was off when the Session ran: nothing was masked, and its model never had the line.
+      h.store.dropTable(read)
+      if (read === CODEX) await h.window('claudeHome.sessions', { projectRoot: repo })
+      await h.linked('claudeHome.transcript', { projectRoot: repo, sessionId: read.id })
+      const placeholder = placeholderOf(h.store, read, TOKEN)
+      expect(placeholder).toMatch(/^‹API_KEY_\d›$/)
+
+      // After a restart, as Session.send gives a message to the driver.
+      const resumed = () => new SessionMasker({ settings: () => ({ level: 'secrets' }), store: new MaskingStore(file), copiesDir: join(root, 'masked') }, read.vendor, repo, read.id)
+      const give = (masker: SessionMasker, text: string): string => {
+        const given = masker.forDriver(masker.message(text, [], read.id).text, [], read.id)
+        masker.turnBegan(read.id)
+        return given
+      }
+      const masker = resumed()
+      expect(masker.preview(`rotate ${TOKEN}`, read.id)).toBe(`rotate ${placeholder}\n\n${MODEL_LINE}`)
+      expect(give(masker, 'hello')).toBe('hello')
+      expect(give(masker, `rotate ${TOKEN}`)).toBe(`rotate ${placeholder}\n\n${MODEL_LINE}`)
+      expect(give(masker, `again ${TOKEN}`)).toBe(`again ${placeholder}`)
+      expect(give(resumed(), `again ${TOKEN}`)).toBe(`again ${placeholder}`)
     } finally {
       await h.close()
     }
