@@ -35,10 +35,12 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Test: после неудачной записи изменение попадает в файл без нового действия человека; timer не остаётся после выхода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 4259717ebb9ded7088a08f0f5a82649ce47fd71e
 - [ ] Test: снова открытый диалог после 502 говорит о неподтверждённом review.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/finish-review-dialog.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0; 27 mutants red · mac - · 8313836928807492b271a09ecb69846559fc036d
+  - evidence: test-run pass · `pnpm lint` exit 0; 41 mutants red · mac - · 4259717ebb9ded7088a08f0f5a82649ce47fd71e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -52,7 +54,7 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
   сохранённый комментарий; так же и для нового комментария. Edit другого комментария, открытый тем временем, не тронут.
 - **Submit.** Закрывает Review mode, только если открыт тот же PR. Toast показывается всегда.
 - **Незаписанное изменение.** worfy пишет его снова каждые 5 секунд, пока файл не запишется или пока worfy не выйдет. Сообщение теперь
-  «worfy tries again every 5 s, and when it quits», стоит до удачной записи и потом уходит само. Lock и интервал записей прежние.
+  «worfy tries again every 5 s, and when it quits», стоит до удачной записи и потом уходит само. Интервал записей прежний.
 - **Диалог Finish review.** Открытый во время Submit, после 502 он говорит «GitHub did not confirm the review» и показывает ушедшие тексты.
   Набранный с тех пор summary виден под ними; если GitHub потом отказал, он возвращается в поле.
 
@@ -60,3 +62,12 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
 `src/shared/ipc/pr-review.ts` (`DRAFT_RETRY_MS`).
 
 Проверено в jsdom и в contract test-ах, не в настоящем окне. Обновлён `docs/features/pr-inbox.md`. gate fast не запускался: полный run делает CI.
+
+После первого review исправлено:
+
+- **Lock.** Lock, который worfy создал на полном диске и не смог заполнить, сразу убирается: чтение черновика, следующая попытка и выход его не
+  ждут. EPERM и EACCES значат «занят», только когда `.lock` есть; иначе человек видит настоящую причину. То же в `harness/bin/pr-review-draft`.
+- **Причина.** В ней больше нет имени временного файла, поэтому в log она попадает один раз.
+- **Agent review.** Отметка `writing`, которая не записалась, снимается: review не началось, и позже она не появится.
+- **Popover** переходит на заново нарисованный блок своего комментария.
+- **Summary**, набранный, пока Submit шёл, после успеха не пропадает молча: toast говорит, что он не ушёл, и даёт **Copy it**.

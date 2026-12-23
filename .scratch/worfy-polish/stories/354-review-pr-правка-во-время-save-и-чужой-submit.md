@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 354 · PR: - · Language: ru
 
 ## 2. Save заканчивает только свой popover
 
-Code: `src/renderer/pr-review/review-comments.tsx:466-483` · key lines: 470, 471, 479, 483
+Code: `src/renderer/pr-review/review-comments.tsx:474-491` · key lines: 478, 479, 487, 491
 
 ```tsx
     const left = await save(open, input)
@@ -43,7 +43,7 @@ Code: `src/renderer/pr-review/review-comments.tsx:466-483` · key lines: 470, 47
 
 ## 3. Submit закрывает только свой Review mode
 
-Code: `src/renderer/pr-review/ReviewMode.tsx:320-331` · key lines: 320, 324, 331
+Code: `src/renderer/pr-review/ReviewMode.tsx:320-335` · key lines: 320, 324, 335
 
 ```tsx
     submitEnded()
@@ -56,6 +56,10 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:320-331` · key lines: 320, 324, 33
         ? `GitHub had this review of ${repo}#${number} already: it is marked submitted, nothing was posted again`
         : `Review sent to ${repo}#${number} · ${EVENT_WORDS[event]} · ${plural(posted, 'comment')}`
     showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: here && now.unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
+    if (since !== null) {
+      const copy = (): void => void globalThis.navigator?.clipboard?.writeText(since).catch((error: unknown) => console.error('[pr-review] copy failed', error))
+      showToast({ kind: 'action', key: `pr-review-summary:${repo}#${number}`, text: `The summary you typed since is not in the review of ${repo}#${number}`, actions: [{ label: 'Copy it', run: copy }] })
+    }
     refreshNow()
     if (here) endReviewMode()
 ```
@@ -68,7 +72,7 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:320-331` · key lines: 320, 324, 33
 
 ## 4. Незаписанное изменение пишется снова
 
-Code: `src/main/github/pr-review-draft.ts:685-702` · key lines: 688, 697, 702
+Code: `src/main/github/pr-review-draft.ts:735-752` · key lines: 738, 747, 752
 
 ```ts
   private writeIn(file: string, pending: Pending, wait: number): void {
@@ -85,8 +89,8 @@ Code: `src/main/github/pr-review-draft.ts:685-702` · key lines: 688, 697, 702
     // Written after all, discarded, or worfy quit meanwhile (flushSync): nothing waits.
     if (this.pending.get(file) !== pending) return
     const retry = this.options.retryMs ?? DRAFT_RETRY_MS
-    const problem = `The review draft is not written yet: ${messageOf(error)}. worfy tries again every ${retry / 1000} s, and when it quits`
-    if (pending.problem !== problem) this.warn(`[pr-review] ${file} was not written: ${messageOf(error)}`)
+    const problem = `The review draft is not written yet: ${reasonOf(error)}. worfy tries again every ${retry / 1000} s, and when it quits`
+    if (pending.problem !== problem) this.warn(`[pr-review] ${file} was not written: ${reasonOf(error)}`)
     pending.problem = problem
     this.writeIn(file, pending, retry)
 ```
@@ -118,7 +122,7 @@ Code: `src/main/github/pr-review-submit.ts:357-362` · key lines: 360
 
 ## 6. Открытый диалог видит конец Submit
 
-Code: `src/renderer/pr-review/FinishReviewDialog.tsx:109-116` · key lines: 109, 112, 113
+Code: `src/renderer/pr-review/FinishReviewDialog.tsx:110-117` · key lines: 110, 113, 114
 
 ```tsx
   if (!sending && current?.state === 'draft' && submitPending(current) !== opened.unfinished) {
@@ -137,27 +141,69 @@ Code: `src/renderer/pr-review/FinishReviewDialog.tsx:109-116` · key lines: 109,
 - Требование: [Что делаем](../issues/354-review-pr-правка-во-время-save-и-чужой-submit.md#что-делаем)
 - Риски и пробелы test-ов: набранный summary виден отдельным блоком под запертым; вид блока в окне не проверялся.
 
-## 7. Что сознательно не меняли
+## 7. Неудачная запись не оставляет lock
 
-- Lock и интервал записей прежние. `changeNow` без options значит то же, что раньше: изменение взято и ждёт.
+Code: `src/main/github/pr-review-draft.ts:363-391` · key lines: 368, 372, 386
+
+```ts
+function lockTries(file: string): () => boolean {
+  let refused = 0
+  return () => {
+    let lock: number | null = null
+    try {
+      lock = openSync(lockOf(file), 'wx')
+    } catch (error) {
+      if (!BUSY.has(codeOf(error) ?? '')) throw error
+      refused = codeOf(error) !== 'EEXIST' && !lockThere(file) ? refused + 1 : 0
+      if (refused >= REFUSED_TRIES) throw error
+    }
+    if (lock === null) {
+      removeStale(file, Date.now())
+      return false
+    }
+    try {
+      try {
+        writeFileSync(lock, `${process.pid}\n`)
+      } finally {
+        closeSync(lock)
+      }
+    } catch (error) {
+      // Ours and empty (a full disk): left there, it would hold every writer until it goes stale.
+      removeFile(lockOf(file))
+      throw error
+    }
+    return true
+  }
+}
+```
+
+- Что делает: убирает созданный нами lock, если его текст не записался. EPERM и EACCES считает чужим lock-ом, только когда `.lock` есть.
+- Почему здесь: повтор записи встречает lock снова и снова; тот же код исправлен в `harness/bin/pr-review-draft`.
+- Без него: на полном диске каждая попытка ждала бы, пока пустой lock устареет, и держала чтение черновика и выход из worfy.
+- Требование: [Что делаем](../issues/354-review-pr-правка-во-время-save-и-чужой-submit.md#что-делаем)
+- Риски и пробелы test-ов: отказы диска и Windows подставлены в `openSync` и `writeFileSync`, настоящего полного диска не было.
+
+## 8. Что сознательно не меняли
+
+- Интервал записей и правило устаревшего lock-а прежние. `changeNow` без options значит то же, что раньше: изменение взято и ждёт.
 - `pr-review-agent.ts` и `src/main/ipc/pr-review.ts` не тронуты.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - На коде тикета 348 новые test-ы красные: 15 красных, exit 1. На новом коде — exit 0, с `--repeats 9` тоже.
-- 27 mutant-ов красные. Один сначала выжил, test дополнен.
+- 41 mutant красный (27 и 14 после review). Один сначала выжил, test дополнен.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. e2e и настоящее окно не запускались.
 
 ## Проверить себя
 
 ### 1. Человек нажал Save, потом Cancel и открыл Edit другого комментария. Что сделает ответ на Save?
 Ответ: ничего: `was` другой, и комментарий в `editing` другой, поэтому popover остаётся как есть.
-Строки: `src/renderer/pr-review/review-comments.tsx:466-483`
+Строки: `src/renderer/pr-review/review-comments.tsx:474-491`
 
 ### 2. worfy выходит, пока запись идёт, и она не удалась. Останется ли timer?
 Ответ: нет: `flushSync` записал изменения сам и поставил `ended`, поэтому `writeIn` ничего не ставит.
-Строки: `src/main/github/pr-review-draft.ts:685-702`
+Строки: `src/main/github/pr-review-draft.ts:735-752`
 
 ### 3. Почему диалог не меняется, пока его собственный Submit идёт?
 Ответ: main ставит отметку раньше ответа GitHub. Без проверки `sending` диалог назвал бы неподтверждённым Submit, который ещё идёт.
-Строки: `src/renderer/pr-review/FinishReviewDialog.tsx:109-116`
+Строки: `src/renderer/pr-review/FinishReviewDialog.tsx:110-117`
