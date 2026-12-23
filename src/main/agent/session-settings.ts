@@ -25,6 +25,7 @@ import { EFFORT_LEVELS, readSettings, sessionSettingsSchema, type SessionSetting
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionKind } from '../../shared/ipc/sessions'
 import type { SessionAccount } from '../../shared/vendors/account'
+import type { MaskedNode } from '../masking/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import type { LaunchApproval } from './auto-approve/run-approval'
 
@@ -68,6 +69,11 @@ export interface SessionLaunch {
    * never under the Project's account of the moment. Absent: the caller records none (a Session of before the ticket).
    */
   account?: SessionAccount
+  /**
+   * The Node the Session runs on: its Masking takes over the table of the Node's last Session, whose placeholders the
+   * Node's draft and queue hold (worfy-polish ticket 308). Absent: the Session is on no Node.
+   */
+  node?: MaskedNode
 }
 
 /** A Session the user started, or one they can answer: the default. */

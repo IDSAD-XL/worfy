@@ -22,8 +22,10 @@ import { messageHabits } from '../../shared/habits'
 import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/categories'
 import type { MaskingSettings } from '../../shared/masking/engine'
 import { DEFAULT_MASKING } from '../../shared/projects/action-templates'
+import { isArchived } from '../../shared/layout/types'
 import { appHabitStore, type HabitStore } from '../habits/store'
-import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskingStore } from '../masking/store'
+import { layoutStore } from '../layout/store'
+import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskedNode, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd, projectOfFolder } from '../projects/project-of-folder'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
@@ -164,11 +166,15 @@ export function appSessionHabits(): SessionHabits {
   return sessionHabitsOf(() => projectStore().list(), { list: (projectId) => appHabitStore().list(projectId) })
 }
 
+/** Whether the Node may have a draft: it is on the Canvas, not archived. Throws for a Project that is not in the list. */
+const onCanvas = ({ projectId, nodeId }: MaskedNode): boolean => layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId && !isArchived(node))
+
 /**
  * Drops the Masking tables of Sessions whose history is gone (worfy-prompt-privacy ticket 04, advisor's decision 2):
  * once, as the registry is made. The history is looked for in every Claude Code and Codex folder of the Machine
  * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
- * Never throws: a prune that fails keeps every table till the next start.
+ * The last table of a Node on the Canvas stays without history too: the Node's draft may hold its placeholders
+ * (worfy-polish ticket 308). Never throws: a prune that fails keeps every table till the next start.
  */
 export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
   try {
@@ -178,7 +184,7 @@ export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithout
       return
     }
     const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
-    await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders))
+    await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders), onCanvas)
   } catch (error) {
     console.warn('[masking] could not prune the tables of Sessions without history', error)
   }

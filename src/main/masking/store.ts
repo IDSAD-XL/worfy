@@ -15,6 +15,11 @@
 // - «Fork from here» gives the copy a table of its own (copyTable, worfy-polish ticket 304): the source's whole one, also
 //   when the copy ends at an earlier message, so no number of the source is given out again. It is saved anew, so
 //   FRESH_MS counts from the fork, and from then on neither table changes the other.
+// - `node:<project id>/<node id>` — the Session with a table that ran last on a Node (worfy-polish ticket 308). The draft
+//   of an input field and a queue belong to the Node and hold placeholders, so the Node's next Session takes that
+//   table over (SessionMasker). The pointer also finds the table of a Session that had no turn yet, whose id the Node
+//   does not keep. main does not know which Nodes have a draft: the table a Node names is kept without history
+//   too, while the Node is on the Canvas; one deleted or archived has lost its drafts (dropGoneDrafts in the renderer).
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -30,11 +35,18 @@ export interface MaskedSession {
   id: string
 }
 
+/** A Node of a Project's Layout: what a Session's drafts and queue stay with when another Session comes to it. */
+export interface MaskedNode {
+  projectId: string
+  nodeId: string
+}
+
 /** How long a newly saved table is kept whatever its history says. */
 export const FRESH_MS = 60 * 60_000
 
 const TABLE = 'table:'
 const WORDS = 'words:'
+const NODE = 'node:'
 
 const tableSchema = z.object({
   version: z.literal(1),
@@ -46,6 +58,7 @@ const tableSchema = z.object({
   lineDue: z.boolean().optional(),
 })
 const wordsSchema = z.array(z.string())
+const pointerSchema = z.object({ vendor: vendorIdSchema, id: z.string().min(1) })
 
 /** The store file in worfy's data folder `root`: <root>/masking/store.json. */
 export function maskingFile(root: string = dataRoot()): string {
@@ -66,6 +79,13 @@ export function appMaskingStore(): MaskingStore {
 }
 
 const tableKey = (session: MaskedSession): string => `${TABLE}${session.vendor}:${session.id}`
+
+const nodeKey = (node: MaskedNode): string => `${NODE}${node.projectId}/${node.nodeId}`
+
+function nodeOf(key: string): MaskedNode {
+  const slash = key.indexOf('/')
+  return { projectId: key.slice(NODE.length, slash), nodeId: key.slice(slash + 1) }
+}
 
 function sessionOf(key: string): MaskedSession | null {
   if (!key.startsWith(TABLE)) return null
@@ -136,6 +156,17 @@ export class MaskingStore {
     return (copyId) => this.write({ vendor: from.vendor, id: copyId }, PlaceholderTable.restore(saved), true)
   }
 
+  /** The Session with a table that ran last on `node`; null when none has. */
+  sessionOfNode(node: MaskedNode): MaskedSession | null {
+    return parsed(this.secrets.get(nodeKey(node)), pointerSchema) ?? null
+  }
+
+  /** `session`, which has a table, is the last one on `node` now. */
+  noteNode(node: MaskedNode, session: MaskedSession): void {
+    const pointer = JSON.stringify({ vendor: session.vendor, id: session.id })
+    if (this.secrets.get(nodeKey(node)) !== pointer) this.secrets.set(nodeKey(node), pointer)
+  }
+
   /** Drops the table of a fork that came to nothing. */
   dropTable(session: MaskedSession): void {
     this.secrets.delete(tableKey(session))
@@ -172,10 +203,11 @@ export class MaskingStore {
   }
 
   /**
-   * Drops the table of each Session `hasHistory` answers false for, saved more than FRESH_MS ago; a check that
-   * rejects keeps its table. Answers the Sessions dropped.
+   * Drops the table of each Session `hasHistory` answers false for, saved more than FRESH_MS ago, but for the last
+   * Session of a Node `stays` answers true for: a draft there may hold its placeholders. A check that rejects or throws
+   * keeps the table. Answers the Sessions dropped.
    */
-  async pruneWithoutHistory(hasHistory: (session: MaskedSession) => Promise<boolean>): Promise<MaskedSession[]> {
+  async pruneWithoutHistory(hasHistory: (session: MaskedSession) => Promise<boolean>, stays: (node: MaskedNode) => boolean = () => true): Promise<MaskedSession[]> {
     const dropped: MaskedSession[] = []
     for (const key of this.secrets.keys()) {
       const session = sessionOf(key)
@@ -188,11 +220,33 @@ export class MaskingStore {
       } catch {
         continue
       }
-      if (left) continue
+      // Asked after the wait: a Session may have come to a Node meanwhile.
+      const nodes = this.nodesOf(session)
+      if (left || nodes.some((node) => staysOrUnknown(stays, node))) continue
+      for (const node of nodes) this.secrets.delete(nodeKey(node))
       this.secrets.delete(key)
       dropped.push(session)
     }
     return dropped
+  }
+
+  /** The Nodes whose last Session with a table is `session`. */
+  private nodesOf(session: MaskedSession): MaskedNode[] {
+    return this.secrets.keys().flatMap((key) => {
+      if (!key.startsWith(NODE)) return []
+      const node = nodeOf(key)
+      const last = this.sessionOfNode(node)
+      return last?.vendor === session.vendor && last.id === session.id ? [node] : []
+    })
+  }
+}
+
+/** `stays(node)`; true when it cannot tell, as for a Node of a Project out of the list: its drafts are there if it comes back. */
+function staysOrUnknown(stays: (node: MaskedNode) => boolean, node: MaskedNode): boolean {
+  try {
+    return stays(node)
+  } catch {
+    return true
   }
 }
 

@@ -215,6 +215,8 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
     await h.orchestrators.newConversation(PROJECT)
     const next = h.orchestrator()
     expect(next).not.toBe(first)
+    // In the store from the start: a Linked machine that reads the Session's history masks by the same table.
+    expect(h.store.table({ vendor, id: next.id }).snapshot().values).toEqual({ '‹EMAIL_1›': ALICE })
     expect(shown(next)).toEqual({ '‹EMAIL_1›': ALICE })
     expect(paste(next, `and to ${BOB}`)).toBe('and to ‹EMAIL_2›')
     // Send as is: the model gets the value the field showed, and the other one stays hidden.
@@ -229,11 +231,15 @@ describe.each(['claude', 'codex'] as const)('the next Session of a Node, on %s',
   it('a draft passes a Session nothing was masked in', async () => {
     const h = app(vendor)
     await h.orchestrators.open(PROJECT)
-    const draft = paste(h.orchestrator(), `write to ${ALICE}`)
+    const first = h.orchestrator()
+    const draft = paste(first, `write to ${ALICE}`)
+    // Codex names the Session with its first turn: what comes after it goes over too.
+    await h.turn(first, () => first.send('hello, nothing hidden here'))
+    expect(paste(first, CAROL)).toBe('‹EMAIL_2›')
     await h.orchestrators.newConversation(PROJECT)
     await h.orchestrators.newConversation(PROJECT)
     const third = h.orchestrator()
-    expect(paste(third, BOB)).toBe('‹EMAIL_2›')
+    expect(paste(third, BOB)).toBe('‹EMAIL_3›')
     expect(await h.turn(third, () => third.send(draft, [], { reveal: ['‹EMAIL_1›'] }))).toBe(`write to ${ALICE}`)
   })
 

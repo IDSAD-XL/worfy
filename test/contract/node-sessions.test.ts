@@ -533,13 +533,16 @@ describe('the kind of a Session (worfy-product-session ticket 01)', () => {
   /** The SessionLaunch of each registry.start, in order. */
   const launches = (start: { mock: { calls: unknown[][] } }): unknown[] => start.mock.calls.map((call) => call[4])
 
+  /** The Node every launch names, for its Masking (worfy-polish ticket 308). */
+  const on = (nodeId: string) => ({ node: { projectId: PROJECT, nodeId } })
+
   it('New session of kind product makes a Node whose data and view carry the kind, and launches the Session with it', async () => {
     const h = harness()
     const start = vi.spyOn(h.registry, 'start')
     const created = await h.sessions.open(PROJECT, undefined, 'product')
     expect(created).toMatchObject({ kind: 'product', vendor: 'claude' })
     expect(h.node(created.nodeId).data).toStrictEqual({ origin: 'worfy', vendor: 'claude', kind: 'product' })
-    expect(launches(start)).toStrictEqual([{ unattended: false, kind: 'product' }])
+    expect(launches(start)).toStrictEqual([{ unattended: false, kind: 'product', ...on(created.nodeId) }])
     await h.until(created.nodeId, 'idle')
     expect(h.view(created.nodeId).kind).toBe('product')
 
@@ -556,7 +559,7 @@ describe('the kind of a Session (worfy-product-session ticket 01)', () => {
     const started = await h.sessions.start(PROJECT, 'product-1')
     expect(started).toMatchObject({ nodeId: 'product-1', kind: 'product', sdkSessionId: FINISHED })
     expect(h.requests).toMatchObject([{ resume: FINISHED, cwd: repo }])
-    expect(launches(start)).toStrictEqual([{ unattended: false, kind: 'product' }])
+    expect(launches(start)).toStrictEqual([{ unattended: false, kind: 'product', ...on('product-1') }])
     await h.until('product-1', 'idle')
     h.sessions.close('product-1')
 
@@ -565,8 +568,8 @@ describe('the kind of a Session (worfy-product-session ticket 01)', () => {
     const resumed = await h.sessions.resume(PROJECT, FINISHED)
     expect(resumed).toMatchObject({ nodeId: 'product-1', kind: 'product' })
     expect(launches(start)).toStrictEqual([
-      { unattended: false, kind: 'product' },
-      { unattended: false, kind: 'product' },
+      { unattended: false, kind: 'product', ...on('product-1') },
+      { unattended: false, kind: 'product', ...on('product-1') },
     ])
     expect(h.node('product-1').data).toStrictEqual({ origin: 'worfy', vendor: 'claude', kind: 'product', sessionId: FINISHED })
   })
@@ -616,7 +619,10 @@ describe('the kind of a Session (worfy-product-session ticket 01)', () => {
     const created = await h.sessions.open(PROJECT)
     expect(created).not.toHaveProperty('kind')
     expect(h.node(created.nodeId).data).toStrictEqual({ origin: 'worfy', vendor: 'claude' })
-    expect(launches(start)).toStrictEqual([undefined, undefined])
+    expect(launches(start)).toStrictEqual([
+      { unattended: false, ...on('old') },
+      { unattended: false, ...on(created.nodeId) },
+    ])
     // The data of a Node of an older build reads as before.
     expect(worfySessionNodeDataSchema.parse({ origin: 'worfy', sessionId: FINISHED })).toStrictEqual({ origin: 'worfy', sessionId: FINISHED })
   })
