@@ -206,7 +206,9 @@ notification; no answer within 60 minutes refuses them. On Codex the Harness gua
 ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
 A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
 "Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
-before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason.
+before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason. A run that ends without a
+person, Error or Timed out, closes the Attention item of its request; while an earlier run of the last 14 days ended
+Needs you, the open items of the Schedule stay.
 
 **Background tasks hold the run.** When a turn ends while the Session still has live background tasks (a Subagent or a
 command the agent did not wait for), the run goes on, after an error too: worfy waits for the tasks and for the turn

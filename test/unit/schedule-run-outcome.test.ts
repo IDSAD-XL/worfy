@@ -169,6 +169,7 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
   const deps: ScheduledRunDeps = {
     store: {
       get: () => current,
+      history: () => [...lines].reverse(),
       putRun: (_id, line) => {
         const index = lines.findIndex((each) => each.id === line.id)
         if (index === -1) lines.push(line)
@@ -276,9 +277,9 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     // The Session withdraws the requests right after the `result` (Session.onEvent).
     const open = (): RunWatch => {
       const watch = new RunWatch('Claude Code', () => PLANNED)
-      for (const event of [tasks('t1'), parked('r1')]) watch.take(event)
+      for (const event of [tasks('t1'), parked('r1'), state('needs_permission')]) watch.take(event)
       expect(watch.take(result())).toEqual([])
-      for (const event of [resolved('r1', 'cancelled'), state('idle')]) expect(watch.take(event)).toEqual([])
+      for (const event of [resolved('r1', 'cancelled'), state('busy'), state('idle')]) expect(watch.take(event)).toEqual([])
       expect(watch.take(tasks())).toEqual([])
       expect(watch.turnDue).toBe(true)
       return watch
@@ -287,6 +288,31 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     const next = open()
     next.take(state('busy'))
     expect(next.take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+  })
+
+  it('a request still in park at the clean end of a turn is Needs you; at a failure the failure stands, at an Interrupt the Interrupt', () => {
+    const open = (): RunWatch => {
+      const watch = new RunWatch('Claude Code', () => PLANNED)
+      for (const event of [parked('r1'), state('needs_permission')]) watch.take(event)
+      return watch
+    }
+    expect(open().take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+    expect(open().take(result({ isError: true, error: 'API Error: 500' }))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 500' } }])
+    expect(open().take(result({ interrupted: true }))).toEqual(needsYou('its turn was interrupted'))
+    const answered = open()
+    for (const event of [resolved('r1', 'allow'), state('busy')]) answered.take(event)
+    expect(answered.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('a request put in park between the turns and answered there holds nothing: the turn after it is judged by its own end', () => {
+    const watch = new RunWatch('Claude Code', () => PLANNED)
+    for (const event of [tasks('t1'), result(), state('idle'), parked('r1')]) watch.take(event)
+    expect(watch.take(resolved('r1', 'allow'))).toEqual([{ kind: 'answered' }])
+    watch.take(tasks())
+    expect(watch.turnDue).toBe(true)
+    watch.take(state('busy'))
+    expect(watch.turnDue).toBe(false)
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
   })
 
   it('a turn a task ended in is not the end: the turn the end of the task starts may come yet', () => {
@@ -576,6 +602,56 @@ describe('ScheduledRuns: one run', () => {
     h.session.emit(result())
     expect((await ended).outcome).toEqual({ kind: 'done' })
     expect(h.notes).toHaveLength(1)
+  })
+
+  describe('the Attention item of a request in park when the run ends without a person', () => {
+    const failed = result({ isError: true, error: 'API Error: 500' })
+    /** A run with a request in park that ends by `end`; `before`: the lines its Schedule has. */
+    const endedWith = async (end: AgentEvent[] | 'timeout', ...before: ScheduledRun[]): Promise<Harness> => {
+      const h = harness()
+      h.lines.push(...before)
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(parked('r1'))
+      if (end === 'timeout') await h.runs.timeOut(SCHEDULE_ID)
+      else for (const event of end) h.session.emit(event)
+      await ended
+      return h
+    }
+    const earlier = (outcome: ScheduledRun['outcome'], endedAt: number): ScheduledRun => ({ id: 'earlier', plannedAt: endedAt, kind: 'scheduled', startedAt: endedAt, endedAt, outcome, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
+    const DAY = 24 * HOUR
+
+    it.each([
+      ['withdrawn, and the turn failed after that', [resolved('r1', 'cancelled'), failed], 'error'],
+      ['open as the turn failed', [failed], 'error'],
+      ['open at the 2 hours', 'timeout', 'timed-out'],
+    ] as const)('%s: it closes', async (_name, end, kind) => {
+      const h = await endedWith(end === 'timeout' ? end : [...end])
+      expect(h.lines.at(-1)?.outcome?.kind).toBe(kind)
+      expect(h.items).toHaveLength(1)
+      expect(h.resolvedItems).toEqual([SCHEDULE_ID])
+    })
+
+    it('open at a clean end: Needs you, whose own item stays', async () => {
+      const h = await endedWith([result()])
+      expect(h.lines.at(-1)).toMatchObject({ outcome: { kind: 'needs-you', reason: 'Bash stopped waiting before you answered' }, worktree: WORKTREE })
+      expect(h.items.at(-1)?.text).toBe('Nightly audit needs you: Bash stopped waiting before you answered')
+      expect(h.resolvedItems).toEqual([])
+      expect(h.removed).toEqual([])
+    })
+
+    it('it stays with the item of an earlier run that ended Needs you, as long as that one is kept', async () => {
+      expect((await endedWith([failed], earlier({ kind: 'needs-you', reason: 'its turn was interrupted' }, PLANNED - 14 * DAY))).resolvedItems).toEqual([])
+      expect((await endedWith([failed], earlier({ kind: 'needs-you', reason: 'its turn was interrupted' }, PLANNED - 14 * DAY - 1))).resolvedItems).toEqual([SCHEDULE_ID])
+      expect((await endedWith([failed], earlier({ kind: 'done' }, PLANNED - DAY))).resolvedItems).toEqual([SCHEDULE_ID])
+    })
+
+    it('a run that raised none closes none', async () => {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      h.session.emit(failed)
+      await ended
+      expect(h.resolvedItems).toEqual([])
+    })
   })
 
   it('an error of the turn is Error with a notification and no item', async () => {

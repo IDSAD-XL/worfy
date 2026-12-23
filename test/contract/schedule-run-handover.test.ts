@@ -122,8 +122,16 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
   const releases = new FakeReleases()
   const log = join(scratch, 'codex.log')
   // The hooks Claude Code gets of worfy's, the push hook of the run among them, run by the fake agent.
-  const preToolUse: NonNullable<Parameters<typeof fakeQueryFactory>[0]['preToolUse']> = (request) =>
-    Promise.resolve(fakePreToolUse(sessionOptions({ cwd: request.cwd, env: {}, runtime, unattended: request.unattended === true, ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }) }).hooks))
+  let hooks: ReturnType<typeof fakePreToolUse>
+  const preToolUse: NonNullable<Parameters<typeof fakeQueryFactory>[0]['preToolUse']> = (request) => {
+    hooks = fakePreToolUse(sessionOptions({ cwd: request.cwd, env: {}, runtime, unattended: request.unattended === true, ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }) }).hooks)
+    return Promise.resolve(hooks)
+  }
+  /** A `git push` of a background Subagent, beside the messages of the script: it waits in park. */
+  const pushOfSubagent = async (): Promise<void> => {
+    void hooks?.({ toolName: 'Bash', toolUseId: 'toolu_sub_push', input: { command: 'git push -u origin HEAD' }, cwd: worktree }, new AbortController().signal)
+    await vi.waitFor(() => expect(events.some((event) => event.type === 'permission_request' && event.parked !== undefined)).toBe(true), { timeout: WAIT_MS })
+  }
   const claude = claudeSessions(fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), releases, preToolUse }))
   const codex = codexSessions(() =>
     Promise.resolve({
@@ -168,7 +176,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
   }
   const schedule = scheduleOf(vendor)
   const runs = new ScheduledRuns({
-    store: { get: () => schedule, putRun: () => undefined, pause: () => schedule, dropConsent: () => schedule },
+    store: { get: () => schedule, history: () => [], putRun: () => undefined, pause: () => schedule, dropConsent: () => schedule },
     project: () => ({ name: 'demo', root: join(scratch, 'repo') }),
     model: (each) => Promise.resolve(each.model),
     consentHolds: () => true,
@@ -213,7 +221,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
       .map((line) => JSON.parse(line) as { method?: string; params?: never })
       .filter((message) => message.method === 'turn/start')
       .map((message) => message.params as never)
-  return { runs, ended: started.ended, session, events, results, calls, releases, removed, codexTurns, pickAsk, policyClosed: () => policyClosed }
+  return { runs, ended: started.ended, session, events, results, calls, releases, removed, codexTurns, pickAsk, pushOfSubagent, policyClosed: () => policyClosed }
 }
 
 type World = Awaited<ReturnType<typeof startRun>>
@@ -284,6 +292,25 @@ describe('a scheduled run whose agent left background tasks', () => {
     expect(world.results()).toHaveLength(2)
     expect(world.removed).toEqual([worktree])
   })
+
+  for (const background of [true, false]) {
+    it(`a push of a Subagent in park over the clean end of the turn, ${background ? 'its task alive' : 'no background task told of'}: Needs you with the true reason`, async () => {
+      const first = backgroundTurn()
+      const end = first.findIndex((line) => line.includes('"type": "result"'))
+      const turn = [...first.slice(0, end), '{"fake": "wait_release", "name": "end"}', first[end]!].filter((line) => background || !line.includes('"task_impl_'))
+      const world = await startRun('claude', 'parked-over-the-end', { lines: [...turn, '{"fake": "wait_release", "name": "tasks"}', NO_TASKS, '{"fake": "wait_message"}'], tasksGraceMs: 20 })
+      await vi.waitFor(() => expect(world.events.some((event) => event.type === (background ? 'background_tasks' : 'init'))).toBe(true), { timeout: WAIT_MS })
+      await world.pushOfSubagent()
+      world.releases.release('end')
+      await resultsCome(world, 1)
+      await settle()
+      const told = world.events.slice(world.events.findIndex((event) => event.type === 'result')).flatMap((event) => (event.type === 'state' ? [event.state] : event.type === 'result' || event.type === 'permission_resolved' ? [event.type] : []))
+      expect(told).toEqual(['result', 'permission_resolved', 'busy', 'idle'])
+      expect(world.runs.running(SCHEDULE_ID)).toBe(background)
+      world.releases.release('tasks')
+      await expectHandedOver(world, 'Bash stopped waiting before you answered')
+    })
+  }
 
   it('a task that never ends runs into the limit: Timed out, and the Session closes with it', async () => {
     const world = await startRun('claude', 'autopilot-background', { tasksGraceMs: 1 })

@@ -63,6 +63,7 @@ import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import type { SessionLaunch } from '../agent/session-settings'
+import { ATTENTION_KEEP_DAYS } from '../assistant/core/attention-core'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_VARIABLE } from '../vendors/session'
@@ -350,8 +351,8 @@ export class RunWatch {
   /** The live background tasks and the messages in the queue, as the Session last listed them. */
   private tasks = 0
   private queued = 0
-  /** Whether a turn runs — the run is watched from its first message on — and whether a background task ended since it began. */
-  private inTurn = true
+  /** Whether the Session stands at a request, and whether a background task ended since the turn began. */
+  private asking = false
   private taskEnded = false
   /** How the last turn ended, while its background tasks hold the run; null once another turn starts. */
   private kept: RunOutcome | null = null
@@ -405,7 +406,6 @@ export class RunWatch {
         this.needs ??= WROTE
         return this.end({ kind: 'done' })
       case 'result': {
-        this.inTurn = false
         if (event.interrupted) this.needs ??= INTERRUPTED
         const outcome: RunOutcome = event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
@@ -414,12 +414,12 @@ export class RunWatch {
         return []
       }
       case 'state':
-        // `busy` after a request in the same turn is no new turn.
-        if (event.state === 'busy' && !this.inTurn) {
-          this.inTurn = true
+        // `busy` after a request is no new turn: the end of a turn withdraws its requests, and `busy` comes after its `result`.
+        if (event.state === 'busy' && !this.asking) {
           this.taskEnded = false
           this.kept = null
         }
+        this.asking = event.state === 'needs_permission'
         if (event.state === 'error') return this.end({ kind: 'error', reason: event.error ?? 'The Session stopped with an error' })
         if (event.state !== 'closed') return []
         // Nobody can go on in a closed Session, whatever its queue holds.
@@ -444,6 +444,8 @@ export class RunWatch {
 
   private end(outcome: RunOutcome): RunSignal[] {
     this.ended = true
+    // A request still in park ends with the run, unanswered: the Session withdraws it right after the `result`.
+    for (const { tool } of this.parked.values()) this.withdrawn ??= tool
     // A message still in the queue would close with the Session; the failure it waits behind stays in the history.
     if (!this.needsPerson(outcome) && this.queued > 0) this.needs = outcome.kind === 'error' ? `${WROTE}, and its turn failed: ${outcome.reason}` : WROTE
     return [{ kind: 'end', outcome: this.needs === null ? outcome : { kind: 'needs-you', reason: this.needs } }]
@@ -571,7 +573,7 @@ export interface RunSession {
 export type RunResume = (launch: SessionLaunch) => Promise<RunSession>
 
 export interface ScheduledRunDeps {
-  store: Pick<ScheduleStore, 'get' | 'putRun' | 'pause' | 'dropConsent'>
+  store: Pick<ScheduleStore, 'get' | 'history' | 'putRun' | 'pause' | 'dropConsent'>
   /** The Project of this Machine; null when it is not in worfy's list. */
   project(projectId: string): RunProject | null
   /** The exact model a run of `schedule` gets now (its alias resolved where the Vendor tells); null: not offered. */
@@ -902,6 +904,7 @@ export class ScheduledRuns {
       if (run.project !== null && run.made !== null) line = await this.cleanUp(run.project, line, run.made)
     }
     this.put(schedule, line)
+    if (given === null && run.raised > 0) this.closeItem(schedule, line)
     this.alert(schedule, run.project, outcome, session.sessionId(), line.id)
     this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
     this.runs.delete(schedule.id)
@@ -959,6 +962,20 @@ export class ScheduledRuns {
     this.alert(schedule, project, outcome, null, ended.id)
     this.log(`[schedules] ${schedule.id}: run ${ended.id} skipped: ${outcome.reason}`)
     return { line: ended, ended: Promise.resolve(ended) }
+  }
+
+  /**
+   * The run ended without a person, so nothing waits for their answer any more: its Attention item closes. The core closes
+   * every open item of the Schedule, so it stays while an earlier run that ended Needs you may still have one.
+   */
+  private closeItem(schedule: Schedule, line: ScheduledRun): void {
+    try {
+      const kept = this.deps.now() - ATTENTION_KEEP_DAYS * 24 * 60 * 60_000
+      const waits = this.deps.store.history(schedule.id).some((each) => each.id !== line.id && each.outcome?.kind === 'needs-you' && (each.endedAt ?? 0) >= kept)
+      if (!waits) this.deps.attention.resolve(schedule.id, schedule.projectId)
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the Attention item of run ${line.id} was not closed`, error)
+    }
   }
 
   /** Writes the line; a Schedule deleted meanwhile keeps none. */
