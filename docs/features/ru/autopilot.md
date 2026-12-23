@@ -158,7 +158,9 @@ toast говорит `Added search to the queue · applies after this
 Wave`, а до тех пор на рамке стоит chip `Joins after this Wave` или `Leaves after this Wave`. **Remove from queue** на
 Epic-е, который ждёт входа в очередь, отменяет его добавление. Внесённое изменение пишет в journal `queue-changed`, а
 каждый убранный Epic — `epic-finished` с `removed`; такой Epic никогда не стартует. Изменение, которое ещё не внесено,
-когда run останавливается, отбрасывается. Этих пунктов нет после того, как попросили Stop, и они неактивны на экране
+когда run останавливается, отбрасывается. Изменение, которое ещё ждёт, когда worfy закрылся или упал, не теряется: оно
+в journal-е с момента клика (`queue-edited`) и вносится, когда run
+[идёт дальше после перезапуска](autopilot-faults.md#после-перезапуска-приложения). Этих пунктов нет после того, как попросили Stop, и они неактивны на экране
 read-only. Отказ (в очереди уже 10 Epic-ов, Epic не из этого Project-а, run по названным Ticket-ам) — это toast ошибки и
 tooltip «⋯». Идущую очередь меняет только человек: команда в чате и инструмент `autopilot_start` получают отказ, пока
 идёт run.
@@ -441,7 +443,8 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `orchestrator-free` | Ожидание Orchestrator-а кончилось; run берёт его сейчас. |
 | `epic-started` | Run начинает следующий Epic своей очереди: `index` (с 1) и `of`. Эта строка и строки после неё несут этот Epic. У первого Epic-а такой строки нет. |
 | `epic-finished` | Epic очереди закончился, и run идёт дальше: `outcome` — `done`, `waits-owner` (с `tickets` владельца), `elsewhere` (не начат) или `removed` (убран, не начат). У Epic-а, на котором run останавливается, такой строки нет, кроме последнего Epic-а, ждущего владельца: `waits-owner`, затем `run-stopped` с `waits-owner`. Run по одному Epic-у таких строк не пишет. |
-| `queue-changed` | Очередь изменили: `added`, `removed`. Пишется сразу между Wave-ами, а для изменения, сделанного во время Wave, — после `wave-finished`. |
+| `queue-changed` | Очередь изменили: `added`, `removed`. Пишется сразу между Wave-ами, а для изменения, сделанного во время Wave, — после `wave-finished`, а для оборванного перезапуском — после `run-continued`. |
+| `queue-edited` | Очередь изменили во время Wave, и изменение ждёт её конца: в `add` и `remove` — все изменения, которые ждут сейчас; оба пусты, когда последнее взяли назад. Сборка старше этой строки её пропускает, и изменение теряется при перезапуске такой сборки. |
 | `harness-behind` | Harness в `main` новее: после `run-started` и перед `wave-started`, когда счётчик изменился. |
 | `forecast` | Epic forecast на старте, один раз, после `run-started` и `harness-behind`, перед первой `wave-started`: Run mode, оставшиеся Wave и Ticket-ы, образцы, `low` и `high` (p10 и p90 доли недели, `null` при числе образцов меньше 5), `fit` (сколько Wave помещается до сброса окна на 7 дней с учётом резерва; только когда у run-а есть рекомендация, в Budget-aware или в Start window с включённым бюджетом, иначе `null`), `week` (число окна на 7 дней на старте), p90 длительности Wave с числом её образцов и `window` в Start window. Journal-ы, которые не читаются, дают `samples: 0`; run продолжается. В run-е на Codex `samples`, `fit` и `week` относятся к самому длинному окну Codex и только к прошлым Wave-ам на Codex. |
 | `wave-started`, `wave-finished` | Wave ушла или окончена. В `wave-started` есть отправленный текст, пропущенные Ticket-ы и `session` — id SDK session Orchestrator-а, в которую ушла Wave (имя её transcript-а). В обеих может быть `limits`: `{five_hour, seven_day}` в run-е на Claude Code, `{windows}` с окнами Codex в run-е на Codex. |
@@ -452,7 +455,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `start-window` | Start window задержал следующую Wave: `reason` — `outside` или `wave-too-long`. Дальше идёт `waiting-until`. |
 | `budget-stop` | Бюджет остановил следующую Wave. Дальше идёт `waiting-until`. |
 | `limits-hit` | Limits отказали turn-у. Отказ Codex-а, при котором ни одно окно не израсходовано, имеет `reason: "quota"` и `message`, и дальше идёт `run-stopped` с `vendor-quota`. |
-| `waiting-until`, `resumed` | Ожидание началось или кончилось. `resumed` идёт ещё и после `turn-retry`, когда продолжение ушло или когда turn заканчивает ожидание. |
+| `waiting-until`, `resumed` | Ожидание началось или кончилось. У `waiting-until` есть `far`, когда Limits ждут дольше 24 часов: такое ожидание держит только Auto-continue. `resumed` идёт ещё и после `turn-retry`, когда продолжение ушло или когда turn заканчивает ожидание. |
 | `turn-retry` | Turn закончился временной ошибкой API, и Auto-continue включён. Есть `attempt` и `of` (1 из 5 …), `error` (`api-500`, `overloaded`, `connection`, …), `message` (первые 300 символов текста ошибки) и `until` — когда уходит продолжение. |
 | `retry-refused` | Auto-continue включён, а turn с ошибкой не повторяется. `reason` — `not-transient`, `in-flight` или `cap`; при `in-flight` в `actions` есть каждый вызов без результата (`git push origin main`): команда shell-вызова, как её написала модель, сводка worfy для другого инструмента, секреты заменены на `***`, как в `auto-approval` (`--token ***`). Дальше идут `session-error` и `run-stopped` с `turn-error`. |
 | `session-error` | Session упала. |
@@ -461,7 +464,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `auto-approval` | Approval policy оценила запрос разрешения в Shadow или On. Есть Session, Subagent, если он известен, Vendor, `mode`, `outcome`, `rule`, инструмент, `targets` и, для команды shell, `command`, обрезанная до 200 символов, с секретами, заменёнными на `***`: значения переменных, опций и ключей JSON с именем секрета, пароли в URL, после `-u` у curl, `-p` у mysql, docker login и sshpass, `password` из `.netrc`, заголовки с именем секрета и известные формы token-ов. Несколько команд, которые только похожи на них, сохраняют свой текст: `sort --key=2`, сообщение `git commit -m "auth: …"`, слово поиска без кавычек или шаблон grep и rg в кавычках из одних букв (`grep -rn password src/`, `rg "apiKey: string"`) и числовой `docker run -u 1000:1000` до имени образа. В каждом из `targets` секреты заменяются так же (`touch <worktree>/ghp_…` даёт target `<worktree>/***`). Домашняя папка пишется как `~`. |
 | `human-input` | Вмешался человек. `source` — `worfy` или `observer`. |
 | `background-tasks` | Изменился набор живых background task-ов. |
-| `run-stopping` | Graceful Stop пришёл во время turn-а или task-ов. |
+| `run-stopping` | Graceful Stop пришёл во время turn-а или task-ов, в том числе у «Process gate queue» (тогда без Ticket-ов). Run с этой строкой после перезапуска приложения дальше не идёт: следует `run-stopped` с `user-stop`, при выходе или при следующем старте. |
 | `gate-queue` | Run отправил «Process gate queue». |
 | `gate-queue-finished` | Turn «Process gate queue» закончился. Дальше идёт `run-stopped`. |
 | `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). |

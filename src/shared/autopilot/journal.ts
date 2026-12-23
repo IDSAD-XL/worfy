@@ -197,8 +197,15 @@
 //                                    Epics taken out of it, not started; at least one of the two. A
 //                                    change made during a Wave is written at the Wave's end, right
 //                                    after its wave-finished; one made while the run waits between
-//                                    Waves, at once; one still waiting when the run stops, never. Each Epic
+//                                    Waves, at once; one still waiting when the run stops, never; one
+//                                    a restart cut off, right after run-continued. Each Epic
 //                                    removed gets its epic-finished `removed` right after
+//   queue-edited   add, remove       the queue was changed during a Wave (worfy-polish ticket 315), and the
+//                                    change waits for the Wave's end: add and remove, every change
+//                                    that waits now, so the last line before queue-changed says them all;
+//                                    both empty once the last was taken back. A continuation makes
+//                                    what waits (checkpoint.ts). A build older than the ticket skips it
+//                                    and counts it (Reading, below): the change is lost over its restart
 //   epic-finished  outcome,          an Epic of the run's queue ended and the run goes on, or stops
 //                  tickets?          with `waits-owner` (worfy-autopilot-queue tickets 14 and 21,
 //                                    ADR-0100); `epic` of the line
@@ -270,7 +277,10 @@
 //                                    `quota` hit at once, with no wait. A reason of another value
 //                                    reads as none, the line stays. Lines written before ticket 38
 //                                    have neither field
-//   waiting-until  until             the run sleeps until this ISO time
+//   waiting-until  until, far?       the run sleeps until this ISO time; far: `true` for a wait for the
+//                                    Limits past 24 h from its first refusal, which only Auto-continue
+//                                    keeps (worfy-retry ticket 05): switched off, the run stops. Lines
+//                                    written before worfy-polish ticket 315 have none
 //   resumed                          the run continues after a wait
 //   turn-retry     attempt, of,      a turn of the run's Orchestrator ended with a temporary API
 //                  error, message,   error and Auto-continue is on (worfy-retry ticket 04): the
@@ -336,9 +346,12 @@
 //                                    Orchestrator back
 //   run-stopping   reason, wave,     a graceful Stop (worfy-week ticket 18, ADR-0051): the run takes
 //                  tickets, inWork   no new Ticket and told the Orchestrator so; it ends with
-//                                    run-stopped once the turn and the background tasks are over;
-//                                    reason: `user-stop`; wave and tickets as in wave-started;
-//                                    inWork: the Tickets of the Wave in work at the Stop
+//                                    run-stopped once the turn and the background tasks are over, or
+//                                    at the quit or the next start of worfy when that comes first
+//                                    (worfy-polish ticket 315): such a run is not continued.
+//                                    reason: `user-stop`; wave and tickets as in wave-started, but in
+//                                    the gate queue's turn the run's last Wave (0 before the first) and no
+//                                    Tickets; inWork: the Tickets of the Wave in work at the Stop
 //   gate-queue     text              the run had no Wave to send (it was to stop with `no-ready-wave`
 //                                    or `blocked-tickets`, or `waits-owner` since worfy-autopilot-queue
 //                                    ticket 21) on the machine with the role `serve` of
@@ -347,8 +360,8 @@
 //                                    ADR-0069); text: what it sent. Once per run. Its turn ends by
 //                                    the rules of a Wave's turn (background tasks, the Limits);
 //                                    run-stopped follows with the reason it was to stop with. A
-//                                    Stop during it writes no run-stopping: run-stopped
-//                                    (`user-stop`) follows the turn.
+//                                    Stop during it: run-stopping (none before worfy-polish ticket
+//                                    315), and run-stopped (`user-stop`) follows the turn.
 //                                    Journals written before ticket 17 have none
 //   gate-queue-finished              the gate queue's turn is over, whatever ended it; run-stopped
 //                                    follows (worfy-flight-recorder ticket 11, ADR-0092). Journals
@@ -404,7 +417,9 @@
 //                                    with its process (worfy-autopilot-queue ticket 07), written
 //                                    only when there were any
 //   run-suspended  cause, wave,      the app went away while the run went on, and the run is to be
-//                  tickets, wait     continued from its journal (worfy-continuity ticket 02): cause
+//                  tickets, wait     continued from its journal (worfy-continuity ticket 02). A run a
+//                                    person had stopped gets its run-stopped instead (worfy-polish
+//                                    ticket 315). cause
 //                                    `quit`, `update` or `shutdown`; wave: the number of the Wave in
 //                                    work in the run's Epic of the moment, 0 before its first;
 //                                    tickets: that Wave's Tickets still in work, numbers as in
@@ -498,6 +513,7 @@ export const JOURNAL_EVENT_KINDS = [
   'ticket-set-aside',
   'wave-finished',
   'queue-changed',
+  'queue-edited',
   'epic-finished',
   'epic-started',
   'start-window',
@@ -685,12 +701,13 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('ticket-set-aside', { ticket: text, cause: z.enum(CONTINUATION_CAUSES), attempts: z.number().int().positive() }),
   event('wave-finished', { ...wave, limits }),
   event('queue-changed', { added: z.array(text).min(1).optional(), removed: z.array(text).min(1).optional() }).refine((line) => line.added !== undefined || line.removed !== undefined),
+  event('queue-edited', { add: z.array(text), remove: z.array(text) }),
   event('epic-finished', { outcome: z.enum(EPIC_FINISHES), tickets: z.array(text).optional() }),
   event('epic-started', { index: z.number().int().positive(), of: z.number().int().positive() }).refine((line) => line.index <= line.of),
   event('start-window', { reason: z.enum(WINDOW_WAIT_REASONS), until: isoTime, text, durationP90Ms: z.number().int().nonnegative().optional() }),
   event('budget-stop', { cause: z.enum(BUDGET_CAUSES), share: z.number().nonnegative(), used: z.number().nonnegative(), need: z.number().nonnegative(), until: isoTime, text }),
   event('limits-hit', { window: z.string().min(1).nullable(), resetsAt: isoTime.nullable(), reason: z.enum(LIMITS_HIT_REASONS).optional().catch(undefined), message: z.string().max(LAST_TEXT_MAX).optional() }),
-  event('waiting-until', { until: isoTime }),
+  event('waiting-until', { until: isoTime, far: z.literal(true).optional().catch(undefined) }),
   event('resumed', {}),
   event('turn-retry', { attempt: z.number().int().positive(), of: z.number().int().positive(), error: text, message: z.string().max(RETRY_MESSAGE_MAX), until: isoTime }),
   event('retry-refused', { reason: z.enum(RETRY_REFUSED_REASONS), actions: z.array(text.max(COMMAND_MAX)).optional() }),
@@ -710,7 +727,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('guard-deny', { session, rule: text, tool: text, command: z.string().max(COMMAND_MAX), refusedAt: isoTime, agent: text.optional(), ticket: text.optional() }),
   event('human-input', { source: z.enum(HUMAN_INPUT_SOURCES), what: text }),
   event('background-tasks', { tasks }),
-  event('run-stopping', { reason: text, ...wave, inWork: z.array(text) }),
+  event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text) }),
   event('gate-queue', { text }),
   event('gate-queue-finished', {}),
   event('run-stopped', { reason: text, tasks: tasks.optional(), tickets: z.array(text).optional(), lastText: z.string().max(LAST_TEXT_MAX).optional(), actual, message: z.string().max(LAST_TEXT_MAX).optional() }),

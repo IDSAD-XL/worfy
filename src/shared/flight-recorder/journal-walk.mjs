@@ -19,6 +19,7 @@ export const JOURNAL_KINDS = [
   'ticket-set-aside',
   'wave-finished',
   'queue-changed',
+  'queue-edited',
   'epic-finished',
   'epic-started',
   'start-window',

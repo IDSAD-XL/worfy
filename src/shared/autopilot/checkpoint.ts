@@ -5,7 +5,8 @@
 //
 // - The queue: the Epics in order (run-started, queue-changed, epic-started, as runEpics of
 //   journal-walk.mjs reads them), those that ended (epic-finished), and the Epic the Run is on: the
-//   last epic-started's, else the run-started's.
+//   last epic-started's, else the run-started's. The changes that waited for the end of a Wave: the last
+//   queue-edited without a queue-changed after it (worfy-polish ticket 315).
 // - The start: the named Tickets, the Run mode, the Vendor (`claude` without one) and Auto-approval
 //   (`off` without one), each as run-started says it.
 // - The Wave: its number in the Epic the Run is on (0 before the first; an epic-started counts from 0
@@ -15,13 +16,17 @@
 //   budget-stop or turn-retry opens one, with its until; a waiting-until gives the until (a bare
 //   one, as before the Start window and the budget, is the Limits'); resumed, a Wave's start or end,
 //   a retry-refused and run-stopped close it. A suspension does not: the wait goes on after a
-//   restart until its until.
+//   restart until its until. `far`: a Limits wait past MAX_WAIT_MS, which only Auto-continue keeps
+//   (LimitsWait.far), as its waiting-until says; from its times in a journal before worfy-polish ticket 315.
 // - The retry: the last turn-retry's attempt and ceiling since the Wave's start.
 // - The ladder of stuck Tickets (worfy-stuck-agents tickets 01, 05): per Ticket of the Run, its
 //   ticket-continued lines and whether it was set aside (ticket-set-aside).
-// - The end: run-stopped's reason and Tickets. The Run is cut off when its last line is
-//   run-suspended, or when it has no run-stopped at all (the app was killed: the Flight Recorder
-//   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). `cutOff` says so,
+// - The Stop a person asked: a run-stopping without a run-continued after it. A Run cut off with one is not to go
+//   on: the start of the app ends it (run.ts, readCutOff; worfy-polish ticket 315).
+// - The end: run-stopped's reason and Tickets. The Run is cut off when it has no run-stopped: suspended
+//   (run-suspended), or the app was killed (the Flight Recorder
+//   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). A run-suspended after its
+//   run-stopped (a quit during the end of a Force stop, before worfy-polish ticket 315) does not make it one. `cutOff` says so,
 //   with what a continuation goes on after: the suspension's cause, or `crash`. A run-continued after
 //   the run-suspended means the Run went on, unless a continue-refused follows it: the Run is cut off since the time
 //   and by the cause that line names, not since the refusal (worfy-polish ticket 287).
@@ -40,6 +45,7 @@ import type { EpicFinish } from './epic-queue'
 import { type ContinuedAfter, type JournalEvent, parseJournal, type RunWaitKind } from './journal'
 import type { RunMode } from './run-mode'
 import { runEpics } from '../flight-recorder/journal-walk.mjs'
+import { MAX_WAIT_MS } from './resume-at'
 import type { VendorId } from '../vendors/vendor'
 
 /** The stops whose run-stopped names Tickets the next Run takes along: their implementers died, or the Run was discarded. */
@@ -64,6 +70,8 @@ export interface RunCheckpoint {
   epics: string[]
   /** The Epics of the queue that ended, in order, with how. */
   finished: { epic: string; outcome: EpicFinish }[]
+  /** The changes of the queue that waited for the end of a Wave and were not made; none: both empty. */
+  edits: { add: string[]; remove: string[] }
   /** The named Tickets of a Run over named Tickets; null for a Run over the whole Epic. */
   tickets: string[] | null
   mode: RunMode | null
@@ -74,11 +82,13 @@ export interface RunCheckpoint {
   /** The Tickets of that Wave still in work; none once it finished. */
   inWork: string[]
   /** The wait the Run is in; null when none. */
-  waiting: { kind: RunWaitKind; until: string | null } | null
+  waiting: { kind: RunWaitKind; until: string | null; far?: true } | null
   /** The last turn-retry of the Wave: the attempt and the ceiling; null without one. */
   retry: { attempt: number; of: number } | null
   /** Per Ticket of the ladder, in order of its first line: its ticket-continued lines and whether it was set aside. */
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
+  /** The Stop a person asked, by the reason its run-stopped is to say; null when none, or when the Run went on since. */
+  stopping: string | null
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
   /** The Run is cut off by a restart: what a continuation goes on after, and the time of the last line before it; a refused continuation changes neither. */
@@ -116,6 +126,10 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let waiting = null as RunCheckpoint['waiting']
   let retry: RunCheckpoint['retry'] = null
   const ladder = new Map<string, RunCheckpoint['ladder'][number]>()
+  let edits: RunCheckpoint['edits'] = { add: [], remove: [] }
+  /** When the Limits refused the turn the wait follows (ms). */
+  let hitAt = Number.NaN
+  let stopping: string | null = null
   let stopped: RunCheckpoint['stopped'] = null
   let suspended: { after: ContinuedAfter; at: string } | null = null
   const before = options.before ?? null
@@ -145,6 +159,12 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
       case 'epic-finished':
         finished.push({ epic: event.epic, outcome: event.outcome })
         break
+      case 'queue-edited':
+        edits = { add: [...event.add], remove: [...event.remove] }
+        break
+      case 'queue-changed':
+        edits = { add: [], remove: [] }
+        break
       case 'wave-started':
         wave = event.wave
         open = { tickets: [...event.tickets], out: new Set() }
@@ -170,6 +190,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'limits-hit':
         if (event.reason !== 'quota') waiting = { kind: 'limits', until: event.resetsAt }
+        hitAt = Date.parse(event.at)
         break
       case 'start-window':
         waiting = { kind: 'start-window', until: event.until }
@@ -181,15 +202,21 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         waiting = { kind: 'retry', until: event.until }
         retry = { attempt: event.attempt, of: event.of }
         break
-      case 'waiting-until':
-        waiting = { kind: waiting?.kind ?? 'limits', until: event.until }
+      case 'waiting-until': {
+        const kind = waiting?.kind ?? 'limits'
+        const far = kind === 'limits' && (event.far === true || Date.parse(event.until) > hitAt + MAX_WAIT_MS)
+        waiting = { kind, until: event.until, ...(far ? { far: true as const } : {}) }
         break
+      }
       case 'resumed':
         waiting = null
         break
       case 'retry-refused':
         waiting = null
         retry = null
+        break
+      case 'run-stopping':
+        stopping = event.reason
         break
       case 'run-stopped':
         stopped = { reason: event.reason, tickets: [...(event.tickets ?? [])], at: event.at }
@@ -199,7 +226,10 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         suspended = { after: event.cause, at: event.at }
         break
       case 'run-continued':
+        // It went on: by a build that did not know a Stop from before the restart, or because a person resumed it.
         suspended = null
+        stopping = null
+        stopped = null
         break
       case 'continue-refused':
         suspended = { after: event.after, at: event.cutAt }
@@ -217,8 +247,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   }
 
   const last = events[events.length - 1]!
-  const cutOff: RunCheckpoint['cutOff'] =
-    last.kind === 'run-suspended' ? { after: last.cause, at: last.at } : stopped === null ? (suspended ?? { after: 'crash', at: last.at }) : null
+  const cutOff: RunCheckpoint['cutOff'] = stopped === null ? (suspended ?? { after: 'crash', at: last.at }) : null
 
   const given = before !== null && before.epic === first ? [...before.resumable] : []
   const named = start?.tickets ?? null
@@ -236,6 +265,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     epic,
     epics: runEpics(events),
     finished,
+    edits,
     tickets: named === null ? null : [...named],
     mode: start?.mode ?? null,
     vendor: start?.vendor ?? 'claude',
@@ -245,6 +275,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     waiting,
     retry,
     ladder: [...ladder.values()],
+    stopping,
     stopped,
     cutOff,
     unknownSideEffects: [...marks.values()],

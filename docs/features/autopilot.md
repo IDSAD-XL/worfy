@@ -159,7 +159,9 @@ Between Waves — while the run waits for its Orchestrator, for the budget or fo
 once. During a Wave it is made at the end of the Wave: the toast says `Added search to the queue · applies after this
 Wave`, and until then the frame has the chip `Joins after this Wave` or `Leaves after this Wave`. **Remove from queue** on
 an Epic that waits to join takes it back. A change made writes `queue-changed` to the journal, and each Epic removed
-`epic-finished` with `removed`; it never starts. A change not yet made when the run stops is dropped. The items are not
+`epic-finished` with `removed`; it never starts. A change not yet made when the run stops is dropped. A change that
+still waits when worfy quits or crashes is not: the journal has it from the click on (`queue-edited`), and it is made as
+the run [goes on after the restart](autopilot-faults.md#after-a-restart-of-the-app). The items are not
 there after a Stop was asked, and they are inactive on a read-only screen. A refusal (the queue already holds 10 Epics,
 the Epic is not the Project's, a run over named Tickets) is an error toast and the tooltip of "⋯". Only the person
 changes a running queue: the chat command and the `autopilot_start` tool are refused while a run goes on.
@@ -447,7 +449,8 @@ it cannot read.
 | `orchestrator-free` | The wait for the Orchestrator ended; the run takes it now. |
 | `epic-started` | The run begins the next Epic of its queue: `index` (from 1) and `of`. The line and the lines after it carry that Epic. The first Epic has none. |
 | `epic-finished` | An Epic of the queue ended and the run goes on: `outcome` is `done`, `waits-owner` (with the owner's `tickets`), `elsewhere` (not begun) or `removed` (taken out, not begun). The Epic the run stops on has none, but for a last Epic that waits for the owner: `waits-owner`, then `run-stopped` with `waits-owner`. A run of one Epic writes none. |
-| `queue-changed` | The queue was edited: `added`, `removed`. Written at once between Waves, after `wave-finished` for an edit made during a Wave. |
+| `queue-changed` | The queue was edited: `added`, `removed`. Written at once between Waves, after `wave-finished` for an edit made during a Wave, and after `run-continued` for one a restart cut off. |
+| `queue-edited` | The queue was edited during a Wave, and the edit waits for its end: `add` and `remove` hold every edit that waits now, both empty once the last was taken back. A build older than the line skips it, and the edit is lost over a restart of that build. |
 | `harness-behind` | The Harness in `main` is newer: after `run-started`, and before a `wave-started` when the count changed. |
 | `forecast` | The Epic forecast at the start, once, after `run-started` and `harness-behind`, before the first `wave-started`: the Run mode, the Waves and Tickets left, the samples, `low` and `high` (p10 and p90 of the share of the week, `null` under 5 samples), `fit` (how many Waves fit before the 7-day reset with the reserve; only when the Run has a recommendation, in Budget-aware or in Start window with the budget on, else `null`), `week` (the 7-day number at the start), the p90 of a Wave's duration with its sample count, and `window` in Start window. Journals that cannot be read give `samples: 0`; the run goes on. In a run on Codex, `samples`, `fit` and `week` are of the longest Codex window and of earlier Codex Waves only. |
 | `wave-started`, `wave-finished` | A Wave went or ended. `wave-started` has the text sent, the skipped Tickets and `session`, the id of the Orchestrator's SDK session the Wave went to (its transcript's name), and `account` and `signInFingerprint` as in `run-started`. Both may have `limits`: `{five_hour, seven_day}` in a run on Claude Code, `{windows}` with the Codex windows in a run on Codex. |
@@ -458,7 +461,7 @@ it cannot read.
 | `start-window` | The Start window held the next Wave back: `reason` is `outside` or `wave-too-long`. `waiting-until` follows. |
 | `budget-stop` | The budget stopped the next Wave. `waiting-until` follows. |
 | `limits-hit` | The Limits refused a turn. A Codex refusal with no window used up has `reason: "quota"` and `message`, and `run-stopped` with `vendor-quota` follows. |
-| `waiting-until`, `resumed` | A wait began or ended. `resumed` also follows a `turn-retry` when the continuation has gone, or when a turn ends the wait. |
+| `waiting-until`, `resumed` | A wait began or ended. `waiting-until` has `far` for a wait for the Limits past 24 hours, which only Auto-continue keeps. `resumed` also follows a `turn-retry` when the continuation has gone, or when a turn ends the wait. |
 | `turn-retry` | A turn ended with a temporary API error and Auto-continue is on. Has `attempt` and `of` (1 of 5 …), `error` (`api-500`, `overloaded`, `connection`, …), `message` (the first 300 characters of the error text) and `until`, when the continuation goes. |
 | `retry-refused` | Auto-continue is on and the failed turn is not retried. `reason` is `not-transient`, `in-flight` or `cap`; with `in-flight`, `actions` has each call without a result (`git push origin main`): a shell call's command as the model wrote it, another tool's worfy summary, secrets replaced by `***` as in `auto-approval` (`--token ***`). `session-error` and `run-stopped` with `turn-error` follow. |
 | `session-error` | A Session failed. |
@@ -467,7 +470,7 @@ it cannot read.
 | `auto-approval` | The approval policy judged a permission request in Shadow or On. Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
 | `human-input` | A person stepped in. `source` is `worfy` or `observer`. |
 | `background-tasks` | The set of live background tasks changed. |
-| `run-stopping` | A graceful Stop came during a turn or tasks. |
+| `run-stopping` | A graceful Stop came during a turn or tasks, also those of "Process gate queue" (then with no Tickets). A run with it does not go on after a restart of the app: `run-stopped` with `user-stop` follows, at the quit or at the next start. |
 | `gate-queue` | The run sent "Process gate queue". |
 | `gate-queue-finished` | The turn of "Process gate queue" ended. `run-stopped` follows. |
 | `run-stopped` | The run ended, with its reason. `tickets` for `blocked-tickets` and `waits-owner`, and for `user-force-stop` and `session-error` after the first Wave. `lastText` for a stop for want of a Wave. `actual` once a Wave has finished, on a Force stop and a quit too: the growth of the 7-day share over the run's Waves (`share`; in a run on Codex, of the longest Codex window), the Waves finished (`waves`) and how many of them counted (`counted`; a Wave with a stale number or a week reset inside does not). |

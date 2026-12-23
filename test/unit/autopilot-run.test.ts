@@ -1666,8 +1666,9 @@ describe('the gate queue before the run stops for want of a Wave (worfy-windows 
     s.emit(result())
     await settle()
     expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop' })
-    // No run-stopping: the turn has no Wave, and a run-stopping with wave 0 would not pass the journal's schema.
-    expect(s.journal.map((line) => line.kind)).toEqual(['gate-queue', 'gate-queue-finished', 'run-stopped'])
+    // The Stop is in the journal here too, with no Wave: a crash during the turn does not start it again (worfy-polish ticket 315).
+    expect(s.journal.map((line) => line.kind)).toEqual(['gate-queue', 'run-stopping', 'gate-queue-finished', 'run-stopped'])
+    expect(s.journal[1]).toMatchObject({ reason: 'user-stop', wave: 0, tickets: [], inWork: [] })
     for (const line of s.journal) expect(journalEventSchema.safeParse({ ...line, ...JOURNAL_COMMON }).error?.issues ?? []).toEqual([])
   })
 

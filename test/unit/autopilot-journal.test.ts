@@ -64,6 +64,7 @@ const everyKind: JournalEvent[] = [
   { ...base, at: at(2), kind: 'ticket-set-aside', ticket: '02', cause: 'no-progress', attempts: 2 },
   { ...base, at: at(2), kind: 'wave-finished', wave: 1, tickets: ['01', '02'] },
   { ...base, at: at(2), kind: 'queue-changed', added: ['worfy-retry'], removed: ['worfy-link'] },
+  { ...base, at: at(2), kind: 'queue-edited', add: ['worfy-retry'], remove: [] },
   { ...base, at: at(2), kind: 'epic-finished', outcome: 'waits-owner', tickets: ['03'] },
   { ...base, at: at(2), epic: 'worfy-retry', kind: 'epic-started', index: 2, of: 2 },
   { ...base, at: at(2), kind: 'start-window', reason: 'wave-too-long', until: at(23), text: 'Wave 2 usually takes up to 2 h 10 min and would end after 07:00: Autopilot continues at 23:00', durationP90Ms: 7_800_000 },
@@ -176,6 +177,14 @@ describe('parseJournal', () => {
     expect(parseJournal(line(started) + line(busy) + line(killed) + line(free) + line(refused))).toEqual({ events: [started, busy, killed, free, refused], skipped: 0 })
     expect(parseJournal(line(started) + line(busy) + line(cancelled))).toEqual({ events: [started, busy, cancelled], skipped: 0 })
     expect(parseJournal(line(started) + line({ ...base, at: at(0), kind: 'orchestrator-busy', turn: true }))).toEqual({ events: [started], skipped: 1 })
+  })
+
+  it('reads a far wait for the Limits and a Stop in the turn of the gate queue before any Wave (worfy-polish ticket 315); an odd `far` is dropped, an edit without its lists skipped', () => {
+    const far: JournalEvent = { ...base, at: at(1), kind: 'waiting-until', until: at(31), far: true }
+    const stopping: JournalEvent = { ...base, at: at(2), kind: 'run-stopping', reason: 'user-stop', wave: 0, tickets: [], inWork: [] }
+    expect(parseJournal(line(started) + line(far) + line(stopping))).toEqual({ events: [started, far, stopping], skipped: 0 })
+    expect(parseJournal(line({ ...far, far: 'no' })).events).toEqual([{ ...base, at: at(1), kind: 'waiting-until', until: at(31) }])
+    expect(parseJournal(line({ ...base, at: at(2), kind: 'queue-edited', add: ['worfy-link'] }))).toEqual({ events: [], skipped: 1 })
   })
 
   // A run over a queue of Epics (worfy-autopilot-queue ticket 14, ADR-0100).

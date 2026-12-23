@@ -200,6 +200,15 @@ export class LimitsWait {
   }
 
   /**
+   * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window
+   * and whether it is far. wait() goes on with it. Its clock starts at the next refusal.
+   */
+  restore(window: string | null, far: boolean): void {
+    this.windowValue = window
+    this.farValue = far
+  }
+
+  /**
    * Waits until `at`, then calls `fire` once; answers the wait's id (isCurrent). With `at` more than
    * MAX_WAIT_MS away, calls `awake` once MAX_WAIT_MS before it (keepAwake turns true then).
    */
