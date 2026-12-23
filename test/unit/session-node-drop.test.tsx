@@ -536,6 +536,66 @@ describe('one send after another', () => {
   })
 })
 
+// worfy-polish ticket 319.
+describe('a send whose answer the link lost', () => {
+  const MAY = 'May have been sent: check the transcript before sending again'
+  const line = () => screen.queryByTestId('session-node-error')?.textContent ?? null
+
+  // The text a failed send left is the Node's draft: none of it goes into the next test.
+  afterEach(async () => {
+    cleanup()
+    ;(await import('../../src/renderer/session/drafts')).flushDrafts()
+    localStorage.clear()
+  })
+
+  it.each(['agent.send: Mini is unreachable', 'agent.send: Mini did not answer in time'])('«%s»: the text stays, and the Node says it may have been sent, also when it is made again', async (error) => {
+    sendAnswer = () => Promise.resolve({ ok: false, error })
+    await mountRunning()
+    await submit('deploy it')
+    await vi.waitFor(() => expect(line()).toBe(MAY))
+    expect(input().value).toBe('deploy it')
+    cleanup()
+    await mountRunning()
+    expect(input().value).toBe('deploy it')
+    expect(line()).toBe(MAY)
+    sendAnswer = () => Promise.resolve({ ok: true, value: undefined })
+    await submit()
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['deploy it', 'deploy it']))
+    expect(line()).toBeNull()
+  })
+
+  it('a refusal of main reads as before, and is not kept', async () => {
+    sendAnswer = () => Promise.resolve({ ok: false, error: 'The Session is closed' })
+    await mountRunning()
+    await submit('deploy it')
+    await vi.waitFor(() => expect(line()).toBe('The Session is closed'))
+    cleanup()
+    await mountRunning()
+    expect(input().value).toBe('deploy it')
+    expect(line()).toBeNull()
+  })
+
+  it('a second send that main refused leaves the doubt about the first, beside the refusal', async () => {
+    sendAnswer = () => Promise.resolve({ ok: false, error: 'agent.send: Mini is unreachable' })
+    await mountRunning()
+    await submit('deploy it')
+    await vi.waitFor(() => expect(line()).toBe(MAY))
+    sendAnswer = () => Promise.resolve({ ok: false, error: 'The Session is closed' })
+    await submit()
+    await vi.waitFor(() => expect(line()).toBe(`${MAY}\nThe Session is closed`))
+  })
+
+  it('the link lost the answer to Resume before it: nothing was sent, and the Node does not say it may have been', async () => {
+    views = []
+    startAnswer = () => Promise.resolve({ ok: false, error: 'sessions.start: Mini is unreachable' })
+    await mount({ origin: 'worfy', sessionId: SAVED }, 'finished')
+    await submit('deploy it')
+    await vi.waitFor(() => expect(line()).toBe('sessions.start: Mini is unreachable'))
+    expect(sentTexts()).toEqual([])
+    expect(input().value).toBe('deploy it')
+  })
+})
+
 describe('a send while Resume is on its way', () => {
   it('the message leaves the field at once: its chips cannot be removed meanwhile, and a file dropped meanwhile waits for the next message', async () => {
     views = []

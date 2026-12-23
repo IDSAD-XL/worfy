@@ -20,6 +20,7 @@
 import { useId, useState } from 'react'
 import type { Ask } from '../../shared/asks/asks'
 import { failureReason } from '../../shared/ipc/channels'
+import { sendProblem } from '../../shared/ipc/linked'
 import { takeMarks } from '../autopilot/unknown-side-effects'
 import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
@@ -131,7 +132,7 @@ function SessionError({ ask, actions }: { ask: Ask; actions: NeedsYouActions }) 
   const { sessionId } = ask.target
   const send = async (): Promise<string | null> => {
     const result = await invoke('agent.send', { sessionId, text: words, attachments: [] })
-    if (!result.ok) return `The message did not go: ${failureReason('agent.send', result.error)}`
+    if (!result.ok) return sendProblem(result.error, `The message did not go: ${failureReason('agent.send', result.error)}`)
     setWords('')
     return null
   }

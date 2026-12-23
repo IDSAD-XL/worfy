@@ -33,6 +33,7 @@
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
 import { needYouCount, ticketForm, type Ask } from '../../shared/asks/asks'
+import { sendProblem } from '../../shared/ipc/linked'
 import type { Ticket } from '../../shared/workflow/types'
 import { useTicketText } from '../canvas/nodes/ticket-text'
 import { useLayout } from '../canvas/useLayout'
@@ -215,7 +216,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
     const result = await invoke('agent.send', { sessionId: orchestrator, text, attachments: [] })
     if (!result.ok) {
       setSending(false)
-      setProblem(`The answer did not go: ${result.error}`)
+      setProblem(sendProblem(result.error, `The answer did not go: ${result.error}`))
       return
     }
     const marked = await invoke('asks.answerSent', { projectId, epic: target.epic, num: target.num })

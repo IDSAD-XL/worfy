@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
 import type { MessageMaskingChoice } from '../../shared/ipc/agent'
+import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent } from '../../shared/ipc/linked'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -18,7 +19,7 @@ import { MaskingSheet } from './MaskingSheet'
 import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, readDraft, useDraft } from './drafts'
+import { clearDraft, markMayBeSent, readDraft, useDraft, useMayBeSent } from './drafts'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
@@ -61,7 +62,9 @@ import { useSlashMenu } from './SlashMenu'
 //
 // What is typed and not sent is the field's draft (`draft`, drafts.ts; worfy-polish ticket 95): a field
 // made again — another Session picked and back, another Project, a restart — opens with it, and a
-// send clears it. A failed send puts the text back, and so the draft too.
+// send clears it. A failed send puts the text back, and so the draft too. When the link to a Linked machine lost the
+// answer to a send, the message may have been sent: the field says so, and the mark lives with the draft until the text
+// goes (worfy-polish ticket 319).
 //
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
@@ -111,7 +114,7 @@ export interface MessageInputProps {
   above?: ReactNode
   /** Comments on quotes that go with the next message: with any, an empty field sends too. */
   comments?: number
-  /** Sends a message; resolves to an error text when it was not sent. */
+  /** Sends a message; resolves to an error text when it was not sent, or its answer was lost (mayHaveBeenSent). */
   onSend: (message: OutgoingMessage) => Promise<string | null>
   onInterrupt: () => void
   /** What the chat around the field calls with the files dropped on it. */
@@ -300,6 +303,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   // Where ↑/↓ are in the history; null while the field holds the user's own text.
   const [at, setAt] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The text in the field may have been sent already: the link lost the answer to its send.
+  const doubted = useMayBeSent(draft)
   const [sending, setSending] = useState(false)
   const [chips, setChips] = useState<Chip[]>([])
   const nextKey = useRef(1)
@@ -471,7 +476,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     sendingCount.current = 0
     setSending(false)
     if (failure !== null) {
-      // Not sent: the text and the attachments come back so nothing is lost, and their Masking choices with them.
+      // Not sent, or not known to be: the text and the attachments come back so nothing is lost, and their Masking choices with them.
       // The text goes into the draft, also with this field gone; the files had this field alone.
       const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
       const shown = field.current !== null
@@ -479,7 +484,10 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       setText((current) => (current === '' ? message : current))
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       changeChips((current) => [...attached, ...current])
-      setError(failure)
+      const lost = mayHaveBeenSent(failure)
+      // The doubt about an earlier send of this text stays when this one was refused.
+      const marked = (lost || doubted) && draft !== undefined && markMayBeSent(draft, message)
+      setError(!lost ? failure : marked ? null : MAY_HAVE_BEEN_SENT)
     }
   }
 
@@ -685,10 +693,11 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     </button>
   )
 
+  const problems = [doubted ? MAY_HAVE_BEEN_SENT : null, error].filter((each) => each !== null)
   const errorLine =
-    error !== null ? (
+    problems.length > 0 ? (
       <div className="w-composer__error" role="alert" data-testid="input-error">
-        {error}
+        {problems.join('\n')}
       </div>
     ) : null
   const attachments = chips.length > 0 ? <AttachmentChips chips={chips} onRemove={(key) => changeChips((current) => current.filter((chip) => chip.key !== key))} /> : null

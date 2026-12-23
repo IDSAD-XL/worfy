@@ -1,7 +1,8 @@
 # 319 — Потерянный ответ Linked machine не показан как «не отправлено»
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T04:40Z
+Branch: worfy-polish/319
 Blocked by: 309
 Source: чтение Linked machines на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; показано по частям: другая сторона получила сообщение один раз, поле предлагает отправить его снова
 

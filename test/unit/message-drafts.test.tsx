@@ -336,4 +336,128 @@ describe('the Session view field keeps its draft', () => {
     expect(field().value).toBe('typed while it was sending')
     expect(drafts.readDraft(key)).toBe('typed while it was sending')
   })
+
+  // A message to a Session of a Linked machine whose answer the link lost (worfy-polish ticket 319).
+  describe('when the link lost the answer to a send', () => {
+    const MAY = 'May have been sent: check the transcript before sending again'
+    const LOST = 'agent.send: Mini is unreachable'
+    const line = () => screen.queryByTestId('input-error')?.textContent ?? null
+    /** The window loads again: what it held in memory is gone, the storage stays. */
+    const reload = async (view: { unmount: () => void }) => {
+      view.unmount()
+      window.dispatchEvent(new Event('pagehide'))
+      vi.resetModules()
+      return mount()
+    }
+
+    it.each([LOST, 'agent.send: Mini did not answer in time'])('«%s»: the field keeps the text and says it may have been sent, also after the window loaded again', async (error) => {
+      const { type, clickSend, field, view } = await mount(() => Promise.resolve(error))
+      await type('deploy it')
+      await clickSend()
+      expect(field().value).toBe('deploy it')
+      expect(line()).toBe(MAY)
+      const again = await reload(view)
+      expect(again.field().value).toBe('deploy it')
+      expect(line()).toBe(MAY)
+    })
+
+    it.each([
+      ['main refused it', 'The Session is not running'],
+      ['a step before the send lost its answer', 'agent.attach: Mini is unreachable'],
+    ])('%s: the reason as it is, and nothing of it after the window loaded again', async (_name, error) => {
+      const { type, clickSend, view } = await mount(() => Promise.resolve(error))
+      await type('deploy it')
+      await clickSend()
+      expect(line()).toBe(error)
+      const again = await reload(view)
+      expect(again.field().value).toBe('deploy it')
+      expect(line()).toBeNull()
+    })
+
+    it('the line goes with the next send, and with the text', async () => {
+      let answer: string | null = LOST
+      const { type, clickSend, view } = await mount(() => Promise.resolve(answer))
+      await type('deploy it')
+      await clickSend()
+      answer = null
+      await clickSend()
+      expect(line()).toBeNull()
+      answer = LOST
+      await type('deploy it')
+      await clickSend()
+      expect(line()).toBe(MAY)
+      await type('')
+      expect(line()).toBeNull()
+      await type('another message')
+      expect(line()).toBeNull()
+      const again = await reload(view)
+      expect(again.field().value).toBe('another message')
+      expect(line()).toBeNull()
+    })
+
+    it('a second send that main refused leaves the doubt about the first, beside the refusal', async () => {
+      let answer = LOST
+      const { type, clickSend, view } = await mount(() => Promise.resolve(answer))
+      await type('deploy it')
+      await clickSend()
+      answer = 'The Session is not running'
+      await clickSend()
+      expect(line()).toBe(`${MAY}\nThe Session is not running`)
+      await reload(view)
+      expect(line()).toBe(MAY)
+    })
+
+    it('a text typed meanwhile is not marked: the line is about the message that went', async () => {
+      let fail: (reason: string) => void = () => undefined
+      const { type, clickSend, field, view } = await mount(() => new Promise<string | null>((done) => (fail = done)))
+      await type('deploy it')
+      await clickSend()
+      await type('typed while it was sending')
+      await act(async () => {
+        fail(LOST)
+      })
+      expect(field().value).toBe('typed while it was sending')
+      expect(line()).toBe(MAY)
+      const again = await reload(view)
+      expect(again.field().value).toBe('typed while it was sending')
+      expect(line()).toBeNull()
+    })
+
+    it('the answer lost after the field went away: the field made again says so', async () => {
+      let fail: (reason: string) => void = () => undefined
+      const { type, clickSend, view } = await mount(() => new Promise<string | null>((done) => (fail = done)))
+      await type('deploy it')
+      await clickSend()
+      view.unmount()
+      await act(async () => {
+        fail(LOST)
+      })
+      const again = await mount()
+      expect(again.field().value).toBe('deploy it')
+      expect(line()).toBe(MAY)
+    })
+
+    it('a field without a draft says it too', async () => {
+      const { MessageInput } = await import('../../src/renderer/session/MessageInput')
+      render(<MessageInput sessionId="s" busy={false} history={[]} recipient="Orchestrator" onSend={() => Promise.resolve(LOST)} onInterrupt={() => undefined} />)
+      const field = screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement
+      fireEvent.change(field, { target: { value: 'deploy it' } })
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('input-send'))
+      })
+      expect(field.value).toBe('deploy it')
+      expect(line()).toBe(MAY)
+    })
+
+    it('a Node that left the Layout takes the mark out of the storage with its draft', async () => {
+      const { drafts, key, type, clickSend } = await mount(() => Promise.resolve(LOST))
+      await type('deploy it')
+      await clickSend()
+      drafts.flushDrafts()
+      expect(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((name) => name?.endsWith(key))).toHaveLength(2)
+      act(() => drafts.dropGoneDrafts('p1', layout(node('n1')), layout()))
+      expect(localStorage.length).toBe(0)
+      expect(line()).toBeNull()
+    })
+  })
 })
