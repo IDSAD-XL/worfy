@@ -38,7 +38,7 @@ function store(key: string): void {
 
 ## 3. Уровень — черновика, «Send as is» — Session
 
-Code: `src/renderer/session/composer/masking-input.ts:244-251` · key lines: 245, 250, 251
+Code: `src/renderer/session/composer/masking-input.ts:247-254` · key lines: 248, 253, 254
 
 ```ts
   /** The placeholders sent as is, when they are of this Session: one of another table may stand for another value here. */
@@ -59,7 +59,7 @@ Code: `src/renderer/session/composer/masking-input.ts:244-251` · key lines: 245
 
 ## 4. Новая Session перенимает уровень вместе с текстом
 
-Code: `src/renderer/session/composer/masking-input.ts:275-284` · key lines: 276, 280, 281, 283
+Code: `src/renderer/session/composer/masking-input.ts:296-305` · key lines: 297, 301, 302, 304
 
 ```ts
     const written = wasEmpty.current && !empty && !comingBack.current
@@ -82,7 +82,7 @@ Code: `src/renderer/session/composer/masking-input.ts:275-284` · key lines: 276
 
 ## 5. Отправка забирает выбор сразу
 
-Code: `src/renderer/session/composer/masking-input.ts:323-342` · key lines: 324, 329, 331, 334, 336
+Code: `src/renderer/session/composer/masking-input.ts:344-363` · key lines: 345, 350, 352, 355, 357
 
 ```ts
     take: () => {
@@ -94,10 +94,10 @@ Code: `src/renderer/session/composer/masking-input.ts:323-342` · key lines: 324
           if (text && preview) setPreviewOf(sessionId)
           if (!text && !files) return
           comingBack.current = files && !stands
-          const { here: hereNow, project: byProject } = latest.current
+          const [hereThen, byProject] = [hereNow.current, projectNow.current]
           const standing = stands || (draft !== undefined && withFiles.has(draft))
           setStored((now) => {
-            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereNow, project: byProject })
+            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereThen, project: byProject })
             if (stored === null) return now === null ? null : { ...now, ...level }
             // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
             const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
@@ -115,7 +115,7 @@ Code: `src/renderer/session/composer/masking-input.ts:323-342` · key lines: 324
 
 ## 6. Возврат не ослабляет то, что уже в поле
 
-Code: `src/renderer/session/composer/masking-input.ts:189-198` · key lines: 192, 193, 194, 195, 198
+Code: `src/renderer/session/composer/masking-input.ts:202-211` · key lines: 205, 206, 207, 208, 211
 
 ```ts
   const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
@@ -181,24 +181,24 @@ Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 
 ## 10. Как проверено
 
-- Новые test-ы на прежнем коде — exit 1, красных 12, ещё 6 для правила об уровне и 15 для замечаний review; на новом с `--repeats 9` — exit 0.
+- Новые test-ы на прежнем коде — exit 1, красных 12, ещё 6 для правила об уровне и 20 для замечаний review; на новом с `--repeats 9` — exit 0.
 - 98 файлов test-ов затронутых модулей и тех, кто ими пользуется, — exit 0.
-- 46 mutant-ов красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
+- 63 mutant-а: 62 красные, один не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему выбор снимается до ответа main, а не после успешной отправки?
 Ответ: иначе всё выбранное за время отправки неотличимо от ушедшего и снялось бы вместе с ним; при отказе выбор возвращается.
-Строки: `src/renderer/session/composer/masking-input.ts:323-342`
+Строки: `src/renderer/session/composer/masking-input.ts:344-363`
 
 ### 2. Черновик перешёл к другой Session. Почему уровень идёт за ним, а «Send as is» нет?
 Ответ: без уровня текст ушёл бы менее скрытым, чем его писали; placeholder же в другой таблице под тем же номером может значить другое.
-Строки: `src/renderer/session/composer/masking-input.ts:244-251`
+Строки: `src/renderer/session/composer/masking-input.ts:247-254`
 
 ### 3. Сообщение с файлом ушло при Off, человек набрал email, пришёл отказ. По какому уровню уйдёт следующее сообщение?
 Ответ: по уровню Project-а, если он скрывает больше: возврат берёт всё, что скрыл бы любой из двух уровней.
-Строки: `src/renderer/session/composer/masking-input.ts:189-198`
+Строки: `src/renderer/session/composer/masking-input.ts:202-211`
 
 ### 4. Почему значения для `/btw` открываются с уровнем Off?
 Ответ: вопрос к этому месту уже замаскирован по выбору; уровень Off здесь лишь не даёт добавить строку для модели, которая нужна первому сообщению.
