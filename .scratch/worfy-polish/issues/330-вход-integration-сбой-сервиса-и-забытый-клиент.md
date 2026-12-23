@@ -54,7 +54,9 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 
 - **Что считается сбоем refresh-а** (`refreshTrouble`, `src/main/integrations/auth/oauth.ts`): 5xx, 4xx без отказа OAuth (например
   403 с HTML от proxy или VPN, 408, 429), 2xx без token-а, обрыв. Агент слышит «<label>: the sign-in could not be refreshed: … The
-  sign-in is kept; try again later.», статус `error`, token-ы целы, следующий вызов обновляет вход сам.
+  sign-in is kept; try again later. If it goes on, sign in again in worfy.», статус `error`, token-ы целы, следующий вызов обновляет вход сам.
+- **Сервис, который отказывает своими словами** (`invalid_request`, пустой 401, 200 с `bad_refresh_token`), выглядит как сбой каждый раз.
+  Выход назван в тексте, а в Settings → Integrations у OAuth Integration-а со статусом `error` есть Sign in, как Re-sign in в панели Project-а.
 - **Почему своя ошибка.** `auth()` из MCP SDK любую другую ошибку refresh-а глотает и идёт к новому входу. `TemporarilyUnavailableError` он
   отдаёт как есть, по этому классу proxy её и узнаёт.
 - **Соединение остаётся**: вызовы других Session на нём не обрываются. Session, начатая во время сбоя, получает последний известный список tools.
@@ -72,4 +74,4 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 **Остаётся.** Metadata самого MCP-сервера (`oauth-protected-resource`) не ответила, а token endpoint жив — SDK ищет сервер
 авторизации по запасному адресу, и это всё ещё может стать «Sign-in needed». Health check на любую ошибку OAuth советует войти заново.
 
-20 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие сервисы не спрашивались.
+22 mutant-а, все красные. gate fast не запускался: полный run делает CI. Настоящие сервисы не спрашивались.

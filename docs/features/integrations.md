@@ -176,7 +176,7 @@ before. A Profile with no list shows the default one as allowed, as Sessions get
 Settings → Integrations lists every Integration of the Machine, its status and the Projects that use it, with Sign out
 and Remove; Remove asks first when any Project has it on. The status is the one a Project's section shows, as far as
 worfy knows it without asking the service: a sign-in refused or an error met in a Session stands here too. An Integration that signs in through the service's page and
-needs a sign-in has Sign in too, through the first Project that uses it. One no Project uses shows «Not used in any
+needs a sign-in or has an error has Sign in too, through the first Project that uses it. One no Project uses shows «Not used in any
 Project»; one on in all Projects shows «All Projects» and names those that turned it off. Each Integration has On in
 and Accounts here too, as in a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
 one line with Clean up. When the Machine's list could not be read (its file damaged or of another version, and set
@@ -197,6 +197,8 @@ buttons still work on this Machine, and the sign-in window opens here.
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
+  A service may refuse in words of its own, which reads the same every time: the text says to sign in again if it goes
+  on, with Re-sign in on the row or Sign in in Settings.
 - In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in opens worfy's
   sign-in window, never Claude Code's or Codex's. An Integration the Project turned on after the Session started stands
   in the group «Enabled in this Project after this Session started.» with Restart Session, which restarts the Session

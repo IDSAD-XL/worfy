@@ -465,6 +465,28 @@ describe('a refresh the service failed to answer', () => {
     expect(stub.initializes()).toBe(1)
   })
 
+  it.each([
+    ['400 invalid_request', () => Response.json({ error: 'invalid_request' }, { status: 400 })],
+    ['an empty 401', () => new Response('', { status: 401 })],
+    ['200 bad_refresh_token', () => Response.json({ error: 'bad_refresh_token' })],
+  ])('a dead sign-in the service refuses in words of its own (%s) names the way out, and a new Sign in is it', async (_name, refusal) => {
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      clearPartition: async () => undefined,
+      scopes: () => ['read', 'write'],
+      fetch: (input, init) => (new URLSearchParams(String(init?.body ?? '')).get('grant_type') === 'refresh_token' ? Promise.resolve(refusal()) : fetch(input, init)),
+    })
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    await whoami(client)
+    stub.expireAccessTokens()
+    for (const answer of [await whoami(client), await whoami(client)]) expect(textOf(answer)).toMatch(/could not be refreshed: .* If it goes on, sign in again in worfy\.$/u)
+    await oauth.signIn(id)
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+  })
+
   it('a connection that opens with an expired token meets the same: an error, and the next opening goes through', async () => {
     const down = { now: false }
     failing(() => Promise.resolve(new Response('', { status: 502 })), down)

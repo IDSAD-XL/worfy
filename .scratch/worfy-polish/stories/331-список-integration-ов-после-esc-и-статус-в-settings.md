@@ -109,7 +109,7 @@ Code: `src/main/ipc/integrations.ts:369-374` · key lines: 372
 
 - `integrations-section.test.tsx`: Esc, щелчок мимо окна, Cancel во время входа и во время проверки token-а, пять поздних неудач и закрытая панель; на прежнем коде красные, exit 1.
 - `integrations-screen.test.ts`: отказ и ошибка, известные proxy, видны в `integrations.machine`; на прежнем коде красные.
-- 11 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
+- 12 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 

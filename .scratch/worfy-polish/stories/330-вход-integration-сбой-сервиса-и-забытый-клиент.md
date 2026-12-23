@@ -30,20 +30,20 @@ function refreshTrouble({ status, body }: Captured): string | null {
 - Почему здесь: `src/main/integrations/auth/oauth.ts` назван в «Где в коде»; refresh и раньше шёл через его `fetchOf`.
 - Без него: 5xx и страница без token-а снова стали бы «Sign-in needed».
 - Требование: [Что делаем](../issues/330-вход-integration-сбой-сервиса-и-забытый-клиент.md#что-делаем)
-- Риски и пробелы test-ов: сервис, который отказывает без кода OAuth в ответе, будет выглядеть как сбой: вход сохранится, статус `error`.
+- Риски и пробелы test-ов: сервис, который отказывает без кода OAuth в ответе, будет выглядеть как сбой при каждом вызове; выход — Sign in, он есть в панели и в Settings.
 
 ## 3. Сбой доходит до proxy своей ошибкой
 
-Code: `src/main/integrations/auth/oauth.ts:420-423` · key lines: 422
+Code: `src/main/integrations/auth/oauth.ts:421-424` · key lines: 423
 
 ```ts
 async function refreshFailed(why: string): Promise<Error> {
   const { TemporarilyUnavailableError } = await import('@modelcontextprotocol/sdk/server/auth/errors.js')
-  return new TemporarilyUnavailableError(`the sign-in could not be refreshed: ${why}. The sign-in is kept; try again later.`)
+  return new TemporarilyUnavailableError(`the sign-in could not be refreshed: ${why}. The sign-in is kept; try again later. If it goes on, sign in again in worfy.`)
 }
 ```
 
-- Что делает: делает ошибку с текстом для агента, без ответа сервиса.
+- Что делает: делает ошибку с текстом для агента, без ответа сервиса, и называет выход: войти заново.
 - Почему здесь: `auth()` из MCP SDK отдаёт такой класс как есть, а прочие ошибки refresh-а глотает.
 - Без него: SDK начал бы новый вход, и proxy ответил бы «Sign-in needed».
 - Требование: [Что делаем](../issues/330-вход-integration-сбой-сервиса-и-забытый-клиент.md#что-делаем)
@@ -51,7 +51,7 @@ async function refreshFailed(why: string): Promise<Error> {
 
 ## 4. Забытый клиент уходит вместе с неудавшимся входом
 
-Code: `src/main/integrations/auth/oauth.ts:748-754` · key lines: 752
+Code: `src/main/integrations/auth/oauth.ts:749-755` · key lines: 753
 
 ```ts
       const outcome = await current.outcome.catch((error: unknown) => {
@@ -87,7 +87,7 @@ function registeredByWorfy(client: OAuthClientInformationMixed | undefined, id: 
 
 ## 6. Рабочие ли token-ы
 
-Code: `src/main/integrations/auth/oauth.ts:685-688` · key lines: 687
+Code: `src/main/integrations/auth/oauth.ts:686-689` · key lines: 688
 
 ```ts
   private tokensWork(id: string): boolean {
@@ -128,14 +128,14 @@ function keptOf(store: IntegrationStore, id: string, status: IntegrationStatus):
 
 - `integrations-oauth.test.ts`: на прежнем коде 10 новых test-ов красные, exit 1; на новом exit 0, с `--repeats 9` тоже. Сервис — stub на `127.0.0.1`.
 - `integrations-section.test.tsx`, `settings-integrations.test.tsx`: Sign out активен только с `kept`.
-- 20 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
+- 22 mutant-а, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему нельзя просто бросить обычную ошибку из fetch-а?
 Ответ: SDK глотает её внутри `auth()` и начинает новый вход. До proxy дошёл бы `UnauthorizedError`.
-Строки: `src/main/integrations/auth/oauth.ts:420-423`
+Строки: `src/main/integrations/auth/oauth.ts:421-424`
 
 ### 2. Человек открыл Re-sign in и закрыл окно, а token-ы работают. Что изменится?
 Ответ: ничего: проверка `tokensWork` не даёт тронуть ни клиента, ни token-ы.
-Строки: `src/main/integrations/auth/oauth.ts:685-688`
+Строки: `src/main/integrations/auth/oauth.ts:686-689`

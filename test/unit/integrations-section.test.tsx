@@ -640,7 +640,8 @@ describe('Add integration closed without Done', () => {
   }
 
   it.each<[string, Parameters<typeof cancelDuring>[0], Integration, Answer, string]>([
-    ['a sign-in that failed', 'integrations.signIn', O, { ok: false, error: 'The sign-in window was closed before the sign-in finished.' }, 'Linear — client A: The sign-in window was closed before the sign-in finished.'],
+    // main names the Integration itself in a failed sign-in (IntegrationOAuth.signIn).
+    ['a sign-in that failed', 'integrations.signIn', O, { ok: false, error: 'Linear — client A: The sign-in window was closed before the sign-in finished.' }, 'Linear — client A: The sign-in window was closed before the sign-in finished.'],
     ['a token that could not be kept', 'integrations.setSecret', A, { ok: false, error: 'The disk is full.' }, `${A.label}: The disk is full.`],
     ['a token the service refused', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'needs-sign-in' } } }, `${A.label}: Sign-in needed: the service did not take the sign-in.`],
     ['a check that failed', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'error', message: 'HTTP 503' } } }, `${A.label}: The service answered: HTTP 503`],
@@ -649,7 +650,7 @@ describe('Add integration closed without Done', () => {
     const end = await cancelDuring(channel, added)
     expect(screen.queryByTestId('integrations-problem')).toBeNull()
     await end(answer)
-    expect(screen.getByTestId('integrations-problem').textContent).toContain(says)
+    expect(screen.getByTestId('integrations-problem').textContent).toBe(says)
   })
 
   it('a late failure with the section gone too says nothing and asks nothing', async () => {

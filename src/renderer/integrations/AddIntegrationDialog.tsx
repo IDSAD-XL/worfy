@@ -295,8 +295,8 @@ function whyNot(status: IntegrationStatus): string | null {
 }
 
 function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }: ServiceFormProps) {
-  /** Told once this window is gone: `why` with the label, as the section has no window to say it of. */
-  const late = (why: string | null): void => onLate?.(why === null ? null : `${label.trim()}: ${why}`)
+  /** Told once this window is gone: `why` with the label, which main has put before some errors itself. */
+  const late = (why: string | null): void => onLate?.(why === null || why.startsWith(label.trim()) ? why : `${label.trim()}: ${why}`)
   const fromServer = entry.authFrom === 'server'
   const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.

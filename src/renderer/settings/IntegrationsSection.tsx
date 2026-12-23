@@ -139,7 +139,7 @@ export default function IntegrationsSection() {
                     {off.length === 0 ? null : <div className="w-int__note">Off in {off.map((project) => project.name).join(', ')}</div>}
                   </td>
                   <td className="w-int__acts">
-                    {integration.auth !== 'oauth' || status.state !== 'needs-sign-in' ? null : (
+                    {integration.auth !== 'oauth' || (status.state !== 'needs-sign-in' && status.state !== 'error') ? null : (
                       <Button
                         variant="primary"
                         disabled={used[0] === undefined || signingIn !== null}
