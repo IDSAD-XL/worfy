@@ -96,6 +96,9 @@ class PageTimeout extends PageError {}
 /** The address of a navigation neither answered nor failed in time: the page still loads it. */
 export class StillLoading extends PageError {}
 
+/** What browser_read and browser_screenshot say while a navigation a tool started has not ended (CdpPage.unfinished). */
+export const LOADING_NOTE = 'The page is still loading: what is shown here may still be the page before it. Look again later.'
+
 /** One frame of a page's screencast (worfy-browser ticket 07): a JPEG, base64, and the page's viewport in CSS pixels. */
 export interface ScreencastFrame {
   image: string
@@ -325,6 +328,13 @@ export class CdpPage {
   private mainDocumentStatus: number | null = null
   /** How many documents the main frame went to while the debugger watched (documents()). */
   private documentCount = 0
+  /**
+   * The navigation a tool started that has not ended: the page still shows the document before it. It
+   * ends when the main frame goes to a new document, when it fails, or when the debugger detaches (what
+   * loads then is unknown); with `endsOnStop` also when the main frame stops loading. A navigation the
+   * page itself or the user starts is not kept here, but its document ends the one kept.
+   */
+  private unfinished: { endsOnStop: boolean } | null = null
   private readonly listeners = new Set<(method: string, params: Record<string, unknown>) => void>()
   /** Told when the debugger detaches: something else (DevTools) took the page, and what ran on it stopped. */
   private readonly detached = new Set<() => void>()
@@ -348,6 +358,7 @@ export class CdpPage {
       this.mainFrame = null
       // What loads while nothing listens is unknown: a 401 seen before must not stand for the page after.
       this.mainDocumentStatus = null
+      this.unfinished = null
       for (const listener of [...this.detached]) listener()
     })
   }
@@ -391,9 +402,14 @@ export class CdpPage {
     await this.send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }] })
   }
 
-  private send(method: string, params?: unknown): Promise<unknown> {
+  /** Sends one command and waits for its answer, however long it takes. */
+  private command(method: string, params?: unknown): Promise<unknown> {
     if (this.contents.isDestroyed()) return Promise.reject(new PageError('The page of this Browser is closed.'))
-    return within(this.contents.debugger.sendCommand(method, params), COMMAND_MS, method)
+    return this.contents.debugger.sendCommand(method, params)
+  }
+
+  private send(method: string, params?: unknown): Promise<unknown> {
+    return within(this.command(method, params), COMMAND_MS, method)
   }
 
   /** Sends one of the Session's own input events: the takeover check does not count it. */
@@ -440,7 +456,11 @@ export class CdpPage {
 
   private record(method: string, params: Record<string, unknown>): void {
     // A frame inside the page has a parent; a move inside the document comes as Page.navigatedWithinDocument.
-    if (method === 'Page.frameNavigated' && isRecord(params.frame) && params.frame.parentId === undefined) this.documentCount += 1
+    if (method === 'Page.frameNavigated' && isRecord(params.frame) && params.frame.parentId === undefined) {
+      this.documentCount += 1
+      this.unfinished = null
+    }
+    if (method === 'Page.frameStoppedLoading' && params.frameId === this.mainFrame && this.unfinished?.endsOnStop === true) this.unfinished = null
     if (method === 'Runtime.consoleAPICalled') {
       const args = Array.isArray(params.args) ? params.args : []
       this.consoleLog.push({ level: typeof params.type === 'string' ? params.type : 'log', text: args.map(argumentText).join(' ') })
@@ -482,28 +502,41 @@ export class CdpPage {
    * Runs `act` and waits for what it set off: a navigation of the main frame that started is waited
    * for until it stops loading; with none started within SETTLE_MS (or `wait` for a navigation the
    * call itself asked for) the call is over. Answers where the page is and the refusals meanwhile.
+   * One that asked for a whole new page and got none by the time limit stays `unfinished`.
    */
   private async settle(act: () => Promise<void>, wait = SETTLE_MS): Promise<PageOutcome> {
     const from = this.refusals.length
+    const documents = this.documentCount
     let loading = false
+    // Loading alone is no navigation: a script's document.open() loads too, and may never stop.
+    let requested = false
     let stopped: () => void = () => undefined
     const done = new Promise<void>((resolve) => {
       stopped = resolve
     })
     const stop = this.listen((method, params) => {
       if (params.frameId !== this.mainFrame) return
-      if (method === 'Page.frameStartedLoading') loading = true
+      if (method === 'Fetch.requestPaused') requested = true
+      else if (method === 'Page.frameStartedLoading') loading = true
       else if (method === 'Page.frameStoppedLoading') {
         loading = false
         stopped()
       }
     })
+    // Without the debugger the end of the loading is not seen: nothing to wait for, nothing to remember.
+    const lost = () => {
+      loading = false
+      stopped()
+    }
+    this.detached.add(lost)
     try {
       await act()
       await new Promise((resolve) => setTimeout(resolve, wait))
       if (loading) await within(done, LOAD_MS, 'The page').catch(() => undefined)
+      if (loading && requested && this.documentCount === documents) this.unfinished = { endsOnStop: true }
     } finally {
       stop()
+      this.detached.delete(lost)
     }
     return { url: this.contents.getURL(), title: this.contents.getTitle(), refused: this.refusals.slice(from) }
   }
@@ -512,7 +545,20 @@ export class CdpPage {
   async navigate(url: string): Promise<PageOutcome & { error: string | null }> {
     let error: string | null = null
     const outcome = await this.settle(async () => {
-      const answer = await this.send('Page.navigate', { url }).catch((error: unknown) => {
+      const navigation = { endsOnStop: false }
+      const ended = () => {
+        if (this.unfinished === navigation) this.unfinished = null
+      }
+      this.unfinished = navigation
+      const sent = this.command('Page.navigate', { url })
+      // Chromium answers when the navigation fails, another one takes its place, or its document is
+      // about to come: also after the time limit below. One with no loader stayed inside the document.
+      // Until that answer a stop of the loading may be of the document before it, so it ends nothing.
+      sent.then((answer) => {
+        if (isRecord(answer) && typeof answer.loaderId === 'string' && (answer.errorText ?? '') === '') navigation.endsOnStop = true
+        else ended()
+      }, ended)
+      const answer = await within(sent, COMMAND_MS, 'Page.navigate').catch((error: unknown) => {
         throw error instanceof PageTimeout ? new StillLoading(`The address did not answer within ${COMMAND_MS / 1000} s, and the page is still loading.`) : error
       })
       if (isRecord(answer) && typeof answer.errorText === 'string' && answer.errorText !== '') error = answer.errorText
@@ -619,19 +665,27 @@ export class CdpPage {
     })
   }
 
-  /** A PNG of the page as it is now, base64. */
-  async screenshot(): Promise<string> {
-    const answer = await this.send('Page.captureScreenshot', { format: 'png' })
-    if (!isRecord(answer) || typeof answer.data !== 'string') throw new PageError('The page gave no screenshot.')
-    return answer.data
+  /** Runs `look`, and tells whether the page before an unfinished navigation may be what it saw. */
+  private async looking<T>(look: () => Promise<T>): Promise<{ seen: T; loading: boolean }> {
+    const before = this.unfinished !== null
+    const seen = await look()
+    return { seen, loading: before || this.unfinished !== null }
+  }
+
+  /** A PNG of the page as it is now, base64; `loading` — it may still be the page before (LOADING_NOTE). */
+  async screenshot(): Promise<{ data: string; loading: boolean }> {
+    const { seen, loading } = await this.looking(() => this.send('Page.captureScreenshot', { format: 'png' }))
+    if (!isRecord(seen) || typeof seen.data !== 'string') throw new PageError('The page gave no screenshot.')
+    return { data: seen.data, loading }
   }
 
   /** The page as an indented text snapshot of its accessibility tree, with a [ref=…] per element. */
   async read(): Promise<string> {
-    const answer = await this.send('Accessibility.getFullAXTree')
-    const nodes = isRecord(answer) && Array.isArray(answer.nodes) ? (answer.nodes as AxNode[]) : []
+    const { seen, loading } = await this.looking(() => this.send('Accessibility.getFullAXTree'))
+    const nodes = isRecord(seen) && Array.isArray(seen.nodes) ? (seen.nodes as AxNode[]) : []
     const header = `Page: ${this.contents.getTitle() || '(no title)'} — ${this.contents.getURL()}`
-    const text = [header, ...snapshotLines(nodes)].join('\n')
+    // The note goes first: neither a long title nor the cut below can take it away.
+    const text = [...(loading ? [LOADING_NOTE] : []), header, ...snapshotLines(nodes)].join('\n')
     if (text.length <= BROWSER_SNAPSHOT_MAX) return text
     const note = `\n… the page is longer than ${BROWSER_SNAPSHOT_MAX} characters; the rest is not shown.`
     // The first half of a surrogate pair is not left alone at the cut.
