@@ -6,9 +6,10 @@
 // are its own: "Move…" opens the move form of the old Harness (src/renderer/harness/MigrationForm.tsx),
 // "Show log" of "worfy version" asks main for `update.showLog`, and a confirmed GitHub sign-in puts
 // a Terminal Node on the active Project's Canvas with `gh auth login` typed in. Without a Project
-// there is no Canvas for it: the row shows the command to copy instead. The rows "Harness on Claude Code"
-// (worfy-harness-guarantees ticket 09) have three more of its own: "Run again" asks `firstRun.harnessClaude`, "Copy
-// details" copies the row's details, and "Changelog" opens its link in the browser.
+// there is no Canvas for it: the row shows the command to copy instead. In a window on a Linked machine the Canvas is
+// that Machine's: the sign-ins that need a Terminal start nothing and say why (worfy-polish ticket 320). The rows
+// "Harness on Claude Code" (worfy-harness-guarantees ticket 09) have three more of its own: "Run again" asks
+// `firstRun.harnessClaude`, "Copy details" copies the row's details, and "Changelog" opens its link in the browser.
 //
 // The checks and whether one is running are the store's (first-run-store.ts); the action that is
 // running is kept here, outside React. So both places show the same thing, and a section that left
@@ -21,11 +22,11 @@ import { checkState, type Check, type CheckGroup, type CheckStatus, type FirstRu
 import { applyLayoutOp } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
 import MigrationForm from '../harness/MigrationForm'
-import { invoke } from '../ipc'
+import { invoke, invokeOn } from '../ipc'
 import { LinkMachineDialog } from '../machines/LinkMachineDialog'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { setView } from '../session/navigation'
-import { openAccountSignInTerminal } from '../settings/sign-in-terminal'
+import { openAccountSignInTerminal, signInTerminalRefusal } from '../settings/sign-in-terminal'
 import { Chip, type Status } from '../theme/Chip'
 import { showToast } from '../toast/toasts'
 import { elapsedText, useTicking } from '../update/store'
@@ -249,9 +250,12 @@ interface RowProps {
 }
 
 function CheckRow({ check, busy, since, checking, locked, projectName, onAction }: RowProps) {
+  // In a window on a Linked machine the active Project is that Machine's and says nothing of this one's.
+  const refusal = signInTerminalRefusal()
   // Without a Project the sign-in has no Canvas to open a Terminal on: the command is copied instead.
-  const actions = check.actions.filter((action) => action.id !== 'gh-login' || projectName !== undefined)
-  const noCanvas = check.actions.some((action) => action.id === 'gh-login') && projectName === undefined
+  const noProject = refusal === undefined && projectName === undefined
+  const actions = check.actions.filter((action) => action.id !== 'gh-login' || !noProject)
+  const noCanvas = noProject && check.actions.some((action) => action.id === 'gh-login')
   const hint = noCanvas ? `${check.hint}. No Project is connected yet, so run it in a terminal` : check.hint
   const pressed = actions.find((action) => action.id === busy)
   const progress = pressed === undefined ? undefined : progressText(pressed)
@@ -284,7 +288,8 @@ function CheckRow({ check, busy, since, checking, locked, projectName, onAction 
             const working = action.id === busy
             const off = locked || working
             const fix = fixable && action.safe === true
-            const title = locked && !working ? BUSY_REASON : action.id === 'gh-login' && projectName !== undefined ? `Opens a Terminal on the Canvas of ${projectName}` : fix ? action.label : undefined
+            const elsewhere = action.id === 'gh-login' || action.id === 'account-sign-in' ? refusal : undefined
+            const title = locked && !working ? BUSY_REASON : elsewhere ? elsewhere : action.id === 'gh-login' && projectName !== undefined ? `Opens a Terminal on the Canvas of ${projectName}` : fix ? action.label : undefined
             return (
               <button
                 key={action.id}
@@ -530,13 +535,14 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       return
     }
     // "Sign in" of an Integration's row (worfy-integrations ticket 09): its sign-in window, through the Project of the
-    // row; only a person presses it. Like the Codex sign-in it may take minutes and holds no lock.
+    // row; only a person presses it. Like the Codex sign-in it may take minutes and holds no lock. The row and its Project
+    // are this Machine's whichever Machine the window shows, and so is the sign-in window (worfy-polish ticket 320).
     if (action === 'integration-sign-in') {
       const integration = check.actions.find((each) => each.id === 'integration-sign-in')?.integration
       const target = check.project
       if (integration === undefined || target === undefined) return
       setMessage({ error: false, text: 'Sign in in the window worfy opened' })
-      const result = await invoke('integrations.signIn', { projectId: target.id, id: integration })
+      const result = await invokeOn(null, 'integrations.signIn', { projectId: target.id, id: integration })
       if (!result.ok) setMessage({ error: true, text: failureReason('integrations.signIn', result.error) })
       else {
         setMessage(null)
@@ -562,6 +568,12 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       const result = await invoke('vendors.codexMcpFileStore', { accountId: account })
       if (!result.ok) setMessage({ error: true, text: failureReason('vendors.codexMcpFileStore', result.error) })
       else if (result.value.written) void checkAgain()
+      return
+    }
+    // "Sign in…" of GitHub accounts in a window on a Linked machine: nothing is asked and nothing starts.
+    const refusal = action === 'gh-login' ? signInTerminalRefusal() : undefined
+    if (refusal !== undefined) {
+      setMessage({ error: true, text: refusal })
       return
     }
     startAction(action, row)

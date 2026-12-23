@@ -80,6 +80,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -146,6 +147,15 @@ describe('Settings → Vendors', () => {
     main.account.claude = ok([CLAUDE])
     fireEvent.click(await buttonOf('claude', 'Check again'))
     expect(await lineOf('claude', 'vendor-account')).toBe('Signed in: me@example.com · Claude Max')
+  })
+
+  it('in a window on a Linked machine the command is for a Terminal Node of this Machine, whose sign-in the row shows', async () => {
+    window.history.replaceState(null, '', '/?machine=22222222-2222-4222-8222-222222222222')
+    const main = preload(BOTH, { claude: ok([{ ...CLAUDE, signedIn: false, email: null, plan: null }]), codex: ok([CODEX_OUT]) })
+    await renderSection()
+    fireEvent.click(await buttonOf('claude', 'Sign in to Claude Code'))
+    main.finishLogin({ ok: true, value: { connections: null, command: 'claude' } })
+    expect(await lineOf('claude', 'vendor-terminal-hint')).toBe('Run claude in a Terminal Node of a Project of this Machine and sign in there, then check again.')
   })
 
   it('a Vendor not in the build says so and asks nothing; a check that fails is a line with «Check again», no alert', async () => {

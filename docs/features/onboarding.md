@@ -100,7 +100,7 @@ attempt failed: …", until the next attempt or until the check itself passes.
   them.
 - "Sign in…" asks, then puts a Terminal Node on the Canvas of the active Project with `gh auth login` typed in, and the dialog
   closes. The user answers gh's questions there and checks again. Without a Project the row has no button and shows the command
-  to copy.
+  to copy. In a window that shows a Linked machine it opens nothing, see [On a Linked machine](#on-a-linked-machine).
 - "Move…" opens the move form of the old Harness, which asks on its own.
 - "Fix" runs the safe button of its row. The rows that offer one come with the Tickets of their checks.
 
@@ -144,6 +144,12 @@ with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that do
 First run and Settings → Health always describe the Machine whose screen shows them. A Linked machine cannot run these checks
 or actions here. In "Add project" for a folder on a Linked machine, the dialog says that the Harness is set up on that Machine
 itself, in its own first-run checks, and that gh is signed in there.
+
+A window that shows a Linked machine still checks this Machine, but the Canvas in it is the Linked machine's. So "Sign in…" of
+GitHub accounts and of a Vendor account asks nothing and opens no Terminal there. Its tooltip, and a line in the dialog after a
+press, say `Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's
+Canvas.` The command of the GitHub row can still be copied. The sign-ins that need no Canvas work as usual and open on this
+Machine: Codex in the browser, an Integration in its own window.
 
 ### How it works
 

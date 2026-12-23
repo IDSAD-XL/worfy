@@ -5,7 +5,7 @@ import type { Check, FirstRunReport } from '../../src/shared/ipc/first-run'
 import type { MigrationPlan } from '../../src/shared/ipc/harness-migration'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
-import { acceptProjectsState } from '../../src/renderer/projects/useProjects'
+import { acceptProjectsState, openProject } from '../../src/renderer/projects/useProjects'
 import { SettingsDialogView } from '../../src/renderer/settings/SettingsDialog'
 import { collectSections, settingsSections } from '../../src/renderer/settings/sections'
 import { closeSettings, openSettings, selectSection, SETTINGS_LAYER, useSettingsWindow } from '../../src/renderer/settings/settings-window'
@@ -1315,5 +1315,99 @@ describe('Settings → Health: the buttons of Codex, Browser and Link (worfy-aut
     expect(callsOf('projects.select')).toEqual([{ id: alpha.id }])
     expect(useCanvasRequests.getState().focus).toMatchObject({ projectId: alpha.id, nodeId: 'browser-1' })
     expect(callsOf('firstRun.run')).toEqual([])
+  })
+})
+
+// worfy-polish ticket 320: the rows are of this Machine in every window. A window on a Linked machine has only that
+// Machine's Canvas, so a sign-in that needs a Terminal opens nothing there and says what to do instead.
+describe('Settings → Health: the sign-ins in a window on a Linked machine', () => {
+  const MACHINE = '22222222-2222-4222-8222-222222222222'
+  const OPEN_HERE = "Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's Canvas."
+  /** Newer than the lists of the tests above: the store keeps the newest. */
+  const REVISION = 1000
+  /** The calls that reached the Linked machine: they change something there or start a shell. */
+  const writesThere = (): string[] =>
+    callsOf('linked.invoke')
+      .map((input) => (input as { channel: string }).channel)
+      .filter((channel) => channel !== 'projects.list')
+
+  /** The window shows Project alpha of the Linked machine, or no Project of it. */
+  async function onLinkedMachine(shown: string | null): Promise<void> {
+    const projects: ProjectsState = { projects: [{ id: 'alpha-1', name: 'alpha', path: '/repo/alpha', branch: 'main' }], activeId: null, revision: REVISION }
+    const there: Record<string, unknown> = {
+      'projects.list': projects,
+      'layout.apply': { projectId: 'alpha-1', layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 },
+      'terminal.open': undefined,
+    }
+    handlers['linked.invoke'] = (input) => {
+      const { channel } = input as { channel: string }
+      return { ok: true, value: channel in there ? { ok: true, value: there[channel] } : { ok: false, error: `${channel}: not in this test` } }
+    }
+    handlers['linked.open'] = () => ({ ok: true, value: undefined })
+    handlers['linked.state'] = () => ({ ok: true, value: { revision: 0, machines: [] } })
+    handlers['viewport.get'] = () => ({ ok: true, value: null })
+    handlers['firstRun.run'] = () => ({ ok: true, value: { outcome: 'confirmed', message: null, report: report() } })
+    window.history.replaceState(null, '', `/?machine=${MACHINE}`)
+    if (shown !== null) await act(async () => void (await openProject(MACHINE, shown)))
+    act(() => acceptProjectsState(projects))
+  }
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    act(() => acceptProjectsState({ projects: [], activeId: null, revision: REVISION }))
+  })
+
+  it.each([
+    { name: 'a Project of it on the screen', shown: 'alpha-1' },
+    { name: 'no Project of it on the screen', shown: 'gone-1' },
+  ])('Sign in… of GitHub accounts opens no Terminal there, asks nothing and says to open a Project of this Machine: $name', async ({ shown }) => {
+    await onLinkedMachine(shown)
+    renderApp()
+    const health = await openHealth()
+    const accounts = rowOf(health, 'gh-auth')
+    const button = within(accounts).getByRole('button', { name: 'Sign in…' })
+    fireEvent.click(button)
+    await flush()
+    await flush()
+    expect(writesThere()).toEqual([])
+    expect(callsOf('firstRun.run')).toEqual([])
+    expect(within(health).getByRole('alert').textContent).toBe(OPEN_HERE)
+    expect(button.title).toBe(OPEN_HERE)
+    expect(accounts.textContent).not.toContain('No Project is connected yet')
+    expect(isInactive(button)).toBe(false)
+  })
+
+  it("Sign in… of a Vendor account's row opens no Terminal there, nor a shell here for a Canvas of that Machine", async () => {
+    const signedOut = report()
+    signedOut.checks.push(check('claude-login', 'Claude Code', 'Sign-in · Work', { status: 'fail', subject: { id: 'work-1', label: 'Work' }, actions: [{ id: 'account-sign-in', label: 'Sign in…', account: 'work-1' }] }))
+    handlers['firstRun.checks'] = () => ({ ok: true, value: signedOut })
+    await onLinkedMachine('alpha-1')
+    renderApp()
+    const health = await openHealth()
+    const button = within(within(health).getByRole('listitem', { name: 'Sign-in · Work' })).getByRole('button', { name: 'Sign in…' })
+    fireEvent.click(button)
+    await flush()
+    await flush()
+    expect(writesThere()).toEqual([])
+    expect(callsOf('vendors.openSignInTerminal')).toEqual([])
+    expect(within(health).getByRole('alert').textContent).toBe(OPEN_HERE)
+    expect(button.title).toBe(OPEN_HERE)
+  })
+
+  it('Sign in of an Integration, whose window needs no Canvas, opens on this Machine', async () => {
+    const refused = report()
+    refused.checks.push(
+      check('integration', 'Projects', 'Integration', { status: 'fail', project: { id: 'alpha-1', name: 'alpha' }, subject: { id: 'int-jira', label: 'Jira' }, detail: 'Jira: sign-in needed', actions: [{ id: 'integration-sign-in', label: 'Sign in', integration: 'int-jira' }], opensFirstRun: false }),
+    )
+    handlers['firstRun.checks'] = () => ({ ok: true, value: refused })
+    handlers['integrations.signIn'] = () => ({ ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } })
+    await onLinkedMachine('alpha-1')
+    renderApp()
+    const health = await openHealth()
+    fireEvent.click(within(rowOf(health, 'integration')).getByRole('button', { name: 'Sign in' }))
+    await flush()
+    await flush()
+    expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira' }])
+    expect(writesThere()).toEqual([])
   })
 })

@@ -6,14 +6,25 @@
 import { failureReason } from '../../shared/ipc/channels'
 import { applyLayoutOp } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
-import { invoke, subscribe } from '../ipc'
+import { invoke, subscribe, windowMachine } from '../ipc'
 import { activeProject, projectsNow } from '../projects/useProjects'
 import { setView } from '../session/navigation'
 
 const TERMINAL_SIZE = { w: 560, h: 340 }
 
+/**
+ * Why this window cannot show the Terminal of a sign-in of this Machine, or undefined when it can (worfy-polish ticket
+ * 320). A window on a Linked machine has only that Machine's Canvas: a Terminal made on it would be a shell there.
+ */
+export function signInTerminalRefusal(): string | undefined {
+  if (windowMachine() === null) return undefined
+  return "Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's Canvas."
+}
+
 /** Opens the Terminal of `accountId`'s sign-in on the active Project's Canvas and shows it; answers why not, or undefined. */
 export async function openAccountSignInTerminal(accountId: string): Promise<string | undefined> {
+  const refusal = signInTerminalRefusal()
+  if (refusal !== undefined) return refusal
   const project = activeProject(projectsNow())
   if (project === undefined) return 'Open a Project first: the Terminal of the sign-in opens on its Canvas.'
   const projectId = project.id

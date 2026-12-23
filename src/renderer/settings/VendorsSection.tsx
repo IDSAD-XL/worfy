@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../shared/ipc/vendors'
 import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, sameAccountLabel, type VendorAccount, type VendorAccountSignIn } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
-import { invoke, readableReason } from '../ipc'
+import { invoke, readableReason, windowMachine } from '../ipc'
 import { VendorBadge } from '../session/VendorBadge'
 import type { SettingsGroup, SettingsIconName } from './sections'
 import { openAccountSignInTerminal } from './sign-in-terminal'
@@ -566,7 +566,7 @@ export function VendorRow({ entry, accounts = [], onAccountsChanged = () => unde
       ) : state.kind === 'in-terminal' ? (
         <>
           <p style={styles.note} data-testid="vendor-terminal-hint">
-            Run <code style={styles.code}>{state.command}</code> in a Terminal Node and sign in there, then check again.
+            Run <code style={styles.code}>{state.command}</code> in a Terminal Node{windowMachine() === null ? '' : ' of a Project of this Machine'} and sign in there, then check again.
           </p>
           <div style={styles.actions}>
             <button type="button" className="w-action" onClick={check} data-testid="vendor-check-again">
