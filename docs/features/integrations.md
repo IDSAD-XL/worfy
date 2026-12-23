@@ -312,7 +312,8 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   Integration has a part of its id. At each start of a Claude Session worfy reads the names of those servers from Claude
   Code's files — the user's and the Project's in `.claude.json`, and each `.mcp.json` from the Session's folder up — and
   adds those the last MCP inventory found, so the first Session already starts so. A `linear` added to Claude Code later,
-  or known only to the inventory, takes the name at the next Restart, and a removed one gives it back. Then the
+  or known only to the inventory, takes the name at the next Restart, and a removed one gives it back once the inventory
+  has run without it. Then the
   conversation's `mcp__linear__…` leads to another account: worfy remembers with «Always allow» whose server the name
   led to, so the first call that would have passed is asked about, everything allowed under that name is forgotten, and a
   line in the chat says where the name leads now. A rule for `mcp__linear__*` in the user's own Claude Code settings is
