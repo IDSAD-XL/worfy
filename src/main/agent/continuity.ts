@@ -1,6 +1,8 @@
 // The continuation of the Sessions a restart of worfy cut off (worfy-continuity ticket 05; the spec's section on
-// continuing a Session). After the Projects are opened (app-orchestrators.ts) it reads `live-sessions.json` of every Project (the
-// record of ticket 03, src/shared/agent/live-sessions.ts) and, for each Session that was in a turn or had a queue:
+// continuing a Session). After the Projects are opened (app-orchestrators.ts) it takes what the run before left in
+// `live-sessions.json` of every Project (the record of ticket 03, src/shared/agent/live-sessions.ts) — of all of them before
+// the first Session goes on, from the watcher that writes the file (LiveSessions.before, worfy-polish ticket 332), as this
+// run writes there too — and, for each Session that was in a turn or had a queue:
 //
 // 1. A Session a Run owns (`runId`) is left alone: the Run continues it (ticket 06), as Auto-continue stays silent
 //    while a Run owns a Session (orchestrator-continue.ts). The queue in its record is not the Run's (live-sessions.ts):
@@ -47,23 +49,36 @@
 // (deliverRestart) keeps the queue the same way, without the message. A Session whose agent had not named its session
 // yet has nothing to resume (vendorSessionId null): its Node's Continue starts a new conversation with the queue, held,
 // and no message; an Orchestrator gets its queue back held, as one that waited for the lift of a pause.
+// So does an Orchestrator that runs another session by now (New conversation, a Run, before its record was reached): no
+// turn of that one was cut off.
+//
+// A Session that worked since this start, before its record was reached — a person started it by hand and wrote — is not
+// told to continue from where the restart stopped it: the person had its answer meanwhile, and the calls of the turn cut
+// off, whose result nobody knows, are behind that. It gets its queue alone, held, as after the lift of a pause (WORKED_REASON).
+// So does one the person went on with outside worfy, in a terminal: its transcript has a message newer than the last event
+// worfy recorded of it (personWroteSince), and the turn cut off is not the last one there.
+//
+// A record leaves live-sessions.json once it is decided on (LiveSessions.release, .decided, .hold): a crash in the middle
+// of the restore leaves the others to the next start, and nothing goes on twice. A start that was refused is no decision:
+// an Orchestrator's record stays for the next start. That of a Session Node with the chip stays, whatever the
+// reason, until NodeSessions gave what it holds or a person dropped it (NodeSessionsDeps.restartSettled): each start decides on it anew.
+// A start that finds the Node gone, or archived, drops the record; one that cannot read the Layout keeps it. The automatic
+// archive takes no Node whose record waits (LiveSessions.waitingNodes, src/main/layout/archive.ts).
 //
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
-// shortcut: the record of a Session that was not continued stays only until another Session of its Project writes
-// the file (live-sessions.ts): a second restart before Continue loses the chip. Redo with a record that keeps it.
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { baseName, type Attachment } from '../../shared/agent/attachments'
 import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../shared/agent/live-sessions'
+import type { LiveSession } from '../../shared/agent/live-sessions'
 import { unknownSideEffects, type InterruptedSubagent, type UnknownSideEffects } from '../../shared/agent/unknown-side-effects'
 import { resolveBinding } from '../../shared/binding/resolve'
 import { emptySignalState, extendSignals } from '../../shared/binding/signals'
 import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../shared/transcript/parse'
 import { subagentFile } from '../../shared/transcript/subagents'
-import { CONTINUED_WINDOW_MS } from './live-sessions'
+import { CONTINUED_WINDOW_MS, TOUCH_MS } from './live-sessions'
 import type { QueueEntry } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
 import type { SendOptions } from './session/run'
@@ -106,6 +121,25 @@ export function cutOffTurn(entries: readonly TranscriptEntry[]): { events: Agent
   const stamp = own[start]?.timestamp
   const since = stamp === undefined ? Number.NaN : Date.parse(stamp)
   return { events: mainThreadEvents(own.slice(start)), since: Number.isFinite(since) ? since : null }
+}
+
+/**
+ * How much newer than the record's last event a person's message may be and still belong to the turn the restart cut
+ * off: the record takes the time of an event alone every TOUCH_MS, and the agent writes a message a moment after it got it.
+ */
+export const NEWER_MESSAGE_MS = TOUCH_MS + 5_000
+
+/**
+ * Whether a person wrote to the Session after the last event worfy recorded of it (`lastEventAt`): it was gone on with
+ * outside worfy, and its last turn is not the one the restart cut off. The summary of a compaction is not a person's
+ * message. A message without a time does not tell.
+ */
+export function personWroteSince({ entries, since }: SessionTranscript, lastEventAt: number): boolean {
+  const starts = entries.filter((entry) => !entry.sidechain && startsTurn(entry.event))
+  const message = starts.findLast((entry) => entry.compactSummary !== true)
+  // The start of a turn longer than what was read of it is not among the entries.
+  const at = starts.length === 0 ? (since ?? Number.NaN) : Date.parse(message?.timestamp ?? '')
+  return at > lastEventAt + NEWER_MESSAGE_MS
 }
 
 /** A Subagent of the Session: its id and the lines of its own transcript. */
@@ -254,10 +288,12 @@ export function deliverRestart(session: ContinuedSession, delivery: RestartDeliv
     }
   }
   const { text, queue } = delivery
+  // A message of images alone has nothing left to send: they are counted in lostImages.
+  const items = queue.items.filter((item) => item.text.trim() !== '' || item.attachments.length > 0)
   for (const line of delivery.before) tell(line)
   try {
     if (text !== null) session.send(text, [], { own: true })
-    if (queue.items.length > 0) session.adoptQueue({ items: queue.items, paused: queue.paused })
+    if (items.length > 0) session.adoptQueue({ items, paused: queue.paused })
   } catch (error) {
     const reason = messageOf(error)
     return { reason, rest: queueAlone(delivery, [`worfy: not given after the restart: ${reason}`]) }
@@ -308,10 +344,13 @@ export interface PreviousProcess {
   orphan: boolean
 }
 
+/** The Layout was read, and the Session Node is not on the Canvas: removed, or archived. */
+export class NodeGoneError extends Error {}
+
 export interface ContinuityDeps {
   projects(): readonly ContinuityProject[]
-  /** The text of a file; null when there is none. */
-  readFile(path: string): Promise<string | null>
+  /** What the run before left in the Project's `live-sessions.json`, whatever this run wrote there since (LiveSessions.before). */
+  before(project: ContinuityProject): readonly LiveSession[]
   /** The Session's transcript before the continuation; null when there is none. */
   transcript(project: ContinuityProject, record: LiveSession): Promise<SessionTranscript | null>
   /** The previous process of the Session that still runs; null when none does (or its Vendor keeps no record of it). */
@@ -326,19 +365,22 @@ export interface ContinuityDeps {
    * session the restart cut off, is resumed when the Node keeps none.
    */
   node(projectId: string, nodeId: string, sessionId: string): Promise<ContinuedSession>
-  /** The session id the Session Node keeps in layout.json (NodeSessions.keptSessionOf); null when it keeps none. */
+  /**
+   * The session id the Session Node keeps in layout.json (NodeSessions.keptSessionOf); null when it keeps none. Throws
+   * NodeGoneError for a Node that was removed or archived; any other error says nothing of the Node.
+   */
   keptSession(projectId: string, nodeId: string): string | null
   /** The Session Node keeps the chip «Interrupted by restart» and Continue (NodeSessions.interrupted). */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void
   /** worfy continued the Session of Node `nodeId` by itself at `at` (LiveSessions.noteContinued). */
   noteContinued(nodeId: string, at: number): void
+  /** The Session counted at `at` did not start (LiveSessions.notContinued): only one that ran, or took worfy down, counts. */
+  notContinued?(nodeId: string, at: number): void
   /** When the last Update's restart record was written (`update/restart.json`); null without one. */
   updatedAt(): Promise<number | null>
   now(): number
   /** `at` as the person reads it (clockText of orchestrator-continue.ts). */
   clock(at: number, now: number): string
-  /** Path of a Project's `live-sessions.json`. */
-  liveFile(project: ContinuityProject): string
   log?(line: string): void
   exitWaitMs?: number
   killExitMs?: number
@@ -351,9 +393,20 @@ export interface ContinuityDeps {
    * worked since, and is on session `sessionId` still (null: whichever). Without it, always.
    */
   untouched?(projectId: string, nodeId: string | null, sessionId: string | null): boolean
-  /** A record waits for the lift of its Project's pause (LiveSessions.hold), or no longer does (LiveSessions.release). */
+  /** A record waits for the lift of its Project's pause (LiveSessions.hold), or its Session has what it waited for (LiveSessions.release). */
   hold?(projectId: string, record: LiveSession): void
   release?(projectId: string, nodeId: string): void
+  /** What the run before left of the Node is decided on (LiveSessions.decided): no later start does it again. */
+  decided?(projectId: string, nodeId: string): void
+  /** The Session Node shows the chip: its record waits for Continue, over restarts too (LiveSessions.keep); `turnTold`: only its queue. */
+  keep?(projectId: string, nodeId: string, turnTold?: boolean): void
+  /** Whether the Node's Session got a message or began a turn since this start (LiveSessions.worked). Without it, never. */
+  worked?(projectId: string, nodeId: string): boolean
+  /**
+   * Whether the Project's Orchestrator runs another session than `sessionId` now, or a Run's: started since worfy came
+   * back, it was not cut off. Without it, never.
+   */
+  replaced?(projectId: string, sessionId: string): boolean
   /**
    * Whether an Autopilot Run has a claim on the Project's Orchestrator: it goes on, starts or waits (`owns`), a restart
    * cut it off and it waits for Resume or Discard (`cut-off`), or that is not known yet. Without it, none has.
@@ -398,6 +451,8 @@ export const RUN_CUT_OFF_REASON = 'an Autopilot run a restart cut off waits for 
 export const RUN_TOOK_REASON = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
 /** Why a Session cut off before its agent named its session does not go on: there is nothing to resume. */
 const UNNAMED_REASON = 'its agent had not named its session yet'
+/** Why the turn cut off of an Orchestrator is not continued: a person or a Run began another session in it. */
+export const REPLACED_REASON = 'the Orchestrator runs another session now'
 const WORKED_REASON = 'it has worked since, started by hand'
 const QUEUE_BACK_REASON = 'its queue of before the restart is back, held'
 
@@ -539,19 +594,28 @@ export class Continuity {
     for (const { each, again, why } of judged) {
       const { nodeId, kind } = each
       let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: why }
+      let refused = false
       try {
         if (again !== null) outcome = await again()
       } catch (error) {
         const reason = messageOf(error)
         this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
         outcome = { ...outcome, reason }
-        each.failed?.(reason)
+        refused = true
+        try {
+          each.failed?.(reason)
+        } catch (gone) {
+          // Its Node was removed or archived during the pause: no chip, and the others go on.
+          this.log(`worfy: the Session of ${nodeId} (${projectId}) keeps no chip: ${messageOf(gone)}`)
+        }
       }
       if (outcome.outcome === 'continued') this.released(each, true)
       else if (!HELD_REASONS.has(outcome.reason)) {
         // Where a person worked the queue goes back at once; what worfy could not continue waits for the next occasion.
-        if (each.queue === null) this.released(each, false)
-        else if (again !== null) this.keepQueue(each.queue)
+        const waits = nodeId !== '' && again !== null && (kind === 'session-node' ? this.nodeStays(projectId, nodeId) : refused && each.queue === null)
+        if (waits) this.deps.keep?.(projectId, nodeId)
+        else if (each.queue === null) this.released(each, false)
+        else if (again !== null && outcome.reason !== WORKED_REASON) this.keepQueue(each.queue)
         else {
           const reason = await this.giveBack(each.queue)
           if (why === RUN_TOOK_REASON && reason !== null) outcome = { ...outcome, reason: `${why}; ${reason}` }
@@ -618,6 +682,19 @@ export class Continuity {
     return this.deps.paused?.(projectId) === true
   }
 
+  /**
+   * Whether the Session Node is still on the Canvas: a record of one that was removed or archived has nothing to wait for.
+   * A Layout that could not be read tells nothing: the record stays.
+   */
+  private nodeStays(projectId: string, nodeId: string): boolean {
+    try {
+      this.deps.keptSession(projectId, nodeId)
+      return true
+    } catch (error) {
+      return !(error instanceof NodeGoneError)
+    }
+  }
+
   private untouched(held: Held): boolean {
     try {
       return this.deps.untouched?.(held.projectId, held.kind === 'orchestrator' ? null : held.nodeId, held.sessionId) ?? true
@@ -627,29 +704,36 @@ export class Continuity {
     }
   }
 
-  /** Reads every Project's record and continues, marks or skips each Session; one Session's failure does not stop the rest. */
+  /** Takes every Project's records and continues, marks or skips each Session; one Session's failure does not stop the rest. */
   async run(): Promise<ContinuityOutcome[]> {
+    // Of all Projects before the first Session goes on.
+    const found = this.deps.projects().map((project) => ({ project, records: withWaiting(runQueuesApart(this.deps.before(project))) }))
     const startedAt = this.deps.now()
     const updatedAt = await this.deps.updatedAt().catch(() => null)
     const outcomes: ContinuityOutcome[] = []
     /** The Projects whose Orchestrator was cut off in a turn, or is a Run's: its record decides, not the Wave boundary. */
     const leftToRecord = new Set<string>()
-    for (const project of this.deps.projects()) {
-      let records: LiveSession[]
-      try {
-        records = parseLiveSessions(await this.deps.readFile(this.deps.liveFile(project)), (line) => this.log(`${line} (${project.id})`))
-      } catch (error) {
-        this.log(`worfy: ${LIVE_SESSIONS_FILE} of ${project.id} could not be read (${messageOf(error)}); no Session of it is continued`)
-        continue
-      }
-      for (const record of withWaiting(runQueuesApart(records))) {
+    for (const { project, records } of found) {
+      /** The Orchestrator whose start was refused: no decision, its record stays. */
+      const refused = new Set<string>()
+      for (const [index, record] of records.entries()) {
+        let waits = false
         if (record.kind === 'orchestrator' && (inTurn(record) || record.runId !== null)) leftToRecord.add(project.id)
         try {
-          outcomes.push(await this.one(project, record, startedAt, updatedAt))
+          const outcome = await this.one(project, record, startedAt, updatedAt)
+          outcomes.push(outcome)
+          // Its record is what the chip gives: NodeSessions says when it is done with.
+          waits = record.kind === 'session-node' && outcome.outcome === 'interrupted'
+          if (waits && !HELD_REASONS.has(outcome.reason)) this.deps.keep?.(project.id, record.nodeId)
         } catch (error) {
+          if (record.kind === 'orchestrator') refused.add(record.nodeId)
+          else waits = this.nodeStays(project.id, record.nodeId)
           this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${messageOf(error)}`)
           outcomes.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome: 'skipped', reason: messageOf(error) })
         }
+        // The queue of a Run's record stands behind it, as a record of the same Node (runQueuesApart).
+        const last = !records.slice(index + 1).some((each) => each.nodeId === record.nodeId)
+        if (last && !waits && !refused.has(record.nodeId)) this.deps.decided?.(project.id, record.nodeId)
       }
     }
     if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, leftToRecord, startedAt)))
@@ -765,6 +849,11 @@ export class Continuity {
       const back = waitingOf(record)
       if (back !== null) this.keepQueue(back)
     }
+    /** Why the turn cut off is not continued: its Session worked since this start. At a lift resume() has asked (untouched). */
+    const workedSince = (): string | null => {
+      if (lifted || this.deps.worked?.(project.id, record.nodeId) !== true) return null
+      return record.kind === 'orchestrator' && sessionId !== null && this.deps.replaced?.(project.id, sessionId) === true ? REPLACED_REASON : WORKED_REASON
+    }
     /** The Session Node keeps the chip, and its Continue gives the queue alone, held: nothing is sent. */
     const queueKept = (reason: string): ContinuityOutcome => {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
@@ -790,10 +879,15 @@ export class Continuity {
     const kept = record.kind === 'session-node' ? this.deps.keptSession(project.id, record.nodeId) : null
     if (kept !== null && kept !== sessionId) return queueKept(`its Node names the session ${kept}, not ${sessionId} that the restart cut off`)
 
-    let reason: string | null = null
+    let worked = workedSince()
+    let reason = worked
     let text: string | null = null
     // 2. The unknown side effects, over the cut-off turn alone, read before the resume.
-    if (inTurn(record)) ({ reason, text } = await cutOffTurnCheck(this.deps, project, record, at, cause))
+    if (reason === null && inTurn(record)) {
+      const cut = await cutOffTurnCheck(this.deps, project, record, at, cause)
+      if (cut.wroteSince) reason = worked = WORKED_REASON
+      else ({ reason, text } = cut)
+    }
     // 3. The hour and the cap.
     reason ??= hourAndCap(record, startedAt)
     // 4. The pause of the Project, before the previous process is waited for or stopped, and once more after the wait,
@@ -812,6 +906,19 @@ export class Continuity {
       held = true
       reason = waits
     }
+    // At a lift resume() has asked (untouched).
+    if (reason === null && !lifted && record.kind === 'orchestrator' && this.deps.replaced?.(project.id, sessionId) === true) reason = REPLACED_REASON
+    // Asked again: the checks take a moment.
+    worked = workedSince() ?? worked
+    if (worked !== null) {
+      reason = worked
+      held = false
+    }
+    if (worked !== null && record.kind === 'session-node') {
+      // Its queue is all a later start gives, and nothing without one: work in a terminal is known from this record alone.
+      this.deps.keep?.(project.id, record.nodeId, true)
+      return queueKept(worked)
+    }
 
     const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
     /** The Session Node keeps the chip, and its Continue gives the message and the queue as they were. */
@@ -822,7 +929,6 @@ export class Continuity {
     }
     if (reason !== null) {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      chip(reason)
       if (held) {
         this.held.push({
           projectId: project.id,
@@ -834,7 +940,10 @@ export class Continuity {
           failed: chip,
         })
         this.deps.hold?.(project.id, record)
-      } else if (!lifted) {
+      }
+      // After the hold: a Session started by hand that runs takes the queue at once, and nothing waits any more.
+      chip(reason)
+      if (!held && !lifted) {
         // No message goes to an Orchestrator, but its queue is not lost: back now, held, or at the next occasion.
         const back = waitingOf(record)
         if (back !== null && this.paused(project.id)) this.keepQueue(back)
@@ -845,12 +954,14 @@ export class Continuity {
 
     // 5. The continuation, counted against the cap before it starts.
     for (const continued of record.continuedAt) this.deps.noteContinued(record.nodeId, continued)
-    this.deps.noteContinued(record.nodeId, lifted ? this.deps.now() : startedAt)
+    const countedAt = lifted ? this.deps.now() : startedAt
+    this.deps.noteContinued(record.nodeId, countedAt)
     if (record.kind === 'session-node') {
       let session: ContinuedSession
       try {
         session = await this.deps.node(project.id, record.nodeId, sessionId)
       } catch (error) {
+        this.deps.notContinued?.(record.nodeId, countedAt)
         // At a lift resume() marks the Node (Held.failed).
         if (lifted) throw error
         const why = messageOf(error)
@@ -860,8 +971,14 @@ export class Continuity {
       }
       // A Node the pause held keeps its delivery (interrupted), and its start has just given it.
       const refused = lifted ? null : deliverRestart(session, { text, queue, before: [], after })
-      if (refused === null) return done('continued', null)
+      if (refused === null) {
+        // At once, before the record is written with the same queue twice; at a lift resume() does it.
+        if (!lifted) this.deps.release?.(project.id, record.nodeId)
+        return done('continued', null)
+      }
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was started but not continued: ${refused.reason}`)
+      // It may have the message: a later start gives the queue alone.
+      this.deps.keep?.(project.id, record.nodeId, true)
       this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: refused.reason, sessionId, delivery: refused.rest })
       return done('interrupted', refused.reason)
     }
@@ -869,6 +986,7 @@ export class Continuity {
     try {
       session = await this.deps.orchestrator(project.id)
     } catch (error) {
+      this.deps.notContinued?.(record.nodeId, countedAt)
       if (!lifted) keepWaiting()
       throw error
     }
@@ -879,7 +997,7 @@ export class Continuity {
       return done('interrupted', refused.reason)
     }
     // At once, before the record is written with the same queue twice.
-    if (lifted) this.deps.release?.(project.id, record.nodeId)
+    this.deps.release?.(project.id, record.nodeId)
     return done('continued', null)
   }
 
@@ -898,14 +1016,15 @@ export type RestartCheckDeps = Pick<ContinuityDeps, 'transcript' | 'previous' | 
 /**
  * Step 2: the unknown side effects of the turn the restart cut off, read before the resume, and the message the Session
  * goes on with (restartText). `reason` says why it does not go on by itself; null when its calls hold nothing.
+ * `wroteSince`: the last turn is not the one the restart cut off (personWroteSince), so neither tells of that one.
  */
-async function cutOffTurnCheck(deps: Pick<ContinuityDeps, 'transcript'>, project: ContinuityProject, record: LiveSession, at: string, cause: RestartCause): Promise<{ reason: string | null; text: string }> {
+async function cutOffTurnCheck(deps: Pick<ContinuityDeps, 'transcript'>, project: ContinuityProject, record: LiveSession, at: string, cause: RestartCause): Promise<{ reason: string | null; text: string; wroteSince: boolean }> {
   const transcript = await deps.transcript(project, record)
-  if (transcript === null) return { reason: 'its transcript could not be read, so its last commands are not known', text: restartText({ at, cause, subagents: [] }) }
+  if (transcript === null) return { reason: 'its transcript could not be read, so its last commands are not known', text: restartText({ at, cause, subagents: [] }), wroteSince: false }
   const cut = cutOffTurn(transcript.entries)
   const subagents = interruptedSubagents(transcript.subagents, transcript.since === undefined ? cut.since : transcript.since)
   const found = unknownSideEffects({ session: record, events: cut.events, subagents, workflow: undefined })
-  return { reason: hasCalls(found) ? `${callsText(found)} may or may not have run` : null, text: restartText({ at, cause, subagents: restartSubagents(subagents) }) }
+  return { reason: hasCalls(found) ? `${callsText(found)} may or may not have run` : null, text: restartText({ at, cause, subagents: restartSubagents(subagents) }), wroteSince: personWroteSince(transcript, record.lastEventAt) }
 }
 
 /** Step 3: why the hour or the cap (continuityRule) keeps the Session from going on by itself; null when neither does. */

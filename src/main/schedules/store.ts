@@ -22,6 +22,7 @@ import {
   ACTIVE_SCHEDULES_MAX,
   checkedRuleSchema,
   SCHEDULE_HISTORY_MAX,
+  SCHEDULE_REASON_MAX,
   scheduledRunSchema,
   scheduleFieldsSchema,
   scheduleIdSchema,
@@ -65,6 +66,13 @@ export function fingerprintOf({ prompt, projectId, vendor, model }: Consented): 
  */
 export function consentHolds(schedule: Schedule, model: string | null): boolean {
   return model !== null && schedule.consent?.fingerprint === fingerprintOf({ ...schedule, model })
+}
+
+/** The outcome of a line with its text cut to what a line holds; anything else is the schema's to refuse. */
+function clipped(outcome: ScheduledRun['outcome']): ScheduledRun['outcome'] {
+  if (outcome === null) return null
+  if (outcome.kind === 'needs-you' || outcome.kind === 'error') return { ...outcome, reason: outcome.reason.slice(0, SCHEDULE_REASON_MAX) }
+  return outcome.kind === 'skipped' && outcome.detail !== undefined ? { ...outcome, detail: outcome.detail.slice(0, SCHEDULE_REASON_MAX) } : outcome
 }
 
 /** The slug of a name: lower-case Latin letters, digits and dashes; `schedule` when the name has none of them. */
@@ -254,12 +262,13 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
   /**
    * Writes a line of history: a new one at the end, one with an id the history has in its place. A PR the line holds
    * stays when the new copy has none: a run writes its own copy of the line, made before the PR inbox saw the PR
-   * (worfy-polish 218).
+   * (worfy-polish 218). The reason of an outcome is cut to what a line holds: a line refused for the length of an agent's
+   * error would stay without its outcome.
    */
   putRun(id: string, run: ScheduledRun): void {
     const { id: schedule, projectId } = this.get(id)
     const file = this.runs(schedule)
-    const parsed = scheduledRunSchema.parse(run)
+    const parsed = scheduledRunSchema.parse({ ...run, outcome: clipped(run.outcome) })
     const at = file.runs.findIndex((raw) => hasId(raw, parsed.id))
     const pr = at === -1 || parsed.pr !== null ? null : (scheduledRunSchema.safeParse(file.runs[at]).data?.pr ?? null)
     const line = pr === null ? parsed : { ...parsed, pr }

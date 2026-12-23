@@ -30,17 +30,26 @@
 // record goes when its Session is idle with an empty queue, or closed. The time of the last event alone changes a
 // record at most once in TOUCH_MS: a streaming turn does not write the file at every delta.
 //
-// Until a Session of this run of the app has a record in a Project, the file of that Project is not written: it
-// keeps what the run before left there for the start to read. A record continuity.ts holds for the pause of its Project
+// The records the run before left in a Project's file are read once, before the first write of it (before, worfy-polish
+// ticket 332), and continuity.ts takes them from here: whichever Session works first — an Orchestrator a person writes to,
+// a Run that goes on — the restart loses none. Until continuity.ts has decided on a record it is written with the rest,
+// as it was, with the continuations counted since: a crash in the middle of the restore leaves it for the next start.
+// When its Node works meanwhile, one record holds both (withUndecided), and the turn cut off is not continued any more:
+// a later start must not tell it to go on from there (worked). Decided, it goes: at once when its Session went on
+// (release), else with the next write (decided). The record of a Session Node with the chip «Interrupted by restart»
+// stays, over any number of restarts, until node-sessions.ts has given what it held or a person dropped it (keep, release).
+// Until a Session of this run of the app has a record in a Project, the file of that Project is not written. A record
+// continuity.ts holds for the pause of its Project
 // (hold, worfy-polish ticket 183) is written with the rest, marked, until the pause is lifted or its Node has a turn or
 // a queue again: a second restart during the pause loses nothing. Of an Orchestrator that works again its queue stays,
 // held, in a record apart, until the lift gives it back. When the app quits, `stop` comes before the registry
 // closes the Sessions, so the closing does not empty the file: it keeps the Sessions cut off by the quit.
+import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { attachmentLines, messageText } from '../../shared/agent/attachments'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessions, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
@@ -116,6 +125,8 @@ interface Track {
   state: Exclude<SessionState, 'closed'>
   queue: QueueSnapshot
   lastEventAt: number
+  /** It got a message or began a turn. */
+  worked: boolean
 }
 
 /** The file of one Project: what it should hold, what it holds, the write under way. */
@@ -131,6 +142,50 @@ const inTurn = (state: SessionState): boolean => state === 'busy' || state === '
 function recorded(text: string): LiveQueuedMessage {
   const lines = attachmentLines(text)
   return { text: lines.typed, files: lines.files, images: lines.images }
+}
+
+/** `record` with its queue alone, held: its turn is not continued. Null without a queue. */
+const queueAlone = (record: LiveSession): LiveSession | null => (record.queue.items.length === 0 ? null : { ...record, state: 'idle', queue: { ...record.queue, held: true } })
+
+/**
+ * `now`, the records of this run of the app, with `left`, those of the run before that no decision was made on yet. A Node
+ * in one of the two lists only keeps its records as they are. One that works again keeps what a start after a crash
+ * needs, in one record of a turn: its own turn, else the one the restart cut off, and the older queue before its own.
+ * With another session than the one cut off it has only the queue of before, held, as a Session that goes on there has.
+ * While a Run has the Orchestrator, or takes it (its queue put aside), the queue waits in a record apart, as `hold`
+ * leaves one, and the turn cut off is not continued.
+ */
+export function withUndecided(left: readonly LiveSession[], now: readonly LiveSession[]): LiveSession[] {
+  const nodes = [...new Set(left.map((record) => record.nodeId))]
+  const joined = nodes.flatMap((nodeId): LiveSession[] => {
+    const of = (records: readonly LiveSession[]): LiveSession[] => records.filter((record) => record.nodeId === nodeId)
+    const waits = (record: LiveSession): boolean => record.paused === true
+    // What waited since a restart before is older than the rest.
+    const before = [...of(left).filter(waits), ...of(left).filter((record) => !waits(record))]
+    const own = of(now).find((record) => !waits(record))
+    const aside = of(now).find(waits)
+    const [oldest] = before
+    if (oldest === undefined || (own === undefined && aside === undefined)) return before
+    const items = [...before, ...(aside === undefined ? [] : [aside])].flatMap((record) => record.queue.items)
+    if (own === undefined || own.runId !== null) {
+      const queue: LiveSession = { ...(aside ?? oldest), runId: null, state: 'idle', paused: true, queue: { items, held: true } }
+      return [...(own === undefined ? [] : [own]), ...(items.length === 0 ? [] : [queue])]
+    }
+    const goesOn = (record: LiveSession): boolean => record.runId === null && (own.vendorSessionId === null || record.vendorSessionId === null || record.vendorSessionId === own.vendorSessionId)
+    const turn = inTurn(own.state) ? undefined : before.find((record) => goesOn(record) && inTurn(record.state))
+    const held = own.queue.held || aside !== undefined || before.some((record) => record.queue.items.length > 0 && (record.queue.held || !goesOn(record)))
+    return [
+      {
+        ...own,
+        vendorSessionId: own.vendorSessionId ?? oldest.vendorSessionId,
+        // The turn cut off keeps its age.
+        ...(turn === undefined ? {} : { state: turn.state, lastEventAt: turn.lastEventAt, ...(turn.paused === undefined ? {} : { paused: turn.paused }) }),
+        queue: { items: [...items, ...own.queue.items], held: held && items.length + own.queue.items.length > 0 },
+        continuedAt: [...new Set([...before.flatMap((record) => record.continuedAt), ...own.continuedAt])],
+      },
+    ]
+  })
+  return [...now.filter((record) => !nodes.includes(record.nodeId)), ...joined]
 }
 
 /** The events after which a record may be different, besides its time. */
@@ -163,10 +218,14 @@ export class LiveSessions {
   /** The Run that owns each Project's Orchestrator, while one runs. */
   private readonly runs = new Map<string, string>()
   private readonly continued = new Map<string, number[]>()
+  /** The Nodes whose Session got a message or began a turn in this run of the app. */
+  private readonly workedNodes = new Set<string>()
   /** The records a paused Project's lift will continue, by Project and Node (hold). */
   private readonly held = new Map<string, Map<string, LiveSession>>()
   /** The person's queue each Project's Orchestrator keeps aside while a run has it, as its record (setAside). */
   private readonly aside = new Map<string, LiveSession>()
+  /** The records the run before left in each Project's file, those without a decision yet (before). */
+  private readonly left = new Map<string, LiveSession[]>()
   private readonly slots = new Map<string, Slot>()
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
@@ -202,21 +261,105 @@ export class LiveSessions {
   /** worfy continued the Session of Node `nodeId` by itself at `at` (ticket 05): counted for an hour. */
   noteContinued(nodeId: string, at: number = this.now()): void {
     this.continued.set(nodeId, [...this.continuedOf(nodeId), at])
+    // Written before its Session starts: a start that crashes worfy counts against the cap.
+    this.recount(nodeId)
+  }
+
+  /** The Session of Node `nodeId`, counted at `at` (noteContinued), did not start: it does not count against the cap. */
+  notContinued(nodeId: string, at: number): void {
+    this.continued.set(nodeId, this.continuedOf(nodeId).filter((each) => each !== at))
+    this.recount(nodeId)
+  }
+
+  private recount(nodeId: string): void {
     const owner = [...this.owners.values()].find((each) => each.nodeId === nodeId)
     if (owner !== undefined) this.schedule(owner.projectId)
+    for (const [projectId, left] of this.left) {
+      if (!left.some((record) => record.nodeId === nodeId)) continue
+      this.left.set(projectId, left.map((record) => (record.nodeId === nodeId ? { ...record, continuedAt: this.continuedOf(nodeId) } : record)))
+      this.schedule(projectId, true)
+    }
+  }
+
+  /**
+   * The records the run before left in the Project's file and continuity.ts has not decided on yet: read from the file
+   * the first time, before anything is written there. None for a Project that is not in the list.
+   */
+  before(projectId: string): readonly LiveSession[] {
+    const known = this.left.get(projectId)
+    if (known !== undefined) return known
+    let file: string
+    try {
+      file = join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE)
+    } catch {
+      return []
+    }
+    let left: LiveSession[] = []
+    try {
+      left = parseLiveSessions(readFileSync(file, 'utf8'), (line) => console.warn(`[agent] ${line} (${projectId})`))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be read; no Session of it is continued`, error)
+    }
+    this.left.set(projectId, left)
+    return left
+  }
+
+  /**
+   * continuity.ts decided on what the run before left of Node `nodeId`, and its Session does not go on by itself: the
+   * record goes with the next write. Until then the file keeps it, as a start with nothing else to write may read it again.
+   */
+  decided(projectId: string, nodeId: string): void {
+    const left = this.left.get(projectId)
+    if (left !== undefined) this.left.set(projectId, left.filter((record) => record.nodeId !== nodeId))
+  }
+
+  /**
+   * What the run before left of Session Node `nodeId` waits for its Continue (the chip «Interrupted by restart»), over
+   * restarts too, and for no pause any more. `turnTold`: its Session may have got the message of the restart, or has
+   * worked since, so only the queue waits, held.
+   */
+  keep(projectId: string, nodeId: string, turnTold = false): void {
+    const left = this.before(projectId)
+    const held = this.held.get(projectId)?.get(nodeId)
+    const record = held ?? left.find((each) => each.nodeId === nodeId)
+    if (record === undefined) return
+    const { paused, ...unpaused } = record
+    // Kept so already.
+    if (!turnTold && held === undefined && paused === undefined) return
+    const kept = turnTold ? queueAlone(unpaused) : unpaused
+    this.held.get(projectId)?.delete(nodeId)
+    this.left.set(projectId, [...left.filter((each) => each.nodeId !== nodeId), ...(kept === null ? [] : [kept])])
+    this.schedule(projectId, true)
+  }
+
+  /**
+   * The Nodes whose record of the run before still waits: for continuity.ts to decide on it, for the lift of a pause, or
+   * for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts).
+   */
+  waitingNodes(projectId: string): ReadonlySet<string> {
+    return new Set([...this.before(projectId).map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
+  }
+
+  /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
+  worked(nodeId: string): boolean {
+    return this.workedNodes.has(nodeId)
   }
 
   /** Keeps a record of the run before in the Project's file: its Session waits for the lift of the Project's pause. */
   hold(projectId: string, record: LiveSession): void {
+    this.before(projectId)
+    this.decided(projectId, record.nodeId)
     const held = this.held.get(projectId) ?? new Map<string, LiveSession>()
     this.held.set(projectId, held)
     held.set(record.nodeId, { ...record, paused: true })
     this.schedule(projectId)
   }
 
-  /** The Session of Node `nodeId` waits for the lift no more. */
+  /** The Session of Node `nodeId` waits no more, for the lift or for a decision: it goes on, or has what it waited for. */
   release(projectId: string, nodeId: string): void {
-    if (this.held.get(projectId)?.delete(nodeId) === true) this.schedule(projectId)
+    const undecided = this.left.get(projectId)?.some((record) => record.nodeId === nodeId) === true
+    this.decided(projectId, nodeId)
+    if (this.held.get(projectId)?.delete(nodeId) === true || undecided) this.schedule(projectId, true)
   }
 
   /** The person's queue Start now put aside is this one from now on, or was given back: no items. */
@@ -264,6 +407,7 @@ export class LiveSessions {
     else {
       this.nodeSessions.set(owner.nodeId, sessionId)
       this.owners.set(sessionId, owner)
+      this.noteWorked(sessionId)
     }
     this.schedule(owner.projectId)
   }
@@ -288,14 +432,24 @@ export class LiveSessions {
     }
     let track = this.tracks.get(sessionId)
     if (track === undefined) {
-      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now }
+      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now, worked: false }
       this.tracks.set(sessionId, track)
     }
     if (event.type === 'state' && event.state !== 'closed') track.state = event.state
     if (event.type === 'queue') track.queue = { items: event.items, paused: event.paused }
+    if (event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')) {
+      track.worked = true
+      this.noteWorked(sessionId)
+    }
     if (!CHANGES.has(event.type) && now - track.lastEventAt < TOUCH_MS) return
     track.lastEventAt = now
     this.scheduleOf(sessionId)
+  }
+
+  /** Its Node is known by the view, which may come after the event. */
+  private noteWorked(sessionId: string): void {
+    const owner = this.owners.get(sessionId)
+    if (owner !== undefined && this.tracks.get(sessionId)?.worked === true) this.workedNodes.add(owner.nodeId)
   }
 
   private onInput(sessionId: string): void {
@@ -331,7 +485,7 @@ export class LiveSessions {
     return (this.continued.get(nodeId) ?? []).filter((at) => at > since)
   }
 
-  /** The records of the Project's Sessions that have a turn or a queue, by Node, and those that wait (waiting). */
+  /** The records of the Project's Sessions that have a turn or a queue, by Node, those that wait (waiting) and those without a decision (before). */
   private records(projectId: string): LiveSession[] {
     const records: LiveSession[] = []
     const held = this.held.get(projectId)
@@ -365,7 +519,9 @@ export class LiveSessions {
       })
     }
     records.push(...this.waiting(projectId))
-    return records.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+    // The record of a Run stays as it is: the Run goes on, not continuity.ts.
+    const left = this.before(projectId).flatMap((record) => (record.runId !== null || !this.workedNodes.has(record.nodeId) ? [record] : (queueAlone(record) ?? [])))
+    return withUndecided(left, records).sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
   }
 
   /** The held records and the queue put aside, one record a Node: what waited since a restart is older than what Start now put aside. */
@@ -394,13 +550,15 @@ export class LiveSessions {
     else held.set(owner.nodeId, { ...record, state: 'idle', queue: { items: record.queue.items, held: true } })
   }
 
-  private schedule(projectId: string): void {
+  /** Writes the Project's file when it should hold something else; `always`: also when this run has no record of its own yet. */
+  private schedule(projectId: string, always = false): void {
     if (this.stopped) return
     const slot = this.slots.get(projectId) ?? { wanted: null, written: null, writing: null }
     this.slots.set(projectId, slot)
     const sessions = this.records(projectId)
     // The file of the run before stays until this run has a record to write there.
-    if (sessions.length === 0 && slot.wanted === null) return
+    const left = this.before(projectId)
+    if (!always && slot.wanted === null && sessions.every((record) => left.includes(record))) return
     const file: LiveSessionsFile = { version: LIVE_SESSIONS_VERSION, sessions }
     const parsed = liveSessionsFileSchema.safeParse(file)
     if (!parsed.success) {

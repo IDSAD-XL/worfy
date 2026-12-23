@@ -306,6 +306,49 @@ describe('the archiver', () => {
     expect(await archiver({ running: () => new Set(['a']) }).run({ id: PROJECT, path: repo })).toBe(0)
   })
 
+  it('a Node a restart left something on waits for a person: no rule of a run takes it, no clock starts, and «Archive finished sessions now» does not offer it (worfy-polish ticket 332)', async () => {
+    apply(sessionNode('a'))
+    apply(sessionNode('b', 400, 0))
+    apply(sessionNode('clockless', 800, 0))
+    world.history = transcripts(['a', 30 * HOUR], ['b', 2 * HOUR])
+    const waiting = new Set(['session:a', 'session:b', 'session:clockless'])
+    const asked: string[] = []
+    const bound: string[] = []
+    const target = { kind: 'ticket', epic: 'e', num: 1 } as const
+    const one = archiver({
+      waiting: (projectId) => {
+        asked.push(projectId)
+        return waiting
+      },
+      workflow: () => Promise.resolve({ epics: ['e'], tickets: [{ epic: 'e', num: 1, state: 'done', branch: null }] }),
+      bindings: (_project, sessionIds) => {
+        bound.push(...sessionIds)
+        return Promise.resolve(new Map([['b', target]]))
+      },
+    })
+    expect(await one.run({ id: PROJECT, path: repo })).toBe(0)
+    expect(await one.candidatesNow(PROJECT)).toEqual([])
+    // Nor is a Binding read for it.
+    expect(bound).toEqual([])
+    expect(changes(1)).not.toContainEqual(expect.objectContaining({ op: { op: 'touch', id: 'session:clockless' } }))
+    expect(new Set(asked)).toEqual(new Set([PROJECT]))
+
+    waiting.clear()
+    expect(await one.run({ id: PROJECT, path: repo })).toBe(2)
+    expect(nodes().filter(isArchived).map((node) => [node.id, node.archived?.rule])).toEqual([['session:a', 'idle'], ['session:b', 'ticket-done']])
+    expect(nodeOf('session:clockless')?.touchedAt).toEqual(expect.any(Number))
+  })
+
+  it('a person archives such a Node by hand all the same, and no run brings it back (worfy-polish ticket 332)', async () => {
+    apply(sessionNode('a'))
+    world.history = transcripts(['a', 30 * HOUR])
+    const one = archiver({ waiting: () => new Set(['session:a']) })
+    await one.archiveFromScreen(PROJECT, { op: 'archive', batch: 'by-hand', nodes: [{ id: 'session:a', rule: 'idle' }] }, 'screen-1')
+    expect(nodeOf('session:a')?.archived).toMatchObject({ batch: 'by-hand' })
+    await one.run({ id: PROJECT, path: repo })
+    expect(nodeOf('session:a')?.archived).toMatchObject({ batch: 'by-hand' })
+  })
+
   it('a Session resumed later comes back to its old place when it is clear', async () => {
     apply(sessionNode('a', 40, 60))
     world.history = transcripts(['a', 30 * HOUR])

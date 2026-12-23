@@ -124,7 +124,7 @@ describe('a scheduled run on Codex', () => {
       publish: () => undefined,
     })
     const runs = new ScheduledRuns({
-      store: { get: () => schedule, putRun: () => undefined, pause: () => schedule, dropConsent: () => schedule },
+      store: { get: () => schedule, history: () => [], putRun: () => undefined, pause: () => schedule, dropConsent: () => schedule },
       project: () => ({ name: 'demo', root: join(scratch, 'repo') }),
       model: (each) => Promise.resolve(each.model),
       consentHolds: () => true,

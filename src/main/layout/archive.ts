@@ -44,6 +44,10 @@
 //   now» — and starts no clock for it. Archive on its Node (src/renderer/canvas/archive-node.ts,
 //   archiveSessionNode) and the undo of a Restore archive it through archiveFromScreen, and Restore
 //   brings it back (worfy-product-session ticket 37; ADR-0076, Amendments).
+// - A Session Node on which a restart of worfy left something — a turn cut off or a queue that waits for a decision or
+//   for Continue (live-sessions.json, src/main/agent/continuity.ts) — is not finished, however old its transcript: the
+//   rule passes it by, at the first read of the Layout already, and «Archive finished sessions now» does not offer it. Its
+//   own Archive takes it, and the next start then drops the record (worfy-polish ticket 332).
 import { resolve } from 'node:path'
 import type { AgentSignals, BindingTarget, BindingWorkflow } from '../../shared/binding/resolve'
 import { resolveBinding } from '../../shared/binding/resolve'
@@ -366,6 +370,12 @@ export interface AutoArchiveDeps {
   history(project: ArchiveProject): Promise<readonly HistoryLike[]>
   /** Ids of the Sessions worfy itself runs now: live, whatever the registry says. */
   running(): ReadonlySet<string>
+  /**
+   * The Session Nodes of the Project on which a restart of worfy left something that waits for a person
+   * (LiveSessions.waitingNodes); without it, none. Not among `running`: a live Session cannot be archived by
+   * hand, and brings its archived Node back.
+   */
+  waiting?(projectId: string): ReadonlySet<string>
   /** The workflow model as a Binding needs it; asked only while the ticket-done rule is on. */
   workflow(project: ArchiveProject): Promise<BindingWorkflow | undefined>
   /** The Binding target of each of these Sessions; asked only while the ticket-done rule is on. */
@@ -403,7 +413,7 @@ interface Walked {
   /** When the run began. */
   at: number
   stamp: Pick<ArchiveStamp, 'sessions' | 'bindings'>
-  /** What the run read in memory, as a string: the Project's path, the settings, the Sessions worfy runs. */
+  /** What the run read in memory, as a string: the Project's path, the settings, the Sessions worfy runs, the Nodes that wait. */
   held: string
   /** The revision of the Layout the run left. */
   revision: number
@@ -478,7 +488,8 @@ export class AutoArchiver {
     const at = this.now()
     const named = namedSessions(nodesNow())
     const running = [...this.deps.running()].filter((id) => named.has(id)).sort()
-    const held = JSON.stringify([project.path, this.deps.settings(project.id), running])
+    const waiting = [...(this.deps.waiting?.(project.id) ?? [])].sort()
+    const held = JSON.stringify([project.path, this.deps.settings(project.id), running, waiting])
     const last = this.walked.get(project.id)
     const stamp = (await stampOf(project, named, last?.bindings === true).catch(this.untold)) ?? { sessions: null, bindings: null, live: new Set() }
     if (last !== undefined && this.holds(last, { at, held, stamp }, this.deps.store.peek(project.id)?.revision)) return
@@ -549,15 +560,15 @@ export class AutoArchiver {
     }
     // shortcut: one `touch` (and one layout.changed) per Node, only on the first run after an old Layout
     // is read; redo as one operation if a Layout with hundreds of such Nodes makes that run slow.
-    const clockless = reads.worktreesListed ? sessionsWithoutClock(this.deps.store.get(project.id).layout.nodes, this.liveOf(project.id), reads.history) : []
+    const clockless = reads.worktreesListed ? sessionsWithoutClock(this.ruleNodes(project.id), this.liveOf(project.id), reads.history) : []
     for (const id of clockless) this.deps.store.apply(project.id, { op: 'touch', id }, null)
     return { archived: found.length, left: reads.worktreesListed ? this.left(project.id, reads.history, reads.bindings, settings) : null }
   }
 
   /** What a run leaves for the ticks after it, on the Layout as it is now. */
   private left(projectId: string, history: readonly HistoryLike[], bindings: ReadonlyMap<string, unknown>, settings: ArchiveSettings): Run['left'] {
-    const { layout, revision } = this.deps.store.get(projectId)
-    return { revision, due: nextDue(layout.nodes, this.liveOf(projectId), history, bindings, settings), bindings: bindings.size > 0 }
+    const { revision } = this.deps.store.get(projectId)
+    return { revision, due: nextDue(this.ruleNodes(projectId), this.liveOf(projectId), history, bindings, settings), bindings: bindings.size > 0 }
   }
 
   /**
@@ -610,7 +621,7 @@ export class AutoArchiver {
     // fresh read below, which has to stay last so nothing waits between it and the write. A Session
     // that died since was live then: its Binding is not read, and the ticket-done rule takes it on a
     // later run. A Session that came back to life is read for nothing: the rule leaves it anyway.
-    const needed = bindingsNeeded(this.deps.store.get(project.id).layout.nodes, this.liveOf(project.id), history, this.now(), settings)
+    const needed = bindingsNeeded(this.ruleNodes(project.id), this.liveOf(project.id), history, this.now(), settings)
     if (needed.length > 0) {
       workflow = await this.deps.workflow(project)
       bindings = await this.deps.bindings(project, needed, workflow)
@@ -625,7 +636,14 @@ export class AutoArchiver {
    */
   private candidatesOf(projectId: string, { history, workflow, bindings, worktreesListed }: RuleReads, settings: ArchiveSettings): ArchiveCandidate[] {
     if (!worktreesListed) return []
-    return archiveCandidates(this.deps.store.get(projectId).layout.nodes, this.liveOf(projectId), history, workflow, bindings, this.now(), settings)
+    return archiveCandidates(this.ruleNodes(projectId), this.liveOf(projectId), history, workflow, bindings, this.now(), settings)
+  }
+
+  /** The Nodes the rule looks at: those of the Layout as it is now, without the ones that wait for a person after a restart. */
+  private ruleNodes(projectId: string): LayoutNode[] {
+    const { nodes } = this.deps.store.get(projectId).layout
+    const waiting = this.deps.waiting?.(projectId)
+    return waiting === undefined || waiting.size === 0 ? nodes : nodes.filter((node) => !waiting.has(node.id))
   }
 
   /** What a registry watcher read (liveSessionListeners): the root names a Project of this Machine, or nothing happens. */

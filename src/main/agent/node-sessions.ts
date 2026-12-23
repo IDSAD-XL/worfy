@@ -72,7 +72,7 @@ import type { RegistryRoot } from '../claude-home/registry'
 import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
-import { deliverRestart, queueAlone, type RestartMark } from './continuity'
+import { deliverRestart, NodeGoneError, queueAlone, type RestartMark } from './continuity'
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -132,6 +132,12 @@ export interface NodeSessionsDeps {
    * Product Session starts, given each of its events, closed with it. `emit` sends the lines to show. Absent: none.
    */
   narrator?(emit: (lines: readonly string[], first: number) => void): NarratorFeed
+  /**
+   * What a restart left of the Node (interrupted()) is given to its Session, or a person dropped it: its record in
+   * live-sessions.json is done with (LiveSessions.release). `rest`: the Session refused the queue, which still waits for
+   * the next start of the Node, without the message (LiveSessions.keep). Called at once, before anything else is written.
+   */
+  restartSettled?(projectId: string, nodeId: string, rest: boolean): void
   /** What «Fork from here» asks (fork(), worfy-polish ticket 180). Absent: every fork is refused. */
   fork?: ForkDeps
 }
@@ -386,7 +392,7 @@ export class NodeSessions {
       saved === null
         ? this.launch(projectId, nodeId, root, undefined, vendor, this.accountOf(projectId, vendor), kind)
         : await this.once([`node:${nodeId}`, `session:${saved}`], () => this.resumeOn(projectId, root, node, saved, vendor, kind))
-    this.deliverMark(nodeId)
+    this.deliverMark(projectId, nodeId)
     return view
   }
 
@@ -404,19 +410,22 @@ export class NodeSessions {
   /**
    * A restart of worfy cut off the Session of the Node and worfy did not continue it by itself (continuity.ts): its
    * view, closed, carries `restart` — the Node shows «Interrupted by restart» and Continue — until it starts again.
-   * A Session that runs already, started by hand, gets the queue alone, held. A Node that got its mark gets no other.
+   * A Session that runs already, started by hand, gets the queue alone, held, and the line that says why. A Node that got
+   * its mark gets no other. Throws for a Node that is gone or archived: it shows no chip.
    */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void {
-    if (this.settled.has(nodeId)) return
-    if (this.runs.has(nodeId)) {
-      // A mark still there goes to the Session that is starting (start()).
-      if (this.marks.has(nodeId) || mark.delivery.queue.items.length === 0) return
-      this.marks.set(nodeId, { ...mark, delivery: queueAlone(mark.delivery, mark.delivery.before) })
-      this.deliverMark(nodeId)
+    // A mark still there is what a Session refused, or goes to the one that is starting (start()): that settles it.
+    if (this.marks.has(nodeId) && (this.settled.has(nodeId) || this.runs.has(nodeId))) return
+    if (this.settled.has(nodeId)) {
+      this.deps.restartSettled?.(projectId, nodeId, false)
       return
     }
-    const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
-    if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
+    if (this.runs.has(nodeId)) {
+      this.marks.set(nodeId, { ...mark, delivery: queueAlone(mark.delivery, mark.delivery.before) })
+      this.deliverMark(projectId, nodeId)
+      return
+    }
+    const node = this.nodeOnCanvas(projectId, nodeId)
     const saved = keptSession(node) ?? mark.sessionId
     const vendor = node.data.vendor === undefined ? UNNAMED_VENDOR : knownVendor(String(node.data.vendor))
     const kind = typeof node.data.kind === 'string' ? knownKind(node.data.kind) : undefined
@@ -437,11 +446,17 @@ export class NodeSessions {
     })
   }
 
-  /** The session id the Session Node keeps in layout.json; null when it keeps none yet. Throws for another Node. */
+  /** The session id the Session Node keeps in layout.json; null when it keeps none yet. Throws for another Node, and for an archived one. */
   keptSessionOf(projectId: string, nodeId: string): string | null {
+    return keptSession(this.nodeOnCanvas(projectId, nodeId))
+  }
+
+  /** The Session Node a restart may have left something of; throws NodeGoneError when it is gone, or the archive took it off the Canvas. */
+  private nodeOnCanvas(projectId: string, nodeId: string): LayoutNode {
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
-    if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
-    return keptSession(node)
+    if (!node || !isWorfyNode(node)) throw new NodeGoneError(`${nodeId} is not a Session Node of worfy`)
+    if (isArchived(node)) throw new NodeGoneError(`${nodeId} is archived`)
+    return node
   }
 
   /** Whether the Node still keeps what interrupted() gave it: its Session has not started since. */
@@ -453,13 +468,14 @@ export class NodeSessions {
    * Gives the Session that just started on the Node what continuity.ts kept for it after the restart, once. What the
    * Session refused, the queue without the message, waits for the Node's next start.
    */
-  private deliverMark(nodeId: string): void {
+  private deliverMark(projectId: string, nodeId: string): void {
     const mark = this.marks.get(nodeId)
     const session = this.runs.get(nodeId)?.session
     if (mark === undefined || session === null || session === undefined) return
     this.marks.delete(nodeId)
     this.settled.add(nodeId)
     const refused = deliverRestart(session, mark.delivery)
+    this.deps.restartSettled?.(projectId, nodeId, refused !== null)
     if (refused === null) return
     console.warn(`[sessions] could not give ${nodeId} its message and queue after the restart: ${refused.reason}`)
     this.marks.set(nodeId, { ...mark, delivery: refused.rest })
@@ -482,7 +498,10 @@ export class NodeSessions {
     const view = await this.once([`session:${sessionId}`, ...(node ? [`node:${node.id}`] : [])], () => this.resumeOn(projectId, root, node, sessionId, vendor, kind))
     // Resumed from History, not by Continue: the restart's message and queue are stale now, and a later start must
     // not deliver them.
-    if (this.marks.delete(view.nodeId)) this.settled.add(view.nodeId)
+    if (this.marks.delete(view.nodeId)) {
+      this.settled.add(view.nodeId)
+      this.deps.restartSettled?.(projectId, view.nodeId, false)
+    }
     return view
   }
 
@@ -760,7 +779,8 @@ export class NodeSessions {
    * The Session of a scheduled run (worfy-schedules ticket 06; ADR-0118, item 8): a new Node of `start.vendor` on the
    * Project's Canvas, placed where every Node main makes goes, whose Session starts in `start.cwd` — the run's worktree
    * — with the run's launch (unattended, its approval policy) on `start.model`, and gets `start.text` as its first
-   * message at once. The Node keeps the model as its pick, so a person who takes the Session over keeps it too.
+   * message at once — worfy's own (SendOptions.own): no person wrote it, so it never waits in the queue as theirs. The Node
+   * keeps the model as its pick, so a person who takes the Session over keeps it too.
    * `start.events` gets each event of the Session before the windows do. Answers the Node, the live Session and the
    * give-back: the Session attended from then on, in the Node's own picks (Session.becomeAttended). Throws, leaving the
    * Node closed with the reason, when the Session cannot start.
@@ -782,14 +802,14 @@ export class NodeSessions {
     this.launch(projectId, nodeId, start.cwd, undefined, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text)
+    session.send(start.text, [], { own: true })
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 
   /**
    * The Session of a scheduled run a restart of worfy cut off, continued on its Node (worfy-schedules ticket 06;
    * ADR-0108): `start.sessionId` resumed in `start.cwd` — the run's worktree — with the launch the run opened again
-   * (unattended, its approval policy), never the attended launch of a plain resume; `start.text` is its message.
+   * (unattended, its approval policy), never the attended launch of a plain resume; `start.text` is its message, worfy's own.
    * Answers as startScheduled. Throws when the Node is no Session Node of worfy, runs a Session already, or the Session
    * cannot start.
    */
@@ -809,7 +829,7 @@ export class NodeSessions {
     this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text)
+    session.send(start.text, [], { own: true })
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 

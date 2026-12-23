@@ -1027,6 +1027,37 @@ describe('ScheduleScheduler: 2 hours, three failures', () => {
     }
     expect(store.get(id).paused).toBeNull()
   })
+
+  it('a run a person interrupted is no failure and ends the row: no pause, and the next date runs (worfy-polish ticket 316)', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    const crash = (): AgentEvent => at({ type: 'state', state: 'error', error: 'x' })
+    const ends = [crash(), crash(), turnEnd({ interrupted: true, isError: true, error: 'aborted' }), crash()]
+    for (const [day, end] of ends.entries()) {
+      await vi.advanceTimersByTimeAsync(day === 0 ? HOUR : 24 * HOUR)
+      sessions[day]?.emit(end)
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(history(id).map((line) => line.outcome?.kind)).toEqual(['error', 'needs-you', 'error', 'error'])
+    expect(store.get(id).paused).toBeNull()
+    expect(awake.held).toBe(0)
+  })
+
+  it('a background task that never ends holds the run, and the Machine awake, to the 2 hours: Timed out (worfy-polish ticket 316)', async () => {
+    const id = scheduleAt(DATE - HOUR)
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    const session = sessions[0]
+    session?.emit(at({ type: 'background_tasks', tasks: [{ taskId: 't1', taskType: 'local_bash', description: null }] }))
+    session?.emit(turnEnd())
+    await vi.advanceTimersByTimeAsync(RUN_LIMIT_MS - 1_000)
+    expect(history(id)[0]?.outcome).toBeNull()
+    expect(awake.held).toBe(1)
+    await vi.advanceTimersByTimeAsync(1_000 + TIMEOUT_GRACE_MS)
+    expect(history(id)[0]?.outcome).toEqual({ kind: 'timed-out' })
+    expect(session?.closed).toBe(true)
+    expect(awake.held).toBe(0)
+  })
 })
 
 describe('ScheduleScheduler: Run now (worfy-schedules ticket 08)', () => {
