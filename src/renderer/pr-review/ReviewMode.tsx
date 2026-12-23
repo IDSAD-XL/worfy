@@ -314,7 +314,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     setFinishing(draft)
     return true
   }
-  const submitted = (answer: PrReviewSubmitAnswer, event: ReviewEvent, posted: number): void => {
+  const submitted = (answer: PrReviewSubmitAnswer, event: ReviewEvent, posted: number, since: string | null): void => {
     setFinishing(null)
     if (answer.draft !== null) takeAnswer({ draft: answer.draft, problem: null })
     submitEnded()
@@ -327,6 +327,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         ? `GitHub had this review of ${repo}#${number} already: it is marked submitted, nothing was posted again`
         : `Review sent to ${repo}#${number} · ${EVENT_WORDS[event]} · ${plural(posted, 'comment')}`
     showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: here && now.unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
+    if (since !== null) {
+      const copy = (): void => void globalThis.navigator?.clipboard?.writeText(since).catch((error: unknown) => console.error('[pr-review] copy failed', error))
+      showToast({ kind: 'action', key: `pr-review-summary:${repo}#${number}`, text: `The summary you typed since is not in the review of ${repo}#${number}`, actions: [{ label: 'Copy it', run: copy }] })
+    }
     refreshNow()
     if (here) endReviewMode()
   }

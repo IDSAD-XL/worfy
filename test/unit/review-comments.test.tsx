@@ -708,6 +708,31 @@ describe('typing on while a Save runs (worfy-polish 354)', () => {
     expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
   })
 
+  it('the popover then stands on the box of the comment as drawn anew, not on the one gone from the page', async () => {
+    preload({ draft: two() })
+    await mountReview()
+    await waitFor(() => expect(boxes()).toHaveLength(2))
+    await edit('One.', 'One, better.')
+    const old = box('One.')
+    const answer = await pressSave()
+    fireEvent.change(field(), { target: { value: 'One, better still.' } })
+    await answer()
+    expect(old.isConnected).toBe(false)
+    const measured = new Set<Element>()
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      measured.add(this)
+      return new DOMRect(0, 0, 10, 10)
+    })
+    try {
+      fireEvent(window, new Event('resize'))
+      await settle()
+    } finally {
+      measure.mockRestore()
+    }
+    expect(measured.has(box('One, better.'))).toBe(true)
+    expect(measured.has(old)).toBe(false)
+  })
+
   it('in a new comment: the popover becomes its Edit, the same field; Save changes it, Delete is offered', async () => {
     preload({ draft: two() })
     await mountReview()
@@ -1279,6 +1304,40 @@ describe('a Submit GitHub took after its Review mode was closed (worfy-polish 35
     expect(mode.useReviewMode.getState()).toMatchObject({ open: { number: NUMBER }, over: true })
     expect((await toastTexts())[0]).toContain('The comment you were writing is not in it')
     expect(field().value).toBe('B.')
+  })
+})
+
+describe('a summary typed while a Submit runs (worfy-polish 354)', () => {
+  it('GitHub took the review: a toast says it did not go, and copies it', async () => {
+    const review = withComments([{ comment: on(2, 'A.'), by: 'person' }])
+    preload({
+      draft: review,
+      answers: {
+        'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }),
+        'prReview.submit': () => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: (main.draft = { ...review, state: 'submitted' }) } }),
+      },
+    })
+    await mountReview()
+    const held = hold('prReview.submit')
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.change(await screen.findByTestId('pr-review-summary'), { target: { value: 'Typed since.' } })
+    held.release()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await waitFor(() => expect(toasts.getState().toasts).toHaveLength(2))
+    const told = toasts.getState().toasts[1]!
+    expect(told).toMatchObject({ kind: 'action', text: `The summary you typed since is not in the review of ${REPO}#${NUMBER}` })
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...globalThis.navigator, clipboard: { writeText } })
+    try {
+      told.actions![0].run()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(writeText).toHaveBeenCalledWith('Typed since.')
   })
 })
 

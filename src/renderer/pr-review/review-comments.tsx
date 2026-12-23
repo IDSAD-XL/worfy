@@ -268,6 +268,14 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const [saving, setSaving] = useState(false)
   /** Which opening of the popover this is: it stays drawn, with its caret, when a new comment becomes the Edit of a saved one. */
   const [opening, setOpening] = useState(0)
+  /**
+   * The box of the comment the popover edits, with the opening it is of. A Save with more typed since draws it anew (its
+   * key is the comment's text): the popover moves to the new one, not left on an element no longer on the page.
+   */
+  const [box, setBox] = useState<{ of: number; element: Element } | null>(null)
+  const boxDrawn = useCallback((element: Element | null) => {
+    if (element !== null) setBox({ of: opening, element })
+  }, [opening])
 
   /** Whether the popover open now holds text not saved: another one does not replace it then. */
   const keepsOpen = (): boolean => {
@@ -492,6 +500,8 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     })
 
   // ── the diff's parts ──
+  /** Where the comment of the open Edit is now; -1 without one. */
+  const editedAt = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
   const offSet = new Set(offLines.map(({ index }) => index))
   const listed = (placed: PlacedComment): ReactNode => (
     <DraftComment
@@ -503,6 +513,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       onDelete={canChange ? () => remove(placed) : null}
       onMove={canAdd && offSet.has(placed.index) ? () => setMoving(placed) : null}
       submitted={draft?.state === 'submitted'}
+      boxRef={placed.index === editedAt ? boxDrawn : undefined}
     />
   )
   const renderGutter = pick.plus
@@ -515,7 +526,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       <>
         {hint}
         {here.map((placed) => (
-          <DraftComment key={boxKey(placed)} placed={placed} repo={repo} onEdit={canChange ? () => openEdit(placed) : null} onDelete={canChange ? () => remove(placed) : null} submitted={draft?.state === 'submitted'} />
+          <DraftComment key={boxKey(placed)} placed={placed} repo={repo} onEdit={canChange ? () => openEdit(placed) : null} onDelete={canChange ? () => remove(placed) : null} submitted={draft?.state === 'submitted'} boxRef={placed.index === editedAt ? boxDrawn : undefined} />
         ))}
       </>
     )
@@ -525,8 +536,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   // ── drawing ──
   const anchorOf = (open: LinePopover): Element | null => {
     if (open.id !== null) {
-      const at = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
-      return body.current?.querySelector(`[data-testid="pr-review-comment"][data-index="${at}"]`) ?? null
+      return body.current?.querySelector(`[data-testid="pr-review-comment"][data-index="${editedAt}"]`) ?? null
     }
     const hunks = Array.from(body.current?.querySelectorAll<HTMLElement>('[data-testid="changes-hunk"]') ?? []).filter((each) => each.dataset.key === open.key)
     for (const hunk of hunks) {
@@ -541,7 +551,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
         key={opening}
         popover={popover}
         saveKeys={saveKeys}
-        anchor={() => anchorOf(popover)}
+        anchor={box?.of === opening ? box.element : () => anchorOf(popover)}
         placeholder="Markdown. It goes into your review draft, not to GitHub."
         onText={(text) => putPopover((open) => open && { ...open, text })}
         onSave={() => void saveOpen()}

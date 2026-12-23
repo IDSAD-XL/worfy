@@ -54,6 +54,8 @@ exit: 0 written, 1 refused (nothing written), 2 usage error or broken input`
 const LOCK_WAIT_MS = 15_000
 /** A lock this old was left by a writer that died: main holds it for one read and one write. */
 const LOCK_STALE_MS = 10_000
+/** This many refusals in a row with no lock there are the folder's (no right to write), not another writer's; main has the same number. */
+const REFUSED_TRIES = 5
 /** GitHub's longest comment body, in characters (src/shared/ipc/pr-review.ts). */
 const MAX_CHARS = 65_536
 const REPO = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/
@@ -204,16 +206,43 @@ function apply(draft) {
     return "the end of the Agent review"
 }
 
-/** Takes the lock of the draft file; exit 2 when another writer holds it LOCK_WAIT_MS. */
+/** Whether the lock is there: also one that cannot be looked at (Windows, while it is being deleted). */
+function lockThere() {
+    try {
+        fs.statSync(lock)
+        return true
+    } catch (e) {
+        return e.code !== "ENOENT"
+    }
+}
+
+/** Takes the lock of the draft file; exit 2 when another writer holds it LOCK_WAIT_MS, or when it cannot be made at all. */
 function takeLock() {
     const until = Date.now() + LOCK_WAIT_MS
+    let refused = 0
     for (;;) {
+        let fd = null
         try {
-            fs.writeFileSync(lock, `${process.pid}\n`, { flag: "wx" })
-            return
+            fd = fs.openSync(lock, "wx")
         } catch (e) {
             if (e.code === "ENOENT") die(1, `there is no review draft of ${slug}: worfy creates it when it starts the Agent review`)
-            if (!BUSY.has(e.code)) die(2, `cannot lock the review draft ${file}: ${e.message}`)
+            // Windows refuses with EPERM too while a lock is being deleted, gone when we look: only refusals in a row count.
+            refused = e.code !== "EEXIST" && !lockThere() ? refused + 1 : 0
+            if (!BUSY.has(e.code) || refused >= REFUSED_TRIES) die(2, `cannot lock the review draft ${file}: ${e.message}`)
+        }
+        if (fd !== null) {
+            try {
+                try {
+                    fs.writeFileSync(fd, `${process.pid}\n`)
+                } finally {
+                    fs.closeSync(fd)
+                }
+                return
+            } catch (e) {
+                // Ours and empty (a full disk): left there, it would hold every writer until it goes stale.
+                fs.rmSync(lock, { force: true })
+                die(2, `cannot lock the review draft ${file}: ${e.message}`)
+            }
         }
         try {
             // shortcut: two writers that find one stale lock at once may both take it over, redo with a lock that

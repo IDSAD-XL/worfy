@@ -55,7 +55,8 @@ export interface FinishReviewDialogProps {
   off: ReadonlySet<number>
   onClose: () => void
   /** GitHub has the review: posted now, or found there after a Submit whose answer was lost. */
-  onSubmitted: (answer: PrReviewSubmitAnswer, event: ReviewEvent, comments: number) => void
+  /** `since` — another summary typed while the Submit ran, which did not go; null without one. */
+  onSubmitted: (answer: PrReviewSubmitAnswer, event: ReviewEvent, comments: number, since: string | null) => void
   /** A Submit was refused or failed, which may have changed the draft. Also after the dialog closed. */
   onFailed: () => void
 }
@@ -185,8 +186,10 @@ export function FinishReviewDialog({ projectId, repo, number, draft, current, he
           return
         }
         if (answer.value.outcome === 'submitted' || answer.value.outcome === 'already-submitted') {
+          // Typed here or in the dialog opened again meanwhile: it goes with the review, so the person is given it.
+          const typed = typedSummary(projectId, repo, number)?.text ?? ''
           forgetSummary(projectId, repo, number)
-          onSubmitted(answer.value, sentEvent, count)
+          onSubmitted(answer.value, sentEvent, count, typed.trim() === '' || typed === summary ? null : typed)
           return
         }
         if (answer.value.head !== null) setHeadNow(answer.value.head)

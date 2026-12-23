@@ -13,13 +13,14 @@
 //   reads nothing.
 // The race of main with bin/pr-review-draft is ticket 08's. Apart from Start review nothing reaches GitHub: no gh is
 // given at all.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PrReviewDrafts, reviewDraftFilePath, SUBMITTED_KEEP_MS, WRITE_INTERVAL_MS, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
+import { LOCK_STALE_MS, PrReviewDrafts, reviewDraftFilePath, SUBMITTED_KEEP_MS, WRITE_INTERVAL_MS, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
@@ -71,6 +72,37 @@ async function setup(over: Partial<PrReviewDraftsOptions> = {}, world?: GhWorld)
 function ok<T>(result: IpcResult<T>): T {
   if (!result.ok) throw new Error(`refused: ${result.error}`)
   return result.value
+}
+
+const refusal = (code: string, words: string, syscall: string, path: string): Error => Object.assign(new Error(`${code}: ${words}, ${syscall} '${path}'`), { code, syscall })
+
+/**
+ * The disk under the lock of a draft file: `full` — the lock is created and its text refused with ENOSPC, as on a full
+ * APFS volume; a code — its creation is refused with it. Null: as it is.
+ */
+async function withLockDisk<T>(run: (disk: { lock: 'full' | 'EACCES' | 'EPERM' | null; tries: number }) => Promise<T>): Promise<T> {
+  const disk: { lock: 'full' | 'EACCES' | 'EPERM' | null; tries: number } = { lock: null, tries: 0 }
+  const real = { openSync: fs.openSync, writeFileSync: fs.writeFileSync }
+  const locks = new Set<number>()
+  fs.openSync = ((path: string, ...rest: [string]) => {
+    if (!String(path).endsWith('.lock')) return real.openSync(path, ...rest)
+    disk.tries += 1
+    if (disk.lock === 'EACCES' || disk.lock === 'EPERM') throw refusal(disk.lock, 'refused by the test', 'open', path)
+    const fd = real.openSync(path, ...rest)
+    locks.add(fd)
+    return fd
+  }) as typeof fs.openSync
+  fs.writeFileSync = ((to: number | string, ...rest: [string]) => {
+    if (typeof to === 'number' && locks.delete(to) && disk.lock === 'full') throw refusal('ENOSPC', 'no space left on device', 'write', 'x')
+    real.writeFileSync(to, ...rest)
+  }) as typeof fs.writeFileSync
+  syncBuiltinESMExports()
+  try {
+    return await run(disk)
+  } finally {
+    Object.assign(fs, real)
+    syncBuiltinESMExports()
+  }
 }
 
 const pull = { projectId: PROJECT, repo: API, number: PR }
@@ -338,7 +370,7 @@ describe('a write goes through a temporary file and a rename', () => {
         warn: (message) => void disk.warned.push(message),
         writeFile: async (file, text) => {
           disk.tries.push(performance.now())
-          if (disk.full) throw new Error('ENOSPC: no space left on device')
+          if (disk.full) throw refusal('ENOSPC', 'no space left on device', 'open', file)
           await writeFile(file, text)
         },
         ...over,
@@ -378,6 +410,74 @@ describe('a write goes through a temporary file and a rename', () => {
       disk.full = false
       await vi.waitFor(() => expect(bodies(s.onDisk())).toEqual(['First.', 'Second.']), { timeout: ms(5_000) })
       expect(s.onDisk()?.state).toBe('draft')
+    })
+
+    it('a lock the full disk took no text into is removed: the next look, the next try and the quit do not wait for it', { timeout: ms(60_000) }, async () => {
+      await withLockDisk(async (disk) => {
+        const warned: string[] = []
+        const s = await setup({ retryMs: RETRY, warn: (message) => void warned.push(message) })
+        disk.lock = 'full'
+        const from = performance.now()
+        const problem = 'The review draft is not written yet: ENOSPC: no space left on device. worfy tries again every 0.04 s, and when it quits'
+        expect(ok(await s.call<PrReviewDraftAnswer>('prReview.saveComment', save(12, 'First.'))).problem).toBe(problem)
+        expect(readdirSync(dirname(s.file))).toEqual([])
+        expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).problem).toBe(problem)
+        await vi.waitFor(() => expect(disk.tries).toBeGreaterThanOrEqual(4), { timeout: ms(5_000) })
+        s.drafts.flushSync()
+        // The lock goes stale after 10 s: nobody waited for that.
+        expect(performance.now() - from).toBeLessThan(LOCK_STALE_MS)
+        expect(readdirSync(dirname(s.file))).toEqual([])
+        expect(warned).toEqual([`[pr-review] ${s.file} was not written: ENOSPC: no space left on device`, `[pr-review] ${s.file} was not written at quit: ENOSPC: no space left on device`])
+      })
+    })
+
+    it.each<['EACCES' | 'EPERM']>([['EACCES'], ['EPERM']])('a folder that takes no file (%s, no lock there): told as it is at once, not as a lock of another writer', { timeout: ms(60_000) }, async (code) => {
+      await withLockDisk(async (disk) => {
+        const s = await setup()
+        ok(await s.call('prReview.saveComment', save(12, 'First.')))
+        disk.lock = code
+        const from = performance.now()
+        const answer = await s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: 'b10b' } }))
+        expect(answer.problem).toBe(`The review draft is not written yet: ${code}: refused by the test. worfy tries again every 5 s, and when it quits`)
+        s.drafts.flushSync()
+        expect(performance.now() - from).toBeLessThan(LOCK_STALE_MS)
+      })
+    })
+
+    it('a refusal while the lock of another writer is there, or as it goes (Windows), is waited out', { timeout: ms(60_000) }, async () => {
+      await withLockDisk(async (disk) => {
+        const s = await setup()
+        ok(await s.call('prReview.saveComment', save(12, 'First.')))
+        const lock = `${s.file}.lock`
+        closeSync(openSync(lock, 'w'))
+        disk.lock = 'EPERM'
+        disk.tries = 0
+        const change = s.drafts.changeNow(s.profileDir, API, PR, (draft) => ({ ...draft!, viewed: { a: 'b10b' } }))
+        // More tries than a folder's refusal gets; then the lock goes, one more is refused, and the next is taken.
+        await vi.waitFor(() => expect(disk.tries).toBeGreaterThan(12), { timeout: ms(5_000) })
+        await rm(lock)
+        const at = disk.tries
+        while (disk.tries === at) await new Promise((done) => setImmediate(done))
+        disk.lock = null
+        expect((await change).problem).toBeNull()
+        expect(s.onDisk()?.viewed).toEqual({ a: 'b10b' })
+      })
+    })
+
+    it('the mark `writing` of an Agent review that could not be written does not wait: the draft is as it was; `stopped` waits', { timeout: ms(20_000) }, async () => {
+      const { s, disk } = await onFullDisk()
+      disk.full = true
+      const agent = (state: 'writing' | 'stopped') => s.drafts.setAgent(s.profileDir, API, PR, { head: HEAD, agent: { sessionId: 's-1', state } })
+      expect(await agent('writing')).toEqual({ repo: API, pr: PR, draft: null, problem: 'The review draft could not be written: ENOSPC: no space left on device' })
+      const tries = disk.tries.length
+      await new Promise((done) => setTimeout(done, RETRY * 3))
+      expect(disk.tries).toHaveLength(tries)
+      disk.full = false
+      expect((await agent('writing')).problem).toBeNull()
+      disk.full = true
+      expect((await agent('stopped')).problem).toContain('not written yet')
+      disk.full = false
+      await vi.waitFor(() => expect(s.onDisk()?.agent?.state).toBe('stopped'), { timeout: ms(5_000) })
     })
 
     it('a change meanwhile does not wait for the long pause: it goes at its own time', { timeout: ms(20_000) }, async () => {

@@ -343,6 +343,22 @@ describe('the Finish review dialog', () => {
     expect(within(dialog()).queryByTestId('pr-review-typed-since')).toBeNull()
   })
 
+  it('another summary typed while a Submit runs is handed on when GitHub took the review; the one that went is not', async () => {
+    const { keepSummary, typedSummary } = await import('../../src/renderer/pr-review/review-store')
+    for (const since of [null, 'Typed since.']) {
+      preload()
+      const { onSubmitted, view } = await mount(draftOf([{ comment: on(1, 'One.'), by: 'person' }]))
+      fireEvent.change(summary(), { target: { value: 'What went.' } })
+      await settle()
+      fireEvent.click(submit())
+      if (since !== null) keepSummary(PROJECT, REPO, NUMBER, { text: since, over: '' })
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+      expect(onSubmitted.mock.calls[0]![3]).toBe(since)
+      expect(typedSummary(PROJECT, REPO, NUMBER)).toBeUndefined()
+      view.unmount()
+    }
+  })
+
   it('Cancel closes without a POST', async () => {
     preload()
     const { onClose } = await mount(draftOf([{ comment: on(2, 'A.'), by: 'person' }]))
