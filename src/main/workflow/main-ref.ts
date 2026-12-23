@@ -127,6 +127,12 @@ interface Place {
 export const PLACE_TTL_MS = 60_000
 const places = new Map<string, { at: number; place: Promise<Place | null> }>()
 
+/** Drops what is kept of the place of the Project at `root`: the next read asks git (its folder came back, watch.ts). */
+export function forgetPlace(root: string): void {
+  const prefix = `${nativePath.resolve(root)}\0`
+  for (const key of [...places.keys()]) if (key.startsWith(prefix)) places.delete(key)
+}
+
 /**
  * The place of the Tickets root in its repository, or null where the working tree is read (see resolveSource). Rejects
  * when git did not start: the Project folder is not there (a disk not mounted yet), and nothing is known of its place.

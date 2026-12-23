@@ -5,14 +5,16 @@
 // The folder comes by a rename: a folder that appears whole, as a mounted disk does.
 import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { FSWatcher } from 'chokidar'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { docsTreeOf } from '../../src/main/docs/watch'
 import { fullLayout, layoutFailure, readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
+import { PLACE_TTL_MS } from '../../src/main/workflow/main-ref'
 import { harnessScriptRunner, readResolvedProfile } from '../../src/main/workflow/profile'
+import { epicStatusRunner, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { TICKETS_ROOT_RETRY_MS, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { removeTestTree } from '../remove'
@@ -129,6 +131,9 @@ function silentRepository(): void {
   removeTestTree(join(away, '.scratch'))
 }
 
+/** What epic-status prints for a Project with no Tickets. */
+const EMPTY = JSON.stringify({ ref: 'main', epics: [], tickets: [] })
+
 const asks: ProjectLayout[] = []
 async function start(options: Partial<WatchOptions> = {}): Promise<WorkflowWatcher> {
   asks.length = 0
@@ -149,6 +154,15 @@ function stillWatch(): FSWatcher {
   queueMicrotask(() => still.emit('ready'))
   return still as unknown as FSWatcher
 }
+
+/** `run`, and how many times it was started: each read of the Project's checkout starts it once. */
+function counted(run: EpicStatusRunner): { run: EpicStatusRunner; count: () => number } {
+  let count = 0
+  return { run: (cwd, ref) => ((count += 1), run(cwd, ref)), count: () => count }
+}
+
+/** Time enough for many looks at the test's pace of 50 ms: what must not happen has had its chance. */
+const manyLooks = (): Promise<void> => new Promise((done) => setTimeout(done, 800))
 
 const stateOf = (model: WorkflowModel): string | undefined => model.tickets.find((each) => each.epic === 'demo' && each.num === 1)?.state
 const shows = (watcher: WorkflowWatcher, state: string): Promise<void> => vi.waitFor(() => expect([watcher.current.error, stateOf(watcher.current)]).toEqual([null, state]), WAIT)
@@ -226,6 +240,58 @@ describe('the Project folder goes away and comes back while worfy runs', () => {
     expect(asks).toHaveLength(1)
   })
 
+  it('Full mode, the folder comes back by copying, `.git/refs` last: the refs are followed once git knows the repository, with no read in between', async () => {
+    harness('full')
+    const land = repository()
+    renameSync(away, root)
+    const { run, count } = counted(epicStatusRunner(claudeHome, () => Promise.resolve(env)))
+    // A pace no other timer has, to tell the pauses between the asks by.
+    const watcher = await start({ run, ticketsRootRetryMs: 37 })
+    await shows(watcher, 'done')
+    await takeAway(watcher)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    // The place of the Project in its repository is no longer kept from before: over a minute has passed.
+    const now = Date.now
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 2 * PLACE_TTL_MS)
+    const refs = join(dir, 'refs')
+    renameSync(join(away, '.git', 'refs'), refs)
+    renameSync(away, root)
+    // git: not a repository. The folder's own files are read.
+    await shows(watcher, 'open')
+    await manyLooks()
+    await watcher.idle()
+    const settled = count()
+    await manyLooks()
+    await watcher.idle()
+    expect(count()).toBe(settled)
+    // git is asked again after a pause twice as long each time.
+    const pauses = timers.mock.calls.map(([, wait]) => wait)
+    expect([74, 148, 296].map((pause) => pauses.filter((wait) => wait === pause).length)).toEqual([1, 1, 1])
+
+    renameSync(refs, join(root, '.git', 'refs'))
+    await shows(watcher, 'done')
+    await watcher.idle()
+    land('open', root)
+    await shows(watcher, 'open')
+  })
+
+  it('close() while a repository that came back in pieces is asked for: the next ask is dropped', async () => {
+    harness('full')
+    repository()
+    renameSync(away, root)
+    const watcher = await start({ ticketsRootRetryMs: 37 })
+    await shows(watcher, 'done')
+    await takeAway(watcher)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const cleared = vi.spyOn(globalThis, 'clearTimeout')
+    removeTestTree(join(away, '.git', 'refs'))
+    renameSync(away, root)
+    const last = (): unknown => timers.mock.results[timers.mock.calls.findIndex(([, wait]) => wait === 592)]?.value
+    await vi.waitFor(() => expect(last()).toBeDefined(), WAIT)
+    await watcher.close()
+    expect(cleared.mock.calls.map(([timer]) => timer)).toContain(last())
+  })
+
   it('Silent mode: the Workflow folder stayed, and the Project is read again on the return with nothing changed in it', async () => {
     harness('silent')
     silentWorkflow()
@@ -264,30 +330,72 @@ describe('the Project folder goes away and comes back while worfy runs', () => {
   })
 })
 
-it('the looks for a folder that is gone keep one timer, no faster than those for a Tickets root, and close() leaves none', async () => {
-  harness('silent')
-  silentWorkflow()
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  try {
+describe('timers and reads', () => {
+  const SILENT_LAYOUT = (): ProjectLayout => ({ ...fullLayout(root), mode: 'silent', workflowFolder, ticketsRoot: join(workflowFolder, '.scratch') })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('the looks for a folder that is gone keep one timer through more reads, and close() leaves none', async () => {
+    silentWorkflow()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     // The Workflow folder is there, so nothing but the Project folder is looked for.
-    const layout: ProjectLayout = { ...fullLayout(root), mode: 'silent', workflowFolder, ticketsRoot: join(workflowFolder, '.scratch') }
-    const watcher = await start({ layout: () => Promise.resolve(layout), ticketsRootRetryMs: TICKETS_ROOT_RETRY_MS, ticketsWatch: 'chokidar', watchTicketsRoot: stillWatch })
+    let tickets: FSWatcher | null = null
+    const watcher = await start({ layout: () => Promise.resolve(SILENT_LAYOUT()), ticketsRootRetryMs: TICKETS_ROOT_RETRY_MS, ticketsWatch: 'chokidar', watchTicketsRoot: () => (tickets = stillWatch()) })
     expect(watcher.current.error?.message).toBe(`Project folder not found: ${root}`)
     expect(vi.getTimerCount()).toBe(1)
-    await vi.advanceTimersByTimeAsync(TICKETS_ROOT_RETRY_MS - 1)
-    expect(vi.getTimerCount()).toBe(1)
+    for (let read = 0; read < 3; read += 1) {
+      const before = watcher.current
+      ;(tickets as unknown as EventEmitter).emit('all', 'change', join(workflowFolder, TICKET))
+      await vi.advanceTimersByTimeAsync(20)
+      await watcher.idle()
+      // Another model: the Project was read once more.
+      expect(watcher.current).not.toBe(before)
+      expect(vi.getTimerCount()).toBe(1)
+    }
     await watcher.close()
     expect(vi.getTimerCount()).toBe(0)
-  } finally {
-    vi.useRealTimers()
-  }
+  })
+
+  it('a folder that is no repository has no timer', async () => {
+    write(root, TICKET, ticket('open'))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const run = (): Promise<string> => Promise.resolve(EMPTY)
+    const watcher = await start({ run, ticketsWatch: 'chokidar', watchTicketsRoot: stillWatch })
+    expect(watcher.current.error).toBeNull()
+    expect([refWatches.count, vi.getTimerCount()]).toEqual([0, 0])
+  })
+
+  // git is started with worfy's own PATH: with none on it the start fails as it does in a folder that is not there.
+  it.each([
+    ['the folder there from the start', false],
+    ['the folder comes later', true],
+  ])('git does not start, %s: the Project is read, and not again and again', async (_case, later) => {
+    repository()
+    if (!later) renameSync(away, root)
+    vi.stubEnv('PATH', join(dir, 'home'))
+    const { run, count } = counted(() => Promise.resolve(EMPTY))
+    const watcher = await start({ run })
+    if (later) renameSync(away, root)
+    await vi.waitFor(() => expect([watcher.current.error, count() > 0]).toEqual([null, true]), WAIT)
+    // The return of the folder may ask for a read of its own beside that of the Tickets root.
+    await manyLooks()
+    await watcher.idle()
+    const settled = count()
+    expect(settled).toBeLessThanOrEqual(later ? 3 : 1)
+    await manyLooks()
+    await watcher.idle()
+    expect(count()).toBe(settled)
+    expect(refWatches.count).toBe(0)
+  })
 })
 
 describe('no Harness', () => {
   /** A stand-in of epic-status with no Tickets, and the commits it was asked for. */
   function recorder(): { run: NonNullable<WatchOptions['run']>; refs: (string | null)[] } {
     const refs: (string | null)[] = []
-    return { refs, run: (_cwd, ref) => (refs.push(ref), Promise.resolve(JSON.stringify({ ref: 'main', epics: [], tickets: [] }))) }
+    return { refs, run: (_cwd, ref) => (refs.push(ref), Promise.resolve(EMPTY)) }
   }
 
   it('Full mode at once, whether the folder is there or not, and the Harness is not asked again', async () => {
@@ -338,6 +446,18 @@ describe('a Harness script started in a folder that is not there', () => {
     const reason = `Project folder not found: ${root}`
     for (const name of ['profile', 'ticket'] as const) await expect(harnessScriptRunner(claudeHome, env, name)(root, [])).rejects.toMatchObject({ code: 'NO_FOLDER', message: reason })
     expect(await readResolvedProfile({ root, claudeHome, env })).toEqual({ ok: false, miss: 'failed', reason, environment: false })
+  })
+
+  it('an ENOENT of the system with the folder there — the interpreter of an older script is not there — is a failed call, not "no script"', async () => {
+    harness('full')
+    mkdirSync(root)
+    const script = join(harnessHome, 'plugin', 'bin', 'profile')
+    writeFileSync(script, `#!${join(dir, 'no-such-shell')}\n`)
+    chmodSync(script, 0o755)
+    const read = await readResolvedProfile({ root, claudeHome, env })
+    expect(read).toMatchObject({ ok: false, miss: 'failed', environment: false })
+    // Windows starts no such script at all, and worfy says so before it tries.
+    expect(read.ok ? '' : read.reason).toMatch(process.platform === 'win32' ? /is not a Node script/u : /could not be run: .*ENOENT/u)
   })
 
   it('the folder goes away between `profile` and `ticket root`: the layout failed, and no Tickets root is guessed', async () => {

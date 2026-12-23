@@ -42,7 +42,9 @@
 // looks at the folder and at the git folder its refs are watched in (`checkFolder`, worfy-polish ticket
 // 312). While one of them is gone, it is looked for as often as a missing Tickets root; when both are
 // there again, the watch of the refs is made anew — chokidar does not wait for a folder whose parents
-// are gone — and the Project is read.
+// are gone — and the Project is read. A folder that comes back piece by piece (a copy) may be there
+// before git knows its repository: a repository that was watched is then asked for with a growing pause
+// (`retryRefs`), and the Project is read again once git names it.
 //
 // On Windows the Tickets root is not watched by chokidar (worfy-windows ticket 20): chokidar calls
 // realpath and stat on every link in a folder it watches, and a link to a share in a checked-out
@@ -67,7 +69,7 @@ import { namesTheFolder } from '../watch-gone'
 import type { LinkFs, PathRules } from '../remote-links'
 import { readProjectLayout, type ProjectLayout } from './folder'
 import { FetchSchedule, type FetchRunner } from './fetch'
-import { FETCH_STALE_AFTER_MS, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
+import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
   applyBranches,
   epicStatusRunner,
@@ -254,7 +256,8 @@ export function ticketsWatch(options: TicketsWatchOptions): LinkSafeWatch {
 
 /**
  * The git folder of the repository `root` is in, shared by its worktrees; null when git answers that there is none,
- * undefined when git did not start: `root` is not there (a string code is the system's, an exit code is a number).
+ * undefined when git did not start: `root` is not there, or there is no git (a string code is the system's, an exit
+ * code is a number).
  */
 function gitCommonDir(root: string): Promise<string | null | undefined> {
   return new Promise<string | null | undefined>((done) => {
@@ -363,6 +366,11 @@ export class WorkflowWatcher {
   /** The timer of the next look for a Project folder that is gone, and whether those looks go on. */
   private folderLook: NodeJS.Timeout | null = null
   private awaitingFolder = false
+  /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
+  private refsKnown = false
+  /** The timer of the next ask for the git folder of such a Project, and the asks so far, for the pause before the next. */
+  private refsRetry: NodeJS.Timeout | null = null
+  private refsRetries = 0
   /** Whether a failed look at the Tickets root other than "not there" has been logged. */
   private rootErrorSaid = false
   private readonly debounce: Debounce
@@ -461,6 +469,7 @@ export class WorkflowWatcher {
     this.rootLook = null
     if (this.folderLook) clearTimeout(this.folderLook)
     this.folderLook = null
+    this.stopRefsRetry()
     await Promise.all([this.unwatch(), this.stopFetch()])
     if (this.running) await this.running
     // A read that ran may have started the fetch after the stop above.
@@ -645,15 +654,18 @@ export class WorkflowWatcher {
    * looked for (`awaitFolder`).
    */
   private async watchRefs(ready: () => void): Promise<void> {
-    const common = await gitCommonDir(this.options.root)
+    const common = await this.commonDir()
     // The folder is asked before chokidar looks at it, as the Tickets root is (`watchTickets`).
     const id = common ? await folderIdentity(common) : null
     // A close while git answered has closed what was watched; nothing more is added.
     if (this.closed) return ready()
     if (!common) {
       if (common === undefined) this.awaitFolder()
+      else if (this.refsKnown) this.retryRefs()
       return ready()
     }
+    this.refsKnown = true
+    this.refsRetries = 0
     const worktrees = join(common, 'worktrees')
     // Only the HEAD file of each linked worktree matters; index and logs change on every git call.
     const ignored = (path: string) => {
@@ -667,6 +679,42 @@ export class WorkflowWatcher {
     this.refs = { common, id }
     // A watch made anew before it was ready passes `ready` on to the new one: see watchBranches.
     this.follow(this.watchBranches(paths, ignored, ready), 'branches')
+  }
+
+  /**
+   * The git folder of the Project; null when there is none to watch, undefined when the Project folder is gone. A git
+   * that did not start though the folder is there is asked once more: the folder has just come, or this machine has no
+   * git to start, and then nothing is watched, as for a folder that is no repository.
+   */
+  private async commonDir(): Promise<string | null | undefined> {
+    const { root } = this.options
+    for (let ask = 0; ask < 2; ask += 1) {
+      const common = await gitCommonDir(root)
+      if (common !== undefined) return common
+      if ((await folderIdentity(root)) === null) return undefined
+    }
+    return null
+  }
+
+  /**
+   * Asks for the git folder again after a pause that doubles from `ticketsRootRetryMs` up to the longest of
+   * LAYOUT_RETRY_MS: git gives none now for a Project whose refs were watched. The Project is read once git names it.
+   */
+  private retryRefs(): void {
+    if (this.refsRetry || this.closed) return
+    const wait = Math.min((this.options.ticketsRootRetryMs ?? TICKETS_ROOT_RETRY_MS) * 2 ** this.refsRetries, LAYOUT_RETRY_MS.at(-1)!)
+    this.refsRetries += 1
+    this.refsRetry = setTimeout(() => {
+      this.refsRetry = null
+      this.rewatchRefs('found')
+    }, wait)
+    this.refsRetry.unref?.()
+  }
+
+  private stopRefsRetry(): void {
+    if (this.refsRetry) clearTimeout(this.refsRetry)
+    this.refsRetry = null
+    this.refsRetries = 0
   }
 
   /**
@@ -690,6 +738,8 @@ export class WorkflowWatcher {
   private awaitFolder(): void {
     if (this.awaitingFolder || this.closed) return
     this.awaitingFolder = true
+    // The folder is looked for from here; its repository is asked for once it is there.
+    this.stopRefsRetry()
     const look = (): void => {
       this.folderLook = setTimeout(() => {
         this.folderLook = null
@@ -706,15 +756,18 @@ export class WorkflowWatcher {
     look()
   }
 
-  /** Closes the watch of the refs, makes it anew, and reads once it is ready: what moved with no watch there is seen only by a read. */
-  private rewatchRefs(): void {
+  /**
+   * Closes the watch of the refs, makes it anew, and reads once it is ready: what moved with no watch there is seen
+   * only by a read. `found`: reads only when there is a repository to watch now (`retryRefs`).
+   */
+  private rewatchRefs(read: 'always' | 'found' = 'always'): void {
     if (this.closed || this.rewatchingRefs) return
-    this.rewatchingRefs = this.remakeRefs().finally(() => {
+    this.rewatchingRefs = this.remakeRefs(read).finally(() => {
       this.rewatchingRefs = null
     })
   }
 
-  private async remakeRefs(): Promise<void> {
+  private async remakeRefs(read: 'always' | 'found'): Promise<void> {
     const previous = this.refsWatcher
     this.refs = null
     this.refsWatcher = null
@@ -724,6 +777,9 @@ export class WorkflowWatcher {
       await closeForGood(previous).catch((error: unknown) => console.error('[workflow] closing the branches watch failed', error))
     }
     if (!this.closed) await this.refsReady().catch((error: unknown) => console.error('[workflow] the branches watch was not made anew', error))
+    if (read === 'found' && this.refs === null) return
+    // What git said of the place of the Project while its folder was not whole does not count.
+    forgetPlace(this.options.root)
     this.schedule('checkout')
     this.schedule('branches')
   }
