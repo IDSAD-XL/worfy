@@ -205,7 +205,7 @@ it('a run worfy continues after a restart: the request of before waits for nobod
 
 it('a run that asked before midnight and after it has two items, and its answer closes both', async () => {
   now = Date.UTC(2026, 11, 4, 22, 50)
-  await runs.start(SCHEDULE_ID, 'manual', now)
+  await runs.start(SCHEDULE_ID, 'run now', now)
   asks('r1')
   now += 20 * 60_000
   asks('r2', 'Write')
