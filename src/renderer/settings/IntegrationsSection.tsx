@@ -2,7 +2,9 @@
 // Machine, its status, the Projects that use it, Sign out and Remove. An Integration no Project uses any more (its
 // Projects removed or turned it off) shows «Not used in any Project», so it can be removed. The entries a Project
 // keeps of an Integration the Machine no longer has (a Remove cut short) are named in one line with Clean up.
-// Everything here is the Machine's own: the channels are `local`.
+// Everything here is this Machine's own, in every window. Most channels are `local`; integrations.signIn, setOnIn and
+// setAccounts are `project` ones, which a window on a Linked machine would send there, so they name this Machine
+// (invokeOn(null, …), worfy-polish ticket 320).
 //
 // worfy-integrations ticket 09: an OAuth Integration that needs a sign-in has Sign in here too — through the first
 // Project that uses it, as integrations.signIn takes a Project — and while the Machine's list is set aside as
@@ -17,7 +19,7 @@ import type { IpcResult } from '../../shared/ipc/channels'
 import type { IntegrationAccountChoice, MachineIntegration } from '../../shared/ipc/integrations'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { IntegrationReach } from '../integrations/IntegrationsSection'
-import { invoke } from '../ipc'
+import { invoke, invokeOn } from '../ipc'
 import { Button } from '../theme/Button'
 import '../integrations/integrations.css'
 import type { SettingsGroup, SettingsIconName } from './sections'
@@ -72,7 +74,7 @@ export default function IntegrationsSection() {
   }
   const signIn = async (id: string, projectId: string): Promise<void> => {
     setSigningIn(id)
-    const result = await invoke('integrations.signIn', { projectId, id })
+    const result = await invokeOn(null, 'integrations.signIn', { projectId, id })
     setSigningIn(null)
     if (!result.ok) return setProblem(result.error)
     setProblem(undefined)
@@ -88,8 +90,8 @@ export default function IntegrationsSection() {
     setItems((was) => was?.map((item) => (item.integration.id === result.value.integration.id ? { ...item, integration: result.value.integration } : item)))
     load()
   }
-  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invoke('integrations.setOnIn', { id, onIn }))
-  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invoke('integrations.setAccounts', { id, vendor, accounts: allowed }))
+  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invokeOn(null, 'integrations.setOnIn', { id, onIn }))
+  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invokeOn(null, 'integrations.setAccounts', { id, vendor, accounts: allowed }))
   const cleanUp = async (): Promise<void> => {
     const result = await invoke('integrations.cleanUp')
     if (!result.ok) return setProblem(result.error)

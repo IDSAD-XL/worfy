@@ -121,6 +121,7 @@ export class SessionRegistry {
       throw new Error(`Session ${resume} is already live`)
     }
     const starter = this.starters.sessionsOf(vendor)
+    const masker = this.masking === null ? null : new SessionMasker(this.masking, vendor, cwd, resume, launch?.node)
     const session = new Session(
       cwd,
       starter,
@@ -147,12 +148,13 @@ export class SessionRegistry {
       this.starters.partsOf?.(vendor) ?? STATIC_CLAUDE_PARTS,
       this.quiet,
       this.guardLogFolder,
-      this.masking === null ? null : new SessionMasker(this.masking, vendor, cwd, resume),
+      masker,
       this.habits,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)
     if (this.departing) session.hold()
+    masker?.started(session.sdkId ?? session.id)
     session.start(after)
     return session
   }

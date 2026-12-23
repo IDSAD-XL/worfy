@@ -831,10 +831,10 @@ export class NodeSessions {
     // The registry reports `starting` before start() returns: the view must exist by then.
     const ofKind = kind === undefined ? {} : { kind }
     this.setView({ projectId, nodeId, vendor, ...ofKind, sessionId: `starting-${nodeId}`, sdkSessionId: resume ?? null, state: 'starting', error: null, cwd, model: null })
-    // A plain Session keeps the registry's default launch (attended); one of a kind is attended too.
-    // A scheduled run's Session takes the run's launch (startScheduled). Every one carries the account it records.
-    const base: SessionLaunch | undefined = scheduled?.launch ?? (kind !== undefined ? { ...ATTENDED, kind } : fork !== undefined ? { ...ATTENDED, mcpOff: fork.mcpOff } : undefined)
-    const launch: SessionLaunch | undefined = account === null ? base : { ...(base ?? ATTENDED), account }
+    // A plain Session is attended; one of a kind is attended too. A scheduled run's Session takes the run's launch
+    // (startScheduled). Every one carries its Node and the account it records.
+    const base: SessionLaunch = scheduled?.launch ?? (kind !== undefined ? { ...ATTENDED, kind } : fork !== undefined ? { ...ATTENDED, mcpOff: fork.mcpOff } : ATTENDED)
+    const launch: SessionLaunch = { ...base, node: { projectId, nodeId }, ...(account === null ? {} : { account }) }
     const sink = (sessionId: string, event: AgentEvent): void => {
       if (scheduled !== undefined) {
         try {

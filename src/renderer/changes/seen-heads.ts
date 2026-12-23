@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ticketKey } from './ticket-key'
 
 // The heads of a Ticket's repositories the Changes view has read (worfy-changes-view ticket 09, review round 2): a
 // comment not sent yet on the new side, made on one of them, is on lines of this Ticket's work tree, and after the
@@ -16,8 +17,8 @@ export const SEEN_HEADS_KEPT = 100
 
 const entrySchema = z.array(z.string())
 
-/** The key of a Ticket's heads: `<Project>/<epic>/<number>`. */
-export const seenHeadsKey = (projectId: string, epic: string, num: number): string => `${projectId}/${epic}/${num}`
+/** The key of a Ticket's heads, on the window's Machine. */
+export const seenHeadsKey = ticketKey
 
 /** One head of one repository, as kept. */
 const headOf = (repo: string, sha: string): string => `${repo}\u0000${sha}`

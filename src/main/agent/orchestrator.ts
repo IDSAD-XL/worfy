@@ -953,7 +953,7 @@ export class Orchestrators {
       // the launch kept in the entry stays as it is.
       const epic = entry.launch.unattended ? this.waveEpic(entry.projectId) : null
       // Every process under the account the Orchestrator took at its start, never the Project's of the moment.
-      const launch: SessionLaunch = { ...entry.launch, orchestrator: true, ...(epic === null ? {} : { epic }), ...(entry.account === null ? {} : { account: entry.account }) }
+      const launch: SessionLaunch = { ...entry.launch, orchestrator: true, node: { projectId: entry.projectId, nodeId: entry.nodeId }, ...(epic === null ? {} : { epic }), ...(entry.account === null ? {} : { account: entry.account }) }
       run.session = this.deps.registry.start(entry.path, resume, (sessionId, event) => this.onEvent(entry, run, sessionId, event), entry.settings, launch, after, entry.vendor)
     } catch (error) {
       // E.g. the session is already live in another Session; the next open tries again.

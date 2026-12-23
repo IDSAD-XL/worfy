@@ -99,17 +99,28 @@ export class PlaceholderTable {
    */
   static restore(snapshot: PlaceholderTableSnapshot): PlaceholderTable {
     const table = new PlaceholderTable()
-    for (const placeholder of snapshot.foreign) table.foreign.add(placeholder)
+    table.takeOver(snapshot)
+    return table
+  }
+
+  /**
+   * Adds what the table of `snapshot` keeps: its placeholders stand for the same values here, and a new value takes a
+   * number above both tables'. What this table has stays: a placeholder of both keeps its value here, and a value of
+   * both the placeholder it has here.
+   */
+  takeOver(snapshot: PlaceholderTableSnapshot): void {
+    for (const placeholder of snapshot.foreign) if (!this.values.has(placeholder)) this.foreign.add(placeholder)
     for (const [placeholder, value] of Object.entries(snapshot.values)) {
+      if (this.values.has(placeholder)) continue
       const parsed = parsePlaceholder(placeholder)
       if (parsed === null) {
-        table.foreign.add(placeholder)
+        this.foreign.add(placeholder)
         continue
       }
-      table.values.set(placeholder, value)
-      table.byValue.set(`${VALUE_TYPES[parsed.type]}:${normalized(parsed.type, value)}`, placeholder)
-      table.counts.set(parsed.type, Math.max(table.counts.get(parsed.type) ?? 0, parsed.number))
+      this.values.set(placeholder, value)
+      const key = `${VALUE_TYPES[parsed.type]}:${normalized(parsed.type, value)}`
+      if (!this.byValue.has(key)) this.byValue.set(key, placeholder)
+      this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))
     }
-    return table
   }
 }

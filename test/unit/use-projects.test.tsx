@@ -515,6 +515,101 @@ describe('the Projects of Linked machines', () => {
       expect(reload).not.toHaveBeenCalled()
     })
   })
+  // The revision of a list is a counter in M's memory: after worfy started again there it counts from 0 (worfy-polish ticket 318).
+  describe('a window on this Machine, the list of M after worfy started again there', () => {
+    type Bridge = Parameters<typeof machinesBridge>[0]
+    const mini = linkState([{ id: M, name: 'Mini' }])
+    /** M's list at `revision` with these Projects ("one", "two", …), as `projects.list` answers it. */
+    const listAt = (revision: number, ...names: string[]): ProjectsState => ({
+      projects: names.map((name) => ({ id: `m-${name}`, name, path: `/repos/m/${name}`, branch: 'main' })),
+      activeId: null,
+      revision,
+    })
+
+    /** The sidebar here with M's list at revision 7, "one" and "two"; the later `projects.list` calls to M wait in `held`. */
+    async function sidebar() {
+      const held: NonNullable<Bridge['held']> = []
+      const loaded = await loadModules({ link: mini, linked: linkedState([{ id: M, sharing: 'yes', epoch: 1 }]), held })
+      const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+      render(<ProjectsSection />)
+      await waitFor(() => expect(held).toHaveLength(1))
+      const ofM = () => within(screen.getAllByTestId('machine-group')[1]!).queryAllByTestId('project-row').map((row) => row.getAttribute('data-project-id'))
+      const answer = (call: number, state: ProjectsState) => act(async () => held[call]!({ ok: true, value: state }))
+      const event = (state: ProjectsState) => act(async () => loaded.fire('linked.event', { machine: M, channel: 'projects.changed', payload: state }))
+      /** The connection to M is lost and another one opens, as main tells it: epoch `epoch`. */
+      const comesBack = async (epoch: number) => {
+        await act(async () => loaded.fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: epoch - 1, online: false }], epoch * 2)))
+        await act(async () => loaded.fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch }], epoch * 2 + 1)))
+      }
+      return { ...loaded, held, ofM, answer, event, comesBack }
+    }
+
+    it('takes the first answer over the new connection at a lower revision; after it an older state is refused again', async () => {
+      const { held, ofM, answer, event, comesBack } = await sidebar()
+      await answer(0, listAt(7, 'one', 'two'))
+      expect(ofM()).toEqual(['m-one', 'm-two'])
+      await comesBack(2)
+      expect(held).toHaveLength(2)
+      await answer(1, listAt(1, 'one'))
+      expect(ofM()).toEqual(['m-one'])
+      await event(listAt(0, 'one', 'two'))
+      expect(ofM()).toEqual(['m-one'])
+      await event(listAt(2, 'one', 'three'))
+      expect(ofM()).toEqual(['m-one', 'm-three'])
+    })
+
+    it('an event over the new connection before the answer is taken, and the older answer does not replace it', async () => {
+      const { ofM, answer, event, comesBack } = await sidebar()
+      await answer(0, listAt(7, 'one', 'two'))
+      await comesBack(2)
+      await event(listAt(1, 'one', 'three'))
+      expect(ofM()).toEqual(['m-one', 'm-three'])
+      await answer(1, listAt(0, 'one'))
+      expect(ofM()).toEqual(['m-one', 'm-three'])
+    })
+
+    it('an answer over the old connection that comes after the new one began is not taken, before the new answer or after it', async () => {
+      const { ofM, answer, comesBack } = await sidebar()
+      await comesBack(2)
+      await comesBack(3)
+      await answer(0, listAt(7, 'one', 'two'))
+      expect(ofM()).toEqual([])
+      await answer(2, listAt(0, 'one'))
+      await answer(1, listAt(8, 'one', 'two'))
+      expect(ofM()).toEqual(['m-one'])
+    })
+
+    it('a call over the old connection that fails after the new answer does not take the list away', async () => {
+      const { held, ofM, answer, comesBack } = await sidebar()
+      await comesBack(2)
+      await answer(1, listAt(0, 'one'))
+      await act(async () => held[0]!({ ok: false, error: 'projects.list: Mini is unreachable' }))
+      expect(ofM()).toEqual(['m-one'])
+    })
+
+    it('M gone from the link state and back before main told the new epoch: the answer to the call made before does not count as the new one', async () => {
+      const { fire, held, ofM, answer } = await sidebar()
+      const link = (state: 'online' | 'unavailable', revision: number): LinkState => ({ ...linkState([{ id: M, name: 'Mini', state }]), revision })
+      await act(async () => fire('link.changed', link('unavailable', 2)))
+      await act(async () => fire('link.changed', link('online', 3)))
+      expect(held).toHaveLength(2)
+      await answer(0, listAt(7, 'one', 'two'))
+      expect(ofM()).toEqual([])
+      await answer(1, listAt(0, 'one'))
+      expect(ofM()).toEqual(['m-one'])
+    })
+  })
+
+  it("the window's own list keeps the highest revision when a Linked machine comes back over a new connection", async () => {
+    const { projects, fire } = await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes', epoch: 1 }]) })
+    const hook = renderHook(() => projects.useProjects())
+    await waitFor(() => expect(hook.result.current?.revision).toBe(1))
+    await act(async () => fire('projects.changed', { ...listOf('studio', 'studio-two-00000002'), revision: 7 }))
+    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 2 }], 2)))
+    await act(async () => fire('projects.changed', { ...listOf('studio', 'studio-one-00000001'), revision: 6 }))
+    expect(hook.result.current).toMatchObject({ revision: 7, activeId: 'studio-two-00000002' })
+  })
+
   describe('"Process gate queue" in the Project menu (worfy-windows ticket 17)', () => {
     const items = () => screen.getAllByRole('menuitem').map((item) => item.textContent)
 

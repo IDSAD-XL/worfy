@@ -232,7 +232,8 @@ describe('the machine\'s file system', () => {
     expect(nodeFileSystem.readFile(join(top, 'd'))).toBeNull()
   })
   it('tells files, folders, links and nothing apart', () => {
-    const fs = rootsOf({ ...base, fs: undefined }).fs
+    // No home: only the file system is asked for, and the made-up home would be looked for on this disk.
+    const fs = rootsOf({ ...base, home: null, fs: undefined }).fs
     expect(fs.lstat(join(top, 'f'))).toBe('file')
     expect(fs.lstat(join(top, 'd'))).toBe('dir')
     expect(fs.lstat(join(top, 'l'))).toBe('link')

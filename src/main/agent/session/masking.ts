@@ -8,6 +8,10 @@
 // - The table is keyed by the Vendor's id of the Session. Until the Session knows it (a resumed Session before its
 //   `init`, a Codex thread before Codex names it), the table waits in memory; once the id is known, or changes, the
 //   table is saved under it (rekey). A key left behind has no history and is pruned (pruneWithoutHistory).
+// - A Session on a Node starts with the table of the Node's last one (worfy-polish ticket 308, takeOver): the draft of
+//   the Node's field and a queue handed over hold placeholders of that table, and main does not know what a draft
+//   holds. So such a placeholder keeps its value, and a new value takes a number above it. The Node names the last
+//   Session with a table (noteNode); a Session of no Node, and the first one of a Node, start with an empty table.
 // - Identifiers worfy writes itself are not masked (advisor's decision 3): the Session's cwd, the name of the slash
 //   command a message starts with, and what its senders name (keepUnmasked: Epic, Ticket and branch names, the
 //   Project's path). The text is masked as a whole first, and a value found entirely inside one of them stays as it
@@ -46,7 +50,7 @@ import { maskText, type MaskedValue, type MaskingSettings } from '../../../share
 import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { normalized, parsePlaceholder, PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
-import type { MaskedSession, MaskingStore } from '../../masking/store'
+import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import type { WorktreeMemory } from '../../projects/project-of-folder'
 
 // MODEL_LINE lives in shared code with its cut (withoutModelLine): the readers of the history cut it in main and in the
@@ -96,7 +100,7 @@ export interface SessionMasking {
    */
   settings(cwd: string, memory?: MaskingMemory): MaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
-  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven'>>
+  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode'>>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
   /**
@@ -134,8 +138,9 @@ export interface MessageMasking {
 
 /**
  * A message's choice as main carries it with the masked message (the queue, a hand-over to another Session):
- * `maskedIn` is the masker of the Session that masked it and the id its table was under then. Send as is opens only by
- * that table: the masker's own (its table follows the Session's ids), or the same Vendor conversation's in the store.
+ * `maskedIn` is the masker of the Session that masked it and the id its table was under then. Send as is opens only the
+ * value of that table: the masker's own (its table follows the Session's ids), the same Vendor conversation's in the
+ * store, or one that has the same value under the placeholder, as a Session that took that table over.
  */
 export interface CarriedMasking extends MessageMasking {
   maskedIn?: { masker: SessionMasker; id: string | null } | undefined
@@ -582,10 +587,14 @@ export class SessionMasker {
   private pending: PlaceholderTable | null = null
   /** The Vendor id the table was last saved under. */
   private savedAs: string | null = null
+  /** The table of the Node's last Session is in this one's (takeOver); true from the start for a Session of no Node. */
+  private tookOver: boolean
+  /** The Vendor id the Node names this Session by (noteNode). */
+  private notedAs: string | null = null
   private readonly keep: Set<string>
   /** MODEL_LINE for the model: `sent` — with a message whose turn has not begun, so the model may never see it. */
   private line: 'due' | 'sent' | 'given'
-  /** The masked copies made for this Session: a message with one is a masked message. */
+  /** The masked copies this masker made: they are not masked again (maskedFile). */
   private readonly copies = new Set<string>()
   /** What this Session's settings are read with, for each reader of them (MaskingMemory). */
   readonly memory: MaskingMemory
@@ -595,13 +604,29 @@ export class SessionMasker {
     private readonly vendor: VendorId,
     private readonly cwd: string,
     resume: string | undefined,
+    /** The Node the Session runs on; absent: none, and it takes over no table. */
+    private readonly node?: MaskedNode,
   ) {
+    this.tookOver = node === undefined
     this.keep = new Set([cwd])
     const hadTable = resume !== undefined && !empty(this.tableOf(resume))
     this.memory = newMaskingMemory(hadTable)
     // A resumed conversation with a table has had the line, unless the table was filled by something else (lineDue).
     this.line = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true ? 'given' : 'due'
     if (resume !== undefined) this.savedAs = resume
+  }
+
+  /**
+   * The Session starts under `id`: its table takes over the one of the Node's last Session now, so whoever reads it from
+   * the store finds it whole. A failure is logged only: the next use of the table tries again (tableFor).
+   */
+  started(id: string): void {
+    if (this.node === undefined) return
+    try {
+      this.tableFor(id)
+    } catch (error) {
+      console.warn('[masking] could not read the table of the Node’s last Session', error)
+    }
   }
 
   /** Identifiers this Session's messages carry as they are from now on. */
@@ -633,14 +658,14 @@ export class SessionMasker {
   /**
    * The text of a masked message (message()) as the driver gives it to the agent: the placeholders of Send as is
    * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). worfy's
-   * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. A message masked
-   * by another table (`choice.maskedIn`: a fresh Session took the queue over) opens nothing: there the same
-   * placeholder may stand for another value.
+   * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. Of a message
+   * masked by another table (`choice.maskedIn`: a fresh Session took the queue over) only a placeholder that stands for
+   * the same value here is opened.
    */
   forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
     const { maskedIn } = choice
-    const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
-    const opened = this.revealed(text, sameTable ? choice.reveal : undefined, id)
+    const reveal = maskedIn === undefined ? undefined : choice.reveal?.filter((placeholder) => this.sameValue(placeholder, id, maskedIn))
+    const opened = this.revealed(text, reveal, id)
     return this.withModelLine(opened, attachments, choice.override)
   }
 
@@ -743,14 +768,29 @@ export class SessionMasker {
   /** `text` as withModelLine would give it, the line not counted as sent. */
   private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
     if (this.line !== 'due' || this.settingsNow(override) === null) return text
-    const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
+    const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.isMaskedCopy(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
+  }
+
+  /**
+   * Whether `path` is a masked copy (maskedFile), this masker's or not: a queue handed over, or kept by a restart, brings
+   * the copies of the Session before, and this model has not had the line for them. Nothing else lies in copiesDir.
+   */
+  private isMaskedCopy(path: string): boolean {
+    return dirname(dirname(path)) === this.deps.copiesDir
   }
 
   /** `text` with the placeholders of Send as is opened; the table is read only when there are some. */
   private revealed(text: string, reveal: readonly string[] | undefined, id: string | null): string {
     return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
+  }
+
+  /** Whether `placeholder` of a message masked in another Session, or in this one, stands for the same value here. */
+  private sameValue(placeholder: string, id: string | null, { masker, id: other }: NonNullable<CarriedMasking['maskedIn']>): boolean {
+    if (masker === this || (other !== null && other === id)) return true
+    const value = other === null ? undefined : masker.tableOf(other).valueOf(placeholder)
+    return value !== undefined && value === this.tableFor(id).valueOf(placeholder)
   }
 
   /** Tells the store that the model has had the line; a failure costs the line once more after a restart, not the message. */
@@ -802,7 +842,42 @@ export class SessionMasker {
   private tableFor(id: string | null): PlaceholderTable {
     if (id === null) return (this.pending ??= new PlaceholderTable())
     if (this.savedAs !== null && this.savedAs !== id) this.rekey(id)
-    return this.tableOf(id)
+    const table = this.tableOf(id)
+    if (!this.tookOver) this.takeOver(id, table)
+    this.noteNode(id, table)
+    return table
+  }
+
+  /**
+   * Adds the table of the Node's last Session to `table`, this Session's under `id`, and saves it. When it cannot be
+   * saved, `table` is right all the same, and the next use adds it again. What a copy each costs: MaskingStore.
+   */
+  private takeOver(id: string, table: PlaceholderTable): void {
+    const last = this.node === undefined ? null : (this.deps.store.sessionOfNode?.(this.node) ?? null)
+    if (last !== null && (last.vendor !== this.vendor || last.id !== id)) {
+      const before = JSON.stringify(table.snapshot())
+      table.takeOver(this.deps.store.table(last).snapshot())
+      if (JSON.stringify(table.snapshot()) !== before) {
+        try {
+          this.save(id, table)
+        } catch (error) {
+          console.warn('[masking] could not save the table of the Node’s last Session for the new one', error)
+          return
+        }
+      }
+    }
+    this.tookOver = true
+  }
+
+  /** The Node names this Session as its last one with a table; a failure is logged, and the next use tries again. */
+  private noteNode(id: string, table: PlaceholderTable): void {
+    if (this.node === undefined || !this.tookOver || this.notedAs === id || empty(table)) return
+    try {
+      this.deps.store.noteNode?.(this.node, { vendor: this.vendor, id })
+      this.notedAs = id
+    } catch (error) {
+      console.warn('[masking] could not note the Session on its Node', error)
+    }
   }
 
   private save(id: string | null, table: PlaceholderTable): void {
@@ -812,6 +887,7 @@ export class SessionMasker {
     }
     this.deps.store.saveTable({ vendor: this.vendor, id }, table, this.line === 'given')
     this.savedAs = id
+    this.noteNode(id, table)
   }
 
   /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */

@@ -36,9 +36,9 @@ const linkState = (linked: Linked[]): LinkState => ({
   tailscale: false,
 })
 
-const linkedState = (linked: Linked[]): LinkedState => ({
-  revision: 1,
-  machines: linked.map(({ id, state = 'online', sharing = 'yes' }) => ({ id, sharing, readOnly: false, epoch: 1, online: state === 'online' })),
+const linkedState = (linked: Linked[], epoch = 1): LinkedState => ({
+  revision: epoch,
+  machines: linked.map(({ id, state = 'online', sharing = 'yes' }) => ({ id, sharing, readOnly: false, epoch, online: state === 'online' })),
 })
 
 const own: ProjectsState = { projects: [{ id: 'studio-00000001', name: 'studio', path: '/repos/studio', branch: 'main' }], activeId: 'studio-00000001', revision: 1 }
@@ -55,6 +55,7 @@ const SHOP = { id: 'shop-0000000a', name: 'shop', path: '/Users/someone/code/sho
  */
 function preload(linked: Linked[], answers: Record<string, (input: unknown) => unknown> = {}) {
   const calls: [string, unknown][] = []
+  const listeners: [string, (payload: unknown) => void][] = []
   const answer = (channel: string, input: unknown): unknown => {
     switch (channel) {
       case 'projects.list':
@@ -69,7 +70,7 @@ function preload(linked: Linked[], answers: Record<string, (input: unknown) => u
         const call = input as { machine: string; channel: string; input: unknown }
         const machine = linked.find((candidate) => candidate.id === call.machine)
         if (machine?.sharing === 'no') return { ok: true, value: { ok: false, error: `Linked machines cannot work with the Projects of ${machine.name}: access is off` } }
-        if (call.channel === 'projects.list') return { ok: true, value: { ok: true, value: miniList() } }
+        if (call.channel === 'projects.list') return { ok: true, value: { ok: true, value: answers['projects.list']?.(call.input) ?? miniList() } }
         const handler = answers[call.channel]
         if (handler === undefined) return { ok: true, value: { ok: false, error: `unexpected ${call.channel}` } }
         return { ok: true, value: { ok: true, value: handler(call.input) } }
@@ -83,10 +84,13 @@ function preload(linked: Linked[], answers: Record<string, (input: unknown) => u
       calls.push([channel, input])
       return Promise.resolve(answer(channel, input) as never)
     },
-    on: () => 1,
+    on: (channel, handler) => listeners.push([channel, handler]),
     off: () => undefined,
   }
-  return { bridge, calls }
+  const fire = (channel: string, payload: unknown): void => {
+    for (const [name, handler] of listeners) if (name === channel) handler(payload)
+  }
+  return { bridge, calls, fire }
 }
 
 let load: Mock<(url: string) => void>
@@ -196,6 +200,27 @@ describe('"Add project" with Linked machines: the Machine first', () => {
     expect(url.searchParams.get('project')).toBe(SHOP.id)
     // Nothing went to this Machine: no inspect, no select.
     expect(calls.filter(([channel]) => channel === 'projects.connect.inspect' || channel === 'projects.select')).toEqual([])
+  })
+
+  // Its revision counts from 0 again: the sidebar refused every list until the count passed the old one (worfy-polish ticket 318).
+  it('after worfy started again on the Linked machine, a Project added there is in its list', async () => {
+    let revision = 7
+    const { fire } = await mount(MACHINES, {
+      'projects.list': () => ({ ...miniList(), revision }),
+      'projects.browse': () => ({ ok: true, path: '/Users/someone/code/shop', parent: '/Users/someone/code', truncated: false, folders: [] }),
+      'projects.connect.inspect': () => ({ status: 'added', project: SHOP, notice: null, state: { ...miniList([SHOP]), revision: 1 } }),
+    })
+    const rows = () => screen.getAllByTestId('project-row').map((row) => row.getAttribute('data-project-id'))
+    await waitFor(() => expect(rows()).toContain('mini-00000001'))
+    revision = 0
+    await act(async () => fire('linked.changed', linkedState(MACHINES, 2)))
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await screen.findByTestId('add-project-machine')
+    fireEvent.click(option(MINI))
+    await waitFor(() => expect(screen.getByTestId('folder-browser').getAttribute('data-loading')).toBe('no'))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(rows()).toContain(SHOP.id)
   })
 
   it('a new folder of the Linked machine: the connect dialog runs there — its Workflow folder from its folders, its accounts, no gh sign-in here', async () => {

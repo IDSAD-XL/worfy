@@ -51,4 +51,29 @@ describe("the app's Session registry and Masking", () => {
     expect(masking.settings(repo)?.ownWords).toEqual(expect.arrayContaining(['Quorvane', 'Brimtel']))
     expect(() => masking.addOwnWord?.(join(dataDir, 'nowhere'), 'Quorvane')).toThrow(/in no Project/u)
   })
+
+  it('the prune at start keeps the last table of a Node on the Canvas, whose draft may need it, and of a Project out of the list (worfy-polish ticket 308)', async () => {
+    const { pruneMaskingTables } = await import('../../src/main/agent/app-registry')
+    const { MaskingStore } = await import('../../src/main/masking/store')
+    const place = { kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude' } }
+    const archived = { at: Date.now(), rule: 'idle', batch: 'b1' }
+    mkdirSync(join(dataDir, PROJECT), { recursive: true })
+    writeFileSync(join(dataDir, PROJECT, 'layout.json'), JSON.stringify({ nodes: [{ ...place, id: 'shown' }, { ...place, id: 'archived', x: 400, archived }] }))
+    const root = mkdtempSync(join(dataDir, 'prune-'))
+    const file = join(root, 'store.json')
+    const nodes = [[PROJECT, 'shown'], [PROJECT, 'archived'], [PROJECT, 'deleted'], ['project-9', 'shown']] as const
+    const old = new MaskingStore(file, { now: () => Date.now() - 2 * 60 * 60_000 })
+    for (const [projectId, nodeId] of nodes) {
+      const session = { vendor: 'codex' as const, id: `${projectId}-${nodeId}` }
+      const table = old.table(session)
+      table.placeholderFor('EMAIL', 'anna.made-up@example.com')
+      old.saveTable(session, table)
+      old.noteNode({ projectId, nodeId }, session)
+    }
+    const store = new MaskingStore(file)
+    await pruneMaskingTables(store, { claudeHomes: [], codexHomes: [] })
+    expect(nodes.filter(([projectId, nodeId]) => store.sessionOfNode({ projectId, nodeId }) !== null)).toEqual([[PROJECT, 'shown'], ['project-9', 'shown']])
+    expect(store.table({ vendor: 'codex', id: `${PROJECT}-shown` }).valueOf('‹EMAIL_1›')).toBe('anna.made-up@example.com')
+    expect(store.table({ vendor: 'codex', id: `${PROJECT}-archived` }).snapshot().values).toEqual({})
+  })
 })

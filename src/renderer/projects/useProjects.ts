@@ -293,8 +293,16 @@ export function readOnlyNow(): string | null {
 }
 answerReadOnly(readOnlyNow)
 
-/** The followed lists of Machines other than the window's: key → what was followed and the unsubscribe. */
-const followed = new Map<string, { version: string; stop: () => void }>()
+/** One following of a Machine's list: from one change of `version` to the next (followList). */
+interface Following {
+  version: string
+  stop: () => void
+  /** Whether the Machine has said a list in this following: an answer or an event. */
+  heard: boolean
+}
+
+/** The followed lists of Machines other than the window's, by key. */
+const followed = new Map<string, Following>()
 
 function setList(key: string, entry: { state?: ProjectsState; error?: string }): void {
   useLinkedStore.setState(({ lists }) => ({ lists: { ...lists, [key]: entry } }))
@@ -307,6 +315,19 @@ function acceptListOf(key: string, state: ProjectsState): void {
 }
 
 /**
+ * Takes a list the Machine said in `following`; one from an earlier following is late and left out.
+ * The first one is taken at any revision: the revision is a counter in the Machine's memory, and a
+ * Machine that came back may have started again and count from 0. After it the newer one stays, so
+ * an event that came before the answer is not replaced by an older answer.
+ */
+function hearList(key: string, following: Following, state: ProjectsState): void {
+  if (followed.get(key) !== following) return
+  if (following.heard) return acceptListOf(key, state)
+  following.heard = true
+  setList(key, { state })
+}
+
+/**
  * Follows the list of Machine `machine` (null — this Machine): one list call and one subscription,
  * made again when `version` changes (the Machine came back, or shares again).
  */
@@ -315,17 +336,16 @@ function followList(machine: string | null, version: string): void {
   const before = followed.get(key)
   if (before?.version === version) return
   before?.stop()
-  let stop = (): void => undefined
+  const following: Following = { version, stop: () => undefined, heard: false }
+  followed.set(key, following)
   try {
-    stop = subscribeOn(machine, 'projects.changed', (state) => acceptListOf(key, state))
+    following.stop = subscribeOn(machine, 'projects.changed', (state) => hearList(key, following, state))
   } catch (error) {
     console.error('projects.changed: cannot subscribe', error)
   }
-  followed.set(key, { version, stop })
   void invokeOn(machine, 'projects.list').then((result) => {
-    if (followed.get(key)?.version !== version) return
-    if (result.ok) acceptListOf(key, result.value)
-    else setList(key, { error: result.error })
+    if (result.ok) hearList(key, following, result.value)
+    else if (followed.get(key) === following) setList(key, { error: result.error })
   })
 }
 

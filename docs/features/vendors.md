@@ -37,7 +37,8 @@ Codex `optional`. A signed-in row shows `Signed in: <email> · <plan>`, as the f
 is signed in to has "Sign in to <Vendor>". For Codex, main starts the ChatGPT sign-in and opens its page in the browser;
 the row says "Finish the sign-in in your browser…", offers "Cancel", and then shows the account the sign-in ended with. A
 sign-in left open is cancelled after 10 minutes, and when worfy quits. For Claude Code the row names the command to run in
-a Terminal Node, `claude`, and offers "Check again". A Vendor this build does not carry says `Codex is not part of this
+a Terminal Node, `claude`, and offers "Check again"; in a window that shows a Linked machine it says that the Node must be of
+a Project of this Machine, whose sign-in the row shows. A Vendor this build does not carry says `Codex is not part of this
 build of worfy.` and offers nothing. A check or a sign-in that fails is a line in its row; nothing pops up. worfy keeps no
 tokens: each Vendor keeps its sign-in in its own home folder.
 
@@ -49,6 +50,8 @@ folder holds a sign-in other than the confirmed one. Each account has "Sign in a
 folder in front of it, `CLAUDE_CONFIG_DIR='<folder>' claude` (Codex: `CODEX_HOME='<folder>' codex login`; in PowerShell
 `$env:CODEX_HOME = '<folder>'; codex login`; the first account has no such variable), so a shell profile that sets the
 variable itself does not win. The user signs in there and presses "Check again"; the Node goes when its shell ends.
+The accounts are this Machine's. In a window that shows a Linked machine, "Sign in again" opens nothing and its row says to open
+a Project of this Machine first.
 "Remove" asks first and says the folder stays: worfy takes the
 account off its list and never deletes the folder. When Projects use the account — their settings name it, see
 [Projects](projects.md) — it names them and removes only on "Remove anyway". The second account of a Vendor binds every
