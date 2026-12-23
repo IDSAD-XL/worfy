@@ -29,16 +29,16 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
 
 ## Готово, когда
 
-- [ ] Test: вызов Assistant-а открывает диалог и после подтверждения запускает run; отмена, неизвестная Session и Session без человека отказывают как раньше.
+- [x] Test: вызов Assistant-а открывает диалог и после подтверждения запускает run; отмена, неизвестная Session и Session без человека отказывают как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
-- [ ] Test: `schedules_list` для Project-а Linked machine называет Machine, для удалённого говорит, что Project-а нет.
+- [x] Test: `schedules_list` для Project-а Linked machine называет Machine, для удалённого говорит, что Project-а нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
-- [ ] Test: `pr_threads_read` при выключенном, не прочитанном и ошибочном inbox называет причину; закрытый PR — прежний ответ.
+- [x] Test: `pr_threads_read` при выключенном, не прочитанном и ошибочном inbox называет причину; закрытый PR — прежний ответ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
-- [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+- [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `python3 mut.py` 13 mutants, each run of the tests exit 1 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
   - evidence: test-run pass · `python3 mut3.py` 20 mutants of the review round, each run of the tests exit 1 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] CI PR-а зелёный.
