@@ -33,7 +33,13 @@ export const PLACEMENT_GAP = 40
 const coordinate = z.number().min(-TOOL_COORDINATE_LIMIT).max(TOOL_COORDINATE_LIMIT)
 const size = z.number().min(TOOL_SIZE_MIN).max(TOOL_SIZE_MAX)
 const title = z.string().trim().min(1).max(200)
-const noteText = z.string().max(20_000)
+/** The longest text of a note a tool writes, and the longest it gives whole (list_nodes with `id`). */
+export const NOTE_TEXT_MAX = 20_000
+/** How much of each note's text the list of all Nodes holds; a longer one is cut and marked. */
+export const NOTE_LIST_TEXT_MAX = 2000
+/** How much text of all notes together that list holds: a longer answer is put into a file by Claude Code and loses its middle in Codex. */
+export const NOTE_LIST_BUDGET = 20_000
+const noteText = z.string().max(NOTE_TEXT_MAX)
 
 /** `<epic>` or `<epic>/<NN>`: the same Epic and number forms the workflow model uses. */
 const TARGET = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\/(\d{1,6}))?$/u
@@ -104,10 +110,10 @@ export function autopilotTicketNums(tickets: readonly (string | number)[] | unde
 }
 
 export const canvasToolShapes = {
-  list_nodes: {},
+  list_nodes: { id: nodeIdSchema.optional() },
   create_card: { title, x: coordinate.optional(), y: coordinate.optional(), w: size.optional(), h: size.optional() },
   create_note: { text: noteText, x: coordinate.optional(), y: coordinate.optional(), w: size.optional(), h: size.optional() },
-  update_node: { id: nodeIdSchema, title: title.optional(), text: noteText.optional() },
+  update_node: { id: nodeIdSchema, title: title.optional(), text: noteText.optional(), textVersion: z.string().optional() },
   move_node: { id: nodeIdSchema, x: coordinate, y: coordinate },
   resize_node: { id: nodeIdSchema, w: size, h: size },
   hide_node: { id: nodeIdSchema, hidden: z.boolean().default(true) },
@@ -152,14 +158,14 @@ export function parseToolArgs<Name extends CanvasToolName>(name: Name, args: unk
 }
 
 /** Nodes never overlap (ADR-0038): main moves a Node off its neighbours, and the answer says where it is. */
-const CORRECTED = ' Nodes never overlap: a taken place is corrected to the nearest free place; the answer has the real x/y/w/h.'
+const CORRECTED = ' If taken: nearest free place; the answer has the real x/y/w/h.'
 
 export const canvasToolDescriptions: Record<CanvasToolName, string> = {
-  list_nodes: 'List the Nodes on this Project\'s canvas: id, kind, title, position, size, hidden, locked.',
+  list_nodes: 'List the Nodes on the canvas: id, kind, title, position, size, hidden, locked; a note\'s text and textVersion; if textCut, call with its id.',
   create_card:
     'Create a Card: a folder for a self-contained HTML app. Returns its id, folder and index.html path; write the files there with Write. Placed next to your Session\'s Node unless x/y are given.' + CORRECTED,
   create_note: 'Create a text note on the canvas.' + CORRECTED,
-  update_node: 'Change a Card\'s title or a note\'s text.',
+  update_node: 'Change a Card\'s title or a note\'s whole text; text needs the textVersion you read in list_nodes.',
   move_node: 'Move a Node to x/y (canvas units).' + CORRECTED,
   resize_node: 'Resize a Node; an edge that runs into another Node stops 16 px short of it.' + CORRECTED,
   hide_node: 'Hide a Node (hidden=false shows it again). Locked Nodes cannot be hidden. Nodes cannot be deleted.',
@@ -187,6 +193,13 @@ export interface ListedNode {
   h: number
   hidden: boolean
   locked: boolean
+  /** A note's text, from list_nodes only; its beginning when `textCut`. */
+  text?: string
+  /** `text` is cut: the note has `textLength` characters. */
+  textCut?: true
+  textLength?: number
+  /** Names the note's text as it is now; update_node takes it as the proof that the agent has read that text. Never given with a cut text. */
+  textVersion?: string
 }
 
 interface Rect {

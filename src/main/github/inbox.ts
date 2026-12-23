@@ -23,6 +23,12 @@
 //   time for the rulesets' required reviewers of some repositories: each repository of the page again, and one that
 //   still fails once more without the required reviewers; its rules then leave the decision to GitHub (`moreRules`).
 //   Such a repository is read so at once until worfy restarts.
+// - The rest of a long PR (worfy-polish 339): a details query takes 50 review threads and the last 20 comments of the
+//   conversation. Only for a PR with more, the rest is read in calls of its own, 100 a call and at most INBOX_REST_PAGES
+//   calls for each: every thread, and the older comments while they may hide a mention that waits for the user
+//   (mayHideMention), of which only the user's own and the mentions are kept. What stays unread — the limit, a failed
+//   call, the rate limit — is counted in the row, and the PR is never in Ready. After a failure the next search reads
+//   the PR again; past the limit it is read again as any other.
 // - Approvals (worfy-pr-review ticket 02): the same details query reads the review rules of each PR's base branch
 //   (rulesets, classic protection) and the push access of each reviewer; src/shared/github/approvals.ts counts them.
 // - Pace: a search per Project every 5 minutes, focused or not. A failed read doubles the interval up to 30 minutes;
@@ -50,7 +56,7 @@ import { PR_INBOX_GROUPS, type PrApprovals, type PrInboxRow, type PrInboxSnapsho
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { readPrInboxState, writeSeenPull } from '../projects/pr-inbox-state'
 import { gitRunner, type GitRunner } from '../workflow/stages'
-import { commentsOf, decisionOf, groupPulls, lastActivityOf, same, timeOf, type InboxComment, type InboxMember, type InboxPull } from './inbox-groups'
+import { bearsOnAnswer, commentsOf, decisionOf, groupPulls, lastActivityOf, mayHideMention, same, timeOf, type InboxComment, type InboxMember, type InboxPull, type InboxThread } from './inbox-groups'
 import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
@@ -64,6 +70,8 @@ export const INBOX_OPEN_READ_MS = 30_000
 export const INBOX_TICK_MS = 30_000
 export const INBOX_SEARCH_LIMIT = 100
 export const INBOX_DETAILS_PAGE = 10
+/** The most calls for the rest of one PR's review threads, and as many for its older comments; 100 a call. */
+export const INBOX_REST_PAGES = 5
 /**
  * The age of a cached PR's details after which a search reads them again though its `updatedAt` stays: a conflict a
  * merge of another PR made, or a rerun of CI, does not move it. Six searches; the room left in the one page of
@@ -93,16 +101,22 @@ const baseRules = (reviewers: boolean): string =>
     `rules(first: 50) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount dismissStaleReviewsOnPush requireCodeOwnerReview requireLastPushApproval requireExtraApprovalForUnattributedChanges${reviewers ? ' requiredReviewers { minimumApprovals }' : ''} } } } }`,
     'branchProtectionRule { requiresApprovingReviews requiredApprovingReviewCount requiresCodeOwnerReviews dismissesStaleReviews requireLastPushApproval }',
   ].join(' ')
+/** A connection a details query may cut short: how many it has and where the rest begins, read forward or backward. */
+const THREADS = `totalCount pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path line diffSide viewerCanReply comments(last: 10) { nodes { ${COMMENT} } } }`
+const CONVERSATION = `totalCount pageInfo { hasPreviousPage startCursor } nodes { ${COMMENT} }`
+// The price of a query is the calls it takes GitHub to fill the connections, one per parent: only reviewThreads, whose
+// nodes have a connection of their own, pays for its `first`. The rest may ask for more at no price.
+// shortcut: a thread gives its last 10 comments and a PR its 100 latest reviews; the user's own comment further back in a thread of a colleague's PR does not count as taking part in it; page them as the threads when such a PR appears.
 const pullFields = (reviewers: boolean): string =>
   [
     'number title url state isDraft isCrossRepository createdAt updatedAt baseRefName baseRefOid headRefName headRefOid reviewDecision mergeable mergeStateStatus additions deletions',
     'author { login }',
     'commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }',
     `baseRef { ${baseRules(reviewers)} }`,
-    'reviewRequests(first: 10) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug combinedSlug } } } }',
-    'latestOpinionatedReviews(first: 50) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }',
-    `reviewThreads(first: 50) { nodes { id isResolved isOutdated path line diffSide viewerCanReply comments(last: 3) { nodes { ${COMMENT} } } } }`,
-    `comments(last: 5) { nodes { ${COMMENT} } }`,
+    'reviewRequests(first: 100) { nodes { asCodeOwner requestedReviewer { __typename ... on User { login } ... on Team { slug combinedSlug } } } }',
+    'latestOpinionatedReviews(first: 100) { nodes { author { login } state submittedAt authorCanPushToRepository commit { oid } } }',
+    `reviewThreads(first: 50) { ${THREADS} }`,
+    `comments(last: 20) { ${CONVERSATION} }`,
   ].join(' ')
 export const PULL_FIELDS = pullFields(true)
 /** PULL_FIELDS without the rulesets' required reviewers: the light query of a repository GitHub fails on them. */
@@ -162,6 +176,14 @@ export function detailsArgs(page: readonly PullRef[], reviewers = true): string[
   return ['api', 'graphql', '-f', `query=query(${declared}) { ${RATE} ${fields} }`, ...vars]
 }
 
+/** The next page of one PR's review threads, or of the older comments of its conversation, past `cursor`. */
+const REST = { reviewThreads: `reviewThreads(first: 100, after: $cursor) { ${THREADS} }`, comments: `comments(last: 100, before: $cursor) { ${CONVERSATION} }` }
+
+function restArgs(ref: PullRef, of: keyof typeof REST, cursor: string): string[] {
+  const query = `query($o0: String!, $n0: String!, $k0: Int!, $cursor: String!) { ${RATE} p0: repository(owner: $o0, name: $n0) { pullRequest(number: $k0) { ${REST[of]} } } }`
+  return ['api', 'graphql', '-f', `query=${query}`, '-f', `o0=${ref.owner}`, '-f', `n0=${ref.name}`, '-F', `k0=${ref.number}`, '-f', `cursor=${cursor}`]
+}
+
 // ── the answers ──────────────────────────────────────────────────────────────
 
 const rateSchema = z.object({ limit: z.number(), remaining: z.number(), resetAt: z.string() }).nullish().catch(null)
@@ -176,9 +198,56 @@ const nodes = <T extends z.ZodType>(item: T) =>
     .nullish()
     .transform((connection) => (connection?.nodes ?? []).filter((node): node is NonNullable<z.output<T>> => node != null))
 
+/** One page of a connection GitHub gives in several. */
+interface Page<T> {
+  nodes: T[]
+  /** The nodes GitHub gave, those worfy could not parse among them. */
+  size: number
+  /** The nodes of the whole connection. */
+  total: number
+  /** Where the next page begins; null when this one ends the connection. */
+  cursor: string | null
+}
+const paged = <T extends z.ZodType>(item: T) =>
+  z
+    .object({
+      totalCount: z.number().int().nonnegative().nullish().catch(null),
+      pageInfo: z
+        .object({ hasNextPage: z.boolean(), endCursor: z.string().nullable(), hasPreviousPage: z.boolean(), startCursor: z.string().nullable() })
+        .partial()
+        .nullish()
+        .catch(null),
+      nodes: z.array(item.nullable().catch(null)).nullish(),
+    })
+    .nullish()
+    .transform((connection): Page<NonNullable<z.output<T>>> => {
+      const page = connection?.pageInfo
+      const size = connection?.nodes?.length ?? 0
+      return {
+        nodes: (connection?.nodes ?? []).filter((node): node is NonNullable<z.output<T>> => node != null),
+        size,
+        total: connection?.totalCount ?? size,
+        cursor: (page?.hasNextPage === true ? page.endCursor : page?.hasPreviousPage === true ? page.startCursor : null) ?? null,
+      }
+    })
+
 const commentSchema = z
   .object({ id: z.string(), databaseId: z.number().int().nullish().catch(null), author: loginSchema, body: z.string().catch(''), createdAt: z.string(), url: z.string().catch('') })
   .transform((comment): InboxComment => ({ ...comment, databaseId: comment.databaseId ?? null }))
+const threadSchema = z
+  .object({
+    id: z.string(),
+    isResolved: z.boolean().catch(false),
+    isOutdated: z.boolean().catch(false),
+    path: z.string().nullish().catch(null),
+    line: z.number().int().nullish().catch(null),
+    diffSide: z.enum(['LEFT', 'RIGHT']).nullish().catch(null),
+    viewerCanReply: z.boolean().catch(false),
+    comments: nodes(commentSchema),
+  })
+  .transform(({ diffSide, ...thread }): InboxThread & { side: 'LEFT' | 'RIGHT' } => ({ ...thread, path: thread.path ?? null, line: thread.line ?? null, side: diffSide ?? 'RIGHT' }))
+const threadsSchema = paged(threadSchema)
+const conversationSchema = paged(commentSchema)
 
 /** A rule of the base branch: only a PULL_REQUEST rule asks for reviews; any other reads as null. */
 const ruleSchema = z
@@ -271,20 +340,10 @@ const pullSchema = z.object({
       commit: z.object({ oid: z.string() }).nullish().catch(null),
     }),
   ),
-  reviewThreads: nodes(
-    z.object({
-      id: z.string(),
-      isResolved: z.boolean().catch(false),
-      isOutdated: z.boolean().catch(false),
-      path: z.string().nullish().catch(null),
-      line: z.number().int().nullish().catch(null),
-      diffSide: z.enum(['LEFT', 'RIGHT']).nullish().catch(null),
-      viewerCanReply: z.boolean().catch(false),
-      comments: nodes(commentSchema),
-    }),
-  ),
-  comments: nodes(commentSchema),
+  reviewThreads: threadsSchema,
+  comments: conversationSchema,
 })
+type RawPull = z.output<typeof pullSchema>
 
 /**
  * A PR as the reader keeps it: InboxPull, and whether it comes from a fork (worfy-pr-follow ticket 01), which only the
@@ -297,7 +356,7 @@ export type ReadPull = InboxPull & { isCrossRepository?: boolean; approvals?: Pr
  * `reviewers` false — read with the light query: the required reviewers of each PULL_REQUEST rule are unknown, so the
  * rule has more than worfy counts, and GitHub's `reviewDecision` decides (worfy-polish 235).
  */
-function toPull(repo: string, raw: z.output<typeof pullSchema>, reviewers: boolean): ReadPull {
+function toPull(repo: string, raw: RawPull, reviewers: boolean): ReadPull {
   const head = raw.commits.at(-1)?.commit
   const rollup = head?.statusCheckRollup?.state
   const rules = raw.baseRef?.rules ?? []
@@ -345,19 +404,28 @@ function toPull(repo: string, raw: z.output<typeof pullSchema>, reviewers: boole
     ci: rollup === undefined ? null : (ROLLUP[rollup] ?? null),
     reviewRequests: raw.reviewRequests.map(({ requestedReviewer: who }) => ({ login: who?.login ?? null, team: who?.slug ?? null })),
     reviews: raw.latestOpinionatedReviews.map((review) => ({ author: review.author, state: review.state, submittedAt: review.submittedAt ?? null })),
-    threads: raw.reviewThreads.map(({ diffSide, ...thread }) => ({ ...thread, path: thread.path ?? null, line: thread.line ?? null, side: diffSide ?? 'RIGHT' })),
-    comments: raw.comments,
+    threads: raw.reviewThreads.nodes,
+    comments: raw.comments.nodes,
   }
+}
+
+/** `{ [field]: n }`, the nodes past `pages` of one connection; nothing when the last page ended it. */
+function unread<F extends 'unreadThreads' | 'unreadComments'>(field: F, pages: readonly Page<unknown>[]): { [K in F]?: number } {
+  const last = pages.at(-1)
+  if (last === undefined || last.cursor === null) return {}
+  const read = pages.reduce((sum, page) => sum + page.size, 0)
+  return { [field]: Math.max(1, last.total - read) } as { [K in F]?: number }
 }
 
 /**
  * A PR of a details answer (`pN.pullRequest`) as the reader keeps it; null for a PR GitHub gave none of, or one this
  * build cannot parse. The PR search reads the PRs outside the inbox with it (worfy-pr-review ticket 04). `reviewers`
- * false — an answer of the light query (detailsArgs).
+ * false — an answer of the light query (detailsArgs). Its threads past the first page are only counted: the inbox reads
+ * them (readRest), the search, whose rows have no group, does not.
  */
 export function readPull(repo: string, raw: unknown, reviewers = true): ReadPull | null {
   const parsed = pullSchema.safeParse(raw)
-  return parsed.success ? toPull(repo, parsed.data, reviewers) : null
+  return parsed.success ? { ...toPull(repo, parsed.data, reviewers), ...unread('unreadThreads', [parsed.data.reviewThreads]) } : null
 }
 
 const foundSchema = z.object({ number: z.number().int().positive(), updatedAt: z.string(), repository: z.object({ nameWithOwner: z.string() }) })
@@ -385,8 +453,8 @@ const messageOf = (error: unknown): string => redactSecrets(error instanceof Err
 /** gh's reason for a GraphQL NOT_FOUND: a PR or repository of the page GitHub cannot resolve, which fails the whole call. */
 const UNRESOLVED = /\bCould not resolve to a (?:PullRequest|Repository)\b/u
 
-/** Whether GitHub may give a cached PR another answer without moving its `updatedAt`: CI runs, or mergeability is not computed yet. */
-const unsettled = (pull: InboxPull): boolean => pull.ci === 'running' || pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'
+/** Whether a cached PR is read again though its `updatedAt` stays: CI runs, mergeability is not computed yet, or the rest of it did not read. */
+const unsettled = ({ pull, again }: CachedPull): boolean => again || pull.ci === 'running' || pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'
 
 // ── the reader ───────────────────────────────────────────────────────────────
 
@@ -432,6 +500,8 @@ interface CachedPull {
   pull: InboxPull
   /** When its details were read last. */
   readAt: number
+  /** The rest of its threads or comments did not read, short of the limit: the next search reads the PR again. */
+  again: boolean
 }
 
 interface AccountCache {
@@ -800,8 +870,8 @@ export class PrInbox {
         // unsettled first, then the PRs read INBOX_REREAD_MS ago or earlier, the longest unread first.
         const movedKeys = new Set(moved.map(([key]) => key))
         const unmoved = [...state.members].filter(([key]) => !movedKeys.has(key)).map(([key]) => [key, cache!.pulls.get(key)!] as const)
-        const settling = unmoved.filter(([, cached]) => unsettled(cached.pull))
-        const quiet = unmoved.filter(([, cached]) => !unsettled(cached.pull) && now - cached.readAt >= INBOX_REREAD_MS).sort(([, a], [, b]) => a.readAt - b.readAt)
+        const settling = unmoved.filter(([, cached]) => unsettled(cached))
+        const quiet = unmoved.filter(([, cached]) => !unsettled(cached) && now - cached.readAt >= INBOX_REREAD_MS).sort(([, a], [, b]) => a.readAt - b.readAt)
         const stale = [...moved, ...[...settling, ...quiet].slice(0, INBOX_DETAILS_PAGE)]
         const repos = new Map(stale.map(([key]) => [key, this.repoOfKey(key, state)]))
         const refs = stale.map(([key]) => refOf(key, repos.get(key)!))
@@ -918,9 +988,52 @@ export class PrInbox {
       const key = keyOf(`${ref.owner}/${ref.name}`, ref.number)
       const raw = (json.data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest
       const parsed = pullSchema.safeParse(raw)
-      if (parsed.success) cache.pulls.set(key, { pull: toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data, !light), readAt: this.now() })
+      if (parsed.success) cache.pulls.set(key, { ...(await this.readRest(toPull(repos.get(key) ?? `${ref.owner}/${ref.name}`, parsed.data, !light), parsed.data, ref, root, env, cache)), readAt: this.now() })
       else cache.pulls.delete(key)
     }
+  }
+
+  /**
+   * `pull` with the threads and the comments its details query cut off (worfy-polish 339): no call for a PR whose 50
+   * threads and last 20 comments say all. Never rejects: what did not read is counted in the PR, so the rest of the
+   * inbox is read and the PR stays out of Ready, and `again` asks the next search for it.
+   */
+  private async readRest(pull: ReadPull, raw: RawPull, ref: PullRef, root: string, env: GhEnv, cache: AccountCache): Promise<Omit<CachedPull, 'readAt'>> {
+    const { viewer } = cache
+    if (pull.state !== 'OPEN') return { pull, again: false }
+    const page = async (of: keyof typeof REST, cursor: string): Promise<unknown> => {
+      if (cache.pausedUntil > this.now()) throw new Error(cache.pauseReason ?? 'the account waits for its rate limit')
+      const stdout = await this.withRetries(() => this.options.run(restArgs(ref, of, cursor), root, env), () => true)
+      const { data } = z.object({ data: z.object({ rateLimit: rateSchema, p0: z.object({ pullRequest: z.record(z.string(), z.unknown()) }) }) }).parse(JSON.parse(stdout))
+      this.noteRate(cache, data.rateLimit)
+      return data.p0.pullRequest[of]
+    }
+    let again = false
+    /** The pages after `first`, while there are more, `wanted` asks for them and the limit allows. */
+    const follow = async <T>(of: keyof typeof REST, first: Page<T>, parse: (answer: unknown) => Page<T>, wanted: (pages: readonly Page<T>[]) => boolean): Promise<Page<T>[]> => {
+      const pages = [first]
+      try {
+        for (let cursor = first.cursor; cursor !== null && pages.length <= INBOX_REST_PAGES && wanted(pages); cursor = pages.at(-1)!.cursor) pages.push(parse(await page(of, cursor)))
+      } catch (error) {
+        again = true
+        console.warn(`[pr-inbox] the rest of ${pull.repo}#${pull.number} (${of}) was not read: ${messageOf(error)}`)
+      }
+      return pages
+    }
+    const threadPages = await follow('reviewThreads', raw.reviewThreads, (answer) => threadsSchema.parse(answer), () => true)
+    const threads = threadPages.flatMap((each): InboxThread[] => each.nodes)
+    // A failed call: the threads the last read had stay, else the next good one would bring them back as new replies (PrInboxNotices).
+    const before = again ? (cache.pulls.get(keyOf(pull.repo, pull.number))?.pull.threads ?? []) : []
+    const whole: ReadPull = { ...pull, threads: [...threads, ...before.filter((old) => !threads.some((thread) => thread.id === old.id))], ...unread('unreadThreads', threadPages) }
+    if (viewer === null) return { pull: whole, again }
+    /** The conversation with its older pages: of those only what has a say in Needs my answer, which ends the reading, so one page has any. */
+    const withComments = ([last, ...older]: readonly Page<InboxComment>[]): ReadPull => ({
+      ...whole,
+      comments: [...older.flatMap((each) => each.nodes.filter((comment) => bearsOnAnswer(comment, viewer))), ...(last?.nodes ?? [])],
+    })
+    const hides = (pages: readonly Page<InboxComment>[]): boolean => mayHideMention(withComments(pages), viewer, pages.at(-1)!.nodes[0]?.createdAt ?? '')
+    const commentPages = await follow('comments', raw.comments, (answer) => conversationSchema.parse(answer), hides)
+    return { pull: { ...withComments(commentPages), ...(hides(commentPages) ? unread('unreadComments', commentPages) : {}) }, again }
   }
 
   private noteRate(cache: AccountCache, rate: Rate): void {
@@ -979,6 +1092,8 @@ export function rowOf(pull: ReadPull, viaTeam: boolean, viewer: string | null, s
     deletions: pull.deletions,
     viaTeam,
     unresolvedThreads: pull.threads.filter((thread) => !thread.isResolved).length,
+    ...(pull.unreadThreads === undefined ? {} : { unreadThreads: pull.unreadThreads }),
+    ...(pull.unreadComments === undefined ? {} : { unreadComments: pull.unreadComments }),
     newSinceSeen: fresh.length,
     lastActivityAt: lastActivityOf(pull),
     threads: pull.threads,

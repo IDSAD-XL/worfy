@@ -8,6 +8,8 @@
 // - The rule is made of the fields by the shared code of recurrence.ts, whose text says why it is refused; the three
 //   dates of «Next runs:» are main's (`schedules.nextRuns`), by main's clock.
 // - A Project without git (projects.list gives it no branch) cannot Accept: each run works in a worktree of its own.
+// - An inactive Accept or Save says why right above the buttons, and names that line in aria-describedby (WhyInactive;
+//   worfy-polish ticket 341); the check is scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A change of Prompt, Project, Vendor or Model needs a new Accept (Q3): the line «This change needs a new Accept» and
 //   the button Accept (`schedules.accept`, every field). Any other change is a Save of what changed (`schedules.update`):
 //   it keeps the consent. New schedule and a Schedule in Needs Accept always Accept.
@@ -17,6 +19,7 @@
 //   card's fields (editScheduleDraft), and its Accept names the proposal (`from: chat`).
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
+import { NOT_A_SHARE } from '../../shared/schedules/acceptance'
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
 import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
@@ -45,7 +48,6 @@ const DAY_LABELS: Readonly<Record<RuleDay, string>> = { MO: 'Mon', TU: 'Tue', WE
 
 const FORM = { kind: 'form' } as const
 
-export const NEEDS_GIT = 'Schedules need a git repository: each run works in its own worktree.'
 export const NEEDS_ACCEPT = 'This change needs a new Accept'
 
 /** Every time zone Intl knows, with `current` among them. */
@@ -68,10 +70,19 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
+/** Why the button of `id`'s aria-describedby is inactive; nothing while it is active. */
+export function WhyInactive({ id, text, className = '' }: { id: string; text: string | null; className?: string }) {
+  return text === null ? null : (
+    <p id={id} className={`w-sch-muted ${className}`.trim()} data-testid="schedule-why-inactive">
+      {text}
+    </p>
+  )
+}
+
 /** The fields of a Schedule, the editor's and those of the card in the Assistant's chat (ticket 09). */
 export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; timeZone: string }) {
   const globalFiveHour = useAppSettings((settings) => scheduleThresholdsOf(settings).fiveHour)
-  const { form, set, projectId, project, noGit, made, next, ruleError, limits, changedConsent } = state
+  const { form, set, projectId, project, placeRefusal, made, next, ruleError, limits, changedConsent } = state
   return (
     <>
       <Field label="Name">{(id) => <input id={id} className="w-sch-input" value={form.name} maxLength={SCHEDULE_NAME_MAX} onChange={(event) => set('name', event.target.value)} />}</Field>
@@ -87,9 +98,9 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
           </select>
         )}
       </Field>
-      {noGit ? (
-        <p className="w-sch-error" data-testid="schedule-needs-git">
-          {NEEDS_GIT}
+      {placeRefusal !== null ? (
+        <p className="w-sch-error" data-testid="schedule-place-refusal">
+          {placeRefusal}
         </p>
       ) : null}
       <Field label="Vendor">
@@ -203,7 +214,7 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
             </Field>
           </div>
         ) : null}
-        {limits === null ? <p className="w-sch-error">A threshold is a share from 1 to 100 %.</p> : null}
+        {limits === null ? <p className="w-sch-error">{NOT_A_SHARE}</p> : null}
       </fieldset>
       {changedConsent ? <p className="w-sch-editor__accept-line">{NEEDS_ACCEPT}</p> : null}
     </>
@@ -221,7 +232,8 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
   const state = useScheduleForm({ schedule, draft, timeZone })
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  const { accepts, fields, ruleTouched } = state
+  const { accepts, fields, refusal, ruleTouched } = state
+  const whyId = useId()
   const ready = state.complete && !pending
 
   /** What a Save changes: the fields that differ from the Schedule's. */
@@ -269,11 +281,12 @@ export function ScheduleEditor({ schedule, draft, timeZone, onClose, onAccepted 
           {refused}
         </p>
       ) : null}
+      <WhyInactive id={whyId} text={refusal} />
       <div className="w-sch-dialog__buttons">
         <Button aria-disabled={pending} onClick={close}>
           Cancel
         </Button>
-        <Button variant="primary" aria-disabled={!ready} onClick={() => void submit()}>
+        <Button variant="primary" aria-disabled={!ready} aria-describedby={refusal === null ? undefined : whyId} onClick={() => void submit()}>
           {accepts ? 'Accept' : 'Save'}
         </Button>
       </div>

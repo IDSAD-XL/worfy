@@ -67,7 +67,7 @@ function check(w: ReturnType<typeof world>, answer: () => Promise<string>, optio
   return { go, calls, logged, check: made }
 }
 
-type Check = { name: string; status?: string; conclusion?: string | null; completedAt?: string | null } | { context: string; state: string; createdAt?: string }
+type Check = { name: string; status?: string; conclusion?: string | null; completedAt?: string | null; checkSuite?: unknown } | { context: string; state: string; createdAt?: string }
 
 /** A commit of the history as gh gives it: its checks (none: CI skipped it) and the PR merged as it. */
 function commit(oid: string, checks: readonly Check[] | null, pr?: { number: number; title: string }): Record<string, unknown> {
@@ -163,6 +163,79 @@ describe('a run cancelled by a newer one, and the agents’ marks', () => {
       commit('c0', [passed()]),
     )
     expect(await read(answer)).toMatchObject({ state: 'red', commit: 'c1', redSince: Date.parse('2026-11-25T09:20:00Z') })
+  })
+})
+
+describe('a green commit ends a red run only when what failed passed in it (worfy-polish 338)', () => {
+  const read = (answer: string) => readMainBranchCi(async () => answer, 'acme/app')
+  const RED_AT = '2026-11-25T09:20:00Z'
+  /** The checks as jobs of one Actions workflow, `CI` unless named, whose run ended unless `suite` says otherwise. */
+  const jobs = (checks: readonly Check[], { workflow = 'CI', suite = 'COMPLETED' } = {}): Check[] => checks.map((each) => ({ ...each, checkSuite: { status: suite, workflowRun: { workflow: { id: `W_${workflow}` } } } }))
+  const skipped = (name = 'test'): Check => ({ name, conclusion: 'SKIPPED', completedAt: '2026-11-25T10:01:00Z' })
+  const red = commit('c1', jobs([passed('changes'), failed(RED_AT), failed('2026-11-25T09:21:00Z', 'ci-ok')]), { number: 10, title: 'Add the parser' })
+  const green = commit('c0', jobs([passed('changes'), passed(), passed('ci-ok')]))
+  const RED = { state: 'red', commit: 'c1', redSince: Date.parse(RED_AT), pr: { number: 10 } }
+
+  it('a push of documents that skipped the failed tests leaves the branch red, since the same commit', async () => {
+    const documents = (oid: string) => commit(oid, jobs([passed('changes'), skipped(), passed('ci-ok')]), { number: 11, title: 'Docs' })
+    expect(await read(history(documents('c2'), red, green))).toMatchObject(RED)
+    expect(await read(history(documents('c3'), documents('c2'), red, green))).toMatchObject(RED)
+    // The tests fail again after the documents: one red run, from its first commit.
+    expect(await read(history(commit('c3', jobs([failed('2026-11-25T11:00:00Z')])), documents('c2'), red, green))).toMatchObject(RED)
+  })
+
+  it('the failed tests passed: green, also when the commits after it skip them', async () => {
+    const fixed = commit('c2', jobs([passed('changes'), passed(), passed('ci-ok')]))
+    expect(await read(history(fixed, red, green))).toMatchObject({ state: 'green' })
+    expect(await read(history(commit('c3', jobs([skipped(), passed('ci-ok')])), fixed, red, green))).toMatchObject({ state: 'green' })
+  })
+
+  it('a check cancelled beside the failure broke nothing: its pass is not waited for', async () => {
+    const cut = commit('c1', jobs([failed(RED_AT), cancelled('lint')]), { number: 10, title: 'Add the parser' })
+    expect(await read(history(commit('c2', jobs([passed(), skipped('lint')])), cut, green))).toMatchObject({ state: 'green' })
+  })
+
+  it('a neutral check, or the same name in another workflow, is not the pass of the one that failed', async () => {
+    expect(await read(history(commit('c2', jobs([{ name: 'test', conclusion: 'NEUTRAL' }, passed('ci-ok')])), red, green))).toMatchObject(RED)
+    expect(await read(history(commit('c2', jobs([passed(), passed('ci-ok')], { workflow: 'Docs' })), red, green))).toMatchObject(RED)
+  })
+
+  it('two checks fixed by two commits: green after the second, red before it', async () => {
+    const both = commit('c1', jobs([failed(RED_AT), failed('2026-11-25T09:25:00Z', 'lint')]), { number: 10, title: 'Add the parser' })
+    const lintOnly = commit('c2', jobs([passed('lint'), skipped()]))
+    const testOnly = commit('c3', jobs([passed(), skipped('lint')]))
+    expect(await read(history(lintOnly, both, green))).toMatchObject(RED)
+    expect(await read(history(testOnly, lintOnly, both, green))).toMatchObject({ state: 'green' })
+    // A pass inside a red commit counts as well: only `lint` is broken after c2.
+    const lintBroken = commit('c2', jobs([passed(), failed('2026-11-25T10:00:00Z', 'lint')]))
+    expect(await read(history(commit('c3', jobs([passed('lint'), skipped()])), lintBroken, commit('c1', jobs([failed(RED_AT)])), green))).toMatchObject({ state: 'green' })
+  })
+
+  it('a check renamed or removed ends its red run with the first finished run of its workflow that lists it no more', async () => {
+    const renamed = [passed('changes'), passed('unit-tests'), passed('ci-ok')]
+    expect(await read(history(commit('c2', jobs(renamed)), red, green))).toMatchObject({ state: 'green' })
+    expect(await read(history(commit('c2', jobs([passed('changes'), passed('ci-ok')])), red, green))).toMatchObject({ state: 'green' })
+    // A run still going lists its later jobs only when they start.
+    expect(await read(history(commit('c2', jobs([passed('changes')], { suite: 'IN_PROGRESS' })), red, green))).toMatchObject(RED)
+    // More checks than one read takes: the missing one may be past them.
+    expect(await read(history(commit('c2', jobs(Array.from({ length: 100 }, (_, n) => passed(`shard ${n}`)))), red, green))).toMatchObject(RED)
+  })
+
+  it('a check missing beside a skipped one the red commit had not is skipped, not removed: a matrix skipped as a whole has one name', async () => {
+    const shards = commit('c1', jobs([passed('test (1/2)'), failed(RED_AT, 'test (2/2)'), skipped('nightly')]), { number: 10, title: 'Add the parser' })
+    expect(await read(history(commit('c2', jobs([passed('changes'), skipped('test'), skipped('nightly'), passed('ci-ok')])), shards, green))).toMatchObject(RED)
+    // `nightly` was skipped beside the failure too: it hides nothing.
+    expect(await read(history(commit('c2', jobs([passed('test (1/3)'), passed('test (2/3)'), passed('test (3/3)'), skipped('nightly')])), shards, green))).toMatchObject({ state: 'green' })
+  })
+
+  it('a commit without the workflow of the failed check says nothing; the run ends when the red commit leaves the read', async () => {
+    const other = (oid: string) => commit(oid, jobs([passed('links')], { workflow: 'Docs' }))
+    expect(await read(history(other('c2'), red, green))).toMatchObject(RED)
+    // A commit status belongs to no workflow.
+    const status = commit('c1', [{ context: 'ci/old', state: 'FAILURE', createdAt: RED_AT }], { number: 10, title: 'Add the parser' })
+    expect(await read(history(other('c2'), status))).toMatchObject(RED)
+    expect(await read(history(commit('c2', [{ context: 'ci/old', state: 'SUCCESS' }]), status))).toMatchObject({ state: 'green' })
+    expect(await read(history(...Array.from({ length: MAIN_CI_HISTORY }, (_, n) => other(`d${n}`))))).toMatchObject({ state: 'green' })
   })
 })
 

@@ -44,6 +44,7 @@ import { browserScreencasts } from '../browser/screencast'
 import { clientOf, isWindowId, onNewDocument, type Client, type ClientId, type NavigatingClient } from '../clients'
 import { toEveryWindow } from '../broadcast'
 import { layoutStore } from '../layout/store'
+import { browserProfileDeleted } from '../mcp/browser-server'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The windows and the Linked machines' clients whose closing main already listens for. */
@@ -100,6 +101,7 @@ export default [
       await browserProfileStore().remove(projectId, id)
     } finally {
       // Also when the storage could not be erased: the profile is gone from the list by then.
+      browserProfileDeleted(projectId, id)
       changed(projectId)
     }
     return { id }

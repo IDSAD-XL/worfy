@@ -227,6 +227,55 @@ describe('prSearch.run: the rows', () => {
     expect(bench.searchCalls()).toHaveLength(2)
   })
 
+  it('an answer GitHub cut short, or with a part hidden, is not kept: searching again asks GitHub again (worfy-polish 339)', async () => {
+    for (const cut of [{ errors: [{ message: 'This may be the result of a timeout' }] }, { headers: { 'X-GitHub-SSO': 'partial-results; organizations=21955855' } }]) {
+      const bench = setUp([stubPull(WEB, 5)])
+      bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)], ...cut }])
+      expect((await run(bench, 'retry')).notices).toHaveLength(1)
+      bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+      bench.clock.now += 5_000
+      expect(await run(bench, 'retry')).toMatchObject({ fromMemory: false, notices: [] })
+      expect(bench.searchCalls()).toHaveLength(2)
+      // The whole answer is kept.
+      expect(await run(bench, 'retry')).toMatchObject({ fromMemory: true })
+    }
+  })
+
+  it('a search whose details did not read is not kept: searching again gives the rows (worfy-polish 339)', async () => {
+    const bench = setUp([stubPull(WEB, 5), stubPull(WEB, 6)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5), node(WEB, 6)] }])
+    let broken = true
+    const search = new PrSearch({
+      run: (args, ...rest) => (broken && args.some((arg) => arg.startsWith('k0=')) ? Promise.reject(new Error('error connecting to api.github.com')) : bench.gh.run(args, ...rest)),
+      account: async () => ME,
+      repos: async () => [API, WEB],
+      inboxRow: () => null,
+      rates: bench.inbox,
+      now: () => bench.clock.now,
+    })
+    const ask = () => search.run(bench.project, { text: 'retry', scope: 'project' })
+    expect(await ask()).toMatchObject({ rows: [], notices: [{ kind: 'failed' }] })
+    broken = false
+    bench.clock.now += 5_000
+    expect((await ask()).rows.map((row) => row.number)).toEqual([5, 6])
+  })
+
+  it('a row GitHub gave no details for, without a notice, keeps the answer out of memory too (worfy-polish 339)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5), node(WEB, 6)] }])
+    expect(await run(bench, 'retry')).toMatchObject({ rows: [{ number: 5 }], notices: [] })
+    expect((await run(bench, 'retry')).fromMemory).toBe(false)
+  })
+
+  it('a result with more than 50 review threads: one details call, and its row counts the threads not read (worfy-polish 339)', async () => {
+    const long = stubPull(WEB, 5)
+    const threads = Array.from({ length: 53 }, (_, n) => ({ id: `T${n}`, isResolved: true, path: 'a.ts', line: 1, viewerCanReply: true, comments: { nodes: [] } }))
+    const bench = setUp([{ ...long, pull: { ...long.pull, reviewThreads: { nodes: threads as never[] } } }])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+    expect((await run(bench, 'retry')).rows).toMatchObject([{ number: 5, unreadThreads: 3 }])
+    expect(bench.detailsCalls()).toHaveLength(1)
+  })
+
   it('the Project switched its GitHub account: the same search within 60 s asks GitHub again as the new account, not the memory of the old one (mutation-2026-12-13-r12 02)', async () => {
     const bench = setUp([stubPull(WEB, 5)])
     writeFileSync(join(bench.gh.dir, 'tokens.json'), JSON.stringify({ [ME]: 'tok-me', 'dev-other': 'tok-other' }))

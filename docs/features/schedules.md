@@ -75,11 +75,26 @@ the Prompt, the Project, the Vendor or the Model shows "This change needs a new 
 Any other change, the name, the rule or the Limits, is a **Save** and keeps the consent. A refusal of main stays in the
 editor.
 
+An inactive Accept or Save looks inactive, and a line right above the buttons says why, one reason at a time:
+
+| Reason | The line |
+|---|---|
+| The Project has no git repository (Accept only) | "Schedules need a git repository: each run works in its own worktree." |
+| The Project is not in worfy's list any more (Accept only) | "Choose a project of this machine for this schedule." |
+| A field is empty | "Fill in Name, Model and Prompt.", with the empty ones |
+| The rule is refused | The text of the rule, the same as under the field |
+| A threshold is not from 1 to 100 % | "A threshold is a share from 1 to 100 %." |
+| Every date of the rule is in the past | "This rule has no dates after now: choose a later date." A Save is held by it only when the rule changed, so a Finished Schedule can still get another name |
+
 #### In the Assistant's chat
 
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
 change any field on the card and press Accept; Edit… opens the editor with the card's fields. A change of a Schedule,
 and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
+An inactive Accept of a card says why above the buttons, as in the editor. A Schedule the user could not accept, in a
+Project without a git repository or with no dates left, never becomes a card: the Assistant's tool refuses it with the
+same reason, for the Assistant to tell the user. A change that needs no new Accept is refused only for a new rule without
+dates.
 The Assistant only proposes: it never makes, changes, pauses, resumes or deletes a Schedule itself. The cards are
 described on [Assistant](assistant.md).
 
@@ -159,6 +174,7 @@ over the first 500 dates.
 | The rule: presets, the RRULE subset, dates, words | `src/shared/schedules/recurrence.ts` |
 | The store, the fingerprint, the state, the 20 Active | `src/main/schedules/store.ts` |
 | The Limits threshold before a run | `src/main/schedules/limits.ts` over `src/main/agent/limits-gate.ts`; the field `scheduleLimits` of `src/shared/settings/app-settings.ts` |
+| Whether a Schedule can be accepted, and why not: one check for the editor, the cards and the Assistant's tools | `src/shared/schedules/acceptance.ts` |
 | Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |

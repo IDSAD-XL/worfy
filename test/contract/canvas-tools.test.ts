@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { CANVAS_SERVER_NAME, TOOL_SIZE_MAX, type ListedNode } from '../../src/shared/canvas/tools'
+import { CANVAS_SERVER_NAME, NOTE_LIST_BUDGET, NOTE_LIST_TEXT_MAX, NOTE_TEXT_MAX, TOOL_SIZE_MAX, type ListedNode } from '../../src/shared/canvas/tools'
 import { layoutSchema, type Layout, type LayoutNode, type LayoutOpInput, type LayoutState } from '../../src/shared/layout/types'
 import type { LayoutStore } from '../../src/main/layout/store'
 import { projectForCwd } from '../../src/main/projects/project-of-folder'
@@ -203,6 +203,9 @@ const initMessage = (sessionId: string, cwd: string): Record<string, unknown> =>
 const note = (id: string, extra: Partial<LayoutNode> = {}): LayoutOpInput => ({ op: 'create', node: { id, kind: 'note', x: 0, y: 0, w: 220, h: 120, data: { text: id }, ...extra } })
 const orchestrator = (): LayoutOpInput => ({ op: 'create', node: { id: 'orch', kind: 'orchestrator', x: 0, y: 0, w: 300, h: 200, locked: true, data: { sessionId: 'session-a' } } })
 
+/** The textVersion list_nodes gives of a note's text. */
+const versionOf = async (rpc: Rpc, id: string): Promise<string | undefined> => json<ListedNode[]>(await rpc.call('list_nodes')).find((node) => node.id === id)?.textVersion
+
 /** Asserts a refused call: a tool error whose text matches, and the Layout untouched. */
 async function refused(rpc: Rpc, name: string, args: Record<string, unknown>, message: RegExp): Promise<void> {
   const before = store.get(PROJECT)
@@ -224,7 +227,7 @@ describe('canvas tools: the tool list', () => {
 })
 
 describe('canvas tools: each tool changes the Layout and the change is broadcast', () => {
-  it('list_nodes reports id, kind, title, place, size, hidden and locked, and nothing else', async () => {
+  it("list_nodes reports id, kind, title, place, size, hidden and locked, a note's text and its version, and nothing else", async () => {
     store.apply(PROJECT, note('n1'))
     // Hidden before the Orchestrator comes: a hidden Node is in nobody's way (ADR-0038), so both are at (0, 0).
     store.apply(PROJECT, { op: 'hide', id: 'n1', hidden: true })
@@ -232,7 +235,7 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     const rpc = await connect()
     const listed = json<ListedNode[]>(await rpc.call('list_nodes'))
     expect(listed).toEqual([
-      { id: 'n1', kind: 'note', title: 'n1', x: 0, y: 0, w: 220, h: 120, hidden: true, locked: false },
+      { id: 'n1', kind: 'note', title: 'n1', x: 0, y: 0, w: 220, h: 120, hidden: true, locked: false, text: 'n1', textVersion: expect.any(String) },
       { id: 'orch', kind: 'orchestrator', title: null, x: 0, y: 0, w: 300, h: 200, hidden: false, locked: true },
     ])
   })
@@ -295,7 +298,7 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     const rpc = await connect()
     const { result } = await rpc.request('tools/list', {})
     const tools = new Map((result as { tools: { name: string; description: string }[] }).tools.map((tool) => [tool.name, tool.description]))
-    for (const name of ['create_card', 'create_note', 'move_node', 'resize_node']) expect(tools.get(name), name).toMatch(/nearest free place.*answer/i)
+    for (const name of ['create_card', 'create_note', 'move_node', 'resize_node']) expect(tools.get(name), name).toMatch(/if taken: nearest free place.*answer/i)
   })
 
   it('create_note makes a note Node with its text', async () => {
@@ -312,7 +315,7 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     const card = json<ListedNode>(await rpc.call('create_card', { title: 'Old' }))
     expect(json<ListedNode>(await rpc.call('update_node', { id: card.id, title: 'New' })).title).toBe('New')
     expect(nodeOf(card.id)?.data).toEqual({ title: 'New' })
-    await rpc.call('update_node', { id: 'n1', text: 'changed' })
+    json(await rpc.call('update_node', { id: 'n1', text: 'changed', textVersion: await versionOf(rpc, 'n1') }))
     expect(nodeOf('n1')?.data).toEqual({ text: 'changed' })
     expect(lastBroadcast()?.layout).toEqual(store.get(PROJECT).layout)
   })
@@ -344,6 +347,159 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     ])
     expect(json<{ links: string[] }>(await rpc.call('link_card', { id: card.id, target: 'worfy-mvp', remove: true })).links).toEqual(['worfy-mvp/07'])
     expect(lastBroadcast()?.layout).toEqual(store.get(PROJECT).layout)
+  })
+})
+
+describe("canvas tools: an agent never erases a note's text it has not read (worfy-polish ticket 337)", () => {
+  const PLAN = 'Release plan\n- call the bank\n- renew the certificate before Friday'
+  const MARKED = /^Not written: .*\bgive textVersion [0-9a-f]{12}\b/
+  const typed = (text: string, id = 'n1') => rendererApply({ op: 'patchData', id, data: { text } })
+
+  it('list_nodes gives the whole text of a note, and a line added to it with its textVersion is written', async () => {
+    store.apply(PROJECT, note('n1', { data: { text: PLAN } }))
+    const rpc = await connect()
+    const [seen] = json<ListedNode[]>(await rpc.call('list_nodes'))
+    expect(seen).toMatchObject({ title: 'Release plan', text: PLAN })
+    expect(seen).not.toHaveProperty('textCut')
+    const text = `${seen!.text}\n- buy milk`
+    const answer = json<ListedNode & { replacedText: string }>(await rpc.call('update_node', { id: 'n1', text, textVersion: seen!.textVersion }))
+    expect(nodeOf('n1')?.data).toEqual({ text })
+    expect(lastBroadcast()?.layout).toEqual(store.get(PROJECT).layout)
+    // The text it replaced stays in the answer: ⌘Z does not take back an agent's change (ADR-0016).
+    expect(answer.replacedText).toBe(PLAN)
+    // The answer's textVersion is of the text just written: the next change needs no second read.
+    json(await rpc.call('update_node', { id: 'n1', text: 'done', textVersion: answer.textVersion }))
+    expect(nodeOf('n1')?.data).toEqual({ text: 'done' })
+  })
+
+  it('a replacement without textVersion, or with a wrong one, is refused with the current text and its version, and nothing is written', async () => {
+    store.apply(PROJECT, note('n1', { data: { text: PLAN } }))
+    const rpc = await connect()
+    const version = await versionOf(rpc, 'n1')
+    for (const args of [{}, { textVersion: 'made-up' }, { textVersion: '' }]) {
+      await refused(rpc, 'update_node', { id: 'n1', text: 'Release plan\n- buy milk', ...args }, MARKED)
+      const said = textOf(await rpc.call('update_node', { id: 'n1', text: 'x', ...args }))
+      expect(said).toContain(PLAN)
+      expect(said).toContain(version)
+    }
+    // The version the refusal names is enough for the next try: the agent has the text now.
+    json(await rpc.call('update_node', { id: 'n1', text: `${PLAN}\n- buy milk`, textVersion: version }))
+  })
+
+  it('what the user added after the agent read the note is not erased: the call is refused with the text as it is now', async () => {
+    store.apply(PROJECT, note('n1', { data: { text: PLAN } }))
+    const rpc = await connect()
+    const version = await versionOf(rpc, 'n1')
+    await typed(`${PLAN}\n- typed meanwhile`)
+    await refused(rpc, 'update_node', { id: 'n1', text: `${PLAN}\n- buy milk`, textVersion: version }, /- typed meanwhile/)
+  })
+
+  it('a change of only the last character of a long note is noticed: the version is of the whole text', async () => {
+    const long = 'a'.repeat(NOTE_TEXT_MAX - 1)
+    store.apply(PROJECT, note('n1', { data: { text: `${long}b` } }))
+    const rpc = await connect()
+    const [seen] = json<ListedNode[]>(await rpc.call('list_nodes', { id: 'n1' }))
+    expect(seen!.text).toBe(`${long}b`)
+    await typed(`${long}c`)
+    await refused(rpc, 'update_node', { id: 'n1', text: 'short', textVersion: seen!.textVersion }, MARKED)
+  })
+
+  it('an empty note has nothing to lose and is written without textVersion; one the user has typed into since is not', async () => {
+    store.apply(PROJECT, note('n1', { data: { text: '' } }))
+    store.apply(PROJECT, note('n2', { x: 400, data: {} }))
+    const rpc = await connect()
+    expect(json<ListedNode[]>(await rpc.call('list_nodes')).map((node) => node.text)).toEqual(['', ''])
+    expect(json(await rpc.call('update_node', { id: 'n1', text: 'first' }))).not.toHaveProperty('replacedText')
+    json(await rpc.call('update_node', { id: 'n2', text: 'first' }))
+    await refused(rpc, 'update_node', { id: 'n1', text: 'second' }, MARKED)
+  })
+
+  it('list_nodes cuts a long text, says so with its length and gives no textVersion; with id it gives the Node alone with the whole text', async () => {
+    const long = `${'a'.repeat(NOTE_LIST_TEXT_MAX)}the end`
+    store.apply(PROJECT, note('n1', { data: { text: long } }))
+    store.apply(PROJECT, note('n2', { x: 400, data: { text: 'b'.repeat(NOTE_LIST_TEXT_MAX) } }))
+    const rpc = await connect()
+    const [cut, whole] = json<ListedNode[]>(await rpc.call('list_nodes'))
+    expect(cut).toMatchObject({ text: 'a'.repeat(NOTE_LIST_TEXT_MAX), textCut: true, textLength: long.length })
+    // No version of a text the agent was not shown whole.
+    expect(cut).not.toHaveProperty('textVersion')
+    expect(whole).toMatchObject({ text: 'b'.repeat(NOTE_LIST_TEXT_MAX), textVersion: expect.any(String) })
+    expect(whole).not.toHaveProperty('textCut')
+
+    const alone = json<ListedNode[]>(await rpc.call('list_nodes', { id: 'n1' }))
+    expect(alone).toMatchObject([{ id: 'n1', text: long, textVersion: expect.any(String) }])
+    expect(alone[0]).not.toHaveProperty('textCut')
+    json(await rpc.call('update_node', { id: 'n1', text: 'short', textVersion: alone[0]!.textVersion }))
+    await refused(rpc, 'list_nodes', { id: 'missing' }, /no Node with id missing/)
+  })
+
+  it('the list holds NOTE_LIST_BUDGET characters of all notes: every note is there with its beginning, the short ones whole', async () => {
+    const count = 25
+    const long = (index: number) => `${index}:`.padEnd(NOTE_LIST_TEXT_MAX, 'x')
+    for (let index = 0; index < count; index += 1) store.apply(PROJECT, note(`n${index}`, { x: index * 400, data: { text: long(index) } }))
+    store.apply(PROJECT, note('short', { x: -400, data: { text: 'buy milk' } }))
+    const rpc = await connect()
+    const listed = json<ListedNode[]>(await rpc.call('list_nodes'))
+    expect(listed.map((node) => node.id)).toEqual([...Array.from({ length: count }, (_, index) => `n${index}`), 'short'])
+    const share = Math.floor((NOTE_LIST_BUDGET - 'buy milk'.length) / count)
+    for (const [index, node] of listed.slice(0, count).entries()) {
+      expect(node).toMatchObject({ text: long(index).slice(0, share), textCut: true, textLength: NOTE_LIST_TEXT_MAX })
+      expect(node).not.toHaveProperty('textVersion')
+    }
+    expect(listed.at(-1)).toMatchObject({ text: 'buy milk', textVersion: expect.any(String) })
+    expect(listed.reduce((sum, node) => sum + node.text!.length, 0)).toBeLessThanOrEqual(NOTE_LIST_BUDGET)
+    // Cut by the budget alone: with its id the Node comes whole.
+    expect(json<ListedNode[]>(await rpc.call('list_nodes', { id: 'n0' }))).toMatchObject([{ text: long(0), textVersion: expect.any(String) }])
+  })
+
+  it('notes that fill the budget exactly are whole, and Nodes without text take none of it', async () => {
+    const count = NOTE_LIST_BUDGET / NOTE_LIST_TEXT_MAX
+    for (let index = 0; index < count; index += 1) store.apply(PROJECT, note(`n${index}`, { x: index * 400, data: { text: 'x'.repeat(NOTE_LIST_TEXT_MAX) } }))
+    store.apply(PROJECT, { op: 'create', node: { id: 'c1', kind: 'card', x: 0, y: 1000, w: 320, h: 240, data: { title: 'C' } } })
+    const rpc = await connect()
+    const listed = json<ListedNode[]>(await rpc.call('list_nodes'))
+    expect(listed.filter((node) => node.textCut === true)).toEqual([])
+    expect(listed.filter((node) => node.textVersion !== undefined)).toHaveLength(count)
+  })
+
+  it('a cut never leaves half of an emoji', async () => {
+    store.apply(PROJECT, note('n1', { data: { text: `${'a'.repeat(NOTE_LIST_TEXT_MAX - 1)}😀 tail` } }))
+    const rpc = await connect()
+    expect(json<ListedNode[]>(await rpc.call('list_nodes'))[0]?.text).toBe('a'.repeat(NOTE_LIST_TEXT_MAX - 1))
+  })
+
+  it('a note longer than a tool can read or write is never replaced, whatever the agent sends', async () => {
+    const huge = 'c'.repeat(NOTE_TEXT_MAX + 1)
+    store.apply(PROJECT, note('n1', { data: { text: huge } }))
+    const rpc = await connect()
+    // One note over the whole budget still gets only its own share of the list.
+    expect(json<ListedNode[]>(await rpc.call('list_nodes'))).toMatchObject([{ text: 'c'.repeat(NOTE_LIST_TEXT_MAX), textCut: true, textLength: huge.length }])
+    const [alone] = json<ListedNode[]>(await rpc.call('list_nodes', { id: 'n1' }))
+    expect(alone).toMatchObject({ text: 'c'.repeat(NOTE_TEXT_MAX), textCut: true, textLength: huge.length })
+    expect(alone).not.toHaveProperty('textVersion')
+    await refused(rpc, 'update_node', { id: 'n1', text: 'short' }, /only the user can change/)
+    expect(textOf(await rpc.call('update_node', { id: 'n1', text: 'short' })).length).toBeLessThan(1000)
+  })
+
+  it('create_note answers with the textVersion of what it wrote; the other tools do not repeat the text of a note', async () => {
+    const rpc = await connect()
+    const made = json<ListedNode>(await rpc.call('create_note', { text: PLAN }))
+    expect(made).not.toHaveProperty('text')
+    json(await rpc.call('update_node', { id: made.id, text: 'changed', textVersion: made.textVersion }))
+    for (const [name, args] of [['move_node', { x: 10, y: 10 }], ['resize_node', { w: 300, h: 200 }], ['hide_node', {}]] as const) {
+      const answer = json<ListedNode>(await rpc.call(name, { id: made.id, ...args }))
+      expect(answer, name).not.toHaveProperty('text')
+      expect(answer, name).not.toHaveProperty('textVersion')
+    }
+  })
+
+  it('the descriptions and the instructions tell the agent to read the text first', async () => {
+    const rpc = await connect()
+    const { result } = await rpc.request('tools/list', {})
+    const tools = new Map((result as { tools: { name: string; description: string }[] }).tools.map((tool) => [tool.name, tool.description]))
+    expect(tools.get('list_nodes')).toMatch(/textVersion.*textCut.*id/s)
+    expect(tools.get('update_node')).toMatch(/whole text.*textVersion.*list_nodes/s)
+    expect(server.agentInstructions('/cards')).toMatch(/textVersion/)
   })
 })
 
@@ -1136,11 +1292,12 @@ describe('canvas in a Session', () => {
     if (canvas === null) throw new Error('no canvas for the worktree')
     const rpc = await connectTo(canvas.attachment.server as ServerConfig)
     const card = json<ListedNode>(await rpc.call('create_card', { title: 'Clock' }))
-    const noteId = json<ListedNode>(await rpc.call('create_note', { text: 'n' })).id
+    const written = json<ListedNode>(await rpc.call('create_note', { text: 'n' }))
+    const noteId = written.id
     for (const [name, args] of [
       ['list_nodes', {}],
       ['update_node', { id: card.id, title: 'Clock 2' }],
-      ['update_node', { id: noteId, text: 'n2' }],
+      ['update_node', { id: noteId, text: 'n2', textVersion: written.textVersion }],
       ['move_node', { id: card.id, x: 10, y: 10 }],
       ['resize_node', { id: card.id, w: 400, h: 300 }],
       ['hide_node', { id: noteId }],

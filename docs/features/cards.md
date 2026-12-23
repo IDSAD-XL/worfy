@@ -303,10 +303,10 @@ change the Canvas, and it is wider than Cards: it also makes notes, and moves, r
 
 | Tool | What it does |
 |---|---|
-| `list_nodes` | Lists the Nodes, hidden ones included: id, kind, title, position, size, hidden and locked |
+| `list_nodes` | Lists the Nodes, hidden ones included: id, kind, title, position, size, hidden and locked; for a note also its text and the text's version (`textVersion`). With `id` it gives that Node alone |
 | `create_card` | Makes a Card folder and its Node, and answers with the Node, the folder and the `index.html` path |
 | `create_note` | Makes a note Node with up to 20 000 characters of text |
-| `update_node` | Changes a Card's title or a note's text |
+| `update_node` | Changes a Card's title, or replaces a note's text when the agent names the version of the text it has read |
 | `move_node` | Moves a Node |
 | `resize_node` | Resizes a Node |
 | `hide_node` | Hides a Node or, with `hidden=false`, shows it again |
@@ -331,6 +331,15 @@ Other Nodes do not move, and the answer holds the real position and size
 them. Archived Nodes are off the Canvas: the tools do not list them, and a call that names one is refused until the user brings
 it back. Other Nodes can be moved, resized and hidden, except that a locked Node, such as the Orchestrator, cannot be hidden.
 `update_node` works only on Cards and notes. Hiding a Session Node first asks the pages of its Browsers for unsaved changes.
+
+**The text of a note.** `update_node` replaces the whole text of a note, so the agent has to show that it has read what it
+replaces: it passes the `textVersion` that `list_nodes` gives with the text. Without it, or when the user has changed the note
+since, the call is refused, nothing is written, and the refusal holds the current text and its version. An empty note needs no
+version. The list holds up to 2000 characters of each note and up to 20 000 of all notes together: when they have more, the
+longer notes share evenly what the short ones leave, so every note shows its beginning. A cut text is marked with `textCut`
+and its `textLength`, and has no version; `list_nodes` with the note's `id` gives up to 20 000 characters. A note longer than
+that is changed only by the user. ⌘Z does not take back an agent's change ([Canvas](canvas.md)), so the answer of
+`update_node` holds the replaced text (`replacedText`), and the agent can put it back when asked.
 
 **Refusals.** A refused call is a tool error with a message the agent can read. A call that names a Node of another Project is
 refused as an unknown Node. If the Layout change of `create_card` fails, the new folder is removed.

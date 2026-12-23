@@ -18,6 +18,11 @@
 //   keeps the list, as the card's "until this Session ends" says;
 // - an option of kind `deny` refuses it; the driver tells its agent the user refused.
 //
+// A tool of an MCP server is remembered with the server its name led to (`server` of the request, worfy-polish ticket
+// 334). After a Restart the name may lead to another one: an Integration of worfy yields its name to a server of Claude
+// Code. The first request that finds it so makes the gate forget every answer for that name, says so in one line, and
+// is asked about like any other.
+//
 // A Product Session's write outside its folder (worfy-polish ticket 82, `productWrite` of the request)
 // is asked the same way, but its `allow_always` option ("Always allow in <folder>") goes to the
 // Project's list in its settings, which the driver keeps: the gate neither answers it from this list
@@ -40,7 +45,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
-import type { PermissionAsk, PermissionAsker, QuestionAsk, QuestionReply } from '../vendors/session'
+import type { AskServer, PermissionAsk, PermissionAsker, QuestionAsk, QuestionReply } from '../vendors/session'
 
 // shortcut: Claude Code's canUseTool types stay importable from here for their importers (options.ts,
 // fake-query.ts, src/main/projects/connect.ts); redo when worfy-multi-vendor ticket 16 moves those
@@ -53,6 +58,8 @@ type Outcome = { kind: 'option'; id: string } | { kind: 'answers'; answers: Reco
 interface Pending {
   /** What an `allow_always` answer to it remembers: `remember` of the request, else its subject; null: nothing, and none remembered answers it. */
   key: string | null
+  /** The MCP server the tool's name led to when it was asked; undefined for any other request. */
+  server: AskServer | undefined
   /** A request the approval policy parked for the owner. */
   parked: boolean
   /** A Product Session's write outside its folder: the list of this gate neither answers it nor learns from it. */
@@ -65,12 +72,21 @@ interface Pending {
   settle(outcome: Outcome): void
 }
 
+/** An answer the gate keeps: the id of its option, and the MCP server it was given for. */
+interface Remembered {
+  optionId: string
+  server: AskServer | undefined
+}
+
+/** The line a person reads when worfy asks again about a name it had an answer for. */
+export const asksAgain = (now: AskServer, before: AskServer): string =>
+  `worfy asks again about the tools of ${now.name}: that name now leads to ${now.title}. "Always allow" was given for ${before.title}.`
 
 const CANCELLED: Outcome = { kind: 'cancelled' }
 
 export class PermissionGate implements PermissionAsker {
-  /** Keys (PermissionAsk.remember, else the subject) the user answered with an `allow_always` option in this Session, and that option's id. */
-  private readonly remembered = new Map<string, string>()
+  /** Keys (PermissionAsk.remember, else the subject) the user answered with an `allow_always` option in this Session, and what was answered. */
+  private readonly remembered = new Map<string, Remembered>()
   private readonly open = new Map<string, Pending>()
 
   /**
@@ -113,9 +129,11 @@ export class PermissionGate implements PermissionAsker {
     const productWrite = request.productWrite !== undefined
     const key = request.remember === undefined ? request.subject : request.remember
     const remembered = parked || productWrite || key === null ? undefined : this.remembered.get(key)
-    if (remembered !== undefined) return Promise.resolve(remembered)
+    const moved = remembered !== undefined && remembered.server?.integration !== request.server?.integration
+    if (remembered !== undefined && !moved) return Promise.resolve(remembered.optionId)
     const { signal } = request
     if (signal.aborted) return Promise.resolve(null)
+    if (moved) this.forgetServer(remembered.server, request.server)
     const requestId = randomUUID()
     const opened: OpenRequestEvent = {
       type: 'permission_request',
@@ -136,6 +154,7 @@ export class PermissionGate implements PermissionAsker {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {
         key,
+        server: request.server,
         parked,
         productWrite,
         options: request.options,
@@ -163,6 +182,7 @@ export class PermissionGate implements PermissionAsker {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {
         key: null,
+        server: undefined,
         parked: false,
         productWrite: false,
         options: [],
@@ -195,7 +215,7 @@ export class PermissionGate implements PermissionAsker {
     if (option === undefined) throw new Error(`This request does not offer "${optionId}"`)
     this.settle(requestId, { kind: 'option', id: optionId })
     if (option.kind === 'allow_always' && !pending.productWrite && pending.key !== null) {
-      this.remembered.set(pending.key, optionId)
+      this.remembered.set(pending.key, { optionId, server: pending.server })
       // Other requests of the same key already open (parallel Subagents) are covered too: a new
       // request of it would go through without asking, so these do not wait for an answer either.
       for (const [otherId, other] of [...this.open]) {
@@ -233,6 +253,15 @@ export class PermissionGate implements PermissionAsker {
   /** Cancels every open request: the turn was interrupted, or the Session is closing or died. */
   cancelAll(): void {
     for (const requestId of [...this.open.keys()]) this.settle(requestId, CANCELLED)
+  }
+
+  /** Forgets the answers given for `before`, whose name leads to `now`, and tells the person in one line. */
+  private forgetServer(before: AskServer | undefined, now: AskServer | undefined): void {
+    if (before === undefined || now === undefined) return
+    for (const [key, { server }] of [...this.remembered]) {
+      if (server?.name === now.name && server.integration !== now.integration) this.remembered.delete(key)
+    }
+    this.emit({ type: 'notice', kind: 'notification', text: asksAgain(now, before) })
   }
 
   private settle(requestId: string, outcome: Outcome): void {

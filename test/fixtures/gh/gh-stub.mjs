@@ -42,7 +42,8 @@
 //     number); a PR it does not know, or one with `"missing": true`, is null, and, as gh does on a GraphQL error,
 //     the call prints the data and exits 1 with "GraphQL: Could not resolve to a PullRequest …". A details query
 //     of more PRs than `detailsMax` fails with HTTP 504, as GitHub times out on a heavy page. `rateLimit` goes
-//     into every answer.
+//     into every answer. A details query gets the page of `reviewThreads` and `comments` it asks for, with `totalCount`
+//     and `pageInfo`; past a `$cursor` too (worfy-polish 339).
 //     A pull of graphql.json with `"hidden": true` sits in a repository the token cannot see: its alias is null and
 //     the error is "Could not resolve to a Repository with the name …", as GitHub answers for a private one.
 //     A pull with `"internalError": {"message"?, "always"?}` fails every details query that asks for it: the body is
@@ -338,12 +339,32 @@ function graphql() {
       } else if (pull === undefined || pull.missing === true) {
         data[`p${n}`] = { pullRequest: null }
         errors.push({ type: 'NOT_FOUND', path: [`p${n}`, 'pullRequest'], message: `Could not resolve to a PullRequest with the number of ${vars[key]}.` })
-      } else data[`p${n}`] = { pullRequest: { number: pull.number, updatedAt: pull.updatedAt, headRefOid: pull.headRefOid, ...withPostedReviews(pull) } }
+      } else data[`p${n}`] = { pullRequest: { number: pull.number, updatedAt: pull.updatedAt, headRefOid: pull.headRefOid, ...paged(withPostedReviews(pull), query, vars.cursor) } }
     }
     graphqlAnswer({ data, ...(errors.length > 0 ? { errors } : {}) }, rateLimit)
     return
   }
   fail(`gh stub: unsupported GraphQL query: ${query.slice(0, 80)}`, 2)
+}
+
+/**
+ * The fields of a PR with its review threads and comments cut to the page the query asks (worfy-polish 339): `first: N,
+ * after: $cursor` or `last: N, before: $cursor`, with `totalCount` and `pageInfo`. A cursor is the place of its node.
+ */
+function paged(fields, query, cursor) {
+  const cut = { ...fields }
+  for (const name of ['reviewThreads', 'comments']) {
+    const all = fields[name]?.nodes
+    const [, side, size, past] = new RegExp(`\\b${name}\\((first|last): (\\d+)(, (?:after|before): \\$cursor)?\\) \\{ totalCount`).exec(query) ?? []
+    if (all === undefined || side === undefined) continue
+    const at = past === undefined ? null : Number(cursor)
+    const start = side === 'first' ? (at === null ? 0 : at + 1) : Math.max(0, (at ?? all.length) - Number(size))
+    const end = side === 'first' ? Math.min(all.length, start + Number(size)) : (at ?? all.length)
+    // Only the fields the query asks, as GitHub gives them: where the next page in its direction begins.
+    const pageInfo = side === 'first' ? { hasNextPage: end < all.length, endCursor: end > start ? String(end - 1) : null } : { hasPreviousPage: start > 0, startCursor: end > start ? String(start) : null }
+    cut[name] = { totalCount: all.length, pageInfo, nodes: all.slice(start, end) }
+  }
+  return cut
 }
 
 /**

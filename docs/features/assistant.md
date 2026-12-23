@@ -146,7 +146,9 @@ Name, Project, Vendor, Model, Prompt (the exact text, shown whole), When, Time z
 and checked by main, "Next runs:" with the three dates main counts (never dates the Assistant wrote), "Runs only on this
 machine while worfy is open and the machine is awake." and "Nothing is scheduled until you press Accept.". The user may
 change any field on the card; Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
-view with the card's fields, and Dismiss drops the card. A card «before → after» proposes a change of a Schedule: one
+view with the card's fields, and Dismiss drops the card. When Accept cannot go, it is inactive and a line above the
+buttons says why; a Schedule the user could not accept is refused when the Assistant proposes it, with the reason
+([Schedules](schedules.md#the-editor)). A card «before → after» proposes a change of a Schedule: one
 row per field that changes (Name, Project, Vendor, Model, Prompt, When, Limits), or the state for a Pause or a Resume,
 with "Not now" and "Accept". A change of the rule adds "Next runs:" with the three dates main counts for the new rule.
 A change of the prompt, the Project, the Vendor or the model adds the line "Changing the model needs a new Accept"
@@ -374,9 +376,13 @@ is off checks nothing.
   something today. Open goes to the issue.
 - **CI of the main branch**, of every repository of each Project on github.com, read with the GitHub account the Project
   reads its PRs with. It runs only while its switch and the duty "CI of the main branch is red" are both on. The branch
-  is as red or green as its newest commit with a result; cancelled runs and the marks of agents (`review`, `check/*`,
-  `deploy`) do not count. Once it has been red for the duty's threshold, an item comes; it closes when a check reads the
-  branch green.
+  is red from the commit where a check failed until every check that failed has passed in a later commit. A commit that
+  skipped the failed check, or does not have it, changes nothing: a push of documents only, whose tests are skipped,
+  does not make a red branch green. A check that was renamed or removed stops counting with the first commit where the
+  same GitHub Actions workflow ran to its end without it, unless that run skipped a job the red commit did not have: a
+  matrix skipped as a whole goes by another name. When the workflow itself is gone, the check counts until its commit is
+  no longer among the last 20. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
+  the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen

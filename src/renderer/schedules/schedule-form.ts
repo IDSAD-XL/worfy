@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import type { ScheduleView } from '../../shared/ipc/schedules'
+import { projectRefusal, scheduleRefusal } from '../../shared/schedules/acceptance'
 import { presetOfRule, RULE_DAYS, ruleOfPreset, formatRrule, type RecurrencePreset, type RecurrenceResult, type RecurrenceRule, type RuleDay } from '../../shared/schedules/recurrence'
 import type { ScheduleFields } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -136,6 +137,9 @@ export interface ScheduleFormOptions {
   timeZone: string
 }
 
+/** In place of a reason while the window has no list of Projects yet. */
+export const READING_PROJECTS = 'Reading the projects…'
+
 /** The form of a Schedule: what the person fills in and what it makes — the rule, main's dates, the fields to send. */
 export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptions) {
   const projects = useProjects()
@@ -156,11 +160,12 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
   const baseRule = base?.rule
   const made: RecurrenceResult = useMemo(() => (ruleTouched || baseRule === undefined ? ruleOfPreset(presetOf(form)) : { ok: true, rule: baseRule }), [form, ruleTouched, baseRule])
   const next = useNextRuns(made.ok ? made.rule : null)
-  const ruleError = !made.ok ? made.error : next !== null && !next.ok ? next.error : null
+  /** What stands for the rule: main's answer, or why the fields make none. */
+  const answer = made.ok ? next : made
+  const ruleError = answer !== null && !answer.ok ? answer.error : null
   const limits = limitsOf(form)
 
   const project = projects?.projects.find(({ id }) => id === projectId)
-  const noGit = project !== undefined && project.branch === null
   const changedConsent = schedule !== undefined && (form.prompt !== schedule.prompt || projectId !== schedule.projectId || form.vendor !== schedule.vendor || form.model.trim() !== schedule.model)
   const accepts = schedule === undefined || schedule.state === 'Needs Accept' || changedConsent
 
@@ -178,10 +183,14 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
           limits,
         }
       : null
-  const filled = fields !== null && fields.name !== '' && fields.model !== '' && fields.prompt.trim() !== '' && next?.ok === true
-  /** Accept or Save may go, once nothing is under way: every field filled, main's dates, and git where Accept needs it. */
-  const complete = filled && (!accepts || (project !== undefined && !noGit))
-  return { form, set, projectId, projects: projects?.projects ?? [], project, noGit, made, next, ruleError, limits, changedConsent, accepts, fields, complete, ruleTouched }
+  const ruleChanged = schedule === undefined || (made.ok && JSON.stringify(made.rule) !== JSON.stringify(schedule.rule))
+  const placeRefusal = projects === undefined ? null : projectRefusal(project)
+  /** Why Accept or Save cannot go, said beside the button; null too while main still counts the dates, for a moment. */
+  const refusal =
+    projects === undefined && accepts ? READING_PROJECTS : scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, project, { accepts, ruleChanged })
+  /** Accept or Save may go, once nothing is under way: no reason against it, and main has counted the dates. */
+  const complete = refusal === null && fields !== null && answer?.ok === true
+  return { form, set, projectId, projects: projects?.projects ?? [], project, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }
 }
 
 export type ScheduleForm = ReturnType<typeof useScheduleForm>

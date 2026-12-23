@@ -154,6 +154,13 @@ export const prInboxRowSchema = z.object({
   /** The review is asked of the user only through a team: the row says "via team". */
   viaTeam: z.boolean(),
   unresolvedThreads: z.number().int().nonnegative(),
+  /**
+   * What GitHub has of the PR and worfy did not read (worfy-polish 339): review threads, and older comments of the
+   * conversation that may mention the user. Such a PR is never in Ready. Absent — none, or a Project machine that does
+   * not say.
+   */
+  unreadThreads: z.number().int().positive().optional(),
+  unreadComments: z.number().int().positive().optional(),
   /** Comments of others newer than the user's last look at the PR (`prInbox.markSeen`). */
   newSinceSeen: z.number().int().nonnegative(),
   /** The time of the last comment or review, else `updatedAt`: the age the row shows. */

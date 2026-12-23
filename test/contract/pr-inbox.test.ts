@@ -13,7 +13,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
-import { INBOX_MAX_INTERVAL_MS, INBOX_SEARCH_INTERVAL_MS, PrInbox, remoteRepos, rowOf, type PrInboxOptions, type PrInboxProject, type ReadPull } from '../../src/main/github/inbox'
+import { INBOX_MAX_INTERVAL_MS, INBOX_REREAD_MS, INBOX_REST_PAGES, INBOX_SEARCH_INTERVAL_MS, PrInbox, remoteRepos, rowOf, type PrInboxOptions, type PrInboxProject, type ReadPull } from '../../src/main/github/inbox'
 import { PrInboxDigest } from '../../src/main/github/inbox-digest'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { accountOncePerProject, prInboxHandlers } from '../../src/main/ipc/pr-inbox'
@@ -542,6 +542,178 @@ describe('the search of a Project', () => {
     expect(rows.find((row) => row.number === 1)?.threads).toEqual([expect.objectContaining({ id: 'TL', line: 40, side: 'LEFT' })])
     expect(rows.find((row) => row.number === 2)?.threads).toEqual([expect.objectContaining({ id: 'T2', line: 3, side: 'RIGHT' })])
     expect(rows.find((row) => row.number === 1)?.threads[0]).not.toHaveProperty('diffSide')
+  })
+})
+
+describe('a PR with more threads or comments than one details query takes (worfy-polish 339)', () => {
+  /** `count` review threads of Ana, all resolved but those of `open` (from 1). */
+  const threads = (count: number, ...open: number[]) => ({
+    reviewThreads: {
+      nodes: Array.from({ length: count }, (_, n) => ({ id: `T${n + 1}`, isResolved: !open.includes(n + 1), isOutdated: false, path: 'src/a.ts', line: 3, viewerCanReply: true, comments: { nodes: [comment(`C${n + 1}`, ANA, '2026-11-10T07:00:00Z', COLLEAGUE_WORDS)] } })),
+    },
+  })
+  /** `count` comments of Ana in the conversation, a minute apart; `own` — by their place from 1, the user's or a text. */
+  const conversation = (count: number, own: Record<number, { author?: string; body?: string }> = {}) => ({
+    comments: { nodes: Array.from({ length: count }, (_, n) => comment(`M${n + 1}`, own[n + 1]?.author ?? ANA, new Date(Date.parse('2026-11-01T00:00:00Z') + n * MINUTE).toISOString(), own[n + 1]?.body ?? 'coverage 81 %')) },
+  })
+  /** A PR of mine, approved and green: in Ready unless someone waits for me. */
+  const approved = (number: number, pull: Record<string, unknown>): StubPull => quietPull(API, number, { reviewDecision: 'APPROVED', ...pull })
+  const places = (inbox: PrInbox): [number, string][] => inbox.snapshot('p1').groups.flatMap(({ group, rows }) => rows.map((row): [number, string] => [row.number, group]))
+  const rowIn = (inbox: PrInbox) => inbox.snapshot('p1').groups.flatMap((group) => group.rows)[0]!
+  const read = async (pull: StubPull) => {
+    const gh = world([pull])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    return { gh, inbox }
+  }
+
+  it('an open thread after 50 resolved ones waits for my answer: the rest of that PR is read in one more call', async () => {
+    const { gh, inbox } = await read(approved(1, threads(51, 51)))
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    expect(rowIn(inbox)).toMatchObject({ unresolvedThreads: 1 })
+    expect(rowIn(inbox).unreadThreads).toBeUndefined()
+    expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(Array.from({ length: 51 }, (_, n) => `T${n + 1}`))
+    expect(detailsAsked(gh)).toEqual([[`${API}#1`], [`${API}#1`]])
+    expect(prInboxSnapshotSchema.parse(inbox.snapshot('p1'))).toEqual(inbox.snapshot('p1'))
+  })
+
+  it('49 or 50 threads: one details call, as before', async () => {
+    for (const count of [49, 50]) {
+      const { gh, inbox } = await read(approved(1, threads(count, count)))
+      expect(places(inbox), String(count)).toEqual([[1, 'needs-answer']])
+      expect(detailsAsked(gh), String(count)).toHaveLength(1)
+    }
+    const { gh, inbox } = await read(approved(1, threads(50)))
+    expect(places(inbox)).toEqual([[1, 'ready']])
+    expect(detailsAsked(gh)).toHaveLength(1)
+  })
+
+  it('threads past the limit of pages: the PR is not in Ready, its row counts what was not read, and only its age brings it back', async () => {
+    const most = 50 + INBOX_REST_PAGES * 100
+    const whole = await read(approved(1, threads(most)))
+    expect(places(whole.inbox)).toEqual([[1, 'ready']])
+    expect(detailsAsked(whole.gh)).toHaveLength(1 + INBOX_REST_PAGES)
+
+    const { gh, inbox } = await read(approved(1, threads(most + 3)))
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    expect(rowIn(inbox)).toMatchObject({ unresolvedThreads: 0, unreadThreads: 3 })
+    expect(prInboxSnapshotSchema.parse(inbox.snapshot('p1'))).toEqual(inbox.snapshot('p1'))
+    expect(detailsAsked(gh)).toHaveLength(1 + INBOX_REST_PAGES)
+    clock += INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(detailsAsked(gh)).toHaveLength(1 + INBOX_REST_PAGES)
+    clock += INBOX_REREAD_MS
+    await inbox.tick()
+    expect(detailsAsked(gh)).toHaveLength(2 * (1 + INBOX_REST_PAGES))
+  })
+
+  it('a failed read of the rest: the PR is not in Ready, the other PRs are read, and the next search reads it again', async () => {
+    const gh = world([approved(1, threads(51, 51)), approved(2, threads(0))])
+    let broken = true
+    const run: PrInboxOptions['run'] = (args, ...rest) => (broken && args.some((arg) => arg.startsWith('cursor=')) ? Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')) : gh.run(args, ...rest))
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    expect(places(inbox)).toEqual([
+      [1, 'needs-answer'],
+      [2, 'ready'],
+    ])
+    expect(rowIn(inbox)).toMatchObject({ number: 1, unresolvedThreads: 0, unreadThreads: 1 })
+    expect(inbox.snapshot('p1').error).toBeNull()
+    expect(warned.mock.calls.flat().join(' ')).toContain(`${API}#1 (reviewThreads) was not read`)
+    warned.mockRestore()
+    broken = false
+    clock += INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(rowIn(inbox)).toMatchObject({ number: 1, unresolvedThreads: 1 })
+    expect(rowIn(inbox).unreadThreads).toBeUndefined()
+  })
+
+  it('a failed read of the rest keeps the threads the read before had: the next good one brings no old reply back as new', async () => {
+    const gh = world([approved(1, threads(52, 51))])
+    let broken = false
+    const run: PrInboxOptions['run'] = (args, ...rest) => (broken && args.some((arg) => arg.startsWith('cursor=')) ? Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')) : gh.run(args, ...rest))
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    const ids = rowIn(inbox).threads.map((thread) => thread.id)
+    expect(ids).toHaveLength(52)
+    broken = true
+    await inbox.refresh(API, 1)
+    warned.mockRestore()
+    expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(ids)
+    expect(rowIn(inbox)).toMatchObject({ unresolvedThreads: 1, unreadThreads: 2 })
+    // A read that went well is the whole truth: a thread gone from GitHub goes.
+    broken = false
+    gh.set([approved(1, threads(51, 51))])
+    await inbox.refresh(API, 1)
+    expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(ids.slice(0, 51))
+  })
+
+  it('a PR merged meanwhile is not read on', async () => {
+    const { gh, inbox } = await read(approved(1, threads(50)))
+    gh.set([approved(1, { ...threads(51), state: 'MERGED' })])
+    await inbox.refresh(API, 1)
+    expect(places(inbox)).toEqual([])
+    expect(detailsAsked(gh)).toHaveLength(2)
+  })
+
+  it('below 10 % of the rate limit the rest is not asked, and the PR is not in Ready', async () => {
+    const gh = world([approved(1, threads(51, 51))])
+    const run: PrInboxOptions['run'] = async (args, ...rest) => {
+      const answer = await gh.run(args, ...rest)
+      return args.some((arg) => arg.startsWith('k0=')) ? JSON.stringify({ data: { ...JSON.parse(answer).data, rateLimit: { limit: 5000, remaining: 10, resetAt: '2026-11-10T10:00:00Z' } } }) : answer
+    }
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    warned.mockRestore()
+    expect(detailsAsked(gh)).toHaveLength(1)
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    expect(rowIn(inbox).unreadThreads).toBe(1)
+  })
+
+  it('a mention older than the last 20 comments of the conversation waits for my answer; of the older ones the row keeps only it', async () => {
+    const { gh, inbox } = await read(approved(1, conversation(60, { 30: { body: `@${ME} which one do you mean?` } })))
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    expect(detailsAsked(gh)).toHaveLength(2)
+    expect(rowIn(inbox).comments.map((each) => each.id)).toEqual(['M30', ...Array.from({ length: 20 }, (_, n) => `M${n + 41}`)])
+  })
+
+  it('the older comments are asked only while they may hide a mention: not under 21 comments, not when I wrote since, not when I owe an answer already', async () => {
+    const mention = { body: `@${ME} which one do you mean?` }
+    for (const [name, pull, group] of [
+      ['20 comments', conversation(20), 'ready'],
+      ['I wrote since', conversation(60, { 30: mention, 41: { author: ME } }), 'ready'],
+      ['I owe an answer', conversation(60, { 50: mention }), 'needs-answer'],
+    ] as const) {
+      const { gh, inbox } = await read(approved(1, pull))
+      expect(places(inbox), name).toEqual([[1, group]])
+      expect(detailsAsked(gh), name).toHaveLength(1)
+    }
+    // The pages stop at my own comment: an older mention is answered.
+    const { gh, inbox } = await read(approved(1, conversation(400, { 5: mention, 250: { author: ME } })))
+    expect(places(inbox)).toEqual([[1, 'ready']])
+    expect(detailsAsked(gh)).toHaveLength(3)
+  })
+
+  it('comments past the limit of pages: the PR is not in Ready, and its row counts them', async () => {
+    const { gh, inbox } = await read(approved(1, conversation(20 + INBOX_REST_PAGES * 100 + 7)))
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    expect(rowIn(inbox)).toMatchObject({ unreadComments: 7 })
+    expect(detailsAsked(gh)).toHaveLength(1 + INBOX_REST_PAGES)
+  })
+
+  it('a thread of a colleague\'s PR where my comment has more than three after it still waits for my answer', async () => {
+    const talk = [comment('C1', ME, '2026-11-10T06:00:00Z', 'why a new table?'), ...[2, 3, 4, 5].map((n) => comment(`C${n}`, ANA, `2026-11-10T06:0${n}:00Z`, 'see below'))]
+    const thread = { id: 'T1', isResolved: false, isOutdated: false, path: 'src/a.ts', line: 3, viewerCanReply: true, comments: { nodes: talk } }
+    const { gh, inbox } = await read(stubPull(API, 1, { author: ANA, pull: { reviewThreads: { nodes: [thread] } } }))
+    expect(places(inbox)).toEqual([[1, 'needs-answer']])
+    const query = varsOf(graphqlCalls(gh).find((args) => !isSearch(args))!).query!
+    // The stand-in gives every comment of a thread: what GitHub is asked for is in the query.
+    expect(query).toContain('comments(last: 10) { nodes {')
+    expect(query).toContain('reviewRequests(first: 100)')
+    expect(query).toContain('latestOpinionatedReviews(first: 100)')
   })
 })
 

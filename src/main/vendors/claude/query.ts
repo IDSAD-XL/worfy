@@ -68,7 +68,7 @@ import { claudeMcpServer, labelIntegrations, type ClaudeMcpServer } from './mcp'
 import type { HooksListingStarter } from './harness-hooks'
 import { inventoryServerNames, silentInput, type InventoryQueryStarter } from './mcp-inventory'
 import { habitHooks, harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
-import { projectLocalMcp } from './project-mcp'
+import { configuredServerNames, projectLocalMcp } from './project-mcp'
 
 /**
  * The canvas of a Session (ticket 24), with its kind and the asker of profile_propose over its gate (worfy-profile-proposal
@@ -128,14 +128,18 @@ export interface ProjectIntegrationsDeps {
 
 /**
  * The Integrations on in the Project for its Claude account (readIntegrationsOn, src/main/integrations/session-set.ts —
- * «On in» and «Accounts», worfy-mcp-accounts ticket 01) through `deps` (sessionIntegrations).
+ * «On in» and «Accounts», worfy-mcp-accounts ticket 01) through `deps` (sessionIntegrations). The names of Claude
+ * Code's servers come from its files too, read at each start (configuredServerNames, worfy-polish ticket 334): the
+ * inventory answers only after the first Session has its names, and later than a server the person has just added.
  */
 export function projectIntegrationsResolver(deps: ProjectIntegrationsDeps): IntegrationsResolver {
   const resolve = async ({ cwd, unattended }: { cwd: string; unattended: boolean }): Promise<readonly SessionIntegration[]> => {
     const dir = deps.dataDirOf(cwd)
     if (dir === null) return []
     const entries = readIntegrationsOn({ dataDir: dir, machine: deps.store, vendor: 'claude' })
-    return sessionIntegrations({ entries, store: deps.store, proxy: deps.proxy, unattended, taken: deps.taken(cwd) })
+    if (entries.length === 0) return []
+    const configured = await configuredServerNames(cwd, (await agentEnv()).env)
+    return sessionIntegrations({ entries, store: deps.store, proxy: deps.proxy, unattended, taken: [...deps.taken(cwd), ...configured] })
   }
   const rowFacts = ({ cwd }: { cwd: string }): IntegrationRowFacts | null => {
     const dir = deps.dataDirOf(cwd)

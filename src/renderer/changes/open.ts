@@ -6,7 +6,9 @@
 //
 // What the view shows lives here, not in the Layout: the Ticket, the view to go back to, and the scope last picked for
 // each Ticket, kept while the window lives (the owner's decision 3 of ticket 08: after a restart the view starts at
-// All changes again). Opening reads git only, so a read-only screen opens it too.
+// All changes again). What is written there and not saved or sent is kept the same way (ChangesWriting): another Ticket
+// shown unmounts the view, and its text must be there when the person comes back (worfy-polish ticket 340). Opening
+// reads git only, so a read-only screen opens it too.
 //
 // Kept free of React and of the Node registry: the palette lives in the toolbar, which does not load the Canvas's
 // modules (find/canvas-requests.ts).
@@ -14,6 +16,7 @@ import { create } from 'zustand'
 import type { ChangesScope } from '../../shared/changes/types'
 import type { Ticket } from '../../shared/workflow/types'
 import { showsChanges } from '../canvas/ticket-card'
+import type { CodeComment, CommentImage } from '../session/quote-comments'
 import { setView, useNavigation } from '../session/navigation'
 
 /** What the Changes view shows: the Ticket. Part 2 adds a Session and a PR. */
@@ -47,10 +50,48 @@ interface ChangesViewState {
   opened: number
   /** The scope last picked, by `<projectId>:<epic>/<num>`; absent — All changes. */
   scopes: Readonly<Record<string, ChangesScope>>
+  /** What is written and not saved or sent yet, by the same key; absent — nothing. */
+  writing: Readonly<Record<string, ChangesWriting>>
 }
 
-export const useChangesView = create<ChangesViewState>(() => ({ projectId: null, subject: null, back: 'canvas', opened: 0, scopes: {} }))
+/** The comment in the popover of the Changes view, with the place it was opened on. */
+export interface OpenComment {
+  /**
+   * The comment as Save keeps it, but for its text and images: the repository, the commit and the lines the popover was
+   * opened on. A scope picked since does not change them; a Refresh moves them as it moves the saved comments.
+   */
+  comment: CodeComment
+  /** `gone` — an edit of a comment that was sent or deleted meanwhile: Save adds its text as a new one. */
+  kind: 'new' | 'edit' | 'gone'
+  /** The file (FileEntry.key) its lines are drawn in. */
+  key: string
+  text: string
+  images: CommentImage[]
+  /** Images being read and checked. */
+  reading: number
+  error: string | null
+  /** The text and images it opened with. */
+  was: { text: string; images: number }
+  /** A Refresh read its lines and did not find them. */
+  lineChanged: boolean
+}
 
+/** What a Ticket's Changes view holds that is not saved or sent yet, and where it goes. */
+export interface ChangesWriting {
+  popover: OpenComment | null
+  /** The message to the agent, in the tray's field. */
+  general: string
+  /** The Node of the Session «To» keeps with what is written, sent or picked; null while it follows main's default. */
+  to: string | null
+  /** The Session a Send of this Ticket is on its way to (sendKeyOf), null without one: it ends here, also when another Ticket was shown meanwhile. */
+  sending: string | null
+  /** Why the last Send did not go. */
+  sendError: string | null
+}
+
+export const useChangesView = create<ChangesViewState>(() => ({ projectId: null, subject: null, back: 'canvas', opened: 0, scopes: {}, writing: {} }))
+
+/** The key of a Ticket in `scopes` and `writing`. */
 const scopeKeyOf = (projectId: string, { epic, num }: ChangesSubject): string => `${projectId}:${epic}/${num}`
 
 /** All changes: one object, so a selector of the store gives the same value each time. */
@@ -64,6 +105,31 @@ export function changesScopeFor(scopes: ChangesViewState['scopes'], projectId: s
 /** Keeps the scope picked for the Ticket while the window lives. */
 export function setChangesScope(projectId: string, subject: ChangesSubject, scope: ChangesScope): void {
   useChangesView.setState((state) => ({ scopes: { ...state.scopes, [scopeKeyOf(projectId, subject)]: scope } }))
+}
+
+/** Nothing written: one object, as ALL. */
+const NOTHING: ChangesWriting = { popover: null, general: '', to: null, sending: null, sendError: null }
+
+/** What is written in the Ticket's view and not saved or sent. */
+export function changesWritingFor(writing: ChangesViewState['writing'], projectId: string, subject: ChangesSubject): ChangesWriting {
+  return writing[scopeKeyOf(projectId, subject)] ?? NOTHING
+}
+
+/** The Session of a Node, as a Send names it: the same before and after the Session reports its id. */
+export const sendKeyOf = (projectId: string, nodeId: string): string => `${projectId}/${nodeId}`
+
+/**
+ * Whether a Send of any Ticket is on its way to the Session: it takes every comment the Session holds, those of the
+ * other Tickets too, so none of them can be sent, changed or moved until it ends.
+ */
+export const isSendingTo = (writing: ChangesViewState['writing'], key: string): boolean => Object.values(writing).some((each) => each.sending === key)
+
+/** Changes what is written in the Ticket's view, shown or not: an image read or a Send may end after another Ticket was opened. */
+export function changeWriting(projectId: string, subject: ChangesSubject, change: (now: ChangesWriting) => Partial<ChangesWriting>): void {
+  useChangesView.setState((state) => {
+    const now = changesWritingFor(state.writing, projectId, subject)
+    return { writing: { ...state.writing, [scopeKeyOf(projectId, subject)]: { ...now, ...change(now) } } }
+  })
 }
 
 /**
