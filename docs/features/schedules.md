@@ -180,7 +180,7 @@ Main tests: `test/unit/schedule-recurrence.test.ts`, `test/unit/schedule-store.t
 
 #### What a run does
 
-At its date a run checks the Project (in worfy's list, its folder there, a git repository), the model, the consent and
+At its date a run checks the Project (in worfy's list, its folder there, a git repository or [several in it](#a-project-over-several-repositories)), the model, the consent and
 the Limits. The model of a Codex Schedule must be one that a live Codex Session of worfy lists (`model/list`, the models its picker hides included), else the
 run is "Skipped: model not available"; while no Codex Session runs there is no list, and the id is taken as recorded.
 The model of a Claude Code Schedule is taken as recorded: Claude Code lists its aliases (opus, sonnet), not every id it
@@ -249,6 +249,31 @@ Remove is refused, and the refusal stays in the dialog, for a run under way, a w
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
 those commits on a branch first. Only a window of this Machine has the button: the channel is `local`.
 
+#### A Project over several repositories
+
+The folder of such a Project is no git repository itself: its Profile names the repositories in it. A run works over all of
+them. The form does not take an Accept for such a Project yet; what follows is what a run of it does.
+
+- **A worktree in each.** `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` is then a plain folder, and the
+  worktree of the repository `apps/web` lies in it at `apps/web`. The Session starts in the plain folder, so the
+  neighbours lie side by side as in the Project. The branch has one name in all repositories, and a name taken in one of
+  them gets `-2` in all. The base, the fetch and "offline" are each repository's own; the line says "offline" when one is.
+- **All or nothing.** When one repository fails, no run starts, the worktrees and branches already made for it go, and the
+  line is an Error that names the repository. A repository outside the Project's folder, behind a link, inside another one
+  of the list or listed twice is refused in the same way. A Profile that names no repository is "Project not found".
+- **The roots** are the worktrees, the folder of temporary files and the scratchpad; the plain folder above the worktrees is
+  none. A push is judged by the repository it leaves from: its default branch is refused, any other waits for the owner.
+- **The Project's instructions.** Claude Code reads the `CLAUDE.md` of the Project's folder from the folders above it. Codex
+  does not look above a folder without git, so a run on Codex gets a copy of the Project's `AGENTS.override.md` and
+  `AGENTS.md` (of `CLAUDE.md` when there is no `AGENTS.md`). The `.claude/settings.json` of the Project's folder is not
+  read in a run.
+- **After the run** each worktree is looked at on its own: the clean ones go with their branches, the others stay, and the
+  plain folder goes once nothing is left in it. Remove worktree takes every worktree that is left, and then the files beside
+  them; one that is refused stays and is named with its reason, and the others go. A git repository made in the plain folder
+  during the run is never removed.
+- **A restart of worfy** continues the run only when all its worktrees are in place.
+- A PR goes with the repository it was opened in; the line shows the first one worfy saw.
+
 #### Timing
 
 - A date is run at its minute, with no random delay. Schedules of the same minute start one after the other.
@@ -308,10 +333,10 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | A person interrupts the turn, or writes in the Session | The Session is theirs, the worktree stays | Needs you | Yes | Yes |
 | A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
 | The agent dies before its first turn | A clean worktree goes | Error | — | Yes |
-| The Project removed from worfy, or its folder gone or not a git repository | The Schedule pauses: "Project not found" | Skipped: Project not found | Yes, in the Machine's scope when the Project is gone | Yes |
+| The Project removed from worfy, or its folder gone, or neither a git repository nor a folder whose Profile names some | The Schedule pauses: "Project not found" | Skipped: Project not found | Yes, in the Machine's scope when the Project is gone | Yes |
 | The model not available | No run | Skipped: model not available | Yes | Yes |
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
-| The worktree or the Session failed to start | — | Error (the reason) | — | Yes |
+| The worktree (of several repositories: any of them) or the Session failed to start | The worktrees already made go | Error (the reason) | — | Yes |
 | Three failures in a row | The Schedule pauses | — | Yes | Yes |
 | No network for `git fetch` | The worktree starts from the local default branch | The line says "offline" | — | — |
 
@@ -380,6 +405,7 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 | The models a live Session of a Vendor lists | `modelsOf` in `src/main/agent/session/registry.ts` |
 | The wiring in the app, the PR inbox it follows | `src/main/schedules/app.ts`, started by `src/main/index.ts`; `appPrInboxSource` in `src/main/ipc/pr-inbox.ts` |
 | Waits for you, which shows the items | `BUILTIN_DUTIES` in `src/shared/assistant/duties.ts` |
+| A run in a Project over several repositories: its worktrees, their removal, the instructions for Codex | `src/main/schedules/repositories.ts` |
 | The run's approval policy and its push | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts` |
 | Attention items and notifications | `scheduleAttention` in `src/main/assistant/core/sources.ts`, `notifySchedule` in `src/main/notify.ts` |
 | The Session on the Canvas | `src/main/agent/node-sessions.ts` |
@@ -390,7 +416,8 @@ its own by the table above. The log names the ids of the Schedule and the run, n
 Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outcome.test.ts`,
 `test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
-`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-claude-push.test.ts`,
+`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
+`test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`, `test/contract/schedule-claude-push.test.ts`,
 `test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
 `test/contract/schedule-tray-wiring.test.ts`,
 `test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.

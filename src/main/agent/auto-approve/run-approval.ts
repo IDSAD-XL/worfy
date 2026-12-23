@@ -429,6 +429,11 @@ export interface RunApproval {
 export interface JudgeSource {
   /** The Project's root: the repository the run reads, its `.scratch`. */
   root: string
+  /**
+   * The repositories of a run over several, which lie in the Project folder (worfy-polish ticket 342): the run reads each
+   * of them, and `root` is no repository. Absent: `root` is the one.
+   */
+  roots?: readonly string[]
   /** worfy's data folder (WORFY_DATA_DIR). */
   dataDir: string
   harnessHome: string | null
@@ -490,12 +495,15 @@ export const readsEnv = (source: JudgeSource): NodeJS.ProcessEnv => source.gitEn
 /**
  * Judges the requests of one run by the approval policy, each with the roots `rootsAt` gives it. The real paths of
  * `start` are recorded now; a worktree, the run's folder and the scratchpad not among them, the first time a request has
- * it. A `.scratch` is recorded only here, so one that is not in `start` is no root.
+ * it. A `.scratch` is recorded only here, so one that is not in `start` is no root. Over several repositories
+ * (JudgeSource.roots) each is read, `lists` are their worktrees in that order, and a folder is judged by the facts of the
+ * repository whose checkout holds it; one that cannot be read approves nothing.
  */
-export function policyJudge(source: JudgeSource, start: readonly string[], rootsAt: (checkouts: readonly Checkout[], at: ApprovalAt) => RequestRoots): (request: ApprovalRequest, at: ApprovalAt) => Promise<Decision> {
+export function policyJudge(source: JudgeSource, start: readonly string[], rootsAt: (checkouts: readonly Checkout[], at: ApprovalAt, lists: ReadonlyArray<readonly Checkout[]>) => RequestRoots): (request: ApprovalRequest, at: ApprovalAt) => Promise<Decision> {
   const platform = source.platform ?? process.platform
   const win = platform === 'win32'
   const gitEnv = readsEnv(source)
+  const repositories = source.roots ?? [source.root]
   const recorded: Record<string, string> = recordRoots(start, platform)
   /** Records a root the first time it is seen: its real path now is the one later requests are held to. */
   const record = (path: string | null | undefined): void => {
@@ -504,9 +512,13 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
   }
   return async (request, at) => {
     if (at.cwd === null && COMMAND_TOOLS.has(request.tool)) return refusal('no-cwd')
-    const checkouts = await readCheckouts(source.root, gitEnv)
-    if (checkouts === null) return refusal('no-checkouts')
-    const { worktrees, scratch, runTemp } = rootsAt(checkouts, at)
+    const lists: Checkout[][] = []
+    for (const list of await Promise.all(repositories.map((root) => readCheckouts(root, gitEnv)))) {
+      if (list === null) return refusal('no-checkouts')
+      lists.push(list)
+    }
+    const checkouts = lists.flat()
+    const { worktrees, scratch, runTemp } = rootsAt(checkouts, at, lists)
     for (const path of [...worktrees, at.scratchpad, runTemp]) record(path)
     const env: Readonly<Record<string, string | undefined>> = at.env ?? { ...source.shellEnv, ...at.started }
     const context: PolicyContext = {
@@ -533,8 +545,13 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
     }
     const needs = gitNeeds(request, context)
     if (!needs.writes && needs.git.length === 0) return judge(request, context)
-    const now = await readGitFacts(source.root, gitEnv).catch(() => null)
-    if (now === null) return refusal('no-git-facts')
+    const facts: { root: string; checkouts: readonly Checkout[]; now: GitFacts }[] = []
+    for (const [n, now] of (await Promise.all(repositories.map((root) => readGitFacts(root, gitEnv).catch(() => null)))).entries()) {
+      if (now === null) return refusal('no-git-facts')
+      facts.push({ root: repositories[n] ?? source.root, checkouts: lists[n] ?? [], now })
+    }
+    /** The repository `checkout` is one of. */
+    const repositoryOf = (checkout: string): (typeof facts)[number] | undefined => facts.find((each) => each.checkouts.some(({ path }) => path === checkout))
     // Each checkout is read once per request, and only when it may see config of its own.
     const reads = new Map<string, Promise<GitFacts | null>>()
     const read = (folder: string): Promise<GitFacts | null> => {
@@ -542,9 +559,9 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
       reads.set(folder, known)
       return known
     }
-    // Whether each worktree keeps its git folder in the Project's, checked once per request from the files.
+    // Whether each worktree keeps its git folder in its repository's, checked once per request from the files.
     const shares = new Map<string, Promise<boolean>>()
-    const sharing = (checkout: string): Promise<boolean> => {
+    const sharing = (checkout: string, now: GitFacts): Promise<boolean> => {
       const known = shares.get(checkout) ?? (now.commonDir === null ? Promise.resolve(false) : sharesGitDir(checkout, now.commonDir, platform))
       shares.set(checkout, known)
       return known
@@ -552,27 +569,43 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
     const factsOf = async (folder: string): Promise<GitFacts | null> => {
       const checkout = checkoutOf(folder, checkouts, platform)
       // Outside every checkout git is never approved: nothing to read there.
-      if (checkout === null) return null
-      if (samePath(checkout, source.root, platform)) return now
-      // A worktree whose git folder is not the Project's reads another config and other hooks: not known, so git there
+      const repository = checkout === null ? undefined : repositoryOf(checkout)
+      if (checkout === null || repository === undefined) return null
+      const { root, now } = repository
+      if (samePath(checkout, root, platform)) return now
+      // A worktree whose git folder is not its repository's reads another config and other hooks: not known, so git there
       // is parked (git-hooks).
-      if (!(await sharing(checkout))) return null
+      if (!(await sharing(checkout, now))) return null
       return now.checkoutConfig ? read(checkout) : now
     }
-    const folders = [...new Set([...(needs.writes && now.checkoutConfig ? worktrees : []), ...needs.git])]
+    const ownConfig = worktrees.filter((worktree) => repositoryOf(worktree)?.now.checkoutConfig === true)
+    const folders = [...new Set([...(needs.writes ? ownConfig : []), ...needs.git])]
     const found = await Promise.all(folders.map(factsOf))
-    const facts = new Map(folders.map((folder, n) => [folder, found[n] ?? null]))
-    const decision = judge(request, {
-      ...context,
-      defaultBranch: now.defaultBranch,
-      rebaseUpdateRefs: now.rebaseUpdateRefs,
-      remotes: now.remotes,
-      hooksPath: now.hooksPath,
-      hooksActive: now.hooksActive,
-      configFiles: now.configFiles,
-      gitFacts: facts,
-    })
-    const hooksOff = [now, ...needs.git.map((folder) => facts.get(folder) ?? null)].every((each) => each?.hooksActive === false)
+    const gitFacts = new Map(folders.map((folder, n) => [folder, found[n] ?? null]))
+    const [first] = facts
+    if (first === undefined) return refusal('no-git-facts')
+    const decision = judge(
+      request,
+      source.roots === undefined
+        ? {
+            ...context,
+            defaultBranch: first.now.defaultBranch,
+            rebaseUpdateRefs: first.now.rebaseUpdateRefs,
+            remotes: first.now.remotes,
+            hooksPath: first.now.hooksPath,
+            hooksActive: first.now.hooksActive,
+            configFiles: first.now.configFiles,
+            gitFacts,
+          }
+        : {
+            // No one repository's facts are the Project's: git is judged by those of its folder alone, and the hooks and
+            // the config files of each repository are kept from writes (hooksAreas takes them from gitFacts).
+            ...context,
+            repositories: facts.map(({ checkouts: own, now }) => ({ checkouts: own, defaultBranch: now.defaultBranch })),
+            gitFacts: new Map([...facts.map(({ root, now }) => [root, now] as const), ...gitFacts]),
+          },
+    )
+    const hooksOff = [...facts.map(({ now }) => now), ...needs.git.map((folder) => gitFacts.get(folder) ?? null)].every((each) => each?.hooksActive === false)
     // A variable of the run's git environment counts only when each command surely gets it (ApprovalAt.known): Codex
     // pins them, but an include_only of the owner's drops them from the command's shell (worfy-auto-approve ticket 14).
     const gets = (name: string): string | undefined => (at.known === undefined || at.known.includes(name) ? at.started[name] : undefined)

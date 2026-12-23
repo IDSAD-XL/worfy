@@ -4,7 +4,8 @@
 //
 // - a Bash, PowerShell or Monitor call whose command holds `git push` or `gh pr create` (pushCommand,
 //   src/main/agent/product-guard.ts, read lexically: a script that runs git itself goes through) is judged first by the
-//   run's judgePush (src/main/schedules/approval.ts): a hard deny is refused at once with the rule's hint;
+//   run's judgePush (src/main/schedules/approval.ts): a hard deny is refused at once with the rule's hint. In a run over
+//   several repositories it goes by the one the push leaves from: the folder of the call, and a `cd` or `git -C` in it;
 // - anything else waits for the owner on the Session's gate as a park does (src/main/agent/auto-approve/park.ts): the
 //   request shows `parked`, the run raises its Attention item and notification from it, and it waits at most the park's
 //   limit in every Auto-approval mode — Off and Shadow too, where the policy itself would only refuse. Allow lets the
