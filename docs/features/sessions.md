@@ -51,6 +51,11 @@ hour, the cap, a previous process), unattended and under the run's own
 approval policy, never as an attended Session, and only while the run's 2 hours, counted from its first start, are not
 over; otherwise the run ends Interrupted, with a notification.
 
+The Sessions go on one after another, Project by Project. Work that starts meanwhile, such as a message to another
+Project's Orchestrator or an Autopilot run that goes on, takes nothing from the ones still waiting: worfy reads what the
+restart left of each Project before it writes that Project's record. A Session worfy has not decided on yet stays recorded, so a second crash during the
+restore leaves it to the next start. One that went on is not continued again for the same restart.
+
 A Session does not go on by itself in these cases:
 
 - its cut-off turn, or one of its Interrupted Subagents, has a call that may have acted outside and has no result, such
@@ -71,7 +76,9 @@ Session Node that does not go on shows the chip **Interrupted by restart**, with
 **Continue**. Continue resumes the Session and sends the same message; the Session view then shows
 `worfy: not continued: …` with the reason, then the line above. Resuming the Session from History instead drops that
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-A Session Node that the user started by hand before worfy decided on it gets no message, and its queue comes back held.
+A Session that the user started by hand before worfy decided on it goes by the same rules, and hears of the restart only
+if the restart cut off its turn. A Session Node the rules keep from going on then gets its queue alone, held. So does an
+Orchestrator in which the user, or an Autopilot run, began another session meanwhile; with a run, once the run is over.
 An Orchestrator that does not go on is only logged, and gets its queue back, held. While it cannot (it does not open,
 another program runs its session, an Autopilot run has it) the queue waits in `live-sessions.json` for the lift of a pause,
 the end of the run or the next start of worfy. One whose agent had not named its session yet gets its queue back,
@@ -214,7 +221,7 @@ then. Messages go one per turn, each after the `result` of the previous turn. Th
 removes a message; Esc or a click elsewhere closes the list. An Interrupt or a crash holds the queue: the list title changes to "Held after Interrupt", and nothing
 goes until "Send queued". An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
-back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts.
+back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
 has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the

@@ -19,6 +19,7 @@ import type { IdleSignal } from '../../src/main/update/idle'
 import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { parseLiveSessions } from '../../src/shared/agent/live-sessions'
 import { maskedSession } from './masked-session'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
@@ -254,8 +255,7 @@ function startAfter(dir: string, stateFile: string, startedAt: number, live: str
     untouched: () => !pause.worked,
     run: () => pause.claim,
     projects: () => [{ id: PROJECT, root: join(scratch, 'repo'), dataDir: join(scratch, 'data', PROJECT) }],
-    readFile: () => Promise.resolve(live),
-    liveFile: (project) => join(project.dataDir, 'live-sessions.json'),
+    before: () => parseLiveSessions(live, () => undefined),
     transcript: () => Promise.resolve(null),
     previous: () => Promise.resolve(null),
     exited: () => Promise.resolve(true),

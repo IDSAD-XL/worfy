@@ -169,6 +169,44 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(requests).toHaveLength(1)
   })
 
+  it('"New Orchestrator Session" before the record is reached, and a message in it: no word of the turn cut off in the other one, its queue back held (worfy-polish ticket 332)', async () => {
+    const h = await startAfterRestart(false, {
+      queue: NEXT,
+      beforeRun: async () => {
+        const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+        await sharedOrchestrators().open(PROJECT)
+        await vi.waitFor(() => expect(sharedOrchestrators().liveSession(PROJECT)?.state).toBe('idle'), UNTIL)
+        await sharedOrchestrators().newConversation(PROJECT)
+        sharedOrchestrators().liveSession(PROJECT)!.send('Begin anew.')
+      },
+    })
+    await h.reported('interrupted: the Orchestrator runs another session now')
+    await vi.waitFor(() => expect(h.prompts).toEqual(['Begin anew.']), UNTIL)
+    await h.idle()
+    expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true } }])
+  })
+
+  it('a Run took the Orchestrator before the record is reached: nothing goes into it, and the queue comes back held once it is over (worfy-polish ticket 332)', async () => {
+    const h = await startAfterRestart(false, {
+      queue: NEXT,
+      beforeRun: async () => {
+        const { vendorDriver } = await import('../../src/main/vendors/registry')
+        Object.assign(vendorDriver('claude'), { harnessHooks: undefined })
+        const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+        await sharedOrchestrators().setUnattended(PROJECT, true)
+      },
+    })
+    await h.reported('interrupted: the Orchestrator runs another session now')
+    await h.idle()
+    expect(h.prompts).toEqual([])
+    expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
+    await h.orchestrators.setUnattended(PROJECT, false)
+    await h.reported(QUEUE_BACK)
+    expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(h.prompts).toEqual([])
+  })
+
   it('nothing starts on the pause, opening its Orchestrator by hand included, and its record stays for the next start; resumed, it gets the message once', async () => {
     const h = await startAfterRestart(true, { queue: NEXT })
     expect(requests).toEqual([])

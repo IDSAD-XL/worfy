@@ -27,7 +27,7 @@ import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEventEnvelope } from '../../src/shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { makeRunId } from '../../src/shared/autopilot/journal'
 import { sessionNodeViewSchema, type SessionNodeView } from '../../src/shared/ipc/sessions'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
@@ -203,8 +203,10 @@ type App = ReturnType<typeof app>
 function continuity(h: App, deps: Partial<ContinuityDeps> = {}): Continuity {
   return new Continuity({
     projects: () => [{ id: PROJECT, root: repo, dataDir }],
-    readFile: textOf,
-    liveFile: (project) => join(project.dataDir, LIVE_SESSIONS_FILE),
+    before: (project) => h.live.before(project.id),
+    decided: (projectId, nodeId) => h.live.decided(projectId, nodeId),
+    hold: (projectId, record) => h.live.hold(projectId, record),
+    release: (projectId, nodeId) => h.live.release(projectId, nodeId),
     transcript: (_project, found) =>
       claudeTranscript(async () => ((await textOf(transcriptFile(found.vendorSessionId ?? ''))) === null ? null : transcriptFile(found.vendorSessionId ?? '')), {
         lines: async (path) => (await readFile(path, 'utf8')).split('\n').filter((line) => line !== ''),
@@ -290,6 +292,27 @@ describe('a Session Node cut off in a turn', () => {
       expect(continued).toHaveLength(2)
       expect(continued[0]).toBe(earlier)
     }, UNTIL)
+  })
+
+  it('a queued message of an image alone is not sent: the agent gets no empty message, the person is told of the image', async () => {
+    const image = { text: '', files: [], images: ['shot.png'] }
+    const lost = 'worfy: 1 image of the queue did not survive the restart'
+    savedNode()
+    writeTranscript([said('go on', 3)])
+    writeRecords([{ ...RECORD, state: 'idle', queue: { items: [image], held: false } }])
+    const alone = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    expect(await continuity(alone).run()).toMatchObject([{ outcome: 'continued', reason: null }])
+    expect(notices(alone)).toEqual([expect.stringMatching(/; the queue is back$/u), lost])
+    await alone.live.settled()
+    // Told once: a next start has nothing left of it.
+    expect(JSON.parse((await textOf(join(dataDir, LIVE_SESSIONS_FILE))) ?? '{}')).toMatchObject({ sessions: [] })
+
+    writeRecords([{ ...RECORD, state: 'idle', queue: { items: [image, { text: 'and the docs', files: [], images: [] }], held: false } }])
+    const next = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    await continuity(next).run()
+    await vi.waitFor(() => expect(prompts(next)).toEqual(['and the docs']), UNTIL)
+    expect(notices(next)).toContain(lost)
+    expect(prompts(alone)).toEqual([])
   })
 
   it('a call without a result of an earlier turn does not count: only the turn the restart cut off is checked', async () => {
@@ -639,9 +662,11 @@ describe('what the continuation leaves alone or waits for', () => {
     writeRecords([RECORD])
     const stubborn = continuity(other, { previous: () => Promise.resolve({ pid: 4242, orphan: true }), exited: () => Promise.resolve(false), kill: () => undefined })
     expect(await stubborn.run()).toMatchObject([{ outcome: 'interrupted', reason: 'its previous Claude Code process (pid 4242) did not exit' }])
-    const foreign = continuity(other, { previous: () => Promise.resolve({ pid: 77, orphan: false }) })
+    // The start after that one: a start decides on a record once.
+    const later = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const foreign = continuity(later, { previous: () => Promise.resolve({ pid: 77, orphan: false }) })
     expect(await foreign.run()).toMatchObject([{ outcome: 'interrupted', reason: 'it runs in another program (pid 77)' }])
-    expect(other.requests).toEqual([])
+    expect([...other.requests, ...later.requests]).toEqual([])
   })
 })
 
@@ -745,7 +770,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(state.given).toEqual([expect.stringMatching(/^worfy restarted at/u), 'queue: next', expect.stringMatching(/^notice: worfy: restarted at .*, sent "continue"$/u)])
 
     const worked = pause()
-    const again = continuity(h, worked.deps)
+    const again = continuity(app('interrupt'), worked.deps)
     await again.run()
     worked.state.paused = false
     worked.state.untouched = false
@@ -1299,7 +1324,8 @@ describe('a Codex Session (fake app-server)', () => {
       broadcast: (sessionId, event) => broadcast.push({ sessionId, event }),
       publish: () => undefined,
     })
-    const h = { sessions, live: { noteContinued: () => undefined } } as unknown as App
+    const live = { before: () => parseLiveSessions(readFileSync(join(dataDir, LIVE_SESSIONS_FILE), 'utf8'), (line) => expect.fail(line)), decided: () => undefined, release: () => undefined, noteContinued: () => undefined }
+    const h = { sessions, live } as unknown as App
     // What Codex's history gives of the thread: the person's message of the cut-off turn.
     const transcript = () => Promise.resolve({ entries: parseTranscriptLines([said('write the tests', 2)]), subagents: [] })
     expect(await continuity(h, { transcript }).run()).toMatchObject([{ outcome: 'continued' }])

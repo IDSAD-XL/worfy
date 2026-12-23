@@ -21,7 +21,7 @@ import {
   type RestartCheckDeps,
 } from '../../src/main/agent/continuity'
 import { restartText } from '../../src/shared/agent/continue-plan'
-import { LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
+import type { LiveSession } from '../../src/shared/agent/live-sessions'
 import { unknownSideEffects } from '../../src/shared/agent/unknown-side-effects'
 import { makeRunId } from '../../src/shared/autopilot/journal'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
@@ -193,8 +193,7 @@ describe('a record whose agent had not named its session yet', () => {
     const session = { send: (text: string) => given.push(text), notice: () => undefined, adoptQueue: (queue: Parameters<ContinuityDeps['interrupted']>[2]['delivery']['queue']) => given.push({ texts: queue.items.map((item) => item.text), paused: queue.paused }) }
     const deps = {
       projects: () => [PROJECT],
-      liveFile: () => 'live-sessions.json',
-      readFile: () => Promise.resolve(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: records })),
+      before: () => records,
       transcript: vi.fn(() => Promise.resolve(null)),
       previous: vi.fn(() => Promise.resolve(null)),
       exited: () => Promise.resolve(true),
@@ -293,8 +292,7 @@ describe('the queue of an Orchestrator that does not go on (audit-2026-12-21 tic
     const hold = vi.fn<NonNullable<ContinuityDeps['hold']>>()
     const made = new Continuity({
       projects: () => [PROJECT],
-      liveFile: () => 'live-sessions.json',
-      readFile: () => Promise.resolve(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] })),
+      before: () => [record],
       transcript: () => Promise.resolve(null),
       previous: () => Promise.resolve(state.elsewhere === true ? { pid: 77, orphan: false } : null),
       exited: () => Promise.resolve(true),

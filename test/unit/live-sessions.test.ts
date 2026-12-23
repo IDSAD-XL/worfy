@@ -7,7 +7,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LiveSessions, TOUCH_MS, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
+import { LiveSessions, TOUCH_MS, withUndecided, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
@@ -305,6 +305,130 @@ describe('the queue Start now puts aside (worfy-polish ticket 302)', () => {
   })
 })
 
+describe('what the run before left, until it is decided on (worfy-polish ticket 332)', () => {
+  const leave = (sessions: readonly LiveSession[]): void => writeFileSync(fileOf(), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions }))
+  const other: LiveSession = { ...record, nodeId: 'node-2' }
+  /** A Session Node of this run in a turn: the watcher writes the file. */
+  const works = ({ registry, live }: ReturnType<typeof watcher>, nodeId = 'node-9'): void => {
+    registry.sessions.set('s9', { sdkId: 'sdk-9', unattended: false })
+    live.node(nodeView('s9', nodeId))
+    registry.state('s9', 'busy')
+  }
+  const nodes = (): string[] => recordsOf().map((each) => each.nodeId)
+
+  it('is read before the first write, stays through the writes, and goes as each record is decided on', async () => {
+    leave([record, other])
+    const made = watcher()
+    works(made)
+    await made.live.settled()
+    expect(recordsOf().slice(0, 2)).toEqual([record, other])
+    expect(nodes()).toEqual(['node-1', 'node-2', 'node-9'])
+    expect(made.live.before('p1')).toEqual([record, other])
+    // One that went on goes at once; one that did not, with the next write.
+    made.live.release('p1', 'node-1')
+    await made.live.settled()
+    expect(nodes()).toEqual(['node-2', 'node-9'])
+    made.live.decided('p1', 'node-2')
+    await made.live.settled()
+    expect(nodes()).toEqual(['node-2', 'node-9'])
+    made.registry.queue('s9', ['next'])
+    await made.live.settled()
+    expect(nodes()).toEqual(['node-9'])
+    expect(made.live.before('p1')).toEqual([])
+  })
+
+  it('the last one went on and nothing else is recorded: the file is written empty, for the next start not to do it again', async () => {
+    leave([record])
+    const { live } = watcher()
+    expect(live.before('p1')).toEqual([record])
+    live.release('p1', 'node-1')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it('counts a continuation before its Session has a record of its own, with those before it', async () => {
+    leave([{ ...record, continuedAt: [10] }, other])
+    const { live } = watcher()
+    live.before('p1')
+    live.noteContinued('node-1', 10)
+    live.noteContinued('node-1', 900)
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, continuedAt: [10, 900] }, other])
+  })
+
+  it('held for the pause, it stands in the file once', async () => {
+    leave([record, other])
+    const { live } = watcher()
+    live.hold('p1', record)
+    await live.settled()
+    expect(recordsOf()).toEqual([other, { ...record, paused: true }].sort((a, b) => (a.nodeId < b.nodeId ? -1 : 1)))
+    live.release('p1', 'node-1')
+    await live.settled()
+    expect(recordsOf()).toEqual([other])
+  })
+
+  it('a file that cannot be read leaves nothing, and a Project that is not in the list is asked for again', () => {
+    mkdirSync(fileOf())
+    expect(watcher().live.before('p1')).toEqual([])
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'), expect.anything())
+
+    let listed = false
+    mkdirSync(join(dir, 'p2'))
+    writeFileSync(fileOf('p2'), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] }))
+    const live = new LiveSessions({
+      observe: () => () => undefined,
+      observeInput: () => () => undefined,
+      session: () => null,
+      dirOf: (projectId) => {
+        if (!listed) throw new Error('not in the list')
+        return join(dir, projectId)
+      },
+    })
+    expect(live.before('p2')).toEqual([])
+    listed = true
+    expect(live.before('p2')).toEqual([record])
+  })
+
+  describe('its Node works again: one record of a turn', () => {
+    const texts = (each: LiveSession | undefined): string[] => (each?.queue.items ?? []).map((item) => item.text)
+    const queue = (held: boolean, ...items: string[]): LiveSession['queue'] => ({ items: items.map((text) => ({ text, files: [], images: [] })), held })
+    const cutOff: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator', queue: queue(false, 'old'), continuedAt: [5] }
+    const own: LiveSession = { ...cutOff, state: 'idle', queue: queue(false, 'new'), lastEventAt: 9_000, continuedAt: [5, 8] }
+
+    it('the same session: the turn cut off with its age while none of its own runs, the older queue first', () => {
+      expect(withUndecided([cutOff], [own])).toEqual([{ ...own, state: 'busy', lastEventAt: 1_000, queue: queue(false, 'old', 'new') }])
+      expect(withUndecided([cutOff], [{ ...own, state: 'busy' }])).toEqual([{ ...own, state: 'busy', queue: queue(false, 'old', 'new') }])
+      expect(withUndecided([{ ...cutOff, paused: true }], [own])).toMatchObject([{ state: 'busy', paused: true }])
+      // Its agent has not named the session yet.
+      expect(withUndecided([cutOff], [{ ...own, vendorSessionId: null }])).toMatchObject([{ vendorSessionId: cutOff.vendorSessionId, state: 'busy' }])
+    })
+
+    it('a queue held on either side is held, and one that waited since a restart before comes first', () => {
+      expect(withUndecided([{ ...cutOff, queue: queue(true, 'old') }], [own])).toMatchObject([{ queue: queue(true, 'old', 'new') }])
+      expect(withUndecided([cutOff], [{ ...own, queue: queue(true, 'new') }])).toMatchObject([{ queue: queue(true, 'old', 'new') }])
+      expect(withUndecided([cutOff, { ...cutOff, state: 'idle', paused: true, queue: queue(true, 'oldest') }], [own])).toMatchObject([{ state: 'busy', queue: queue(true, 'oldest', 'old', 'new') }])
+    })
+
+    it('another session, or the record of a Run: its own state, and the queue of before held', () => {
+      expect(withUndecided([cutOff], [{ ...own, vendorSessionId: 'other' }])).toEqual([{ ...own, vendorSessionId: 'other', queue: queue(true, 'old', 'new') }])
+      expect(withUndecided([{ ...cutOff, runId: RUN }], [own])).toEqual([{ ...own, queue: queue(true, 'old', 'new') }])
+      expect(withUndecided([{ ...cutOff, queue: queue(false) }], [{ ...own, vendorSessionId: 'other' }])).toEqual([{ ...own, vendorSessionId: 'other' }])
+    })
+
+    it('a Run has the Orchestrator: its record alone, and the queue of before in one apart, with what Start now put aside behind it', () => {
+      const run: LiveSession = { ...own, state: 'busy', runId: RUN, vendorSessionId: 'wave', queue: queue(false) }
+      const aside: LiveSession = { ...own, paused: true, queue: queue(true, 'aside') }
+      const [first, apart, ...rest] = withUndecided([cutOff], [run, aside])
+      expect(first).toEqual(run)
+      expect(apart).toMatchObject({ runId: null, state: 'idle', paused: true, queue: { held: true } })
+      expect(texts(apart)).toEqual(['old', 'aside'])
+      expect(rest).toEqual([])
+      expect(withUndecided([cutOff], [aside]).map(texts)).toEqual([['old', 'aside']])
+      expect(withUndecided([{ ...cutOff, queue: queue(false) }], [run])).toEqual([run])
+    })
+  })
+})
+
 describe('LiveSessions', () => {
   it('a Session Node in a turn with a queue gets a record; idle with an empty queue, it goes', async () => {
     const { registry, live } = watcher()
@@ -448,12 +572,13 @@ describe('LiveSessions', () => {
     registry.queue('pending-run', [])
     await live.settled()
     expect(readFileSync(fileOf(), 'utf8')).toBe(before)
-    // A person's Session of this launch writes the file: the run's Session is not among its records either.
+    // A person's Session of this launch writes the file: the run's Session is not among its records either. The one of the
+    // launch before is, until continuity.ts decides on it (worfy-polish ticket 332).
     registry.sessions.set('s2', { sdkId: 'sdk-2', unattended: false })
     live.node(nodeView('s2', 'node-2'))
     registry.state('s2', 'busy')
     await live.settled()
-    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-2'])
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-2'])
   })
 
   it('a resumed Session keeps its record through its rename, and a late view with its old id', async () => {
