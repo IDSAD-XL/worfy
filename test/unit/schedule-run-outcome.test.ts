@@ -302,6 +302,13 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
   })
 
+  it('so is a later turn a task ended in, with a request answered after that', () => {
+    const watch = new RunWatch('Claude Code')
+    for (const event of [tasks('t1'), result(), state('idle'), state('busy'), tasks(), state('needs_permission'), state('busy')]) watch.take(event)
+    expect(watch.take(result())).toEqual([])
+    expect(watch.turnDue).toBe(true)
+  })
+
   it('a turn that only started tasks waits for them, and one that ends some of them waits for the rest', () => {
     const watch = new RunWatch('Claude Code')
     for (const event of [tasks('t1'), tasks('t1', 't2'), tasks('t2')]) watch.take(event)
@@ -748,6 +755,17 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect(h.runs.running(SCHEDULE_ID)).toBe(true)
     h.session.emit(result({ isError: true, error: 'API Error: 500' }))
     expect((await ended).outcome).toEqual({ kind: 'error', reason: 'API Error: 500' })
+  })
+
+  it('each turn a task ended in has the whole TASKS_GRACE_MS after it, not what an earlier wait left', async () => {
+    const { h, ended } = await waiting()
+    h.session.emit(tasks())
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS - 1)
+    for (const event of [state('busy'), tasks('t2'), tasks(), result(), state('idle')]) h.session.emit(event)
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS - 1)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await ended).outcome).toEqual({ kind: 'done' })
   })
 
   it('the limit reached in the grace is Timed out: the grace ends nothing after it', async () => {

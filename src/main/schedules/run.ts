@@ -30,9 +30,8 @@
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree, with its
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
-//   Resume — and a clean
-//   worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any other stays,
-//   «worktree kept». A branch with commits is never deleted.
+//   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any
+//   other stays, «worktree kept». A branch with commits is never deleted.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -336,8 +335,9 @@ const PARK_SLACK_MS = 1_000
  * The outcome of a run from the events of its Session: the end of the turn is Done; a request in park, a failed
  * sign-in or Limits that ran out need a person at once (the signal) and make the end Needs you; an error is Error. While
  * background tasks live, or once one ended in the turn, its end is kept, not judged: the next turn's end takes its place,
- * or noTurnCame() ends the run by it. A turn that was interrupted, and a message of a person, make the end Needs you: the Session is theirs.
- * worfy's own Interrupt (Timed out) and its quit never come here (ScheduledRuns.event). Nothing counts after the end.
+ * or noTurnCame() ends the run by it. A turn that was interrupted, and a message of a person, make the end Needs you: the
+ * Session is theirs. worfy's own Interrupt (Timed out) and its quit never come here (ScheduledRuns.event). Nothing counts
+ * after the end.
  */
 export class RunWatch {
   private ended = false
