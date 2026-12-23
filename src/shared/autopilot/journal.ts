@@ -277,10 +277,12 @@
 //                                    `quota` hit at once, with no wait. A reason of another value
 //                                    reads as none, the line stays. Lines written before ticket 38
 //                                    have neither field
-//   waiting-until  until, far?       the run sleeps until this ISO time; far: `true` for a wait for the
-//                                    Limits past 24 h from its first refusal, which only Auto-continue
+//   waiting-until  until, window?,   the run sleeps until this ISO time; window: in a wait for the
+//                  far?              Limits, the window it waits for, also when the refusal
+//                                    (limits-hit) named none; far: `true` for a wait for the
+//                                    Limits more than 24 h long, which only Auto-continue
 //                                    keeps (worfy-retry ticket 05): switched off, the run stops. Lines
-//                                    written before worfy-polish ticket 315 have none
+//                                    written before worfy-polish ticket 315 have neither
 //   resumed                          the run continues after a wait
 //   turn-retry     attempt, of,      a turn of the run's Orchestrator ended with a temporary API
 //                  error, message,   error and Auto-continue is on (worfy-retry ticket 04): the
@@ -351,7 +353,10 @@
 //                                    (worfy-polish ticket 315): such a run is not continued.
 //                                    reason: `user-stop`; wave and tickets as in wave-started, but in
 //                                    the gate queue's turn the run's last Wave (0 before the first) and no
-//                                    Tickets; inWork: the Tickets of the Wave in work at the Stop
+//                                    Tickets; inWork: the Tickets of the Wave in work at the Stop.
+//                                    So since ticket 315 also a Stop between Waves, before the last reads
+//                                    of the run's end, with the reason of the run-stopped to come; and
+//                                    Cancel of a wait (`limits-timeout`, `turn-error`). One per run
 //   gate-queue     text              the run had no Wave to send (it was to stop with `no-ready-wave`
 //                                    or `blocked-tickets`, or `waits-owner` since worfy-autopilot-queue
 //                                    ticket 21) on the machine with the role `serve` of
@@ -383,6 +388,10 @@
 //                                    (worfy-flight-recorder ticket 21), the first 1000
 //                                    characters of the Orchestrator's last answer in the turns of
 //                                    the Wave, none when no Wave was sent (ADR-0033)
+//                  cutAt?            cutAt: the time of the line before, when a person had stopped the
+//                                    run, a crash cut it off and the next start of worfy wrote this
+//                                    line (worfy-polish ticket 315): the run was over then, and the Run
+//                                    history ends it there (parseJournal of journal-walk.mjs)
 //                  actual?           actual: the share of the week the run's Waves took
 //                                    (worfy-resource-planner ticket 07): {share, waves, counted};
 //                                    share: the sum of the growth of the 7-day share over each Wave
@@ -707,7 +716,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('start-window', { reason: z.enum(WINDOW_WAIT_REASONS), until: isoTime, text, durationP90Ms: z.number().int().nonnegative().optional() }),
   event('budget-stop', { cause: z.enum(BUDGET_CAUSES), share: z.number().nonnegative(), used: z.number().nonnegative(), need: z.number().nonnegative(), until: isoTime, text }),
   event('limits-hit', { window: z.string().min(1).nullable(), resetsAt: isoTime.nullable(), reason: z.enum(LIMITS_HIT_REASONS).optional().catch(undefined), message: z.string().max(LAST_TEXT_MAX).optional() }),
-  event('waiting-until', { until: isoTime, far: z.literal(true).optional().catch(undefined) }),
+  event('waiting-until', { until: isoTime, window: text.optional().catch(undefined), far: z.literal(true).optional().catch(undefined) }),
   event('resumed', {}),
   event('turn-retry', { attempt: z.number().int().positive(), of: z.number().int().positive(), error: text, message: z.string().max(RETRY_MESSAGE_MAX), until: isoTime }),
   event('retry-refused', { reason: z.enum(RETRY_REFUSED_REASONS), actions: z.array(text.max(COMMAND_MAX)).optional() }),
@@ -730,7 +739,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text) }),
   event('gate-queue', { text }),
   event('gate-queue-finished', {}),
-  event('run-stopped', { reason: text, tasks: tasks.optional(), tickets: z.array(text).optional(), lastText: z.string().max(LAST_TEXT_MAX).optional(), actual, message: z.string().max(LAST_TEXT_MAX).optional() }),
+  event('run-stopped', { reason: text, tasks: tasks.optional(), tickets: z.array(text).optional(), lastText: z.string().max(LAST_TEXT_MAX).optional(), actual, message: z.string().max(LAST_TEXT_MAX).optional(), cutAt: isoTime.optional().catch(undefined) }),
   event('orchestrator-returned', { tasks: tasks.optional() }),
   event('tasks-killed', { reason: text, tasks }),
   event('run-suspended', {

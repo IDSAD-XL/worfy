@@ -955,7 +955,7 @@ describe('the graceful Stop: no new Ticket, the ones in work finish (worfy-week 
     expect(s.removed).toEqual(['queued-2'])
     expect(s.sent).toEqual([])
     expect(s.halts).toBe(0)
-    expect(s.journal.map((line) => line.kind)).toEqual(['wave-started', 'wave-finished', 'wave-started', 'ticket-status', 'ticket-status', 'run-stopped'])
+    expect(s.journal.map((line) => line.kind)).toEqual(['wave-started', 'wave-finished', 'wave-started', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
   })
 })
 
@@ -988,7 +988,7 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(answer).toMatchObject({ status: 'stopped', reason: 'user-stop', stopping: false })
     expect(s.resumes).toHaveLength(1)
     expect(s.sent).toEqual([])
-    expect(kindsOnly(s)).toEqual(['wave-started', 'wave-finished', 'ticket-status', 'ticket-status', 'run-stopped'])
+    expect(kindsOnly(s)).toEqual(['wave-started', 'wave-finished', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
   })
 
   it('the state says stopping from the click on, while the step for it still waits', async () => {
@@ -1023,7 +1023,7 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(answer).toMatchObject({ status: 'stopped', reason: 'user-stop' })
     expect(s.resumes).toHaveLength(1)
     // The watch's read journals the merges of 01 and 02 (worfy-flight-recorder ticket 11).
-    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'ticket-status', 'wave-finished', 'run-stopped'])
+    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'ticket-status', 'wave-finished', 'run-stopping', 'run-stopped'])
   })
 
   it('Stop before the workflow change while settling: stops at once, the change finds the run stopped', async () => {
@@ -1040,7 +1040,7 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(await answer).toMatchObject({ status: 'stopped', reason: 'user-stop' })
     await settle()
     expect(s.resumes).toHaveLength(1)
-    expect(kindsOnly(s)).toEqual(['wave-started', 'ticket-status', 'ticket-status', 'run-stopped'])
+    expect(kindsOnly(s)).toEqual(['wave-started', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
   })
 
   it('Stop while "Run wave" is on its way: the Wave goes out stopping, and STOP_TEXT follows it once', async () => {
@@ -1080,7 +1080,7 @@ describe('the click on Stop is noted at once: no Wave goes after it (worfy-week 
     expect(await answer).toMatchObject({ status: 'stopped', reason: 'user-stop', wave: 0 })
     expect(s.resumes).toEqual([])
     expect(s.sent).toEqual([])
-    expect(kindsOnly(s)).toEqual(['run-stopped'])
+    expect(kindsOnly(s)).toEqual(['run-stopping', 'run-stopped'])
   })
 
   it('Force stop right after a Stop whose step still waits: the run ends once, no Wave, no STOP_TEXT', async () => {
@@ -1629,7 +1629,7 @@ describe('the gate queue before the run stops for want of a Wave (worfy-windows 
     await s.autopilot.start(PROJECT, EPIC)
     await settle()
     expect(s.sent).toEqual([])
-    expect(lines(s)).toEqual([{ kind: 'run-stopped', reason: 'no-ready-wave' }])
+    expect(lines(s)).toEqual([{ kind: 'run-stopping', reason: 'no-ready-wave' }, { kind: 'run-stopped', reason: 'no-ready-wave' }])
   })
 
   it('a Force stop while the role and the template are read: no gate-queue, the template is not sent', async () => {

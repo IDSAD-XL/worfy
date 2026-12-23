@@ -947,7 +947,7 @@ describe('the budget of the Limits before a Wave (worfy-throughput ticket 41)', 
     await tick()
     expect(h.messages()).toEqual([WAVE_1])
     const events = await h.journal()
-    expect(events.map((event) => event.kind)).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'ticket-status', 'ticket-status', 'run-stopped'])
+    expect(events.map((event) => event.kind)).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
     expect(events.filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'user-stop' }])
     expect(events.at(-1)).not.toHaveProperty('tickets')
     expect(h.power).toEqual(['start', 'stop'])
@@ -988,7 +988,7 @@ describe('the budget of the Limits before a Wave (worfy-throughput ticket 41)', 
     await answer
     expect(h.messages()).toEqual([WAVE_1])
     const events = await h.journal()
-    expect(events.map((event) => event.kind)).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'ticket-status', 'ticket-status', 'run-stopped'])
+    expect(events.map((event) => event.kind)).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'run-stopping', 'ticket-status', 'ticket-status', 'run-stopped'])
     expect(events.at(-1)).toMatchObject({ reason: 'user-stop' })
   })
 
@@ -1290,7 +1290,7 @@ describe('the Run mode at the boundary of a Wave (worfy-resource-planner ticket 
     timer.fire()
     await tick()
     expect(h.messages()).toEqual([])
-    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'start-window', 'waiting-until', 'run-stopped'])
+    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'start-window', 'waiting-until', 'run-stopping', 'run-stopped'])
     expect((await h.journal()).at(-1)).toMatchObject({ kind: 'run-stopped', reason: 'user-stop' })
     expect(h.power).toEqual(['start', 'stop'])
   })
@@ -1331,7 +1331,7 @@ describe('the Run mode at the boundary of a Wave (worfy-resource-planner ticket 
     await until(() => h.state().status === 'stopped', 'the run to stop')
     await answer
     expect(h.messages()).toEqual([])
-    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'start-window', 'waiting-until', 'resumed', 'run-stopped'])
+    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'start-window', 'waiting-until', 'resumed', 'run-stopping', 'run-stopped'])
     expect((await h.journal()).at(-1)).toMatchObject({ reason: 'user-stop' })
   })
 

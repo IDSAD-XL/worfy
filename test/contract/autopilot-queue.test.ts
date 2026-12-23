@@ -1136,7 +1136,7 @@ describe('the queue of a run over stand-ins', () => {
     await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
     await s.stopped()
     expect(s.out.waves.map((wave) => wave.epic)).toEqual(['alpha'])
-    expect(s.said().slice(-2)).toEqual(['epic-finished alpha done', 'run-stopped alpha no-ready-wave'])
+    expect(s.said().slice(-3)).toEqual(['epic-finished alpha done', 'run-stopping alpha', 'run-stopped alpha no-ready-wave'])
   })
 
   /**

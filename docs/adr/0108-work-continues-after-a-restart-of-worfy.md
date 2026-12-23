@@ -141,3 +141,13 @@
   `live-sessions.json` и строка scheduled run получают те же необязательные поля. Продолжение после перезапуска идёт под
   аккаунтом из записи Session: он в `SessionLaunch.account` и доходит до каждого процесса Session. Scheduled run, чей
   аккаунт не совпал с аккаунтом Project-а, не продолжается (отказ Resume `account`) и получает исход Interrupted.
+- **2026-12-23 — Run, который остановил человек, не продолжается** (`worfy-polish` 315). Пункт 6 уточнён: Run с
+  `run-stopping` или `run-stopped` в журнале после перезапуска дальше не идёт. Есть `run-stopping` и нет `run-stopped` (crash
+  или выход прежней сборки, которая писала `run-suspended`) — старт приложения дописывает `run-stopped` с причиной этой
+  строки и с `cutAt`, временем последней строки до обрыва: в нём Run history кончает Run. Правило часа, cap 2, пауза
+  Project-а и лимит Run-ов на это не влияют, решать человеку нечего; не удалось записать — Run остаётся оборванным с
+  ошибкой, следующий старт пробует снова. `run-continued` снимает прежний `run-stopping`: Run, который прежняя сборка всё же
+  продолжила, считается идущим. Ещё два уточнения того же пункта: правки очереди, которые ждали конца Wave, переживают
+  перезапуск ([ADR-0100](0100-run-epic-queue.md)), а ожидание Limits идёт дальше целиком, с keep-awake дальнего ожидания и с
+  выключателем Auto-continue. Сторона Stop — [ADR-0051](0051-autopilot-graceful-stop-force-stop-in-menu.md). Код:
+  `src/shared/autopilot/checkpoint.ts`, `src/main/autopilot/run.ts` (`endAsked`, `endStopped`).

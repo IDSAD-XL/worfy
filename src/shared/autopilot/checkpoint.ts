@@ -18,6 +18,7 @@
 //   a retry-refused and run-stopped close it. A suspension does not: the wait goes on after a
 //   restart until its until. `far`: a Limits wait past MAX_WAIT_MS, which only Auto-continue keeps
 //   (LimitsWait.far), as its waiting-until says; from its times in a journal before worfy-polish ticket 315.
+//   `window`: the window that line names.
 // - The retry: the last turn-retry's attempt and ceiling since the Wave's start.
 // - The ladder of stuck Tickets (worfy-stuck-agents tickets 01, 05): per Ticket of the Run, its
 //   ticket-continued lines and whether it was set aside (ticket-set-aside).
@@ -82,7 +83,7 @@ export interface RunCheckpoint {
   /** The Tickets of that Wave still in work; none once it finished. */
   inWork: string[]
   /** The wait the Run is in; null when none. */
-  waiting: { kind: RunWaitKind; until: string | null; far?: true } | null
+  waiting: { kind: RunWaitKind; until: string | null; window?: string; far?: true } | null
   /** The last turn-retry of the Wave: the attempt and the ceiling; null without one. */
   retry: { attempt: number; of: number } | null
   /** Per Ticket of the ladder, in order of its first line: its ticket-continued lines and whether it was set aside. */
@@ -127,8 +128,6 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let retry: RunCheckpoint['retry'] = null
   const ladder = new Map<string, RunCheckpoint['ladder'][number]>()
   let edits: RunCheckpoint['edits'] = { add: [], remove: [] }
-  /** When the Limits refused the turn the wait follows (ms). */
-  let hitAt = Number.NaN
   let stopping: string | null = null
   let stopped: RunCheckpoint['stopped'] = null
   let suspended: { after: ContinuedAfter; at: string } | null = null
@@ -154,6 +153,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         epic = event.epic
         wave = 0
         open = null
+        // The edits before it were made or are over: a build that did not know their line may have gone on (worfy-polish 315).
+        edits = { add: [], remove: [] }
         retry = null
         break
       case 'epic-finished':
@@ -190,7 +191,6 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'limits-hit':
         if (event.reason !== 'quota') waiting = { kind: 'limits', until: event.resetsAt }
-        hitAt = Date.parse(event.at)
         break
       case 'start-window':
         waiting = { kind: 'start-window', until: event.until }
@@ -204,8 +204,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'waiting-until': {
         const kind = waiting?.kind ?? 'limits'
-        const far = kind === 'limits' && (event.far === true || Date.parse(event.until) > hitAt + MAX_WAIT_MS)
-        waiting = { kind, until: event.until, ...(far ? { far: true as const } : {}) }
+        const far = kind === 'limits' && (event.far === true || Date.parse(event.until) > Date.parse(event.at) + MAX_WAIT_MS)
+        waiting = { kind, until: event.until, ...(event.window === undefined ? {} : { window: event.window }), ...(far ? { far: true as const } : {}) }
         break
       }
       case 'resumed':

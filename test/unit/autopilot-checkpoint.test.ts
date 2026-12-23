@@ -241,14 +241,27 @@ describe('what a person asked before the restart (worfy-polish ticket 315)', () 
     expect(read(edited([], ['beta']), line('alpha', { kind: 'queue-changed', removed: ['beta'] }))).toMatchObject({ epics: ['alpha'], edits: { add: [], remove: [] } })
   })
 
+  it('the next Epic began: an edit from before it is over, though the build that went on did not know its line', () => {
+    const edited = line('alpha', { kind: 'queue-edited', add: [], remove: ['beta'] })
+    const moved = line('alpha', { kind: 'epic-finished', outcome: 'done' }) + line('beta', { kind: 'epic-started', index: 2, of: 2 })
+    expect(read(edited, suspended, continued, moved)).toMatchObject({ epic: 'beta', epics: ['alpha', 'beta'], edits: { add: [], remove: [] } })
+  })
+
+  it('the window of a wait for the Limits, as its waiting-until names it', () => {
+    expect(read(line('alpha', { kind: 'waiting-until', until: '2026-11-04T09:00:00.000Z', window: 'seven_day' }))?.waiting).toMatchObject({ window: 'seven_day' })
+  })
+
   it('a far wait for the Limits: by its line, and by its times in a journal of the version before', () => {
-    const hit = JSON.stringify({ at: '2026-11-04T08:00:00.000Z', run: QUEUE_RUN, project: 'worfy-1a2b3c4d', epic: 'alpha', kind: 'limits-hit', window: 'seven_day', resetsAt: null })
-    const until = (at: string, far?: true) => `${hit}\n${line('alpha', { kind: 'waiting-until', until: at, ...(far === undefined ? {} : { far }) })}`
+    const raw = (at: string, fields: Record<string, unknown>) => `${JSON.stringify({ at, run: QUEUE_RUN, project: 'worfy-1a2b3c4d', epic: 'alpha', ...fields })}\n`
+    const hit = raw('2026-11-04T08:00:00.000Z', { kind: 'limits-hit', window: 'seven_day', resetsAt: null })
+    const until = (at: string, far?: true, said = '2026-11-04T08:00:00.000Z') => hit + raw(said, { kind: 'waiting-until', until: at, ...(far === undefined ? {} : { far }) })
     expect(read(until('2026-11-05T08:00:00.000Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T08:00:00.000Z' })
     expect(read(until('2026-11-05T08:00:00.001Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T08:00:00.001Z', far: true })
     expect(read(until('2026-11-04T20:00:00.000Z', true), suspended, continued)?.waiting).toEqual({ kind: 'limits', until: '2026-11-04T20:00:00.000Z', far: true })
+    // Still used up after the wait, it waits once more: the time counts from that line, not from the refusal hours before.
+    expect(read(until('2026-11-05T09:00:00.000Z', undefined, '2026-11-04T18:00:00.000Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T09:00:00.000Z' })
     // Only the Limits' wait can be far: the wait for the Start window is not given up.
-    expect(read(`${hit}\n`, line('alpha', { kind: 'start-window', reason: 'outside', until: '2026-11-09T08:00:00.000Z', text: 'x' }), line('alpha', { kind: 'waiting-until', until: '2026-11-09T08:00:00.000Z' }))?.waiting).toEqual({ kind: 'start-window', until: '2026-11-09T08:00:00.000Z' })
+    expect(read(hit, line('alpha', { kind: 'start-window', reason: 'outside', until: '2026-11-09T08:00:00.000Z', text: 'x' }), line('alpha', { kind: 'waiting-until', until: '2026-11-09T08:00:00.000Z' }))?.waiting).toEqual({ kind: 'start-window', until: '2026-11-09T08:00:00.000Z' })
   })
 })
 

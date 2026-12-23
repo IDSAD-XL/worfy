@@ -50,7 +50,8 @@
 //   it, also from a step already under way. stop() answers as soon as the run is stopping or stopped.
 //   A quit before the run's end writes its `run-stopped` instead of `run-suspended`, also for a Force
 //   stop (endAsked); after a crash the next start does (endStopped): a run a person stopped never
-//   goes on after a restart (worfy-polish ticket 315).
+//   goes on after a restart (worfy-polish ticket 315). So with Cancel of a wait (cancelContinue). A stop
+//   between Waves journals `run-stopping` too, before the last reads of the end (noteStopping).
 // - Force stop (`user-force-stop`, worfy-week ticket 17, ADR-0050) does not wait: it halts the
 //   Orchestrator's Session (interrupts its turn, HALT_TURN_MS at most, and holds its queue) and
 //   gives the Orchestrator back at once; closing the old process kills its background tasks. The
@@ -961,6 +962,9 @@ export const cutOffWaits = (epic: string): string => `A Run of Epic ${epic} cut 
 const leftOutText = (epics: readonly string[], reasons: readonly string[]): string =>
   `Epic ${epics.join(', ')}, added to the queue before the restart, was left out: ${reasons.join('; ')}`
 
+/** Whether the run has stopped, or the quit has suspended it: asked after an await, for which TypeScript keeps an older phase. */
+const endedMeanwhile = (run: Run): boolean => run.cycle.phase === 'stopped' || run.cycle.suspended === true
+
 /** The words of the wait a continued Run goes on with (Autopilot.waitRestored). */
 function restoredWaitText(until: number): string {
   const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(until)
@@ -1077,6 +1081,13 @@ class Run {
   stopRequested = false
   /** Set at the click on Force stop (Autopilot.forceStop), before its step runs: a quit meanwhile ends the run with it (endAsked). */
   forceRequested = false
+  /**
+   * Set at the click on Cancel of a wait (Autopilot.cancelContinue), before its step runs: the reason the run then stops
+   * with. A quit meanwhile ends the run with it (endAsked). Null when nothing was cancelled.
+   */
+  cancelRequested: 'limits-timeout' | 'turn-error' | null = null
+  /** Its `run-stopping` is in the journal, or on its way there: one per Stop (Autopilot.noteStopping). */
+  stoppingNoted = false
   /** Settles when `stopRequested` is set. */
   readonly stopAsked: Promise<void>
   private stopAskedDone!: () => void
@@ -1153,7 +1164,7 @@ class Run {
    * again, why (`reason`: the window's), the reason in words and the cancel of its timer; null
    * otherwise.
    */
-  boundary: { id: number; until: number; cause: BoundaryCause; reason?: WindowWaitReason; text: string; cancel: () => void; restored?: true } | null = null
+  boundary: { id: number; until: number; cause: BoundaryCause; reason?: WindowWaitReason; text: string; cancel: () => void; restored?: true; before?: string } | null = null
   /** The id of the last wait before a Wave: a timer of an earlier one sends no Wave. */
   boundaryIds = 0
   /** The Run mode (worfy-resource-planner ticket 05): set at the start, the same for every Wave. */
@@ -1185,6 +1196,8 @@ class Run {
   index = 0
   /** How each Epic of the queue the run has left ended (epic-finished); an Epic removed leaves the queue instead. */
   readonly outcomes = new Map<string, Exclude<EpicFinish, 'removed'>>()
+  /** The journal's last `queue-edited` still names an edit (Autopilot.journalEdits, applyEdits). */
+  editsJournaled = false
   /** Edits of the queue made during a Wave, applied at its end (applyEdits). */
   edits: { add: string[]; remove: string[] } = { add: [], remove: [] }
   /** Waves sent over the whole run, all its Epics: every Wave after the first goes to a new SDK session. */
@@ -1541,6 +1554,8 @@ export class Autopilot {
     await this.journalHarness(run)
     // The forecast is the start's: a continued Run has its own in its journal (worfy-continuity ticket 06).
     if (run.continuedFrom === null) await this.journalForecast(run, model.tickets)
+    // A Stop of a continued Run while those lines were written: its end lets go of what it held, so nothing more is taken.
+    if (endedMeanwhile(run)) return false
     run.awake = this.deps.keepAwake()
     run.awake.start()
     this.subscribe(run)
@@ -1831,8 +1846,15 @@ export class Autopilot {
     // Between Waves — waiting for the Orchestrator, the budget or the Start window, or a continued run for the Limits
     // before its first Wave — the change is made now. During a Wave the journal keeps what waits, over a restart too.
     if (run.wait !== null || run.boundary !== null || run.cycle.phase === 'starting') await this.applyEdits(run)
-    else await this.write(run, { kind: 'queue-edited', add: [...run.edits.add], remove: [...run.edits.remove] })
+    else await this.journalEdits(run)
     return null
+  }
+
+  /** `queue-edited`: every edit that waits now, none once the last is gone. */
+  private async journalEdits(run: Run): Promise<void> {
+    const { add, remove } = run.edits
+    run.editsJournaled = add.length + remove.length > 0
+    await this.write(run, { kind: 'queue-edited', add: [...add], remove: [...remove] })
   }
 
   /** A fresh read of the workflow model, or the refusal in words when it cannot be read. */
@@ -1852,7 +1874,12 @@ export class Autopilot {
    */
   private async applyEdits(run: Run): Promise<void> {
     const { add, remove } = run.edits
-    if (add.length === 0 && remove.length === 0) return
+    if (add.length === 0 && remove.length === 0) {
+      // The last one was taken back, or left out: the journal is not to give it to the next continuation.
+      if (run.editsJournaled) await this.journalEdits(run)
+      return
+    }
+    run.editsJournaled = false
     run.edits = { add: [], remove: [] }
     run.queue = [...run.queue.filter((epic) => !remove.includes(epic)), ...add]
     await this.write(run, { kind: 'queue-changed', ...(add.length === 0 ? {} : { added: add }), ...(remove.length === 0 ? {} : { removed: remove }) })
@@ -2070,7 +2097,9 @@ export class Autopilot {
         await this.feed(run, { type: 'stop', reason: 'user-stop' })
         return
       }
-      await this.feed(run, { type: 'graceful-stop', tickets: await this.freshTickets(run) })
+      // Before a Wave, or after its turn, the run ends now, whatever its Tickets say: no read holds `run-stopping` up.
+      const underWay = run.cycle.phase !== 'starting' && run.cycle.phase !== 'settling'
+      await this.feed(run, { type: 'graceful-stop', tickets: underWay ? await this.freshTickets(run) : [] })
     })
     if (run.cycle.phase === 'stopped') await run.ended
     return this.state(projectId)
@@ -2120,19 +2149,30 @@ export class Autopilot {
     const run = this.runs.get(projectId)
     if (run === undefined) return false
     let waited = false
+    // Noted at once, as a Stop is: the quit may come before the step below.
+    const asked = run.limits?.until != null ? 'limits-timeout' : run.retry?.until != null ? 'turn-error' : null
+    if (asked !== null && run.running && !this.quitting) run.cancelRequested = asked
     await run.enqueue(async () => {
       if (run.cycle.phase === 'stopped') return
       const limits = run.limits
       if (limits !== null && limits.until !== null) {
         waited = true
+        run.cancelRequested = 'limits-timeout'
+        await this.noteStopping(run, 'limits-timeout')
         limits.cancel()
         run.message = 'The wait for the Limits reset was cancelled'
         await this.feed(run, { type: 'stop', reason: 'limits-timeout' })
         return
       }
       const retry = run.retry
-      if (retry === null || retry.until === null) return
+      if (retry === null || retry.until === null) {
+        // The wait ended by itself before the step: nothing was cancelled.
+        if (!this.quitting) run.cancelRequested = null
+        return
+      }
       waited = true
+      run.cancelRequested = 'turn-error'
+      await this.noteStopping(run, 'turn-error')
       await this.retryDropped(run, retry)
     })
     return waited
@@ -2309,7 +2349,8 @@ export class Autopilot {
   private async endStopped(projectId: string, cut: CutOffRun, reason: string): Promise<void> {
     try {
       const journal = await this.reopen(cut.checkpoint.run)
-      await journal.append({ kind: 'run-stopped', reason }, cut.checkpoint.epic)
+      // It was over with the app, maybe days ago: the Run history ends it at the last line before this one.
+      await journal.append({ kind: 'run-stopped', reason, cutAt: cut.events.at(-1)?.at }, cut.checkpoint.epic)
     } catch (error) {
       this.leaveCutOff(projectId, cut, `Autopilot was stopped before the restart, but its stop could not be written: ${messageOf(error)}`)
       return
@@ -2577,6 +2618,7 @@ export class Autopilot {
       // An Epic a person added that the Project has no more holds nothing up: the Run goes on without it, and says so.
       const gone = edits.add.flatMap((epic) => startRefusal(model, epic) ?? [])
       run.edits = { add: edits.add.filter((epic) => startRefusal(model, epic) === null), remove: [...edits.remove] }
+      run.editsJournaled = edits.add.length + edits.remove.length > 0
       if (gone.length > 0) run.message = leftOutText(edits.add.filter((epic) => !run.edits.add.includes(epic)), gone)
       // The Orchestrator's session of the cut-off Wave is gone with the app: the next Wave starts a new one, with
       // wave-brief, as every Wave after a run's first does (worfy-throughput ticket 52).
@@ -2605,8 +2647,7 @@ export class Autopilot {
         for (const fields of continuedStatuses(run, cut.events, model.tickets)) await this.write(run, fields)
         for (const mark of added) await this.write(run, { kind: 'unknown-side-effects', ticket: ticketNumber(mark.ticket), actions: [...mark.actions] }, mark.epic)
         // The cut-off Wave is over: the changes of the queue that waited for its end are made now (worfy-polish ticket 315).
-        if (run.edits.add.length + run.edits.remove.length > 0) await this.applyEdits(run)
-        else if (gone.length > 0) await this.write(run, { kind: 'queue-edited', add: [], remove: [] })
+        await this.applyEdits(run)
         return await this.takeOrWait(run, model, { override: false, autoApproval })
       } catch (error) {
         await this.refuse(run, error)
@@ -2636,12 +2677,18 @@ export class Autopilot {
       view = await this.deps.orchestrators.setUnattended(projectId, true, this.runLaunchApproval(projectId))
     } catch (error) {
       const late = this.deps.orchestrators.busy?.(projectId) ?? null
-      if (late !== null && !this.quitting) {
+      if (late !== null && !this.quitting && !endedMeanwhile(run)) {
         deactivate()
         await this.waitForOrchestrator(run, late, facts)
         return this.snapshot(run)
       }
       await this.refuse(run, error)
+      return this.state(projectId)
+    }
+    // A Stop or the quit while the Orchestrator opened has ended the run, which had not taken it: a person gets it back.
+    // The quit closes it with every Session.
+    if (endedMeanwhile(run)) {
+      if (!this.quitting) await this.giveBackUntaken(projectId)
       return this.state(projectId)
     }
     run.taken = true
@@ -2658,6 +2705,15 @@ export class Autopilot {
     this.publish(projectId)
     void run.enqueue(() => this.go(run, model.tickets))
     return this.snapshot(run)
+  }
+
+  /** The Orchestrator a run asked for and never took (takeOrWait) goes back to a person. */
+  private async giveBackUntaken(projectId: string): Promise<void> {
+    try {
+      await this.deps.orchestrators.setUnattended(projectId, false)
+    } catch (error) {
+      console.warn(`[autopilot] ${projectId}: could not give the Orchestrator back`, error)
+    }
   }
 
   /**
@@ -2789,7 +2845,7 @@ export class Autopilot {
     if (run.cycle.phase !== 'starting' || run.cycle.suspended === true) return
     const until = wait === null || wait.until === null ? Number.NaN : Date.parse(wait.until)
     if (wait !== null && Number.isFinite(until) && until > this.now()) {
-      if (wait.kind === 'limits' && run.limits !== null) return this.limitsRestored(run, run.limits, until, wait.far === true)
+      if (wait.kind === 'limits' && run.limits !== null) return this.limitsRestored(run, run.limits, until, wait)
       this.waitRestored(run, restoredCause(wait.kind), until)
       return
     }
@@ -2801,8 +2857,9 @@ export class Autopilot {
    * began — keep-awake let go while it is far, the countdown, Auto-continue turned off, also while the app was closed.
    * The cycle stays `starting`, and at `until` it starts (resume): the turn the Limits refused is gone with its Session.
    */
-  private async limitsRestored(run: Run, wait: LimitsWait, until: number, far: boolean): Promise<void> {
-    wait.restore(run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, far)
+  private async limitsRestored(run: Run, wait: LimitsWait, until: number, was: NonNullable<RunCheckpoint['waiting']>): Promise<void> {
+    // A journal of before the ticket has the window only as the refusal named it.
+    wait.restore(was.window ?? run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, was.far === true)
     this.sleepUntil(run, wait, until)
     await this.farWaitDropped(run)
   }
@@ -2815,8 +2872,10 @@ export class Autopilot {
     const limits = this.deps.limits
     const schedule = limits?.schedule ?? wallTimer(limits?.now ?? Date.now)
     const cancel = schedule(until, () => void run.enqueue(() => this.boundaryResume(run, id)))
-    const text = restoredWaitText(until)
-    run.boundary = { id, until, cause, text, cancel, restored: true }
+    // What the continuation said of the queue (leftOutText) stays beside the wait, and after it.
+    const before = run.message
+    const text = before === null ? restoredWaitText(until) : `${before}. ${restoredWaitText(until)}`
+    run.boundary = { id, until, cause, text, cancel, restored: true, ...(before === null ? {} : { before }) }
     run.message = text
     this.publish(run.projectId)
   }
@@ -2920,7 +2979,7 @@ export class Autopilot {
 
   /** Whether a person asked the run to stop, by Stop, Force stop or Cancel, whether or not its step has run. */
   private asksToStop(run: Run): boolean {
-    return run.stopRequested || run.forceRequested
+    return run.stopRequested || run.forceRequested || run.cancelRequested !== null
   }
 
   /**
@@ -2931,7 +2990,7 @@ export class Autopilot {
   private endAsked(run: Run): Promise<void> {
     const cycle = { ...run.cycle }
     delete cycle.suspended
-    const { state, effects } = step(cycle, { type: 'stop', reason: run.wait !== null ? 'start-cancelled' : run.forceRequested ? 'user-force-stop' : 'user-stop' })
+    const { state, effects } = step(cycle, { type: 'stop', reason: run.wait !== null ? 'start-cancelled' : run.forceRequested ? 'user-force-stop' : (run.cancelRequested ?? 'user-stop') })
     run.cycle = state
     const tickets = effects.find((effect) => effect.kind === 'stopped')?.tickets
     if (state.reason === 'user-force-stop') run.interrupted = tickets ?? []
@@ -3705,7 +3764,7 @@ export class Autopilot {
     if (boundary === null) return
     run.boundary = null
     boundary.cancel()
-    if (run.message === boundary.text) run.message = null
+    if (run.message === boundary.text) run.message = boundary.before ?? null
   }
 
   /** Sets the words of a Wave that goes without the check of its duration (`text`), or clears them (null). */
@@ -3908,7 +3967,7 @@ export class Autopilot {
 
   /** The run sleeps until `at` (`waiting-until`), then resumes (resume). */
   private async waitForLimits(run: Run, wait: LimitsWait, at: number): Promise<void> {
-    await this.write(run, { kind: 'waiting-until', until: new Date(at).toISOString(), ...(wait.far ? { far: true as const } : {}) })
+    await this.write(run, { kind: 'waiting-until', until: new Date(at).toISOString(), ...(wait.window === null ? {} : { window: wait.window }), ...(wait.far ? { far: true as const } : {}) })
     this.sleepUntil(run, wait, at)
   }
 
@@ -4041,7 +4100,7 @@ export class Autopilot {
       return
     }
     // In the gate queue's turn too, which has no Tickets: a crash before its end must not start that turn again.
-    await this.write(run, { kind: 'run-stopping', reason: 'user-stop', wave: effect.wave, tickets: effect.tickets.map(ticketNumber), inWork: effect.inWork.map(ticketNumber) })
+    await this.noteStopping(run, 'user-stop', effect)
     // Gone already with the continuation after a Limits wait (resume), or to go with it.
     if (run.stopSent || run.limits?.until != null || run.session === null) return
     try {
@@ -4051,6 +4110,17 @@ export class Autopilot {
       // The Session is gone: its own events end the run.
       console.warn(`[autopilot] ${run.projectId}: could not tell the Orchestrator to stop`, error)
     }
+  }
+
+  /**
+   * `run-stopping`, once per run: a person stopped it, and it is to end with `reason`. `wave`: the Wave the Stop came in;
+   * without one the run stops between Waves, and the line has no Tickets. A crash before its `run-stopped` then ends the
+   * run at the next start (endStopped) instead of going on.
+   */
+  private async noteStopping(run: Run, reason: AutopilotStopReason, wave?: { wave: number; tickets: number[]; inWork: number[] }): Promise<void> {
+    if (run.stoppingNoted) return
+    run.stoppingNoted = true
+    await this.write(run, { kind: 'run-stopping', reason, wave: wave?.wave ?? run.cycle.wave, tickets: (wave?.tickets ?? []).map(ticketNumber), inWork: (wave?.inWork ?? []).map(ticketNumber) })
   }
 
   /** Whether the current Wave waits in the Session's queue while the queue is held (after an Interrupt). */
@@ -4202,6 +4272,8 @@ export class Autopilot {
     this.leaveWait(run)
     this.dropQueued(run)
     if (run.taken && reason !== 'user-force-stop' && reason !== 'app-quit') {
+      // The reads below may take seconds, and a crash meanwhile must not start again a run a person stopped.
+      if (run.stopRequested || run.cancelRequested !== null) await this.noteStopping(run, reason)
       const [pulls, tickets] = await Promise.all([this.lastPrs(run), this.endRead(run, () => this.freshTickets(run), [])])
       await this.journalNarrow(run, pulls)
       for (const fields of statusChanges(run, tickets)) await this.write(run, fields)

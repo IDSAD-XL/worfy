@@ -94,6 +94,38 @@ async function endedOnce(h: FaultRun, autopilot: Autopilot, reason: string, text
   expect(autopilot.state(PROJECT).cutOff).toBeUndefined()
 }
 
+const runOf = <T>(h: FaultRun): T => [...(h.autopilot as unknown as { runs: Map<string, T> }).runs.values()][0]!
+
+/** The app is killed now: the journal keeps what is on the disk at this moment, and what the old app still writes is lost. */
+async function killed(h: FaultRun): Promise<void> {
+  const file = join(h.dataRoot, 'autopilot', journalFileName(h.journal(1)[0]!.run))
+  const text = readFileSync(file, 'utf8')
+  await leave(h)
+  await settled()
+  writeFileSync(file, text)
+}
+
+/** The last read of the PRs, which the end of a Run waits for, answers only at `answer`; `asked`: whether it has begun. */
+function endReads(h: FaultRun): { asked: () => boolean; answer: () => void } {
+  const waiting: (() => void)[] = []
+  vi.spyOn(h.prs!, 'read').mockImplementation(() => new Promise((done) => waiting.push(() => done({ pulls: [] } as never))))
+  return { asked: () => waiting.length > 0, answer: () => waiting.splice(0).forEach((done) => done()) }
+}
+
+/** The Orchestrator of the next continuation opens only once `open` is called. */
+function holdOrchestrator(h: FaultRun): { asked: () => boolean; open: () => void } {
+  const real = h.orchestrators.setUnattended.bind(h.orchestrators)
+  let release: () => void = () => undefined
+  let asked = false
+  const held = new Promise<void>((done) => (release = done))
+  vi.spyOn(h.orchestrators, 'setUnattended').mockImplementationOnce(async (...args) => {
+    asked = true
+    await held
+    return real(...args)
+  })
+  return { asked: () => asked, open: () => release() }
+}
+
 describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
   for (const how of ['quit', 'update', 'shutdown', 'crash'] as const) {
     it(`Stop during the Wave, then ${how}: the Run is stopped, one run-stopped user-stop, and no new Wave goes`, async () => {
@@ -237,6 +269,178 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
     await endedOnce(h, autopilot, 'user-force-stop', texts)
   })
 
+  for (const how of ['quit', 'crash'] as const) {
+    it(`Cancel of the wait for the Limits, the end of the Run still reading, then ${how}: one run-stopped limits-timeout`, async () => {
+      const h = faultRun({ scripts: ['autopilot-limits', UNTIL_INTERRUPT], marks: 'claimed' })
+      expect(await h.start()).toEqual({ refusal: null })
+      await until(() => h.state().waitingFor === 'limits', 'the wait for the Limits')
+      const reads = endReads(h)
+      void h.autopilot.cancelContinue(PROJECT)
+      await until(reads.asked, 'the last read of the PRs')
+      await (how === 'quit' ? leave(h) : killed(h))
+      reads.answer()
+      const texts = h.messages().length
+      const { autopilot } = await startApp(h)
+      await endedOnce(h, autopilot, 'limits-timeout', texts)
+    })
+
+    it(`Cancel of the wait to retry, the end of the Run still reading, then ${how}: one run-stopped turn-error`, async () => {
+      const h = faultRun({ scripts: ['autopilot-retry-overloaded-5', UNTIL_INTERRUPT], marks: 'claimed', autoContinue: true })
+      expect(await h.start()).toEqual({ refusal: null })
+      await until(() => h.state().waitingFor === 'retry', 'the wait to retry')
+      const reads = endReads(h)
+      void h.autopilot.cancelContinue(PROJECT)
+      await until(reads.asked, 'the last read of the PRs')
+      await (how === 'quit' ? leave(h) : killed(h))
+      reads.answer()
+      const texts = h.messages().length
+      const { autopilot } = await startApp(h)
+      await endedOnce(h, autopilot, 'turn-error', texts)
+    })
+
+    it(`Stop between the turn and the next Wave, the end of the Run still reading, then ${how}: one run-stopped user-stop`, async () => {
+      const h = faultRun({ scripts: [UNTIL_RELEASE], marks: 'claimed', processes: 'exit-at-once' })
+      await inWave1(h)
+      h.releases.release('wave')
+      await until(() => runOf<{ cycle: { phase: string } }>(h).cycle.phase === 'settling', 'the end of the turn')
+      const reads = endReads(h)
+      void h.autopilot.stop(PROJECT)
+      await until(reads.asked, 'the last read of the PRs')
+      expect(ofKind(h, 'run-stopping')).toHaveLength(1)
+      await (how === 'quit' ? leave(h) : killed(h))
+      reads.answer()
+      const texts = h.messages().length
+      const { autopilot } = await startApp(h)
+      await endedOnce(h, autopilot, 'user-stop', texts)
+    })
+  }
+
+  it('a click on Cancel whose step is behind the quit: the Run is stopped', async () => {
+    const h = faultRun({ scripts: ['autopilot-limits', UNTIL_INTERRUPT], marks: 'claimed' })
+    expect(await h.start()).toEqual({ refusal: null })
+    await until(() => h.state().waitingFor === 'limits', 'the wait for the Limits')
+    const click = h.autopilot.cancelContinue(PROJECT)
+    await leave(h)
+    await click
+    const texts = h.messages().length
+    const { autopilot } = await startApp(h)
+    await endedOnce(h, autopilot, 'limits-timeout', texts)
+  })
+
+  it('a click on Cancel with nothing to cancel is no Stop: the Run goes on after the quit', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    expect(await h.autopilot.cancelContinue(PROJECT)).toBe(false)
+    await leave(h)
+    const { autopilot } = await startApp(h)
+    await waveSent(h, 2)
+    await autopilot.forceStop(PROJECT)
+  })
+
+  it('a Stop the quit overtakes while the Run waits for its Orchestrator: run-stopped start-cancelled', async () => {
+    const h = faultRun(CLAIMED)
+    const busy = vi.spyOn(h.orchestrators, 'busy').mockReturnValue({ turn: true, queued: 0, tasks: [] })
+    expect(await h.start()).toEqual({ refusal: null })
+    expect(h.state().waitingFor).toBe('orchestrator')
+    const click = h.autopilot.stop(PROJECT)
+    await leave(h)
+    await click
+    busy.mockRestore()
+    const { autopilot } = await startApp(h)
+    await settled()
+    expect(ofKind(h, 'run-stopped')).toMatchObject([{ reason: 'start-cancelled' }])
+    expect(autopilot.running(PROJECT)).toBe(false)
+    expect(waveCommands(h)).toHaveLength(0)
+  })
+
+  it('the run-stopped of the quit has the share of the week the Waves took, as any run-stopped', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    runOf<{ actual: { share: number; waves: number; counted: number } }>(h).actual = { share: 1.5, waves: 1, counted: 1 }
+    await h.autopilot.stop(PROJECT)
+    await leave(h)
+    expect(ofKind(h, 'run-stopped')).toMatchObject([{ reason: 'user-stop', actual: { share: 1.5, waves: 1, counted: 1 } }])
+  })
+
+  it('a Ticket given back by Checked, include stays for the next Run when the start ends the stopped one', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    await h.autopilot.stop(PROJECT)
+    await depart(h, 'crash')
+    const journal = await reopenRun(h.journal(1)[0]!.run, { env: { WORFY_DATA_DIR: h.dataRoot } })
+    await journal.append({ kind: 'unknown-side-effects', ticket: '01', actions: ['gh pr merge 1'] }, EPIC)
+    await journal.append({ kind: 'side-effects-checked', ticket: '01' }, EPIC)
+    const { state } = await startApp(h)
+    expect(state).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [1] })
+  })
+
+  it('the run-stopped the start writes says when the Run was cut off, not only when worfy started again', async () => {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    await h.autopilot.stop(PROJECT)
+    await depart(h, 'crash')
+    const last = h.journal(1).at(-1)!
+    await startApp(h)
+    expect(ofKind(h, 'run-stopped')).toMatchObject([{ reason: 'user-stop', cutAt: last.at }])
+  })
+
+  for (const end of ['stop', 'forceStop'] as const) {
+    it(`${end} while a continued Run opens its Orchestrator: the Orchestrator is given back, and keep-awake is not held`, async () => {
+      const h = faultRun({ ...CLAIMED, secondEpic: true })
+      await inWave1(h)
+      await h.autopilot.editQueue(PROJECT, { add: EPIC_B })
+      await leave(h)
+      const awake: string[] = []
+      depsOf(h).keepAwake = () => ({ start: () => void awake.push('start'), stop: () => void awake.push('stop') })
+      const orchestrator = holdOrchestrator(h)
+      const next = h.restartApp()
+      h.setMarks('none')
+      const goesOn = next.continueCutOff(PROJECT)
+      await until(orchestrator.asked, 'the Orchestrator to open')
+      expect(await next[end](PROJECT)).toMatchObject({ status: 'stopped' })
+      orchestrator.open()
+      expect(await goesOn).toMatchObject({ status: 'stopped' })
+      await settled()
+      expect(h.orchestrators.liveSession(PROJECT)?.unattended ?? false).toBe(false)
+      expect(awake.filter((call) => call === 'start')).toHaveLength(awake.filter((call) => call === 'stop').length)
+      expect(next.running(PROJECT)).toBe(false)
+      expect(ofKind(h, 'run-stopped')).toHaveLength(1)
+      expect(waveCommands(h)).toHaveLength(1)
+    })
+  }
+
+  for (const end of ['Stop', 'quit'] as const) {
+    it(`${end} once a continued Run has its Orchestrator and before its cycle begins: no wait and no Wave begins`, async () => {
+      const h = faultRun({ scripts: ['autopilot-limits', UNTIL_INTERRUPT], marks: 'claimed' })
+      expect(await h.start()).toEqual({ refusal: null })
+      await until(() => h.state().waitingFor === 'limits', 'the wait for the Limits')
+      await leave(h)
+      const next = h.restartApp()
+      h.setMarks('none')
+      const deps = depsOf(h)
+      const told = deps.onChange
+      let gone: Promise<unknown> | null = null
+      // The first `running` it publishes comes right before go(), in the same turn of the event loop.
+      deps.onChange = (state) => {
+        told?.(state)
+        if (state.status !== 'running' || gone !== null) return
+        if (end === 'Stop') gone = next.stop(PROJECT)
+        else {
+          next.suspendAll()
+          gone = next.recordQuit('quit')
+        }
+      }
+      await next.continueCutOff(PROJECT)
+      expect(gone).not.toBeNull()
+      await gone
+      await settled()
+      expect(next.running(PROJECT)).toBe(false)
+      expect(h.clock.pending()).toEqual([])
+      expect(waveCommands(h)).toHaveLength(1)
+      expect(h.kinds(1).at(-1)).toBe(end === 'Stop' ? 'run-stopped' : 'run-suspended')
+    })
+  }
+
   it('a person starts the Epic again after the Stop: the new Run goes on over the next restart, and the stopped one gets no line', async () => {
     const h = faultRun(CLAIMED)
     await inWave1(h)
@@ -376,6 +580,58 @@ describe('the edits of the queue a restart overtook (worfy-polish ticket 315)', 
     await again.autopilot.forceStop(PROJECT)
   })
 
+  it('an added Epic taken back while the continuation writes its first lines does not come back at the second restart', async () => {
+    const h = faultRun({ ...CLAIMED, secondEpic: true })
+    await inWave1(h)
+    await h.autopilot.editQueue(PROJECT, { add: EPIC_B })
+    await leave(h)
+    const next = h.restartApp()
+    h.setMarks('none')
+    let taken: Promise<unknown> | null = null
+    const unhear = onJournalLine((event) => {
+      if (event.kind === 'run-continued') taken ??= next.editQueue(PROJECT, { remove: EPIC_B })
+    })
+    await next.continueCutOff(PROJECT)
+    unhear()
+    await taken
+    await waveSent(h, 2)
+    expect(queueOf(next.state(PROJECT))).toEqual([EPIC])
+    await leave(h)
+    const { autopilot } = await startApp(h)
+    await waveSent(h, 3)
+    expect(queueOf(autopilot.state(PROJECT))).toEqual([EPIC])
+    await autopilot.forceStop(PROJECT)
+  })
+
+  it('an added Epic that was left out is still named while the Run goes on with a wait', async () => {
+    const h = faultRun({ ...CLAIMED, secondEpic: true })
+    await inWave1(h)
+    await h.autopilot.editQueue(PROJECT, { add: EPIC_B })
+    await leave(h)
+    const resumesAt = h.clock.now + HOUR
+    rewriteEnd(h, ({ run, project, epic, at }) =>
+      ['budget-stop', 'waiting-until', 'run-suspended']
+        .map((kind) =>
+          formatJournalLine(
+            (kind === 'budget-stop'
+              ? { at, run, project, epic, kind, cause: 'daily-share', share: 1, used: 1, need: 1, until: new Date(resumesAt).toISOString(), text: 'x' }
+              : kind === 'waiting-until'
+                ? { at, run, project, epic, kind, until: new Date(resumesAt).toISOString() }
+                : { at, run, project, epic, kind, cause: 'quit', wave: 1, tickets: ['01', '02'], wait: null }) as JournalEvent,
+          ),
+        )
+        .join(''),
+    )
+    removeTestTree(join(h.repo, '.scratch', EPIC_B))
+    const { autopilot } = await startApp(h)
+    await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the start')
+    expect(autopilot.state(PROJECT).message).toMatch(new RegExp(`^Epic ${EPIC_B}, added to the queue before the restart, was left out: .*\\. The wait the restart cut off goes on: `, 'u'))
+    h.clock.advanceTo(resumesAt)
+    await waveSent(h, 2)
+    expect(autopilot.state(PROJECT).message).not.toContain('The wait the restart cut off')
+    await autopilot.forceStop(PROJECT)
+  })
+
   it('a removed Epic gone from the Project at the start does not hold the Run', async () => {
     const h = faultRun({ ...CLAIMED, secondEpic: true })
     await inWave1(h, [EPIC, EPIC_B])
@@ -461,6 +717,20 @@ describe('a far wait for the Limits a restart overtook (worfy-polish ticket 315)
     const { autopilot } = await startApp(h)
     await until(() => autopilot.state(PROJECT).status === 'stopped', 'the Run to stop')
     expect(ofKind(h, 'run-stopped')).toMatchObject([{ reason: 'limits-timeout' }])
+  })
+
+  it('a refusal that named no window: the window the plan found is still named after the start', async () => {
+    const { h } = await farWait()
+    await leave(h)
+    // The refusal as an error text alone gives it.
+    const file = join(h.dataRoot, 'autopilot', journalFileName(h.journal(1)[0]!.run))
+    expect(ofKind(h, 'waiting-until')).toMatchObject([{ window: 'seven_day' }])
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/("kind":"limits-hit".*?"window":)"seven_day"/u, '$1null'))
+    expect(ofKind(h, 'limits-hit')).toMatchObject([{ window: null }])
+    const { autopilot } = await startApp(h)
+    await until(() => autopilot.state(PROJECT).status === 'waiting', 'the wait after the start')
+    expect(autopilot.state(PROJECT)).toMatchObject({ waitingFor: 'limits', limitsWindow: 'seven_day' })
+    await autopilot.forceStop(PROJECT)
   })
 
   it('a second restart during the wait: it stays far', async () => {
