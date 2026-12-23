@@ -171,6 +171,13 @@ describe('the worktree of a scheduled run', () => {
     expect(second.path).toBe(`${first.path}-2`)
   })
 
+  it('a folder inside a repository is none: only its top is', async () => {
+    mkdirSync(join(project, 'pkg'))
+    expect(await worktrees.isRepository(join(project, 'pkg'))).toBe(false)
+    const made = await make()
+    expect(await worktrees.isRepository(made.path)).toBe(true)
+  })
+
   it('refuses a folder that is no git repository', async () => {
     expect(await worktrees.isRepository(project)).toBe(true)
     mkdirSync(join(scratch, 'plain'))
@@ -214,6 +221,57 @@ describe('after the run', () => {
     writeFileSync(join(made.path, '.claude', 'report.md'), 'found\n')
     expect(await worktrees.removeIfClean(project, made)).toBe(false)
     expect(readFileSync(join(made.path, '.claude', 'report.md'), 'utf8')).toBe('found\n')
+  })
+
+  // worfy-polish 342, round 2: its own reflog names the commit, and goes with the worktree.
+  it('a worktree where a commit was made on a detached HEAD and left stays, until a branch holds the commit', async () => {
+    const made = await make()
+    git(made.path, 'checkout', '-q', '--detach')
+    writeFileSync(join(made.path, 'c.txt'), 'c\n')
+    git(made.path, 'add', 'c.txt')
+    git(made.path, 'commit', '-q', '-m', 'found on a detached HEAD')
+    const lost = git(made.path, 'rev-parse', 'HEAD')
+    git(made.path, 'checkout', '-q', made.branch)
+    expect(await worktrees.removeIfClean(project, made)).toBe(false)
+    expect(git(made.path, 'rev-parse', 'HEAD@{1}')).toBe(lost)
+    git(project, 'branch', 'kept', lost)
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
+  // git says `log.showSignature` for a commit with any signature, a false one too: the base gets one no key made.
+  it('a clean worktree goes whatever the person\'s git prints with a commit: its base is signed, and log.showSignature is on', async () => {
+    const signature = ['-----BEGIN SSH SIGNATURE-----', 'U1NIU0lH', '-----END SSH SIGNATURE-----'].map((line, n) => (n === 0 ? `gpgsig ${line}` : ` ${line}`)).join('\n')
+    const unsigned = git(origin, 'cat-file', 'commit', 'HEAD')
+    writeFileSync(join(scratch, 'signed'), `${unsigned.replace('\n\n', `\n${signature}\n\n`)}\n`)
+    git(origin, 'update-ref', 'HEAD', git(origin, 'hash-object', '-t', 'commit', '-w', join(scratch, 'signed')))
+    git(project, 'config', 'log.showSignature', 'true')
+    const made = await make()
+    expect(git(made.path, 'cat-file', 'commit', made.base)).toContain('BEGIN SSH SIGNATURE')
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
+  it('a clean worktree that was at a tag and came back goes: the tag holds its commit', async () => {
+    writeFileSync(join(origin, 'v1.txt'), 'v1\n')
+    git(origin, 'checkout', '-q', '--detach')
+    git(origin, 'add', '.')
+    git(origin, 'commit', '-q', '-m', 'release')
+    git(origin, 'tag', 'v1')
+    git(origin, 'checkout', '-q', 'main')
+    git(project, 'fetch', '-q', 'origin', 'refs/tags/v1:refs/tags/v1')
+    const made = await make()
+    git(made.path, 'checkout', '-q', 'v1')
+    git(made.path, 'checkout', '-q', made.branch)
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
+  it('a clean worktree of a repository that keeps no reflog goes too', async () => {
+    git(project, 'config', 'core.logAllRefUpdates', 'false')
+    const made = await make()
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
   })
 
   it('a branch the agent moved elsewhere in the worktree is kept with its commits', async () => {
@@ -294,6 +352,18 @@ describe('Remove worktree of a kept one (worfy-polish 218: after the person conf
     const list = git(project, 'worktree', 'list', '--porcelain')
     expect(list).not.toContain('schedule-nightly-audit')
     expect(list).toContain('schedule-other-audit')
+  })
+
+  it('a branch checked out in a worktree at another path stays, and so does that worktree', async () => {
+    const made = await make()
+    const moved = join(scratch, 'moved')
+    git(project, 'worktree', 'move', made.path, moved)
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: false })
+    expect(git(moved, 'rev-parse', 'HEAD')).toBe(made.base)
+    expect(git(moved, 'symbolic-ref', 'HEAD')).toBe(`refs/heads/${made.branch}`)
+    // Gone there, the branch goes.
+    git(project, 'worktree', 'remove', moved)
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: true })
   })
 
   it('a line without a base keeps its branch, whatever it holds', async () => {

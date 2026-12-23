@@ -110,6 +110,27 @@ describe('the signs of life outside the agent’s events (src/main/agent/session
     expect(await gateOutputAt(join(root, 'nowhere'), gateDir)).toBeNull()
   })
 
+  it('a gate in a worktree of a scheduled run over several repositories is a sign of the Session in the folder above them (worfy-polish 342)', async () => {
+    const state = join(root, 'gate', 'state')
+    mkdirSync(state, { recursive: true })
+    const gateDir = () => join(root, 'gate')
+    const run = join(root, 'shop', '.claude', 'worktrees', 'schedule-audit-20261204-0740')
+    const web = join(run, 'apps', 'web')
+    mkdirSync(join(web, 'pkg'), { recursive: true })
+    writeFileSync(join(web, '.git'), 'gitdir: elsewhere\n')
+    const output = (folder: string, ago: number): void => {
+      const file = join(state, `.run-${gateTag(folder)}-1.out`)
+      writeFileSync(file, 'lint')
+      utimesSync(file, new Date(NOW - ago), new Date(NOW - ago))
+    }
+    // A folder inside a worktree, and the worktree for a Session in a folder that is no run's, are none.
+    output(join(web, 'pkg'), MIN)
+    expect(await gateOutputAt(run, gateDir)).toBeNull()
+    output(web, 3 * MIN)
+    expect(await gateOutputAt(run, gateDir)).toBe(NOW - 3 * MIN)
+    expect(await gateOutputAt(join(root, 'shop'), gateDir)).toBeNull()
+  })
+
   it('an e2e lock is held while its holder on this machine runs; a dead holder, another machine or no holder.json is not', async () => {
     const holder = (record: Record<string, unknown>) => writeFileSync(join(root, 'holder.json'), JSON.stringify(record))
     expect(await lockHeld(root)).toBe(false)

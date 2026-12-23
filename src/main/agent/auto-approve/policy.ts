@@ -77,6 +77,14 @@ export interface PolicyContext {
   /** The Project's default branch; `main` is protected as well. */
   defaultBranch: string
   /**
+   * The repositories of a scheduled run over several (worfy-polish ticket 342): the checkouts and the default branch of
+   * each. A git command is judged by those of the repository its folder is in (repositoryOf): the branches of another
+   * one are not its own. Absent: the Project is one repository, the two fields above.
+   */
+  repositories?: ReadonlyArray<Pick<PolicyContext, 'checkouts' | 'defaultBranch'>>
+  /** The folder of such a run, which holds its worktrees and is no repository: where its Session starts. */
+  runFolder?: string | undefined
+  /**
    * git's `rebase.updateRefs` as the Run read it when it started: true moves every branch a rebase passes, so
    * rebase and pull are allowed only when it is false; null: not read.
    */
@@ -638,6 +646,16 @@ function fetchesFromElsewhere(act: Act): boolean {
   return fetchDestinations(words).some((destination) => !isRemoteTracking(destination))
 }
 
+/**
+ * The checkouts and the default branch of the repository whose checkout has its top at `top`: the context's own for a
+ * Project of one. For a top that is none's, the checkouts and the default branches of all.
+ */
+function repositoryOf(top: string | null, { context, win }: Prepared): { checkouts: PolicyContext['checkouts']; defaults: readonly string[] } {
+  const own = context.repositories?.find(({ checkouts }) => top !== null && checkouts.some((checkout) => samePath(checkout.path, top, win)))
+  if (own !== undefined) return { checkouts: own.checkouts, defaults: [own.defaultBranch] }
+  return { checkouts: context.checkouts, defaults: [context.defaultBranch, ...(context.repositories ?? []).map(({ defaultBranch }) => defaultBranch)] }
+}
+
 function gitHard(action: ShellAction, prepared: Prepared): string | null {
   const facts = action.git
   if (facts === undefined) return null
@@ -645,13 +663,14 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   // Loose refs are files: on macOS and Windows `MAIN` is `main`.
   const caseless = win || context.platform === 'darwin'
   const sameBranch = (a: string, b: string): boolean => (caseless ? a.toLowerCase() === b.toLowerCase() : a === b)
-  const protectedBranch = (branch: string): boolean => sameBranch(branch, context.defaultBranch) || sameBranch(branch, 'main')
-  const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, win))
   const top = repositoryTop(action.cwd, roots)
+  const { checkouts, defaults } = repositoryOf(top, prepared)
+  const protectedBranch = (branch: string): boolean => [...defaults, 'main'].some((each) => sameBranch(branch, each))
+  const ofRun = (path: string): boolean => context.worktrees.some((wt) => samePath(wt, path, win))
   const elsewhere = (path: string): boolean => !ofRun(path) && !(top !== null && samePath(path, top, win))
   // The branch a fetch, pull or push destination names: git expands `heads/x` and `refs/heads/x` to x.
   const destinationBranch = (ref: string): string => ref.replace(caseless ? /^(refs\/)?heads\//i : /^(refs\/)?heads\//, '')
-  const otherBranch = (branch: string): boolean => context.checkouts.some((checkout) => checkout.branch !== null && sameBranch(branchName(checkout.branch), branch) && elsewhere(checkout.path))
+  const otherBranch = (branch: string): boolean => checkouts.some((checkout) => checkout.branch !== null && sameBranch(branchName(checkout.branch), branch) && elsewhere(checkout.path))
   // A name git cannot resolve here (`-`, `@{-1}`, a glob) may be the default branch.
   const unknownName = (branch: string): boolean => branch === '' || branch === '-' || branch.startsWith('@{') || /[*?]/.test(branch)
   const judgeBranch = (branch: string, defaultRule: string): string | null => {
@@ -731,14 +750,20 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
   if (push.delete) return 'git-push-delete'
   // --all and --mirror push the default branch too; --tags and --follow-tags are not told apart from them.
   if (push.many) return 'git-push-many'
-  const current = top === null ? null : context.checkouts.find((checkout) => samePath(checkout.path, top, win))?.branch ?? null
+  const current = top === null ? null : checkouts.find((checkout) => samePath(checkout.path, top, win))?.branch ?? null
   const destinations = push.refspecs.length === 0 ? [null] : push.refspecs.map((spec) => {
     const at = spec.indexOf(':')
     // `src:` with no destination pushes src to its own name.
     const destination = at < 0 ? spec : spec.slice(at + 1) === '' ? spec.slice(0, at) : spec.slice(at + 1)
     return destination === 'HEAD' || destination === '@' || destination === '' ? null : destinationBranch(destination)
   })
+  // The folder of a run over several repositories, which `cd api; git push` leaves from when the `cd` fails: with no
+  // repository there a push that names no branch is the owner's to judge, not one of an unknown branch. Any other folder
+  // without a `.git` may hold what is not seen here, a bare repository or a clone this command makes.
+  const here = top === null && context.runFolder !== undefined ? roots.fs.realpath(action.cwd) : null
+  const inRunFolder = here !== null && here === roots.fs.realpath(context.runFolder ?? '')
   for (const destination of destinations) {
+    if (destination === null && inRunFolder) continue
     // A push of the current branch whose name is not known may reach the default branch.
     const branch = destination ?? (current === null ? null : branchName(current))
     if (branch === null || /[*?]/.test(branch) || protectedBranch(branch)) return 'git-push-default-branch'
@@ -764,10 +789,11 @@ function touchesGitFiles(path: string): boolean {
  * checkout's folder or a file naming `<checkout>/.git/worktrees/<name>`. True when there is no repository.
  */
 function ownRepository(cwd: string, prepared: Prepared): boolean {
-  const { context, roots, win } = prepared
+  const { roots, win } = prepared
   const top = repositoryTop(cwd, roots)
   if (top === null) return true
-  if (gitDirectoryBelow(cwd, top, roots) || !context.checkouts.some((checkout) => samePath(checkout.path, top, win))) return false
+  const { checkouts } = repositoryOf(top, prepared)
+  if (gitDirectoryBelow(cwd, top, roots) || !checkouts.some((checkout) => samePath(checkout.path, top, win))) return false
   const entry = joinPath(top, '.git', win)
   const kind = roots.fs.lstat(entry)
   if (kind === 'dir') return true
@@ -776,7 +802,7 @@ function ownRepository(cwd: string, prepared: Prepared): boolean {
   if (named === undefined) return false
   // git 2.48 may write it relative to the worktree (worktree.useRelativePaths).
   const gitdir = normalizePath(named, win) ?? joinPath(top, named, win)
-  return context.checkouts.some((checkout) => samePath(joinPath(checkout.path, '.git/worktrees', win), joinPath(gitdir, '..', win), win))
+  return checkouts.some((checkout) => samePath(joinPath(checkout.path, '.git/worktrees', win), joinPath(gitdir, '..', win), win))
 }
 
 /**
