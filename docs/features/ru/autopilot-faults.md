@@ -109,7 +109,8 @@ Auto-continue: с `turn-error` во время ожидания повтора, 
 `epic-wave`, «How to resume a wave»): по его ветке, PR и результату он доводит работу или отдаёт Ticket заново. worfy не
 пишет своего `Status:`. После graceful Stop он их не берёт, в том числе когда Session Orchestrator-а упала после этого Stop.
 Run, который остановился до своей первой Wave, например во время ожидания Start window, ни одного из этих Ticket-ов не взял,
-поэтому их всё ещё получит следующий run. Run, который продолжился после перезапуска и кончился до своей новой Wave,
+поэтому их всё ещё получит следующий run. Если такой run до его первой Wave оборвал перезапуск, продолженный run берёт их в
+эту Wave, в том числе после второго перезапуска; остановленный или отброшенный до неё, он оставляет их следующему run-у. Run, который продолжился после перезапуска и кончился до своей новой Wave,
 оставляет Ticket-ы оборванной Wave следующему run-у, что бы его ни закончило, в том числе graceful Stop: их implementer-ы
 умерли при перезапуске. Их называет `tickets` его `run-stopped`; Ticket с unknown side effects туда не идёт. Старт читает этот список из journal-ов run-ов Project-а, а не из памяти,
 поэтому он переживает перезапуск приложения (см. [journal как checkpoint run-а](#journal-как-checkpoint-run-а)).
@@ -155,6 +156,7 @@ run-е, читается обратно только из его строк (`sr
   24 часов, что держит только Auto-continue;
 - просил ли человек run остановиться (`run-stopping`);
 - счёт повторов и продолжений застрявших Ticket-ов;
+- Ticket-ы, которые оставил ему прошлый run, пока он не отправил ни одной Wave;
 - как run закончился, и Ticket-ы, которые возьмёт следующий run Epic-а (`resumable`).
 
 Run **оборван** (cut off), когда в его journal-е нет `run-stopped`: последняя строка — `run-suspended` или приложение убили.
@@ -168,7 +170,7 @@ Run **оборван** (cut off), когда в его journal-е нет `run-st
 строки, пропускает их и считает нечитаемыми, как любую строку вида, которого она не знает.
 
 **Discard** пишет в journal оборванного run-а `run-stopped` с причиной `discarded` и Ticket-ами его Wave в работе. Эти
-Ticket-ы становятся `resumable`, как после Force stop, кроме Ticket-а, удержанного из-за unknown side effects: Discard
+Ticket-ы, а до первой Wave — те, что оставил ему прошлый run, становятся `resumable`, как после Force stop, кроме Ticket-а, удержанного из-за unknown side effects: Discard
 сначала читает вызовы оборванной Wave, как это делает продолжение, и помечает такой Ticket до `run-stopped`.
 
 Ещё две строки несут метки unknown side effects. `unknown-side-effects` (`ticket`, `actions`) называет Ticket, который run
@@ -202,7 +204,9 @@ graceful Stop, Ticket-ы, оставшиеся в работе, ведёт че�
 3. Иначе следующая Wave уходит сразу, так, как уходит каждая Wave после первой в run-е: в новую session Orchestrator-а,
    которая сначала читает brief Wave (`wave-brief`), если Harness это умеет и Orchestrator свободен; со старым Harness —
    в Session Orchestrator-а как есть. Команда оборванной Wave снова не уходит. Её Ticket-ы, которые ещё в работе, идут в
-   новой Wave как возобновлённые, вместе с готовыми. Номер новой Wave следует за оборванной (Wave 2 после Wave 1),
+   новой Wave как возобновлённые, вместе с готовыми. Run, оборванный до своей первой Wave, так же берёт Ticket-ы, которые
+   оставил ему прошлый run (`resumable`), но не Ticket-ы run-а другого Epic-а, не Ticket-ы с unknown side effects и, если это
+   run по названным Ticket-ам, не те, которые он не называет. Номер новой Wave следует за оборванной (Wave 2 после Wave 1),
    поэтому в одном journal-е номера не повторяются.
 4. Перед этой Wave run читает транскрипт session Orchestrator-а оборванной Wave и ищет внешние вызовы без результата:
    `git push`, `gh pr merge`, вызов MCP server-а или Subagent, которые могли выполниться, а могли и нет. Ticket, у
@@ -419,7 +423,7 @@ Orchestrator-у шаблон «Process gate queue», один раз за run. �
 | `test/unit/update-quit.test.ts` | Restart now у Update выходит через координатор с причиной `update`, а не собственным выходом Electron. |
 | `test/e2e/autopilot-quit.spec.ts` | Выход в собранном приложении, пока у `git push` Wave нет результата: окно Quitting worfy называет команду с оставшимся временем, Quit now выходит сразу, и journal кончается `run-suspended`. Сохраняет окно в светлой и тёмной теме в `test-results/e2e/snapshots/04-quitting-worfy/`. |
 | `test/contract/autopilot-faults-restart.test.ts` | Run, продолженный после перезапуска приложения: выход посреди Wave и падение (тот же id и journal, `run-continued`, одна новая Wave с возобновлёнными оборванными Ticket-ами, оборванная Wave снова не отправлена); выход во время ожидания Limits (ожидание идёт до своего времени конца, до него ничего не уходит); третий старт за час (`cut off by restart`, старт отклонён, Resume); Discard (`run-stopped` `discarded`, и следующий run берёт Ticket-ы с собой); implementer, оборванный в `gh pr merge` (его Ticket удержан вне Wave); implementer, оборванный в `git push` (`unknown-side-effects` с Ticket-ом и командой, метка в состоянии, Force stop, который оставляет его вне `resumable`, и Checked, include, который возвращает его); Checked, include, пока продолженный run идёт (следующая Wave берёт Ticket как возобновлённый). |
-| `test/contract/autopilot-faults-restart-asked.test.ts` | То, о чём человек попросил run, переживает перезапуск: Stop и Force stop, которые обогнали выход, Update, выключение системы или падение (один `run-stopped` со своей причиной, новой Wave нет, Orchestrator-у ничего не ушло), новый run того же Epic-а не задет; Stop и Force stop, пока продолжению отказывают, с падением и выходом сразу после клика, и отказ без клика (Resume и Discard работают); следующий run, в том же приложении и после перезапуска, который берёт Ticket-ы оборванной Wave run-а, остановленного до новой Wave, кроме помеченного; Add to queue и Remove from queue во время Wave, взятое назад изменение, изменение с пропавшим Epic-ом; дальнее ожидание Limits с keep-awake и выключенным Auto-continue. |
+| `test/contract/autopilot-faults-restart-asked.test.ts` | То, о чём человек попросил run, переживает перезапуск: Stop и Force stop, которые обогнали выход, Update, выключение системы или падение (один `run-stopped` со своей причиной, новой Wave нет, Orchestrator-у ничего не ушло), новый run того же Epic-а не задет; Stop и Force stop, пока продолжению отказывают, с падением и выходом сразу после клика, и отказ без клика (Resume и Discard работают); следующий run, в том же приложении и после перезапуска, который берёт Ticket-ы оборванной Wave run-а, остановленного до новой Wave, кроме помеченного; run, оборванный до своей первой Wave, который один раз берёт Ticket-ы, оставленные ему Force stop-ом, или оставляет их следующему run-у; Add to queue и Remove from queue во время Wave, взятое назад изменение, изменение с пропавшим Epic-ом; дальнее ожидание Limits с keep-awake и выключенным Auto-continue. |
 | `test/unit/autopilot-restart.test.ts` | Правило часа и его cap, первое состояние продолженного run-а, строка `cut off by restart · 14:05` и какие Ticket-ы удерживает транскрипт, каждый с вызовами, которые его держат. |
 | `test/unit/autopilot-cut-off-line.test.tsx` | Строка run-а, оборванного по правилу часа: Resume и Discard, toast, неактивная кнопка Autopilot и нет кнопок с доступом Read only на Linked machine. |
 | `test/e2e/autopilot-faults.spec.ts` | Fault scenario-и в собранном приложении: приложение убито SIGKILL посреди Wave и запущено снова (тот же run идёт дальше с `run-continued` после `crash` и одной новой командой Wave, 01 возобновлён и 02); то же убийство, пока implementer 01 выполняет `gh pr merge 41 --squash` без результата (run идёт дальше только с 02, в journal-е есть `unknown-side-effects`, у 01 метка с вызовом в tooltip-е и toast, а «Checked, include» пишет `side-effects-checked` и снимает метку); run, оборванный в третий раз за час (строка с Resume и Discard, ничего не отправлено, Resume продолжает его; сохраняет строку в светлой и тёмной теме в `test-results/e2e/snapshots/autopilot-cut-off-by-restart/`); GitHub недоступен весь run (обе Wave-ы проходят, `gh` только читали). |
