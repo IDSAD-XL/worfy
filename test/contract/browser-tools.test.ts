@@ -868,6 +868,18 @@ describe('the note that the page is still loading (worfy-polish ticket 347)', ()
     }
   })
 
+  it('is not there when the debugger was taken away while a click waited for its slow link: how that ended was not seen', async () => {
+    const rpc = await connect()
+    const { id, page } = await opened(rpc, { url: `${SITE}/old` })
+    page.elements.set('#link', { navigatesTo: `${SITE}/slow` })
+    page.unreachable = 'silent'
+    page.onCommand = (method) => {
+      if (method === 'Fetch.continueRequest') setTimeout(() => page.detach(), 1000)
+    }
+    json(await afterLimit(() => rpc.call('browser_click', { id, selector: '#link' })))
+    expect(await noted(rpc, id)).toBe(false)
+  })
+
   it('counts in the limit of browser_read and is not cut off by a long page or title', async () => {
     const rpc = await connect()
     const { id, page } = await slow(rpc)

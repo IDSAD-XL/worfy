@@ -332,7 +332,7 @@ export class CdpPage {
    * The navigation a tool started that has not ended: the page still shows the document before it. It
    * ends when the main frame goes to a new document, when it fails, or when the debugger detaches (what
    * loads then is unknown); with `endsOnStop` also when the main frame stops loading. A navigation the
-   * page itself or the user starts is not kept here, but it ends the one it takes the place of.
+   * page itself or the user starts is not kept here, but its document ends the one kept.
    */
   private unfinished: { endsOnStop: boolean } | null = null
   private readonly listeners = new Set<(method: string, params: Record<string, unknown>) => void>()
@@ -523,6 +523,12 @@ export class CdpPage {
         stopped()
       }
     })
+    // Without the debugger the end of the loading is not seen: nothing to wait for, nothing to remember.
+    const lost = () => {
+      loading = false
+      stopped()
+    }
+    this.detached.add(lost)
     try {
       await act()
       await new Promise((resolve) => setTimeout(resolve, wait))
@@ -530,6 +536,7 @@ export class CdpPage {
       if (loading && requested && this.documentCount === documents) this.unfinished = { endsOnStop: true }
     } finally {
       stop()
+      this.detached.delete(lost)
     }
     return { url: this.contents.getURL(), title: this.contents.getTitle(), refused: this.refusals.slice(from) }
   }
