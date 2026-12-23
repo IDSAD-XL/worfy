@@ -43,6 +43,9 @@ Source: чтение Schedules и Autopilot на main `f936f05b8` агентом
   (`skipped: no Tickets found: was the Epic renamed or removed?`), в chip-е `No Tickets found` на рамке, если она ещё есть, и
   отметкой в Run history.
 - Последний Epic очереди без Ticket-ов тоже получает `epic-finished` `no-tickets`; run останавливается с `no-ready-wave`.
+- **Пустое чтение не доказывает, что Epic исчез** (review, раунд 1). `epic-status` на пропавшую или нечитаемую папку Ticket-ов
+  отвечает пустым списком и exit 0. Поэтому очередь останавливается с `no-ready-wave`, если в модели нет Ticket-ов ни одного
+  Epic-а или у её `source` есть `notice`: читали рабочую папку вместо main. Epic, чьи Ticket-ы в модели есть, решается как раньше.
 - **Отложенный done не останавливает очередь.** Влитый Ticket, чья отметка done ждёт в docs queue `land`, для очереди сделан.
 - **Правило одно:** `isDone` в `src/shared/workflow/waves.ts`. По нему решают готовая Wave, run по названным Ticket-ам (`cycle.ts`)
   и очередь (`epic-queue.ts`); test сверяет их ответы по всем состояниям Ticket-а.
@@ -50,6 +53,6 @@ Source: чтение Schedules и Autopilot на main `f936f05b8` агентом
 - Вне списка файлов, с разрешения Orchestrator-а: `src/shared/ipc/autopilot.ts` и `src/shared/flight-recorder/from-journal.ts`.
 - Цена: Linked machine с прежней версией worfy не принимает состояние run-а со словом `no-tickets`; кончается её обновлением.
   Прежняя версия, читая такой journal, пропускает эту строку. Journal без нового слова читается как раньше.
-- Проверка: 11 mutant-ов красные.
+- Проверка: 13 mutant-ов красные (2 из них — после review).
 - Остаётся: Run, который ведёт worfy после перезапуска, по-прежнему ждёт решения человека, если его текущего или ещё не начатого
   Epic-а в Project-е больше нет: в строке состояния «The Project has no Epic …».

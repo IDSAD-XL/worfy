@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 323 · PR: - · Language: ru
 
 ## 2. Клик пишет конец сразу
 
-Code: `src/main/autopilot/run.ts:2559-2561` · key lines: 2560, 2561
+Code: `src/main/autopilot/run.ts:2578-2580` · key lines: 2579, 2580
 
 ```ts
   private endRefused(run: Run): void {
@@ -27,7 +27,7 @@ Code: `src/main/autopilot/run.ts:2559-2561` · key lines: 2560, 2561
 
 ## 3. Отказ уступает клику
 
-Code: `src/main/autopilot/run.ts:2534-2544` · key lines: 2536, 2541
+Code: `src/main/autopilot/run.ts:2553-2563` · key lines: 2555, 2560
 
 ```ts
     run.beforeRefusal = run.cycle
@@ -51,7 +51,7 @@ Code: `src/main/autopilot/run.ts:2534-2544` · key lines: 2536, 2541
 
 ## 4. Причина — та, что у обычного Stop
 
-Code: `src/main/autopilot/run.ts:3026-3029` · key lines: 3026, 3028
+Code: `src/main/autopilot/run.ts:3045-3048` · key lines: 3045, 3047
 
 ```ts
     const cycle = { ...(run.beforeRefusal ?? run.cycle) }
@@ -66,23 +66,42 @@ Code: `src/main/autopilot/run.ts:3026-3029` · key lines: 3026, 3028
 - Требование: [Что делаем](../issues/323-stop-во-время-отказа-в-продолжении-run-а.md#что-делаем)
 - Риски и пробелы test-ов: Force stop после Stop причину не меняет: действует первый клик.
 
-## 5. Что сознательно не меняли
+## 5. Ticket-ы оборванной Wave получает следующий Run
+
+Code: `src/main/autopilot/run.ts:906-907` · key lines: 907
+
+```ts
+function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
+  return run.continuedFrom !== null && run.cycle.wave === run.firstWave && reason !== null && leavesCutOffWave(reason) ? run.given : []
+```
+
+- Что делает: если продолженный Run кончился до новой Wave, отдаёт Ticket-ы оборванной Wave. Их пишет `run-stopped`, их же показывает состояние.
+- Почему здесь: и строка journal-а, и `resumable` состояния спрашивают одну функцию, а `checkpoint.ts` читает строку по тому же `leavesCutOffWave`.
+- Без него: состояние обещало Ticket-ы 01 и 02, а следующий Run читал journal, ничего не находил и кончался с `no-ready-wave`.
+- Требование: [Что делаем](../issues/323-stop-во-время-отказа-в-продолжении-run-а.md#что-делаем)
+- Риски и пробелы test-ов: Stop посреди Wave, а потом crash сюда не входит: ту Wave, как и раньше, ведёт человек.
+
+## 6. Что сознательно не меняли
 
 - Отказ без клика: `continue-refused`, Resume и Discard — как раньше, на это есть test.
 - Обычный старт, которому отказали: он и так кончается `start-refused`.
 
-## 6. Как проверено
+## 7. Как проверено
 
-- `test/contract/autopilot-faults-restart-asked.test.ts`: 13 новых test-ов, 12 из них были красными до правки; с `--repeats 9` зелёные, exit 0.
-- 9 mutant-ов красные.
+- `test/contract/autopilot-faults-restart-asked.test.ts`: test-ы клика и второго Run-а были красными до своей правки; с `--repeats 9` зелёные, exit 0.
+- 21 mutant красный.
 - На настоящем Orchestrator-е не проверено: test-ы идут на fake agent.
 
 ## Проверить себя
 
 ### 1. Почему `run-stopped` пишется по клику, а не в конце отказа?
 Ответ: между ними возвращается Orchestrator, это секунды. После crash в этот момент старт увидел бы оборванный Run и продолжил бы его.
-Строки: `src/main/autopilot/run.ts:2559-2561`, `src/main/autopilot/run.ts:2534-2544`
+Строки: `src/main/autopilot/run.ts:2578-2580`, `src/main/autopilot/run.ts:2553-2563`
 
 ### 2. Зачем помнить цикл до отказа?
 Ответ: отказ сам останавливает цикл с `start-refused`. Причину клика и Ticket-ы Wave можно взять только из цикла до него.
-Строки: `src/main/autopilot/run.ts:3026-3029`
+Строки: `src/main/autopilot/run.ts:3045-3048`
+
+### 3. Обычный Stop оставляет Wave человеку. Почему здесь Ticket-ы берёт следующий Run?
+Ответ: при обычном Stop implementer-ы дорабатывают. Здесь они умерли при перезапуске, а новая Wave не ушла, поэтому над Ticket-ами никто не работает.
+Строки: `src/main/autopilot/run.ts:906-907`

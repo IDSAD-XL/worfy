@@ -136,7 +136,9 @@ carries the chip Autopilot in In work of the same panel.
 a queue of one Epic. When an Epic has no Wave left (`no-ready-wave`, `blocked-tickets`, `tickets-done`), a fresh read
 decides. Every Ticket done — in the checkout, or merged with its done mark still in the docs queue of `land` —: the next
 Epic begins. No Ticket of the Epic found, as when its folder was renamed or removed while another Epic ran: the Epic is
-passed with `no-tickets`, never as done, and the next one begins. Only Tickets for the owner left (`blocked` with
+passed with `no-tickets`, never as done, and the next one begins. But when the read finds no Ticket of any Epic, or came
+from the Project folder because the main branch did not resolve, it does not show that the Epic is gone: the whole run
+stops there, and no Epic is passed. Only Tickets for the owner left (`blocked` with
 `Waits: owner`, `blocked` with no `Waits:` line — waiting for a release, a date or the owner's later word — no status,
 or blocked only by such Tickets): the Epic is passed with `waits-owner`, and the next one
 begins. A Ticket the run had the Orchestrator set aside after its continuations is such a Ticket: it is `blocked` with
@@ -477,7 +479,7 @@ it cannot read.
 | `run-stopping` | A graceful Stop came during a turn or tasks, also those of "Process gate queue" (then with no Tickets), or between Waves (no Tickets either). Cancel of a wait in the Orchestrator's chat writes it too, with `limits-timeout` or `turn-error`. One per run. A run with it does not go on after a restart of the app: `run-stopped` with the same reason follows, at the quit or at the next start. A build before this one skips a line whose Wave is 0. |
 | `gate-queue` | The run sent "Process gate queue". |
 | `gate-queue-finished` | The turn of "Process gate queue" ended. `run-stopped` follows. |
-| `run-stopped` | The run ended, with its reason. `tickets` for `blocked-tickets` and `waits-owner`, and for `user-force-stop` and `session-error` after the first Wave. `lastText` for a stop for want of a Wave. `actual` once a Wave has finished, on a Force stop and a quit too: the growth of the 7-day share over the run's Waves (`share`; in a run on Codex, of the longest Codex window), the Waves finished (`waves`) and how many of them counted (`counted`; a Wave with a stale number or a week reset inside does not). `cutAt` when the app was killed after a person had stopped the run: the start of the app writes the line then, and Run history ends the run at `cutAt`, its last line before the crash. |
+| `run-stopped` | The run ended, with its reason. `tickets` for `blocked-tickets` and `waits-owner`, and for `user-force-stop` and `session-error` after the first Wave; for a run that went on after a restart and ended before it sent a Wave, the Tickets of its cut-off Wave, with any other reason too. `lastText` for a stop for want of a Wave. `actual` once a Wave has finished, on a Force stop and a quit too: the growth of the 7-day share over the run's Waves (`share`; in a run on Codex, of the longest Codex window), the Waves finished (`waves`) and how many of them counted (`counted`; a Wave with a stale number or a week reset inside does not). `cutAt` when the app was killed after a person had stopped the run: the start of the app writes the line then, and Run history ends the run at `cutAt`, its last line before the crash. |
 | `orchestrator-returned` | The Orchestrator is a person's Session again, after a stop that had to wait, or after a Force stop. A stop for a reason of the run itself, not Stop or Force stop, gives it back at once, without a restart: `tasks` then lists the background tasks that go on in the person's Session. |
 | `tasks-killed` | Tasks the run waited for ended with the process, on a quit or a Force stop. With the reason `start-now`: the tasks of the Orchestrator that Start now stopped. |
 
@@ -527,7 +529,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/e2e/autopilot-wait.spec.ts` | The built app: the waiting line, Start now through its window, and Cancel. |
 | `test/unit/epic-queue.test.ts` | The rule of the queue: every case of next Epic, Epic passed for the owner or without Tickets, and stop; a Ticket counts as done exactly when it does for the ready Wave and a run over named Tickets. |
 | `test/unit/accepted-epics.test.ts` | Which Epics are accepted, and in what order. |
-| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. |
+| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), the whole tickets folder gone (the run stops), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. |
 | `test/unit/autopilot-queue-line.test.ts` | The line of a run over a queue (`Epic 2/3: …`), the chip of each status of an Epic of the queue, the queue in the tooltip, and which of Add to queue and Remove from queue "⋯" offers. |
 | `test/e2e/autopilot-queue.spec.ts` | The built app: Run all accepted from "⋯", a run over two Epics (`Epic 1/2`), Add to queue during a Wave made at its end (`Epic 1/3`), Remove from queue leaving the Epic unstarted with `queue-changed` in the journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Two linked apps: the refusal, Start anyway, Stop pressed on two screens. |

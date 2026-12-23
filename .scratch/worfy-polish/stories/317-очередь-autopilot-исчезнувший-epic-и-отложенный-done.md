@@ -27,24 +27,24 @@ export const isDone = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'fro
 
 ## 3. Epic без Ticket-ов — свой исход
 
-Code: `src/shared/autopilot/epic-queue.ts:90-93` · key lines: 91, 92
+Code: `src/shared/autopilot/epic-queue.ts:102-105` · key lines: 103, 104
 
 ```ts
-  const own = new Map(tickets.filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, ticket]))
-  if (own.size === 0) return { kind: 'next', outcome: 'no-tickets' }
+  const own = new Map(model.tickets.filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, ticket]))
+  if (own.size === 0) return showsWhatIsGone(model) ? { kind: 'next', outcome: 'no-tickets' } : { kind: 'stop' }
   const left = [...own.values()].filter((ticket) => !isDone(ticket))
   if (left.length === 0) return { kind: 'next', outcome: 'done' }
 ```
 
-- Что делает: нет ни одного Ticket-а — исход `no-tickets`, и очередь идёт дальше. Остальное решает общее правило «сделан».
+- Что делает: нет ни одного Ticket-а — исход `no-tickets`, и очередь идёт дальше. Но если в модели нет Ticket-ов вообще или читали рабочую папку вместо main, run останавливается. Остальное решает общее правило «сделан».
 - Почему здесь: `epicOutcome` решает судьбу Epic-а, когда его Wave-ы кончились; Ticket называет его в «Где в коде».
-- Без него: пустой список Ticket-ов давал «ничего не осталось», то есть `done`.
+- Без него: пустой список Ticket-ов давал «ничего не осталось», то есть `done`. А без проверки чтения одна пропавшая папка пропустила бы всю очередь: `epic-status` отвечает на неё пустым списком и exit 0.
 - Требование: [Готово, когда](../issues/317-очередь-autopilot-исчезнувший-epic-и-отложенный-done.md#готово-когда)
 - Риски и пробелы test-ов: Run, который продолжается после перезапуска, такой Epic не пропускает: он ждёт решения человека, как и раньше.
 
 ## 4. Человек видит причину
 
-Code: `src/shared/ipc/autopilot.ts:448-454` · key lines: 454
+Code: `src/shared/ipc/autopilot.ts:449-455` · key lines: 455
 
 ```ts
 const QUEUE_STATUS_WORDS: Record<QueueEpicStatus, string> = {
@@ -83,15 +83,15 @@ const PASSED_OVER: Readonly<Record<EpicFinish, string | null>> = { done: null, '
 
 ## 7. Как проверено
 
-- Одиннадцать новых и изменённых test-ов были красными до правки; с `--repeats 9` зелёные, exit 0.
-- 11 mutant-ов красные.
+- Одиннадцать новых и изменённых test-ов были красными до правки, test пропавшей папки — тоже; с `--repeats 9` зелёные, exit 0.
+- 13 mutant-ов красные.
 - Полный gate локально не запускался: полный run — в CI.
 
 ## Проверить себя
 
 ### 1. Почему очередь не останавливается на исчезнувшем Epic-е, а идёт дальше?
 Ответ: делать в нём нечего, а остальные Epic-и ни при чём. Причина остаётся в journal, в tooltip и в Run history, поэтому пропуск не выглядит как выполненная работа.
-Строки: `src/shared/autopilot/epic-queue.ts:90-93`, `src/shared/ipc/autopilot.ts:448-454`
+Строки: `src/shared/autopilot/epic-queue.ts:102-105`, `src/shared/ipc/autopilot.ts:449-455`
 
 ### 2. Чем влитый Ticket с отложенной отметкой отличается от Ticket-а, done только в своей ветке?
 Ответ: код первого уже в main, не хватает лишь строки статуса. Код второго ещё не влит, поэтому он не сделан, и следующий Epic не начнётся.

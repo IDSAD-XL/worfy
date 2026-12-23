@@ -387,7 +387,11 @@
 //                                    worfy-retry ticket 14, and with `discarded`, the Discard of
 //                                    a run cut off by a restart (its run-suspended last, or no end
 //                                    at all), since worfy-continuity ticket 02: its Wave in work,
-//                                    appended to the same journal; lastText: with `no-progress`,
+//                                    appended to the same journal; with any other reason, for a
+//                                    run that went on after a restart and sent no Wave since,
+//                                    the Tickets of its cut-off Wave, which the next Run takes
+//                                    along (worfy-polish ticket 323; a build before it does not
+//                                    read them there); lastText: with `no-progress`,
 //                                    `no-ready-wave`, `blocked-tickets`, `waits-owner` and `tickets-done`
 //                                    (worfy-flight-recorder ticket 21), the first 1000
 //                                    characters of the Orchestrator's last answer in the turns of

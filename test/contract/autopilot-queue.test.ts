@@ -5,7 +5,7 @@
 // the Tickets of a Wave done when its "Run wave" reaches it. The second part drives the run's queue
 // logic over stand-ins (the Session, the waves, the workflow), so each branch is reached in the order
 // the test gives. keep-awake is a fake; no real Claude Code or Codex runs, nothing goes to ~/.claude.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -124,10 +124,10 @@ function setStatus(epic: string, num: number, status: string): void {
   writeTicket(epic, { ...specs.get(epic)!.get(num)!, status })
 }
 
-/** `epic-status --json` over every Epic's files, as the real script reads these simple Tickets. */
+/** `epic-status --json` over every Epic's files, as the real script reads these simple Tickets; no folder is an empty list, as there. */
 const runner: EpicStatusRunner = (cwd) => {
   const root = join(cwd, '.scratch')
-  const epics = readdirSync(root).filter((name) => readdirSync(join(root, name)).includes('issues'))
+  const epics = (existsSync(root) ? readdirSync(root) : []).filter((name) => readdirSync(join(root, name)).includes('issues'))
   const tickets = epics.flatMap((epic) =>
     readdirSync(join(root, epic, 'issues')).map((name) => {
       const text = readFileSync(join(root, epic, 'issues', name), 'utf8')
@@ -410,9 +410,29 @@ describe('a Run over a queue of Epics on the fake agent', () => {
     for (const state of h.states) expect(autopilotStateSchema.safeParse(state).success).toBe(true)
   })
 
+  it('the folder of the Tickets disappears at the end of the first Epic: the run stops there, and no Epic is passed over (worfy-polish ticket 317)', async () => {
+    for (const epic of ['alpha', 'beta', 'gamma']) writeEpic(epic)
+    const h = harness({ onWave: () => removeTestTree(join(repo, '.scratch')) })
+    await h.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta', 'gamma'] })
+    await h.stopped()
+    expect(await h.story()).toEqual([
+      ['run-started', 'alpha', ['alpha', 'beta', 'gamma']],
+      ['wave-started', 'alpha', '01,02'],
+      ['wave-finished', 'alpha', '01,02'],
+      ['run-stopped', 'alpha', 'no-ready-wave'],
+    ])
+    expect(h.autopilot.state(PROJECT).queue).toEqual([
+      { epic: 'alpha', status: 'running' },
+      { epic: 'beta', status: 'next' },
+      { epic: 'gamma', status: 'next' },
+    ])
+  })
+
   it('the Epic the run is on removed during its Wave, and the last Epic removed too: each says no-tickets, and the run stops (worfy-polish ticket 317)', async () => {
     writeEpic('alpha')
     writeEpic('beta')
+    // The Project still has Tickets, so its folder was read.
+    writeEpic('other')
     const h = harness({
       onWave: () => {
         gone('alpha')

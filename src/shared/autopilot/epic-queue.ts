@@ -6,14 +6,16 @@
 //   in the checkout, or merged with its done mark in the docs queue of `land`; one done only in its
 //   unmerged branch is not), or a one-Epic Run over named Tickets ended with `tickets-done`: its usual end.
 // - `no-tickets`: nothing ready, and the Epic has no Ticket at all: its folder was renamed or removed since
-//   the start of the Run (worfy-polish ticket 317). The Run goes on, but the Epic is not `done`.
+//   the start of the Run (worfy-polish ticket 317). The Run goes on, but the Epic is not `done`. When the read cannot
+//   show that (no Ticket of any Epic in the model, or one read from the working folder in place of the main branch),
+//   the Run stops.
 // - `waits-owner`: nothing ready (`blocked-tickets`, `no-ready-wave`) and every Ticket not done
 //   waits for the owner: `blocked` with `Waits: owner` (acceptance), `blocked` with no `Waits:` line (a Waiting
 //   Ticket: a release, a date, the owner's later word; worfy-polish ticket 220), status-less (`none`, which
 //   `readyWave` never takes into a Wave: not in Autopilot), or blocked only by such Tickets.
 // - anything else stops the Run: `limits-timeout`, `no-progress` and `wave-unfinished` (red CI on
 //   main: the Harness hands out no Tickets), errors, Stop, `window-too-short`.
-import type { Ticket } from '../workflow/types'
+import type { Ticket, WorkflowModel } from '../workflow/types'
 import { isDone } from '../workflow/waves'
 import type { AutopilotStopReason } from './cycle'
 
@@ -34,6 +36,9 @@ export type EpicOutcome =
   | { kind: 'stop' }
 
 type QueueTicket = Pick<Ticket, 'epic' | 'num' | 'state' | 'blockedNums' | 'blockedParsed'> & Partial<Pick<Ticket, 'waits' | 'fromBranch' | 'donePending'>>
+
+/** What the rule reads of the workflow model: its Tickets, and whether they were read where they are (`source.notice`). */
+type QueueModel = { tickets: readonly QueueTicket[] } & Pick<WorkflowModel, 'source'>
 
 /** The reasons a cycle stops when nothing of the Epic is left for Autopilot (`nothingReady`, cycle.ts). */
 const EPIC_ENDS: ReadonlySet<AutopilotStopReason> = new Set<AutopilotStopReason>(['tickets-done', 'blocked-tickets', 'no-ready-wave'])
@@ -82,13 +87,20 @@ function behindOwnerOnly(ticket: QueueTicket, tickets: ReadonlyMap<number, Queue
   return pending.length > 0 && pending.every((num) => owner.has(num))
 }
 
-/** What the Run does after the cycle of `epic` stopped with `reason`, given the Tickets of the workflow model. */
-export function epicOutcome(reason: AutopilotStopReason, tickets: readonly QueueTicket[], epic: string): EpicOutcome {
+/**
+ * Whether the model can say that an Epic is gone: it was read where the Tickets are (its source has no notice, as after a
+ * read of the working folder in place of the main branch), and it holds Tickets. epic-status answers a folder that is
+ * missing or cannot be read with an empty list, and every Epic of the queue would be passed over.
+ */
+const showsWhatIsGone = (model: QueueModel): boolean => model.tickets.length > 0 && model.source?.notice == null
+
+/** What the Run does after the cycle of `epic` stopped with `reason`, given the workflow model. */
+export function epicOutcome(reason: AutopilotStopReason, model: QueueModel, epic: string): EpicOutcome {
   if (!EPIC_ENDS.has(reason)) return { kind: 'stop' }
   // Named Tickets are given only to a one-Epic Run; when they are done, so is its Epic.
   if (reason === 'tickets-done') return { kind: 'next', outcome: 'done' }
-  const own = new Map(tickets.filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, ticket]))
-  if (own.size === 0) return { kind: 'next', outcome: 'no-tickets' }
+  const own = new Map(model.tickets.filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, ticket]))
+  if (own.size === 0) return showsWhatIsGone(model) ? { kind: 'next', outcome: 'no-tickets' } : { kind: 'stop' }
   const left = [...own.values()].filter((ticket) => !isDone(ticket))
   if (left.length === 0) return { kind: 'next', outcome: 'done' }
   const owner = waitingForOwner(own)

@@ -130,7 +130,9 @@ toast ошибки с причиной.
 бывают только у очереди из одного Epic-а. Когда у Epic-а не осталось Wave (`no-ready-wave`, `blocked-tickets`,
 `tickets-done`), решает свежее чтение. Все Ticket-ы выполнены — в checkout-е или влиты, а их отметка done ещё ждёт в docs queue
 `land` —: начинается следующий Epic. Ни одного Ticket-а Epic-а не нашлось — например, его папку переименовали или удалили,
-пока шёл другой Epic: он пропускается с `no-tickets`, а не как выполненный, и начинается следующий. Остались только
+пока шёл другой Epic: он пропускается с `no-tickets`, а не как выполненный, и начинается следующий. Но если чтение не нашло
+Ticket-ов ни одного Epic-а или шло из папки Project-а, потому что ветка main не нашлась, оно не доказывает, что Epic исчез:
+весь run останавливается здесь, и ни один Epic не пропускается. Остались только
 Ticket-ы для владельца (`blocked` с `Waits: owner`, `blocked` без строки `Waits:` — ждёт релиза, даты или
 слова владельца позже, — без статуса или заблокированные только такими Ticket-ами): Epic
 пропускается с `waits-owner`, и начинается следующий. Ticket, который run после его продолжений попросил Orchestrator
@@ -471,7 +473,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `run-stopping` | Graceful Stop пришёл во время turn-а или task-ов, в том числе у «Process gate queue» (тогда без Ticket-ов), или между Wave (тоже без Ticket-ов). Её пишет и Cancel ожидания в чате Orchestrator-а, с `limits-timeout` или `turn-error`. На run — одна. Run с этой строкой после перезапуска приложения дальше не идёт: следует `run-stopped` с той же причиной, при выходе или при следующем старте. Сборка до этой пропускает строку, у которой Wave — 0. |
 | `gate-queue` | Run отправил «Process gate queue». |
 | `gate-queue-finished` | Turn «Process gate queue» закончился. Дальше идёт `run-stopped`. |
-| `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). `cutAt` — когда приложение упало после того, как человек остановил run: строку тогда пишет старт приложения, и Run history кончает run в `cutAt`, на последней строке до падения. |
+| `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave; у run-а, который продолжился после перезапуска и кончился до новой Wave, — Ticket-ы оборванной Wave, и с любой другой причиной. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). `cutAt` — когда приложение упало после того, как человек остановил run: строку тогда пишет старт приложения, и Run history кончает run в `cutAt`, на последней строке до падения. |
 | `orchestrator-returned` | Orchestrator снова Session человека, после остановки, которой пришлось ждать, или после Force stop. Остановка по причине самого run-а, не Stop и не Force stop, отдаёт его сразу, без перезапуска: тогда `tasks` перечисляет фоновые задачи, которые идут дальше в Session человека. |
 | `tasks-killed` | Task-и, которых ждал run, закончились вместе с процессом, при выходе или Force stop. С причиной `start-now` — task-и Orchestrator-а, которые остановил Start now. |
 
@@ -521,7 +523,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/e2e/autopilot-wait.spec.ts` | Собранное приложение: строка ожидания, Start now через его окно и Cancel. |
 | `test/unit/epic-queue.test.ts` | Правило очереди: каждый случай следующего Epic-а, Epic-а, пропущенного ради владельца или без Ticket-ов, и остановки; Ticket считается выполненным ровно тогда, когда и для готовой Wave, и для run-а по названным Ticket-ам. |
 | `test/unit/accepted-epics.test.ts` | Какие Epic-и приняты и в каком порядке. |
-| `test/contract/autopilot-queue.test.ts` | Run над очередью на fake agent: следующий Epic, пропуски, Epic, переименованный или удалённый во время run-а (`no-tickets`), влитые Ticket-ы с отметкой done в docs queue, остановки (`waits-owner` на последнем Epic-е), `epic-started` и `epic-finished`, изменения между Wave-ами, Start anyway очереди. |
+| `test/contract/autopilot-queue.test.ts` | Run над очередью на fake agent: следующий Epic, пропуски, Epic, переименованный или удалённый во время run-а (`no-tickets`), пропавшая папка Ticket-ов (run останавливается), влитые Ticket-ы с отметкой done в docs queue, остановки (`waits-owner` на последнем Epic-е), `epic-started` и `epic-finished`, изменения между Wave-ами, Start anyway очереди. |
 | `test/unit/autopilot-queue-line.test.ts` | Строка run-а над очередью (`Epic 2/3: …`), chip каждого статуса Epic-а очереди, очередь в tooltip и какие из Add to queue и Remove from queue предлагает «⋯». |
 | `test/e2e/autopilot-queue.spec.ts` | Собранное приложение: Run all accepted из «⋯», run над двумя Epic-ами (`Epic 1/2`), Add to queue во время Wave, внесённое в её конце (`Epic 1/3`), Remove from queue, который оставляет Epic не начатым, с `queue-changed` в journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Два связанных приложения: отказ, Start anyway, Stop на двух экранах. |

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { AUTOPILOT_STOP_REASONS, initialCycle, step, type AutopilotStopReason } from '../../src/shared/autopilot/cycle'
 import { epicOutcome, MAX_QUEUE_EPICS, nextEpic, ownersOwn, type EpicFinish } from '../../src/shared/autopilot/epic-queue'
-import type { Ticket } from '../../src/shared/workflow/types'
+import type { Ticket, WorkflowSourceView } from '../../src/shared/workflow/types'
 import { readyWave } from '../../src/shared/workflow/waves'
 
 const EPIC = 'demo'
@@ -43,6 +43,8 @@ const pending = { donePending: 41 }
 const waitsOwner = (tickets: number[]) => ({ kind: 'next', outcome: 'waits-owner', tickets })
 
 describe('epicOutcome', () => {
+  // A Ticket of another Epic is always in the model but in the rows of `whole`: one without any proves nothing gone.
+  const other = t(1, 'done', [], { epic: 'another' })
   const cases: { name: string; reason: AutopilotStopReason; tickets: Ticket[]; expected: unknown }[] = [
     { name: 'every Ticket done in the checkout', reason: 'no-ready-wave', tickets: [t(1, 'done'), t(2, 'done', [1])], expected: NEXT_DONE },
     {
@@ -146,7 +148,21 @@ describe('epicOutcome', () => {
   ]
 
   it.each(cases)('$name', ({ reason, tickets, expected }) => {
-    expect(epicOutcome(reason, tickets, EPIC)).toEqual(expected)
+    expect(epicOutcome(reason, { tickets: [...tickets, other] }, EPIC)).toEqual(expected)
+  })
+
+  // epic-status answers a tickets folder that is missing or cannot be read with an empty list and exit code 0.
+  it('stops the Run when the model cannot show that the Epic is gone', () => {
+    const main = { ref: 'refs/remotes/origin/main', sha: 'a'.repeat(40), updatedAt: null, notice: null }
+    const folder = { ref: null, sha: null, updatedAt: null, notice: 'origin/main did not resolve' }
+    const outcome = (tickets: Ticket[], source?: WorkflowSourceView | null) => epicOutcome('no-ready-wave', { tickets, source }, EPIC)
+    expect(outcome([])).toEqual(STOP)
+    expect(outcome([], main)).toEqual(STOP)
+    expect(outcome([other], folder)).toEqual(STOP)
+    // The working tree is where the Tickets are (null, or a model without it), or the main branch was read.
+    for (const source of [undefined, null, main]) expect(outcome([other], source)).toEqual(NO_TICKETS)
+    // An Epic whose Tickets are in the model is judged by them, wherever they were read.
+    expect(outcome([t(1, 'done')], folder)).toEqual(NEXT_DONE)
   })
 
   // One rule of a done Ticket (waves.ts, isDone): a dependant is ready, a run over named Tickets ends, the queue goes on.
@@ -156,7 +172,7 @@ describe('epicOutcome', () => {
       for (const fromBranch of [null, 'demo/01']) {
         for (const donePending of [null, 41]) {
           const ticket = t(1, state, [], { waits: 'agent', fromBranch, donePending })
-          const queue = epicOutcome('no-ready-wave', [ticket], EPIC).kind === 'next' && state !== 'none'
+          const queue = epicOutcome('no-ready-wave', { tickets: [ticket] }, EPIC).kind === 'next' && state !== 'none'
           const closed = !readyWave([ticket, t(2, 'open', [1])], EPIC).waiting.some(({ num }) => num === 2)
           const named = step({ ...initialCycle(EPIC, [1]), phase: 'turn', wave: 1, tickets: [1] }, { type: 'turn-ended', isError: false, interrupted: false, message: null, tickets: [ticket], tasks: 0, idle: true })
           const ended = named.state.reason === 'tickets-done'
@@ -177,7 +193,7 @@ describe('epicOutcome', () => {
     const ends = new Set<AutopilotStopReason>(['no-ready-wave', 'tickets-done', 'blocked-tickets'])
     for (const reason of AUTOPILOT_STOP_REASONS) {
       if (ends.has(reason)) continue
-      expect(epicOutcome(reason, [t(1, 'done')], EPIC), reason).toEqual(STOP)
+      expect(epicOutcome(reason, { tickets: [t(1, 'done')] }, EPIC), reason).toEqual(STOP)
     }
   })
 })
