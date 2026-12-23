@@ -547,7 +547,10 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
           call={call}
           onClose={closeAdd}
           onDone={closeAdd}
-          onLate={reload}
+          onLate={(failed) => {
+            if (failed !== null) setProblem(failed)
+            reload()
+          }}
         />
       ) : null}
       {open?.kind === 'rename' && openOf(open.id) !== undefined ? (

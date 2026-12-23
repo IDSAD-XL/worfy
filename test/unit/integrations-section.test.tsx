@@ -621,20 +621,56 @@ describe('Add integration closed without Done', () => {
     expect(asked('integrations.tools')).toEqual([{ projectId: PROJECT.id, id: O.id }])
   })
 
-  it('Cancel while the token is checked: the row follows the check', async () => {
-    const form = await openForm(A, { state: 'needs-sign-in' })
-    fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+  /** Adds one and closes the window while `channel` has not answered; what it returns answers it. */
+  async function cancelDuring(channel: 'integrations.add' | 'integrations.signIn' | 'integrations.setSecret', added: Integration): Promise<(answer: Answer) => Promise<void>> {
+    const form = await openForm(added, { state: 'needs-sign-in' })
+    if (added.auth === 'oauth') fireEvent.click(within(form).getByLabelText(/sign in/iu))
+    else fireEvent.change(within(form).getByLabelText('API token'), { target: { value: 'tok-fake' } })
+    fireEvent.change(within(form).getByLabelText('Label'), { target: { value: added.label } })
     let end: (answer: Answer) => void = () => undefined
-    main.answers['integrations.setSecret'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    main.answers[channel] = () => new Promise<Answer>((resolve) => (end = resolve))
     fireEvent.click(screen.getByTestId('add-integration-save'))
     await flush()
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
     await flush()
+    return async (answer) => {
+      end(answer)
+      await flush()
+    }
+  }
+
+  it.each<[string, Parameters<typeof cancelDuring>[0], Integration, Answer, string]>([
+    ['a sign-in that failed', 'integrations.signIn', O, { ok: false, error: 'The sign-in window was closed before the sign-in finished.' }, 'Linear — client A: The sign-in window was closed before the sign-in finished.'],
+    ['a token that could not be kept', 'integrations.setSecret', A, { ok: false, error: 'The disk is full.' }, `${A.label}: The disk is full.`],
+    ['a token the service refused', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'needs-sign-in' } } }, `${A.label}: Sign-in needed: the service did not take the sign-in.`],
+    ['a check that failed', 'integrations.setSecret', A, { ok: true, value: { status: { state: 'error', message: 'HTTP 503' } } }, `${A.label}: The service answered: HTTP 503`],
+    ['an add that main refused', 'integrations.add', A, { ok: false, error: 'The list cannot be written.' }, `${A.label}: The list cannot be written.`],
+  ])('%s after the window was closed says why in the section', async (_name, channel, added, answer, says) => {
+    const end = await cancelDuring(channel, added)
+    expect(screen.queryByTestId('integrations-problem')).toBeNull()
+    await end(answer)
+    expect(screen.getByTestId('integrations-problem').textContent).toContain(says)
+  })
+
+  it('a late failure with the section gone too says nothing and asks nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const end = await cancelDuring('integrations.signIn', O)
+    cleanup()
+    main.calls.length = 0
+    await end({ ok: false, error: 'The sign-in window was closed before the sign-in finished.' })
+    expect(document.body.textContent).toBe('')
+    expect(main.calls).toEqual([])
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it('Cancel while the token is checked: the row follows the check', async () => {
+    const end = await cancelDuring('integrations.setSecret', A)
     expect(row(A.id).dataset.status).toBe('needs-sign-in')
     project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' } }])
-    end({ ok: true, value: { status: { state: 'signed-in' } } })
-    await flush()
+    await end({ ok: true, value: { status: { state: 'signed-in' } } })
     expect(row(A.id).dataset.status).toBe('signed-in')
+    expect(screen.queryByTestId('integrations-problem')).toBeNull()
   })
 })
 

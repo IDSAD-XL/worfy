@@ -53,8 +53,11 @@ export interface AddIntegrationDialogProps {
   onClose: () => void
   /** Something changed: the section reads the list again. */
   onDone: () => void
-  /** An Integration this window was adding is through its sign-in or its check, and the window is gone by then. */
-  onLate?: () => void
+  /**
+   * The Integration this window was adding is through its sign-in or its check, and the window is gone by then. `failed` —
+   * why it did not go through, which this window would have shown; null when it did.
+   */
+  onLate?: (failed: string | null) => void
   /**
    * The channels of the Project's Machine (IntegrationsSection's `call`): this Machine's bridge for its own Project,
    * also in a window of a Linked machine, where a bare `invoke` of a `project` channel goes to the window's Machine.
@@ -226,13 +229,7 @@ export function AddIntegrationDialog({ project, items, machineItems, service, on
             <b>{step.label}</b> is on this Machine and enabled in {project.name}.
           </p>
           <p data-testid="add-integration-result-status" data-status={step.status?.state ?? 'none'}>
-            {step.problem !== null
-              ? step.problem
-              : step.status?.state === 'signed-in'
-                ? `Signed in${step.tools === null ? '' : ` · ${step.tools}`}`
-                : step.status?.state === 'error'
-                  ? `The service answered: ${step.status.message}`
-                  : 'Sign-in needed: the service did not take the sign-in.'}
+            {step.problem ?? (step.status === null ? null : whyNot(step.status)) ?? `Signed in${step.tools === null ? '' : ` · ${step.tools}`}`}
           </p>
           <div className="w-int-dialog__foot">
             <Button variant="primary" onClick={onDone} data-testid="add-integration-done">
@@ -284,14 +281,22 @@ interface ServiceFormProps {
   labels: readonly string[]
   onClose: () => void
   onAdded: (result: { label: string; status: IntegrationStatus | null; problem: string | null; tools: string | null }) => void
-  onLate: (() => void) | undefined
+  onLate: ((failed: string | null) => void) | undefined
   call: typeof invoke
 }
 
 /** What a failed sign-in of a row that does not say how it signs in adds: the ways left. */
 const OTHER_WAYS = 'The server may let in only the clients it knows: Remove this Integration and add it again with a token, or as a Custom server.'
 
+/** Why the sign-in did not hold by its status; null when it did. */
+function whyNot(status: IntegrationStatus): string | null {
+  if (status.state === 'error') return `The service answered: ${status.message}`
+  return status.state === 'needs-sign-in' ? 'Sign-in needed: the service did not take the sign-in.' : null
+}
+
 function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }: ServiceFormProps) {
+  /** Told once this window is gone: `why` with the label, as the section has no window to say it of. */
+  const late = (why: string | null): void => onLate?.(why === null ? null : `${label.trim()}: ${why}`)
   const fromServer = entry.authFrom === 'server'
   const address = pluginAddress(entry)
   // The way the server told (integrations.signInWay); null while main asks it.
@@ -401,6 +406,7 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
       ...(authNow === 'header' ? { headerName } : {}),
     })
     if (!added.ok) {
+      if (gone.current) return late(added.error)
       setBusy(false)
       return setProblem(added.error)
     }
@@ -421,8 +427,8 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call }:
       if ('problem' in kept) failed = kept.problem
       else status = kept.status
     } else status = { state: 'signed-in' }
-    // Nobody is here for the result: the section reads the list again and asks for the tools itself.
-    if (gone.current) return onLate?.()
+    // The window is gone: the section tells a failure, reads the list again and asks for the tools itself.
+    if (gone.current) return late(failed ?? (status === null ? null : whyNot(status)))
     let tools: string | null = null
     // The tools are asked only of an Integration whose sign-in held: nothing starts after a failure.
     if (failed === null && status?.state !== 'needs-sign-in') {
