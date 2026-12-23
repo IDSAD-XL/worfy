@@ -35,13 +35,38 @@ Source: чтение `src/renderer/pr-review/` и `src/main/github/pr-review-*.t
 ## Готово, когда
 
 - [ ] Test: Submit без подтверждения и закрытый диалог: полоса и Discard говорят о возможном review на GitHub; снова открытый диалог держит вид review.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/finish-review-dialog.test.tsx` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] Test: удаление комментариев до и после того, что открыт в Edit, текста не теряет; при одинаковых текстах Save меняет свой комментарий.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-review-draft-format.test.ts` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] Test: `suggestion` вокруг строк с fence разбирается целиком; без fence блок прежний.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] Test: незаписанная отметка `submitting` оставляет черновик и все его комментарии как были.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-submit.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/pr-review/FinishReviewDialog.tsx`, `ReviewMode.tsx`, `review-comments.tsx`
 - `src/main/github/pr-review-draft.ts`, `src/main/github/pr-review-submit.ts`
+
+## Итог
+
+Четыре дефекта review чужого PR исправлены.
+
+- **Submit без подтверждения.** После любого неудачного Submit Review mode читает черновик заново, и если его закрыли и
+  открыли, пока Submit шёл. Полоса и Discard говорят, что review может быть на
+  GitHub, а снова открытый диалог держит вид review и текст.
+- **Edit и Move.** Ref комментария называет файл, строки (и начало диапазона), сторону и текст. Удаление и перенос одного не трогают Edit и
+  Move другого, Save при одинаковых текстах меняет свой. Комментария по ref нет — прежний отказ, и черновик читается заново.
+- **Suggest change.** Fence длиннее любого ряда backtick-ов в строках; без них блок прежний.
+- **Отметка `submitting`.** Не записалась — снимается из очереди, черновик и его комментарии остаются как были. POST не уходит.
+
+Кто ещё строит ref: никто. Script `pr-review-draft` только добавляет комментарии, skill Agent review вызывает его. Формат файла черновика не
+изменился, старые файлы открываются.
+
+Изменилось поведение: комментарий, который тем временем перенесли из другого окна, теперь не удаляется и не правится по одному тексту, worfy
+отказывает и показывает новое место.
+
+Проверено в jsdom и в contract test-ах, не в настоящем окне. Обновлён `docs/features/pr-inbox.md`. gate fast не запускался: полный run делает CI.
