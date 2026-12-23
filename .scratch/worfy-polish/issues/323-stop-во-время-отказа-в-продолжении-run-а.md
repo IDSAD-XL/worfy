@@ -1,7 +1,8 @@
 # 323 — Stop, нажатый, пока worfy отказывается продолжить Run, заканчивает его
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/317
 Blocked by: 315
 Source: review и отчёт implementer-а тикета 315, 2026-12-23; найдено чтением кода, test-ом не проверено
@@ -32,6 +33,7 @@ Orchestrator не открылся. Человек нажал Stop в этот �
   - evidence: test-run pass · 9 mutants, each: `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts -t "ticket 323"` exit 1 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
   - evidence: test-run pass · 12 more mutants after the review, each: `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts test/unit/autopilot-checkpoint.test.ts` exit 1 · mac - · 5db1d5383a6d50020d230782983c9ed91df1f1e5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3314 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 325 — Готовая Wave не берёт влитый Ticket, чья отметка `done` ещё в пути
 
 Type: task
-Status: claimed 2026-12-23T06:17Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/325
 Blocked by: 317
 Source: замечание implementer-а тикета 317, 2026-12-23; найдено чтением кода, не воспроизведено
@@ -31,6 +32,7 @@ Ticket уже считается сделанным (`isDone`, тикет 317).
 - [ ] Страницы в `docs/features/` обновлены. Mutant-ы красные.
   - evidence: test-run pass · 8 mutants, each: `node scripts/vitest-electron.mjs` over the tests of the ready Wave, Ship ticket, the forecast and the layout exit 1; `pnpm lint` exit 0 · mac - · ef2187a02eac061c75d699ce8198e0ba5a198fd5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3324 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

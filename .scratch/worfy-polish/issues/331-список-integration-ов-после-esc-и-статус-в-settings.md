@@ -1,7 +1,8 @@
 # 331 — Integrations: список после закрытия Add integration, статус отказа в Settings
 
 Type: task
-Status: claimed 2026-12-23T05:51Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/329
 Blocked by: 330
 Source: чтение Integrations на main `ffebe36ba` агентом Orchestrator-а, 2026-12-23; два test-а, которые это показывают, красные
@@ -33,6 +34,7 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
   - evidence: commit pass · worfy-polish/331: the list follows Add integration however it closes, and Settings says what the proxy knows · - - · df24cceea412c2ab2cab5361c8cad2656511ba12
   - evidence: test-run pass · `python3 mutants.py` 11 mutants after the rework, each run of the tests exit 1 · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3322 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

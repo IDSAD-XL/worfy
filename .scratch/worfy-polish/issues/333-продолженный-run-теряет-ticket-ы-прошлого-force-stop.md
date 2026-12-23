@@ -1,7 +1,8 @@
 # 333 — Run, продолженный до первой Wave, берёт Ticket-ы, которые оставил ему прошлый Force stop
 
 Type: task
-Status: claimed 2026-12-23T06:17Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/325
 Blocked by: 317, 323
 Source: замечание implementer-а тикетов 317 и 323, 2026-12-23; найдено чтением кода, не воспроизведено
@@ -30,6 +31,7 @@ Force stop прерывает Wave с 01 и 02. Человек начинает 
 - [ ] `docs/features/autopilot-faults.md` обновлена, английская и русская. Mutant-ы красные.
   - evidence: test-run pass · 8 mutants, each: `node scripts/vitest-electron.mjs test/unit/autopilot-checkpoint.test.ts test/contract/autopilot-faults-restart-asked.test.ts` exit 1; `pnpm lint` exit 0 · mac - · ef2187a02eac061c75d699ce8198e0ba5a198fd5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3324 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

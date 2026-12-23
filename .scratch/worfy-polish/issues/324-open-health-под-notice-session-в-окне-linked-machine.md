@@ -1,7 +1,8 @@
 # 324 — Окно на Linked machine: «Open Health» под notice-ом Session ведёт на эту Machine
 
 Type: task
-Status: claimed 2026-12-23T05:40Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/324
 Blocked by: 310, 321
 Source: замечание implementer-а тикета 321, 2026-12-23; найдено чтением кода, не воспроизведено
@@ -27,6 +28,7 @@ Source: замечание implementer-а тикета 321, 2026-12-23; найд
 - [x] Страницы в `docs/features/` обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0, feature pages checked; 11 mutants, each exit 1 · mac - · 5a861849ae1b9ec13a8d25066993693b4f0500c7
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3319 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

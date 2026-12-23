@@ -1,7 +1,8 @@
 # 317 — Очередь Autopilot-а: исчезнувший Epic не «done», отложенный done не останавливает очередь
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/317
 Blocked by: 315
 Source: чтение Schedules и Autopilot на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; test на fake agent, который это показывает, красный
@@ -31,6 +32,7 @@ Source: чтение Schedules и Autopilot на main `f936f05b8` агентом
   - evidence: test-run pass · 11 mutants, each: `node scripts/vitest-electron.mjs` over the six test files of the queue, the ready Wave and Run history exit 1; `pnpm lint` exit 0 · mac - · 81716329777f1a373eb048c9d96c463ce5e128ff
   - evidence: test-run pass · 2 more mutants after the review, each: `node scripts/vitest-electron.mjs test/unit/epic-queue.test.ts test/contract/autopilot-queue.test.ts` exit 1 · mac - · 5db1d5383a6d50020d230782983c9ed91df1f1e5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3314 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

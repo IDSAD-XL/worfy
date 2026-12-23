@@ -1,7 +1,8 @@
 # 330 — Вход Integration: сбой сервиса не «Sign-in needed», забытый сервисом клиент не закрывает вход
 
 Type: task
-Status: claimed 2026-12-23T05:51Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/329
 Blocked by: 329
 Source: чтение Integrations на main `ffebe36ba` агентом Orchestrator-а, 2026-12-23; два test-а, которые это показывают, красные
@@ -40,6 +41,7 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
   - evidence: commit pass · worfy-polish/330: a failed refresh is not "Sign-in needed", and a forgotten client registers anew · - - · 3da84b3c42f91cd9d1c3c6a6cd533ad84478cebd
   - evidence: test-run pass · `python3 mutants.py` 20 mutants after the rework, each run of the tests exit 1 · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3322 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 

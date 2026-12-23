@@ -1,7 +1,8 @@
 # 326 — Finish review показывает Summary прошлого review или пустое поле вместо текста агента
 
 Type: task
-Status: claimed 2026-12-23T05:49Z
+Status: done 2026-12-23T12:52Z
+PR: #3325
 Branch: worfy-polish/326
 Blocked by: None — can start immediately
 Source: чтение Review mode на main `ffebe36ba` агентом Orchestrator-а, 2026-12-23; два test-а, которые это показывают, красные
@@ -36,6 +37,7 @@ Summary из draft-а, и Discard эту память не чистит.
 - [ ] `docs/features/pr-inbox.md` обновлена. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutate.py` 8 mutants, each run of the tests exit 1; docs/features/pr-inbox.md in the same commit · mac - · 2a1401aecaea46ecec47b35efdec5cdb9a290b9d
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3321 · - - · 77b31097676f45155e7b1579a6c2e445718a1cf5
 
 ## Где в коде
 
