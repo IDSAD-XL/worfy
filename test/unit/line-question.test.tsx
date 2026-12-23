@@ -125,6 +125,18 @@ describe('a question about a story made by the button (worfy-code-stories ticket
 })
 
 describe('a question about lines of a Code story', () => {
+  it('shows every line asked about as selected, the last one too, and a single line', async () => {
+    const selected = (): (string | null)[] => [...screen.getByTestId('story-view').querySelectorAll('[data-line][data-selected="true"]')].map((line) => line.getAttribute('data-line'))
+    selectLines(await atCodeStep(), 11, 12)
+    await screen.findByRole('textbox', { name: 'Вопрос о строках 11–12' })
+    expect(selected()).toEqual(['11', '12'])
+    cleanup()
+
+    selectLines(await atCodeStep(), 14, 14)
+    await screen.findByRole('textbox', { name: 'Вопрос о строке 14' })
+    expect(selected()).toEqual(['14'])
+  })
+
   it('opens the field after the selected lines; the progress bar stands in its place; the answer appears after the same lines', async () => {
     const code = await atCodeStep()
     selectLines(code, 11, 12)

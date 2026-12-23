@@ -96,6 +96,14 @@ describe('the In transcripts group of the palette', () => {
     expect(group()).toBeNull()
   })
 
+  it('searches a query of exactly 3 characters, the shortest main takes', async () => {
+    open()
+    type('jwt')
+    expect(note()).toBe('Searching…')
+    await wait(TRANSCRIPT_SEARCH_DELAY_MS)
+    expect(calls.map(({ channel, input }) => [channel, input])).toEqual([['claudeHome.search', { projectRoot: '/repo/one', query: 'jwt' }]])
+  })
+
   it.each([
     ['the old answer arrives first', [0, 1]],
     ['the old answer arrives last', [1, 0]],
