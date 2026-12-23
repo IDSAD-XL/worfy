@@ -90,6 +90,12 @@ export interface PagePicture {
 /** A call refused by the page or by a wall: its message is the tool's answer. */
 export class PageError extends Error {}
 
+/** One command to the page, or its load, did not end in time. */
+class PageTimeout extends PageError {}
+
+/** The address of a navigation neither answered nor failed in time: the page still loads it. */
+export class StillLoading extends PageError {}
+
 /** One frame of a page's screencast (worfy-browser ticket 07): a JPEG, base64, and the page's viewport in CSS pixels. */
 export interface ScreencastFrame {
   image: string
@@ -206,7 +212,7 @@ const textOf = (value: AxValue | undefined): string => (value === undefined || v
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new PageError(`${what} did not answer within ${ms / 1000} s`)), ms)
+    timer = setTimeout(() => reject(new PageTimeout(`${what} did not answer within ${ms / 1000} s.`)), ms)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
@@ -317,6 +323,8 @@ export class CdpPage {
   private readonly requests = new Map<string, NetworkEntry>()
   /** The HTTP status of the main frame's last document; null before one answered. */
   private mainDocumentStatus: number | null = null
+  /** How many documents the main frame went to while the debugger watched (documents()). */
+  private documentCount = 0
   private readonly listeners = new Set<(method: string, params: Record<string, unknown>) => void>()
   /** Told when the debugger detaches: something else (DevTools) took the page, and what ran on it stopped. */
   private readonly detached = new Set<() => void>()
@@ -431,6 +439,8 @@ export class CdpPage {
   }
 
   private record(method: string, params: Record<string, unknown>): void {
+    // A frame inside the page has a parent; a move inside the document comes as Page.navigatedWithinDocument.
+    if (method === 'Page.frameNavigated' && isRecord(params.frame) && params.frame.parentId === undefined) this.documentCount += 1
     if (method === 'Runtime.consoleAPICalled') {
       const args = Array.isArray(params.args) ? params.args : []
       this.consoleLog.push({ level: typeof params.type === 'string' ? params.type : 'log', text: args.map(argumentText).join(' ') })
@@ -502,7 +512,9 @@ export class CdpPage {
   async navigate(url: string): Promise<PageOutcome & { error: string | null }> {
     let error: string | null = null
     const outcome = await this.settle(async () => {
-      const answer = await this.send('Page.navigate', { url })
+      const answer = await this.send('Page.navigate', { url }).catch((error: unknown) => {
+        throw error instanceof PageTimeout ? new StillLoading(`The address did not answer within ${COMMAND_MS / 1000} s, and the page is still loading.`) : error
+      })
       if (isRecord(answer) && typeof answer.errorText === 'string' && answer.errorText !== '') error = answer.errorText
     }, 50)
     return { ...outcome, error }
@@ -619,7 +631,11 @@ export class CdpPage {
     const answer = await this.send('Accessibility.getFullAXTree')
     const nodes = isRecord(answer) && Array.isArray(answer.nodes) ? (answer.nodes as AxNode[]) : []
     const header = `Page: ${this.contents.getTitle() || '(no title)'} — ${this.contents.getURL()}`
-    return [header, ...snapshotLines(nodes)].join('\n').slice(0, BROWSER_SNAPSHOT_MAX)
+    const text = [header, ...snapshotLines(nodes)].join('\n')
+    if (text.length <= BROWSER_SNAPSHOT_MAX) return text
+    const note = `\n… the page is longer than ${BROWSER_SNAPSHOT_MAX} characters; the rest is not shown.`
+    // The first half of a surrogate pair is not left alone at the cut.
+    return text.slice(0, BROWSER_SNAPSHOT_MAX - note.length).replace(/[\uD800-\uDBFF]$/, '') + note
   }
 
   /** The last console messages and page errors, oldest first. */
@@ -633,6 +649,14 @@ export class CdpPage {
    */
   documentStatus(): number | null {
     return this.mainDocumentStatus
+  }
+
+  /**
+   * Grows each time the main frame goes to another document, a reload included, as far as the debugger
+   * saw it: two equal answers during one screencast are one page, whatever its address did meanwhile.
+   */
+  documents(): number {
+    return this.documentCount
   }
 
   /** The last network requests, oldest first, without bodies. */
@@ -792,7 +816,7 @@ export class CdpPage {
   }
 }
 
-/** The lines of an accessibility snapshot; a line cut off at BROWSER_SNAPSHOT_MAX is the caller's. */
+/** The lines of an accessibility snapshot; past BROWSER_SNAPSHOT_MAX no more are made, and the cut with its note is the caller's. */
 export function snapshotLines(nodes: readonly AxNode[]): string[] {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]))
   const root = nodes.find((node) => node.parentId === undefined || !byId.has(node.parentId))
@@ -817,6 +841,5 @@ export function snapshotLines(nodes: readonly AxNode[]): string[] {
     }
   }
   if (root !== undefined) walk(root, 0, '')
-  if (length > BROWSER_SNAPSHOT_MAX) lines.push(`… the page is longer than ${BROWSER_SNAPSHOT_MAX} characters; the rest is not shown.`)
   return lines
 }

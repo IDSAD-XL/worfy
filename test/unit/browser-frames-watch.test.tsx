@@ -4,13 +4,18 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBrowserFrames } from '../../src/renderer/browser/frames'
-import { BROWSER_SCREEN_RENEW_MS } from '../../src/shared/ipc/browser'
+import { BROWSER_SCREEN_RENEW_MS, browserFramesWatch } from '../../src/shared/ipc/browser'
 
-const calls = vi.hoisted(() => [] as { channel: string; input: { watch?: boolean } }[])
+interface WatchInput {
+  watch?: boolean
+  screen?: string
+}
+
+const calls = vi.hoisted(() => [] as { channel: string; input: WatchInput }[])
 
 vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/ipc')>()),
-  invoke: (channel: string, input: { watch?: boolean }) => {
+  invoke: (channel: string, input: WatchInput) => {
     calls.push({ channel, input })
     return Promise.resolve({ ok: true, value: {} })
   },
@@ -51,5 +56,23 @@ describe('useBrowserFrames', () => {
     renderHook(() => useBrowserFrames('demo', 'b1', false))
     vi.advanceTimersByTime(BROWSER_SCREEN_RENEW_MS * 2)
     expect(watches()).toEqual([])
+  })
+  // Focus mode draws a second copy of the frame in its tile (worfy-polish ticket 345).
+  it('two copies of one frame are two watches: each keeps its id over its renewals and draws, and ends only its own', () => {
+    const screens = () => calls.map((call) => `${String(call.input.watch)} ${call.input.screen}`)
+    const canvas = renderHook(() => useBrowserFrames('demo', 'b1', true))
+    const tile = renderHook(() => useBrowserFrames('demo', 'b1', true))
+    const [a, b] = calls.map((call) => call.input.screen)
+    expect(a).not.toBe(b)
+    canvas.rerender()
+    tile.rerender()
+    vi.advanceTimersByTime(BROWSER_SCREEN_RENEW_MS)
+    expect(screens()).toEqual([`true ${a}`, `true ${b}`, `true ${a}`, `true ${b}`])
+    calls.length = 0
+    tile.unmount()
+    vi.advanceTimersByTime(BROWSER_SCREEN_RENEW_MS)
+    expect(screens()).toEqual([`false ${b}`, `true ${a}`])
+    // The contract takes the id, on this Machine and from a Linked one.
+    expect(browserFramesWatch.input.safeParse({ projectId: 'demo', nodeId: 'b1', screen: a, watch: true }).success).toBe(true)
   })
 })

@@ -315,6 +315,28 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     live.sessionDrives(PROJECT, 'b3')
   }
 
+  it('a Browser its failed browser_open took off the Canvas is forgotten: no page, no owner, nobody drives it, and every window is told (worfy-polish ticket 345)', async () => {
+    // Window 2 worked in it last, so it draws the page.
+    await live.screen(2, { projectId: PROJECT, visible: ['b1'], zoom: 1 })
+    pages.get('b1')!.close()
+    live.dropScreen(1)
+    const page = new FakePage()
+    const before = live.register(PROJECT, 'b1', page, 2)
+    await live.screen(1, { projectId: PROJECT, visible: [], zoom: 1 })
+    expect(live.ownerOf(PROJECT, 'b1')).toBe(2)
+    live.drive(PROJECT, 'b1', SESSION)
+
+    await live.forget(PROJECT, 'b1')
+    expect(live.page(PROJECT, 'b1')).toBeUndefined()
+    expect(live.control(PROJECT, 'b1')).toBeNull()
+    expect(lives.map((life) => life.nodeId)).toEqual(['b2', 'b3', 'b4'])
+    // Its owner is found anew among the windows, and an old page of it is no page main knows.
+    live.dropScreen(2)
+    await live.screen(2, { projectId: PROJECT, visible: [], zoom: 1 })
+    expect(live.ownerOf(PROJECT, 'b1')).toBe(1)
+    expect(live.register(PROJECT, 'b1', page, 1)).not.toBe(before)
+  })
+
   it('all Live Browsers busy: the Session\'s call on an Asleep Browser is refused with «All Live Browsers are busy», and nothing changes', async () => {
     allBusy()
     const answer = await call('browser_screenshot', { id: 'b4' })

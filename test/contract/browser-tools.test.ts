@@ -20,7 +20,7 @@ import type { ClaudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { BrowserProfile } from '../../src/shared/browser/profiles'
 import { checkState, type Check } from '../../src/shared/ipc/first-run'
-import { AUTOPILOT_ONLY, BROWSER_LOG_LIMIT, BROWSER_SERVER_NAME, BROWSER_TOOL_NAMES, PASSWORD_REFUSED, SIGN_IN_EXPIRED, TAKEN_OVER } from '../../src/shared/browser/tools'
+import { AUTOPILOT_ONLY, BROWSER_LOG_LIMIT, BROWSER_SERVER_NAME, BROWSER_SNAPSHOT_MAX, BROWSER_TOOL_NAMES, PASSWORD_REFUSED, SIGN_IN_EXPIRED, TAKEN_OVER } from '../../src/shared/browser/tools'
 import { CANVAS_SERVER_NAME } from '../../src/shared/canvas/tools'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { removeTestTree, saveLayoutNow } from '../remove'
@@ -73,6 +73,14 @@ class FakePage implements CdpContents {
   attachFails = false
   /** The HTTP status the site answers each address with, as a document of the main frame; 200 for any other. */
   readonly statusOf = new Map<string, number>()
+  /**
+   * The site does not answer: a navigation fails as Chromium reports it. `error page` — the failed
+   * address is then the page's own, as Chromium's error page has it; `blank` — the page stays as it was.
+   * `silent` — nothing comes at all: the navigation is still under way, on the address it goes to.
+   */
+  unreachable: 'error page' | 'blank' | 'silent' | null = null
+  /** The accessibility tree of the page; a short one of a button and a field by default. */
+  tree: unknown[] | null = null
 
   readonly debugger: CdpDebugger = {
     attach: () => {
@@ -164,6 +172,11 @@ class FakePage implements CdpContents {
         return { frameTree: { frame: { id: 'main' } } }
       case 'Page.navigate': {
         const target = String(params.url)
+        if (this.unreachable !== null) {
+          if (this.unreachable !== 'blank') this.url = target
+          if (this.unreachable === 'silent') return new Promise(() => undefined)
+          return { frameId: 'main', loaderId: 'l1', errorText: 'net::ERR_CONNECTION_REFUSED' }
+        }
         this.emit('Page.frameStartedLoading', { frameId: 'main' })
         // Chromium commits the page only after the last hop of a redirect: a refused hop leaves the old page.
         const hop = this.redirectTo
@@ -223,6 +236,7 @@ class FakePage implements CdpContents {
       case 'Page.captureScreenshot':
         return { data: 'iVBORw0KGgo=' }
       case 'Accessibility.getFullAXTree':
+        if (this.tree !== null) return { nodes: this.tree }
         return {
           nodes: [
             { nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'Fixture' }, childIds: ['2', '3'] },
@@ -251,6 +265,10 @@ let profilesBroken: boolean
 let pages: Map<string, FakePage>
 /** Where the first navigation of the next page drawn is redirected; null — nowhere. */
 let redirectNew: string | null
+/** How the site fails to answer the pages drawn from now on (FakePage.unreachable). */
+let unreachableNew: FakePage['unreachable']
+/** Called with every page drawn from now on, before the call that waits for it goes on. */
+let onDrawn: ((page: FakePage, id: string) => void) | null
 /** The Epics and Tickets of the Project, as the workflow reads them. */
 let workflow: CanvasWorkflow
 /** The Epic of the Project's Autopilot run; null — none runs. */
@@ -275,6 +293,8 @@ beforeEach(async () => {
   profilesBroken = false
   pages = new Map()
   redirectNew = null
+  unreachableNew = null
+  onDrawn = null
   runningEpic = 'demo'
   workflow = {
     epics: [{ epic: 'demo' }, { epic: 'other' }],
@@ -315,7 +335,9 @@ function drawBrowsers(): void {
     if (node.kind !== 'browser' || pages.has(node.id)) continue
     const page = new FakePage()
     page.redirectTo = redirectNew
+    page.unreachable = unreachableNew
     pages.set(node.id, page)
+    onDrawn?.(page, node.id)
     live.register(PROJECT, node.id, page)
   }
 }
@@ -491,6 +513,151 @@ describe('browser_open', () => {
     const ctx = context()
     ctx.layout = { get: (projectId) => store.get(projectId), apply: (projectId, op) => store.apply(projectId, op) }
     expect(refused(await (await connect(ctx)).call('browser_open', { profile: 'admin-aaaaaa', url: `${SITE}/` }))).toMatch(/no live page/)
+  })
+})
+
+describe('a browser_open that fails (worfy-polish ticket 345)', () => {
+  const open = (rpc: Rpc) => rpc.call('browser_open', { profile: 'admin-aaaaaa', url: `${SITE}/` })
+  const liveIds = () => live.lives(PROJECT).filter((life) => life.live).map((life) => life.nodeId)
+
+  it.each(['error page', 'blank'] as const)('three at an address that does not answer (%s) leave no Browser and hold no Live place: the fourth opens once it answers', async (unreachable) => {
+    sessionAndNeighbour()
+    const rpc = await connect()
+    unreachableNew = unreachable
+    for (let n = 0; n < 3; n += 1) {
+      expect(refused(await open(rpc))).toBe('No Browser was opened. The page could not be opened: net::ERR_CONNECTION_REFUSED. To try again, call browser_open.')
+      expect(browserNodes()).toEqual([])
+      expect(live.lives(PROJECT)).toEqual([])
+      expect(live.controlsOf(PROJECT)).toEqual([])
+    }
+    unreachableNew = null
+    const { id } = json<{ id: string }>(await open(rpc))
+    expect(browserNodes().map((node) => node.id)).toEqual([id])
+    expect(liveIds()).toEqual([id])
+  })
+
+  it.each([undefined, `${SITE}/`])('leaves no Browser when no window drew its page in time, and names none (address: %s)', async (url) => {
+    const ctx = context()
+    ctx.layout = { get: (projectId) => store.get(projectId), apply: (projectId, op) => store.apply(projectId, op) }
+    const rpc = await connect(ctx)
+    const args = { profile: 'admin-aaaaaa', ...(url === undefined ? {} : { url }) }
+    expect(refused(await rpc.call('browser_open', args))).toBe('No Browser was opened. The new Browser got no live page within 0.2 s. To try again, call browser_open.')
+    expect(browserNodes()).toEqual([])
+    expect(live.lives(PROJECT)).toEqual([])
+    // The window goes while the call waits.
+    const answer = rpc.call('browser_open', args)
+    setTimeout(() => live.dropScreen(1), 50)
+    expect(refused(await answer)).toBe(
+      "No Browser was opened. The new Browser has no live page: no window of worfy on this Machine shows this Project's canvas. Ask the user to open it. To try again, call browser_open.",
+    )
+    expect(browserNodes()).toEqual([])
+  })
+
+  it('keeps each Browser whose page is still loading at the time limit, names it and says to look again later: three slow opens hold the three Live places', async () => {
+    const rpc = await connect()
+    unreachableNew = 'silent'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      for (let n = 1; n <= 3; n += 1) {
+        const answer = open(rpc)
+        await vi.advanceTimersByTimeAsync(20_100)
+        const text = refused(await answer)
+        const node = browserNodes().at(-1)!
+        expect(browserNodes()).toHaveLength(n)
+        expect(text).toBe(
+          `The address did not answer within 20 s, and the page is still loading. Browser ${node.id} stays on the Canvas: look again later with browser_read or browser_screenshot. Use browser_navigate only to go to another address.`,
+        )
+        expect(live.control(PROJECT, node.id)).toEqual({ mode: 'claude', sessionId: SESSION })
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(liveIds()).toEqual(browserNodes().map((node) => node.id))
+    expect(refused(await open(rpc))).toMatch(/^All Live Browsers are busy/)
+    // The site answered meanwhile: the Session reads the page in the Browser the answer named.
+    expect(textOf(await rpc.call('browser_read', { id: browserNodes()[0]!.id }))).toContain(`${SITE}/`)
+  })
+
+  it('keeps the Browser once a page of the site loaded in it, names it and points to browser_navigate', async () => {
+    const rpc = await connect()
+    // The page loads, and a script of it goes to another origin before the call answers.
+    onDrawn = (page) => {
+      page.onCommand = (method) => {
+        if (method === 'Fetch.continueRequest') setTimeout(() => void page.pauseRequest(`${ELSEWHERE}/`), 20)
+      }
+    }
+    const text = refused(await open(rpc))
+    const [node] = browserNodes()
+    expect(text).toContain(ELSEWHERE)
+    expect(text).toMatch(new RegExp(`Browser ${node!.id} stays on the Canvas: go on in it with browser_navigate instead of opening another one\\.$`))
+    expect(liveIds()).toEqual([node!.id])
+    // The Session goes on in it.
+    onDrawn = null
+    pages.get(node!.id)!.onCommand = undefined
+    expect(json<{ url: string }>(await rpc.call('browser_navigate', { id: node!.id, url: `${SITE}/next` })).url).toBe(`${SITE}/next`)
+  })
+
+  it('keeps the Browser whose address the window wrote into the Node, though the debugger lost its page', async () => {
+    onDrawn = (page, id) => {
+      page.onCommand = (method) => {
+        if (method !== 'Page.navigate') return
+        store.apply(PROJECT, { op: 'patchData', id, data: { url: `${SITE}/` } })
+        page.close()
+      }
+    }
+    const text = refused(await open(await connect()))
+    const [node] = browserNodes()
+    expect(node).toBeDefined()
+    expect(text).toContain(`Browser ${node!.id}`)
+  })
+
+  it.each(['taken over', 'locked', 'kept'] as const)('never takes a Browser the user has %s off the Canvas', async (how) => {
+    unreachableNew = 'blank'
+    const layout = context().layout
+    onDrawn = (page, id) => {
+      page.onCommand = (method) => {
+        if (method !== 'Page.navigate') return
+        if (how === 'taken over') page.input('mouseDown')
+        if (how === 'kept') store.apply(PROJECT, { op: 'keep', id, keep: true })
+      }
+    }
+    const ctx = context({
+      layout: { get: layout.get, apply: (projectId, op) => layout.apply(projectId, op.op === 'create' && how === 'locked' ? { ...op, node: { ...op.node, locked: true } } : op) },
+    })
+    const text = refused(await open(await connect(ctx)))
+    const [node] = browserNodes()
+    expect(node).toBeDefined()
+    const why = 'The page could not be opened: net::ERR_CONNECTION_REFUSED. It is at about:blank.'
+    expect(text).toBe(
+      how === 'taken over'
+        ? `${why} The user took over this Browser, ${node!.id}, while it was being opened, and it stays on the Canvas. Wait until they press «Return control to Claude» in it, or ask them in the chat.`
+        : `${why} Browser ${node!.id} stays on the Canvas: go on in it with browser_navigate instead of opening another one.`,
+    )
+    expect(liveIds()).toEqual([node!.id])
+  })
+})
+
+describe('a call on a Browser whose page does not come in time (worfy-polish ticket 345)', () => {
+  const NO_WINDOW = /no window of worfy on this Machine shows this Project's canvas/
+  beforeEach(async () => {
+    store.apply(PROJECT, { op: 'create', node: { id: 'browser-user', kind: 'browser', x: 0, y: 400, w: 640, h: 440, data: { profile: 'admin-aaaaaa', url: `${SITE}/slow` } } })
+    // The window shows the Browser and draws its page, which has not loaded yet.
+    await live.screen(1, { projectId: PROJECT, visible: ['browser-user'], zoom: 1 })
+  })
+
+  it('says the page has not loaded and to call again later while a window shows the Project', async () => {
+    const text = refused(await (await connect()).call('browser_read', { id: 'browser-user' }))
+    expect(text).not.toMatch(NO_WINDOW)
+    expect(text).toContain('has not loaded within 0.2 s')
+    expect(text).toMatch(/call again/i)
+    // The user's Browser stays.
+    expect(browserNodes().map((node) => node.id)).toEqual(['browser-user'])
+  })
+
+  it('says no window shows the Project when the window went while the call waited', async () => {
+    const answer = (await connect()).call('browser_read', { id: 'browser-user' })
+    setTimeout(() => live.dropScreen(1), 50)
+    expect(refused(await answer)).toMatch(NO_WINDOW)
   })
 })
 
@@ -814,8 +981,19 @@ describe("a sign-in that expired (worfy-browser ticket 08, the owner's answer 20
     expect(answer.signIn).toContain(`${SIGN_IN_EXPIRED} "user"`)
     const text = refused(await (await connect(context({ autopilot: true }))).call('browser_open', { profile: USER, url: `${SITE}/account`, ticket: 'demo/01' }))
     const made = browserNodes().find((node) => node.id !== answer.id)!
-    expect(text).toContain(`${SIGN_IN_EXPIRED} "user"`)
-    expect(text).toContain(`Browser ${made.id}`)
+    // The whole answer: the Session reports and stops there, with no advice to go on in the Browser (ADR-0078, item 10).
+    expect(text).toBe(
+      `${SIGN_IN_EXPIRED} "user": the page went to its sign-in page ${SITE}/login. Do not sign in yourself: stop the checks under this profile and report "sign-in expired in Browser profile user". Browser ${made.id} is at ${SITE}/login.`,
+    )
+  })
+
+  it('browser_open at an address that answers 401, in Autopilot: the refusal alone, and the Browser stays', async () => {
+    onDrawn = (page) => void page.statusOf.set(`${SITE}/private`, 401)
+    const text = refused(await (await connect(context({ autopilot: true }))).call('browser_open', { profile: USER, url: `${SITE}/private`, ticket: 'demo/01' }))
+    const [made] = browserNodes()
+    expect(text).toBe(
+      `${SIGN_IN_EXPIRED} "user": the page answered 401 Unauthorized. Do not sign in yourself: stop the checks under this profile and report "sign-in expired in Browser profile user". Browser ${made!.id} is at ${SITE}/private.`,
+    )
   })
 
   it('names the sign-in page by origin and path only: never its query', async () => {
@@ -1034,6 +1212,43 @@ describe('browser_click, browser_type and the page', () => {
     expect((await rpc.call('browser_screenshot', { id })).content).toEqual([{ type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }])
     const snapshot = textOf(await rpc.call('browser_read', { id }))
     expect(snapshot.split('\n')).toEqual(['Page: Fixture — about:blank', '- button "Save" [ref=12]', '- textbox "Email" value="a@b.c" [ref=13]'])
+  })
+
+  it('answer a page longer than the limit cut, ending with the note, and no longer than the limit; one that just fits stays whole', async () => {
+    const rpc = await connect()
+    const { id, page } = await opened(rpc)
+    const rows = (count: number, name: (n: number) => string) => [
+      { nodeId: 'root', role: { value: 'RootWebArea' }, childIds: Array.from({ length: count }, (_, n) => `n${n}`) },
+      ...Array.from({ length: count }, (_, n) => ({ nodeId: `n${n}`, parentId: 'root', role: { value: 'button' }, name: { value: name(n) } })),
+    ]
+    const NOTE = `… the page is longer than ${BROWSER_SNAPSHOT_MAX} characters; the rest is not shown.`
+    const read = async () => textOf(await rpc.call('browser_read', { id }))
+
+    page.tree = rows(3000, (n) => `Row number ${n} of the table`)
+    const long = await read()
+    expect(long.length).toBe(BROWSER_SNAPSHOT_MAX)
+    expect(long.endsWith(`\n${NOTE}`)).toBe(true)
+    expect(long).toContain('Row number 0 ')
+    expect(long).not.toContain('Row number 2999')
+
+    // One line, which with the header above it is exactly the limit, then one character more.
+    const around = 'Page: Fixture — about:blank\n- button ""'.length
+    page.tree = rows(1, () => 'x'.repeat(BROWSER_SNAPSHOT_MAX - around))
+    const whole = await read()
+    expect(whole.length).toBe(BROWSER_SNAPSHOT_MAX)
+    expect(whole.endsWith('x"')).toBe(true)
+    page.tree = rows(1, () => 'x'.repeat(BROWSER_SNAPSHOT_MAX - around + 1))
+    const over = await read()
+    expect(over.length).toBe(BROWSER_SNAPSHOT_MAX)
+    expect(over.endsWith(NOTE)).toBe(true)
+
+    // Pairs of code units across the cut, at an even and an odd place: no half of one is left.
+    for (const shift of ['', 'x']) {
+      page.tree = rows(1, () => shift + '😀'.repeat(BROWSER_SNAPSHOT_MAX / 2))
+      const pairs = await read()
+      expect(pairs.length).toBeLessThanOrEqual(BROWSER_SNAPSHOT_MAX)
+      expect(pairs.endsWith(`😀\n${NOTE}`)).toBe(true)
+    }
   })
 
   it(`keep the last ${BROWSER_LOG_LIMIT} console messages and network requests, without bodies`, async () => {
