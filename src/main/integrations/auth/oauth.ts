@@ -394,12 +394,12 @@ function carriesAccessToken(body: string): boolean {
   }
 }
 
-/** The errors a token endpoint answers about itself, not about the token, whatever the HTTP status (RFC 6749 4.1.2.1, 5.2). */
-const ENDPOINT_TROUBLE = ['server_error', 'temporarily_unavailable']
+/** The errors with which a token endpoint refuses the refresh token or the client (RFC 6749 5.2). */
+const REFUSALS = ['invalid_grant', 'invalid_client', 'unauthorized_client']
 
 /**
- * What a refresh met when its answer says nothing about the sign-in — a 5xx, a 408 or 429, an error the endpoint has with
- * itself, a 2xx with no access token — or null for tokens and for a refusal (invalid_grant, invalid_client).
+ * What a refresh met when its answer says nothing about the sign-in — a 5xx, a 4xx without an OAuth refusal, such as the
+ * 403 page of a proxy or a VPN, a 2xx with no access token — or null for tokens and for a refusal (REFUSALS).
  */
 function refreshTrouble({ status, body }: Captured): string | null {
   if (status >= 200 && status < 300) return carriesAccessToken(body) ? null : 'the service answered without a token'
@@ -409,8 +409,7 @@ function refreshTrouble({ status, body }: Captured): string | null {
   } catch {
     error = undefined
   }
-  const trouble = status >= 500 || status === 408 || status === 429 || ENDPOINT_TROUBLE.includes(String(error))
-  return trouble ? `the service answered HTTP ${status}` : null
+  return status < 500 && REFUSALS.includes(String(error)) ? null : `the service answered HTTP ${status}`
 }
 
 /**
@@ -461,10 +460,10 @@ interface LockState {
   refused: Set<string>
   /**
    * The last refresh that went to the service: its refresh token, its answer, and whether that answer is still on its
-   * way into the store (`pending`: from the request until the tokens it gave are saved, or it failed), and whether the
-   * service refused the token (`refused`). Dropped when it failed for no reason of the token's (refreshFailed).
+   * way into the store (`pending`: from the request until the tokens it gave are saved, or it failed). Dropped when it
+   * failed for no reason of the token's (refreshFailed).
    */
-  last: { from: string; answer: Promise<Captured>; pending: boolean; refused: boolean } | null
+  last: { from: string; answer: Promise<Captured>; pending: boolean } | null
 }
 
 // ── the way to sign in of a row that does not say ────────────────────────────
@@ -659,15 +658,12 @@ export class IntegrationOAuth {
       }
       if (kept.access !== undefined && !state.refused.has(kept.access)) return this.keptAnswer(kept)
       const answer = sendRefresh(() => base(input, init))
-      const current = { from: spent, answer, pending: true, refused: false }
+      const current = { from: spent, answer, pending: true }
       state.last = current
       try {
         const captured = await answer
         // A refusal (invalid_grant) stays the answer to this token.
-        if (captured.status >= 300) {
-          current.pending = false
-          current.refused = true
-        }
+        if (captured.status >= 300) current.pending = false
         return replay(captured)
       } catch (error) {
         // A failure of the service: a later refresh tries again.
@@ -684,13 +680,11 @@ export class IntegrationOAuth {
 
   /**
    * Whether the kept tokens of Integration `id` still work, as far as the service has said: an access token it did not
-   * refuse, or a refresh token it did not.
+   * refuse, or a refresh token: a refused one is not kept (invalidateCredentials).
    */
   private tokensWork(id: string): boolean {
     const { access, refresh } = keptOf(this.store, id)
-    const { refused, last } = this.lock(id)
-    if (access !== undefined && !refused.has(access)) return true
-    return refresh !== undefined && !(last?.from === refresh && last.refused)
+    return refresh !== undefined || (access !== undefined && !this.lock(id).refused.has(access))
   }
 
   /** Tokens were saved: the refusals were of the tokens before them, and the last refresh's answer is in the store. */

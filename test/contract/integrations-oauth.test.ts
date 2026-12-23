@@ -430,6 +430,9 @@ describe('a refresh the service failed to answer', () => {
     ['429', () => Promise.resolve(new Response('slow down', { status: 429 })), 'HTTP 429'],
     ['a cut connection', () => Promise.reject(new TypeError('fetch failed')), 'did not answer'],
     ['a 200 without a token', () => Promise.resolve(new Response('<html>Back soon</html>', { status: 200 })), 'without a token'],
+    ['a 403 page of a proxy or a VPN', () => Promise.resolve(new Response('<html>Blocked</html>', { status: 403, headers: { 'content-type': 'text/html' } })), 'HTTP 403'],
+    ['a 401 without an OAuth error', () => Promise.resolve(new Response('', { status: 401 })), 'HTTP 401'],
+    ['a 503 that quotes a refusal', () => Promise.resolve(Response.json({ error: 'invalid_grant' }, { status: 503 })), 'HTTP 503'],
     ['a 400 that says server_error', () => Promise.resolve(Response.json({ error: 'server_error' }, { status: 400 })), 'HTTP 400'],
   ])('%s: the calls end with an error, not «Sign-in needed», and the next one goes through without a sign-in', async (_name, failure, says) => {
     const down = { now: false }
@@ -475,9 +478,12 @@ describe('a refresh the service failed to answer', () => {
     expect((await proxy.serviceToolsOf(id)).map((tool) => tool.name)).toEqual(['whoami', 'careless'])
   })
 
-  it('a token endpoint that refuses the client with 401 is «Sign-in needed»: the registered client goes, a typed one stays', async () => {
+  it.each([
+    ['invalid_client', 401],
+    ['unauthorized_client', 400],
+  ])('%s of the token endpoint is «Sign-in needed»: the registered client goes, a typed one stays', async (error, status) => {
     const down = { now: false }
-    failing(() => Promise.resolve(Response.json({ error: 'invalid_client' }, { status: 401 })), down)
+    failing(() => Promise.resolve(Response.json({ error }, { status })), down)
     for (const typed of [false, true]) {
       down.now = false
       const id = addOAuth(typed ? 'Typed' : 'Registered')
@@ -562,14 +568,40 @@ describe('a sign-in that ended without a redirect', () => {
     expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
   })
 
-  it('cancelled while only the access token has expired: the refresh token still works, so nothing is touched', async () => {
+  it('the access token refused and no refresh token: nothing works, so a client the service forgot goes', async () => {
+    await stub.close()
+    stub = await startOAuthStub({ codeRefresh: false })
+    oauth = withWindow(closedByHand)
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    // While the access token works, a closed window changes nothing.
+    const kept = secrets()
+    await expect(withWindow(cancelled).signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(secrets()).toEqual(kept)
+    stub.expireAccessTokens()
+    expect(textOf(await whoami(client))).toBe(signInNeeded('Acme'))
+    // The refused access token is still kept: what it is worth is known only from the refusal.
+    expect({ access: store.hasSecret(id, 'access'), refresh: store.hasSecret(id, 'refresh') }).toEqual({ access: true, refresh: false })
+    stub.registrations.splice(0)
+    await expect(oauth.signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(store.hasSecret(id, 'client')).toBe(false)
+    await oauth.signIn(id)
+    expect(stub.registrations).toHaveLength(1)
+  })
+
+  it.each([
+    ['503', ''],
+    ['403', '<html>Blocked</html>'],
+  ])('cancelled while only the access token has expired and the refresh met a %s: the refresh token still works, so nothing is touched', async (status, page) => {
     const down = { now: false }
     oauth = new IntegrationOAuth({
       store,
       openWindow: (request) => (down.now ? cancelled : windowOpener(fakeElectron()))(request),
       clearPartition: async () => undefined,
       scopes: () => ['read', 'write'],
-      fetch: (input, init) => (down.now && String(input).endsWith('/token') ? Promise.resolve(new Response('', { status: 503 })) : fetch(input, init)),
+      fetch: (input, init) => (down.now && String(input).endsWith('/token') ? Promise.resolve(new Response(page, { status: Number(status) })) : fetch(input, init)),
     })
     const id = addOAuth('Acme')
     await oauth.signIn(id)
