@@ -13,14 +13,16 @@
 //   «Your comments are on <a>; the head is <b>.» and Submit on <a>. A head that moved while the dialog was open comes
 //   back from main, which posts nothing then, and the dialog shows it before the next click.
 // - Enter does not submit: a click on Submit or ⌘↵ in the dialog does, once; a second one while it runs does nothing.
-// - A summary typed and not submitted stays with the PR while worfy runs: Cancel and Finish review again give it back.
+// - A summary the person changed and did not submit stays with the PR while worfy runs (typedSummary): Cancel and Finish
+//   review again give it back. One left as the draft has it is not kept, so the next text of the draft shows. A summary
+//   the agent wrote after the person typed theirs stands under the field, with Add it to yours (worfy-polish ticket 326).
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/pr-review'
 import { submitPending, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { invoke } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
-import { EVENT_WORDS, openOutside, plural, short } from './review-store'
+import { EVENT_WORDS, forgetSummary, keepSummary, openOutside, plural, short, typedSummary } from './review-store'
 
 const OWN_PULL = 'GitHub does not let you approve or request changes on your own pull request'
 const NEEDS_TEXT = 'GitHub needs a summary or a comment for this verdict'
@@ -30,10 +32,6 @@ const LINT_CLEAN = 'Checked: no workflow traces, no AI signature, no personal da
 const CHECK_PAUSE_MS = 400
 
 const EVENTS: readonly ReviewEvent[] = ['COMMENT', 'APPROVE', 'REQUEST_CHANGES']
-
-/** The summaries typed and not submitted, by Project and PR, while worfy runs. */
-const typed = new Map<string, string>()
-const typedKey = (projectId: string, repo: string, number: number): string => `${projectId}\n${repo.toLowerCase()}#${number}`
 
 const whereOf = (comment: ReviewComment): string => `${comment.path}:${comment.start_line === undefined ? comment.line : `${comment.start_line}–${comment.line}`}`
 
@@ -66,6 +64,9 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
   const titleId = useId()
   // The texts it opened with, kept: a draft that changes while it is open changes nothing here.
   const [opened] = useState(() => ({
+    body: draft.payload.body,
+    // A Submit that did not finish goes with the texts that went: nothing typed since replaces them.
+    typed: submitPending(draft) ? undefined : typedSummary(projectId, repo, number),
     commit: draft.anchoredOn ?? draft.startedOn,
     // A Submit GitHub did not confirm, or one worfy stopped in: its texts went and may be on GitHub (ADR-0112).
     unfinished: submitPending(draft),
@@ -76,7 +77,11 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
   }))
   // A Submit that did not finish goes again with its own texts, which may be on GitHub already.
   const [event, setEvent] = useState<ReviewEvent>(opened.unfinished ? (draft.payload.event ?? 'COMMENT') : 'COMMENT')
-  const [summary, setSummary] = useState(() => (opened.unfinished ? draft.payload.body : (typed.get(typedKey(projectId, repo, number)) ?? draft.payload.body)))
+  const [summary, setSummary] = useState(opened.typed?.text ?? opened.body)
+  /** The agent's summary written since the person typed theirs, until it is added; null — none. */
+  const [agentSummary, setAgentSummary] = useState(() =>
+    opened.typed !== undefined && draft.bodyBy === 'agent' && opened.body.trim() !== '' && opened.body !== opened.typed.over && opened.body !== opened.typed.text ? opened.body : null,
+  )
   const [removed, setRemoved] = useState<ReadonlySet<number>>(new Set())
   const [headNow, setHeadNow] = useState(head)
   const [reason, setReason] = useState<string | null>(null)
@@ -115,8 +120,27 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
   const why =
     mine && event !== 'COMMENT' ? OWN_PULL : needsText ? NEEDS_TEXT : offShown.length > 0 ? OFF_LINES : lint.state === 'findings' ? 'review-draft-lint found something in the texts: change them first' : sending ? 'Submitting…' : null
 
+  /** Keeps the summary for the next opening when it is not the draft's; `noted` — the agent's one still stands beside it. */
+  const keep = (text: string, noted = agentSummary !== null): void => {
+    if (opened.unfinished) return
+    if (text === opened.body) forgetSummary(projectId, repo, number)
+    else keepSummary(projectId, repo, number, { text, over: noted && opened.typed !== undefined ? opened.typed.over : opened.body })
+  }
+  // Kept as it is typed, not on Cancel only: the dialog also goes when its PR leaves the list.
+  const typeSummary = (text: string): void => {
+    setSummary(text)
+    keep(text)
+  }
+  const addAgentSummary = (): void => {
+    if (agentSummary === null) return
+    const text = summary.trim() === '' ? agentSummary : `${summary.trimEnd()}\n\n${agentSummary}`
+    setSummary(text)
+    setAgentSummary(null)
+    keep(text, false)
+  }
+
   const close = (): void => {
-    if (!opened.unfinished) typed.set(typedKey(projectId, repo, number), summary)
+    keep(summary)
     onClose()
   }
 
@@ -134,7 +158,7 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
           return
         }
         if (answer.value.outcome === 'submitted' || answer.value.outcome === 'already-submitted') {
-          typed.delete(typedKey(projectId, repo, number))
+          forgetSummary(projectId, repo, number)
           onSubmitted(answer.value, sentEvent, count)
           return
         }
@@ -190,8 +214,21 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
         placeholder="What you think of the change as a whole. Markdown."
         value={summary}
         readOnly={opened.unfinished}
-        onChange={(change) => setSummary(change.target.value)}
+        onChange={(change) => typeSummary(change.target.value)}
       />
+      {agentSummary !== null ? (
+        <div className="w-pr-review-finish__agent" role="note" data-testid="pr-review-agent-summary">
+          <span className="w-pr-review-finish__agent-head">
+            <b>The agent wrote a summary too</b>
+            <span className="w-changes__muted">Yours above is the one that goes.</span>
+            <span className="w-changes__spacer" />
+            <button type="button" className="w-pr-inbox-button" onClick={addAgentSummary}>
+              Add it to yours
+            </button>
+          </span>
+          <span className="w-pr-review-finish__body">{agentSummary}</span>
+        </div>
+      ) : null}
       <div className="w-pr-review-finish__verdict">
         <span className="w-segmented" role="radiogroup" aria-label="Verdict">
           {EVENTS.map((each) => {

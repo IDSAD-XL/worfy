@@ -9,6 +9,9 @@
 //   the field. No images: GitHub takes none in a review comment.
 // - New comments are numbered on the commit of the draft (draftCommitOf), so they are made only while the diff shown is
 //   that commit's: All changes on a head the draft is on. A head past it lists the comments above the diff (ReviewMode).
+//   A popover opened before that head came keeps its commit and its lines, and saves on them. What cannot be saved — the
+//   draft gone, submitted, being submitted, on another commit — says why in the popover, which keeps the text
+//   (worfy-polish ticket 327).
 // - A comment stands under its last line: «Pending · Edit · Delete», the agent's «Written by the agent · Edit · Delete».
 //   Edit saves it with its `ref`, which makes it the person's (main sets `by: 'person'`).
 // - A comment on a line the diff of the PR lacks (an agent took a wrong line, a file not in the PR) stands in
@@ -16,13 +19,13 @@
 //   next («+» or `c`); Delete removes it. Which lines the diff has is read for the files with comments (`changes.file`,
 //   which main keeps in memory per head).
 // - A popover with text not saved yet stays open: «+», `c` and Edit do not replace it, and Escape keeps it (the rule of
-//   the Changes screen, worfy-polish 136).
+//   the Changes screen, worfy-polish 136); no way out of Review mode takes it away (leaveReviewMode).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { ChangesPrRef, DiffHunk, DiffLine, FileDiff } from '../../shared/changes/types'
 import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/changes'
 import '../../shared/ipc/pr-review'
-import type { PrReviewDraftAnswer, ReviewComment, ReviewCommentRef, ReviewDraft } from '../../shared/ipc/pr-review'
+import { submitPending, TEXTS_LOCKED, type PrReviewDraftAnswer, type ReviewComment, type ReviewCommentRef, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import type { DiffPaneProps, FileReadOf, LineSide } from '../changes/DiffPane'
 import { lineNumber, type DiffLayout, type FileEntry } from '../changes/diff-window'
@@ -32,8 +35,7 @@ import { invoke } from '../ipc'
 import { label as shortcutLabel } from '../shortcuts/match'
 import { showToast } from '../toast/toasts'
 import { DraftComment, type PlacedComment } from './DraftComment'
-import { draftChanged } from './review-store'
-
+import { draftChanged, draftCommitOf, sameCommit, sayUnsaved, short } from './review-store'
 
 const sideOf = (side: LineSide): ReviewComment['side'] => (side === 'old' ? 'LEFT' : 'RIGHT')
 const lineSideOf = (side: ReviewComment['side']): LineSide => (side === 'LEFT' ? 'old' : 'new')
@@ -75,6 +77,9 @@ type LinesOf = { ok: true; code: string } | { ok: false; why: string }
 
 const ACROSS_HUNKS = 'A comment covers lines of one hunk: GitHub refuses a range across hunks. Pick lines of one hunk.'
 
+/** The popover holds a text that Save has not kept: other than the comment had when it opened. */
+const holdsText = (open: LinePopover | null): boolean => open !== null && open.text.trim() !== open.was.text.trim()
+
 /** A click on these is theirs, not a pick of the line. */
 const OWN_CONTROLS = 'button, a, input, textarea, .w-cl, .w-pr-review-comment'
 
@@ -104,6 +109,8 @@ export interface ReviewCommentsOptions {
   body: RefObject<HTMLElement | null>
   /** The draft main answered with after a change. */
   onAnswer: (answer: PrReviewDraftAnswer) => void
+  /** Main refused a comment: the draft is not what this window shows (another one changed it). */
+  onRefused: () => void
   onNotice: (text: string) => void
 }
 
@@ -123,14 +130,18 @@ export interface ReviewCommentsLayer {
   listed: (placed: PlacedComment) => ReactNode
   /** The popover. */
   overlay: ReactNode
+  /** The popover is open, and it holds a text not saved. */
+  open: boolean
+  unsaved: boolean
 }
 
 /** The hunk of each line of each side a file's diff has; `none` — no hunks at all (binary, too large for GitHub). */
 type FileLines = { old: ReadonlyMap<number, number>; new: ReadonlyMap<number, number> } | 'none'
 
 export function useReviewComments(options: ReviewCommentsOptions): ReviewCommentsLayer {
-  const { projectId, repo, number, subject, draft, canChange, onLines, canAdd, layout, entries, filesRead, generation, body, onAnswer, onNotice } = options
+  const { projectId, repo, number, subject, draft, canChange, onLines, canAdd, layout, entries, filesRead, generation, body, onAnswer, onRefused, onNotice } = options
   const saveKeys = shortcutLabel(SHORTCUTS.quoteSave)
+  const draftCommit = draft === null ? null : draftCommitOf(draft)
   const comments = useMemo<PlacedComment[]>(() => (draft === null ? [] : draft.payload.comments.map((comment, index) => ({ index, comment, by: draft.anchors[index]?.by ?? 'person' }))), [draft])
 
   // ── which lines the diff has, for the files with comments ──
@@ -220,15 +231,16 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   }, [])
   /** The comment the popover edits, as main finds it again. */
   const [editing, setEditing] = useState<PlacedComment | null>(null)
+  /** The commit whose lines the popover is on: its comment is saved there, whatever head came since. */
+  const [openedOn, setOpenedOn] = useState<string | null>(null)
   /** The comment Move to line waits to put on the next line taken. */
   const [moving, setMoving] = useState<PlacedComment | null>(null)
   const [saving, setSaving] = useState(false)
 
   /** Whether the popover open now holds text not saved: another one does not replace it then. */
   const keepsOpen = (): boolean => {
-    const open = popoverNow.current
-    if (open === null || open.text.trim() === open.was.text.trim()) return false
-    showToast({ kind: 'info', key: 'pr-review-comment-open', text: 'Save or cancel the comment you are writing first' })
+    if (!holdsText(popoverNow.current)) return false
+    sayUnsaved()
     return true
   }
 
@@ -256,15 +268,17 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   }
   const refuse = (why: string) => showToast({ kind: 'info', key: 'pr-review-lines', text: why })
 
-  const save = async (open: LinePopover, input: { ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<boolean> => {
-    if (subject === null || saving) return false
+  /** Saves a comment on the lines of `head`, the commit its popover was opened on. */
+  const save = async (open: LinePopover, input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<boolean> => {
+    if (saving) return false
     setSaving(true)
     try {
-      const answer = await invoke('prReview.saveComment', { projectId, repo, number, head: subject.headOid, ...input })
+      const answer = await invoke('prReview.saveComment', { projectId, repo, number, ...input })
       if (!answer.ok) {
         const reason = failureReason('prReview.saveComment', answer.error)
         if (popoverNow.current === open) putPopover({ ...open, error: reason })
         else onNotice(reason)
+        onRefused()
         return false
       }
       onAnswer(answer.value)
@@ -279,7 +293,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const moveTo = async (key: string, side: LineSide, from: number, to: number) => {
     const placed = moving
     const entry = entries.find((each) => each.key === key)
-    if (placed === null || entry === undefined) return
+    if (placed === null || entry === undefined || draftCommit === null) return
     const lines = await linesOf(key, side, from, to)
     if (!lines.ok) {
       refuse(lines.why)
@@ -288,7 +302,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const comment: ReviewComment = { path: entry.file.path, line: to, side: sideOf(side), ...(to > from ? { start_line: from, start_side: sideOf(side) } : {}), body: placed.comment.body }
     setMoving(null)
     setPicked(null)
-    void save({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } }, { ref: refOf(placed), comment, anchor: lines.code })
+    void save({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } }, { head: draftCommit, ref: refOf(placed), comment, anchor: lines.code })
   }
 
   /** Opens the popover of a new comment on lines `from`…`to` of a side of a file, or moves the comment waiting there. */
@@ -308,6 +322,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     // A popover opened while the file was read is not replaced.
     if (keepsOpen()) return
     setEditing(null)
+    setOpenedOn(draftCommit)
     putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
   }
 
@@ -333,6 +348,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     if (!canChange || keepsOpen()) return
     const { comment } = placed
     setEditing(placed)
+    setOpenedOn(draftCommit)
     setMoving(null)
     const entry = entries.find((each) => each.file.path === comment.path)
     const key = entry?.key ?? ''
@@ -373,22 +389,35 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     })
   }
 
+  /** Why the comment of the popover cannot be saved; null when it can. */
+  const whyNot = (on: string | null): string | null => {
+    if (draft === null || draftCommit === null || on === null) return 'The review draft is gone: discarded, or not read. Copy your text before you cancel'
+    if (draft.state === 'submitted') return 'This review is submitted already. Copy your text before you cancel: Start a new review takes it'
+    if (submitPending(draft)) return TEXTS_LOCKED
+    if (!sameCommit(on, draftCommit)) return `The review is on ${short(draftCommit)} now, and your comment on the lines of ${short(on)}. Copy your text, cancel, and write it on the new lines`
+    return canChange ? null : 'The pull request is being read: try again in a moment'
+  }
+
   const saveOpen = async () => {
     const open = popoverNow.current
-    if (open === null || open.text.trim() === '' || !canChange) return
+    if (open === null || open.text.trim() === '') return
+    const why = whyNot(openedOn)
+    if (why !== null || openedOn === null) {
+      putPopover({ ...open, error: why })
+      return
+    }
     const text = open.text.trim()
     const edited = editing
-    let input: { ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }
+    let input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }
     if (edited !== null) {
       // The lines captured at Edit; with none known (a comment off the diff, its file not read yet), empty lines as many
       // as it covers: main takes an anchor of exactly its lines.
       const size = edited.comment.line - (edited.comment.start_line ?? edited.comment.line) + 1
       const anchor = open.code !== '' ? open.code : '\n'.repeat(size - 1)
-      input = { ref: refOf(edited), comment: { ...edited.comment, body: text }, anchor }
+      input = { head: openedOn, ref: refOf(edited), comment: { ...edited.comment, body: text }, anchor }
     } else {
-      if (!canAdd) return
       const side = sideOf(open.side)
-      input = { comment: { path: open.path, line: open.endLine, side, ...(open.endLine > open.startLine ? { start_line: open.startLine, start_side: side } : {}), body: text }, anchor: open.code }
+      input = { head: openedOn, comment: { path: open.path, line: open.endLine, side, ...(open.endLine > open.startLine ? { start_line: open.startLine, start_side: side } : {}), body: text }, anchor: open.code }
     }
     if (!(await save(open, input))) return
     setEditing(null)
@@ -446,7 +475,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     return null
   }
   const overlay =
-    popover !== null && canChange ? (
+    popover !== null ? (
       <LineCommentPopover
         key={popover.id ?? `new:${popover.key}:${popover.side}:${popover.startLine}`}
         popover={popover}
@@ -459,7 +488,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
           setEditing(null)
           putPopover(null)
         }}
-        onDelete={popover.id === null || editing === null ? null : () => remove(editing)}
+        onDelete={popover.id === null || editing === null || !canChange ? null : () => remove(editing)}
         onSuggest={popover.code === '' || popover.side !== 'new' ? undefined : suggest}
       />
     ) : null
@@ -485,5 +514,5 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       </section>
     )
 
-  return { diff: { renderGutter, renderBelow, isPicked, lineEvents, onFileRead }, commentKey: pick.commentKey, clearPick: pick.clear, comments, offLines, offList, listed, overlay }
+  return { diff: { renderGutter, renderBelow, isPicked, lineEvents, onFileRead }, commentKey: pick.commentKey, clearPick: pick.clear, comments, offLines, offList, listed, overlay, open: popover !== null, unsaved: holdsText(popover) }
 }

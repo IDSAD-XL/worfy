@@ -3,7 +3,8 @@
 //   inactive until the agent finishes or is stopped.
 // - Else «Your review · N pending comments on M files», «(K by the agent)» when the agent wrote some, the verdict it
 //   suggests; Take over on the agent's draft, Ask the agent to add comments on the person's; Discard, which asks
-//   «Discard N pending comments?» first; Finish review, which opens the dialog of Submit review (ticket 11,
+//   «Discard N pending comments?» first, and with no comment is active only once the head moved past the draft (nothing
+//   can be commented on then until it goes, worfy-polish ticket 327); Finish review, which opens the dialog of Submit review (ticket 11,
 //   FinishReviewDialog.tsx; ⌘⇧↵ too). A Submit GitHub did not confirm or refused leaves its reason on the bar.
 // - A Submit that did not finish (worfy quit while it ran: «Submitting did not finish»), or that GitHub did not confirm:
 //   the texts that went stay as they are — no Ask the agent, no Take over — and Finish review submits them again; main
@@ -13,7 +14,7 @@
 import { useId, useState } from 'react'
 import { submitPending, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { Dialog } from '../theme/kit/Dialog'
-import { EVENT_WORDS, openOutside, plural, short } from './review-store'
+import { draftCommitOf, EVENT_WORDS, openOutside, plural, short } from './review-store'
 
 /** Why Finish review is inactive while the Session writes. */
 export const FINISH_WAITS = 'Waits until the agent finishes or you stop it'
@@ -24,6 +25,8 @@ export interface ReviewBarProps {
   count: { all: number; agent: number; files: number }
   /** The draft may be changed: Discard (a draft whose Submit may be on GitHub is discarded with a warning anyway). */
   canChange: boolean
+  /** The head is past the commit of the draft: no line can be commented on. */
+  moved: boolean
   /** Why Finish review is inactive; null when it opens the dialog. */
   finishWhy: string | null
   onStop: () => void
@@ -54,7 +57,7 @@ function FinishButton({ why, onFinish }: { why: string | null; onFinish: () => v
   )
 }
 
-export function ReviewBar({ draft, count, canChange, finishWhy, onStop, onAsk, onDiscard, onFinish, onNewReview }: ReviewBarProps) {
+export function ReviewBar({ draft, count, canChange, moved, finishWhy, onStop, onAsk, onDiscard, onFinish, onNewReview }: ReviewBarProps) {
   const [asking, setAsking] = useState(false)
   const titleId = useId()
   const writing = draft.agent?.state === 'writing'
@@ -67,7 +70,7 @@ export function ReviewBar({ draft, count, canChange, finishWhy, onStop, onAsk, o
         <span className="w-pr-review-bar__what">
           <b>You reviewed this pull request{draft.payload.event === undefined ? '' : ` · ${EVENT_WORDS[draft.payload.event]}`}</b>
           <span className="w-changes__muted">
-            One review on <span className="w-mono">{short(draft.anchoredOn ?? draft.startedOn)}</span>, {plural(draft.payload.comments.length, 'comment')}. GitHub has it.
+            One review on <span className="w-mono">{short(draftCommitOf(draft))}</span>, {plural(draft.payload.comments.length, 'comment')}. GitHub has it.
           </span>
           {draft.reviewUrl !== undefined ? (
             <a href={draft.reviewUrl} data-testid="pr-review-open-review" onClick={(event) => openOutside(event, draft.reviewUrl!)}>
@@ -101,7 +104,10 @@ export function ReviewBar({ draft, count, canChange, finishWhy, onStop, onAsk, o
       </footer>
     )
 
-  const words = count.all === 0 ? 'No comments yet. Press c on a line or the + in the gutter.' : `${count.agent > 0 ? `${plural(count.all, 'comment')} (${count.agent} by the agent)` : plural(count.all, 'pending comment')} on ${plural(count.files, 'file')}`
+  const none = moved
+    ? `No comments yet. This review is on ${short(draftCommitOf(draft))}, not on the head: Discard it and start a review again to comment on the lines.`
+    : 'No comments yet. Press c on a line or the + in the gutter.'
+  const words = count.all === 0 ? none : `${count.agent > 0 ? `${plural(count.all, 'comment')} (${count.agent} by the agent)` : plural(count.all, 'pending comment')} on ${plural(count.files, 'file')}`
   return (
     <footer className="w-pr-review-bar" role="status" data-testid="pr-review-bar" data-state={draft.state === 'submitting' ? 'submitting' : pending ? 'unconfirmed' : agentDraft ? 'agent' : 'person'}>
       <span className="w-pr-review-bar__what">
@@ -131,19 +137,19 @@ export function ReviewBar({ draft, count, canChange, finishWhy, onStop, onAsk, o
           Ask the agent to add comments
         </button>
       )}
-      <button type="button" className="w-pr-inbox-button w-pr-review-bar__discard" data-testid="pr-review-discard" disabled={pending ? false : !canChange || count.all === 0} title="Delete the draft on this machine" onClick={() => setAsking(true)}>
+      <button type="button" className="w-pr-inbox-button w-pr-review-bar__discard" data-testid="pr-review-discard" disabled={pending ? false : !canChange || (count.all === 0 && !moved)} title="Delete the draft on this machine" onClick={() => setAsking(true)}>
         Discard
       </button>
       <FinishButton why={finishWhy} onFinish={onFinish} />
       {asking ? (
         <Dialog open onClose={() => setAsking(false)} labelledBy={titleId} className="w-pr-review-confirm" data-testid="pr-review-discard-confirm">
           <h3 id={titleId} className="w-pr-review-confirm__title">
-            {pending ? 'Discard this review?' : `Discard ${plural(count.all, 'pending comment')}?`}
+            {pending || count.all === 0 ? 'Discard this review?' : `Discard ${plural(count.all, 'pending comment')}?`}
           </h3>
           <p className="w-pr-review-confirm__text" data-testid="pr-review-discard-text">
             {pending
               ? 'GitHub did not confirm the Submit of this review: it may be on GitHub already. Discard deletes only the draft on this machine; a review on GitHub stays there — look at the pull request on GitHub.'
-              : 'The draft file on this machine is deleted. Nothing was on GitHub, so nothing changes there.'}
+              : 'The draft file on this machine is deleted, its summary too. Nothing was on GitHub, so nothing changes there.'}
           </p>
           <div className="w-pr-review-confirm__bar">
             <button type="button" className="w-pr-inbox-button" data-testid="pr-review-discard-cancel" onClick={() => setAsking(false)}>

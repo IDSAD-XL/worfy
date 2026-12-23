@@ -1023,6 +1023,117 @@ describe('Start review (worfy-pr-review ticket 09)', () => {
     expect(screen.queryByTestId('pr-review-mode')).toBeNull()
   })
 
+  describe('a comment typed in Review mode and not saved (worfy-polish 327)', () => {
+    const LINE: Answers = {
+      ...reviewAnswers,
+      'changes.file': () => ({
+        ok: true,
+        value: { file: { kind: 'hunks', path: 'src/export.ts', oldPath: null, oldMode: null, newMode: null, whole: false, hunks: [{ header: '@@ -0,0 +1 @@', oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, section: '', lines: [{ kind: 'add', text: 'export const A = 1', oldLine: null, newLine: 1, crlf: false, noNewline: false }] }] } },
+      }),
+      'prReview.saveComment': (input) => {
+        const { head, comment } = input as { head: string; comment: unknown }
+        return { ok: true, value: { repo: WEB, pr: 41, draft: { schema: 1, repo: WEB, pr: 41, startedOn: head, payload: { body: '', comments: [comment] }, anchors: [{ text: 'export const A = 1', by: 'person' }], viewed: {}, state: 'draft' }, problem: null } }
+      },
+    }
+    const field = (): HTMLTextAreaElement => screen.getByTestId('changes-comment-text') as HTMLTextAreaElement
+    const typeInto41 = async () => {
+      select(WEB, 41)
+      fireEvent.click(within(pane()).getByTestId('pr-review-start-more'))
+      fireEvent.click(await screen.findByTestId('pr-review-start-myself'))
+      fireEvent.click(await screen.findByTestId('changes-line-plus'))
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.change(field(), { target: { value: 'A long careful comment' } })
+    }
+    const typed = async () => {
+      await view({ 'web-00000001': reviewed() }, LINE)
+      await typeInto41()
+    }
+    /** A read of the inbox without the PR: `rest` keeps the others. */
+    const leave = async (rest = true) => {
+      const gone = reviewed()
+      main.inbox['web-00000001'] = { ...gone, groups: rest ? gone.groups.map((group) => ({ ...group, rows: group.rows.filter((each) => each.number !== 41) })).filter((group) => group.rows.length > 0) : [] }
+      await act(async () => main.emit('prInbox.changed', { projectId: 'web-00000001' }))
+      await act(async () => new Promise((done) => setTimeout(done, 20)))
+    }
+    const toastTexts = async (): Promise<string[]> => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts.map((toast) => toast.text)
+
+    it.each([['others stay', true], ['it was the last one', false]])('the PR leaves the inbox (%s): Review mode stays with the text and says so; saved, it closes', async (_name, rest) => {
+      await typed()
+      await leave(rest)
+      expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('41')
+      expect(field().value).toBe('A long careful comment')
+      expect(await toastTexts()).toEqual([`${WEB}#41 left the list. Save or cancel the comment you are writing: Review mode closes then`])
+      expect(screen.queryByTestId('pr-inbox-empty')).toBeNull()
+      fireEvent.click(screen.getByTestId('changes-comment-save'))
+      await waitFor(() => expect(screen.queryByTestId('pr-review-mode')).toBeNull())
+      expect(main.calls.filter((call) => call.channel === 'prReview.saveComment').map((call) => call.input)).toMatchObject([{ number: 41, head: 'abc1234', comment: { line: 1, body: 'A long careful comment' } }])
+      // Closed, not hidden: the list takes its keys.
+      if (rest) expect(screen.getByTestId('pr-inbox-list')).toBeTruthy()
+    })
+
+    it('Cancel closes it too', async () => {
+      await typed()
+      await leave()
+      fireEvent.click(screen.getByTestId('changes-comment-cancel'))
+      await waitFor(() => expect(screen.queryByTestId('pr-review-mode')).toBeNull())
+    })
+
+    it('← Inbox and another PR of the column keep it as well', async () => {
+      await typed()
+      const column = screen.getByTestId('pr-review-column')
+      fireEvent.click(within(column).getByTestId('pr-review-back'))
+      expect(field().value).toBe('A long careful comment')
+      const other = within(column).getAllByTestId('pr-review-column-item').find((each) => each.dataset.number !== '41')!
+      fireEvent.click(other)
+      expect(field().value).toBe('A long careful comment')
+      expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('41')
+      expect(await toastTexts()).toEqual(['Save or cancel the comment you are writing first'])
+      fireEvent.click(screen.getByTestId('changes-comment-cancel'))
+      // The PR was not picked behind Review mode either.
+      expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('41')
+      fireEvent.click(other)
+      expect(screen.queryByTestId('pr-review-mode')).toBeNull()
+      expect(selectedRows()[0]).toContain(`#${other.dataset.number!}`)
+    })
+
+    it('another Project takes the popover away with its text: back there, a PR that left the list meanwhile is closed without a word of it', async () => {
+      preload({ inbox: { 'web-00000001': reviewed(), 'ops-00000002': snapshotOf('ops-00000002', { groups: [{ group: 'needs-review', rows: [row('example-org/ops', 5, { title: 'Rotate the keys', author: ANA })] }] }) }, models: { [WEB_ROOT]: WEB_MODEL }, answers: LINE })
+      const { PullRequestsView } = await import('../../src/renderer/pr-inbox/PrInboxView')
+      const { openPrInboxOf } = await import('../../src/renderer/pr-inbox/open')
+      const { useReviewMode } = await import('../../src/renderer/pr-review/review-store')
+      render(<PullRequestsView />)
+      await waitFor(() => expect(screen.getAllByTestId('pr-inbox-row').length).toBeGreaterThan(0))
+      await typeInto41()
+      expect(useReviewMode.getState().unsaved).toBe(true)
+      await act(async () => {
+        await openPrInboxOf('ops-00000002', 'web-00000001', { repo: 'example-org/ops', number: 5 })
+      })
+      await waitFor(() => expect(screen.getByTestId('pr-inbox-view').dataset.project).toBe('ops-00000002'))
+      expect(useReviewMode.getState().unsaved).toBe(false)
+      await leave()
+      await act(async () => {
+        await openPrInboxOf('web-00000001', 'ops-00000002', { repo: WEB, number: 40 })
+      })
+      await waitFor(() => expect(screen.getByTestId('pr-inbox-view').dataset.project).toBe('web-00000001'))
+      await waitFor(() => expect(useReviewMode.getState().open).toBeNull())
+      expect(await toastTexts()).toEqual([])
+    })
+
+    it('a notification that opens another PR of the Project does not take it away', async () => {
+      await typed()
+      const { openPrInboxOf } = await import('../../src/renderer/pr-inbox/open')
+      await act(async () => {
+        await openPrInboxOf('web-00000001', 'web-00000001', { repo: WEB, number: 40 })
+      })
+      await act(async () => new Promise((done) => setTimeout(done, 20)))
+      expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('41')
+      expect(field().value).toBe('A long careful comment')
+      expect(await toastTexts()).toEqual(['Save or cancel the comment you are writing first'])
+      fireEvent.click(screen.getByTestId('changes-comment-cancel'))
+      await waitFor(() => expect(pane().dataset.number).toBe('40'))
+    })
+  })
+
   it('Review mode open in one Project: the Pull requests of another Project take ↑ ↓ as before', async () => {
     const ops = snapshotOf('ops-00000002', { groups: [{ group: 'needs-review', rows: [row('example-org/ops', 5, { title: 'Rotate the keys', author: ANA }), row('example-org/ops', 6, { title: 'Pin the base image', author: ANA })] }] })
     preload({ inbox: { 'web-00000001': reviewed(), 'ops-00000002': ops }, models: { [WEB_ROOT]: WEB_MODEL }, answers: reviewAnswers })

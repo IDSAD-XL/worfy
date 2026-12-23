@@ -260,6 +260,7 @@ describe('Review mode', () => {
         { path: 'src/net/retry.ts', blob: 'new-src/net/retry.ts' },
         { path: 'src/net/backoff.ts', blob: 'new-src/net/backoff.ts' },
       ],
+      restart: true,
     })
     expect(calls('changes.list')[0]).toMatchObject({ subject: { kind: 'pr', repo: REPO, number: NUMBER, headOid: HEAD, baseOid: BASE }, scope: { kind: 'all' } })
     expect(screen.getByTestId('pr-review-branches').textContent).toBe('main ← fix/retry-429')
@@ -324,7 +325,7 @@ describe('Review mode', () => {
   })
 
   it('the head moved past the draft: «2 new commits since you started»; Show new commits reads the diff since the draft\'s commit', async () => {
-    preload({ draft: draftOf({ startedOn: HEAD }), commits: [HEAD, MIDDLE, NEW_HEAD] })
+    preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [HEAD, MIDDLE, NEW_HEAD] })
     await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
     const bar = await screen.findByTestId('pr-review-new-commits')
     await waitFor(() => expect(bar.textContent).toContain('2 new commits since you started'))
@@ -335,7 +336,7 @@ describe('Review mode', () => {
   })
 
   it('a draft placed on a later commit (anchoredOn): the bar counts from it, the commit its lines are numbered on', async () => {
-    preload({ draft: draftOf({ startedOn: HEAD, anchoredOn: MIDDLE }), commits: [HEAD, MIDDLE, NEW_HEAD] })
+    preload({ draft: draftOf({ startedOn: HEAD, anchoredOn: MIDDLE, payload: { body: 'Mine.', comments: [] } }), commits: [HEAD, MIDDLE, NEW_HEAD] })
     await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
     await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain('1 new commit since you started'))
   })
