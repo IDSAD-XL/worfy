@@ -14,7 +14,7 @@ be turned on or off over the level.
 
 | Category | What it finds |
 |---|---|
-| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and of a mysql command, the value of `--password`, private key blocks |
+| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`), `Bearer` and `Basic` credentials, the credential of an `Authorization` header, JWTs, the password in a URL, of `curl -u` and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
 | Contacts | Emails and phone numbers |
 | Network | IPv4 addresses and hosts of internal domains |
@@ -239,6 +239,11 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
   connected before the default changed gets it with nothing rewritten on disk.
+- **A value goes whole.** In a command line a password is read as a shell reads it: in quotes after `-p` or after the
+  user of `curl -u`, glued to the option (`-uadmin:…`), in `$'…'`, with an escaped quote or `\&` inside. A URL needs no
+  user (`redis://:…@host`). An `Authorization` header is masked under any scheme in the argument of `-H`; elsewhere
+  after a scheme such as `Bearer`, `ApiKey` or `Bot`, or when the credential stands first. It needs a digit, so
+  "Authorization: see the docs" stays. A reference such as `$TOKEN` stays too.
 - **No entropy measure.** Secrets are found by known formats and names, never by how random a string looks: randomness
   is the main source of false finds in code and logs. The quality bar: on made-up developer texts, «Secrets» hides every
   key of a known format and nothing in code, a diff, or a log of git SHAs, UUIDs and paths.
@@ -247,7 +252,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-line.ts` (the forms of a command line, read for Terminal AI too), `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |

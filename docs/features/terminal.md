@@ -299,7 +299,9 @@ A window whose reset time has passed does not count, and unknown Limits let ever
 - Never environment variables, and no output for the other functions.
 
 Every field is trimmed, and secrets of known shapes are replaced with `[redacted]`: tokens and keys, passwords in options
-and URLs, values of variables whose name says they are secrets, private key blocks. A line or command that starts with a
+and URLs, the credential of an `Authorization` header under any scheme, values of variables whose name says they are
+secrets, private key blocks. A value goes whole, quoted (`mysql -p'…'`, `$'…'`), glued to its option (`curl -uadmin:…`)
+or with an escaped character inside. A value that is no secret itself (`--token $GH_TOKEN`) is replaced all the same. A line or command that starts with a
 space stays out of the context. Nothing goes out while a command runs, because what is typed then may be a password, or
 while a full-screen program holds the Terminal. The log names each process start and the function and model of each
 request. It never has the words, the line, the context or the answer.
@@ -364,7 +366,7 @@ and Fix work. Only the panel does not, because the ⌘I shortcut exists on macOS
 | What goes to the SDK | `src/main/vendors/claude/terminal-ai.ts` |
 | The Limits rule | `src/main/terminal-ai/limits-gate.ts` |
 | The settings file, `terminal-ai.json` in the data folder | `src/main/terminal-ai/settings.ts`, `src/shared/terminal-ai/settings.ts` |
-| Context, redaction, output tail | `src/shared/terminal-ai/context.ts`, `src/shared/terminal-ai/redact.ts`, `src/shared/terminal-ai/output-tail.ts` |
+| Context, redaction, output tail | `src/shared/terminal-ai/context.ts`, `src/shared/terminal-ai/redact.ts`, `src/shared/masking/command-line.ts` (the forms of a command line, shared with [Masking](masking.md)), `src/shared/terminal-ai/output-tail.ts` |
 | Shell state into a request | `src/main/terminal-ai/input.ts` |
 | The git branch, from `HEAD` and only then from git | `src/main/terminal-ai/git-branch.ts` |
 | The socket and its tokens | `src/main/terminal-ai/socket.ts` |

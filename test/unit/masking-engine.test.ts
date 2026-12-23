@@ -256,6 +256,62 @@ describe('Secrets in assignments and options', () => {
   })
 })
 
+describe('Secrets in the forms of a command line', () => {
+  const secrets = { level: 'secrets' } as const
+  const S = 'hunter2madeup'
+
+  it.each([
+    [`redis-cli -u redis://:${S}@cache.example.com:6379`, 'redis-cli -u redis://:‹PASSWORD_1›@cache.example.com:6379'],
+    [`curl -H "Authorization: ApiKey ${S}" https://x.dev`, 'curl -H "Authorization: ApiKey ‹TOKEN_1›" https://x.dev'],
+    [`curl -H 'Authorization: Bot ${S}' https://x.dev`, "curl -H 'Authorization: Bot ‹TOKEN_1›' https://x.dev"],
+    [`> Authorization: ApiKey ${S}`, '> Authorization: ApiKey ‹TOKEN_1›'],
+    [`curl -uadmin:${S} https://x.dev`, 'curl -uadmin:‹PASSWORD_1› https://x.dev'],
+    [`curl -su admin:${S} https://x.dev`, 'curl -su admin:‹PASSWORD_1› https://x.dev'],
+    [`curl -u admin:"${S}" https://x.dev`, 'curl -u admin:"‹PASSWORD_1›" https://x.dev'],
+    [`curl -u admin:ab\\ ${S} https://x.dev`, 'curl -u admin:‹PASSWORD_1› https://x.dev'],
+    [`mysql -u root -p'${S}' db`, "mysql -u root -p'‹PASSWORD_1›' db"],
+    [`mysql -uroot -p"a;b ${S}" db`, 'mysql -uroot -p"‹PASSWORD_1›" db'],
+    [`export DB_PASSWORD=$'${S}'`, "export DB_PASSWORD=$'‹PASSWORD_1›'"],
+    [`export DB_PASSWORD="a\\"${S}"`, 'export DB_PASSWORD="‹PASSWORD_1›"'],
+    [`export DB_PASSWORD=ab\\&${S} x`, 'export DB_PASSWORD=‹PASSWORD_1› x'],
+    [`export DB_PASSWORD=ab\\"${S} x`, 'export DB_PASSWORD=‹PASSWORD_1› x'],
+    [`tool --password $'${S}' x`, "tool --password $'‹PASSWORD_1›' x"],
+    [`tool --password "a\\"${S}" x`, 'tool --password "‹PASSWORD_1›" x'],
+    ['DB_PASSWORD="C:\\keys\\"', 'DB_PASSWORD="‹PASSWORD_1›"'],
+    [`bash -c "curl https://x.dev" && curl -u admin:${S} -d "y"`, 'bash -c "curl https://x.dev" && curl -u admin:‹PASSWORD_1› -d "y"'],
+  ])('masks the whole value in %s', (text, expected) => {
+    expect(mask(text, secrets)).toBe(expected)
+  })
+
+  it.each([
+    'mysql -port 3306 -h db.example.com',
+    'mysql -p mydb',
+    'curl http://localhost:8080/@scope/name',
+    'Authorization: see the docs',
+    'Authorization: see docs/adr/0058-terminal.md',
+    'authorization: "see section 12 of the docs"',
+    'export PATH=$HOME/bin:/usr/bin:$PATH',
+    'git log -p --author a:b',
+    'ssh -p 22 deploy@example.com',
+    'rsync -av -e "ssh -p 22" a/ deploy@example.com:/srv/a/',
+    // References and code in the new forms.
+    'redis://:${REDIS_PASSWORD}@cache/0',
+    'curl -u admin:"$ADMIN_PASSWORD" https://x.dev',
+    'curl -uadmin:$ADMIN_PASSWORD https://x.dev',
+    'curl -H "Authorization: ApiKey $API_KEY_2" https://x.dev',
+    'curl -H "Authorization: ApiKey <your key 1>" https://x.dev',
+    'mysql -p"$(cat /run/secrets/db)" db',
+    "run(f\"mysql -p'{password}' db\")",
+    `run("mysql -u root -p'" + password + "' db")`,
+    `run("curl -u '" + user + ":" + password + "' https://x.dev")`,
+    '$command = "mysql -p\'" . $password . "\' db";',
+    'log("password=\\"%s\\"", x)',
+    '"token=\\"value1\\""',
+  ])('leaves %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+})
+
 describe('Contacts, Network and People', () => {
   it('masks emails and phones from level Secrets + contacts on', () => {
     const text = 'Mail jane@example.com or call +1 202 555 0143.'

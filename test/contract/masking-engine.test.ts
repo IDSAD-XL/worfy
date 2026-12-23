@@ -711,6 +711,12 @@ describe('Masking time on long lines', () => {
     ['curl user options', line('curl -u a ')],
     ['mysql commands', line('mysql ')],
     ['mysql options', line('mysql -x ')],
+    ['curl user options with no password', line('curl -u a: -u ')],
+    ['user options', line(' -u')],
+    ['escaped quotes', line('\\"')],
+    ['assignments with an escaped quote', line('TOKEN="\\"')],
+    ['quoted mysql passwords', line("mysql -p'\\' ")],
+    ['header options', line('-H "Authorization: ')],
     ['quoted assignments', line('TOKEN="')],
     ['an unclosed quoted value', `TOKEN="${line('a')}`],
     ['token flags', line('--token "')],
@@ -784,6 +790,9 @@ describe('Masking time on long lines', () => {
     ['CSV first rows of another width on many lines', 'id,name\n1,Ann,x\n'],
     ['INSERT statements', 'INSERT INTO t (a) VALUES ('],
     ['SQL strings', "INSERT INTO t (name) VALUES ('"],
+    ['curl user options with no password', 'curl -u a: -u '],
+    ['mysql password options', 'mysql -port '],
+    ['authorization headers', 'authorization: '],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
     const [whole, part] = [text(1_000_000), text(1_000_000 / PARTS)]
