@@ -12,7 +12,7 @@
 //
 // A Project over several repositories gives one subject per repository: the repository is the top level of every
 // answer of the screen. A repository where the Ticket has neither is left out.
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import { ticketBranches, ticketWorktrees } from '../workflow/reader'
 import { branchNamesTicket } from '../../shared/workflow/ticket-ref'
@@ -61,7 +61,7 @@ export function nativePath(path: string, platform: NodeJS.Platform = process.pla
 /**
  * Whether the folder of a worktree is still one: its `.git` is there. git marks a deleted worktree `prunable`, but not a
  * locked one, and in a folder without `.git` inside the checkout it would walk up and answer for the checkout. A folder
- * that cannot be read counts as there: git's own error reaches the screen.
+ * that cannot be read counts as there: the worktree stays, whatever message git's failure in it turns into.
  */
 const hasGit = (folder: string): Promise<boolean> =>
   stat(join(folder, '.git')).then(
@@ -69,11 +69,17 @@ const hasGit = (folder: string): Promise<boolean> =>
     (error: unknown) => !['ENOENT', 'ENOTDIR'].includes(String((error as NodeJS.ErrnoException).code)),
   )
 
-/** The top folder of the work tree git finds from `folder`, when `branch` is checked out there; else null. */
-async function workTreeOn(branch: string, folder: string, run: (cwd: string, args: string[]) => Promise<string>): Promise<string | null> {
-  const said = await run(folder, ['rev-parse', '--show-toplevel', '--symbolic-full-name', 'HEAD']).catch(() => '')
-  const [top, ref] = said.split(/\r?\n/u)
-  return top && ref === `refs/heads/${branch}` ? top : null
+/** Whether two paths git printed are one folder: it may name a link (`/var` on macOS) in one and its target in the other. */
+async function samePlace(a: string, b: string, platform: NodeJS.Platform): Promise<boolean> {
+  const [one, other] = await Promise.all([a, b].map((path) => realpath(path).catch(() => path)))
+  return nativePath(one!, platform) === nativePath(other!, platform)
+}
+
+/** The work tree git finds from `folder`, its top folder and its git directory, when `branch` is checked out there; else null. */
+async function workTreeOn(branch: string, folder: string, run: (cwd: string, args: string[]) => Promise<string>): Promise<{ top: string; gitDir: string } | null> {
+  const said = await run(folder, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--symbolic-full-name', 'HEAD']).catch(() => '')
+  const [top, gitDir, ref] = said.split(/\r?\n/u)
+  return top && gitDir && ref === `refs/heads/${branch}` ? { top, gitDir } : null
 }
 
 /** A git runner in the form the workflow reader takes: stdout, or a rejection with git's exit code as `code`. */
@@ -105,8 +111,11 @@ export async function ticketSubjects(
         listed.map(async (entry) => {
           if (await there(nativePath(entry.path, platform))) return [entry]
           // Of a submodule or a checkout made with --separate-git-dir git lists the git directory, not the checkout.
-          const top = (await workTreeOn(entry.branch, path, run)) ?? (await workTreeOn(entry.branch, entry.path, run))
-          return top === null ? [] : [{ ...entry, path: top }]
+          const own = await workTreeOn(entry.branch, path, run)
+          if (own !== null) return [{ ...entry, path: own.top }]
+          // Only from a git directory: from a folder left without `.git` git walks up into a repository around it.
+          const listedDir = await workTreeOn(entry.branch, entry.path, run)
+          return listedDir !== null && (await samePlace(listedDir.gitDir, entry.path, platform)) ? [{ ...entry, path: listedDir.top }] : []
         }),
       )
       const worktrees = kept.flat()

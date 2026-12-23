@@ -67,7 +67,7 @@ Board и watch; Changes передаёт `branchNamesTicket` своего Ticket
 
 **После review (раунд 1).** У submodule и у checkout-а с `--separate-git-dir` git называет главным worktree папку git-а, и живой checkout
 пропускался. Теперь для такой записи worfy спрашивает git, где рабочая папка этой ветки: сначала в checkout-е Project-а, потом в самой
-папке git-а. «Папки нет» — только ENOENT и ENOTDIR; при другой ошибке worktree остаётся, и на экран выходит ошибка git-а.
+папке git-а, и только если это правда папка git-а, а не остаток worktree внутри чужого репозитория. «Папки нет» — только ENOENT и ENOTDIR; при другой ошибке worktree остаётся, и на экран выходит ошибка git-а.
 
 Test-ы: `test/contract/changes-read.test.ts`, `test/contract/changes-targets.test.ts`, новый `test/contract/changes-targets-app.test.ts`,
-`test/contract/workflow-reader.test.ts`. 17 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows не проверялась.
+`test/contract/workflow-reader.test.ts`. 18 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows не проверялась.

@@ -11,7 +11,7 @@ Changes искал worktree только среди веток `<epic>/<NN>` и 
 
 ## 2. Worktree ищется по той же ветке, что и Ticket
 
-Code: `src/main/changes/subjects.ts:103-114` · key lines: 103, 108, 113
+Code: `src/main/changes/subjects.ts:109-123` · key lines: 109, 114, 118, 122
 
 ```ts
       const listed = await ticketWorktrees(path, run, true, (branch) => branchNamesTicket(branch, ticket)).catch(() => [])
@@ -19,8 +19,11 @@ Code: `src/main/changes/subjects.ts:103-114` · key lines: 103, 108, 113
         listed.map(async (entry) => {
           if (await there(nativePath(entry.path, platform))) return [entry]
           // Of a submodule or a checkout made with --separate-git-dir git lists the git directory, not the checkout.
-          const top = (await workTreeOn(entry.branch, path, run)) ?? (await workTreeOn(entry.branch, entry.path, run))
-          return top === null ? [] : [{ ...entry, path: top }]
+          const own = await workTreeOn(entry.branch, path, run)
+          if (own !== null) return [{ ...entry, path: own.top }]
+          // Only from a git directory: from a folder left without `.git` git walks up into a repository around it.
+          const listedDir = await workTreeOn(entry.branch, entry.path, run)
+          return listedDir !== null && (await samePlace(listedDir.gitDir, entry.path, platform)) ? [{ ...entry, path: listedDir.top }] : []
         }),
       )
       const worktrees = kept.flat()
@@ -87,13 +90,13 @@ export async function lastRecords(sources: RecordSources, root: string, sessionI
 ## 6. Как проверено
 
 - Test-ы `changes-read`, `changes-targets`, `changes-targets-app` и `workflow-reader` — exit 0; новые test-ы с `--repeats 9` — exit 0.
-- 17 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
+- 18 mutant-ов, все красные. `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
 ### 1. Почему нельзя было просто расширить фильтр `ticketWorktrees` для всех?
 Ответ: по нему Board и watch берут статус Ticket-а из worktree. Поэтому правило передаёт только Changes, а по умолчанию оно прежнее.
-Строки: `src/main/changes/subjects.ts:103-103`
+Строки: `src/main/changes/subjects.ts:109-109`
 
 ### 2. Codex завис. Что увидит человек в «To»?
 Ответ: через 2 секунды список придёт с прежним временем Codex; если его не было, Session Codex встанет после остальных.

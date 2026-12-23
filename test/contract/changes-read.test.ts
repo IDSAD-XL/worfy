@@ -863,6 +863,21 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
     })
   })
 
+  it('does not read a repository around the folder left of a worktree, on a branch of the same name', async () => {
+    const around = join(root, 'around')
+    mkdirSync(around)
+    gitIn(around, 'init', '-q')
+    commit(around, 'start', { 'theirs.txt': 'one\n' })
+    gitIn(around, 'checkout', '-q', '-b', 'ep/07')
+    write(around, { 'theirs.txt': 'one\ntwo\n' })
+    const left = join(around, 'left')
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', left)
+    commit(left, 'work', { 'b.txt': 'work\n' })
+    removeTestTree(left)
+    write(left, { 'left.log': 'left over\n' })
+    expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', error: null, files: [['b.txt', false]] }])
+  })
+
   it('reads the commits of the branch when a file lies at the place of its worktree', async () => {
     gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
     commit(tree, 'work', { 'b.txt': 'work\n' })
