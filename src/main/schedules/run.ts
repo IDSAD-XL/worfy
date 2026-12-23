@@ -34,11 +34,12 @@
 //   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
 // - Paths are compared by where they lead (same-folder.ts): git prints the real path of a worktree, and a line keeps the
-//   path as the Project spells it. A branch never goes while the folder of its worktree is there.
+//   path as the Project spells it. A branch never goes while the folder of its worktree is there, or while git lists any
+//   worktree on it.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree, with its
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
 //   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base, no commit in its reflog
-//   that no branch holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
+//   that no branch or tag holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -220,9 +221,19 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     return null
   }
 
-  /** Whether a branch of this clone or of a remote holds the commit `sha`. */
+  /** Whether a branch of this clone or of a remote, or a tag, holds the commit `sha`. */
   const held = async (root: string, sha: string): Promise<boolean> =>
-    (await git(root, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes'])).trim() !== ''
+    (await git(root, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'])).trim() !== ''
+
+  /**
+   * Deletes the run's `branch`, while it still points at `base`: one with commits stays, whatever happened meanwhile. Rejects
+   * when it stays, as it does while git lists a worktree on it, wherever that is (moved by `git worktree move`, say).
+   */
+  const dropBranch = async (root: string, branch: string, base: string): Promise<void> => {
+    const ref = `refs/heads/${branch}`
+    if ((await git(root, ['worktree', 'list', '--porcelain'])).split(/\r?\n/).includes(`branch ${ref}`)) throw new Error(`a worktree is on ${branch}`)
+    await git(root, ['update-ref', '-d', ref, base])
+  }
 
   /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
   const defaultBranch = async (root: string): Promise<string> => {
@@ -279,7 +290,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       if (path !== null && (await listed(root, path))) await git(root, ['worktree', 'remove', '--force', path])
       // A branch never goes before its worktree: what is in the folder may be on it.
       if (path !== null && (await exists(path))) throw new Error(`the worktree ${path} stays`)
-      await git(root, ['update-ref', '-d', `refs/heads/${branch}`, base])
+      await dropBranch(root, branch, base)
     },
 
     make: async (root, slug, plannedAt, timeZone) => {
@@ -319,12 +330,12 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
         // A change, a new or ignored file, a commit, another branch: something of the run is there.
         if (status.trim() !== '' || head.trim() !== made.base || onBranch.trim() !== `refs/heads/${made.branch}` || tip.trim() !== made.base) return false
         // Nor a commit the run made on a detached HEAD and left: only the worktree's own reflog, which goes with it, names it.
-        const been = new Set((await git(made.path, ['log', '--walk-reflogs', '--format=%H', 'HEAD', '--'])).split(/\r?\n/).filter((sha) => sha !== ''))
+        // rev-list, not log: no setting of the person's git (log.showSignature) adds a line to it.
+        const been = new Set((await git(made.path, ['rev-list', '--walk-reflogs', 'HEAD', '--'])).split(/\r?\n/).filter((sha) => sha !== ''))
         for (const sha of been) if (!(await held(root, sha))) return false
         // Without --force: git itself refuses a worktree that is not clean.
         await git(root, ['worktree', 'remove', made.path])
-        // Deleted only while it still points at the base: a branch with commits stays, whatever happened meanwhile.
-        await git(root, ['update-ref', '-d', `refs/heads/${made.branch}`, made.base]).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
+        await dropBranch(root, made.branch, made.base).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
         return true
       } catch (error) {
         // Not known to be clean: it stays.
@@ -337,7 +348,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       const head = await headOf(root, kept.path)
       // A worktree git does not list (forgotten already) has nothing to remove: a folder there is no worktree of the run.
       if (head !== null) {
-        // A commit no branch holds — a detached HEAD, a rebase stopped midway — would go with the worktree (ADR-0005).
+        // A commit no branch or tag holds — a detached HEAD, a rebase stopped midway — would go with the worktree (ADR-0005).
         if (head !== '' && !(await held(root, head))) throw new Error(DETACHED_COMMITS)
         // One worktree only, its folder there or gone already (removed by hand): never `worktree prune`, which forgets
         // every gone worktree of the Project.
@@ -345,8 +356,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       }
       // Nor does its branch go while the folder is there.
       if (kept.branch === null || kept.base === null || (await exists(kept.path))) return { branchRemoved: false }
-      // Deleted only while it still points at the base: a branch with commits stays.
-      return git(root, ['update-ref', '-d', `refs/heads/${kept.branch}`, kept.base]).then(
+      return dropBranch(root, kept.branch, kept.base).then(
         () => ({ branchRemoved: true }),
         (error: unknown) => {
           log(`[schedules] the branch ${kept.branch} stays`, error)

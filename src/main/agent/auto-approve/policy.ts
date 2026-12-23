@@ -82,6 +82,8 @@ export interface PolicyContext {
    * one are not its own. Absent: the Project is one repository, the two fields above.
    */
   repositories?: ReadonlyArray<Pick<PolicyContext, 'checkouts' | 'defaultBranch'>>
+  /** The folder of such a run, which holds its worktrees and is no repository: where its Session starts. */
+  runFolder?: string | undefined
   /**
    * git's `rebase.updateRefs` as the Run read it when it started: true moves every branch a rebase passes, so
    * rebase and pull are allowed only when it is false; null: not read.
@@ -755,10 +757,13 @@ function gitHard(action: ShellAction, prepared: Prepared): string | null {
     const destination = at < 0 ? spec : spec.slice(at + 1) === '' ? spec.slice(0, at) : spec.slice(at + 1)
     return destination === 'HEAD' || destination === '@' || destination === '' ? null : destinationBranch(destination)
   })
+  // The folder of a run over several repositories, which `cd api; git push` leaves from when the `cd` fails: with no
+  // repository there a push that names no branch is the owner's to judge, not one of an unknown branch. Any other folder
+  // without a `.git` may hold what is not seen here, a bare repository or a clone this command makes.
+  const here = top === null && context.runFolder !== undefined ? roots.fs.realpath(action.cwd) : null
+  const inRunFolder = here !== null && here === roots.fs.realpath(context.runFolder ?? '')
   for (const destination of destinations) {
-    // From no repository — the folder of a run over several, when the `cd` before the push failed — git pushes nothing,
-    // so a branch that is not named is none. A named one is judged there too.
-    if (destination === null && top === null && context.repositories !== undefined) continue
+    if (destination === null && inRunFolder) continue
     // A push of the current branch whose name is not known may reach the default branch.
     const branch = destination ?? (current === null ? null : branchName(current))
     if (branch === null || /[*?]/.test(branch) || protectedBranch(branch)) return 'git-push-default-branch'

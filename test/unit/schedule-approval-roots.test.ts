@@ -310,6 +310,15 @@ describe('openScheduleApproval: a push waits for the owner', () => {
     await approval.close()
   })
 
+  // Over several repositories the run's own folder is such a one, and the owner is asked: schedule-several-approval.test.ts.
+  it('a push from a folder without a repository is refused', async () => {
+    const approval = await open()
+    for (const cwd of [scratch, approval.runTemp]) {
+      expect(await approval.judgePush(bash('git push'), at(approval, { cwd })), cwd).toMatchObject({ answer: 'refuse', decision: { outcome: 'hard-deny', rule: 'hard:git-push-default-branch' } })
+    }
+    await approval.close()
+  })
+
   it('judgePush, for the hook, in any mode: a hard deny is refused, everything else is asked — an allow, an unread command and a failure too', async () => {
     for (const mode of ['off', 'shadow', 'on'] as const) {
       const approval = await open({ mode: () => mode })

@@ -239,6 +239,34 @@ describe('after the run', () => {
     expect(existsSync(made.path)).toBe(false)
   })
 
+  // git says `log.showSignature` for a commit with any signature, a false one too: the base gets one no key made.
+  it('a clean worktree goes whatever the person\'s git prints with a commit: its base is signed, and log.showSignature is on', async () => {
+    const signature = ['-----BEGIN SSH SIGNATURE-----', 'U1NIU0lH', '-----END SSH SIGNATURE-----'].map((line, n) => (n === 0 ? `gpgsig ${line}` : ` ${line}`)).join('\n')
+    const unsigned = git(origin, 'cat-file', 'commit', 'HEAD')
+    writeFileSync(join(scratch, 'signed'), `${unsigned.replace('\n\n', `\n${signature}\n\n`)}\n`)
+    git(origin, 'update-ref', 'HEAD', git(origin, 'hash-object', '-t', 'commit', '-w', join(scratch, 'signed')))
+    git(project, 'config', 'log.showSignature', 'true')
+    const made = await make()
+    expect(git(made.path, 'cat-file', 'commit', made.base)).toContain('BEGIN SSH SIGNATURE')
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
+  it('a clean worktree that was at a tag and came back goes: the tag holds its commit', async () => {
+    writeFileSync(join(origin, 'v1.txt'), 'v1\n')
+    git(origin, 'checkout', '-q', '--detach')
+    git(origin, 'add', '.')
+    git(origin, 'commit', '-q', '-m', 'release')
+    git(origin, 'tag', 'v1')
+    git(origin, 'checkout', '-q', 'main')
+    git(project, 'fetch', '-q', 'origin', 'refs/tags/v1:refs/tags/v1')
+    const made = await make()
+    git(made.path, 'checkout', '-q', 'v1')
+    git(made.path, 'checkout', '-q', made.branch)
+    expect(await worktrees.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(made.path)).toBe(false)
+  })
+
   it('a clean worktree of a repository that keeps no reflog goes too', async () => {
     git(project, 'config', 'core.logAllRefUpdates', 'false')
     const made = await make()
@@ -324,6 +352,18 @@ describe('Remove worktree of a kept one (worfy-polish 218: after the person conf
     const list = git(project, 'worktree', 'list', '--porcelain')
     expect(list).not.toContain('schedule-nightly-audit')
     expect(list).toContain('schedule-other-audit')
+  })
+
+  it('a branch checked out in a worktree at another path stays, and so does that worktree', async () => {
+    const made = await make()
+    const moved = join(scratch, 'moved')
+    git(project, 'worktree', 'move', made.path, moved)
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: false })
+    expect(git(moved, 'rev-parse', 'HEAD')).toBe(made.base)
+    expect(git(moved, 'symbolic-ref', 'HEAD')).toBe(`refs/heads/${made.branch}`)
+    // Gone there, the branch goes.
+    git(project, 'worktree', 'remove', moved)
+    expect(await worktrees.removeKept(project, made)).toEqual({ branchRemoved: true })
   })
 
   it('a line without a base keeps its branch, whatever it holds', async () => {

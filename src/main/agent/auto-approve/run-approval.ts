@@ -434,6 +434,8 @@ export interface JudgeSource {
    * of them, and `root` is no repository. Absent: `root` is the one.
    */
   roots?: readonly string[]
+  /** The folder above the worktrees of such a run, a plain one (PolicyContext.runFolder). */
+  runFolder?: string
   /** worfy's data folder (WORFY_DATA_DIR). */
   dataDir: string
   harnessHome: string | null
@@ -601,6 +603,7 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
             // No one repository's facts are the Project's: git is judged by those of its folder alone, and the hooks and
             // the config files of each repository are kept from writes (hooksAreas takes them from gitFacts).
             ...context,
+            runFolder: source.runFolder,
             repositories: facts.map(({ checkouts: own, now }) => ({ checkouts: own, defaultBranch: now.defaultBranch })),
             gitFacts: new Map([...facts.map(({ root, now }) => [root, now] as const), ...gitFacts]),
           },

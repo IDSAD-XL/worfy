@@ -238,12 +238,14 @@ says the message was not sent again.
 queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
-says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch holds. A branch with commits is never deleted, not even when its line leaves the 50.
+says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A branch with
+commits is never deleted, not even when its line leaves the 50.
 
 **Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
 branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
 (`git worktree remove --force`, which also forgets this one worktree when its folder is gone already) and deletes the
-branch only while it still points at the run's base; a branch with commits stays, and so does its name on the line.
+branch only while it still points at the run's base; a branch with commits stays, and so does its name on the line. So
+does a branch git lists for a worktree at another path, one moved with `git worktree move`.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
 (Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put

@@ -251,7 +251,7 @@ describe('openScheduleApproval: a push is judged by the repository it leaves fro
   })
 
   // The policy judges the second command in the folder `cd` leads to and, as the `cd` may fail, in the one before it: the
-  // run's folder, where git finds no repository and pushes nothing.
+  // run's folder, where git finds no repository.
   it('a push after a cd on its own line, or with `;`, reaches the owner too, on Claude Code and on Codex; one that names a default branch does not', async () => {
     const approval = await open()
     const codex = (command: string): Promise<Decision> => approval.launch.judge({ tool: 'commandExecution', input: { command, cwd: folder } }, at(approval))
@@ -278,6 +278,26 @@ describe('openScheduleApproval: a push is judged by the repository it leaves fro
     const foreign = join(scratch, 'foreign')
     repository(foreign, 'main')
     expect(await answer(approval, 'git push', foreign)).toMatchObject({ answer: 'refuse', decision: { rule: 'hard:git-push-default-branch' } })
+    await approval.close()
+  })
+
+  it('from any other folder without a `.git` a push that names no branch is refused: there may be a repository the policy does not see', async () => {
+    const approval = await open()
+    git(scratch, 'clone', '-q', '--bare', api, join(folder, 'bare'))
+    for (const command of ['cd bare && git push', 'git -C bare push', 'git clone https://example.invalid/c.git c && cd c && git push', 'cd /; git push', 'cd api; git push; cd ../apps/web; git push']) {
+      expect(await answer(approval, command, folder), command).toMatchObject({ answer: 'refuse', decision: { rule: 'hard:git-push-default-branch' } })
+    }
+    await approval.close()
+  })
+
+  it('the run\'s folder is told by where it leads: the `.claude` of the Project may be a link', async () => {
+    renameSync(join(project, '.claude'), join(scratch, 'moved-claude'))
+    symlinkSync(join(scratch, 'moved-claude'), join(project, '.claude'), 'junction')
+    const real = join(scratch, 'moved-claude', 'worktrees', 'schedule-audit-20261203-0740')
+    git(api, 'worktree', 'repair', join(real, 'api'))
+    git(web, 'worktree', 'repair', join(real, 'apps', 'web'))
+    const approval = await open()
+    for (const cwd of [folder, real]) expect(await answer(approval, 'cd api; git push', cwd), cwd).toMatchObject({ answer: 'ask' })
     await approval.close()
   })
 

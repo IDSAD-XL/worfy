@@ -142,7 +142,7 @@ export async function openScheduleApproval(options: ScheduleApprovalOptions): Pr
   const runTemp = await makeRunTemp(options.dataDir, options.run)
   // The environment is one for all: safe without GIT_NO_LAZY_FETCH only when no repository has hooks or programs.
   const environment: Readonly<Record<string, string>> = { TMPDIR: runTemp, ...gitEnvironment(facts.every(({ hooksActive }) => hooksActive === false) ? false : null) }
-  const source: JudgeSource = options.repositories === undefined ? options : { ...options, roots: places.map(({ root }) => root) }
+  const source: JudgeSource = options.repositories === undefined ? options : { ...options, roots: places.map(({ root }) => root), runFolder: options.worktree }
   // A worktree its repository lists no more (removed, moved) is no root: both paths are git's own spelling. Nor is one
   // another repository of the run lists too: one of the two lists is out of date, and nothing here tells which.
   const judge = policyJudge(source, [...worktrees, runTemp], (_checkouts, _at, lists) => ({
