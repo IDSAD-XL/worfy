@@ -3,8 +3,8 @@
 //
 // - Drafts: skill pr-reply writes them through harness/bin/pr-reply-draft into
 //   `<Profile folder>/state/pr-inbox/drafts/<owner>-<name>-<N>.json`, on this machine only. Main reads that file, and
-//   writes into it only the user's text of a reply (`edited: true`), a discard, the reason a Send failed (`error`)
-//   and the mark of a sent reply (`state: "sent"`, `sentUrl`). A write goes through a temporary file beside it and a
+//   writes into it only the user's text of a reply (`edited: true`), a discard, the reason a Send failed (`error`),
+//   the text a Send posts (`sentBody`) and the mark of a sent reply (`state: "sent"`, `sentUrl`). A write goes through a temporary file beside it and a
 //   rename, and only when the file is still what was read: a Session that wrote new drafts meanwhile is not
 //   overwritten. One change of a file at a time, in this process.
 // - Send of one reply, in this order: the text the user sees in the field is saved into the file; the file is read
@@ -12,12 +12,14 @@
 //   authorship, personal data, length) — a finding, or a lint that could not run, and nothing is posted; the
 //   Project's account is the one the Profile names (`github.account`) — none named, and nothing is posted; a reply in
 //   a review thread goes only under the thread's first comment, as GitHub has it; the reply is marked "in flight" in
-//   the file (`error`); then one POST, with GH_TOKEN of that account, whose body is the text, without a byte added:
+//   the file (`error`), with the text that goes (`sentBody`); then one POST, with GH_TOKEN of that account, whose body is the text, without a byte added:
 //   - a reply in a review thread: `POST repos/{o}/{r}/pulls/{n}/comments/{replyTo}/replies`;
 //   - a reply in the conversation: `POST repos/{o}/{r}/issues/{n}/comments`.
 //   A failure of GitHub or the network leaves the reply a draft with the reason; it is never retried by itself. Only a
 //   Send of a reply whose earlier Send GitHub did not confirm (the mark is still there) first asks GitHub whether this
-//   account has posted this very text there already — then the reply is only marked sent. A first Send never asks: a
+//   account has posted this text, or the text of that earlier Send (`sentBody`), there already — then the reply is only
+//   marked sent. The user may have changed the text in between: GitHub then has the earlier one, the change is not
+//   posted, and the file keeps both (`body`, the change; `sentBody`, what is on GitHub). A first Send never asks: a
 //   short "Thanks!" posted before under the same thread is no reason to not post it again.
 // - Send all: the same, one reply after another, at most POSTS_PER_MINUTE posts a minute (GitHub's limit on creating
 //   content); the first failure of GitHub stops the rest.
@@ -41,7 +43,7 @@ const FOLDER_TTL_MS = 30_000
 const LOOK_BACK = 100
 
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/u
-/** The fields of a reply the draft format has (harness/bin/review-draft-lint, `--reply`); the lint refuses any other. */
+/** The fields of a reply the lint gets (harness/bin/review-draft-lint, `--reply`); it refuses one it does not know, so `sentBody`, which a Harness of before does not, stays here. */
 const ITEM_FIELDS = ['kind', 'threadId', 'replyTo', 'label', 'body', 'fixPlan', 'state', 'sentUrl', 'error', 'edited'] as const
 
 /** The draft file of the PR `repo`#`pr` in the Profile folder `profileDir`. */
@@ -67,6 +69,7 @@ const rawItemSchema = z
     sentUrl: z.string().nullish(),
     error: z.string().nullish(),
     edited: z.boolean().optional(),
+    sentBody: z.string().nullish(),
   })
   .loose()
 type RawItem = z.infer<typeof rawItemSchema>
@@ -83,6 +86,8 @@ export const UNCONFIRMED = 'GitHub did not confirm the reply'
 export const IN_FLIGHT = `Sending. If this line stays, ${UNCONFIRMED}: Send again first looks whether it is on GitHub already`
 /** Whether the reply's earlier Send may have reached GitHub: the in-flight mark, or a POST GitHub did not confirm. */
 const unconfirmed = (error: string | null | undefined): boolean => error != null && error.includes(UNCONFIRMED)
+/** What a Send says when GitHub has the text of the earlier, unconfirmed Send, and the text shown is another one. */
+export const EARLIER_TEXT = 'GitHub has the text of your earlier Send: your change was not posted'
 /** The reason of a refused Send of a Project whose Profile names no account. */
 export const NO_ACCOUNT =
   "Not sent: the Project's Profile names no GitHub account (github.account). Set it to the account replies go from; worfy never posts as the gh login of the machine"
@@ -103,6 +108,7 @@ function itemView(item: RawItem, index: number): PrReplyItem {
     sentUrl: item.sentUrl ?? null,
     error: item.error ?? null,
     edited: item.edited === true,
+    ...(item.sentBody == null ? {} : { sentBody: item.sentBody }),
   }
 }
 
@@ -332,7 +338,7 @@ export class PrReplySender {
     }
 
     // 5. GitHub as it is now: a thread reply goes under the thread's first comment only; a reply whose earlier Send
-    //    GitHub did not confirm may be there already — then it is only marked.
+    //    GitHub did not confirm may be there already, with this text or the one that Send posted — then it is only marked.
     const again = unconfirmed(item.error)
     if (item.kind === 'thread' || again) {
       let found: Comments
@@ -345,21 +351,28 @@ export class PrReplySender {
       }
       if (item.kind === 'thread' && found.first !== item.replyTo)
         return refuse('refused', `Not sent: the draft answers comment ${item.replyTo}, but the thread on GitHub starts with ${found.first === null ? 'no comment' : `comment ${found.first}`}`)
-      const posted = again ? found.comments.find((comment) => comment?.author?.login === found.viewer && sameText(comment.body, body)) : undefined
-      if (posted !== undefined && posted !== null) {
-        const url = posted.url ?? null
-        const marked = await this.markSent(context, ref, body, url)
-        return result('already-sent', marked ?? 'It was on GitHub already: marked sent, not posted again', url)
+      const mine = (text: string): CommentNodes[number] | undefined => found.comments.find((comment) => comment?.author?.login === found.viewer && sameText(comment.body, text))
+      if (again) {
+        const same = mine(body)
+        const earlier = same == null && item.sentBody != null ? mine(item.sentBody) : undefined
+        const posted = same ?? earlier
+        if (posted != null) {
+          const url = posted.url ?? null
+          const marked = await this.markSent(context, ref, body, url, earlier == null ? null : item.sentBody)
+          if (earlier != null) return result('already-sent', marked === null ? EARLIER_TEXT : `${EARLIER_TEXT}. ${marked}`, url)
+          return result('already-sent', marked ?? 'It was on GitHub already: marked sent, not posted again', url)
+        }
       }
     }
 
-    // 6. The mark first, then one POST, the text as its body: a crash or a lost answer leaves the mark, and the next
-    //    Send looks on GitHub before it posts.
+    // 6. The mark first, with the text that goes, then one POST, the text as its body: a crash or a lost answer leaves
+    //    the mark, and the next Send looks for that text on GitHub before it posts, whatever the user made of it since.
     await this.pace()
     try {
       await this.update(context, (file) => {
         const each = locate(file, ref, [body])
         each.error = IN_FLIGHT
+        each.sentBody = body
         return true
       })
     } catch (error) {
@@ -419,8 +432,11 @@ export class PrReplySender {
     return { viewer: viewer.login, first: node?.first?.nodes?.[0]?.databaseId ?? null, comments }
   }
 
-  /** Marks the reply sent; null when it is, else why the file could not say so (the reply is on GitHub either way). */
-  private async markSent(context: SendContext, ref: PrReplyRef, body: string, url: string | null): Promise<string | null> {
+  /**
+   * Marks the reply sent; null when it is, else why the file could not say so (the reply is on GitHub either way).
+   * `earlier`: the text GitHub has when it is not `body`; it stays in the file as `sentBody`.
+   */
+  private async markSent(context: SendContext, ref: PrReplyRef, body: string, url: string | null, earlier: string | null = null): Promise<string | null> {
     try {
       await this.update(context, (raw) => {
         // A Session that rewrote the drafts meanwhile may have moved the reply: found again by its thread and text.
@@ -428,6 +444,8 @@ export class PrReplySender {
         item.state = 'sent'
         item.sentUrl = url
         item.error = null
+        if (earlier === null) delete item.sentBody
+        else item.sentBody = earlier
         return true
       })
       return null

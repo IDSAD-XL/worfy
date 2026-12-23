@@ -177,6 +177,20 @@ describe('DraftThread', () => {
     expect((screen.getByTestId('pr-draft-field') as HTMLTextAreaElement).value).toBe(sentBody)
   })
 
+  it('a sent reply whose change was not posted: the text on GitHub with its link, and the change in a field to copy from (worfy-polish 328)', async () => {
+    const url = `https://github.com/${API}/pull/118#r0`
+    await drafts([item(0, { state: 'sent', body: 'The change', sentBody: 'What **went**', sentUrl: url, edited: true }), item(1, { state: 'sent', body: 'As sent', sentUrl: url })])
+    const box = within(draftAt(0))
+    expect(box.getByTestId('pr-draft-sent-text').textContent).toBe('What went')
+    expect(box.getByText('View on GitHub').getAttribute('href')).toBe(url)
+    const change = box.getByLabelText('Your change is not on GitHub. Copy it from here:') as HTMLTextAreaElement
+    expect([change.value, change.readOnly]).toEqual(['The change', true])
+    expect(box.queryByTestId('pr-draft-send')).toBeNull()
+    // Sent as written: its text once, no field.
+    expect(within(draftAt(1)).getByTestId('pr-draft-sent-text').textContent).toBe('As sent')
+    expect(within(draftAt(1)).queryByTestId('pr-draft-unsent')).toBeNull()
+  })
+
   it("through PrDrafts, a #N in a sent reply links into the PR's repository", async () => {
     await drafts([item(0, { state: 'sent', body: 'Moved to #7', sentUrl: `https://github.com/${API}/pull/118#r0` })])
     expect(within(draftAt(0)).getByText('#7').getAttribute('href')).toBe(`https://github.com/${API}/issues/7`)
@@ -361,6 +375,13 @@ describe('the drafts of a PR', () => {
     fireEvent.change(field(1), { target: { value: 'Draft 1, changed' } })
     expect(rewrite(1).disabled).toBe(true)
     expect(rewrite(1).title).toMatch(/^You changed this reply/u)
+  })
+
+  it('Ask the Session to rewrite is off, with the reason, for a reply GitHub did not confirm: the skill keeps it (worfy-polish 328)', async () => {
+    await drafts([item(0, { error: 'GitHub did not confirm the reply: HTTP 500', sentBody: 'Draft 0' })])
+    const rewrite = within(draftAt(0)).getByTestId('pr-draft-rewrite') as HTMLButtonElement
+    expect(rewrite.disabled).toBe(true)
+    expect(rewrite.title).toMatch(/^GitHub did not confirm this reply/u)
   })
 
   it('Ask the Session to rewrite names the reply by its thread: two threads at one path:line get different requests', async () => {

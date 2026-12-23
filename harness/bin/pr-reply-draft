@@ -6,7 +6,7 @@
 //
 // stdin: { schema: 1, repo: "<owner>/<name>", pr, headOid, items: [...] } — the shape of the draft of replies
 // (bin/review-draft-lint, "--reply"), with the replies this run drafted, each in state `draft`, without `sentUrl`,
-// `error` and `edited`. An empty `items` says that nothing waits for an answer.
+// `error`, `edited` and `sentBody`. An empty `items` says that nothing waits for an answer.
 //
 // The skill writes through this script, not with a file tool: the Profile folder lies in the Harness home
 // (~/.claude/worfy-harness/projects/<name>/, or .git/worfy-harness of an eval run), where a session's own writes
@@ -25,13 +25,16 @@
 //        reply, no new conversation reply) becomes `discarded`, with its text;
 //      - a reply in `draft` with `edited: true` for a thread that still waits stays as the person wrote it, and the
 //        new reply to the same thread is dropped; an edited conversation reply stays beside the new ones;
+//      - a reply in `draft` with `sentBody` (worfy posted that text and GitHub did not confirm it) stays the same way,
+//        edited or not: replaced, it would lose the text its next Send has to look for, and be posted twice;
 //      - any other reply in `draft` is replaced by the new ones;
 //      `headOid` becomes the new one. No file and nothing waits: nothing is written. The file is written through a
 //      temporary file beside it and a rename; when it changed while this script merged (worfy saved an edit), the
 //      merge starts again from the new content, three times at most.
 //
 // Output (stdout, English): the clean line of review-draft-lint, then
-//   `pr-reply-draft: wrote <file>: <n> new, <k> kept as edited, <d> discarded`, or
+//   `pr-reply-draft: wrote <file>: <n> new, <k> kept as edited, <d> discarded`, with
+//   `, <u> kept: GitHub did not confirm their Send` after it when there are such replies, or
 //   `pr-reply-draft: nothing waits and there is no draft file: nothing written`.
 // Exit codes: 0 — written, or nothing to write; 1 — findings of review-draft-lint, nothing written; 2 — usage error,
 // broken stdin, a project that is not registered, a draft file that is not a draft of replies of this pull
@@ -90,7 +93,7 @@ if (typeof input.repo !== "string" || !REPO.test(input.repo)) die(2, `"repo" mus
 input.items.forEach((item, i) => {
     if (!isObject(item)) die(2, `items[${i}] must be an object`)
     if (item.state !== "draft") die(2, `items[${i}] is a new reply: its "state" must be "draft", got ${JSON.stringify(item.state)}`)
-    for (const k of ["sentUrl", "error", "edited"])
+    for (const k of ["sentUrl", "error", "edited", "sentBody"])
         if (item[k] !== undefined && item[k] !== null && item[k] !== false) die(2, `items[${i}] is a new reply: it takes no "${k}"`)
 })
 
@@ -141,15 +144,17 @@ function merge(oldText) {
     const items = []
     const keptThreads = new Set()
     let kept = 0
+    let unconfirmed = 0
     let discarded = 0
     for (const item of old ? old.items : []) {
         if (item.state !== "draft") items.push(item)
         else if (!waiting.has(keyOf(item))) {
             items.push({ ...item, state: "discarded" })
             discarded++
-        } else if (item.edited === true) {
+        } else if (item.edited === true || typeof item.sentBody === "string") {
             items.push(item)
-            kept++
+            if (item.edited === true) kept++
+            else unconfirmed++
             if (item.kind === "thread") keptThreads.add(keyOf(item))
         }
     }
@@ -160,7 +165,7 @@ function merge(oldText) {
         added++
     }
     const content = { schema: 1, repo: input.repo, pr: input.pr, headOid: input.headOid, items }
-    return { content, added, kept, discarded }
+    return { content, added, kept, unconfirmed, discarded }
 }
 
 const read = () => {
@@ -178,7 +183,7 @@ for (let attempt = 1; ; attempt++) {
         process.stdout.write("pr-reply-draft: nothing waits and there is no draft file: nothing written\n")
         process.exit(0)
     }
-    const { content, added, kept, discarded } = merge(before)
+    const { content, added, kept, unconfirmed, discarded } = merge(before)
     const tmp = `${file}.${process.pid}.tmp`
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -197,6 +202,6 @@ for (let attempt = 1; ; attempt++) {
         }
         die(2, `cannot write the draft file ${file}: ${e.message}`)
     }
-    process.stdout.write(`pr-reply-draft: wrote ${file}: ${added} new, ${kept} kept as edited, ${discarded} discarded\n`)
+    process.stdout.write(`pr-reply-draft: wrote ${file}: ${added} new, ${kept} kept as edited, ${discarded} discarded${unconfirmed > 0 ? `, ${unconfirmed} kept: GitHub did not confirm their Send` : ""}\n`)
     process.exit(0)
 }
