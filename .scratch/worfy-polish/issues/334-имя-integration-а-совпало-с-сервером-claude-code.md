@@ -1,7 +1,8 @@
 # 334 — Имя Integration-а совпало с сервером самого Claude Code: разрешение ведёт к другому аккаунту
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:23Z
+Branch: worfy-polish/334
 Blocked by: 329
 Source: review PR #3322 (тикеты 329–331), 2026-12-23; воспроизведено probe-ом reviewer-а на stub-ах
 

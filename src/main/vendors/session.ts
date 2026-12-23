@@ -67,8 +67,20 @@ type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }
  * `remember`: what an `allow_always` answer remembers, when it is narrower than `subject` (Claude: the
  * tool and its command, file or host, worfy-polish ticket 253); absent — the subject; null — nothing, and
  * no answer remembered before answers the request either (ticket 256). It never goes out with the event.
+ * `server`: for a tool of an MCP server, the one its name leads to in the process that asks (AskServer); an answer
+ * remembered for another one under the same name does not answer the request. It never goes out with the event either.
  */
-export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null }
+export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer }
+
+/** The MCP server a tool's name leads to: the same name may lead to another one after a Restart (worfy-polish ticket 334). */
+export interface AskServer {
+  /** The server's name, as the names of its tools have it. */
+  name: string
+  /** The id of the Integration behind it; null: a server of the Vendor's own config. */
+  integration: string | null
+  /** What it is, in words for the person. */
+  title: string
+}
 
 /** Questions with answer options to the user (Claude Code's AskUserQuestion), and the signal that withdraws them. */
 export interface QuestionAsk {
@@ -95,7 +107,8 @@ export interface PermissionAsker {
    * Asks the user; answers the id of the option picked, or null when the request was cancelled
    * (Interrupt, the close, a crash, or the Vendor's own signal). An option of kind `allow_always`
    * picked once answers every later request of the same `remember` key (or subject) in this Session at once,
-   * never one whose `remember` is null.
+   * never one whose `remember` is null, nor one whose name leads to another `server` by then: that name's answers are
+   * forgotten, and the user is told why it is asked again.
    */
   ask(request: PermissionAsk): Promise<string | null>
   askQuestions(request: QuestionAsk): Promise<QuestionReply>

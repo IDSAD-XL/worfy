@@ -299,16 +299,24 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   `worfy-…`, gets the first characters of the Integration's id: `jira-3f9a1c`. Rename gives a new free name when the
   label's slug changes. The name of an Integration removed or renamed goes to no other, so a new «Jira» after a removed
   one is not `jira`: «Always allow» given to the first does not reach it. A list from before names were kept gets them
-  when worfy first reads it. The only owner of a slug keeps the name it had. A slug of two or more goes to none of them:
+  when worfy first reads it. The only owner of a slug keeps the slug. A slug of two or more goes to none of them:
   it went by the order of what a Project had on, so nobody can tell whose `jira` was. Each gets a part of its id, `jira`,
-  `jira-2` and so on go to nobody, and worfy asks once more for what «Always allow» had let through; an Integration
-  labelled «Jira 2» next to them gets a part of its id for the same reason. After a list set aside as
+  `jira-2` and so on go to nobody, and worfy asks once more for what «Always allow» had let through. An Integration
+  labelled «Jira 2» gets a part of its id next to a single «Jira» too: where Claude Code had a server `jira` of its own,
+  that «Jira» was `jira-2`, and the list does not say where. A rule of the user's settings for `mcp__jira-2__*` then has to
+  be written for the new name. Not covered: a Claude Code that had servers `jira` and `jira-2` both, where «Jira» was
+  `jira-3` and «Jira 3» keeps that name. After a list set aside as
   damaged every new name has a part of the id, as the names it gave are not known; deleting the file set aside does not
   change that.
-- **A server of Claude Code with the same name** is the one case where a name can lead elsewhere. worfy learns the names of
-  Claude Code's own servers from a running Session, so the first one may start with an Integration called `linear` next to
-  a `linear` of the user's Claude Code. From the next start the Integration has a part of its id in that Session, and
-  `linear`, with the «Always allow» given to it, is Claude Code's server.
+- **A server of Claude Code with the same name** keeps it: in a Session next to a `linear` of the user's Claude Code the
+  Integration has a part of its id. At each start of a Claude Session worfy reads the names of those servers from Claude
+  Code's files — the user's and the Project's in `.claude.json`, and each `.mcp.json` from the Session's folder up — and
+  adds those the last MCP inventory found, so the first Session already starts so. A `linear` added to Claude Code later,
+  or known only to the inventory, takes the name at the next Restart, and a removed one gives it back. Then the
+  conversation's `mcp__linear__…` leads to another account: worfy remembers with «Always allow» whose server the name
+  led to, so the first call that would have passed is asked about, everything allowed under that name is forgotten, and a
+  line in the chat says where the name leads now. A rule for `mcp__linear__*` in the user's own Claude Code settings is
+  not worfy's to change: Claude Code applies it to whichever server has the name.
 - **Limits of a name.** A tool whose full name would still
   pass 128 characters is left out. A Codex server of the user's `config.toml` with the same name is replaced in that
   Session, and the chip's row says so.
@@ -334,7 +342,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
 | The proxy, the filter, the price | `src/main/integrations/proxy.ts` |
-| The server names | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts` |
+| The server names; the names Claude Code's files give its own servers; the answers of «Always allow» with their server | `src/main/integrations/server-name.ts`, `src/main/integrations/store.ts`; `src/main/vendors/claude/project-mcp.ts`; `src/main/agent/permissions.ts` |
 | Which Integrations a Session gets: On in, Accounts, Autopilot | `src/main/integrations/session-set.ts` |
 | A Claude Code Session's Integrations | `src/main/vendors/claude/query.ts`, `src/main/vendors/claude/mcp.ts`, `src/main/vendors/mcp.ts` |
 | A Codex Session's Integrations and worfy's endpoint | `src/main/vendors/codex/mcp.ts`, `src/main/mcp/http-server.ts` |
@@ -369,9 +377,9 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
-| `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, a name of Claude Code's taken. |
+| `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, a changed secret, a secret the service quotes back hidden. |
-| `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart. |
+| `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |
 | `test/contract/integrations-codex.test.ts` | The Integrations of a Codex Session on the fake app-server, the filter on the endpoint, no token where Codex or a log sees it. |
 | `test/unit/integrations-section.test.tsx` | The rows of each status, the Tools filter and its price, the ticks, the «…» menu, Remove's confirmation, Add integration closed with Esc, a press outside or Cancel, a failure after it, «two tool sets» and «Add as integration», a Linked machine; On in, Off here, Accounts and «Off: not allowed for …». |
 | `test/unit/add-integration-dialog.test.tsx` | The catalogue without Slack, «Use in this Project», the unique Label, the token fields, a custom server over http and stdio; the search, the two groups, the mark «from Claude plugins», no row at a host of worfy's list twice, the address on a row from Claude plugins and none on worfy's rows; the form of a row from Claude plugins asking main before Add, its full address with «Plugin page», its token field, the reason, «No sign-in» with no token field for a public server, a refused sign-in naming the other ways; the group «claude.ai only» with the Project's account and Browse Claude Marketplace, none of it on a Codex Project, the step of Add to claude.ai and what opened. |

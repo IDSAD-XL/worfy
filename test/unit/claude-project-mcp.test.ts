@@ -3,11 +3,11 @@
 // under (claudeConfigKey: its `Axe`, `lr`, `cr` and `E8`), and the record's servers. Only temp folders: the record is
 // read from the HOME or CLAUDE_CONFIG_DIR the test gives, never from the real one.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { claudeConfigKey, projectLocalMcp, type KeyDisk } from '../../src/main/vendors/claude/project-mcp'
+import { claudeConfigKey, configuredServerNames, projectLocalMcp, type KeyDisk } from '../../src/main/vendors/claude/project-mcp'
 import { removeTestTree } from '../remove'
 
 const made: string[] = []
@@ -133,5 +133,40 @@ describe('projectLocalMcp', () => {
     expect(projectLocalMcp(join(home, 'none'), { HOME: home })).toEqual({ servers: {}, disabled: [] })
     write(join(home, '.claude.json'), { projects: { '/elsewhere': { mcpServers: { x: { command: 'x' } } } } })
     expect(projectLocalMcp(join(home, 'none'), { HOME: home })).toEqual({ servers: {}, disabled: [] })
+  })
+})
+
+// worfy-polish ticket 334: an Integration's server gets none of these names, before the MCP inventory ever answered.
+describe('configuredServerNames', () => {
+  it('names the user`s servers, those of the Project`s record, a turned-off one too, and those of each .mcp.json up from the folder', async () => {
+    const home = temp()
+    const root = join(home, 'project')
+    const folder = join(root, 'packages', 'app')
+    mkdirSync(folder, { recursive: true })
+    mkdirSync(join(root, '.git'))
+    write(join(home, '.claude.json'), {
+      mcpServers: { user: { command: 'u' }, shared: { command: 's' } },
+      projects: { [asKey(root)]: { mcpServers: { local: { command: 'l' }, off: { command: 'o' } }, disabledMcpServers: ['off'] }, '/elsewhere': { mcpServers: { other: { command: 'x' } } } },
+    })
+    write(join(root, '.mcp.json'), { mcpServers: { shared: { command: 's' }, jira: { type: 'http', url: 'https://jira.example.com' } } })
+    write(join(folder, '.mcp.json'), { mcpServers: { inner: { command: 'i' } } })
+    expect((await configuredServerNames(folder, { HOME: home })).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
+    // The folder by a link to it: Claude Code runs in the real one.
+    const link = join(home, 'link')
+    symlinkSync(folder, link, 'junction')
+    expect((await configuredServerNames(link, { HOME: home })).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
+  })
+
+  it('reads .claude.json of CLAUDE_CONFIG_DIR, and a file that cannot be read gives no name', async () => {
+    const home = temp()
+    const config = join(home, 'config')
+    const folder = join(home, 'project')
+    mkdirSync(folder)
+    write(join(home, '.claude.json'), { mcpServers: { first: { command: 'x' } } })
+    write(join(config, '.claude.json'), { mcpServers: { second: { command: 'x' } } })
+    write(join(folder, '.mcp.json'), '{ "mcpServers": ')
+    expect(await configuredServerNames(folder, { HOME: home, CLAUDE_CONFIG_DIR: config })).toEqual(['second'])
+    write(join(config, '.claude.json'), { mcpServers: ['jira'], projects: 3 })
+    expect(await configuredServerNames(folder, { HOME: home, CLAUDE_CONFIG_DIR: config })).toEqual([])
   })
 })

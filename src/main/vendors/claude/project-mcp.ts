@@ -18,8 +18,12 @@
 //   alone (shortcut: such a server runs during the inventory, redo when Claude Code takes disabledMcpServers from
 //   settings or from the config root).
 //
+// configuredServerNames (worfy-polish ticket 334) reads the names alone of every server Claude Code has in a folder, so a
+// Session's Integrations get none of them before the inventory has ever answered.
+//
 // Nothing here writes, and no server's configuration leaves memory.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
@@ -140,15 +144,18 @@ function takeable(config: unknown): config is McpServerConfig {
   return (type === 'http' || type === 'sse' || type === 'ws') && typeof config.url === 'string'
 }
 
+/** The record of `claudeJson` for the folder `folder`, keyed as given and as the disk has it: Claude Code's cwd is the real one. */
+function projectRecord(claudeJson: Record<string, unknown> | null, folder: string): Record<string, unknown> | undefined {
+  const projects = isRecord(claudeJson?.projects) ? claudeJson.projects : {}
+  return [...new Set([nodeDisk.real(folder), folder].map((at) => claudeConfigKey(at)))].map((key) => projects[key]).find(isRecord)
+}
+
 /**
  * The Project's record in the user's .claude.json for a Session in the folder `folder`: its local servers that are
- * not turned off, and the turned-off ones. The folder is keyed as given and as the disk has it, since Claude Code's
- * cwd is the real one.
+ * not turned off, and the turned-off ones.
  */
 export function projectLocalMcp(folder: string, env: Env): LocalMcp {
-  const claudeJson = readJson(claudeJsonPath(env))
-  const projects = isRecord(claudeJson?.projects) ? claudeJson.projects : {}
-  const record = [...new Set([nodeDisk.real(folder), folder].map((at) => claudeConfigKey(at)))].map((key) => projects[key]).find(isRecord)
+  const record = projectRecord(readJson(claudeJsonPath(env)), folder)
   if (record === undefined) return { servers: {}, disabled: [] }
   const disabled = Array.isArray(record.disabledMcpServers) ? record.disabledMcpServers.filter((name): name is string => typeof name === 'string') : []
   const servers: Record<string, McpServerConfig> = {}
@@ -156,4 +163,32 @@ export function projectLocalMcp(folder: string, env: Env): LocalMcp {
     for (const [name, config] of Object.entries(record.mcpServers)) if (!disabled.includes(name) && takeable(config)) servers[name] = config
   }
   return { servers, disabled }
+}
+
+/**
+ * The names of the servers Claude Code started with `env` in the folder `folder` has in its files: the user's and the
+ * Project's record's in .claude.json, and those of each .mcp.json from the folder up. One turned off counts, as it may
+ * be turned on again. A plugin's server and a claude.ai connector are not here: their names have a `:` or a space, which
+ * no Integration's has. A file that cannot be read gives none. Never rejects.
+ */
+export async function configuredServerNames(folder: string, env: Env): Promise<string[]> {
+  const path = process.platform === 'win32' ? win32 : posix
+  const read = async (file: string): Promise<Record<string, unknown> | null> => {
+    try {
+      const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
+      return isRecord(parsed) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+  const above = new Set<string>()
+  for (const start of [nodeDisk.real(folder), path.resolve(folder)]) {
+    for (let at = start; ; at = path.dirname(at)) {
+      above.add(path.join(at, '.mcp.json'))
+      if (path.dirname(at) === at) break
+    }
+  }
+  const [claudeJson, ...shared] = await Promise.all([claudeJsonPath(env), ...above].map(read))
+  const holders = [claudeJson, projectRecord(claudeJson ?? null, folder), ...shared]
+  return [...new Set(holders.flatMap((holder) => (isRecord(holder?.mcpServers) ? Object.keys(holder.mcpServers) : [])))]
 }

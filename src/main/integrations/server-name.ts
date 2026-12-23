@@ -54,30 +54,25 @@ export function freeServerName(label: string, id: string, taken: ReadonlySet<str
 
 /**
  * The names a list of `slugs` may have had for one account and then for another before names were kept: they went by the
- * order of what a Project had on, `jira`, `jira-2`, `jira-3`…, past a number that was the slug of another Integration. A
- * slug with one owner always led to it and is not here, unless it is such a number — «Jira 2» next to two «Jira» — which
- * makes its own number, `jira-2-2`, one more. A slug under worfy's prefix was numbered even alone.
+ * order of what a Project had on, `jira`, `jira-2`, `jira-3`…, past a number that was the slug of another Integration. So
+ * each slug has as many numbers as owners: next to a server of Claude Code called `jira`, which the list does not tell
+ * of, even its only owner was `jira-2` (worfy-polish ticket 334). A slug with one owner led to no other Integration and
+ * is not here, unless it is such a number — «Jira 2» next to «Jira» — or is under worfy's prefix.
  */
 function namesInOrder(slugs: readonly string[]): string[] {
   const owners = new Map<string, number>()
   for (const slug of slugs) owners.set(slug, (owners.get(slug) ?? 0) + 1)
   const numbered = new Set<string>()
-  /** How many owners of `slug` may have had a number at once. */
-  const withNumber = (slug: string, count: number): number => (numbered.has(slug) || slug.startsWith(WORFY_PREFIX) ? count : count - 1)
-  let before: number
-  do {
-    before = numbered.size
-    for (const [slug, count] of owners) {
-      let left = withNumber(slug, count)
-      for (let n = 2; left > 0; n++) {
-        const suffix = `-${n}`
-        const name = `${cut(slug, SERVER_NAME_MAX - suffix.length)}${suffix}`
-        numbered.add(name)
-        if (!owners.has(name)) left--
-      }
+  for (const [slug, count] of owners) {
+    let left = count
+    for (let n = 2; left > 0; n++) {
+      const suffix = `-${n}`
+      const name = `${cut(slug, SERVER_NAME_MAX - suffix.length)}${suffix}`
+      numbered.add(name)
+      if (!owners.has(name)) left--
     }
-  } while (numbered.size > before)
-  return [...[...owners].flatMap(([slug, count]) => (withNumber(slug, count) > 0 ? [slug] : [])), ...numbered]
+  }
+  return [...[...owners].flatMap(([slug, count]) => (count > 1 || slug.startsWith(WORFY_PREFIX) ? [slug] : [])), ...numbered]
 }
 
 /**
