@@ -35,9 +35,13 @@ Masking (`src/shared/masking/detectors.ts`) пропускает redis без и
 ## Готово, когда
 
 - [x] Test: каждая форма выше скрыта в redact и в Masking; всё, что скрывал main, скрыто и теперь (таблица с выводом main).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/secret-command-forms.test.ts test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · 3850a287a4be7f5d48ef20e48d3185efda881659
 - [x] Test: обычные команды выглядят не хуже, чем на main.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/secret-command-forms.test.ts test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · 3850a287a4be7f5d48ef20e48d3185efda881659
 - [x] Test: время новых pattern-ов на длинных строках растёт линейно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/secret-command-forms.test.ts test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · 3850a287a4be7f5d48ef20e48d3185efda881659
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: commit pass · Keep main's patterns of a secret and add narrow ones beside them · - - · 3850a287a4be7f5d48ef20e48d3185efda881659
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

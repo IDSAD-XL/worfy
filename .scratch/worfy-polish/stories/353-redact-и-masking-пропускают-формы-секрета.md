@@ -4,145 +4,110 @@ Kind: pr · Epic: worfy-polish · Ticket: 353 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-`redactSecrets` и Masking обещали скрыть пароль, но пропускали часть форм: URL без имени, `Authorization` с другой схемой, `curl -uadmin:…`,
-пароль в кавычках после `-p` и `-u`. У значения с экранированным символом оставался виден хвост.
+`redactSecrets` и Masking пропускали часть форм пароля: URL без имени, `Authorization` с другой схемой, `curl -uadmin:…`, пароль в кавычках
+после `-p` и `-u`, хвост значения с экранированным символом. Первая версия этого PR читала слова shell-а сама и открывала пароли, которые
+main скрывал (команда curl внутри JSON). Она убрана.
 
 - Требование: [Что происходит](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-происходит)
 
-## 2. Значение читается как слово shell-а
+## 2. Узкие pattern-ы с границами
 
-Code: `src/shared/masking/command-line.ts:89-106` · key lines: 94, 95, 104
+Code: `src/shared/masking/command-forms.ts:6-11` · key lines: 7, 9, 11
 
 ```ts
-    const dollar = text.startsWith("$'", at)
-    const start = at + (dollar ? 2 : 1)
-    const quote = text[start - 1]
-    if (quote !== '"' && quote !== "'") break
-    const spaceNext = start >= text.length || /\s/.test(text[start] ?? '')
-    if (!dollar && (at > from ? wordEndsAt(text, start, kind) : spaceNext && kind === 'argument')) break
-    const close = closingQuote(text, start, quote, dollar || quote === '"', kind !== 'argument')
-    if (close === -1) {
-      if (at > from) at = runEnd(text, at, NO_SPACE)
-      else if (!spaceNext) {
-        at = lineEnd(text, start)
-        quoted = { open, start, end: at }
-      }
-      break
-    }
-    quoted = { open, start, end: close }
-    at = close + 1
-    if (wordEndsAt(text, at, kind)) break
+/** What opens a quoted password: a quote, escaped inside JSON or another string, not one that ends a string there. */
+const OPEN = String.raw`(?:\\|\[redacted\])?["'](?![\s;&|),\]}:"'\\])`
+/** A password, after OPEN or bare: up to its closing quote, else up to a space or a quote. */
+const PASSWORD = String.raw`(?:(?<=[^\\\]]")(?:\\.|[^"\\\n]){1,512}(?=")|(?<=[^\\\]]')[^'\n]{1,512}(?=')|(?<=[\\\]]["'])[^"'\\\n]{1,512}(?=\\["'])|[^\s'"]{1,512})`
+/** The arguments before an option. A `;`, `&` or `|` in quotes does not end the command. */
+const ARGUMENTS = String.raw`(?:[^\n;&|"']{0,200}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')){0,6}?[^\n;&|"']{0,200}?\s`
 ```
 
-- Что делает: собирает слово из кусков без кавычек, `"…"`, `'…'` и `$'…'`. Кавычка, после которой слова нет, закрывает внешнюю строку.
-- Почему здесь: ticket просит держать правила, нужные обеим сторонам, в одном месте.
-- Без него: регулярное выражение кончало значение на первой кавычке или на `&`, и хвост уходил модели.
+- Что делает: описывает открывающую кавычку пароля, сам пароль и аргументы перед опцией.
+- Почему здесь: ticket просит узкие pattern-ы, общие для обеих сторон, с границей у каждого повтора.
+- Без него: `;` внутри `-H "…; …"` обрывал бы команду, а кавычка в конце `bash -c "mysql -p"` читалась бы как начало пароля.
 - Требование: [Что делаем](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-делаем)
-- Риски и пробелы test-ов: пароль, который начинается с пробела, в кавычках сразу после `-p` не скрыт: такая кавычка читается как закрывающая.
+- Риски и пробелы test-ов: пароль длиннее 512 символов или больше шести аргументов в кавычках перед опцией не найдены.
 
-## 3. Credential или предложение
+## 3. Redact добавляет их после правил main
 
-Code: `src/shared/masking/command-line.ts:283-292` · key lines: 286, 288, 289
+Code: `src/shared/terminal-ai/redact.ts:136-140` · key lines: 136, 138
 
 ```ts
-    const alone = end === second
-    const inner = text[second]
-    if (alone && SCHEME.test(word) && (inner === '"' || inner === "'") && !wordEndsAt(text, second + 1, 'argument'))
-      add(second + 1, closingQuote(text, second + 1, inner, inner === '"'), by)
-    else if (!alone && (SCHEME.test(word) || SCHEME_FORM.test(word))) add(second, end, by)
-    else {
-      if (alone || glued || hasDigit(word)) add(from, first, by)
-      const last = runEnd(text, end, SPACES)
-      const lineEnds = last >= text.length || /[\r\n'"]/.test(text[last] ?? '')
-      if (!alone && !glued && (hasDigit(text.slice(second, end)) || (/^[A-Z]/.test(word) && lineEnds))) add(second, end, 'guess')
+  result = hideTails(text, result)
+  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, MYSQL_QUOTED_PASSWORD]) {
+    result = result.replace(pattern, (...match) => match[0].slice(0, -(match.at(-1) as { value: string }).value.length) + REDACTED)
+  }
+  return result
 ```
 
-- Что делает: после известной схемы берёт следующее слово; первое слово берёт, если оно одно, с цифрой или вплотную к двоеточию.
-- Почему здесь: ticket требует скрыть `ApiKey <ключ>` и не трогать «Authorization: see the docs».
-- Без него: либо ключ остаётся виден, либо портится обычный текст.
+- Что делает: берёт готовый результат main и заменяет в нём ещё часть текста.
+- Почему здесь: порядок задан в ticket-е.
+- Без него: правка раньше правил main могла бы стереть имя, по которому main находит следующий секрет.
 - Требование: [Что делаем](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-делаем)
-- Риски и пробелы test-ов: вне `-H` ключ из одних букв после незнакомой схемы со строчной буквы остаётся виден.
+- Риски и пробелы test-ов: таблица с выводом main проверяет, что новое показывает не больше прежнего.
 
-## 4. Redaction скрывает всё за один проход
+## 4. Хвост после экранирования
 
-Code: `src/shared/terminal-ai/redact.ts:119-127` · key lines: 120
+Code: `src/shared/terminal-ai/redact.ts:114-118` · key lines: 114, 117
 
 ```ts
-  // All of them read the same text: a value hidden first may hold the name that gives the next one away.
-  return hide(result, [
-    ...findUrlPasswords(result),
-    ...findCredentials(result),
-    ...valuesAfter(result, ASSIGNMENT, 'variable', (match) => isSecretName(match[1] ?? '')),
-    ...valuesAfter(result, SECRET_OPTION, 'option'),
-    ...findUserPasswords(result),
-    ...findMysqlPasswords(result),
-  ])
+    const tails = new Set([...text.matchAll(whole)].map(({ groups }) => `${groups?.name}=${groups?.tail}`))
+    if (tails.size === 0) continue
+    hidden = hidden.replace(new RegExp(String.raw`([A-Za-z_][A-Za-z0-9_]{0,127}=)\[redacted\]('?)(${tail})`, 'g'), (match, name: string, _quote: string, rest: string) =>
+      tails.has(name + rest) ? name + REDACTED : match,
+    )
 ```
 
-- Что делает: все правила читают один и тот же текст, пересечения сливаются.
-- Почему здесь: файл назван в «Где в коде».
-- Без него: первое правило могло заменить `--password` на `[redacted]`, и следующее уже не нашло бы пароль за ним.
+- Что делает: скрывает остаток после `NAME=[redacted]`, только если в исходном тексте он стоял после экранирования.
+- Почему здесь: после правил main `ab\&c` и `ab&c` выглядят одинаково, различает их только исходный текст.
+- Без него: в `?token=abc&page=2` скрылся бы обычный параметр.
 - Требование: [Что делаем](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-делаем)
-- Риски и пробелы test-ов: случай с `authorization:ApiKey --password …` закреплён test-ом.
+- Риски и пробелы test-ов: если правило main уже изменило сам хвост, он остаётся таким, как на main.
 
-## 5. Masking сохраняет своё правило уверенности
+## 5. Masking объединяет находки
 
-Code: `src/shared/masking/detectors.ts:285-293` · key lines: 287, 290
+Code: `src/shared/masking/detectors.ts:480-488` · key lines: 482, 485
 
 ```ts
-function findAuthorization(text: string): Found[] {
-  return findCredentials(text).flatMap(({ start, end, by }): Found[] => {
-    const inCode = by === 'header' ? -1 : text.slice(start, end).search(/[`,;]/)
-    const last = inCode === -1 ? end : start + inCode
-    const value = text.slice(start, Math.min(last, start + QUOTED_LIMIT))
-    const masked = by !== 'guess' && value.length >= 8 && plausibleSecret(value, by === 'header') && hasDigit(value)
-    return masked ? [{ start, end: last, type: 'TOKEN' }] : []
-  })
+function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
+  const joined: Found[] = []
+  for (const find of [...found, ...more].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = joined.at(-1)
+    if (!last || find.start >= last.end) joined.push({ ...find })
+    else if (find.end > last.end) last.end = find.end
+  }
+  return joined
 }
 ```
 
-- Что делает: догадки отбрасывает, от остального требует цифру и восемь символов.
-- Почему здесь: Masking правит и текст с кодом; файл назван в «Где в коде».
-- Без него: в `Authorization: see docs/adr/0058-terminal.md` скрылся бы путь.
+- Что делает: сливает пересекающиеся находки в одну.
+- Почему здесь: раньше из двух пересекающихся находок поздняя отбрасывалась.
+- Без него: `DB_PASSWORD=abcd\&c` осталось бы с открытым хвостом.
 - Требование: [Что делаем](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-делаем)
-- Риски и пробелы test-ов: ключ из одних букв Masking не скрывает, как и раньше.
+- Риски и пробелы test-ов: находка, которая задевает placeholder прежнего сообщения, не берётся; это закреплено test-ом.
 
-## 6. Время остаётся линейным
+## 6. Что сознательно не меняли
 
-Code: `src/shared/masking/command-line.ts:172-173` · key lines: 173
+- Правила и детекторы main, в том числе квадратичные правила redact.
+- `mysql -port 3306` и «Authorization: see the docs» выглядят как на main.
 
-```ts
-      // A command word stepped over reads on from there itself: one reader for each stretch keeps the time linear.
-      if (at - from > 1 && (words[next]?.index ?? text.length) < at && !/["']/.test(text.slice(from, at))) return
-```
+## 7. Как проверено
 
-- Что делает: прекращает чтение команды, если внутри пройденного куска стоит другая команда: её прочтёт свой проход.
-- Почему здесь: ticket требует линейного времени на длинной строке.
-- Без него: на повторах `curl -u a: -u ` каждая команда читала бы строку до конца.
-- Требование: [Что делаем](../issues/353-redact-и-masking-пропускают-формы-секрета.md#что-делаем)
-- Риски и пробелы test-ов: test сравнивает время целого текста с временем его 16 частей и не зависит от скорости машины.
-
-## 7. Что сознательно не меняли
-
-- Значение, которое само не секрет (`--token $GH_TOKEN`), redaction скрывает с запасом; Masking такие ссылки оставляет.
-- Masking не читает `ab"c d"` как одно слово и не скрывает значение переменной в незакрытой кавычке: рядом стоит код.
-
-## 8. Как проверено
-
-- Три файла test-ов redact и Masking с `--repeats 9` — exit 0; 53 файла затронутых модулей — exit 0.
-- 14 mutant-ов, все красные. Сравнение со старым кодом на случайных строках: потерь на осмысленных строках не осталось.
+- Таблица реалистичных текстов с выводом main как литералами и test-ы обеих сторон с `--repeats 9` — exit 0. 53 файла модулей — exit 0.
+- 400 000 случайных строк против main: потерь нет. 19 mutant-ов, все красные.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
 
-### 1. Почему кавычка после пароля не всегда продолжает слово?
-Ответ: команда сама может стоять в кавычках (`bash -c "…"`); тогда кавычка закрывает их, и следующая команда должна остаться видимой.
-Строки: `src/shared/masking/command-line.ts:89-106`
+### 1. Почему новые pattern-ы не могут открыть то, что скрывал main?
+Ответ: в redact они получают уже скрытый текст и только заменяют его части.
+Строки: `src/shared/terminal-ai/redact.ts:136-140`
 
-### 2. Почему правила redaction не применяются по очереди?
-Ответ: замена одного значения может стереть имя, по которому находится следующее.
-Строки: `src/shared/terminal-ai/redact.ts:119-127`
+### 2. Зачем смотреть в исходный текст, если результат main уже есть?
+Ответ: main съедает обратную косую черту, и экранированный `&` не отличить от разделителя параметров.
+Строки: `src/shared/terminal-ai/redact.ts:114-118`
 
-### 3. Почему Masking отбрасывает догадки, а redaction нет?
-Ответ: redaction ошибается в сторону скрытия, а Masking не должен портить код и обычный текст.
-Строки: `src/shared/masking/detectors.ts:285-293`
+### 3. Почему в Masking нельзя просто добавить детекторы в конец списка?
+Ответ: находка, которая пересекается с более ранней, отбрасывалась, и хвост пароля оставался виден.
+Строки: `src/shared/masking/detectors.ts:480-488`
