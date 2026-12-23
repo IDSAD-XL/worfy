@@ -455,7 +455,9 @@
 //   refused        message           Epic runs elsewhere by now, or the Orchestrator could not be taken
 //                                    (worfy-polish ticket 287). The Run is cut off as it was before that
 //                                    run-continued: after is what cut it off, as there, cutAt when, and
-//                                    message why it was refused, at most LAST_TEXT_MAX. A build older
+//                                    message why it was refused, at most LAST_TEXT_MAX. None when a
+//                                    person stopped the Run before it was written: the run-stopped of
+//                                    that click ends it (worfy-polish ticket 323). A build older
 //                                    than the ticket skips it and counts it (Reading, below): it takes
 //                                    the Run for cut off by a crash at the line before
 //   unknown-       ticket, actions   a Ticket of the cut-off Wave is left to a person (worfy-continuity

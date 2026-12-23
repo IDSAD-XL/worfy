@@ -1,7 +1,7 @@
 // What a person asked of an Autopilot Run outlives a restart of worfy (worfy-polish ticket 315): a Stop and a Force stop
-// a quit, an Update or a crash overtook, the edits of the queue made during a Wave, and the wait for the Limits, which
-// goes on by the path it began on — the Mac may sleep during a far one, and Auto-continue turned off ends it. On
-// faultRun() (autopilot-faults-setup.ts), on the test's clock; the quit and the next start as in
+// a quit, an Update or a crash overtook, or the refusal of the Run's continuation did (ticket 323), the edits of the queue
+// made during a Wave, and the wait for the Limits, which goes on by the path it began on — the Mac may sleep during a far
+// one, and Auto-continue turned off ends it. On faultRun() (autopilot-faults-setup.ts), on the test's clock; the quit and the next start as in
 // autopilot-faults-restart.test.ts. A crash is the journal without the lines the quit wrote.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -535,6 +535,169 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
     const texts = h.messages().length
     const { autopilot } = await startApp(h)
     await endedOnce(h, autopilot, 'user-stop', texts)
+  })
+})
+
+describe('a Stop while worfy refuses to continue a Run (worfy-polish ticket 323)', () => {
+  const REFUSED = 'the workflow watch cannot open'
+
+  /** One step of the refusal, held by the test: `reached` once the refusal is there, `go` lets it on. */
+  function gate(): { reached: () => boolean; hold: () => Promise<void>; go: () => void } {
+    let go: () => void = () => undefined
+    let reached = false
+    const open = new Promise<void>((done) => (go = done))
+    return { reached: () => reached, hold: () => ((reached = true), open), go: () => go() }
+  }
+
+  /**
+   * A Run the quit cut off, whose continuation is refused once it has its Orchestrator, held `at` a step of the refusal:
+   * the give-back of the Orchestrator, or the line `continue-refused` (late, as at its second try, or written).
+   */
+  async function refusedAt(at: 'give-back' | 'the line is late' | 'the line is written') {
+    const h = faultRun(CLAIMED)
+    await inWave1(h)
+    await leave(h)
+    const step = gate()
+    const deps = depsOf(h)
+    vi.spyOn(deps, 'watchWorkflow').mockRejectedValueOnce(new Error(REFUSED))
+    if (at === 'give-back') {
+      const real = h.orchestrators.setUnattended.bind(h.orchestrators)
+      vi.spyOn(h.orchestrators, 'setUnattended').mockImplementation(async (...args) => {
+        if (!args[1] && !step.reached()) await step.hold()
+        return real(...args)
+      })
+    } else {
+      const reopen = deps.reopenJournal!
+      vi.spyOn(deps, 'reopenJournal').mockImplementationOnce(async (run) => {
+        const journal = await reopen(run)
+        return {
+          run: journal.run,
+          append: async (fields, epic) => {
+            if (fields.kind === 'continue-refused' && at === 'the line is late') await step.hold()
+            await journal.append(fields, epic)
+            if (fields.kind === 'continue-refused' && at === 'the line is written') await step.hold()
+          },
+        }
+      })
+    }
+    const next = h.restartApp()
+    h.setMarks('none')
+    const continued = next.continueCutOff(PROJECT)
+    await until(step.reached, 'the refusal')
+    return { h, next, continued, go: step.go }
+  }
+
+  /** The Run is over: one `run-stopped` of `reason`, nothing for a person to decide, and the next start of worfy starts nothing. */
+  async function overForGood(h: FaultRun, autopilot: Autopilot, reason: string): Promise<void> {
+    const texts = h.messages().length
+    expect(ofKind(h, 'run-stopped')).toMatchObject([{ reason }])
+    expect(ofKind(h, 'run-stopping').length).toBeLessThanOrEqual(1)
+    expect(autopilot.running(PROJECT)).toBe(false)
+    expect(autopilot.claim(PROJECT)).toBe('none')
+    expect(autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason, message: null })
+    expect(autopilot.state(PROJECT).cutOff).toBeUndefined()
+    expect(h.orchestrators.liveSession(PROJECT)?.unattended ?? false).toBe(false)
+    const { autopilot: later, state } = await startApp(h)
+    await settled()
+    expect(state.cutOff).toBeUndefined()
+    expect(later.running(PROJECT)).toBe(false)
+    expect(ofKind(h, 'run-continued')).toHaveLength(1)
+    expect(ofKind(h, 'run-stopped')).toHaveLength(1)
+    expect(waveCommands(h)).toHaveLength(1)
+    expect(h.messages()).toHaveLength(texts)
+  }
+
+  for (const [end, reason, resumable] of [
+    ['stop', 'user-stop', [1, 2]],
+    ['forceStop', 'user-force-stop', [1, 2]],
+  ] as const) {
+    for (const at of ['give-back', 'the line is late', 'the line is written'] as const) {
+      it(`${end}, the refusal at: ${at} — the Run ends with ${reason}, and the next start of worfy starts nothing`, async () => {
+        const { h, next, continued, go } = await refusedAt(at)
+        const click = next[end](PROJECT)
+        await settled()
+        go()
+        expect(await click).toMatchObject({ status: 'stopped', reason })
+        expect(await continued).toMatchObject({ status: 'stopped', reason })
+        // No Wave went after the restart: the Tickets of the cut-off one go along with the next Run a person starts.
+        expect(next.state(PROJECT).resumable).toEqual(resumable)
+        // The refusal is in the journal only when its line was on its way before the click.
+        expect(ofKind(h, 'continue-refused')).toHaveLength(at === 'give-back' ? 0 : 1)
+        if (at !== 'the line is late') expect(h.kinds(1).at(-1)).toBe('run-stopped')
+        await overForGood(h, next, reason)
+      })
+    }
+
+    it(`${end}, then a crash before the refusal is over: the click is in the journal already, and the next start starts nothing`, async () => {
+      const { h, next, continued, go } = await refusedAt('give-back')
+      const click = next[end](PROJECT)
+      await settled()
+      const file = join(h.dataRoot, 'autopilot', journalFileName(h.journal(1)[0]!.run))
+      const text = readFileSync(file, 'utf8')
+      go()
+      await Promise.all([click, continued])
+      writeFileSync(file, text)
+      await overForGood(h, next, reason)
+    })
+
+    it(`${end} while the checks after the wait for the Orchestrator run, which then refuse: the Run ends as one that waited`, async () => {
+      const h = faultRun(CLAIMED)
+      await inWave1(h)
+      await leave(h)
+      const step = gate()
+      const next = h.restartApp()
+      h.setMarks('none')
+      vi.spyOn(h.orchestrators, 'busy').mockReturnValueOnce({ turn: true, queued: 0, tasks: [] })
+      const checks = next as unknown as { startChecks(): Promise<never> }
+      vi.spyOn(checks, 'startChecks').mockImplementationOnce(async () => {
+        await step.hold()
+        throw new Error(REFUSED)
+      })
+      expect(await next.continueCutOff(PROJECT)).toMatchObject({ waitingFor: 'orchestrator' })
+      await until(step.reached, 'the checks')
+      const click = next[end](PROJECT)
+      step.go()
+      expect(await click).toMatchObject({ status: 'stopped', reason: 'start-cancelled' })
+      expect(ofKind(h, 'continue-refused')).toEqual([])
+      await overForGood(h, next, 'start-cancelled')
+    })
+  }
+
+  it('a Stop, then a Force stop during the refusal: one run-stopped, of the first click', async () => {
+    const { h, next, continued, go } = await refusedAt('give-back')
+    const clicks = [next.stop(PROJECT), next.forceStop(PROJECT)]
+    await settled()
+    go()
+    await Promise.all([...clicks, continued])
+    await overForGood(h, next, 'user-stop')
+  })
+
+  it('a Stop during the refusal, then the quit: the quit waits for the end of the Run and adds no line', async () => {
+    const { h, next, continued, go } = await refusedAt('give-back')
+    const click = next.stop(PROJECT)
+    next.suspendAll()
+    const quit = next.recordQuit('quit')
+    go()
+    await Promise.all([click, continued, quit])
+    expect(h.kinds(1).slice(-2)).toEqual(['run-continued', 'run-stopped'])
+    await overForGood(h, next, 'user-stop')
+  })
+
+  it('no click: the refused Run stays cut off with the reason, Resume goes, and Discard ends it', async () => {
+    for (const decide of ['resumeCutOff', 'discardCutOff'] as const) {
+      const { h, next, continued, go } = await refusedAt('give-back')
+      go()
+      expect(await continued).toMatchObject({ status: 'stopped', reason: null, cutOff: { after: 'quit' }, message: REFUSED })
+      expect(next.claim(PROJECT)).toBe('cut-off')
+      expect(h.kinds(1).at(-1)).toBe('continue-refused')
+      expect(ofKind(h, 'run-stopped')).toEqual([])
+      if (decide === 'discardCutOff') expect(await next.discardCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'discarded' })
+      else {
+        expect(await next.resumeCutOff(PROJECT)).toMatchObject({ status: 'running' })
+        await waveSent(h, 2)
+        await next.forceStop(PROJECT)
+      }
+    }
   })
 })
 
