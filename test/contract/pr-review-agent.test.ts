@@ -448,7 +448,7 @@ describe('a draft an earlier run of worfy left writing (worfy-polish ticket 349)
     // Without an account Submit stops at its next check, before anything of GitHub.
     const submitter = new PrReviewSubmitter({
       run: () => Promise.reject(new Error('no gh here')),
-      account: async () => null,
+      account: async () => ({ account: null, reason: null }),
       drafts: new PrReviewDrafts({ profileDir, warn: () => undefined }),
       profileDir,
       lint: () => Promise.reject(new Error('no lint here')),
