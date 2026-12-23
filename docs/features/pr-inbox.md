@@ -305,6 +305,10 @@ on their lines as it writes them. The bar at the bottom says "Agent is writing t
 by the agent) · The agent suggests: Request changes" with **Take over**: the Session stops and its comments stay. A
 person's draft has **Ask the agent to add comments** instead: a Session adds its comments and leaves the person's
 comments and summary as they are.
+When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
+reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
+continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
+agent to add comments**. A Session you continued before, still at work when the draft is read, goes on writing.
 
 **On a Linked machine** Start review is inactive with "Review on the machine of the Project". **View changes** opens
 Review mode read only: the diff and the threads, "Read only" in the head, no Viewed, no draft, no bar, no **+**.
