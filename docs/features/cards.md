@@ -335,10 +335,11 @@ it back. Other Nodes can be moved, resized and hidden, except that a locked Node
 **The text of a note.** `update_node` replaces the whole text of a note, so the agent has to show that it has read what it
 replaces: it passes the `textVersion` that `list_nodes` gives with the text. Without it, or when the user has changed the note
 since, the call is refused, nothing is written, and the refusal holds the current text and its version. An empty note needs no
-version. The list holds up to 2000 characters of each note. A longer text is cut and marked with `textCut` and its
-`textLength`, and has no version; `list_nodes` with the note's `id` gives up to 20 000 characters. A note longer than that is
-changed only by the user. ⌘Z does not take back an agent's change ([Canvas](canvas.md)), so the answer of `update_node` holds
-the replaced text (`replacedText`), and the agent can put it back when asked.
+version. The list holds up to 2000 characters of each note and up to 20 000 of all notes together: when they have more, the
+longer notes share evenly what the short ones leave, so every note shows its beginning. A cut text is marked with `textCut`
+and its `textLength`, and has no version; `list_nodes` with the note's `id` gives up to 20 000 characters. A note longer than
+that is changed only by the user. ⌘Z does not take back an agent's change ([Canvas](canvas.md)), so the answer of
+`update_node` holds the replaced text (`replacedText`), and the agent can put it back when asked.
 
 **Refusals.** A refused call is a tool error with a message the agent can read. A call that names a Node of another Project is
 refused as an unknown Node. If the Layout change of `create_card` fails, the new folder is removed.

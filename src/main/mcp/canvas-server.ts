@@ -44,6 +44,7 @@ import {
   CARD_KIND,
   CARD_SIZE,
   NOTE_KIND,
+  NOTE_LIST_BUDGET,
   NOTE_LIST_TEXT_MAX,
   NOTE_SIZE,
   NOTE_TEXT_MAX,
@@ -255,6 +256,21 @@ const read = (node: LayoutNode, max: number): ListedNode => {
   return { ...listed(node), text: whole.slice(0, max).replace(/[\uD800-\uDBFF]$/u, ''), textCut: true, textLength: whole.length }
 }
 
+/**
+ * How much of each note's text the list of `nodes` holds, so that all of them stay within NOTE_LIST_BUDGET: what the
+ * short notes leave is shared evenly by the longer ones, so each note shows its beginning.
+ */
+const listTextMax = (nodes: readonly LayoutNode[]): number => {
+  const lengths = nodes.filter((node) => node.kind === NOTE_KIND).map((node) => noteTextOf(node).length).sort((a, b) => a - b)
+  let left = NOTE_LIST_BUDGET
+  for (const [index, length] of lengths.entries()) {
+    const share = Math.floor(left / (lengths.length - index))
+    if (length > share) return Math.min(share, NOTE_LIST_TEXT_MAX)
+    left -= length
+  }
+  return NOTE_LIST_TEXT_MAX
+}
+
 const linksOf = (node: LayoutNode): LinkTarget[] => z.array(linkTargetSchema).catch([]).parse(node.data.links)
 const formatLink = (link: LinkTarget): string => (link.num === null ? link.epic : `${link.epic}/${String(link.num).padStart(2, '0')}`)
 
@@ -310,7 +326,12 @@ function handlers(context: CanvasContext): Handlers {
   }
 
   return {
-    list_nodes: (args) => (args.id === undefined ? nodes().map((node) => read(node, NOTE_LIST_TEXT_MAX)) : [read(nodeOf(args.id), NOTE_TEXT_MAX)]),
+    list_nodes: (args) => {
+      if (args.id !== undefined) return [read(nodeOf(args.id), NOTE_TEXT_MAX)]
+      const all = nodes()
+      const max = listTextMax(all)
+      return all.map((node) => read(node, max))
+    },
 
     create_card: (args) => {
       if (cardsFolderAway(context.cardsDir)) throw new ToolError("The folder of this Project's Cards leads off this machine, or cannot be checked: a Card cannot be made there.")
