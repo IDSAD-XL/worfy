@@ -569,6 +569,20 @@ holds worfy up. Removing the Project from the list does not end its pause.
 of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
   Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
+- "Remove project…" also works when the Project's folder is not there: moved, deleted, or on a disk that is not connected.
+  `bin/profile` cannot open such a folder, so worfy looks for its path in the gate registry of this Machine, by the rules
+  `bin/profile` has: the nearest entry of the folder or above it, else the Profile over several repositories whose common
+  folder it is. Links in the part of the path that still exists are followed, and letter case does not count where the folder
+  that held the missing one ignores it (always on Windows). The dialog says that the folder is not there and that a disk that
+  is not connected looks the same. The rest is as with a folder that is there: the same list, the same checks, a Workflow
+  folder with tickets refused, nothing removed before "Remove project". Afterwards the folder can be connected at its new place
+  under the same name. worfy refuses, and removes nothing, when no Profile or more than one has the path, when the nearest entry
+  names no Profile, when the gate registry cannot be read, or when the Harness has no folder of that Profile; the dialog gives
+  the reason. An entry inside the folder that is of another Profile, or of none, keeps it from being a common folder. A folder
+  that is there but cannot be read is not a missing one: `bin/profile` is asked, and its failure is the refusal.
+- "Remove project" removes only what the dialog showed: the Profile, its gate registry paths, and whether the folder was there.
+  worfy compares them with what it finds now, first before anything closes and again right before `project-connect --remove`,
+  after the Sessions have closed. When something differs, it refuses with the reason and removes nothing.
 
 **A broken list.** A `projects.json` with broken JSON or the wrong shape is set aside, and the app starts with an empty list. A saved active
 Project that is not in the list reads as no active Project.
@@ -648,6 +662,7 @@ it is refused.
   `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
+  `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;
   `src/renderer/projects/RemoveProject.tsx`: its dialog.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
@@ -684,7 +699,7 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
   Session at work, the refusals and the rollback. `harness/bin/tests/profile-set-move.test.sh`: `--move` itself, with
   each refusal and a failure at every step.
 - `test/contract/projects-remove.test.ts`: "Remove project…" over the real `bin/profile` and `bin/project-connect` in a
-  temporary Harness home: what goes, what stays, the refusals, and the same folders connected again; with the real
+  temporary Harness home: what goes, what stays, the refusals, a folder that is not there, and the same folders connected again; with the real
   Tickets and documents hubs, the removal of a watched Silent Project under a Harness that refuses as Windows does
   while a watch holds the Workflow folder. `test/unit/remove-project.test.tsx`: its dialog. `test/e2e/projects-connect.spec.ts`: connect, remove, connect again in
   the built app. `harness/bin/tests/project-connect.test.sh`: `--remove`, then the same paths connected again.

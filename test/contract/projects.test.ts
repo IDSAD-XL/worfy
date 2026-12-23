@@ -1866,6 +1866,7 @@ describe('Remove project (worfy-polish ticket 79): projects.removal.preview, pro
       status: 'ready',
       profile: 'shop',
       profileDir,
+      folderMissing: false,
       paths: [shop],
       runs: join(harness, 'runs', 'shop'),
       qmd: [],
@@ -1873,7 +1874,7 @@ describe('Remove project (worfy-polish ticket 79): projects.removal.preview, pro
       workflowFolder: null,
       alsoListed: [],
     })
-    const removed = await value<{ status: string; state: State; notes: string[] }>('projects.removeProject', { id: project.id })
+    const removed = await value<{ status: string; state: State; notes: string[] }>('projects.removeProject', { id: project.id, confirmed: { profile: 'shop', folderMissing: false, paths: [shop] } })
     expect(removed.status).toBe('removed')
     expect(removed.notes).toStrictEqual([])
     expect(removed.state.projects.map((each) => each.id)).toStrictEqual([kept.id])
@@ -1893,12 +1894,36 @@ describe('Remove project (worfy-polish ticket 79): projects.removal.preview, pro
     expect(repoStatus(shop)).toBe('')
   })
 
+  it('a folder that is not there: the Profile is found in the gate registry, without bin/profile', async () => {
+    const shop = makeRepo('shop')
+    const project = (await addOk(shop)).project
+    const profileDir = profileOf('shop', { mode: 'full' }, [shop])
+    stubConnect(0, JSON.stringify({ name: 'shop', removed: { profileDir, gateKeys: ['shop'], runs: null, qmd: { status: 'skipped', reason: 'skipped: --no-qmd', removed: [], kept: [] }, leftover: [] } }))
+    removeTestTree(shop)
+    expect(await value('projects.removal.preview', { id: project.id })).toMatchObject({ status: 'ready', profile: 'shop', profileDir, folderMissing: true, paths: [shop] })
+    expect(await value('projects.removeProject', { id: project.id, confirmed: { profile: 'shop', folderMissing: true, paths: [shop] } })).toMatchObject({ status: 'removed', notes: [] })
+    expect(connects()).toStrictEqual(['--remove shop'])
+  })
+
+  it('a removal without all the dialog showed, or with anything more, does not reach the Harness', async () => {
+    const shop = makeRepo('shop')
+    const project = (await addOk(shop)).project
+    profileOf('shop', { mode: 'full' }, [shop])
+    stubConnect(0, '{}')
+    const confirmed = { profile: 'shop', folderMissing: false, paths: [shop] }
+    for (const wrong of [undefined, { profile: 'shop', folderMissing: false }, { ...confirmed, paths: [] }, { ...confirmed, force: true }]) {
+      expect(await call('projects.removeProject', { id: project.id, confirmed: wrong })).toMatchObject({ ok: false })
+    }
+    expect(connects()).toStrictEqual([])
+    expect(asked).toStrictEqual([])
+  })
+
   it("a refusal of project-connect leaves the Project in the list, with the script's words", async () => {
     const shop = makeRepo('shop')
     const project = (await addOk(shop)).project
     profileOf('shop', { mode: 'full' }, [shop])
     stubConnect(1, JSON.stringify({ ok: false, errors: [{ path: '', kind: 'write', message: 'the registry cannot be written' }] }))
-    expect(await value('projects.removeProject', { id: project.id })).toStrictEqual({
+    expect(await value('projects.removeProject', { id: project.id, confirmed: { profile: 'shop', folderMissing: false, paths: [shop] } })).toStrictEqual({
       status: 'refused',
       reason: 'The Harness did not remove the Profile shop, so the Project stays in the list: the registry cannot be written',
       workflowFolder: null,
@@ -1913,7 +1938,7 @@ describe('Remove project (worfy-polish ticket 79): projects.removal.preview, pro
     mkdirSync(join(profileDir, 'workflow'), { recursive: true })
     writeFileSync(join(profileDir, 'workflow', '01-ticket.md'), '# 01')
     stubConnect(0, '{}')
-    expect(await value('projects.removeProject', { id: project.id })).toMatchObject({ status: 'refused', workflowFolder: join(profileDir, 'workflow') })
+    expect(await value('projects.removeProject', { id: project.id, confirmed: { profile: 'shop', folderMissing: false, paths: [shop] } })).toMatchObject({ status: 'refused', workflowFolder: join(profileDir, 'workflow') })
     expect(connects()).toStrictEqual([])
     expect(asked).toStrictEqual([])
     expect(await value('projects.removal.reveal', { id: project.id })).toStrictEqual({ path: join(profileDir, 'workflow') })

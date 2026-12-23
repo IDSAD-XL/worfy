@@ -50,6 +50,7 @@ import { toEveryWindow } from '../broadcast'
 import { clientOf, type Client } from '../clients'
 import { signInBlock, signInRegistry, type GhProgram } from '../github/accounts'
 import { appGithubHealth } from '../github/github-health'
+import { readGateConfig } from '../gate/state'
 import { gateRegistryRepos } from '../getting-started/demo'
 import { accountAuth, ghRunner } from '../github/prs'
 import { bundledHarnessDir } from '../harness/bundled'
@@ -284,6 +285,7 @@ const removalBase = (): Omit<ProjectRemovalDeps, 'stopOrchestrators' | 'holdWatc
   harnessHome: () => locateHarness(harnessHomes(claudeHome())).harnessHome,
   profileDir: appProfileDir,
   registeredRepos: gateRegistryRepos(() => locateHarness(harnessHomes(claudeHome())).gateDir),
+  gateEntries: async () => (await readGateConfig(locateHarness(harnessHomes(claudeHome())).gateDir))?.repos ?? null,
   connect: appConnectScript(),
 })
 
@@ -546,8 +548,8 @@ export default [
   defineHandler(projectsRemovalPreview, ({ id }) => removalPreview(removalBase(), id)),
 
   // `local`: a Linked machine never reaches these three, so the state is this Machine's own list.
-  defineHandler(projectsRemoveProject, async ({ id }) => {
-    const result = await projectRemover().remove(id)
+  defineHandler(projectsRemoveProject, async ({ id, confirmed }) => {
+    const result = await projectRemover().remove(id, confirmed)
     if (result.status === 'refused') return result
     return { status: 'removed' as const, state: await store.state(), notes: result.notes }
   }),
