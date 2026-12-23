@@ -1,7 +1,8 @@
 # 342 — Scheduled run в Project-е из нескольких репозиториев: worktree в каждом
 
 Type: task
-Status: claimed 2026-12-23T16:20Z
+Status: done 2026-12-23T18:05Z
+PR: #3335
 Branch: worfy-polish/342
 Blocked by: —
 Source: владелец, 2026-12-23: «нужно что бы была возможность добавлять schedules по проекту с несколькими репозиториями»
@@ -62,6 +63,7 @@ Run работает над всем Project-ом, а не над одним в�
   - evidence: commit pass · worfy-polish/342: a scheduled run works over every repository of its Project · - - · d810e4a4bdc3276a07343dbe9f78450d511847b7
   - evidence: commit pass · worfy-polish/342: review round 1 - paths by where they lead, a push after a failed cd, the lows · - - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3333 · - - · 478805a19cfd0e580fc8523c4e0890a8a60c94ba
 
 ## Где в коде
 

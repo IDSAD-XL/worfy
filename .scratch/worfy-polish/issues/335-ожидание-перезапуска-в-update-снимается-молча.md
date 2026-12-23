@@ -1,7 +1,8 @@
 # 335 — «Restart when idle» снимается молча после одного сбоя сети, а «Restart now» не говорит об отказе
 
 Type: task
-Status: claimed 2026-12-23T16:21Z
+Status: done 2026-12-23T18:05Z
+PR: #3335
 Branch: worfy-polish/335
 Blocked by: —
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красными test-ами
@@ -49,6 +50,7 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
   - evidence: test-run pass · python3 mutants3.py 19 mutants of review round 2, all red · mac - · 9f8a71f93826c479ae32384cdbebf3cdbb46d7d3
   - evidence: test-run pass · python3 mutants4.py 7 mutants of begin() in wave-boundary.ts, all red · mac - · f1f3b5d2bf393a0ba8ced6b56f9da1e8c34e948f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3332 · - - · 478805a19cfd0e580fc8523c4e0890a8a60c94ba
 
 ## Где в коде
 

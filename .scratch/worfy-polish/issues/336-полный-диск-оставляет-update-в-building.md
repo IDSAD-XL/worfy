@@ -1,7 +1,8 @@
 # 336 — Диск заполнился во время сборки, и Update навсегда остаётся «Building app»
 
 Type: task
-Status: claimed 2026-12-23T16:21Z
+Status: done 2026-12-23T18:05Z
+PR: #3335
 Branch: worfy-polish/335
 Blocked by: 335
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красным test-ом на маленьком томе
@@ -32,6 +33,7 @@ log, а в файле остаётся `building`. Chip крутит «Updating 
   - evidence: test-run pass · `python3 mutants.py` 9 mutants of build.ts and state.ts, 8 red, one changes only a log line · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
   - evidence: test-run pass · python3 mutants2.py 36 mutants of review round 1, all red · mac - · f0b44731ef6f40316e11edf0e9ee96ca144201f8
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3332 · - - · 478805a19cfd0e580fc8523c4e0890a8a60c94ba
 
 ## Где в коде
 
