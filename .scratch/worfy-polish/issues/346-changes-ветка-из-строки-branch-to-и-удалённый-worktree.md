@@ -31,15 +31,39 @@ Source: чтение `src/main/changes/` на main `2fa900806`, 2026-12-23; тр
 
 ## Готово, когда
 
-- [ ] Test на настоящем git: ветка из `Branch:` в worktree и в основном checkout-е даёт `worktree` с незакоммиченными и новыми файлами; чужая
+- [x] Test на настоящем git: ветка из `Branch:` в worktree и в основном checkout-е даёт `worktree` с незакоммиченными и новыми файлами; чужая
   ветка с похожим именем не подходит.
-- [ ] Test: Board и статус Ticket-ов по этим worktree-ам не изменились.
-- [ ] Test: «To» по умолчанию — Session с более новой записью, какого бы Vendor-а она ни была; недоступная история Codex не мешает списку.
-- [ ] Test на настоящем git: папка worktree удалена руками, Changes показывает commit-ы ветки без ошибки.
-- [ ] `docs/features/changes.md` верна. Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts` exit 0 · mac - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
+- [x] Test: Board и статус Ticket-ов по этим worktree-ам не изменились.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts test/unit/workflow-branches-gone.test.ts` exit 0 · mac - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
+- [x] Test: «To» по умолчанию — Session с более новой записью, какого бы Vendor-а она ни была; недоступная история Codex не мешает списку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-targets.test.ts test/contract/changes-targets-app.test.ts --repeats 9` exit 0 · mac - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
+- [x] Test на настоящем git: папка worktree удалена руками, Changes показывает commit-ы ветки без ошибки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/changes-read.test.ts` exit 0 · mac - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
+- [x] `docs/features/changes.md` верна. Mutant-ы красные.
+  - evidence: commit pass · Changes: read the worktree of a Branch: line, pass over a deleted one, count Codex records in "To" · - - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/changes/subjects.ts`, `src/main/workflow/reader.ts`
 - `src/main/ipc/changes.ts`, `src/main/changes/targets.ts`
+
+## Итог
+
+**Ветка из строки `Branch:`.** `ticketWorktrees` получила параметр: какие ветки подходят. По умолчанию прежнее `<epic>/<NN>`, его и берут
+Board и watch; Changes передаёт `branchNamesTicket` своего Ticket-а, в основном checkout-е тоже. Когда открыты и `<epic>/<NN>`, и ветка из
+строки, берётся ветка из строки.
+
+**«To».** Время последней записи считает `lastRecords` (`src/main/changes/targets.ts`): сначала история Claude Code, а для Session без
+времени — список thread-ов Codex, который main держит для Canvas. Codex ждём не дольше 2 секунд; не ответил или сломан — список приходит с тем
+временем, что уже известно. Session Codex, о которой Codex ещё не сказал, стоит после остальных.
+
+**Действия на PR** (`src/main/ipc/actions.ts`) не изменены: они берут только Session Claude Code
+(`ActionLauncher.ticketSession`), поэтому время Codex им не нужно и дефекта там нет.
+
+**Удалённая папка worktree.** Признак — нет `.git` в папке, а не пометка git-а `prunable`: у worktree с `git worktree lock` её нет. Папка без
+`.git` внутри checkout-а тоже пропускается: git поднялся бы выше и выдал изменения checkout-а за изменения Ticket-а.
+
+Test-ы: `test/contract/changes-read.test.ts`, `test/contract/changes-targets.test.ts`, новый `test/contract/changes-targets-app.test.ts`,
+`test/contract/workflow-reader.test.ts`. 10 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows не проверялась.
