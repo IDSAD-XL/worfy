@@ -448,9 +448,11 @@ the send on, the field goes by the Project's settings again, and a level chosen 
 next message's. A send that fails brings the choices back with the text; a level chosen meanwhile stays, and when the
 next message is in the field already, only the level comes back, and only with attached files. The level and the
 placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
-worfy, and go when the draft does; the storage holds a level and placeholders, never a value. They count in the Session
-they were made in, also once it gets another id: another Session on the Node has the draft without them, and so does the
-new one that takes the place of a Session worfy left before its first turn. Preview for the model shows over the field the text exactly as
+worfy, and go when the draft does; the storage holds a level and placeholders, never a value. The level goes with the
+draft, or with a file in the field, to whichever Session the Node has next: after "New Orchestrator Session", and after a
+restart in a Session that had no turn yet, which gets another id. A placeholder sent as is stays with the Session it was
+chosen in, also once that one gets another id; in another Session it goes to the agent as a placeholder. A field with
+nothing in it goes by the Project's settings in the next Session. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
 gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model

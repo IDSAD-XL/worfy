@@ -91,7 +91,7 @@ export interface MessageInputProps {
   sessionId: string | null
   /**
    * The Session's conversation (the SDK session id): it stays over a restart, when a resumed Session has a temporary
-   * id. The Masking choices of the draft go by it (drafts.ts). Absent or null: the Session's id.
+   * id. The placeholders sent as is go by it (drafts.ts). Absent or null: the Session's id.
    */
   conversation?: string | null
   /** The Session is running a turn. */
@@ -316,7 +316,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   // On a read-only screen (worfy-link ticket 25) the field is off as when no Session runs, and says why.
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
-  const masking = useInputMasking(sessionId, conversation ?? sessionId, draft)
+  const masking = useInputMasking(sessionId, conversation ?? sessionId, draft, text === '' && chips.length === 0)
   const preview = useMaskingPreview(sessionId, text, masking)
   // The masked piece whose menu is open; it closes when the piece leaves the field.
   const [piece, setPiece] = useState<MaskedPiece | null>(null)

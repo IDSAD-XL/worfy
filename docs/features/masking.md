@@ -105,8 +105,10 @@ own word list; a selection offers «Mask». The details are in [Sessions](sessio
 "Review sheet of a long paste".
 
 The choice made on the shield, and «Send as is», hold until their message is sent. They stay with the draft over another
-view, another Project and a restart of worfy, and go with it. They belong to the Session they were made in: another
-Session on the same Node gets the draft without them. A send takes them out of the field at once, so a level chosen while
+view, another Project and a restart of worfy, and go with it. The level, the categories and Detect only belong to the
+draft: when another Session takes the Node, its field has the text under the level it was written with. «Send as is»
+belongs to the Session it was made in, whose table knows the value: another Session keeps that placeholder closed. A field
+with nothing in it starts by the Project's settings in a new Session, and another Node never gets the choice. A send takes them out of the field at once, so a level chosen while
 the message is on its way is the next message's; a send that fails brings them back with the text. A side question
 (`/btw`) goes by them as a message does, without the line for the model.
 

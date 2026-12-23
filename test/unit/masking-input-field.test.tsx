@@ -9,7 +9,8 @@
 //   main to put the value on the own word list. A selection: Mask gives it a placeholder, wherever it stands.
 //   A send that fails keeps the message's choices with the text it puts back, so the retry carries them.
 // - The choices live with the draft (worfy-polish ticket 309): back with it in a field made again and after a restart,
-//   gone with it; another Session has none of them; a send takes the ones it carries and leaves the next message's.
+//   gone with it. The level goes with the draft to whichever Session the Node has next, Send as is stays of the Session
+//   it was made in. A send takes the ones it carries and leaves the next message's.
 // - Preview for the model shows main's answer for the field's text and choices.
 // - The boundary hints (ticket 09): the shield's menu says what Masking does not cover; a pasted image and a file named
 //   with `@` each get their line under the attachments.
@@ -106,19 +107,20 @@ interface Field {
   sessionId?: string
   conversation?: string
   recipient?: string
+  draft?: string
   /** While set, the sends are answered only once it settles. */
   until?: Promise<void>
 }
 
 /** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
-async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', until }: Field = {}) {
+async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', draft = DRAFT_KEY, until }: Field = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const { flushDrafts } = await import('../../src/renderer/session/drafts')
-  const view = render(
+  const element = ({ sessionId, conversation }: Field) => (
     <MessageInput
-      sessionId={sessionId}
+      sessionId={sessionId ?? 's'}
       {...(conversation === undefined ? {} : { conversation })}
-      draft={DRAFT_KEY}
+      draft={draft}
       busy={false}
       history={[]}
       recipient={recipient}
@@ -129,8 +131,9 @@ async function mount(failures: (string | null)[] = [], { sessionId = 's', conver
         return answered
       }}
       onInterrupt={() => undefined}
-    />,
+    />
   )
+  const view = render(element({ sessionId, ...(conversation === undefined ? {} : { conversation }) }))
   const field = within(view.container).getByRole('textbox', { name: `Message ${recipient}` }) as HTMLTextAreaElement
   // Ready once main answered: the shield shows.
   await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
@@ -177,7 +180,12 @@ async function mount(failures: (string | null)[] = [], { sessionId = 's', conver
       fireEvent.click(within(menu).getByTestId('masked-piece-as-is'))
     })
   }
-  return { view, field, paste, type, send, shield, choose, asIs, flushDrafts }
+  /** The Node shows another Session, or the same one under another id: the field stays. */
+  const become = async (next: Field) => {
+    await act(async () => view.rerender(element(next)))
+    await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
+  }
+  return { view, field, paste, type, send, shield, choose, asIs, become, flushDrafts }
 }
 
 const count = () => screen.getByTestId('masking-count').textContent
@@ -464,67 +472,174 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
   })
 
-  it('another Session on the same Node has the draft and none of its choices; the Session they were made in has them again', async () => {
+  it('a new Session on the Node has the draft under its level, and none of its Send as is; the Session of those has them again', async () => {
     const first = await mount()
-    await first.choose(0)
-    await first.type('see ‹API_KEY_1›')
+    await first.choose(2)
+    await first.type(`see ‹API_KEY_1›, ask ${EMAIL}`)
     await first.asIs('‹API_KEY_1›')
     first.view.unmount()
-    const other = await mount([], { sessionId: 'other' })
-    expect(other.field.value).toBe('see ‹API_KEY_1›')
-    expect(other.shield()).toBe('Masking: 1 masked, Secrets')
+    const other = await mount(['Session is not running'], { sessionId: 'other' })
+    expect(other.shield()).toBe('Masking: 1 masked, Secrets + contacts')
+    await other.send()
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+    // The person changes the level there: the draft's, wherever it goes next.
+    await other.choose(3)
     other.view.unmount()
-    const back = await mount(['Session is not running'])
+    const back = await mount()
     await back.send()
-    expect(sent[0]?.masking).toEqual({ override: { level: 'off', mode: 'mask' }, reveal: ['‹API_KEY_1›'] })
-    back.view.unmount()
-    const again = await mount([], { sessionId: 'other' })
-    await again.send()
-    expect(sent[1]?.text).toBe('see ‹API_KEY_1›')
-    expect(sent[1]?.masking).toBeUndefined()
+    expect(sent[1]?.masking).toEqual({ override: { level: 'allPersonal', mode: 'mask' }, reveal: ['‹API_KEY_1›'] })
   })
 
-  it('a send that fails after another Session took the Node leaves the choice made there', async () => {
+  it('a new Session that takes the Node under an open field has the level of the text in it, also once that is typed anew', async () => {
+    const { type, send, choose, asIs, become, shield } = await mount()
+    await choose(2)
+    await type('see ‹API_KEY_1›')
+    await asIs('‹API_KEY_1›')
+    await become({ sessionId: 'other' })
+    expect(shield()).toBe('Masking: 1 masked, Secrets + contacts')
+    await type('')
+    expect(shield()).toBe(BY_CHOICE)
+    await type(`ask ${EMAIL} about ‹API_KEY_1›`)
+    await send()
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('a Session with no turn yet gets another id after a restart of worfy: its draft keeps the level, and opens nothing', async () => {
+    const before = await mount([], { sessionId: 'no-turn' })
+    await before.choose(2)
+    await before.type(`see ‹API_KEY_1›, ask ${EMAIL}`)
+    await before.asIs('‹API_KEY_1›')
+    before.flushDrafts()
+    before.view.unmount()
+    vi.resetModules()
+    const after = await mount([], { sessionId: 'anew' })
+    expect(after.field.value).toBe(`see ‹API_KEY_1›, ask ${EMAIL}`)
+    expect(after.shield()).toBe('Masking: 1 masked, Secrets + contacts')
+    await after.send()
+    expect(sent.map((each) => each.masking)).toEqual([{ override: CONTACTS, reveal: [] }])
+  })
+
+  it('a level chosen in an empty field is not the next Session’s: what is typed there goes by the Project', async () => {
+    const { type, send, choose, become, shield } = await mount()
+    await choose(0)
+    await become({ sessionId: 'other' })
+    expect(shield()).toBe(BY_PROJECT)
+    await type(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(sent.map((each) => each.masking)).toEqual([undefined])
+  })
+
+  it('a file in the field with no text keeps its level under the next Session', async () => {
+    const { field, send, choose, become } = await mount()
+    await choose(2)
+    await act(async () => {
+      fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+    await become({ sessionId: 'other' })
+    await send()
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('a level chosen in an empty field stays as its Session gets another id, though the view has the id first', async () => {
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    const { type, choose, become, shield } = await mount([], { sessionId: 'first-id' })
+    await choose(2)
+    await become({ sessionId: 'thread-1' })
+    act(() => acceptAgentEvent({ sessionId: 'thread-1', event: { type: 'renamed', from: 'first-id' } }))
+    expect(shield()).toBe(BY_CHOICE)
+    await type(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_CHOICE)
+  })
+
+  it('another Node has nothing of the choice', async () => {
+    const first = await mount()
+    await first.choose(2)
+    await first.type(`ask ${EMAIL}`)
+    const other = await mount([], { recipient: 'other', draft: 'chat:p-00000001/node-2' })
+    await other.type(`ask ${EMAIL}`)
+    expect(other.shield()).toBe(BY_PROJECT)
+    await other.send()
+    expect(sent[0]?.masking).toBeUndefined()
+    expect(first.shield()).toBe(BY_CHOICE)
+  })
+
+  it('a send that fails after another Session took the open field gives that one the text under its level', async () => {
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
       release = done
     })
-    const before = await mount(['Session is not running'], { recipient: 'before', until })
-    await before.choose(0)
-    await before.type('see ‹API_KEY_1›')
-    await before.asIs('‹API_KEY_1›')
-    await before.send()
-    const other = await mount([], { recipient: 'other', sessionId: 'other' })
-    await other.choose(2)
+    const { field, type, send, choose, asIs, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await type(`see ‹API_KEY_1›, ask ${EMAIL}`)
+    await asIs('‹API_KEY_1›')
+    await send()
+    await become({ sessionId: 'other' })
     await act(async () => {
       release()
       await until
     })
-    expect(other.field.value).toBe('see ‹API_KEY_1›')
-    await other.send()
+    expect(field.value).toBe(`see ‹API_KEY_1›, ask ${EMAIL}`)
+    await send()
     expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('a send that fails after another Session took the Node leaves the choices made there', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, type, send, choose, asIs, become } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await type('see ‹API_KEY_1›')
+    await asIs('‹API_KEY_1›')
+    await send()
+    await become({ sessionId: 'other' })
+    await choose(2)
+    await type('‹API_KEY_2› here')
+    await asIs('‹API_KEY_2›')
+    await type('')
+    await act(async () => {
+      release()
+      await until
+    })
+    expect(field.value).toBe('see ‹API_KEY_1›')
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: ['‹API_KEY_2›'] })
+  })
+
+  it('two fields of one draft that show two Sessions for a moment both have its level', async () => {
+    const one = await mount([], { recipient: 'one' })
+    await one.choose(2)
+    await one.type(`ask ${EMAIL}`)
+    const two = await mount([], { recipient: 'two', sessionId: 'other' })
+    await two.type(`ask ${EMAIL} again`)
+    expect([one.shield(), two.shield()]).toEqual([BY_CHOICE, BY_CHOICE])
   })
 
   it('a send that fails before the resumed Session is there loses no choice of the draft', async () => {
     const first = await mount()
     await first.choose(2)
-    await first.type(`ask ${EMAIL}`)
+    await first.type('see ‹API_KEY_1›')
+    await first.asIs('‹API_KEY_1›')
     first.view.unmount()
     // The Node shows a Session of no id yet: a message to it is refused.
     const starting = await mount(['no such Session'], { sessionId: 'starting-node-1' })
     await starting.send()
-    expect(sent[0]?.masking).toBeUndefined()
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
     starting.view.unmount()
     const resumed = await mount([], { sessionId: 'pending-1', conversation: 's' })
     await resumed.send()
-    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: ['‹API_KEY_1›'] })
   })
 
   it('a Session that gets another id keeps the choices of its draft', async () => {
     const { acceptAgentEvent } = await import('../../src/renderer/session/store')
     const first = await mount([], { sessionId: 'pending-1' })
     await first.choose(2)
-    await first.type(`ask ${EMAIL}`)
+    await first.type('see ‹API_KEY_1›')
+    await first.asIs('‹API_KEY_1›')
     act(() => acceptAgentEvent({ sessionId: 'thread-1', event: { type: 'renamed', from: 'pending-1' } }))
     // The view still has the id of before, or has the new one already: the same Session either way.
     expect(first.shield()).toBe(BY_CHOICE)
@@ -532,7 +647,7 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     const renamed = await mount([], { sessionId: 'thread-1' })
     expect(renamed.shield()).toBe(BY_CHOICE)
     await renamed.send()
-    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: ['‹API_KEY_1›'] })
   })
 
   it('two fields of one draft show and send one choice', async () => {

@@ -153,8 +153,8 @@ describe('/btw in the input field of the Session view', () => {
 
   it('a draft and its choice from before a restart go to the Session resumed under a temporary id (worfy-polish ticket 309)', async () => {
     maskingInput = { settings: { level: 'secrets', mode: 'mask' }, values: {} }
-    const masking = { override: { level: 'secretsContacts', mode: 'mask' }, reveal: [] }
-    localStorage.setItem('worfy.draft:chat:alpha/orch', '/btw who is anna.made-up@example.com')
+    const masking = { override: { level: 'secretsContacts', mode: 'mask' }, reveal: ['‹API_KEY_1›'] }
+    localStorage.setItem('worfy.draft:chat:alpha/orch', '/btw is ‹API_KEY_1› of anna.made-up@example.com')
     localStorage.setItem('worfy.draftMasking:chat:alpha/orch', JSON.stringify({ sessionId: 'live-1', conversation: 'live-1', ...masking }))
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     const orch = { ...node('orch'), kind: 'orchestrator', data: { sessionId: 'live-1' } } as LayoutNode

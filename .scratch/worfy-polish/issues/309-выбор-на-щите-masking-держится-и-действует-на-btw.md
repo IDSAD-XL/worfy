@@ -30,15 +30,11 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 ## Готово, когда
 
 - [ ] Test-ы на каждый из трёх путей: уходит `override`, выбранный человеком; каждый красный на коде до правки.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 4702e9847854403d0bfdc631e90b6feeeec1560b
-- [ ] Выбор одной Session не попадает в другую; сам черновик по-прежнему не содержит настоящих значений.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 4702e9847854403d0bfdc631e90b6feeeec1560b
+- [ ] Уровень, категории и режим идут за черновиком в любую следующую Session того же Node; «Send as is» остаётся у Session, в чьей таблице есть значение; поле, где ничего нет, начинает по Project-у; другой Node выбора не получает. Сам черновик по-прежнему не содержит настоящих значений.
+  - Было «выбор одной Session не попадает в другую» (уточнил Orchestrator, 2026-12-23): текст, написанный под «Secrets + contacts», уходил бы в новой Session по уровню Project-а.
 - [ ] Значения щита в `agent.sideQuestion` от Linked machine отклоняются, test.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 4702e9847854403d0bfdc631e90b6feeeec1560b
 - [ ] Mutant-ы красные: выбор не восстановлен; снят чужой выбор; `/btw` без выбора; запрет для Linked machine убран.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 4702e9847854403d0bfdc631e90b6feeeec1560b
 - [ ] `docs/features/masking.md` и страница о `/btw` обновлены.
-  - evidence: commit pass · worfy-polish/309: the Masking choice of the field holds until its message is sent · - - · 4702e9847854403d0bfdc631e90b6feeeec1560b
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -49,13 +45,17 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 
 ## Итог
 
-Все три пути подтверждены: на прежнем коде красны 12 новых test-ов в четырёх файлах, на новом они зелёные.
+Все три пути подтверждены: на прежнем коде красны 12 новых test-ов в четырёх файлах, на новом они зелёные. Правило «уровень идёт за
+черновиком» добавлено вторым шагом, его 6 test-ов тоже сначала были красными.
 
 - **Где живёт выбор.** Рядом с черновиком, под тем же ключом Node (`src/renderer/session/drafts.ts`): уровень, категории, режим и
   placeholder-ы «Send as is». В `localStorage` он пишется, только пока там есть текст. Настоящих значений в нём нет: placeholder
   проверяет схема `agent.send`, а запись, которая ей не отвечает, читается как «выбора нет», и черновик остаётся.
-- **Чей он.** В записи id Session и id её разговора. По разговору его узнаёт Session, продолженная после перезапуска под временным id,
-  а смена id (`renamed`) переносит выбор. Другая Session на том же Node получает черновик без выбора: ни уровня, ни «Send as is».
+- **Уровень — черновика.** Уровень, категории и режим идут за текстом (и за файлом в поле) в ту Session, которая сейчас на Node: новую
+  или ту, где до перезапуска worfy не было хода и чей id поэтому сменился. Уровень, выбранный в пустом поле, следующей Session не достаётся:
+  она начинает по Project-у. Другой Node выбора не получает.
+- **«Send as is» — Session.** В записи id Session и id её разговора. По разговору её узнаёт поле после перезапуска, когда id временный,
+  а смена id (`renamed`) переносит запись. В другой Session placeholder остаётся закрытым.
 - **Отправка** забирает выбор сразу, а не после ответа. Всё, что человек выбрал потом, относится к следующему сообщению.
 - **Неудачная отправка** возвращает выбор вместе с текстом; уровень, выбранный за это время, важнее. Если в поле уже следующее
   сообщение, вернувшемуся файлу возвращается уровень, а «Send as is» — нет: в новом тексте о нём не просили.
@@ -70,9 +70,7 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 
 Не сделано здесь:
 
-- **Session, где ещё не было хода, после перезапуска worfy.** Черновик на месте, уровень снова Project-а. Node запоминает id Session
-  только на `init`, поэтому новая Session для поля другая. Нужна правка `src/main/agent/node-sessions.ts` и
-  `src/main/agent/orchestrator.ts`, это файлы 308. Страница `docs/features/sessions.md` об этом говорит.
+- «Send as is» у Session без хода после перезапуска worfy не возвращается: у новой Session своя таблица. Значение остаётся скрытым.
 - Preview для `/btw` показывает текст поля целиком, с самой командой и, если она ещё нужна, со строкой для модели; с вопросом строка не
   уходит. Так было и раньше.
 

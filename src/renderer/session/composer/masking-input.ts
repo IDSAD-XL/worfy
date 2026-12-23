@@ -1,17 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
 import { enabledCategories, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke } from '../../ipc'
-import { useDraftMasking, type DraftMasking } from '../drafts'
+import { useDraftMasking, type DraftMasking, type DraftSession } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
 // choices the person made for this message, and the placeholders of the field's text. Kept apart from Masking.tsx,
 // which holds components only. The choices live with the message's draft (drafts.ts, worfy-polish ticket 309): they come
 // back with it and go with it, and a send takes them out at once, so what the person chooses while it is on its way is
-// the next message's.
+// the next message's. The level is the draft's, whichever Session the Node has now; Send as is counts in the Session it
+// was made in alone, by whose table a placeholder has its value.
 
 export const LEVEL_LABELS: Readonly<Record<MaskingLevel, string>> = {
   off: 'Off',
@@ -150,9 +151,10 @@ interface Answer {
 
 /**
  * The Masking of the input field of Session `sessionId` and its conversation (the SDK session id); the choices are of
- * the draft under `draft` (drafts.ts). Another Session starts over.
+ * the draft under `draft` (drafts.ts). `empty`: the field has no text and no file. Another Session takes the level over
+ * with what is in the field; an empty one starts by the Project's settings.
  */
-export function useInputMasking(sessionId: string | null, conversation: string | null, draft: string | undefined): InputMasking {
+export function useInputMasking(sessionId: string | null, conversation: string | null, draft: string | undefined, empty: boolean): InputMasking {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asked, setAsked] = useState(0)
   const [stored, setStored] = useDraftMasking(draft)
@@ -175,19 +177,31 @@ export function useInputMasking(sessionId: string | null, conversation: string |
   const mine = answer !== null && answer.sessionId === sessionId ? answer : null
   const ready = mine?.ok === true
   const project = mine?.project ?? null
-  /** The choices when they were made in this Session: a placeholder of another one's table may stand for another value here. */
-  const own = (choices: DraftMasking | null) => (choices !== null && (choices.sessionId === sessionId || choices.conversation === conversation) ? choices : null)
-  const change = (next: (reveal: readonly string[]) => Partial<Pick<DraftMasking, 'override' | 'reveal'>>) => {
-    if (sessionId === null) return
-    setStored((now) => {
-      const before = own(now)
-      const reveal = before?.reveal ?? []
-      return { ...before, reveal, sessionId, conversation: conversation ?? sessionId, ...next(reveal) }
-    })
+  const here: DraftSession | null = sessionId === null ? null : { sessionId, conversation: conversation ?? sessionId }
+  const isHere = (session: DraftSession) => session.sessionId === sessionId || session.conversation === conversation
+  /** The placeholders sent as is, when they are of this Session: one of another table may stand for another value here. */
+  const asIsHere = (now: DraftMasking | null): readonly string[] => (now !== null && isHere(now) ? now.reveal : [])
+  const reveals = (next: (now: readonly string[]) => string[]) => {
+    if (here !== null) setStored((now) => ({ levelOf: null, ...now, ...here, reveal: next(asIsHere(now)) }))
   }
-  const choices = own(stored)
-  const override = choices?.override ?? null
-  const reveal: ReadonlySet<string> = new Set(choices?.reveal)
+  const levelHere = stored !== null && (stored.levelOf === null || isHere(stored.levelOf))
+  const override = (levelHere || !empty ? stored?.override : null) ?? null
+  const reveal: ReadonlySet<string> = new Set(asIsHere(stored))
+  // What another Session's level was chosen for is in the field: the level is this Session's from now on, so emptying
+  // the text by hand keeps it, as it does there. Written into a field that was empty, the text is not that level's.
+  const wasEmpty = useRef(false)
+  // The Session it was taken over for last: once each, so two fields of one draft never take it from each other in turn.
+  const takenFor = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const written = wasEmpty.current && !empty
+    wasEmpty.current = empty
+    if (empty || sessionId === null || stored?.override === undefined) return
+    if (written && !levelHere) setStored({ ...stored, override: undefined })
+    else if (stored.levelOf === null || (!levelHere && takenFor.current !== sessionId)) {
+      takenFor.current = sessionId
+      setStored({ ...stored, levelOf: { sessionId, conversation: conversation ?? sessionId } })
+    }
+  }, [empty, sessionId, conversation, stored, levelHere, setStored])
   const preview = previewOf !== null && previewOf === sessionId
   const choice = (): MessageMaskingChoice | undefined => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] })
 
@@ -196,11 +210,13 @@ export function useInputMasking(sessionId: string | null, conversation: string |
     project,
     current: override ?? project ?? MASKING_OFF,
     overridden: override !== null,
-    choose: (next) => change(() => ({ override: next })),
+    choose: (next) => {
+      if (here !== null) setStored((now) => ({ ...here, reveal: [], ...now, override: next, levelOf: here }))
+    },
     reveal,
-    toggleReveal: (placeholder) => change((now) => ({ reveal: now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder] })),
+    toggleReveal: (placeholder) => reveals((now) => (now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder])),
     values: mine?.values ?? {},
-    keepAsIs: (placeholders) => change((now) => ({ reveal: [...new Set([...now, ...placeholders])] })),
+    keepAsIs: (placeholders) => reveals((now) => [...new Set([...now, ...placeholders])]),
     paste: async (text, by) => {
       if (sessionId === null || !ready) return text
       const settings = by ?? override
@@ -231,12 +247,13 @@ export function useInputMasking(sessionId: string | null, conversation: string |
         choice: choice(),
         giveBack: ({ text, files }) => {
           if (text && preview) setPreviewOf(sessionId)
-          // The draft's choices as they were, another Session's too: the message took the whole draft along.
           if (stored === null || !(text || files)) return
           setStored((now) => {
-            // The person chose meanwhile, in another Session than the one of these choices.
-            if (now !== null && now.sessionId !== stored.sessionId && now.conversation !== stored.conversation) return now
-            return { ...stored, override: now?.override ?? stored.override, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] }
+            // The level goes with what is back, whichever Session has the field by now.
+            const level = now?.override === undefined ? { override: override ?? undefined, levelOf: null } : { override: now.override, levelOf: now.levelOf }
+            // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
+            const same = now === null || now.reveal.length === 0 || now.sessionId === stored.sessionId || now.conversation === stored.conversation
+            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
           })
         },
       }

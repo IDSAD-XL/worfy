@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 309 · PR: - · Language: ru
 
 ## 2. Выбор хранится рядом с черновиком
 
-Code: `src/renderer/session/drafts.ts:117-130` · key lines: 120, 123, 124
+Code: `src/renderer/session/drafts.ts:122-135` · key lines: 125, 128, 129
 
 ```ts
 function store(key: string): void {
@@ -36,31 +36,53 @@ function store(key: string): void {
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: второе окно, открытое раньше, пишет свою пару «текст и выбор» поверх, как и раньше с одним текстом.
 
-## 3. Выбор принадлежит своей Session
+## 3. Уровень — черновика, «Send as is» — Session
 
-Code: `src/renderer/session/composer/masking-input.ts:179-187` · key lines: 179, 185
+Code: `src/renderer/session/composer/masking-input.ts:182-189` · key lines: 183, 188, 189
 
 ```ts
-  const own = (choices: DraftMasking | null) => (choices !== null && (choices.sessionId === sessionId || choices.conversation === conversation) ? choices : null)
-  const change = (next: (reveal: readonly string[]) => Partial<Pick<DraftMasking, 'override' | 'reveal'>>) => {
-    if (sessionId === null) return
-    setStored((now) => {
-      const before = own(now)
-      const reveal = before?.reveal ?? []
-      return { ...before, reveal, sessionId, conversation: conversation ?? sessionId, ...next(reveal) }
-    })
+  /** The placeholders sent as is, when they are of this Session: one of another table may stand for another value here. */
+  const asIsHere = (now: DraftMasking | null): readonly string[] => (now !== null && isHere(now) ? now.reveal : [])
+  const reveals = (next: (now: readonly string[]) => string[]) => {
+    if (here !== null) setStored((now) => ({ levelOf: null, ...now, ...here, reveal: next(asIsHere(now)) }))
   }
+  const levelHere = stored !== null && (stored.levelOf === null || isHere(stored.levelOf))
+  const override = (levelHere || !empty ? stored?.override : null) ?? null
+  const reveal: ReadonlySet<string> = new Set(asIsHere(stored))
 ```
 
-- Что делает: `own` отдаёт выбор, только если совпал id Session или id её разговора; `change` записывает в него обоих.
-- Почему здесь: файл назван в «Где в коде»; placeholder значит что-то только в таблице своей Session.
-- Без него: «Send as is» из прежней Session открыл бы в новой другое значение с тем же номером.
+- Что делает: `asIsHere` отдаёт placeholder-ы только той Session, в которой их выбрали; уровень действует в любой, если в поле что-то есть.
+- Почему здесь: критерий Ticket-а разделяет их: текст написан под своим уровнем, а placeholder значит что-то только в таблице своей Session.
+- Без него: «Send as is» прежней Session открыл бы в новой другое значение с тем же номером, а уровень пропал бы, и email ушёл бы модели.
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
-- Риски и пробелы test-ов: Session без единого хода после перезапуска получает другой id, и выбор к ней не возвращается: Node её id не хранит, это файлы Ticket-а 308.
+- Риски и пробелы test-ов: после перезапуска Session без хода «Send as is» не возвращается: значение остаётся скрытым.
 
-## 4. Отправка забирает выбор сразу
+## 4. Новая Session перенимает уровень вместе с текстом
 
-Code: `src/renderer/session/composer/masking-input.ts:227-243` · key lines: 228, 235, 238, 239
+Code: `src/renderer/session/composer/masking-input.ts:195-204` · key lines: 196, 199, 200, 202
+
+```ts
+  useLayoutEffect(() => {
+    const written = wasEmpty.current && !empty
+    wasEmpty.current = empty
+    if (empty || sessionId === null || stored?.override === undefined) return
+    if (written && !levelHere) setStored({ ...stored, override: undefined })
+    else if (stored.levelOf === null || (!levelHere && takenFor.current !== sessionId)) {
+      takenFor.current = sessionId
+      setStored({ ...stored, levelOf: { sessionId, conversation: conversation ?? sessionId } })
+    }
+  }, [empty, sessionId, conversation, stored, levelHere, setStored])
+```
+
+- Что делает: есть что-то в поле — уровень становится уровнем этой Session; текст набран в поле, которое было пустым, — чужой уровень снимается.
+- Почему здесь: по Ticket-у пустое поле начинает по Project-у, а написанный текст хранит свой уровень.
+- Без него: уровень, выбранный в пустом поле, достался бы следующей Session, а стёртый и набранный заново текст терял бы свой.
+- Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
+- Риски и пробелы test-ов: `takenFor` не даёт двум полям с разными Session передавать уровень друг другу без конца; без него test зависает, а не падает.
+
+## 5. Отправка забирает выбор сразу
+
+Code: `src/renderer/session/composer/masking-input.ts:243-262` · key lines: 244, 251, 254, 257
 
 ```ts
     take: () => {
@@ -70,16 +92,19 @@ Code: `src/renderer/session/composer/masking-input.ts:227-243` · key lines: 228
         choice: choice(),
         giveBack: ({ text, files }) => {
           if (text && preview) setPreviewOf(sessionId)
-          // The draft's choices as they were, another Session's too: the message took the whole draft along.
           if (stored === null || !(text || files)) return
           setStored((now) => {
-            // The person chose meanwhile, in another Session than the one of these choices.
-            if (now !== null && now.sessionId !== stored.sessionId && now.conversation !== stored.conversation) return now
-            return { ...stored, override: now?.override ?? stored.override, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] }
+            // The level goes with what is back, whichever Session has the field by now.
+            const level = now?.override === undefined ? { override: override ?? undefined, levelOf: null } : { override: now.override, levelOf: now.levelOf }
+            // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
+            const same = now === null || now.reveal.length === 0 || now.sessionId === stored.sessionId || now.conversation === stored.conversation
+            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
           })
         },
       }
     },
+  }
+}
 ```
 
 - Что делает: снимает выбор до ответа main; при отказе возвращает его тексту или файлам, не трогая выбранное за это время.
@@ -88,7 +113,7 @@ Code: `src/renderer/session/composer/masking-input.ts:227-243` · key lines: 228
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: если в поле уже новый текст, а вернулся файл, уровень файла действует и на этот текст.
 
-## 5. main принимает выбор вопроса и отказывает Linked machine
+## 6. main принимает выбор вопроса и отказывает Linked machine
 
 Code: `src/main/ipc/agent.ts:369-374` · key lines: 372, 373
 
@@ -107,7 +132,7 @@ Code: `src/main/ipc/agent.ts:369-374` · key lines: 372, 373
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: окно Linked machine щита не имеет; отказ проверен вызовом канала через link adapter.
 
-## 6. «Send as is» открывается только агенту
+## 7. «Send as is» открывается только агенту
 
 Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 
@@ -125,28 +150,28 @@ Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: что модель видит placeholder без пояснения, если `/btw` идёт раньше первого сообщения, было и до этого PR.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - Поле Session Node на Canvas щита не имеет и отправляет как раньше.
 - Vendor Orchestrator-а в `SessionView.tsx`: это Ticket 310.
 - Preview для `/btw` по-прежнему показывает текст поля вместе с командой.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- Новые test-ы на прежнем коде — exit 1, красных 12; на новом с `--repeats 9` — exit 0.
+- Новые test-ы на прежнем коде — exit 1, красных 12, и ещё 6 для правила об уровне; на новом с `--repeats 9` — exit 0.
 - 98 файлов test-ов затронутых модулей и тех, кто ими пользуется, — exit 0.
-- 24 mutant-а красные; три сначала выжили, для них добавлены test-ы о неудачной отправке. `pnpm lint`, `pnpm typecheck` — exit 0.
+- 27 mutant-ов этого шага красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему выбор снимается до ответа main, а не после успешной отправки?
 Ответ: иначе всё выбранное за время отправки неотличимо от ушедшего и снялось бы вместе с ним; при отказе выбор возвращается.
-Строки: `src/renderer/session/composer/masking-input.ts:227-243`
+Строки: `src/renderer/session/composer/masking-input.ts:243-262`
 
-### 2. Черновик остался, а на Node теперь другая Session. Почему она не получает «Send as is»?
-Ответ: placeholder значит что-то только в таблице своей Session; в другой под тем же номером может быть другое значение.
-Строки: `src/renderer/session/composer/masking-input.ts:179-187`
+### 2. Черновик перешёл к другой Session. Почему уровень идёт за ним, а «Send as is» нет?
+Ответ: без уровня текст ушёл бы менее скрытым, чем его писали; placeholder же в другой таблице под тем же номером может значить другое.
+Строки: `src/renderer/session/composer/masking-input.ts:182-189`
 
 ### 3. Почему значения для `/btw` открываются с уровнем Off?
 Ответ: вопрос к этому месту уже замаскирован по выбору; уровень Off здесь лишь не даёт добавить строку для модели, которая нужна первому сообщению.

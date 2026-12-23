@@ -154,7 +154,7 @@ describe('the drafts module', () => {
 
   it('the Masking choices of a draft go with its Node, those of a field with no text yet too', async () => {
     const drafts = await import('../../src/renderer/session/drafts')
-    const masking = { sessionId: 's', conversation: 's', reveal: ['‹API_KEY_1›'] }
+    const masking = { sessionId: 's', conversation: 's', levelOf: null, reveal: ['‹API_KEY_1›'] }
     const keys = ['typed', 'empty', 'kept'].map((id) => drafts.draftKey('chat', 'p1', id))
     const [typed, , kept] = keys as [string, string, string]
     drafts.keepDraft(typed, 'text')
@@ -179,7 +179,7 @@ describe('the drafts module', () => {
     })
     try {
       drafts.keepDraft(key, 'a text under a level')
-      drafts.keepDraftMasking(key, { sessionId: 's', conversation: 's', override: { level: 'allPersonal', mode: 'mask' }, reveal: [] })
+      drafts.keepDraftMasking(key, { sessionId: 's', conversation: 's', override: { level: 'allPersonal', mode: 'mask' }, levelOf: null, reveal: [] })
       drafts.flushDrafts()
     } finally {
       setItem.mockRestore()

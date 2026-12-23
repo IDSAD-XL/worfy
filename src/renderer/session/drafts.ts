@@ -27,8 +27,9 @@ import { isArchived, type Layout } from '../../shared/layout/types'
 // - The person's Masking choices for the message (worfy-polish ticket 309: the shield's level, the placeholders sent as
 //   is; composer/masking-input.ts) live with its draft, under the same key: every field of the key shows them, a send
 //   and a Node that goes take them along, and the storage has them while it has the text. They hold a level and
-//   placeholders, never a real value, and the Session they were made in: Send as is means something only by its table,
-//   so another Session on the Node has the draft without them. A Session that gets another id keeps them
+//   placeholders, never a real value. The level goes with the draft to whichever Session the Node has next: the text was
+//   written under it. Send as is means something only by the table of the Session it was made in, so it is kept with
+//   that Session (`sessionId`, `conversation`) and another one has none of it. A Session that gets another id keeps both
 //   (draftMaskingRenamed). Once the last field of a key goes with no text in it, they go too: there is no draft to
 //   come back to. A stored choice that does not read by the schema is no choice.
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
@@ -53,11 +54,15 @@ export function draftKey(field: DraftField, projectId: string, nodeId: string): 
   return `${field}:${projectId}/${nodeId}`
 }
 
+/** A Session by its id of then, and by its conversation (the SDK session id), which outlives the id over a restart. */
+const draftSessionSchema = z.object({ sessionId: z.string().min(1), conversation: z.string().min(1) })
+export type DraftSession = z.output<typeof draftSessionSchema>
+
 /**
- * The Masking choices of a draft and what they were made in: the Session by its id of then, and its conversation (the
- * SDK session id), which outlives the id over a restart. A field of either has them.
+ * The Masking choices of a draft: its own Session is the one of `reveal` (Send as is). `levelOf`: the Session the level
+ * (`override`) counts in while the field is empty; null: whichever has the draft.
  */
-const draftMaskingSchema = z.object({ sessionId: z.string().min(1), conversation: z.string().min(1), ...messageMaskingSchema.shape })
+const draftMaskingSchema = z.object({ ...draftSessionSchema.shape, ...messageMaskingSchema.shape, levelOf: draftSessionSchema.nullable().default(null) })
 export type DraftMasking = z.output<typeof draftMaskingSchema>
 
 /** Every draft known to this window, by key; read from the storage once, at first use. */
@@ -170,8 +175,10 @@ export function keepDraftMasking(key: string, masking: DraftMasking | null): voi
  */
 export function draftMaskingRenamed(from: string, to: string): void {
   known()
+  const was = (session: DraftSession | null) => session !== null && (session.sessionId === from || session.conversation === from)
+  const now: DraftSession = { sessionId: from, conversation: to }
   for (const [key, masking] of [...maskings]) {
-    if (masking.sessionId === from || masking.conversation === from) keepDraftMasking(key, { ...masking, sessionId: from, conversation: to })
+    if (was(masking) || was(masking.levelOf)) keepDraftMasking(key, { ...masking, ...(was(masking) ? now : {}), levelOf: was(masking.levelOf) ? now : masking.levelOf })
   }
 }
 
