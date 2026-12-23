@@ -43,7 +43,7 @@
 // (`agent.maskPiece`), reads the table and the Project's Masking (`agent.maskingInput`), puts a value on the own word
 // list (`agent.maskAlways`) and shows the text as the driver gets it (`agent.maskPreview`); every one is `local`, as the
 // real values they carry. `agent.send` takes the field's choices — the shield's level and the placeholders sent as is —
-// from a window of this Machine only.
+// from a window of this Machine only, and so does `agent.sideQuestion` (worfy-polish ticket 309).
 //
 // worfy-prompt-privacy ticket 07: a long paste opens the review sheet, which asks main what the paste holds
 // (`agent.maskReview`, `local` too) and pastes by the categories it chose with `agent.maskPaste`.
@@ -125,7 +125,13 @@ export const agentSend = invokeChannel(
  */
 export const agentSideQuestion = invokeChannel(
   'agent.sideQuestion',
-  z.object({ sessionId, id: z.string().min(1).max(100), question: z.string().max(MAX_SIDE_QUESTION) }),
+  z.object({
+    sessionId,
+    id: z.string().min(1).max(100),
+    question: z.string().max(MAX_SIDE_QUESTION),
+    /** The input field's Masking choices, as agent.send takes them; only a window of this Machine sends them. */
+    masking: messageMaskingSchema.optional(),
+  }),
   z.object({ refused: z.string().nullable() }),
   'project',
   'write',

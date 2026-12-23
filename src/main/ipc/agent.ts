@@ -366,9 +366,11 @@ export function agentHandlers(
       lastSend.set(session, sent)
       return sent.then(() => undefined)
     }),
-    defineHandler(agentSideQuestion, ({ sessionId, id, question }) => {
+    defineHandler(agentSideQuestion, ({ sessionId, id, question, masking: choice }, { event }) => {
       const session = registry().get(sessionId)
-      const asked = session.askAside(question)
+      // As agent.send: a Linked machine opens no value of the table and chooses no level.
+      if (choice !== undefined && isRemoteCall(event)) throw new Error(MASKING_STAYS_HERE)
+      const asked = session.askAside(question, choice)
       if ('refused' in asked) return { refused: asked.refused }
       // Under the Session's id of then: it may have changed meanwhile, as for its events.
       void asked.reply.then((reply) => {

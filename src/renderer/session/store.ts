@@ -66,6 +66,7 @@ import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
+import { draftMaskingRenamed } from './drafts'
 import { sideQuestionsRenamed } from './side-questions'
 import { toolsHiddenRenamed } from './transcript-view'
 
@@ -475,6 +476,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
     toolsHiddenRenamed(event.from, sessionId)
     // So do the side questions asked of it (worfy-polish ticket 181).
     sideQuestionsRenamed(event.from, sessionId)
+    // And the Masking choices of a message not sent yet (worfy-polish ticket 309).
+    draftMaskingRenamed(event.from, sessionId)
     useSessionLogs.setState(({ logs }) => {
       const from = logs[event.from]
       if (from === undefined) return { logs }

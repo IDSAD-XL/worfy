@@ -23,6 +23,8 @@ let view: OrchestratorView
 const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, (payload: unknown) => void>()
 let sideQuestion: () => unknown
+/** What main answers of the Session's Masking; null: it has none, and the field no shield. */
+let maskingInput: unknown
 
 beforeEach(() => {
   vi.resetModules()
@@ -31,6 +33,7 @@ beforeEach(() => {
   asked.length = 0
   handlers.clear()
   sideQuestion = () => ({ ok: true, value: { refused: null } })
+  maskingInput = null
   const answers: Record<string, unknown> = {
     'orchestrator.view': { view },
     'orchestrator.open': view,
@@ -43,6 +46,7 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
       if (channel === 'agent.sideQuestion') return Promise.resolve(sideQuestion())
+      if (channel === 'agent.maskingInput' && maskingInput !== null) return Promise.resolve({ ok: true, value: maskingInput })
       return Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
@@ -120,6 +124,48 @@ describe('/btw in the input field of the Session view', () => {
     expect(screen.queryByTestId('transcript-text')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: DISMISS }))
     expect(screen.queryByTestId('side-question')).toBeNull()
+  })
+
+  it("carries the shield's choice for the message, and gives it back with a refused question (worfy-polish ticket 309)", async () => {
+    maskingInput = { settings: { level: 'secrets', mode: 'mask' }, values: {} }
+    const field = await mount()
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId('masking-shield'))
+    })
+    const menu = await screen.findByTestId('masking-menu')
+    await act(async () => {
+      fireEvent.change(within(menu).getByRole('slider', { name: 'Masking level' }), { target: { value: '2' } })
+    })
+    const masking = { override: { level: 'secretsContacts', mode: 'mask' }, reveal: [] }
+    sideQuestion = () => ({ ok: true, value: { refused: 'no' } })
+    await type(field, '/btw who is anna.made-up@example.com')
+    expect(sides()).toEqual([expect.objectContaining({ question: 'who is anna.made-up@example.com', masking })])
+    expect(field.value).toBe('/btw who is anna.made-up@example.com')
+    sideQuestion = () => ({ ok: true, value: { refused: null } })
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    expect(sides()[1]).toMatchObject({ masking })
+    // The next question goes by the Project's settings.
+    await type(field, '/btw and who else')
+    expect(sides()[2]).not.toHaveProperty('masking')
+  })
+
+  it('a draft and its choice from before a restart go to the Session resumed under a temporary id (worfy-polish ticket 309)', async () => {
+    maskingInput = { settings: { level: 'secrets', mode: 'mask' }, values: {} }
+    const masking = { override: { level: 'secretsContacts', mode: 'mask' }, reveal: ['‹API_KEY_1›'] }
+    localStorage.setItem('worfy.draft:chat:alpha/orch', '/btw is ‹API_KEY_1› of anna.made-up@example.com')
+    localStorage.setItem('worfy.draftMasking:chat:alpha/orch', JSON.stringify({ sessionId: 'live-1', conversation: 'live-1', ...masking }))
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    const orch = { ...node('orch'), kind: 'orchestrator', data: { sessionId: 'live-1' } } as LayoutNode
+    act(() => acceptLayoutState({ projectId: 'alpha', layout: layout(orch), revision: 1 }))
+    const field = await mount()
+    await become({ sessionId: 'pending-9' })
+    await screen.findByTestId('masking-shield')
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    expect(sides()).toEqual([expect.objectContaining({ sessionId: 'pending-9', masking })])
   })
 
   it('a refusal of main brings the text back into the field, its draft too, and leaves no question over it', async () => {

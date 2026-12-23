@@ -1,4 +1,6 @@
 import { useCallback, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
+import { z } from 'zod'
+import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { isArchived, type Layout } from '../../shared/layout/types'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
@@ -22,10 +24,19 @@ import { isArchived, type Layout } from '../../shared/layout/types'
 // - Sending clears the draft at once (clearDraft). A Node that leaves the Layout (Delete, to the
 //   trash) or that the archive takes (`archived`) takes its drafts along (dropGoneDrafts, called by
 //   canvas/useLayout.ts for every Layout it takes).
+// - The person's Masking choices for the message (worfy-polish ticket 309: the shield's level, the placeholders sent as
+//   is; composer/masking-input.ts) live with its draft, under the same key: every field of the key shows them, a send
+//   and a Node that goes take them along, and the storage has them while it has the text. They hold a level and
+//   placeholders, never a real value. The level goes with the draft to whichever Session the Node has next: the text was
+//   written under it. Send as is means something only by the table of the Session it was made in, so it is kept with
+//   that Session (`sessionId`, `conversation`) and another one has none of it. A Session that gets another id keeps both
+//   (draftMaskingRenamed). Once the last field of a key goes with no text in it, they go too: there is no draft to
+//   come back to. A stored choice that does not read by the schema is no choice.
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
 //   window alone, for as long as it is open. Another window sees a draft the next time its field opens.
 
 const PREFIX = 'worfy.draft:'
+const MASKING_PREFIX = 'worfy.draftMasking:'
 
 /** The most characters a draft keeps in the storage (about 100 kB of text). */
 export const DRAFT_LIMIT = 100_000
@@ -43,13 +54,35 @@ export function draftKey(field: DraftField, projectId: string, nodeId: string): 
   return `${field}:${projectId}/${nodeId}`
 }
 
+/** A Session by its id of then, and by its conversation (the SDK session id), which outlives the id over a restart. */
+const draftSessionSchema = z.object({ sessionId: z.string().min(1), conversation: z.string().min(1) })
+export type DraftSession = z.output<typeof draftSessionSchema>
+
+/**
+ * The Masking choices of a draft: its own Session is the one of `reveal` (Send as is). `levelOf`: the Session the level
+ * (`override`) counts in while the field is empty; null: whichever has the draft.
+ */
+const draftMaskingSchema = z.object({ ...draftSessionSchema.shape, ...messageMaskingSchema.shape, levelOf: draftSessionSchema.nullable().default(null) })
+export type DraftMasking = z.output<typeof draftMaskingSchema>
+
 /** Every draft known to this window, by key; read from the storage once, at first use. */
 let drafts: Map<string, string> | null = null
+/** The Masking choices of the drafts, by key; read with them. A field with no text yet may have them in memory alone. */
+const maskings = new Map<string, DraftMasking>()
 /** The keys whose storage is behind their draft in memory. */
 const pending = new Set<string>()
 /** The fields shown now, by key: each is told when its draft changes. */
 const listeners = new Map<string, Set<() => void>>()
 let timer: ReturnType<typeof setTimeout> | null = null
+
+/** A stored choice; null for one that does not read: another version wrote it, or it is damaged. */
+function parsedMasking(stored: string | null): DraftMasking | null {
+  try {
+    return stored === null ? null : (draftMaskingSchema.safeParse(JSON.parse(stored)).data ?? null)
+  } catch {
+    return null
+  }
+}
 
 function known(): Map<string, string> {
   if (drafts !== null) return drafts
@@ -60,7 +93,11 @@ function known(): Map<string, string> {
       const name = storage.key(index)
       if (!name?.startsWith(PREFIX)) continue
       const text = storage.getItem(name)
-      if (text !== null && text !== '') drafts.set(name.slice(PREFIX.length), text)
+      if (text === null || text === '') continue
+      const key = name.slice(PREFIX.length)
+      drafts.set(key, text)
+      const masking = parsedMasking(storage.getItem(MASKING_PREFIX + key))
+      if (masking !== null) maskings.set(key, masking)
     }
   } catch {
     // An unreadable storage holds no draft.
@@ -73,11 +110,23 @@ function notify(key: string): void {
   for (const listener of [...(listeners.get(key) ?? [])]) listener()
 }
 
-/** Writes one key's draft as memory has it now: the text cut to DRAFT_LIMIT, or no entry for an empty one. */
+/** A key's draft changed in memory: the storage is written after DRAFT_DELAY_MS, and its fields are told. */
+function changed(key: string): void {
+  pending.add(key)
+  if (timer !== null) clearTimeout(timer)
+  timer = setTimeout(flushDrafts, DRAFT_DELAY_MS)
+  notify(key)
+}
+
+/** Writes one key's draft as memory has it now: the text cut to DRAFT_LIMIT and its Masking choices, or no entry for an empty one. */
 function store(key: string): void {
   pending.delete(key)
   const text = known().get(key) ?? ''
+  const masking = text === '' ? undefined : maskings.get(key)
   try {
+    // The choices first: a storage too full for them keeps no newer text without them.
+    if (masking === undefined) globalThis.localStorage.removeItem(MASKING_PREFIX + key)
+    else globalThis.localStorage.setItem(MASKING_PREFIX + key, JSON.stringify(masking))
     if (text === '') globalThis.localStorage.removeItem(PREFIX + key)
     else globalThis.localStorage.setItem(PREFIX + key, text.slice(0, DRAFT_LIMIT))
   } catch (error) {
@@ -103,15 +152,40 @@ export function keepDraft(key: string, text: string): void {
   if ((map.get(key) ?? '') === text) return
   if (text === '') map.delete(key)
   else map.set(key, text)
-  pending.add(key)
-  if (timer !== null) clearTimeout(timer)
-  timer = setTimeout(flushDrafts, DRAFT_DELAY_MS)
-  notify(key)
+  changed(key)
 }
 
-/** Forgets a field's draft, in memory and in the storage, now: the message was sent. */
+/** The Masking choices of a field's draft; null when the person made none. */
+export function readDraftMasking(key: string): DraftMasking | null {
+  known()
+  return maskings.get(key) ?? null
+}
+
+/** Keeps the Masking choices of a field's draft as keepDraft keeps its text; null, or none in them: no choices. */
+export function keepDraftMasking(key: string, masking: DraftMasking | null): void {
+  if (readDraftMasking(key) === masking) return
+  if (masking === null || (masking.override === undefined && masking.reveal.length === 0)) maskings.delete(key)
+  else maskings.set(key, masking)
+  changed(key)
+}
+
+/**
+ * The Session `from` goes on under the id `to` with the same table (main keeps it): the choices made in it go along. The
+ * id of before stays beside the new one, since a view may still have it.
+ */
+export function draftMaskingRenamed(from: string, to: string): void {
+  known()
+  const was = (session: DraftSession | null) => session !== null && (session.sessionId === from || session.conversation === from)
+  const now: DraftSession = { sessionId: from, conversation: to }
+  for (const [key, masking] of [...maskings]) {
+    if (was(masking) || was(masking.levelOf)) keepDraftMasking(key, { ...masking, ...(was(masking) ? now : {}), levelOf: was(masking.levelOf) ? now : masking.levelOf })
+  }
+}
+
+/** Forgets a field's draft and its Masking choices, in memory and in the storage, now: the message was sent. */
 export function clearDraft(key: string): void {
-  const had = known().delete(key)
+  const hadText = known().delete(key)
+  const had = maskings.delete(key) || hadText
   store(key)
   if (had) notify(key)
 }
@@ -122,12 +196,12 @@ export function clearDraft(key: string): void {
  * window has not seen in a Layout yet.
  */
 export function dropGoneDrafts(projectId: string, before: Layout | undefined, after: Layout): void {
-  const map = known()
-  if (map.size === 0) return
+  const keys = new Set([...known().keys(), ...maskings.keys()])
+  if (keys.size === 0) return
   const now = new Map(after.nodes.map((node) => [node.id, node]))
   const had = new Set(before?.nodes.map((node) => node.id) ?? [])
   const prefixes = FIELDS.map((field) => draftKey(field, projectId, ''))
-  for (const key of [...map.keys()]) {
+  for (const key of keys) {
     const prefix = prefixes.find((each) => key.startsWith(each))
     if (prefix === undefined) continue
     const nodeId = key.slice(prefix.length)
@@ -136,13 +210,9 @@ export function dropGoneDrafts(projectId: string, before: Layout | undefined, af
   }
 }
 
-/**
- * A field's text kept as its draft under `key` (none: a plain state). Opens with the draft there is,
- * and keeps every change. A new key shows its own draft. Every field under one key shows the same
- * text: the draft in memory, not a copy of it.
- */
-export function useDraft(key: string | undefined): [string, Dispatch<SetStateAction<string>>] {
-  const [plain, setPlain] = useState('')
+/** What a field keeps under `key` (none: a plain state), read and changed by `read` and `keep`; `none` for nothing. */
+function useKept<T>(key: string | undefined, none: T, read: (key: string) => T, keep: (key: string, value: T) => void): [T, Dispatch<SetStateAction<T>>] {
+  const [plain, setPlain] = useState(none)
   const subscribe = useCallback(
     (listener: () => void) => {
       if (key === undefined) return () => undefined
@@ -150,20 +220,37 @@ export function useDraft(key: string | undefined): [string, Dispatch<SetStateAct
       listeners.set(key, shown.add(listener))
       return () => {
         shown.delete(listener)
-        if (shown.size === 0) listeners.delete(key)
+        if (shown.size > 0) return
+        listeners.delete(key)
+        // The last field went with no text in it: choices of no draft.
+        if (readDraft(key) === '') maskings.delete(key)
       }
     },
     [key],
   )
-  const kept = useSyncExternalStore(subscribe, () => (key === undefined ? '' : readDraft(key)))
-  const setText = useCallback(
-    (next: SetStateAction<string>) => {
+  const kept = useSyncExternalStore(subscribe, () => (key === undefined ? none : read(key)))
+  const set = useCallback(
+    (next: SetStateAction<T>) => {
       if (key === undefined) setPlain(next)
-      else keepDraft(key, typeof next === 'function' ? next(readDraft(key)) : next)
+      else keep(key, typeof next === 'function' ? (next as (now: T) => T)(read(key)) : next)
     },
-    [key],
+    [key, read, keep],
   )
-  return [key === undefined ? plain : kept, setText]
+  return [key === undefined ? plain : kept, set]
+}
+
+/**
+ * A field's text kept as its draft under `key` (none: a plain state). Opens with the draft there is,
+ * and keeps every change. A new key shows its own draft. Every field under one key shows the same
+ * text: the draft in memory, not a copy of it.
+ */
+export function useDraft(key: string | undefined): [string, Dispatch<SetStateAction<string>>] {
+  return useKept(key, '', readDraft, keepDraft)
+}
+
+/** The Masking choices of the draft under `key`, kept and shared as its text is (useDraft). */
+export function useDraftMasking(key: string | undefined): [DraftMasking | null, Dispatch<SetStateAction<DraftMasking | null>>] {
+  return useKept<DraftMasking | null>(key, null, readDraftMasking, keepDraftMasking)
 }
 
 // A quit or a reload goes before the timer fires: the drafts are written as the page goes.

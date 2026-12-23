@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
-import { enabledCategories, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
+import { CATEGORIES, enabledCategories, LEVELS, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
-import { invoke } from '../../ipc'
+import { invoke, showSubscribeError, subscribe } from '../../ipc'
+import { draftKey, useDraftMasking, type DraftMasking, type DraftSession } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
 // choices the person made for this message, and the placeholders of the field's text. Kept apart from Masking.tsx,
-// which holds components only.
+// which holds components only. The choices live with the message's draft (drafts.ts, worfy-polish ticket 309): they come
+// back with it and go with it, and a send takes them out at once, so what the person chooses while it is on its way is
+// the next message's. The level is the draft's, whichever Session the Node has now; Send as is counts in the Session it
+// was made in alone, by whose table a placeholder has its value.
 
 export const LEVEL_LABELS: Readonly<Record<MaskingLevel, string>> = {
   off: 'Off',
@@ -123,8 +127,20 @@ export interface InputMasking {
   setPreview(on: boolean): void
   /** The choices `agent.send` takes with this message; none when there are none. */
   choice(): MessageMaskingChoice | undefined
-  /** After a send: the Project's settings again, nothing sent as is, no preview. */
-  reset(): void
+  /** The message goes: takes its choices out of the field, which goes by the Project's settings again, with no preview. */
+  take(): TakenChoice
+}
+
+/** The choices of a message on its way. */
+export interface TakenChoice {
+  choice: MessageMaskingChoice | undefined
+  /**
+   * The message was not sent, and its text, its files or both are back in the field: so are its choices, and with
+   * neither back none are. When something `stands` in the field by then, or a level was chosen in it meanwhile, the level
+   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back with
+   * the text alone, since the next message's text did not ask for it.
+   */
+  giveBack(back: { text: boolean; files: boolean; stands: boolean }): void
 }
 
 /** What main answered for a Session. */
@@ -135,21 +151,80 @@ interface Answer {
   values: Record<string, string>
 }
 
-/** The person's choices for the message of a Session's field. */
-interface Choices {
-  sessionId: string | null
-  override: ProjectMasking | null
-  reveal: ReadonlySet<string>
-  preview: boolean
+/** What stands in the field: a text, files. */
+export interface FieldContent {
+  text: boolean
+  files: boolean
 }
 
-const noChoices = (sessionId: string | null): Choices => ({ sessionId, override: null, reveal: new Set(), preview: false })
+/** The categories `masking` hides: none in Detect only, which leaves the text as it is. */
+function hidden({ level, categories, mode }: ProjectMasking): ReadonlySet<MaskingCategory> {
+  return mode === 'detect' ? new Set() : enabledCategories(level, categories)
+}
 
-/** The Masking of the input field of Session `sessionId`; another Session starts over. */
-export function useInputMasking(sessionId: string | null): InputMasking {
+/** Masking by exactly `categories`, named by the highest level they cover, with the others turned on over it. */
+function byLevel(categories: ReadonlySet<MaskingCategory>): ProjectMasking {
+  const level = LEVELS.findLast((each) => [...enabledCategories(each)].every((category) => categories.has(category))) ?? 'off'
+  const over = [...categories].filter((category) => !enabledCategories(level).has(category))
+  return { level, ...(over.length === 0 ? {} : { categories: Object.fromEntries(over.map((category) => [category, true])) }), mode: 'mask' }
+}
+
+/**
+ * The level that hides what `now` or `back` hides, each the Project's when none was chosen: one of the two when it does
+ * alone. `project` null: main has not told it, so it counts as the strictest, and a level that hides something is not
+ * left to it either.
+ */
+function hidingBoth(now: ProjectMasking | undefined, back: ProjectMasking | undefined, project: ProjectMasking | null): ProjectMasking | undefined {
+  const everything = byLevel(new Set(CATEGORIES))
+  const [byNow, byBack] = [hidden(now ?? project ?? everything), hidden(back ?? project ?? everything)]
+  if (project === null && (now === undefined) !== (back === undefined)) return Math.min(byNow.size, byBack.size) === 0 ? undefined : everything
+  const both = new Set([...byNow, ...byBack])
+  if (both.size === byNow.size) return now
+  return both.size === byBack.size ? back : byLevel(both)
+}
+
+const sameSession = (one: DraftSession, other: DraftSession): boolean => one.sessionId === other.sessionId || one.conversation === other.conversation
+
+/** The level of the field, and whose it is while the field is empty, once a message that was not sent is back in it. */
+function levelBack({ now, back, chosenIn, text, standing, here, project }: {
+  /** The choices of the field now. */
+  now: DraftMasking | null
+  /** The level the message went at; none: the Project's. It was chosen in the Session `chosenIn`. */
+  back: ProjectMasking | undefined
+  chosenIn: DraftSession | null
+  /** The message's text is back, not its files alone. */
+  text: boolean
+  /** Something stood in the field already, in the Session `here`. */
+  standing: boolean
+  here: DraftSession | null
+  project: ProjectMasking | null
+}): Pick<DraftMasking, 'override' | 'levelOf'> {
+  const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
+  // Chosen meanwhile in the empty field, for a Session that still has it: for the next message, not for this one.
+  const meanwhile = chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))
+  if (standing || meanwhile) {
+    const override = hidingBoth(chosen.override, back, project)
+    return override === chosen.override ? chosen : { override, levelOf: standing || text ? null : chosenIn }
+  }
+  // A text takes its level to whichever Session has the draft; files alone leave it with the one it was chosen in.
+  return { override: back, levelOf: text ? null : chosenIn }
+}
+
+/** The fields shown now with a file in them, by draft: a file is its field's alone, so the draft does not tell of it. */
+const withFiles = new Map<string, Set<object>>()
+
+/**
+ * The Masking of the input field of Session `sessionId` and its conversation (the SDK session id); the choices are of
+ * the draft under `draft` (drafts.ts). Another Session takes the level over with what stands in the field (`content`); an
+ * empty one starts by the Project's settings.
+ */
+export function useInputMasking(sessionId: string | null, conversation: string | null, draft: string | undefined, content: FieldContent): InputMasking {
+  const empty = !content.text && !content.files
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asked, setAsked] = useState(0)
-  const [stored, setChoices] = useState<Choices>(() => noChoices(sessionId))
+  const [stored, setStored] = useDraftMasking(draft)
+  // The Session whose message is previewed.
+  const [previewOf, setPreviewOf] = useState<string | null>(null)
 
   useEffect(() => {
     if (sessionId === null) return
@@ -167,28 +242,82 @@ export function useInputMasking(sessionId: string | null): InputMasking {
   const mine = answer !== null && answer.sessionId === sessionId ? answer : null
   const ready = mine?.ok === true
   const project = mine?.project ?? null
-  const choices = stored.sessionId === sessionId ? stored : noChoices(sessionId)
-  const change = (next: Partial<Choices>) => setChoices((now) => ({ ...(now.sessionId === sessionId ? now : noChoices(sessionId)), ...next }))
-  const { override, reveal } = choices
+  const here: DraftSession | null = sessionId === null ? null : { sessionId, conversation: conversation ?? sessionId }
+  const isHere = (session: DraftSession) => session.sessionId === sessionId || session.conversation === conversation
+  /** The placeholders sent as is, when they are of this Session: one of another table may stand for another value here. */
+  const asIsHere = (now: DraftMasking | null): readonly string[] => (now !== null && isHere(now) ? now.reveal : [])
+  const reveals = (next: (now: readonly string[]) => string[]) => {
+    if (here !== null) setStored((now) => ({ levelOf: null, ...now, ...here, reveal: next(asIsHere(now)) }))
+  }
+  const levelHere = stored !== null && (stored.levelOf === null || isHere(stored.levelOf))
+  const override = (levelHere || !empty ? stored?.override : null) ?? null
+  const reveal: ReadonlySet<string> = new Set(asIsHere(stored))
+  // What a send that failed goes by once it is answered: the Session then, and the last Masking main told of its
+  // Project; null: none yet.
+  const hereNow = useRef(here)
+  const projectNow = useRef<ProjectMasking | null>(null)
+  useLayoutEffect(() => {
+    hereNow.current = sessionId === null ? null : { sessionId, conversation: conversation ?? sessionId }
+  }, [sessionId, conversation])
+  useLayoutEffect(() => {
+    if (ready) projectNow.current = project ?? MASKING_OFF
+  }, [ready, project])
+  // The Project's settings were saved: the next message goes by the new ones, so the shield shows them.
+  const running = sessionId !== null
+  useEffect(() => {
+    if (!running) return
+    try {
+      return subscribe('projects.settings.changed', ({ id, settings }) => {
+        if (settings.masking !== undefined && draft?.startsWith(draftKey('chat', id, '')) === true) projectNow.current = settings.masking
+        setAsked((count) => count + 1)
+      })
+    } catch (error) {
+      showSubscribeError('projects.settings.changed', error)
+    }
+  }, [running, draft])
+  const field = useRef({})
+  useLayoutEffect(() => {
+    if (draft === undefined || !content.files) return
+    const [me, those] = [field.current, withFiles.get(draft) ?? new Set<object>()]
+    withFiles.set(draft, those.add(me))
+    return () => {
+      those.delete(me)
+      if (those.size === 0) withFiles.delete(draft)
+    }
+  }, [draft, content.files])
+  // What another Session's level was chosen for is in the field: the level is this Session's from now on, so emptying
+  // the text by hand keeps it, as it does there. Written into a field that was empty, the text is not that level's.
+  const wasEmpty = useRef(false)
+  // The files of a send that failed are on their way back into the field: not written there, they have their level.
+  const comingBack = useRef(false)
+  // The Session it was taken over for last: once each, so two fields of one draft never take it from each other in turn.
+  const takenFor = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const written = wasEmpty.current && !empty && !comingBack.current
+    wasEmpty.current = empty
+    if (!empty) comingBack.current = false
+    if (empty || sessionId === null || stored?.override === undefined) return
+    if (written && !levelHere) setStored({ ...stored, override: undefined })
+    else if (stored.levelOf === null || (!levelHere && takenFor.current !== sessionId)) {
+      takenFor.current = sessionId
+      setStored({ ...stored, levelOf: { sessionId, conversation: conversation ?? sessionId } })
+    }
+  }, [empty, sessionId, conversation, stored, levelHere, setStored])
+  const preview = previewOf !== null && previewOf === sessionId
+  const choice = (): MessageMaskingChoice | undefined => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] })
 
   return {
     ready,
     project,
     current: override ?? project ?? MASKING_OFF,
     overridden: override !== null,
-    choose: (next) => change({ override: next }),
-    reveal,
-    toggleReveal: (placeholder) => {
-      const next = new Set(reveal)
-      if (!next.delete(placeholder)) next.add(placeholder)
-      change({ reveal: next })
+    choose: (next) => {
+      if (here !== null) setStored((now) => ({ ...here, reveal: [], ...now, override: next, levelOf: here }))
     },
+    reveal,
+    toggleReveal: (placeholder) => reveals((now) => (now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder])),
     values: mine?.values ?? {},
-    keepAsIs: (placeholders) =>
-      setChoices((now) => {
-        const mineNow = now.sessionId === sessionId ? now : noChoices(sessionId)
-        return { ...mineNow, reveal: new Set([...mineNow.reveal, ...placeholders]) }
-      }),
+    keepAsIs: (placeholders) => reveals((now) => [...new Set([...now, ...placeholders])]),
     paste: async (text, by) => {
       if (sessionId === null || !ready) return text
       const settings = by ?? override
@@ -209,22 +338,43 @@ export function useInputMasking(sessionId: string | null): InputMasking {
       const result = await invoke('agent.maskAlways', { sessionId, placeholder })
       return result.ok ? null : result.error
     },
-    preview: choices.preview,
-    setPreview: (on) => change({ preview: on }),
-    choice: () => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] }),
-    reset: () => setChoices(noChoices(sessionId)),
+    preview,
+    setPreview: (on) => setPreviewOf(on ? sessionId : null),
+    choice,
+    take: () => {
+      setStored(null)
+      setPreviewOf(null)
+      return {
+        choice: choice(),
+        giveBack: ({ text, files, stands }) => {
+          if (text && preview) setPreviewOf(sessionId)
+          if (!text && !files) return
+          comingBack.current = files && !stands
+          const [hereThen, byProject] = [hereNow.current, projectNow.current]
+          const standing = stands || (draft !== undefined && withFiles.has(draft))
+          setStored((now) => {
+            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereThen, project: byProject })
+            if (stored === null) return now === null ? null : { ...now, ...level }
+            // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
+            const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
+            return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
+          })
+        },
+      }
+    },
   }
 }
 
 /** The text of the field as the driver would get it with the field's choices, read from main while the preview is on. */
 export function useMaskingPreview(sessionId: string | null, text: string, masking: InputMasking): string | null {
   const on = masking.preview && masking.ready && sessionId !== null
-  // The Session, the text and the choices in one string: the preview is asked again when one of them changes.
-  const key = JSON.stringify([sessionId, text, masking.choice() ?? null])
+  // The Session, the text, the choices and the Project's settings in one string: the preview is asked again when one of
+  // them changes.
+  const key = JSON.stringify([sessionId, text, masking.choice() ?? null, masking.project])
   const [shown, setShown] = useState<{ key: string; text: string } | null>(null)
   useEffect(() => {
     if (!on) return
-    const [id, body, choice] = JSON.parse(key) as [string, string, MessageMaskingChoice | null]
+    const [id, body, choice] = JSON.parse(key) as [string, string, MessageMaskingChoice | null, ProjectMasking | null]
     let gone = false
     void invoke('agent.maskPreview', { sessionId: id, text: body, ...(choice === null ? {} : { masking: choice }) }).then((result) => {
       if (!gone) setShown({ key, text: result.ok ? result.value.text : `The preview could not be made: ${result.error}` })

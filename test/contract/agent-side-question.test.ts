@@ -1,6 +1,7 @@
 // A side question (`/btw`) through `agent.sideQuestion` (worfy-polish ticket 181), on the fake agent with
 // askSideQuestion() of the SDK's query added: the answer comes as `agent.sideAnswer`, nothing of it reaches the
 // main conversation (no message to the agent, no event of the Session), and each Session that takes none says why.
+// It is masked as a message is, by the choice of the input field when it carries one (worfy-polish ticket 309).
 // The request on the wire of the real SDK: test/contract/side-question-sdk.test.ts.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,9 +9,11 @@ import { join, resolve } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
+import { MODEL_LINE, type SessionMasking } from '../../src/main/agent/session/masking'
 import { SessionRegistry, type QueryFactory } from '../../src/main/agent/session'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import { MaskingStore } from '../../src/main/masking/store'
 import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
 import type { AgentEventEnvelope } from '../../src/shared/agent/events'
 import { NOT_RUNNING, NO_SIDE_QUESTIONS, SIDE_QUESTION_ELSEWHERE, SIDE_QUESTION_EMPTY } from '../../src/shared/agent/side-question'
@@ -51,13 +54,13 @@ function withSideQuestions(factory: QueryFactory, ask: (question: string) => Pro
   return async (request) => Object.assign(await factory(request), { askSideQuestion: ask })
 }
 
-async function harness(options: { ask?: ((question: string) => Promise<unknown>) | null; script?: string; codex?: SessionPart } = {}) {
+async function harness(options: { ask?: ((question: string) => Promise<unknown>) | null; script?: string; codex?: SessionPart; masking?: SessionMasking } = {}) {
   const calls: FakeCall[] = []
   const asked: string[] = []
   const fake = fakeQueryFactory({ scriptsDir: SCRIPTS, script: options.script ?? 'message-input', record: (call) => calls.push(call) })
   const ask = options.ask === undefined ? () => Promise.resolve({ response: 'It is the parser.', synthetic: false }) : options.ask
   const factory = ask === null ? fake : withSideQuestions(fake, (question) => (asked.push(question), ask(question)))
-  const registry = new SessionRegistry(options.codex ?? factory)
+  const registry = new SessionRegistry(options.codex ?? factory, undefined, undefined, {}, null, options.masking)
   registries.push(registry)
   const inputs: string[] = []
   registry.observeInput((_session, what) => inputs.push(what))
@@ -206,6 +209,39 @@ describe('agent.sideQuestion', () => {
     const h = await harness({ codex: { start: () => Promise.resolve(handle), resume: () => Promise.resolve(handle) } })
     const session = await h.start()
     await vi.waitFor(async () => expect(await h.question(session.id, 'q')).toEqual({ refused: NO_SIDE_QUESTIONS }))
+  })
+})
+
+describe("the input field's Masking choice of a side question (worfy-polish ticket 309)", () => {
+  /** A GitHub token of the right shape, made up and put together here. */
+  const KEY = `gh${'p'}_${'q7W8e9R0'.repeat(5).slice(0, 36)}`
+  const EMAIL = 'anna.made-up@example.com'
+  const masked = () => {
+    const store = new MaskingStore(join(cwd, 'store.json'))
+    return { store, masking: { settings: () => ({ level: 'secrets' as const }), store, copiesDir: join(cwd, 'masked') } }
+  }
+
+  it("asks by the level of the shield, not the Project's, and the next one by the Project's again", async () => {
+    const h = await harness({ masking: masked().masking })
+    const session = await h.start()
+    const ask = (question: string, masking?: unknown) => h.ok('agent.sideQuestion', { sessionId: session.id, id: 'q', question, ...(masking === undefined ? {} : { masking }) })
+    await ask(`who is ${EMAIL}, with ${KEY}`, { override: { level: 'secretsContacts', mode: 'mask' } })
+    await ask(`who is ${EMAIL}, with ${KEY}`, { override: { level: 'off', mode: 'mask' } })
+    await ask(`who is ${EMAIL}, with ${KEY}`)
+    expect(h.asked).toEqual(['who is ‹EMAIL_1›, with ‹API_KEY_1›', `who is ${EMAIL}, with ${KEY}`, `who is ${EMAIL}, with ‹API_KEY_1›`])
+  })
+
+  it('opens Send as is for the agent alone, of this Session’s table alone, and takes no line for the model from the next message', async () => {
+    const { store, masking } = masked()
+    const h = await harness({ masking })
+    const session = await h.start()
+    await h.ok('agent.maskPaste', { sessionId: session.id, text: `${KEY} of ${EMAIL}`, override: { level: 'secretsContacts', mode: 'mask' } })
+    await h.ok('agent.sideQuestion', { sessionId: session.id, id: 'q', question: 'is ‹API_KEY_1› of ‹EMAIL_1› like ‹API_KEY_7›?', masking: { reveal: ['‹API_KEY_1›', '‹API_KEY_7›'] } })
+    expect(h.asked).toEqual([`is ${KEY} of ‹EMAIL_1› like ‹API_KEY_7›?`])
+    expect(JSON.stringify([h.received, h.sideAnswers])).not.toContain(KEY)
+    expect(store.table({ vendor: 'claude', id: session.id }).valueOf('‹API_KEY_1›')).toBe(KEY)
+    await h.ok('agent.send', { sessionId: session.id, text: 'use ‹API_KEY_1›' })
+    await vi.waitFor(() => expect(messages(h.calls)).toEqual([`use ‹API_KEY_1›\n\n${MODEL_LINE}`]))
   })
 })
 
