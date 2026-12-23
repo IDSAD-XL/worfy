@@ -8,6 +8,8 @@
 // - A click on a placeholder: Send as is puts it on the message's list of placeholders sent as is; Always mask asks
 //   main to put the value on the own word list. A selection: Mask gives it a placeholder, wherever it stands.
 //   A send that fails keeps the message's choices with the text it puts back, so the retry carries them.
+// - The choices live with the draft (worfy-polish ticket 309): back with it in a field made again and after a restart,
+//   gone with it; another Session has none of them; a send takes the ones it carries and leaves the next message's.
 // - Preview for the model shows main's answer for the field's text and choices.
 // - The boundary hints (ticket 09): the shield's menu says what Masking does not cover; a pasted image and a file named
 //   with `@` each get their line under the attachments.
@@ -93,38 +95,89 @@ beforeEach(() => {
   } as unknown as WorfyBridge
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // The draft of this test is written now: its timer must not write into the next test's storage.
+  ;(await import('../../src/renderer/session/drafts')).flushDrafts()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.restoreAllMocks()
 })
 
+interface Field {
+  sessionId?: string
+  conversation?: string
+  recipient?: string
+  /** While set, the sends are answered only once it settles. */
+  until?: Promise<void>
+}
+
 /** `failures`: what the sends answer, in turn (a string — not sent); once they run out, every send goes. */
-async function mount(failures: (string | null)[] = []) {
+async function mount(failures: (string | null)[] = [], { sessionId = 's', conversation, recipient = 'Session', until }: Field = {}) {
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const { flushDrafts } = await import('../../src/renderer/session/drafts')
-  render(
+  const view = render(
     <MessageInput
-      sessionId="s"
+      sessionId={sessionId}
+      {...(conversation === undefined ? {} : { conversation })}
       draft={DRAFT_KEY}
       busy={false}
       history={[]}
-      recipient="Session"
-      onSend={(message) => {
+      recipient={recipient}
+      onSend={async (message) => {
         sent.push(message)
-        return Promise.resolve(failures.shift() ?? null)
+        const answered = failures.shift() ?? null
+        await until
+        return answered
       }}
       onInterrupt={() => undefined}
     />,
   )
-  const field = screen.getByRole('textbox', { name: 'Message Session' }) as HTMLTextAreaElement
+  const field = within(view.container).getByRole('textbox', { name: `Message ${recipient}` }) as HTMLTextAreaElement
   // Ready once main answered: the shield shows.
-  await vi.waitFor(() => expect(screen.getByTestId('masking-shield')).toBeTruthy())
+  await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
   const paste = async (text: string) => {
     await act(async () => {
       fireEvent.paste(field, { clipboardData: { files: [], types: ['text/plain'], getData: (type: string) => (type === 'text/plain' ? text : '') } })
     })
   }
-  return { field, paste, flushDrafts }
+  const type = async (text: string) => {
+    await act(async () => {
+      fireEvent.change(field, { target: { value: text } })
+    })
+  }
+  const send = async () => {
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+  }
+  /** What the shield says the message goes by: `Masking: 0 masked, Secrets`. */
+  const shield = () => within(view.container).getByTestId('masking-shield').getAttribute('aria-label')
+  /** Chooses the level at `value` of the slider in the shield's menu, and closes the menu. */
+  const choose = async (value: number) => {
+    await act(async () => {
+      fireEvent.click(within(view.container).getByTestId('masking-shield'))
+    })
+    const menu = await screen.findByTestId('masking-menu')
+    await act(async () => {
+      fireEvent.change(within(menu).getByRole('slider', { name: 'Masking level' }), { target: { value: String(value) } })
+    })
+    await act(async () => {
+      fireEvent.click(within(view.container).getByTestId('masking-shield'))
+    })
+    await vi.waitFor(() => expect(screen.queryByTestId('masking-menu')).toBeNull())
+  }
+  /** Send as is, in the menu of the placeholder in the field. */
+  const asIs = async (placeholder: string) => {
+    const at = field.value.indexOf(placeholder) + 3
+    await act(async () => {
+      field.setSelectionRange(at, at)
+      fireEvent.click(field)
+    })
+    const menu = await screen.findByTestId('masked-piece-menu')
+    await act(async () => {
+      fireEvent.click(within(menu).getByTestId('masked-piece-as-is'))
+    })
+  }
+  return { view, field, paste, type, send, shield, choose, asIs, flushDrafts }
 }
 
 const count = () => screen.getByTestId('masking-count').textContent
@@ -277,6 +330,223 @@ describe('a masked piece and a selection', () => {
       fireEvent.click(screen.getByTestId('masking-mask-selection'))
     })
     await vi.waitFor(() => expect(field.value).toBe('see ‹API_KEY_1› and ‹SECRET_1› here'))
+  })
+})
+
+/** The level at 2 of the slider, as a message carries it. */
+const CONTACTS = { level: 'secretsContacts', mode: 'mask' }
+const BY_PROJECT = 'Masking: 0 masked, Secrets'
+const BY_CHOICE = 'Masking: 0 masked, Secrets + contacts'
+const MASKING_STORED = `worfy.draftMasking:${DRAFT_KEY}`
+
+describe("the choices live with the message's draft (worfy-polish ticket 309)", () => {
+  it('a field made again has the level chosen for its draft, and the send carries it', async () => {
+    const first = await mount()
+    await first.choose(2)
+    await first.type(`ask ${EMAIL}`)
+    first.view.unmount()
+    const again = await mount()
+    expect(again.field.value).toBe(`ask ${EMAIL}`)
+    expect(again.shield()).toBe(BY_CHOICE)
+    await again.send()
+    expect(sent.map((each) => each.masking)).toEqual([{ override: CONTACTS, reveal: [] }])
+  })
+
+  it('a restart of worfy keeps the level and Send as is with the draft, and the storage holds no real value', async () => {
+    const before = await mount()
+    await before.choose(2)
+    await before.paste(LOG)
+    await vi.waitFor(() => expect(before.field.value).toContain('‹API_KEY_1›'))
+    await before.asIs('‹API_KEY_1›')
+    before.flushDrafts()
+    before.view.unmount()
+    const stored = JSON.stringify({ ...localStorage })
+    expect(stored).toContain('‹API_KEY_1›')
+    for (const value of [KEY, EMAIL]) expect(stored).not.toContain(value)
+    vi.resetModules()
+    // The resumed Session has a temporary id until its first init; its conversation is the one of before.
+    const after = await mount([], { sessionId: 'pending-1', conversation: 's' })
+    expect(after.shield()).toBe('Masking: 1 masked, Secrets + contacts')
+    await after.send()
+    expect(sent.map((each) => each.masking)).toEqual([{ override: CONTACTS, reveal: ['‹API_KEY_1›'] }])
+    // Sent: the draft and its choices are gone from the storage too.
+    expect({ ...localStorage }).toEqual({})
+  })
+
+  it('a level chosen while the message before is on its way stays for the next one, which takes only its own', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const { type, send, choose, shield } = await mount([], { until })
+    await choose(3)
+    await type('first')
+    await send()
+    // The choice went with the message: the next one goes by the Project's until the person chooses.
+    expect(shield()).toBe(BY_PROJECT)
+    await type(`ask ${EMAIL}`)
+    await choose(2)
+    await act(async () => {
+      release()
+      await until
+    })
+    expect(shield()).toBe(BY_CHOICE)
+    await send()
+    expect(sent.map((each) => each.masking)).toEqual([
+      { override: { level: 'allPersonal', mode: 'mask' }, reveal: [] },
+      { override: CONTACTS, reveal: [] },
+    ])
+    expect(shield()).toBe(BY_PROJECT)
+  })
+
+  it('a send that fails gives its choices back with its text, under a level chosen meanwhile', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, paste, send, choose, asIs } = await mount(['Session is not running'], { until })
+    await choose(3)
+    await paste(LOG)
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    await asIs('‹API_KEY_1›')
+    await send()
+    await choose(2)
+    await act(async () => {
+      release()
+      await until
+    })
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: ['‹API_KEY_1›'] })
+  })
+
+  it('a send that fails after the next message was typed gives that one no choice of its own', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, paste, type, send, asIs } = await mount(['Session is not running'], { until })
+    await paste(LOG)
+    await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
+    await asIs('‹API_KEY_1›')
+    await send()
+    await type('the next one, with ‹API_KEY_1›')
+    await act(async () => {
+      release()
+      await until
+    })
+    await send()
+    expect(sent.map((each) => each.masking)).toEqual([{ reveal: ['‹API_KEY_1›'] }, undefined])
+  })
+
+  it('a send that fails with a file gives the file its level back, whatever was typed meanwhile', async () => {
+    let release = () => undefined as void
+    const until = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await act(async () => {
+      fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+    await send()
+    await type('the next one')
+    await act(async () => {
+      release()
+      await until
+    })
+    await send()
+    expect(sent[1]?.attachments).toHaveLength(1)
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('another Session on the same Node has the draft and none of its choices; the Session they were made in has them again', async () => {
+    const first = await mount()
+    await first.choose(0)
+    await first.type('see ‹API_KEY_1›')
+    await first.asIs('‹API_KEY_1›')
+    first.view.unmount()
+    const other = await mount([], { sessionId: 'other' })
+    expect(other.field.value).toBe('see ‹API_KEY_1›')
+    expect(other.shield()).toBe('Masking: 1 masked, Secrets')
+    other.view.unmount()
+    const back = await mount(['Session is not running'])
+    await back.send()
+    expect(sent[0]?.masking).toEqual({ override: { level: 'off', mode: 'mask' }, reveal: ['‹API_KEY_1›'] })
+    back.view.unmount()
+    const again = await mount([], { sessionId: 'other' })
+    await again.send()
+    expect(sent[1]?.text).toBe('see ‹API_KEY_1›')
+    expect(sent[1]?.masking).toBeUndefined()
+  })
+
+  it('a send that fails before the resumed Session is there loses no choice of the draft', async () => {
+    const first = await mount()
+    await first.choose(2)
+    await first.type(`ask ${EMAIL}`)
+    first.view.unmount()
+    // The Node shows a Session of no id yet: a message to it is refused.
+    const starting = await mount(['no such Session'], { sessionId: 'starting-node-1' })
+    await starting.send()
+    expect(sent[0]?.masking).toBeUndefined()
+    starting.view.unmount()
+    const resumed = await mount([], { sessionId: 'pending-1', conversation: 's' })
+    await resumed.send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('a Session that gets another id keeps the choices of its draft', async () => {
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    const first = await mount([], { sessionId: 'pending-1' })
+    await first.choose(2)
+    await first.type(`ask ${EMAIL}`)
+    act(() => acceptAgentEvent({ sessionId: 'thread-1', event: { type: 'renamed', from: 'pending-1' } }))
+    // The view still has the id of before, or has the new one already: the same Session either way.
+    expect(first.shield()).toBe(BY_CHOICE)
+    first.view.unmount()
+    const renamed = await mount([], { sessionId: 'thread-1' })
+    expect(renamed.shield()).toBe(BY_CHOICE)
+    await renamed.send()
+    expect(sent[0]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it('two fields of one draft show and send one choice', async () => {
+    const one = await mount([], { recipient: 'one' })
+    const two = await mount([], { recipient: 'two' })
+    await one.choose(2)
+    await two.type(`ask ${EMAIL}`)
+    expect([one.shield(), two.shield()]).toEqual([BY_CHOICE, BY_CHOICE])
+    await two.send()
+    expect(sent.map((each) => each.masking)).toEqual([{ override: CONTACTS, reveal: [] }])
+    expect([one.shield(), two.shield()]).toEqual([BY_PROJECT, BY_PROJECT])
+  })
+
+  it('a text emptied by hand keeps the choice while the field is there; a field left without a draft leaves none', async () => {
+    const first = await mount()
+    await first.choose(2)
+    await first.type('typed')
+    await first.type('')
+    first.flushDrafts()
+    expect({ ...localStorage }).toEqual({})
+    expect(first.shield()).toBe(BY_CHOICE)
+    first.view.unmount()
+    expect((await mount()).shield()).toBe(BY_PROJECT)
+  })
+
+  it.each([
+    ['no JSON', '{"override"'],
+    ['a level nobody knows', JSON.stringify({ sessionId: 's', conversation: 's', override: { level: 'paranoid', mode: 'mask' }, reveal: [] })],
+    ['a real value for a placeholder', JSON.stringify({ sessionId: 's', conversation: 's', reveal: [KEY] })],
+    ['no Session', JSON.stringify({ override: CONTACTS, reveal: [] })],
+  ])('a stored choice that does not read — %s — is no choice, and the draft stays', async (_name, stored) => {
+    localStorage.setItem(`worfy.draft:${DRAFT_KEY}`, 'typed before')
+    localStorage.setItem(MASKING_STORED, stored)
+    const { field, send, shield } = await mount()
+    expect(field.value).toBe('typed before')
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    expect(sent.map((each) => each.masking)).toEqual([undefined])
   })
 })
 

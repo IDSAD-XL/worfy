@@ -854,16 +854,28 @@ export class Session {
 
   /**
    * Asks the live process a side question (`/btw`, worfy-polish ticket 181), in a turn or between turns; nothing of
-   * it becomes an event, a message or the Session's state. `refused`: nothing was asked, and why.
+   * it becomes an event, a message or the Session's state. `refused`: nothing was asked, and why. `choice`: the input
+   * field's Masking choices for it (worfy-polish ticket 309).
    */
-  askAside(question: string): { refused: string } | { reply: Promise<SideReply> } {
+  askAside(question: string, choice: MessageMasking = {}): { refused: string } | { reply: Promise<SideReply> } {
     this.assertOpen()
     if (question.trim() === '') return { refused: SIDE_QUESTION_EMPTY }
     const handle = this.run?.handle ?? null
     if (handle === null) return { refused: NOT_RUNNING }
-    // Text for the agent as any message is: masked (worfy-prompt-privacy ticket 03).
-    const reply = handle.askAside?.(this.agentText(question.trim())) ?? null
+    // Text for the agent as any message is: masked (worfy-prompt-privacy ticket 03), by the field's choice when it has one.
+    const { text } = this.masked(question.trim(), [], choice)
+    const reply = handle.askAside?.(this.openedAside(text, choice.reveal)) ?? null
     return reply === null ? { refused: NO_SIDE_QUESTIONS } : { reply }
+  }
+
+  /**
+   * A masked side question with the values of Send as is opened, for the driver alone. The line for the model does not go
+   * with it (level Off adds none): an answer beside the conversation would use up the line of its first masked message.
+   */
+  private openedAside(text: string, reveal: MessageMasking['reveal']): string {
+    if (this.masker === null) return text
+    const id = this.maskingId()
+    return this.masker.forDriver(text, [], id, { override: { level: 'off', mode: 'mask' }, reveal, maskedIn: { masker: this.masker, id } })
   }
 
   /**

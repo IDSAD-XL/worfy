@@ -104,6 +104,12 @@ placeholder offers «Send as is» for that value in this message and «Always ma
 own word list; a selection offers «Mask». The details are in [Sessions](sessions.md), "Masking in the input field" and
 "Review sheet of a long paste".
 
+The choice made on the shield, and «Send as is», hold until their message is sent. They stay with the draft over another
+view, another Project and a restart of worfy, and go with it. They belong to the Session they were made in: another
+Session on the same Node gets the draft without them. A send takes them out of the field at once, so a level chosen while
+the message is on its way is the next message's; a send that fails brings them back with the text. A side question
+(`/btw`) goes by them as a message does, without the line for the model.
+
 **Boundary hints in the field.** While the message's Masking turns a category on, a line under the attachments says
 what it does not check: «Images are not checked» for an image attached to the message, and «The agent reads @… itself, without
 Masking» for each file the prompt names with `@` (a word after `@` with a `/` or a file extension in it). An email or a
@@ -118,7 +124,7 @@ of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 "Masked values".
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
-no shield. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
+no shield; a level or «Send as is» that came from there with a message or a side question is refused. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
 history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
 there by whole lines, a line behind, and whole once it is written. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
@@ -219,6 +225,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
+| The choice kept with the draft, and a side question masked by it | `src/renderer/session/drafts.ts`, `src/renderer/session/side-questions.ts`, `src/main/agent/session.ts` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
 | Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Real values in Needs you and in the toast of a question | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/session/question-toast.ts`, `src/renderer/toast/ToastRegion.tsx` |
@@ -232,7 +239,8 @@ the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in
-`test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field and the
-boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
+`test/contract/linked-answers.test.ts`, the Assistant's items in `test/unit/assistant-window.test.ts`; the field, the
+choice kept with the draft and the boundary hints in `test/unit/masking-input-field.test.tsx`; a side question by the
+choice in `test/contract/agent-side-question.test.ts`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
 chat in `test/unit/masking-chat.test.tsx`, a question card and the toast of a question in `test/unit/question-card.test.tsx`, Needs you in
 `test/unit/project-panel-needs-you.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

@@ -4,11 +4,14 @@ import { enabledCategories, VALUE_TYPES, type MaskingCategory, type MaskingLevel
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke } from '../../ipc'
+import { useDraftMasking, type DraftMasking } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
 // choices the person made for this message, and the placeholders of the field's text. Kept apart from Masking.tsx,
-// which holds components only.
+// which holds components only. The choices live with the message's draft (drafts.ts, worfy-polish ticket 309): they come
+// back with it and go with it, and a send takes them out at once, so what the person chooses while it is on its way is
+// the next message's.
 
 export const LEVEL_LABELS: Readonly<Record<MaskingLevel, string>> = {
   off: 'Off',
@@ -123,8 +126,18 @@ export interface InputMasking {
   setPreview(on: boolean): void
   /** The choices `agent.send` takes with this message; none when there are none. */
   choice(): MessageMaskingChoice | undefined
-  /** After a send: the Project's settings again, nothing sent as is, no preview. */
-  reset(): void
+  /** The message goes: takes its choices out of the field, which goes by the Project's settings again, with no preview. */
+  take(): TakenChoice
+}
+
+/** The choices of a message on its way. */
+export interface TakenChoice {
+  choice: MessageMaskingChoice | undefined
+  /**
+   * The message was not sent, and its text, its files or both are back in the field: so are its choices. A level chosen
+   * meanwhile stays; Send as is comes back with the text alone, since the next message's text did not ask for it.
+   */
+  giveBack(back: { text: boolean; files: boolean }): void
 }
 
 /** What main answered for a Session. */
@@ -135,21 +148,16 @@ interface Answer {
   values: Record<string, string>
 }
 
-/** The person's choices for the message of a Session's field. */
-interface Choices {
-  sessionId: string | null
-  override: ProjectMasking | null
-  reveal: ReadonlySet<string>
-  preview: boolean
-}
-
-const noChoices = (sessionId: string | null): Choices => ({ sessionId, override: null, reveal: new Set(), preview: false })
-
-/** The Masking of the input field of Session `sessionId`; another Session starts over. */
-export function useInputMasking(sessionId: string | null): InputMasking {
+/**
+ * The Masking of the input field of Session `sessionId` and its conversation (the SDK session id); the choices are of
+ * the draft under `draft` (drafts.ts). Another Session starts over.
+ */
+export function useInputMasking(sessionId: string | null, conversation: string | null, draft: string | undefined): InputMasking {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [asked, setAsked] = useState(0)
-  const [stored, setChoices] = useState<Choices>(() => noChoices(sessionId))
+  const [stored, setStored] = useDraftMasking(draft)
+  // The Session whose message is previewed.
+  const [previewOf, setPreviewOf] = useState<string | null>(null)
 
   useEffect(() => {
     if (sessionId === null) return
@@ -167,28 +175,32 @@ export function useInputMasking(sessionId: string | null): InputMasking {
   const mine = answer !== null && answer.sessionId === sessionId ? answer : null
   const ready = mine?.ok === true
   const project = mine?.project ?? null
-  const choices = stored.sessionId === sessionId ? stored : noChoices(sessionId)
-  const change = (next: Partial<Choices>) => setChoices((now) => ({ ...(now.sessionId === sessionId ? now : noChoices(sessionId)), ...next }))
-  const { override, reveal } = choices
+  /** The choices when they were made in this Session: a placeholder of another one's table may stand for another value here. */
+  const own = (choices: DraftMasking | null) => (choices !== null && (choices.sessionId === sessionId || choices.conversation === conversation) ? choices : null)
+  const change = (next: (reveal: readonly string[]) => Partial<Pick<DraftMasking, 'override' | 'reveal'>>) => {
+    if (sessionId === null) return
+    setStored((now) => {
+      const before = own(now)
+      const reveal = before?.reveal ?? []
+      return { ...before, reveal, sessionId, conversation: conversation ?? sessionId, ...next(reveal) }
+    })
+  }
+  const choices = own(stored)
+  const override = choices?.override ?? null
+  const reveal: ReadonlySet<string> = new Set(choices?.reveal)
+  const preview = previewOf !== null && previewOf === sessionId
+  const choice = (): MessageMaskingChoice | undefined => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] })
 
   return {
     ready,
     project,
     current: override ?? project ?? MASKING_OFF,
     overridden: override !== null,
-    choose: (next) => change({ override: next }),
+    choose: (next) => change(() => ({ override: next })),
     reveal,
-    toggleReveal: (placeholder) => {
-      const next = new Set(reveal)
-      if (!next.delete(placeholder)) next.add(placeholder)
-      change({ reveal: next })
-    },
+    toggleReveal: (placeholder) => change((now) => ({ reveal: now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder] })),
     values: mine?.values ?? {},
-    keepAsIs: (placeholders) =>
-      setChoices((now) => {
-        const mineNow = now.sessionId === sessionId ? now : noChoices(sessionId)
-        return { ...mineNow, reveal: new Set([...mineNow.reveal, ...placeholders]) }
-      }),
+    keepAsIs: (placeholders) => change((now) => ({ reveal: [...new Set([...now, ...placeholders])] })),
     paste: async (text, by) => {
       if (sessionId === null || !ready) return text
       const settings = by ?? override
@@ -209,10 +221,26 @@ export function useInputMasking(sessionId: string | null): InputMasking {
       const result = await invoke('agent.maskAlways', { sessionId, placeholder })
       return result.ok ? null : result.error
     },
-    preview: choices.preview,
-    setPreview: (on) => change({ preview: on }),
-    choice: () => (override === null && reveal.size === 0 ? undefined : { ...(override === null ? {} : { override }), reveal: [...reveal] }),
-    reset: () => setChoices(noChoices(sessionId)),
+    preview,
+    setPreview: (on) => setPreviewOf(on ? sessionId : null),
+    choice,
+    take: () => {
+      setStored(null)
+      setPreviewOf(null)
+      return {
+        choice: choice(),
+        giveBack: ({ text, files }) => {
+          if (text && preview) setPreviewOf(sessionId)
+          // The draft's choices as they were, another Session's too: the message took the whole draft along.
+          if (stored === null || !(text || files)) return
+          setStored((now) => {
+            // The person chose meanwhile, in another Session than the one of these choices.
+            if (now !== null && now.sessionId !== stored.sessionId && now.conversation !== stored.conversation) return now
+            return { ...stored, override: now?.override ?? stored.override, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] }
+          })
+        },
+      }
+    },
   }
 }
 

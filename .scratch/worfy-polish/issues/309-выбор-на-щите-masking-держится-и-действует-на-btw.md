@@ -1,7 +1,8 @@
 # 309 — Выбор на щите Masking держится, пока сообщение не ушло, и действует на `/btw`
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T01:41Z
+Branch: worfy-polish/309
 Blocked by: —
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
 

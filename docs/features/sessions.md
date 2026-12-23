@@ -196,11 +196,15 @@ Session Node on the Canvas, which shows no answer and starts no Session for it. 
 does not run, a Codex Session, a closed Session, a Linked machine that cannot be reached and a question over 100,000 characters;
 when the next message is in the field by then, that one stays there, and the question stays over the field with the reason. So
 does a question to a Linked machine that did not answer in time: it may have arrived, and a late answer still takes its place.
+The question is masked as a message is, by the level the shield has for it, and "Send as is" gives the agent the real value;
+the line for the model about placeholders does not go with it. A refused question that comes back to the field has its
+choice again.
 
 **Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
 Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.
 Every Session has one draft in the Session view, whatever its Vendor, the Orchestrator and a Product Session too. The
-field of a Session Node on the Canvas keeps its own. Sending clears the draft. A Node deleted or taken by the automatic
+field of a Session Node on the Canvas keeps its own. Sending clears the draft. The Masking choices made for the message
+stay and go with its draft ("Masking in the input field" below). A Node deleted or taken by the automatic
 archive drops its drafts, and Undo does not bring them back. Drafts live in the window's storage inside worfy's data
 folder, written a moment after the last keystroke and when the window goes. A draft over about 100 kB is cut to that
 size there; the open window keeps it whole.
@@ -439,8 +443,14 @@ A shield sits on the Send button, a badge over its corner that takes no room of 
 masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
 categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
 what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
-to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
-the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
+to this message only — its pastes, its send and the line for the model — and never change the Project's settings; from
+the send on, the field goes by the Project's settings again, and a level chosen while the message is on its way is the
+next message's. A send that fails brings the choices back with the text; a level chosen meanwhile stays, and when the
+next message is in the field already, only the level comes back, and only with attached files. The level and the
+placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
+worfy, and go when the draft does; the storage holds a level and placeholders, never a value. They count in the Session
+they were made in, also once it gets another id: another Session on the Node has the draft without them, and so does the
+new one that takes the place of a Session worfy left before its first turn. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
 gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
@@ -449,7 +459,7 @@ a Session with another table (a fresh relaunch) opens nothing. "Always mask" put
 Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
-shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
+shield and pastes as before, and `agent.send` and `agent.sideQuestion` refuse its Masking choices. Session.send still masks the whole message,
 typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
 on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
 agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension
@@ -889,7 +899,8 @@ a Session's log is taken at once, and so is any other event of the Session, toge
 
 A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
 observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
-ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`.
+ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`. It carries the
+field's Masking choices, as `agent.send` does, and `Session.askAside` masks it by them.
 
 **Main tests.**
 
