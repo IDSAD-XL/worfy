@@ -31,12 +31,16 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
 
 - [ ] Test: вызов Assistant-а открывает диалог и после подтверждения запускает run; отмена, неизвестная Session и Session без человека отказывают как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] Test: `schedules_list` для Project-а Linked machine называет Machine, для удалённого говорит, что Project-а нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] Test: `pr_threads_read` при выключенном, не прочитанном и ошибочном inbox называет причину; закрытый PR — прежний ответ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/unit/assistant-schedule-tools.test.ts --repeats 9` exit 0 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-start-tool.test.ts test/contract/worfy-app-tools.test.ts test/contract/assistant-two-machines.test.ts test/contract/pr-inbox.test.ts test/unit/assistant-schedule-tools.test.ts test/unit/start-autopilot-modal.test.tsx test/unit/queue-list.test.tsx test/unit/assistant-window.test.ts --repeats 9` exit 0 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `python3 mut.py` 13 mutants, each run of the tests exit 1 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
+  - evidence: test-run pass · `python3 mut3.py` 20 mutants of the review round, each run of the tests exit 1 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -58,9 +62,20 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
 - **Один диалог на Project.** У `worfy-app` был свой экземпляр starter-а, поэтому рядом с ask-ом Orchestrator-а во втором окне открылся бы
   ещё один. Теперь `appAutopilotStarter` один на приложение.
 - **`schedules_list`** с `projectId` проходит `readableProject`. В общий отказ про Linked machine добавлены Schedules.
-- **`pr_threads_read`** называет: inbox выключен, последнее чтение не удалось (с текстом ошибки, и когда раньше оно удавалось), ещё не
-  прочитан. Сверх ticket-а: PR найден поиском, но его подробности не прочитались — раньше это тоже был ответ «is not an open PR».
+- **`pr_threads_read`** называет: inbox выключен, последнее чтение не удалось (текст ошибки идёт как данные), ещё не прочитан, поиск дал
+  полную страницу и PR мог в неё не попасть. Сверх ticket-а: PR найден поиском, но его подробности не прочитались — раньше это тоже был ответ «is not an open PR».
 
 `src/main/vendors/claude/assistant-session.ts` не менялся: id Session он уже передаёт server-у.
+
+После review, раунд 1:
+
+- **Отказ после нажатия** видит человек. Ответ `autopilot.confirm.answer` приходит, когда run стартовал или отказан; отказ — toast в том же
+  окне, какой бы Project ни был активен. Так для любой Session: спросившая могла закончиться, пока окно ждало. До ответа main окно стоит, как
+  у кнопки Autopilot. В журнале Assistant-а у отказа теперь есть причина.
+- **Окно** говорит «Asked by the Assistant», а в конце «time is up — nothing started».
+- **Выключенный PR inbox** забывает прочитанное: список, время и ошибку. После включения он сразу «ещё не прочитан», а не «выключен».
+- **`disableAutoBackground` не ставим.** В `sdk.d.ts` 0.3.354 его имя есть только в комментарии, в типах server-а поля нет. По документации
+  Claude Code долгий вызов MCP уходит в фон только в интерактивном режиме, а в Agent SDK — лишь при `CLAUDE_AUTO_BACKGROUND_TASKS=1`.
+  `worfy-canvas` для `autopilot_start` тоже ничего не ставит.
 
 Gate fast не запускался: полный прогон делает CI.
