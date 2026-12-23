@@ -27,10 +27,16 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 ## Готово, когда
 
 - [ ] Test: 503, обрыв и 2xx без token-а — статус `error`, не `needs-sign-in`; следующий вызов проходит без входа. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] Test: `invalid_grant` и 401 — «Sign-in needed», как сейчас.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] Test: сервис забыл клиента — второй Sign in регистрирует нового; введённый человеком клиент остаётся. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] Test: вход отменён при целых token-ах — ни клиент, ни token-ы не тронуты.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-oauth.test.ts test/unit/integrations-section.test.tsx test/unit/settings-integrations.test.tsx --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] `docs/features/integrations.md` обновлена. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mutants.py` 16 mutants, each run of the tests exit 1 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
+  - evidence: commit pass · worfy-polish/330: a failed refresh is not "Sign-in needed", and a forgotten client registers anew · - - · 3da84b3c42f91cd9d1c3c6a6cd533ad84478cebd
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -39,3 +45,29 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 - `src/main/integrations/proxy.ts`
 - `src/renderer/integrations/IntegrationsSection.tsx`
 - `src/renderer/settings/IntegrationsSection.tsx`
+
+## Итог
+
+Сбой сервера авторизации больше не выглядит как отказ входа, а забытый сервисом клиент не закрывает вход навсегда.
+
+- **Что считается сбоем refresh-а** (`refreshTrouble`, `src/main/integrations/auth/oauth.ts`): 5xx, 408, 429, `server_error` и
+  `temporarily_unavailable` с любым статусом, 2xx без token-а, обрыв. Агент слышит «<label>: the sign-in could not be refreshed: … The
+  sign-in is kept; try again later.», статус `error`, token-ы целы, следующий вызов обновляет вход сам.
+- **Почему своя ошибка.** `auth()` из MCP SDK любую другую ошибку refresh-а глотает и идёт к новому входу. `TemporarilyUnavailableError` он
+  отдаёт как есть, по этому классу proxy её и узнаёт.
+- **Соединение остаётся**: вызовы других Session на нём не обрываются. Session, начатая во время сбоя, получает последний известный список tools.
+- **Отказ** (`invalid_grant`, `invalid_client`) — «Sign-in needed», как раньше.
+- **Забытый клиент.** Вход окончился без redirect-а (окно закрыто, вышло время), рабочих token-ов нет — клиент удаляется, следующий Sign in
+  регистрирует нового. Рабочие — access token, который сервис не отклонял, или такой же refresh token.
+- **Клиент, введённый человеком,** остаётся и здесь, и при `invalid_client`; раньше при `invalid_client` он стирался. Своего worfy узнаёт по
+  своему redirect URI в `redirect_uris`. Sign out по-прежнему стирает всё.
+- **Sign out при «Sign-in needed»** активен, если есть что стереть: поле `kept` в `integrations.status` и `integrations.machine`. Это и
+  клиент, и отклонённый token.
+
+Изменён `src/shared/ipc/integrations.ts` (поле `kept`, необязательное). Четыре прежних ожидания в `integrations-token-auth.test.ts`
+получили `kept: true`: отклонённый token там хранится.
+
+**Остаётся.** Metadata самого MCP-сервера (`oauth-protected-resource`) не ответила, а token endpoint жив — SDK ищет сервер
+авторизации по запасному адресу, и это всё ещё может стать «Sign-in needed». Health check на любую ошибку OAuth советует войти заново.
+
+16 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие сервисы не спрашивались.
