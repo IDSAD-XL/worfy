@@ -109,7 +109,7 @@ wait restarts as always, and counts as the restart at a Wave boundary: the Orche
 it. When it is refused, the wait asks for its restart again, unless all is quiet and the reason does not pass by itself: that one was just told, and the end of the 3
 hours tells it again. The cancel of the owner is final: nothing asks again, and the end of the 3
 hours says "worfy did not restart: "Restart when idle" was cancelled", unless the Wave still runs then. When the next Update
-becomes ready before the restart and before the end of the 3 hours, the wait goes on for that one with the rest of the 3 hours, counted from the first message, and the Projects told for the one before
+becomes ready before the restart and before the end of the 3 hours, the wait begins anew for that one, with 3 hours of its own, and the Projects told for the one before
 get their continue after its restart too, though their Waves have ended. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue

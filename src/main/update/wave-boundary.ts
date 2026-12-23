@@ -189,19 +189,18 @@ export class WaveBoundary {
   /**
    * The record first, then the message to each Orchestrator with an Epic in work, each Project added once its message
    * went (a crash in between sends no second message), then the wish of "Restart when idle". The Projects told for the
-   * Update before this one stay in the record until the 3 h of that message are over: their Waves may have ended, and
-   * they stand still until the continuation after the restart. The record keeps the time of that first message, and the
-   * wait its limit, so a chain of Updates keeps no Project longer.
+   * Update before this one stay in the record when its wait was still alive, its limit not passed: their Waves may have
+   * ended, and they stand still until the continuation after the restart, over a chain of Updates too.
    */
   private async begin(ready: { sha: string; version: string }): Promise<void> {
     this.cancelled = false
     this.refused = null
-    const now = this.now().getTime()
+    const at = this.now()
     const file = this.options.stateFile()
     const before = readUpdateState(file).waveBoundary
-    const carried = before !== null && !before.expired && before.projects.length > 0 && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > now
-    const [at, told] = carried ? [Date.parse(before.at), before.projects] : [now, []]
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: new Date(at).toISOString(), projects: told, expired: false } }), file)
+    const alive = before !== null && !before.expired && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > at.getTime()
+    const told = alive ? before.projects : []
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: told, expired: false } }), file)
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
@@ -216,7 +215,7 @@ export class WaveBoundary {
       )
     }
     this.options.onChange?.()
-    this.wait(ready.sha, at + WAVE_BOUNDARY_LIMIT_MS - now)
+    this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
   }
 
   /** Keeps a wish of "Restart when idle" for `sha`, at most `ms`; then expire. One the owner pressed already is left the owner's. */

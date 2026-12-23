@@ -70,7 +70,7 @@ Code: `src/main/update/restart.ts:740-749` · key lines: 741, 746, 747
 
 ## 4. Отказ нажатия не отменяет ожидание границы
 
-Code: `src/main/update/wave-boundary.ts:237-246` · key lines: 238
+Code: `src/main/update/wave-boundary.ts:236-245` · key lines: 237
 
 ```ts
   private arm(): void {
@@ -93,29 +93,29 @@ Code: `src/main/update/wave-boundary.ts:237-246` · key lines: 238
 
 ## 5. Projects прежнего Update
 
-Code: `src/main/update/wave-boundary.ts:196-204` · key lines: 202, 203
+Code: `src/main/update/wave-boundary.ts:195-203` · key lines: 201, 202
 
 ```ts
   private async begin(ready: { sha: string; version: string }): Promise<void> {
     this.cancelled = false
     this.refused = null
-    const now = this.now().getTime()
+    const at = this.now()
     const file = this.options.stateFile()
     const before = readUpdateState(file).waveBoundary
-    const carried = before !== null && !before.expired && before.projects.length > 0 && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > now
-    const [at, told] = carried ? [Date.parse(before.at), before.projects] : [now, []]
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: new Date(at).toISOString(), projects: told, expired: false } }), file)
+    const alive = before !== null && !before.expired && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > at.getTime()
+    const told = alive ? before.projects : []
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: told, expired: false } }), file)
 ```
 
-- Что делает: запись для новой сборки начинается со списка прежней, если с первого сообщения не прошло 3 часа. Время первого сообщения остаётся, и новая сборка ждёт остаток.
+- Что делает: запись для новой сборки начинается со списка прежней, если её ожидание ещё шло: оно не кончилось, и его 3 часа не вышли. Новая сборка ждёт свои полные 3 часа.
 - Почему здесь: `restart.json` берёт список из этой записи, а «continue» после старта — из `restart.json`.
 - Без него: Orchestrator, закончивший Wave ради A, после перезапуска в B стоял бы без «continue».
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
-- Риски и пробелы test-ов: сборка, готовая к концу 3 часов, ждёт недолго; потом о Wave говорит toast.
+- Риски и пробелы test-ов: если сборки идут одна за другой, а Wave не кончается, Project остаётся в списке всё это время; его Orchestrator всё это время и ждёт.
 
 ## 6. Конец 3 часов говорит правду
 
-Code: `src/main/update/wave-boundary.ts:253-263` · key lines: 254, 255, 261
+Code: `src/main/update/wave-boundary.ts:252-262` · key lines: 253, 254, 260
 
 ```ts
   private expire(sha: string): void {

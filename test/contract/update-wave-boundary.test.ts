@@ -434,8 +434,8 @@ describe('the restart at a Wave boundary', () => {
     await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
     // The message goes to the one with an Epic in work alone.
     expect(update.sent).toHaveLength(3)
-    // The 3 h count from the first message, so a chain of Updates does not keep a Project for ever.
-    expect(update.timers.at(-1)?.ms).toBe(HOUR)
+    // The next Update has 3 h of its own.
+    expect(update.timers.at(-1)?.ms).toBe(WAVE_BOUNDARY_LIMIT_MS)
     idle.set(true)
     await settle()
     expect(update.quits).toEqual([1])
@@ -443,18 +443,34 @@ describe('the restart at a Wave boundary', () => {
     expect(record).toMatchObject({ sha: NEXT_SHA, waveBoundary: [...TOLD, { projectId: 'demo-00000008', epic: 'new-epic' }] })
   })
 
-  it('a chain of Updates does not renew a Project told: 3 h after the first message the next Update begins without it (worfy-polish ticket 335)', async () => {
+  it('a chain of Updates, each ready while the wait of the one before is alive: each waits its own 3 h, and a Project told for the first gets its continue after the last (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    let inWork: readonly WaveBoundaryProject[] = TOLD
+    const update = updateAtBoundary(idle, { offline: false }, () => inWork)
+    await update.boundary.check()
+    inWork = []
+    const LAST_SHA = 'e'.repeat(40)
+    update.world.ahead = 2 * HOUR + 50 * MINUTE
+    await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
+    update.world.ahead = 5 * HOUR + 40 * MINUTE
+    await update.nextReady(LAST_SHA, '0.8.0+eeeeeee')
+    // The wait of the last one ends at 8:40.
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: LAST_SHA, projects: TOLD, at: new Date(START + 5 * HOUR + 40 * MINUTE).toISOString() })
+    expect(update.timers.map((timer) => timer.ms)).toEqual([WAVE_BOUNDARY_LIMIT_MS, WAVE_BOUNDARY_LIMIT_MS, WAVE_BOUNDARY_LIMIT_MS])
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+    expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8')))).toMatchObject({ sha: LAST_SHA, waveBoundary: TOLD })
+  })
+
+  it('an Update ready after the 3 h of the one before begins without its Projects, though nothing ended that wait (worfy-polish ticket 335)', async () => {
     let inWork: readonly WaveBoundaryProject[] = TOLD
     const update = updateAtBoundary(quietSignal(false), { offline: false }, () => inWork)
     await update.boundary.check()
     inWork = []
-    update.world.ahead = 2 * HOUR
-    await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
-    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: NEXT_SHA, projects: TOLD, at: new Date(START).toISOString() })
     update.world.ahead = 3 * HOUR
-    await update.nextReady('e'.repeat(40), '0.8.0+eeeeeee')
-    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: 'e'.repeat(40), projects: [], at: new Date(START + 3 * HOUR).toISOString() })
-    expect(update.timers.at(-1)?.ms).toBe(WAVE_BOUNDARY_LIMIT_MS)
+    await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: NEXT_SHA, projects: [], expired: false })
   })
 
   it('a record that is two days old leaves no Project to the next Update (worfy-polish ticket 335)', async () => {
@@ -466,16 +482,6 @@ describe('the restart at a Wave boundary', () => {
     await settle()
     expect(update.quits).toEqual([1])
     expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toEqual([])
-  })
-
-  it('an Update no Project was told of does not shorten the wait of the next one (worfy-polish ticket 335)', async () => {
-    let inWork: readonly WaveBoundaryProject[] = []
-    const update = updateAtBoundary(quietSignal(false), { offline: false }, () => inWork)
-    await update.boundary.check()
-    inWork = TOLD
-    update.world.ahead = 2 * HOUR
-    await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
-    expect(update.timers.at(-1)?.ms).toBe(WAVE_BOUNDARY_LIMIT_MS)
   })
 
   it('the setting turned off ends the record: turned on again, the next Update begins without the Projects told before (worfy-polish ticket 335)', async () => {
