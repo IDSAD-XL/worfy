@@ -12,6 +12,7 @@ import {
   cutOffTurn,
   interruptedSubagents,
   parentState,
+  personWroteSince,
   queueEntries,
   restartCause,
   restartSubagents,
@@ -23,6 +24,8 @@ import {
 import { restartText } from '../../src/shared/agent/continue-plan'
 import type { LiveSession } from '../../src/shared/agent/live-sessions'
 import { unknownSideEffects } from '../../src/shared/agent/unknown-side-effects'
+import { codexTranscript } from '../../src/main/vendors/codex/history'
+import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import { makeRunId } from '../../src/shared/autopilot/journal'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
 
@@ -98,6 +101,42 @@ describe('cutOffTurn: only the turn the restart cut off', () => {
     const cut = cutOffTurn(parseTranscriptLines([useLine('t-side', 'git push', 1, true), useLine('t-own', 'gh pr merge 12', 2)]))
     expect(cut.since).toBeNull()
     expect(cut.events.filter((event) => event.type === 'tool_use').map((event) => (event.type === 'tool_use' ? event.id : ''))).toEqual(['t-own'])
+  })
+})
+
+describe('personWroteSince: a message newer than what the record knows of the Session', () => {
+  const summary = (minute: number): string => JSON.stringify({ ...(JSON.parse(userLine('This session is being continued', minute)) as object), isCompactSummary: true })
+  const wrote = (lines: readonly string[], lastEventAt: number, since?: number | null): boolean => personWroteSince({ entries: parseTranscriptLines(lines), subagents: [], since }, lastEventAt)
+
+  it('a message after the last event is; the one whose turn was cut off is not, up to the age an event may have in the record', () => {
+    const last = Date.parse(at(10))
+    expect(wrote([userLine('ship it', 9), userLine('never mind', 11)], last)).toBe(true)
+    expect(wrote([userLine('ship it', 9)], last)).toBe(false)
+    // The time of an event alone is recorded every 30 s: a message given to the running turn may be that much newer.
+    expect(wrote([userLine('ship it', 9), userLine('and the docs', 10.5)], last)).toBe(false)
+    expect(wrote([userLine('ship it', 9), userLine('and the docs', 10.6)], last)).toBe(true)
+  })
+
+  it('no message of a person is: a summary of a compaction, an Interrupt, a line of a Subagent, one without a time', () => {
+    const last = Date.parse(at(10))
+    const side = JSON.stringify({ ...(JSON.parse(userLine('go', 20)) as object), isSidechain: true })
+    const untimed = JSON.stringify({ type: 'user', isSidechain: false, message: { role: 'user', content: 'go' } })
+    for (const line of [summary(20), userLine('[Request interrupted by user]', 20), side, untimed]) expect(wrote([userLine('ship it', 9), line], last), line).toBe(false)
+  })
+
+  it('a turn longer than what was read of it counts by its start', () => {
+    const last = Date.parse(at(10))
+    expect(wrote([useLine('t', 'ls', 30)], last, Date.parse(at(20)))).toBe(true)
+    expect(wrote([useLine('t', 'ls', 30)], last, Date.parse(at(9)))).toBe(false)
+    expect(wrote([useLine('t', 'ls', 30)], last, null)).toBe(false)
+  })
+
+  it("a Codex thread gone on with outside worfy is told by the time of its turns, in whole seconds", () => {
+    const turn = (id: string, minute: number) => ({ id, startedAt: Math.floor(Date.parse(at(minute)) / 1000), items: [{ type: 'userMessage', id: `u-${id}`, clientId: null, content: [{ type: 'text', text: id, text_elements: [] }] }] })
+    const thread = (...turns: unknown[]) => ({ id: 'thr', cwd: '/p', cliVersion: '1', turns }) as unknown as Thread
+    const last = Date.parse(at(10))
+    expect(personWroteSince({ entries: codexTranscript(thread(turn('cut', 9))), subagents: [] }, last)).toBe(false)
+    expect(personWroteSince({ entries: codexTranscript(thread(turn('cut', 9), turn('later', 11))), subagents: [] }, last)).toBe(true)
   })
 })
 

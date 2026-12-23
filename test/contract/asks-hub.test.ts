@@ -858,6 +858,16 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       ['Resume', 'session-cut-off', 'Cut off more than an hour before the start', T0 - HOUR, { kind: 'session', sessionId: 'r1' }, true],
     ])
 
+    // Archived it asks for nothing, brought back it does again (worfy-polish ticket 332).
+    for (const archived of [true, false]) {
+      await pass(SECOND)
+      if (archived) h.archived.add('node-r')
+      else h.archived.delete('node-r')
+      h.nodesChanged(ALPHA)
+      await pass(0)
+      expect(window.sent.at(-1)?.asks).toHaveLength(archived ? 0 : 1)
+    }
+
     // Continue: the Session runs again, its view has no `restart`.
     await pass(SECOND)
     h.views = [{ ...view, state: 'busy', version: 4 }]

@@ -598,10 +598,58 @@ describe('a Session not continued by itself: the chip and Continue', () => {
   it('the Node was started by hand, and there is nothing to give it: its record goes (worfy-polish ticket 332)', async () => {
     savedNode()
     writeRecords([{ ...RECORD, lastEventAt: TOO_OLD }])
+    writeTranscript([said('go on', 62)])
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
     await h.sessions.start(PROJECT, NODE)
-    expect(await continuity(h).run()).toMatchObject([{ outcome: 'interrupted' }])
+    expect(await continuity(h).run()).toMatchObject([{ outcome: 'interrupted', reason: HOUR }])
+    expect(notices(h)).toEqual([`worfy: not continued: ${HOUR}`])
     expect(await onDisk(h)).toEqual([])
+  })
+
+  for (const [name, queue] of [
+    ['with a queue', QUEUE],
+    ['without one', { items: [], held: false }],
+  ] as const) {
+    it(`the person went on with the session in a terminal, past a push without a result, ${name}: no word of the turn cut off, now or at a later start (worfy-polish ticket 332)`, async () => {
+      savedNode()
+      writeRecords([{ ...RECORD, queue: { items: [...queue.items], held: false } }])
+      const cut = [said('ship it', 3), call('t-push', 'Bash', { command: 'git push origin main' }, 2)]
+      writeTranscript(cut)
+      const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+      expect(await continuity(h).run()).toMatchObject([{ outcome: 'interrupted', reason: '`git push origin main` may or may not have run' }])
+      await crash(h)
+
+      writeTranscript([...cut, said('Do not push, we are done here', 1)])
+      const next = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+      expect(await continuity(next).run()).toMatchObject([{ outcome: 'interrupted', reason: WORKED }])
+      expect(next.requests).toEqual([])
+      expect(viewOf(next)).toMatchObject({ state: 'closed', restart: { reason: WORKED } })
+      expect(await onDisk(next)).toEqual(queue.items.length === 0 ? [] : [[NODE, 'idle', TEXTS]])
+      await next.sessions.start(PROJECT, NODE)
+      expect(notices(next)).toEqual([`worfy: not continued: ${WORKED}`])
+      expect(queueOf(next)).toMatchObject({ items: queue.items.map(({ text }) => ({ text })), ...(queue.items.length === 0 ? {} : { paused: true }) })
+      expect(prompts(next)).toEqual([])
+    })
+  }
+
+  it('the chip of a Node the archive took off the Canvas is not shown at the next start, and its record goes; one hidden by hand keeps both (worfy-polish ticket 332)', async () => {
+    const layoutOf = (extra: Record<string, unknown>): void =>
+      writeFileSync(join(dataDir, 'layout.json'), JSON.stringify({ nodes: [{ id: NODE, kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude', sessionId: SDK }, ...extra }] }))
+    writeTranscript([said('go on', 62)])
+    for (const [extra, vendorSessionId, stays] of [
+      [{ hidden: true }, SDK, true],
+      [{ archived: { at: 1, rule: 'idle', batch: 'b-1' } }, SDK, false],
+      [{ archived: { at: 1, rule: 'idle', batch: 'b-1' } }, null, false],
+    ] as const) {
+      layoutOf(extra)
+      writeRecords([{ ...RECORD, vendorSessionId, queue: QUEUE, lastEventAt: TOO_OLD }])
+      const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+      expect(await continuity(h).run()).toMatchObject([stays ? { outcome: 'interrupted', reason: HOUR } : { outcome: 'skipped', reason: `${NODE} is archived` }])
+      expect(viewOf(h)?.restart?.reason).toBe(stays ? HOUR : undefined)
+      other(h)
+      await vi.waitFor(async () => expect(await onDisk(h)).toEqual([...(stays ? [[NODE, 'busy', TEXTS]] : []), ['node-other', 'busy', []]]), UNTIL)
+      await crash(h)
+    }
   })
 
   it('a start refused after a pause that is over: its age counts again at the start after it (worfy-polish ticket 332)', async () => {
@@ -721,6 +769,10 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     expect(await onDisk(h)).toEqual([[NODE, 'busy', TEXTS]])
     await h.sessions.resume(PROJECT, SDK)
     expect(await onDisk(h)).toEqual([])
+    // Held once more, by a pause pressed again in the middle of a lift: the Node has nothing left to give.
+    h.live.hold(PROJECT, { ...RECORD, queue: QUEUE })
+    h.sessions.interrupted(PROJECT, NODE, { at: Date.now(), reason: 'the Project is paused', sessionId: SDK, delivery: { text: null, queue: { items: [], paused: false, lostImages: 0 }, before: [], after: [] } })
+    expect(await onDisk(h)).toEqual([])
     await crash(h)
 
     writeFileSync(join(dataDir, 'layout.json'), JSON.stringify({ nodes: [] }))
@@ -763,12 +815,12 @@ describe('a Session not continued by itself: the chip and Continue', () => {
       }
       const transcript = vi.fn(() => Promise.resolve({ entries: [], subagents: [] }))
       const previous = async () => (moment === 'during' && (await write()), null)
-      const expected = queue.items.length === 0 ? 'skipped' : 'interrupted'
-      expect(await continuity(h, { transcript, previous }).run()).toMatchObject([{ outcome: expected, reason: WORKED }])
+      expect(await continuity(h, { transcript, previous }).run()).toMatchObject([{ outcome: 'interrupted', reason: WORKED }])
       expect(transcript).toHaveBeenCalledTimes(moment === 'during' ? 1 : 0)
       expect(prompts(h)).toEqual(['Do not push. What is the status?'])
       expect(queueOf(h)).toMatchObject({ items: queue.items.map(({ text }) => ({ text })), ...(queue.items.length === 0 ? {} : { paused: true }) })
-      expect(notices(h)).toEqual(queue.items.length === 0 ? [] : [`worfy: not continued: ${WORKED}`])
+      // Told without a queue too: the push of the turn cut off has no result.
+      expect(notices(h)).toEqual([`worfy: not continued: ${WORKED}`])
       expect(await onDisk(h)).toEqual(queue.items.length === 0 ? [] : [[NODE, 'idle', TEXTS]])
     })
   }
@@ -1182,7 +1234,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
 
   it('a turn of the person, and the queue of before beside it: the hour holds for the turn, not for the queue; within it one message goes, the queues together and held', async () => {
     const own: LiveSession = { ...ORCH, queue: { items: [item('mine')], held: false } }
-    writeTranscript([said('go on', 3)])
+    writeTranscript([said('go on', 62)])
     writeRecords([{ ...own, lastEventAt: Date.now() - 61 * MINUTE }, WAITING])
     const old = pause()
     const refused = continuity(app('interrupt'), old.deps)
@@ -1268,7 +1320,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
 
     it(`${name}, and a Run still cut off at the start after the lift: held with that reason, its age that of before; Discard, and it goes on`, async () => {
       writeRecords([{ ...record, lastEventAt: Date.now() - 300 * MINUTE, paused: true }])
-      writeTranscript([said('go on', 3)])
+      writeTranscript([said('go on', 301)])
       const { state, deps } = pause(false)
       state.run = 'cut-off'
       const made = continuity(app('interrupt'), deps)
@@ -1343,15 +1395,21 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
       writeTranscript([said('go on', 3)])
       const { state, deps } = pause()
       let fails = true
+      let opens = 0
       const made = continuity(app('interrupt'), {
         ...deps,
         previous: () => Promise.resolve(fails && refusal === 'runs elsewhere' ? { pid: 77, orphan: false } : null),
-        orchestrator: () => (fails && refusal === 'throws' ? Promise.reject(new Error('it does not open')) : deps.orchestrator()),
+        orchestrator: () => {
+          opens += 1
+          return fails && refusal === 'throws' ? Promise.reject(new Error('it does not open')) : deps.orchestrator()
+        },
       })
       await made.run()
       state.paused = false
       expect(await made.resume(PROJECT)).toMatchObject([{ reason: refusal === 'throws' ? 'it does not open' : 'it runs in another program (pid 77)' }])
       expect(state.given).toEqual([])
+      // Not opened a second time at the same lift.
+      expect(opens).toBe(refusal === 'throws' ? 1 : 0)
       expect(state.released).toEqual([])
       expect(state.kept.at(-1)).toMatchObject({ state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
       fails = false
@@ -1400,6 +1458,47 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(await file()).toEqual([RECORD, orch])
   })
 
+  for (const [name, change] of [
+    ['removed', { op: 'remove', id: NODE }],
+    ['archived', { op: 'archive', batch: 'b-1', nodes: [{ id: NODE, rule: 'idle' }] }],
+  ] as const) {
+    it(`a Node with the chip is ${name} during the pause: the lift goes on with the other Sessions of the Project, and its record goes (worfy-polish ticket 332)`, async () => {
+      const two = `${SDK.slice(0, -1)}e`
+      const ids = [NODE, 'node-two']
+      writeFileSync(join(dataDir, 'layout.json'), JSON.stringify({ nodes: ids.map((id, at) => ({ id, kind: 'session', x: at * 400, y: 0, w: 340, h: 220, data: { origin: 'worfy', vendor: 'claude', sessionId: id === NODE ? SDK : two } })) }))
+      const idle: LiveSession = { ...RECORD, state: 'idle', queue: { items: [item('next')], held: true } }
+      writeRecords([idle, { ...idle, nodeId: 'node-two', vendorSessionId: two }])
+      const h = app('interrupt', [SDK, two].map((sessionId) => ({ sessionId, cwd: repo })))
+      const { state, deps } = pause()
+      const made = continuity(h, { ...deps, untouched: (_projectId, nodeId) => h.sessions.keepsRestart(nodeId ?? ''), hold: (projectId, record) => h.live.hold(projectId, record), release: (projectId, nodeId) => h.live.release(projectId, nodeId) })
+      await made.run()
+      h.layout.apply(PROJECT, change as Parameters<LayoutStore['apply']>[1])
+      state.paused = false
+      expect(await made.resume(PROJECT)).toMatchObject([{ nodeId: NODE, outcome: 'skipped' }, { nodeId: 'node-two', outcome: 'continued' }])
+      await h.live.settled()
+      expect((JSON.parse(readFileSync(join(dataDir, LIVE_SESSIONS_FILE), 'utf8')) as { sessions: LiveSession[] }).sessions.map(({ nodeId }) => nodeId)).toEqual(['node-two'])
+    })
+  }
+
+  it('the person went on in a terminal during the pause: the lift sends no word of the turn cut off, and an Orchestrator gets its queue back at once, held (worfy-polish ticket 332)', async () => {
+    savedNode()
+    const queued = { items: [item('next')], held: false }
+    writeRecords([{ ...RECORD, queue: queued }, { ...ORCH, queue: queued }])
+    writeTranscript([said('ship it', 3)])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const { state, deps } = pause()
+    const made = continuity(h, deps)
+    await made.run()
+    writeTranscript([said('ship it', 3), said('Never mind', 1)])
+    state.paused = false
+    const reason = 'it has worked since, started by hand'
+    expect(await made.resume(PROJECT)).toMatchObject([{ nodeId: NODE, outcome: 'interrupted', reason }, { nodeId: 'orch', outcome: 'interrupted', reason }])
+    expect(h.requests).toEqual([])
+    expect(viewOf(h)).toMatchObject({ restart: { reason } })
+    expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+    expect(made.heldProjects()).toEqual([])
+  })
+
   it.each([[['next']], [[]]])('the Node was started by hand on the pause, its queue (%j) given to it: its record is not held beside it (worfy-polish ticket 332)', async (texts: string[]) => {
     savedNode()
     writeRecords([{ ...RECORD, queue: { items: texts.map(item), held: false } }])
@@ -1434,7 +1533,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
   it('the pause does not turn into age: cut off a minute before the start, lifted two hours later, the Session goes on; what the rules refused at the start stays refused', async () => {
     savedNode()
     writeRecords([RECORD])
-    writeTranscript([said('go on', 3)])
+    writeTranscript([said('go on', 62)])
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
     const { state, deps } = pause()
     let now = Date.now()
@@ -1538,7 +1637,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
   it('a second restart during the pause: the held record is kept, its age at the first start counts; the lift gives it up once the Session goes on', async () => {
     savedNode()
     writeRecords([RECORD])
-    writeTranscript([said('go on', 3)])
+    writeTranscript([said('go on', 301)])
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
     const first = pause()
     const kept: LiveSession[] = []

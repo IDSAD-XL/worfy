@@ -254,10 +254,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     }
   }
 
-  /** The Session Nodes of the Project a restart cut off and worfy did not continue: closed, with their `restart`. */
+  /**
+   * The Session Nodes of the Project a restart cut off and worfy did not continue: closed, with their `restart`. Not one
+   * the archive took off the Canvas (worfy-polish ticket 332); one a person hid asks as any other.
+   */
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
     (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
-      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && parts.nodes?.archived(projectId, view.nodeId) !== true ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
     )
 
   const projectOf = (cwd: string): string | null => {

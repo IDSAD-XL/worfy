@@ -79,11 +79,19 @@ continued: …` with the reason, then the line above. Resuming the Session from 
 queue. The chip, with its message and queue, outlasts further restarts: until Continue or a Resume from History, each
 start of worfy applies the rules above to the Session again. So a Session whose start failed is tried once more at a
 start within the hour. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
+The chip of a Node archived meanwhile no longer asks in "Needs you", and the next start of worfy, or the lift of the Project's
+pause, drops it with its message and queue: restore the Node before that to have them back. A Node the user hid keeps the chip,
+its queue and its place in "Needs you". A Node removed during a pause has nothing left to go on with, and the other Sessions of the
+Project go on without it.
 
 A Session in which the user wrote after worfy came back, before worfy decided on it, is not told to continue: the
 cut-off turn, with any command that has no result, is not its last one any more. It gets its queue alone, held, and the
 line `worfy: not continued: it has worked since, started by hand`, or, in the Orchestrator, `worfy: restarted at 14:05;
-the queue is back, held`. A Session that the user started by hand and wrote nothing in goes by the rules above. A
+the queue is back, held`. In a Session Node the line comes also when no queue waited, so that the user hears of the turn that was cut off. The same
+holds for a Session the user went on with outside worfy, such as `claude --resume` in a terminal: its transcript has a message
+of theirs more than 35 seconds newer than the last event worfy recorded. A message closer than that still counts as the one of the
+cut-off turn, because worfy records the time of an event only every 30 seconds. While such a Node is closed, it shows the chip with that
+reason; without a queue, only until worfy quits. A Session that the user started by hand and wrote nothing in goes by the rules above. A
 Session Node they keep from going on then gets its queue alone, held. So does an Orchestrator in which the user, or an
 Autopilot run, began another session meanwhile; with a run, once the run is over. An Orchestrator that does not go on is
 only logged, and gets its queue back, held. One that did not open and had no queue is tried again at the next start of

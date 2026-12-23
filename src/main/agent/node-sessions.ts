@@ -410,12 +410,13 @@ export class NodeSessions {
   /**
    * A restart of worfy cut off the Session of the Node and worfy did not continue it by itself (continuity.ts): its
    * view, closed, carries `restart` — the Node shows «Interrupted by restart» and Continue — until it starts again.
-   * A Session that runs already, started by hand, gets the queue alone, held. A Node that got its mark gets no other.
+   * A Session that runs already, started by hand, gets the queue alone, held, and the line that says why. A Node that got
+   * its mark gets no other. Throws for a Node that is gone or archived: it shows no chip.
    */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void {
     // A mark still there is what a Session refused, or goes to the one that is starting (start()): that settles it.
     if (this.marks.has(nodeId) && (this.settled.has(nodeId) || this.runs.has(nodeId))) return
-    if (this.settled.has(nodeId) || (this.runs.has(nodeId) && mark.delivery.queue.items.length === 0)) {
+    if (this.settled.has(nodeId)) {
       this.deps.restartSettled?.(projectId, nodeId, false)
       return
     }
@@ -424,8 +425,7 @@ export class NodeSessions {
       this.deliverMark(projectId, nodeId)
       return
     }
-    const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
-    if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
+    const node = this.nodeOnCanvas(projectId, nodeId)
     const saved = keptSession(node) ?? mark.sessionId
     const vendor = node.data.vendor === undefined ? UNNAMED_VENDOR : knownVendor(String(node.data.vendor))
     const kind = typeof node.data.kind === 'string' ? knownKind(node.data.kind) : undefined
@@ -446,11 +446,17 @@ export class NodeSessions {
     })
   }
 
-  /** The session id the Session Node keeps in layout.json; null when it keeps none yet. Throws for another Node. */
+  /** The session id the Session Node keeps in layout.json; null when it keeps none yet. Throws for another Node, and for an archived one. */
   keptSessionOf(projectId: string, nodeId: string): string | null {
+    return keptSession(this.nodeOnCanvas(projectId, nodeId))
+  }
+
+  /** The Session Node a restart may have left something of; throws when it is gone, or the archive took it off the Canvas. */
+  private nodeOnCanvas(projectId: string, nodeId: string): LayoutNode {
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
     if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
-    return keptSession(node)
+    if (isArchived(node)) throw new Error(`${nodeId} is archived`)
+    return node
   }
 
   /** Whether the Node still keeps what interrupted() gave it: its Session has not started since. */
