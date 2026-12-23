@@ -350,6 +350,20 @@ describe('the summary kept between two openings (worfy-polish 326)', () => {
     expect(await sent()).toBe('Mine: one question.\n\nAgent: the retry never stops.')
   })
 
+  it("a Submit GitHub refused left the person's own text in the draft: it is not shown as the agent's beside what they typed since", async () => {
+    preload({ submit: () => ({ outcome: 'refused', reason: 'The head moved', reviewUrl: null, head: null, draft: null }) })
+    const first = await mount(draftOf([comment]))
+    type('First try.')
+    expect(await sent()).toBe('First try.')
+    await screen.findByTestId('pr-review-dialog-reason')
+    type('Second try.')
+    cancel(first)
+    // Main keeps the texts of the Submit in the draft, as the person's.
+    await mount(draftOf([comment], { payload: { body: 'First try.', comments: [comment.comment] }, bodyBy: 'person' }))
+    expect(summary().value).toBe('Second try.')
+    expect(note()).toBeNull()
+  })
+
   it('the dialog going away without Cancel (the PR left the list) keeps the summary typed', async () => {
     preload()
     const first = await mount(draftOf([comment]))

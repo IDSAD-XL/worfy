@@ -207,6 +207,20 @@ describe('Start review: the files Viewed on github.com, read once and only read'
       expect(gh.calls()).toHaveLength(1)
     })
 
+    it('a window that has not read the new head yet does not take it back to a commit it left; after a Discard any head starts it', async () => {
+      const s = await setup()
+      ok(await s.call('prReview.start', start))
+      ok(await s.call('prReview.start', again))
+      const stale = ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...start, restart: true }))
+      expect(stale.draft?.startedOn).toBe(LATER)
+      expect(s.onDisk()?.startedOn).toBe(LATER)
+      expect(ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...again, head: '0123456789ab' })).draft?.startedOn).toBe('0123456789ab')
+      // The author took the push back: Discard is the way on, and forgets the commits left.
+      ok(await s.call('prReview.discard', pull))
+      ok(await s.call('prReview.start', again))
+      expect(ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...start, restart: true })).draft?.startedOn).toBe(HEAD)
+    })
+
     it('not without `restart`, and not when the draft is on that head already (a short sha of it too)', async () => {
       const s = await setup()
       ok(await s.call('prReview.start', start))

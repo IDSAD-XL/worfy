@@ -894,14 +894,22 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
     expect(calls('prReview.saveComment')).toEqual([])
   })
 
-  it('main refuses it (another window started the draft again): the reason is in the popover, with the text', async () => {
+  it('main refuses it (another window started the draft again): the reason is in the popover, with the text; the draft is read again, so the next comment is saved', async () => {
     preload()
-    await mountReview()
+    const mounted = await mountReview()
     await typeOn2()
     main.draft = draftOf({ startedOn: NEW_HEAD })
     saveButton()
     await waitFor(() => expect(told()).toContain('The review draft is on 7d0e4b2 now'))
     expect(field().value).toBe('A long careful comment')
+    // This window knows it now, without a Refresh: with the head it is on read too, a comment goes there.
+    await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain('you started on 7d0e4b2'))
+    await push(mounted)
+    cancelButton()
+    await typeOn2('Again')
+    saveButton()
+    await waitFor(() => expect(main.draft?.payload.comments).toEqual([on(2, 'Again')]))
+    expect(calls('prReview.saveComment').at(-1)).toMatchObject({ head: NEW_HEAD })
   })
 
   it('Close keeps a comment typed and not saved, as Escape does, and says so; after Cancel it closes', async () => {
@@ -950,6 +958,33 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
     await waitFor(() => expect(told()).toContain(how === 'Submit' ? 'submitted already' : 'The review draft is gone'))
     cancelButton()
     await waitFor(() => expect(mode.useReviewMode.getState().open).toBeNull())
+  })
+
+  it.each<['Save' | 'Cancel']>([['Save'], ['Cancel']])('Submit with a comment typed, then Start a new review: %s in the popover leaves the new review open', async (how) => {
+    preload({
+      draft: withComments([{ comment: on(1, 'One.'), by: 'person' }]),
+      answers: {
+        ...checked,
+        'prReview.submit': () => {
+          main.draft = { ...main.draft!, state: 'submitted' }
+          return submitAnswer()
+        },
+      },
+    })
+    const { mode } = await mountReview()
+    await typeOn2()
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    fireEvent.click(await screen.findByTestId('pr-review-new'))
+    await waitFor(() => expect(main.draft).toMatchObject({ state: 'draft', payload: { comments: [] } }))
+    await screen.findByTestId('pr-review-discard')
+    await settle()
+    if (how === 'Save') saveButton()
+    else cancelButton()
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+    await settle()
+    expect(mode.useReviewMode.getState().open).not.toBeNull()
+    expect(main.draft?.payload.comments).toEqual(how === 'Save' ? [on(2, 'A long careful comment')] : [])
   })
 
   it('a draft with nothing in it starts again on the new head by itself: «+» is back, no strip of new commits', async () => {
@@ -1031,7 +1066,7 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
     await waitFor(() => expect(main.draft?.startedOn).toBe(NEW_HEAD))
   })
 
-  it('it did not start again: Discard is active and asks «Discard this review?», the bar says what to do, and it is not tried in a loop', async () => {
+  it('it did not start again: Discard is active and asks «Discard this review?», the bar says what to do; it is not tried in a loop, Refresh tries again', async () => {
     let refuse = false
     preload({
       answers: {
@@ -1048,6 +1083,10 @@ describe('a push of the author while the review is open (worfy-polish 327)', () 
     await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('The disk is full'))
     await settle()
     expect(restarts()).toHaveLength(1)
+    fireEvent.click(screen.getByTestId('pr-review-refresh'))
+    await screen.findAllByTestId('changes-line')
+    await settle()
+    expect(restarts()).toHaveLength(2)
     expect(screen.getByTestId('pr-review-bar-count').textContent).toContain('Discard')
     fireEvent.click(screen.getByTestId('pr-review-discard'))
     const ask = await screen.findByTestId('pr-review-discard-confirm')

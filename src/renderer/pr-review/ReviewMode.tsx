@@ -233,6 +233,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     diffView: listFor,
     body: root,
     onAnswer: takeAnswer,
+    onRefused: readDraft,
     onNotice: setNotice,
   })
   const { comments, unsaved } = lineComments
@@ -274,14 +275,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const [finishing, setFinishing] = useState<ReviewDraft | null>(null)
   // ── a draft with nothing in it, on an older head ──
   // Nothing can be written on it (its lines are not in the diff), and nothing is lost: it starts again on the head. Not
-  // under a popover open on its lines or the dialog, and once per head: a refusal leaves Discard.
+  // under a popover open on its lines or the dialog. A refusal leaves Discard; Refresh or the next head tries again.
   const stale = local && draft !== null && moved && emptyReview(draft) && !lineComments.open && finishing === null
-  const restarted = useRef<string | null>(null)
   useEffect(() => {
     if (!stale || subject === null || typedSummary(projectId, repo, number) !== undefined) return
-    const of = JSON.stringify([draftCommit, subject.headOid, generation])
-    if (restarted.current === of) return
-    restarted.current = of
     void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files: [], restart: true }).then((answer) => {
       if (!answer.ok) {
         setNotice(failureReason('prReview.start', answer.error))
@@ -327,6 +324,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       }
       takeAnswer(answer.value)
       draftChanged()
+      // The review that ended does not close the new one once the comment kept from it is saved or cancelled.
+      useReviewMode.setState({ over: false })
       started.current = false
       setGeneration((value) => value + 1)
     })

@@ -74,7 +74,7 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:100-108` · key lines: 104
 ## 5. Как проверено
 
 - `test/unit/finish-review-dialog.test.tsx`, `test/unit/review-comments.test.tsx`: семь test-ов из добавленных красные на прежнем коде, exit 1; на новом exit 0, с `--repeats 9` тоже.
-- 8 mutant-ов красные. Два сначала выжили: на один дописан test, во втором условие оказалось лишним и убрано.
+- 9 mutant-ов красные. Три сначала выжили: на два дописаны test-ы, в третьем условие оказалось лишним и убрано.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя

@@ -433,6 +433,8 @@ export class PrReviewDrafts {
   private readonly pruned = new Set<string>()
   /** The Start reviews under way, by draft file: a second one of the same PR waits for the first and reads nothing. */
   private readonly starts = new Map<string, Promise<PrReviewDraftAnswer>>()
+  /** The commits a draft with nothing in it left for a later head, by draft file: a window still on one does not take it back. */
+  private readonly left = new Map<string, string[]>()
   private readonly now: () => number
   private readonly warn: (message: string) => void
 
@@ -498,7 +500,7 @@ export class PrReviewDrafts {
    * Start review (ticket 09): the draft of the PR as it is; without one, a new one on `head` with the files the account
    * marked Viewed on github.com (`viewed`, called once here; null — no reader). A read that fails starts the draft
    * without marks, and is not tried again: the draft is there. `restart` — a draft of another commit with nothing in it
-   * starts again on `head` with its own marks.
+   * starts again on `head` with its own marks, unless it left `head` that way before.
    */
   async start(root: string, repo: string, pr: number, input: { head: string; files: readonly { path: string; blob: string }[]; restart?: boolean | undefined; viewed: (() => Promise<string[]>) | null }): Promise<PrReviewDraftAnswer> {
     const file = await this.file(root, repo, pr)
@@ -506,10 +508,13 @@ export class PrReviewDrafts {
     if (running !== undefined) return running.then(() => this.draft(root, repo, pr))
     const started = (async (): Promise<PrReviewDraftAnswer> => {
       const current = await this.draft(root, repo, pr)
-      const due = (draft: ReviewDraft): boolean => input.restart === true && emptyReview(draft) && !sameCommit(draftCommitOf(draft), input.head)
+      const left = this.left.get(file) ?? []
+      const due = (draft: ReviewDraft): boolean => input.restart === true && emptyReview(draft) && ![draftCommitOf(draft), ...left].some((commit) => sameCommit(commit, input.head))
       // Asked again of the draft each time it is applied: a comment or an agent may have come into the file meanwhile.
-      if (current.draft !== null && due(current.draft))
+      if (current.draft !== null && due(current.draft)) {
+        this.left.set(file, [...left, draftCommitOf(current.draft)])
         return this.change(root, repo, pr, (draft) => (draft === null || due(draft) ? { ...newReviewDraft(repo, pr, input.head), viewed: draft?.viewed ?? {} } : draft), { now: true })
+      }
       if (current.draft !== null || current.problem !== null) return current
       let viewed: string[] = []
       try {
@@ -535,6 +540,7 @@ export class PrReviewDrafts {
    */
   async discard(root: string, repo: string, pr: number): Promise<PrReviewDraftAnswer> {
     const file = await this.file(root, repo, pr)
+    this.left.delete(file)
     return this.exclusive(file, async () => {
       if ((await this.read(file)) === null) {
         this.drop(file)

@@ -242,7 +242,7 @@ clicked, or the lines picked with **c**) and **Delete**.
 **The bar Your review** at the bottom: "Your review · 3 pending comments on 2 files", or "5 comments (5 by the agent) on
 3 files" when the agent wrote some. **Discard** asks "Discard 3 pending comments?" and then deletes the draft file and
 closes Review mode. It is inactive while the draft has no comment and is on the head of the PR; on an older commit it is active
-without one too, and asks "Discard this review?". After a Discard nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
+without one too, and asks "Discard this review?". Nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
 Submit review below; it is inactive while the Session of an Agent review writes ("Waits until the agent finishes or you
 stop it").
 
@@ -475,8 +475,10 @@ draft: Start review is inactive there, and Review mode opens read only through *
   with the head. Start review is `prReview.start` (`local`): a PR without a draft gets one on its head, and main reads
   the files the account marked Viewed on github.com once, with gh as the Project's account; a PR with a draft reads
   nothing. With `restart` a draft with nothing in it (`emptyReview`) starts again on the head given; main decides it
-  under the lock of the draft file, so a comment written meanwhile keeps the draft where it is. `prReview.saveComment`
-  names the commit the commented lines are of, and a draft on another commit refuses it. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  under the lock of the draft file, so a comment written meanwhile keeps the draft where it is, and a window that has
+  not read the new head yet does not take the draft back to a commit it left. `prReview.saveComment`
+  names the commit the commented lines are of, and a draft on another commit refuses it; the window then
+  reads the draft again. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)

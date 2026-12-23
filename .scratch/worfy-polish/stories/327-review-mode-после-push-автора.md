@@ -11,7 +11,7 @@ draft без комментариев оставлял PR без «+» и без
 
 ## 2. Почему комментарий нельзя сохранить
 
-Code: `src/renderer/pr-review/review-comments.tsx:390-396` · key lines: 391, 393, 394
+Code: `src/renderer/pr-review/review-comments.tsx:393-399` · key lines: 394, 396, 397
 
 ```ts
   const whyNot = (on: string | null): string | null => {
@@ -31,7 +31,7 @@ Code: `src/renderer/pr-review/review-comments.tsx:390-396` · key lines: 391, 39
 
 ## 3. Main не берёт комментарий на строках другого commit-а
 
-Code: `src/main/github/pr-review-draft.ts:459-465` · key lines: 460
+Code: `src/main/github/pr-review-draft.ts:461-467` · key lines: 462
 
 ```ts
     return this.change(root, repo, pr, (draft) => {
@@ -51,34 +51,32 @@ Code: `src/main/github/pr-review-draft.ts:459-465` · key lines: 460
 
 ## 4. Пустой draft переезжает под lock-ом файла
 
-Code: `src/main/github/pr-review-draft.ts:509-513` · key lines: 509, 512
+Code: `src/main/github/pr-review-draft.ts:511-517` · key lines: 512, 515, 516
 
 ```ts
-      const due = (draft: ReviewDraft): boolean => input.restart === true && emptyReview(draft) && !sameCommit(draftCommitOf(draft), input.head)
+      const left = this.left.get(file) ?? []
+      const due = (draft: ReviewDraft): boolean => input.restart === true && emptyReview(draft) && ![draftCommitOf(draft), ...left].some((commit) => sameCommit(commit, input.head))
       // Asked again of the draft each time it is applied: a comment or an agent may have come into the file meanwhile.
-      if (current.draft !== null && due(current.draft))
+      if (current.draft !== null && due(current.draft)) {
+        this.left.set(file, [...left, draftCommitOf(current.draft)])
         return this.change(root, repo, pr, (draft) => (draft === null || due(draft) ? { ...newReviewDraft(repo, pr, input.head), viewed: draft?.viewed ?? {} } : draft), { now: true })
-      if (current.draft !== null || current.problem !== null) return current
+      }
 ```
 
-- Что делает: `prReview.start` с `restart` начинает draft заново на новом head, если в нём ничего нет. Отметки Viewed остаются, GitHub повторно не читается.
+- Что делает: `prReview.start` с `restart` начинает draft заново на новом head, если в нём ничего нет. Отметки Viewed остаются, GitHub повторно не читается. На commit, с которого draft уже ушёл, main его не возвращает: так просит окно, которое ещё не прочитало новый head.
 - Почему здесь: решение должен принимать main: пара Discard и Start review из окна удалила бы комментарий, который агент или другое окно записали между ними.
 - Без него: писать комментарии к PR после push было бы нельзя.
 - Требование: [Что делаем](../issues/327-review-mode-после-push-автора.md#что-делаем)
-- Риски и пробелы test-ов: draft с остановленным агентом, который ничего не написал, не переезжает: для него остаётся Discard.
+- Риски и пробелы test-ов: draft с остановленным агентом, который ничего не написал, не переезжает: для него остаётся Discard. Покинутые commit-ы main помнит до перезапуска worfy; если автор вернул ветку назад force push-ем, тоже остаётся Discard.
 
 ## 5. Когда Review mode просит об этом
 
-Code: `src/renderer/pr-review/ReviewMode.tsx:278-293` · key lines: 278, 281, 283
+Code: `src/renderer/pr-review/ReviewMode.tsx:279-290` · key lines: 279, 281, 282
 
 ```tsx
   const stale = local && draft !== null && moved && emptyReview(draft) && !lineComments.open && finishing === null
-  const restarted = useRef<string | null>(null)
   useEffect(() => {
     if (!stale || subject === null || typedSummary(projectId, repo, number) !== undefined) return
-    const of = JSON.stringify([draftCommit, subject.headOid, generation])
-    if (restarted.current === of) return
-    restarted.current = of
     void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files: [], restart: true }).then((answer) => {
       if (!answer.ok) {
         setNotice(failureReason('prReview.start', answer.error))
@@ -90,9 +88,9 @@ Code: `src/renderer/pr-review/ReviewMode.tsx:278-293` · key lines: 278, 281, 28
   }, [stale, subject, draftCommit, generation, projectId, repo, number, takeAnswer])
 ```
 
-- Что делает: просит один раз на каждый новый head. Открытый popover, диалог Finish review и набранный Summary переезд задерживают.
+- Что делает: просит, когда приходит новый head. Открытый popover, диалог Finish review и набранный Summary переезд задерживают.
 - Почему здесь: `ReviewMode.tsx` назван в «Где в коде».
-- Без него: draft переехал бы из-под комментария, который человек пишет, или запрос повторялся бы без конца после отказа.
+- Без него: draft переехал бы из-под комментария, который человек пишет.
 - Требование: [Что делаем](../issues/327-review-mode-после-push-автора.md#что-делаем)
 - Риски и пробелы test-ов: после отказа новая попытка — по Refresh или на следующем head.
 
@@ -140,20 +138,20 @@ Code: `src/renderer/pr-inbox/PrInboxView.tsx:779-786` · key lines: 781, 784
 
 ## 8. Как проверено
 
-- На прежнем коде 21 новый test красный, exit 1; на новом exit 0, с `--repeats 9` тоже.
-- 25 mutant-ов красные. Четыре сначала выжили, test-ы дополнены.
+- На прежнем коде 21 test первой версии красный, exit 1; четыре test-а после review красные до своей правки; на новом exit 0, с `--repeats 9` тоже.
+- 31 mutant красный. Пять сначала выжили, test-ы дополнены; лишний счётчик попыток убран.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. e2e и настоящее окно не запускались.
 
 ## Проверить себя
 
 ### 1. Почему переезд пустого draft-а решает main, а не окно?
 Ответ: draft мог получить комментарий или агента после того, как окно его прочитало. Main проверяет это под lock-ом файла в момент записи.
-Строки: `src/main/github/pr-review-draft.ts:509-513`
+Строки: `src/main/github/pr-review-draft.ts:511-517`
 
 ### 2. На какой commit ляжет комментарий, начатый до push?
 Ответ: на commit draft-а, на строках которого открыт popover, а не на новый head.
-Строки: `src/renderer/pr-review/review-comments.tsx:390-396`
+Строки: `src/renderer/pr-review/review-comments.tsx:393-399`
 
 ### 3. Что задерживает переезд пустого draft-а?
 Ответ: открытый popover, открытый диалог Finish review и Summary, набранный и не отправленный.
-Строки: `src/renderer/pr-review/ReviewMode.tsx:278-293`
+Строки: `src/renderer/pr-review/ReviewMode.tsx:279-290`

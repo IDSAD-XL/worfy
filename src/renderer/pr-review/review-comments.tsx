@@ -109,6 +109,8 @@ export interface ReviewCommentsOptions {
   body: RefObject<HTMLElement | null>
   /** The draft main answered with after a change. */
   onAnswer: (answer: PrReviewDraftAnswer) => void
+  /** Main refused a comment: the draft is not what this window shows (another one changed it). */
+  onRefused: () => void
   onNotice: (text: string) => void
 }
 
@@ -137,7 +139,7 @@ export interface ReviewCommentsLayer {
 type FileLines = { old: ReadonlyMap<number, number>; new: ReadonlyMap<number, number> } | 'none'
 
 export function useReviewComments(options: ReviewCommentsOptions): ReviewCommentsLayer {
-  const { projectId, repo, number, subject, draft, canChange, onLines, canAdd, layout, entries, filesRead, generation, body, onAnswer, onNotice } = options
+  const { projectId, repo, number, subject, draft, canChange, onLines, canAdd, layout, entries, filesRead, generation, body, onAnswer, onRefused, onNotice } = options
   const saveKeys = shortcutLabel(SHORTCUTS.quoteSave)
   const draftCommit = draft === null ? null : draftCommitOf(draft)
   const comments = useMemo<PlacedComment[]>(() => (draft === null ? [] : draft.payload.comments.map((comment, index) => ({ index, comment, by: draft.anchors[index]?.by ?? 'person' }))), [draft])
@@ -276,6 +278,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
         const reason = failureReason('prReview.saveComment', answer.error)
         if (popoverNow.current === open) putPopover({ ...open, error: reason })
         else onNotice(reason)
+        onRefused()
         return false
       }
       onAnswer(answer.value)
