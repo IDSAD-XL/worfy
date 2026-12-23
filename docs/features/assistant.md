@@ -145,7 +145,7 @@ card, and only the user's click on it changes anything. A card of a new Schedule
 Name, Project, Vendor, Model, Prompt (the exact text, shown whole), When, Time zone, Limits — filled in by the Assistant
 and checked by main, "Next runs:" with the three dates main counts (never dates the Assistant wrote), "Runs only on this
 machine while worfy is open and the machine is awake." and "Nothing is scheduled until you press Accept.". The user may
-change any field on the card; Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
+change any field on the card; for a Project over several repositories it also says "Runs in:" with each of them. Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
 view with the card's fields, and Dismiss drops the card. When Accept cannot go, it is inactive and a line above the
 buttons says why; a Schedule the user could not accept is refused when the Assistant proposes it, with the reason
 ([Schedules](schedules.md#the-editor)). A card «before → after» proposes a change of a Schedule: one

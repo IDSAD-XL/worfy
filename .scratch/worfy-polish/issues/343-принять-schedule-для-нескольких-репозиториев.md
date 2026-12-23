@@ -1,7 +1,8 @@
 # 343 — Schedule для Project-а из нескольких репозиториев: Accept, карточка Assistant-а, история
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T20:05Z
+Branch: worfy-polish/343
 Blocked by: 341, 342
 Source: владелец, 2026-12-23: «нужно что бы была возможность добавлять schedules по проекту с несколькими репозиториями»
 

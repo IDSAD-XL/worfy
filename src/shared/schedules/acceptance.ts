@@ -1,12 +1,21 @@
 // Whether a Schedule can be accepted, and if not, why (worfy-polish ticket 341): the one check behind the Accept and the
 // Save of the editor (src/renderer/schedules/schedule-form.ts), the Accept of the Assistant's cards
 // (src/renderer/assistant/ScheduleProposalCard.tsx) and the Assistant's tools that propose one
-// (src/main/mcp/app-server.ts). What a Project needs for a Schedule is projectRefusal alone.
-import type { ProjectView } from '../ipc/projects'
+// (src/main/mcp/app-server.ts). What a Project needs for a Schedule is projectRefusal alone, over main's look at its folder
+// (schedulePlace, src/main/schedules/repositories.ts; worfy-polish ticket 343): the look a run takes at its start.
 import type { ScheduleFields } from './schedule'
 
+/**
+ * Where a run of a Project would work: `repositories` — by their places in the Project folder, `apps/web`, when the folder
+ * is no repository itself; empty: the folder is the one repository. Or why no run can work there.
+ */
+export type SchedulePlace = { ok: true; repositories: readonly string[] } | { ok: false; error: string }
+
 /** What the check reads of a Project; undefined where one is expected: it is not in the Machine's list. */
-export type AcceptProject = Pick<ProjectView, 'branch'>
+export interface AcceptProject {
+  /** Null while main looks. */
+  place: SchedulePlace | null
+}
 
 export const NEEDS_GIT = 'Schedules need a git repository: each run works in its own worktree.'
 export const NEEDS_PROJECT = 'Choose a project of this machine for this schedule.'
@@ -32,11 +41,15 @@ export interface ScheduleClick {
   ruleChanged: boolean
 }
 
-/** Why no Schedule can run in this Project; null when one can. */
+/** Why no Schedule can run in this Project; null when one can, and while main looks. */
 export function projectRefusal(project: AcceptProject | undefined): string | null {
   if (project === undefined) return NEEDS_PROJECT
-  // No branch: git cannot read the Project's folder as a repository.
-  return project.branch === null ? NEEDS_GIT : null
+  return project.place?.ok === false ? project.place.error : null
+}
+
+/** «Runs in: api, apps/web»; null for a Project of one repository, whose run needs no word of it. */
+export function runsInLine(place: SchedulePlace | null): string | null {
+  return place?.ok === true && place.repositories.length > 0 ? `Runs in: ${place.repositories.join(', ')}` : null
 }
 
 /** «Fill in Name, Model and Prompt.»; null when none is empty. */

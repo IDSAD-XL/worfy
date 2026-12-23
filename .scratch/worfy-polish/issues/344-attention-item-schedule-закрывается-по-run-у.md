@@ -1,7 +1,8 @@
 # 344 — Attention item Schedule-а закрывается по run-у, а не по всему Schedule-у
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T20:05Z
+Branch: worfy-polish/343
 Blocked by: 342
 Source: review ticket-а 316 (PR #3303), 2026-12-23
 

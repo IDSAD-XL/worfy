@@ -2,11 +2,13 @@
 // dates main counts for it (`schedules.nextRuns`) and the fields Accept or Save sends. The editor of the Schedules view
 // (ScheduleEditor.tsx) and the card of a new Schedule in the Assistant's chat (src/renderer/assistant/
 // ScheduleProposalCard.tsx) both hold one; ScheduleFormFields draws it. A card's Edit… hands its fields to the editor
-// through useScheduleDraft.
+// through useScheduleDraft. Where a run of the Project would work, or why none can, is main's answer (`schedules.place`,
+// useSchedulePlace; worfy-polish ticket 343).
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { projectRefusal, scheduleRefusal } from '../../shared/schedules/acceptance'
+import type { ProjectView } from '../../shared/ipc/projects'
+import { projectRefusal, scheduleRefusal, type SchedulePlace } from '../../shared/schedules/acceptance'
 import { presetOfRule, RULE_DAYS, ruleOfPreset, formatRrule, type RecurrencePreset, type RecurrenceResult, type RecurrenceRule, type RuleDay } from '../../shared/schedules/recurrence'
 import type { ScheduleFields } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -122,6 +124,36 @@ export function useNextRuns(rule: RecurrenceRule | null): NextAnswer | null {
   return answer !== null && answer.key === key && rule !== null ? answer : null
 }
 
+/**
+ * Where a run of `project` would work, from main; null while it has not answered for this Project. Asked again when its
+ * branch changes, and, after a refusal, when the window gets the focus: the person may have put the folder right.
+ */
+export function useSchedulePlace(project: Pick<ProjectView, 'id' | 'branch'> | undefined): SchedulePlace | null {
+  const projectId = project?.id
+  const branch = project?.branch
+  const [answer, setAnswer] = useState<{ projectId: string; place: SchedulePlace } | null>(null)
+  const [look, setLook] = useState(0)
+  useEffect(() => {
+    if (projectId === undefined) return
+    let current = true
+    void invoke('schedules.place', { projectId }).then((result) => {
+      if (current) setAnswer({ projectId, place: result.ok ? result.value : { ok: false, error: reasonOf('schedules.place', result.error) } })
+    })
+    return () => {
+      current = false
+    }
+  }, [projectId, branch, look])
+  const place = answer !== null && answer.projectId === projectId ? answer.place : null
+  const refused = place?.ok === false
+  useEffect(() => {
+    if (!refused) return
+    const again = (): void => setLook((n) => n + 1)
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [refused])
+  return place
+}
+
 /** A Schedule the Assistant proposed (worfy-schedules ticket 09): its fields as the card holds them, and its proposal. */
 export interface ScheduleDraft {
   fields: ScheduleFields
@@ -139,6 +171,13 @@ export interface ScheduleFormOptions {
 
 /** In place of a reason while the window has no list of Projects yet. */
 export const READING_PROJECTS = 'Reading the projects…'
+const READING_REPOSITORIES = 'Reading the repositories of the project…'
+
+/**
+ * In place of a reason while main looks at a Project without git of its own: its Profile is read for the repositories,
+ * which may take seconds. A Project of one repository is answered at once, and gets no line.
+ */
+export const readingPlace = (project: Pick<ProjectView, 'branch'> | undefined, place: SchedulePlace | null): string | null => (project?.branch === null && place === null ? READING_REPOSITORIES : null)
 
 /** The form of a Schedule: what the person fills in and what it makes — the rule, main's dates, the fields to send. */
 export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptions) {
@@ -184,13 +223,17 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
         }
       : null
   const ruleChanged = schedule === undefined || (made.ok && JSON.stringify(made.rule) !== JSON.stringify(schedule.rule))
-  const placeRefusal = projects === undefined ? null : projectRefusal(project)
+  const place = useSchedulePlace(project)
+  const accepted = project === undefined ? undefined : { place }
+  const placeRefusal = projects === undefined ? null : projectRefusal(accepted)
   /** Why Accept or Save cannot go, said beside the button; null too while main still counts the dates, for a moment. */
   const refusal =
-    projects === undefined && accepts ? READING_PROJECTS : scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, project, { accepts, ruleChanged })
-  /** Accept or Save may go, once nothing is under way: no reason against it, and main has counted the dates. */
-  const complete = refusal === null && fields !== null && answer?.ok === true
-  return { form, set, projectId, projects: projects?.projects ?? [], project, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }
+    projects === undefined && accepts
+      ? READING_PROJECTS
+      : (scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, accepted, { accepts, ruleChanged }) ?? (accepts ? readingPlace(project, place) : null))
+  /** Accept or Save may go, once nothing is under way: no reason against it, main has counted the dates, and for an Accept it found where a run works. */
+  const complete = refusal === null && fields !== null && answer?.ok === true && (!accepts || place !== null)
+  return { form, set, projectId, projects: projects?.projects ?? [], project, place, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }
 }
 
 export type ScheduleForm = ReturnType<typeof useScheduleForm>

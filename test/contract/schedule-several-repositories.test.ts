@@ -7,6 +7,8 @@
 // - All or nothing: a repository that is refused or fails leaves nothing of the run, and nothing of anybody else goes.
 // - After the run the clean worktrees go with their branches, the others stay; Remove worktree takes each that is left,
 //   and one that refuses does not hide the rest.
+// - What an Accept asks (schedulePlace, worfy-polish ticket 343) is what a run then finds: the same repositories, or a
+//   reason that names the one that is missing.
 // - A restart continues the run only with every worktree in place.
 // - The Project's instructions reach the run's folder for Codex, which looks no further up without a `.git`.
 import { execFileSync } from 'node:child_process'
@@ -15,9 +17,10 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openScheduleApproval } from '../../src/main/schedules/approval'
-import { severalWorktrees, type ListedRepositories } from '../../src/main/schedules/repositories'
+import { schedulePlace, severalWorktrees, type ListedRepositories } from '../../src/main/schedules/repositories'
 import { gitRun, gitWorktrees, removeKeptWorktree, ScheduledRuns, type RunSession, type RunSessionStart, type RunStarted } from '../../src/main/schedules/run'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { NEEDS_GIT, type SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
@@ -358,6 +361,59 @@ describe('the worktrees of a run over several repositories', () => {
     // Only a Project that is gone or no repository pauses: a failed read passes.
     expect(paused).toBe(3)
     nothingLeft(api, web)
+  })
+})
+
+describe('where a run would work, as an Accept asks (worfy-polish 343)', () => {
+  const place = (root = project): Promise<SchedulePlace> => {
+    const made = worktrees()
+    return schedulePlace(made, severalWorktrees({ git: made, listed: () => Promise.resolve(listed) }), root)
+  }
+
+  it('every repository of the Project by its place, as the run then takes them; the look changes nothing', async () => {
+    expect(await place()).toEqual({ ok: true, repositories: ['api', 'apps/web'] })
+    nothingLeft(api, web)
+    expect((await start()).line.repositories?.map(({ repository: name }) => name)).toEqual(['api', 'apps/web'])
+    session.end()
+  })
+
+  it('a Project of one repository: its folder, whatever its Profile answers', async () => {
+    listed = { ok: false, none: false, reason: 'must not be read' }
+    expect(await place(api)).toEqual({ ok: true, repositories: [] })
+  })
+
+  it('one that is missing is named, and so is why a run fails there', async () => {
+    mkdirSync(join(project, 'docs'))
+    git(project, 'init', '-q', join(project, 'empty'))
+    for (const [path, reason] of [
+      ['docs', 'docs is not the top of a git repository'],
+      ['empty', 'empty is not a git repository with a commit'],
+      ['nowhere', `nowhere: ${join(project, 'nowhere')} is not there`],
+    ] as const) {
+      listed = { ok: true, paths: [api, join(project, path), web] }
+      expect(await place()).toEqual({ ok: false, error: `A run cannot work in this project: ${reason}.` })
+      expect((await start()).line.outcome).toEqual({ kind: 'error', reason: expect.stringContaining(reason) as unknown })
+    }
+    listed = { ok: false, none: false, reason: 'profile failed with exit code 1.' }
+    expect(await place()).toEqual({ ok: false, error: 'A run cannot work in this project: profile failed with exit code 1.' })
+  })
+
+  it('no git and no repositories in the Profile, or no commit: a git repository is what it needs', async () => {
+    for (const none of [{ ok: false, none: true, reason: 'the folder has no Profile' }, { ok: true, paths: [] }] satisfies ListedRepositories[]) {
+      listed = none
+      expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
+    }
+    git(project, 'init', '-q')
+    expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
+  })
+
+  it('a Project folder inside another repository is no repository of its own, though git answers a branch there', async () => {
+    git(scratch, 'init', '-q', '-b', 'main')
+    commit(scratch, 'dotfile')
+    expect(git(project, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
+    expect(await place()).toEqual({ ok: true, repositories: ['api', 'apps/web'] })
+    listed = { ok: false, none: true, reason: 'the folder has no Profile' }
+    expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
   })
 })
 

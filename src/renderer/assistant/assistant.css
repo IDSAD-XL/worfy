@@ -1302,6 +1302,7 @@
   overflow-wrap: anywhere;
 }
 .w-asst-schedule__accept-line,
+.w-asst-schedule__runs-in,
 .w-asst-schedule__why-inactive,
 .w-asst-schedule__refused {
   margin: 0;

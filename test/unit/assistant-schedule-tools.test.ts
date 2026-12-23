@@ -8,13 +8,15 @@
 // - schedule_change_propose: the card «before → after» of a change, Pause, Resume or Delete; a change of the model says
 //   it needs a new Accept; an edit that changes nothing, or a Pause of a paused Schedule, is refused;
 // - a card the user could not Accept — a Project without git, no dates left — is refused with the reason of the card and
-//   the editor (worfy-polish ticket 341);
+//   the editor (worfy-polish ticket 341); a Project over several repositories gets its card, and one of them missing is
+//   named in the refusal (worfy-polish ticket 343);
 // - schedules_list: the fields, the state, the next dates and the newest outcomes, the prompt as data;
 // - the rows and the line of the card, from the shared code the window uses.
 // Every Project, Schedule and text is invented.
 import { describe, expect, it, vi } from 'vitest'
 import { APP_TOOL_NAMES, appToolDescriptions } from '../../src/shared/assistant/app-tools'
 import { needsAcceptLine, scheduleChangeRows, type ScheduleNow } from '../../src/shared/assistant/schedule-proposal'
+import type { SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { nextOccurrences, parseRule } from '../../src/shared/schedules/recurrence'
 import type { Schedule, ScheduledRun, ScheduleState } from '../../src/shared/schedules/schedule'
 import type { McpToolResult } from '../../src/main/vendors/mcp'
@@ -26,6 +28,15 @@ const SHOP = 'shop-0000000a'
 const OTHER = 'other-0000000b'
 /** A Project whose folder is no git repository. */
 const NOTES = 'notes-0000000c'
+/** Projects over several repositories: a run finds each one of the first, and not each one of the second. */
+const SUITE = 'suite-0000000d'
+const TORN = 'torn-0000000e'
+const PLACES: Record<string, SchedulePlace> = {
+  [SHOP]: { ok: true, repositories: [] },
+  [NOTES]: { ok: false, error: 'Schedules need a git repository: each run works in its own worktree.' },
+  [SUITE]: { ok: true, repositories: ['api', 'apps/web'] },
+  [TORN]: { ok: false, error: 'A run cannot work in this project: apps/web is not the top of a git repository.' },
+}
 /** Saturday 28 November 2026, 11:00 in Berlin. */
 const NOW = Date.parse('2026-11-28T10:00:00Z')
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -78,14 +89,14 @@ async function world(over: Partial<Schedule> = {}) {
     list: () => schedules.map((each) => structuredClone(each)),
     stateOf: (each: Schedule) => states.get(each.id) ?? 'Active',
     history: (id: string) => (id === ID ? [run(1, { kind: 'done' }), run(2, { kind: 'error', reason: 'The agent stopped' })] : []),
-    projectOf: (id: string) => Promise.resolve(id === SHOP ? { branch: 'main' } : id === NOTES ? { branch: null } : undefined),
+    projectOf: (id: string) => Promise.resolve(PLACES[id] === undefined ? undefined : { place: PLACES[id] }),
     ...writers,
   }
   let ids = 0
   const proposals = new ProposalBook({ now: () => NOW, id: () => `prop-${++ids}` })
   const deps = {
     now: () => NOW,
-    projects: () => [{ id: SHOP, name: 'shop' }, { id: NOTES, name: 'notes' }],
+    projects: () => [{ id: SHOP, name: 'shop' }, { id: NOTES, name: 'notes' }, { id: SUITE, name: 'suite' }, { id: TORN, name: 'torn' }],
     machines: () => Promise.resolve([]),
     items: () => [],
     proposals,
@@ -239,16 +250,25 @@ describe('a card the user could not Accept is refused, and the Assistant gets th
   })
 })
 
-describe('acceptProjectIn: what the app gives the check', () => {
-  it('the branch git reads in the folder of the Project; undefined for one not in the list', async () => {
-    const { acceptProjectIn } = await import('../../src/main/mcp/app-server')
-    const store = {
-      list: () => [{ id: SHOP, path: '/projects/shop' }, { id: NOTES, path: '/projects/notes' }],
-      branch: (path: string) => Promise.resolve(path === '/projects/shop' ? 'main' : null),
-    }
-    expect(await acceptProjectIn(store, SHOP)).toEqual({ branch: 'main' })
-    expect(await acceptProjectIn(store, NOTES)).toEqual({ branch: null })
-    expect(await acceptProjectIn(store, OTHER)).toBeUndefined()
+describe('a Project over several repositories (worfy-polish 343)', () => {
+  const move = (projectId: string) => ({ title: 'Move', why: 'You asked.', id: ID, action: 'edit', fields: { projectId } })
+
+  it('a new Schedule in it, and a move of one there, reach their cards', async () => {
+    const { call, proposals } = await world()
+    json(await call('schedule_propose', { title: 'Suite', why: 'You asked.', schedule: { ...NEW, projectId: SUITE } }))
+    json(await call('schedule_change_propose', move(SUITE)))
+    expect(proposals.list().map((each) => each.schedule)).toEqual([
+      { kind: 'new', fields: expect.objectContaining({ projectId: SUITE, name: 'daily-audit-2' }) },
+      { kind: 'change', scheduleId: ID, action: 'edit', fields: { projectId: SUITE } },
+    ])
+  })
+
+  it('one of them without git: nothing is proposed, and the Assistant gets the name of it', async () => {
+    const { call, proposals } = await world()
+    const reason = 'The user could not accept this schedule: A run cannot work in this project: apps/web is not the top of a git repository. Nothing was proposed; tell the user why.'
+    expect(refusal(await call('schedule_propose', { title: 'Torn', why: 'You asked.', schedule: { ...NEW, projectId: TORN } }))).toBe(reason)
+    expect(refusal(await call('schedule_change_propose', move(TORN)))).toBe(reason)
+    expect(proposals.list()).toEqual([])
   })
 })
 

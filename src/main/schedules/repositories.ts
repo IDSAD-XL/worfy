@@ -17,6 +17,7 @@
 //   none it reads the starting folder alone. A Codex run gets a copy in the run's folder.
 import { lstat, mkdir, readdir, readFile, realpath, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { NEEDS_GIT, type SchedulePlace } from '../../shared/schedules/acceptance'
 import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { removeTreeAsync } from '../storage/remove'
@@ -325,6 +326,18 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
       return left(folder, branch, repositories)
     },
   }
+}
+
+/**
+ * Where a run of the Project at `root` would work now, for the Accept of its Schedule (worfy-polish ticket 343): the two
+ * looks a run takes at its start (ScheduledRuns.begin), so what is accepted here is what a run finds. The error of a
+ * Project over several repositories names the one that is missing. Never rejects.
+ */
+export async function schedulePlace(git: Pick<RepositoryGit, 'isRepository'>, several: Pick<SeveralWorktrees, 'repositories'>, root: string): Promise<SchedulePlace> {
+  if (await git.isRepository(root)) return { ok: true, repositories: [] }
+  const found = await several.repositories(root)
+  if (found.ok) return { ok: true, repositories: found.repositories.map(({ repository }) => repository) }
+  return { ok: false, error: found.gone ? NEEDS_GIT : `A run cannot work in this project: ${found.reason.replace(/\.$/u, '')}.` }
 }
 
 /** The first git repository in `folder`, at any depth, a bare one too; null when there is none. Links are not followed. */

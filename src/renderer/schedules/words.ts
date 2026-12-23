@@ -1,7 +1,7 @@
 // What the Schedules view says of a Schedule and of its runs (worfy-schedules ticket 07; spec.md,
 // its sections on the view and on a scheduled run): the words, without a component.
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { pauseReasonText, type ScheduledRun } from '../../shared/schedules/schedule'
+import { pauseReasonText, type RunRepositoryLine, type ScheduledRun } from '../../shared/schedules/schedule'
 
 const PARTS = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
 
@@ -90,6 +90,12 @@ export function kindWords({ kind, plannedAt }: ScheduledRun, timeZone: string): 
     case 'run now':
       return 'Run now'
   }
+}
+
+/** What a run that ended left in one of its repositories (worfy-polish ticket 343). */
+export function repositoryWords({ worktree, branch }: RunRepositoryLine): string {
+  if (worktree !== null) return 'worktree kept'
+  return branch === null ? 'nothing left' : 'branch kept'
 }
 
 /** `PR #41` of a pull request's address; `PR` when the address has no number. */

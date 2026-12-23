@@ -34,7 +34,7 @@
       "aLine": "a line",
       "step1": "New schedule in the Schedules view opens the editor: name, Project, Vendor, the exact model id, the prompt, When and Limits. The Assistant may propose a Schedule as a card in its chat; it never makes one itself.",
       "step2": "Accept consents to every run of this prompt, Project, Vendor and model. A change of any of the four takes the consent away: the Schedule is Needs Accept, starts nothing, and waits in Needs you as Review and on the badge of the Schedules button.",
-      "step3": "At its date worfy checks the Project, the model, the consent and the Limits, makes a worktree on a new branch and starts a Session without a person on the Project's Canvas. The prompt is its first message.",
+      "step3": "At its date worfy checks the Project, the model, the consent and the Limits, makes a worktree on a new branch and starts a Session without a person on the Project's Canvas. In a Project over several repositories each of them gets a worktree. The prompt is the first message.",
       "step4": "Each run leaves a line in the card's History: how it ended, Open Session, its branch, and its PR once there is one. A run that ends Needs you hands its Session to you as it is, in its worktree.",
       "step5": "Three runs in a row that end in an error or time out after 2 hours pause the Schedule. Needs you of the Project panel then shows Resume, which opens the Schedules view."
     }
@@ -79,7 +79,7 @@
       }
     },
     "text": [
-      "Accept writes a fingerprint: the SHA-256 of the prompt, the Project id, the Vendor and the model id, with the time of the Accept and where it came from. Before every run main counts it again from the file, so a hand edit of any of the four leaves the Schedule in Needs Accept. In the editor or a card of the chat such a change ends with a new Accept; a change of the name, the rule or the Limits is a Save and keeps the consent.",
+      "Accept writes a fingerprint: the SHA-256 of the prompt, the Project id, the Vendor and the model id, with the time of the Accept and where it came from. Before every run main counts it again from the file, so a hand edit of any of the four leaves the Schedule in Needs Accept. In the editor or a card of the chat such a change ends with a new Accept; a change of the name, the rule or the Limits is a Save and keeps the consent. Accept needs git: the Project's folder is a repository, or each one its Profile names is. A run works in all of them, and the editor and the card say which: Runs in.",
       "Dates are worfy's, never a model's: one module counts them from the rule in its own time zone, and the editor, the chat's card and the scheduler all use what main counted. One timer in main, no scheduler of the OS: after a sleep or a closed worfy only the latest missed date gets a catch-up run, and only when it is at most 6 hours old; the others get one line Missed. A run that a restart of worfy cut off less than an hour before may go on by itself; otherwise it ends Interrupted.",
       "On Claude Code a run's git push or gh pr create waits for your Allow or Deny, at most 60 minutes; on Codex it is refused at once. A Linked machine sees the Schedules and their History; with Full access it may only Pause. The Schedules and their History are worfy's own state in its data folder, never in a Project's repository."
     ],

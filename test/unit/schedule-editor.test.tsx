@@ -3,6 +3,8 @@
 // - New schedule: the fields, a preset, «Next runs:» with the three dates main counts (`schedules.nextRuns`), the error of
 //   a rule under the field, Accept sends the fields as the person sees them (`schedules.create`), a refusal of main stays;
 // - a Project without git: «Schedules need a git repository: each run works in its own worktree.», Accept inactive;
+// - a Project over several repositories: «Runs in:», Accept as for any other; one of them missing: the reason names it
+//   (worfy-polish ticket 343);
 // - an inactive Accept or Save says why in a line above the buttons that its aria-describedby names, one test a reason
 //   (worfy-polish ticket 341);
 // - Edit: a change of Prompt, Project, Vendor or Model says «This change needs a new Accept» and Accepts
@@ -15,7 +17,7 @@ import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { ScheduleView } from '../../src/shared/ipc/schedules'
 import { parseRrule } from '../../src/shared/schedules/recurrence'
-import type { ScheduledRun } from '../../src/shared/schedules/schedule'
+import type { RunRepositoryLine, ScheduledRun } from '../../src/shared/schedules/schedule'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
@@ -83,6 +85,8 @@ function preload(answers: Record<string, Answer> = {}): void {
     if (own !== undefined) return own(input)
     if (channel === 'schedules.list') return { ok: true, value: { schedules: structuredClone(list), timeZone: 'Europe/Berlin' } }
     if (channel === 'schedules.nextRuns') return { ok: true, value: { ok: true, dates: DATES } }
+    // Where a run would work: the folder itself; notes has no git, and its Profile names no repositories.
+    if (channel === 'schedules.place') return { ok: true, value: (input as { projectId: string }).projectId === NOTES ? { ok: false, error: 'Schedules need a git repository: each run works in its own worktree.' } : { ok: true, repositories: [] } }
     if (channel === 'schedules.create') return { ok: true, value: { id: uuid(9) } }
     if (channel === 'projects.list') return { ok: true, value: projects() }
     if (channel === 'link.state') return { ok: true, value: { revision: 1, linked: [] } }
@@ -203,7 +207,7 @@ describe('New schedule', () => {
     await waitFor(() => expect(nextRuns()).toHaveLength(3))
     expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
     change('Project', NOTES)
-    expect(within(dialog()).getByTestId('schedule-place-refusal').textContent).toBe('Schedules need a git repository: each run works in its own worktree.')
+    await waitFor(() => expect(within(dialog()).getByTestId('schedule-place-refusal').textContent).toBe('Schedules need a git repository: each run works in its own worktree.'))
     expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(button('Accept'))
     await act(async () => undefined)
@@ -279,7 +283,7 @@ describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
     await filled()
     await waitFor(() => expect(nextRuns()).toHaveLength(3))
     change('Project', NOTES)
-    expect(whyOf('Accept')).toBe('Schedules need a git repository: each run works in its own worktree.')
+    await waitFor(() => expect(whyOf('Accept')).toBe('Schedules need a git repository: each run works in its own worktree.'))
     await inactive()
     // The line stands right before the buttons.
     expect(within(dialog()).getByTestId('schedule-why-inactive').nextElementSibling?.contains(button('Accept'))).toBe(true)
@@ -342,6 +346,72 @@ describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
     fireEvent.click(button('Save'))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(sent('schedules.update')).toEqual([{ id: uuid(1), fields: { name: 'weekday-audit' } }])
+  })
+})
+
+describe('a Project over several repositories (worfy-polish 343)', () => {
+  const SEVERAL = { ok: true, repositories: ['api', 'apps/web'] }
+  const BROKEN = { ok: false, error: 'A run cannot work in this project: apps/web is not the top of a git repository.' }
+  const runsIn = (): string | undefined => within(dialog()).queryByTestId('schedule-runs-in')?.textContent ?? undefined
+  /** The editor filled in, on the Project whose folder is no repository; main answers `place` for it. */
+  const onNotes = async (place: () => IpcResult<unknown> | Promise<IpcResult<unknown>>): Promise<{ onClose: () => void }> => {
+    const opened = await editor(undefined, { 'schedules.place': (input) => ((input as { projectId: string }).projectId === NOTES ? place() : { ok: true, value: { ok: true, repositories: [] } }) })
+    change('Name', 'nightly-audit')
+    change('Model', 'claude-opus-5-5')
+    change('Prompt', 'Audit the modules.')
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    // One repository: no word of where it runs.
+    expect(runsIn()).toBeUndefined()
+    change('Project', NOTES)
+    return opened
+  }
+
+  it('says where a run goes, and Accept takes it', async () => {
+    const { onClose } = await onNotes(() => ({ ok: true, value: SEVERAL }))
+    await waitFor(() => expect(runsIn()).toBe('Runs in: api, apps/web'))
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+    fireEvent.click(button('Accept'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent('schedules.create')).toMatchObject([{ fields: { projectId: NOTES } }])
+    expect(sent('schedules.place').at(-1)).toEqual({ projectId: NOTES })
+  })
+
+  it('one of them without git: the reason names it, at the field and beside Accept; put right, the window takes it at its next focus', async () => {
+    let place: unknown = BROKEN
+    await onNotes(() => ({ ok: true, value: place }))
+    await waitFor(() => expect(whyOf('Accept')).toBe(BROKEN.error))
+    expect(within(dialog()).getByTestId('schedule-place-refusal').textContent).toBe(BROKEN.error)
+    expect(runsIn()).toBeUndefined()
+    fireEvent.click(button('Accept'))
+    await act(async () => undefined)
+    expect(sent('schedules.create')).toEqual([])
+    place = SEVERAL
+    fireEvent.focus(window)
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    expect(runsIn()).toBe('Runs in: api, apps/web')
+    // Found: no focus asks again.
+    const asked = sent('schedules.place').length
+    fireEvent.focus(window)
+    await act(async () => undefined)
+    expect(sent('schedules.place')).toHaveLength(asked)
+  })
+
+  it('while main looks, Accept waits and says so; an answer for the Project left behind does not count', async () => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    await onNotes(() => new Promise((resolve) => (answer = resolve)))
+    expect(whyOf('Accept')).toBe('Reading the repositories of the project…')
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
+    change('Project', DOCS)
+    await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
+    await act(async () => answer({ ok: true, value: BROKEN }))
+    expect(whyOf('Accept')).toBeNull()
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+  })
+
+  it('main could not look: its reason, and Accept stays inactive', async () => {
+    await onNotes(() => ({ ok: false, error: 'schedules.place failed: no disk' }))
+    await waitFor(() => expect(whyOf('Accept')).toContain('no disk'))
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
   })
 })
 
@@ -519,6 +589,41 @@ describe('the Schedules view with its editor', () => {
       fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       expect(sent('schedules.removeWorktree')).toEqual([{ id: uuid(1), run: kept.id }])
+    })
+
+    describe('of a run over several repositories (worfy-polish 343)', () => {
+      const branch = 'schedule/schedule-1/2026-11-27-0740'
+      const at = (repository: string, left = true): RunRepositoryLine => ({ repository, worktree: left ? `${KEPT}/${repository}` : null, branch: left ? branch : null, base: 'abc', pr: null })
+      const line = (...repositories: RunRepositoryLine[]): ScheduledRun => ({ ...kept, repositories })
+      const answering = (run: () => ScheduledRun): Record<string, Answer> => ({ 'schedules.history': () => ({ ok: true, value: { runs: [run()] } }) })
+      const named = (asked: HTMLElement): (string | null)[] => within(asked).getAllByRole('listitem').map((each) => each.textContent)
+
+      it('names every worktree left, the files beside them, and what only the folder holds', async () => {
+        const asked = await history(answering(() => line(at('api'), at('apps/web'), at('docs', false))))
+        expect(asked.textContent).toContain(`Remove the folder ${KEPT} of this run? All of it goes:`)
+        expect(named(asked)).toEqual([`the worktree of api: ${KEPT}/api`, `the worktree of apps/web: ${KEPT}/apps/web`, 'any other file the run left in the folder'])
+        expect(asked.textContent).toContain(`Uncommitted changes in the worktrees are lost, and so are commits that no branch or tag holds; the branch ${branch} stays in a repository where it has commits.`)
+      })
+
+      it('with no worktree left it names the files alone, and no branch', async () => {
+        const asked = await history(answering(() => ({ ...line(at('api', false), at('apps/web', false)), branch: null })))
+        expect(named(asked)).toEqual(['the files the run left in it'])
+        expect(asked.textContent).not.toContain('Uncommitted changes')
+      })
+
+      it('one that refuses: its reason stays, and the dialog names only what is left', async () => {
+        let left = [at('api'), at('apps/web')]
+        const asked = await history({
+          ...answering(() => line(...left)),
+          'schedules.removeWorktree': () => {
+            left = [at('api', false), at('apps/web')]
+            return { ok: false, error: 'Not everything was removed. apps/web: a rebase stopped midway' }
+          },
+        })
+        fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }))
+        await waitFor(() => expect(within(asked).getByRole('alert').textContent).toContain('apps/web: a rebase stopped midway'))
+        await waitFor(() => expect(named(asked)).toEqual([`the worktree of apps/web: ${KEPT}/apps/web`, 'any other file the run left in the folder']))
+      })
     })
 
     it('a refusal stays in the dialog', async () => {

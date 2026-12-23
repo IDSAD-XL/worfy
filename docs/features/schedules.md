@@ -57,8 +57,11 @@ New schedule and Edit open the same editor. It works with the Assistant turned o
 
 - **Name**: one line, up to 60 characters, not taken by another Schedule of the same Project. The branch of a run takes
   its slug from it.
-- **Project**: a Project of this Machine. A Project without a git repository gets "Schedules need a git repository: each
-  run works in its own worktree.", and Accept is inactive.
+- **Project**: a Project of this Machine. A run needs git: the Project's folder is a git repository, with a commit and
+  not only a folder inside another repository, or its Profile names the repositories in it and each of them is one. For
+  such a Project [over several](#a-project-over-several-repositories) a line says where a run goes, "Runs in: api,
+  apps/web"; a run takes all of them, so there is nothing to choose. In any other Project the reason stands under the
+  field, and Accept is inactive.
 - **Vendor**: Claude Code or Codex.
 - **Model**: the exact model id, typed. Accept consents to this id.
 - **Prompt**: the exact text each run's Session gets as its first message, in a monospace field, up to 20 000
@@ -79,7 +82,9 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 
 | Reason | The line |
 |---|---|
-| The Project has no git repository (Accept only) | "Schedules need a git repository: each run works in its own worktree." |
+| The Project has no git repository, and its Profile names none (Accept only) | "Schedules need a git repository: each run works in its own worktree." |
+| A repository its Profile names is missing, or cannot take a run (Accept only) | The one that is missing, by its place: "A run cannot work in this project: apps/web is not the top of a git repository." A Profile that could not be read is named in the same line. worfy looks again when its window gets the focus |
+| worfy still looks at a Project whose folder is no git repository (Accept only) | "Reading the repositories of the project…" |
 | The Project is not in worfy's list any more (Accept only) | "Choose a project of this machine for this schedule." |
 | A field is empty | "Fill in Name, Model and Prompt.", with the empty ones |
 | The rule is refused | The text of the rule, the same as under the field |
@@ -91,9 +96,10 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 The Assistant proposes a Schedule as a card with the fields of the editor and the three dates main counted. The user may
 change any field on the card and press Accept; Edit… opens the editor with the card's fields. A change of a Schedule,
 and a Pause, a Resume or a Delete, comes as a card «before → after»; until the user's click the Schedule runs as it was.
-An inactive Accept of a card says why above the buttons, as in the editor. A Schedule the user could not accept, in a
-Project without a git repository or with no dates left, never becomes a card: the Assistant's tool refuses it with the
-same reason, for the Assistant to tell the user. A change that needs no new Accept is refused only for a new rule without
+An inactive Accept of a card says why above the buttons, as in the editor, and a card whose Accept gives consent has the
+line "Runs in:" for a Project over several repositories. A Schedule the user could not accept, in a Project where a run
+finds no git repository or not each one its Profile names, or with no dates left, never becomes a card: the Assistant's
+tool refuses it with the same reason, for the Assistant to tell the user. A change that needs no new Accept is refused only for a new rule without
 dates.
 The Assistant only proposes: it never makes, changes, pauses, resumes or deletes a Schedule itself. The cards are
 described on [Assistant](assistant.md).
@@ -136,7 +142,12 @@ The History of a card holds the last 50 runs of the Schedule, newest first. A li
 found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
 it), "offline" when `git fetch` failed and the run started from the local default branch, and "worktree kept" with
 **Remove worktree** when the run left its worktree. The PR comes onto the line once the Project's
-[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed. Outcomes:
+[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
+
+A run over several repositories has a line of each under its branch: the repository, its own PR, its own "offline", and,
+once the run ended, "worktree kept", "branch kept" (the worktree is gone, a branch with commits is there) or "nothing
+left". "files kept in its folder" beside Remove worktree says that no worktree is left there, only files the run put
+beside them. Outcomes:
 
 | Outcome | Meaning |
 |---|---|
@@ -175,7 +186,8 @@ over the first 500 dates.
 | The store, the fingerprint, the state, the 20 Active | `src/main/schedules/store.ts` |
 | The Limits threshold before a run | `src/main/schedules/limits.ts` over `src/main/agent/limits-gate.ts`; the field `scheduleLimits` of `src/shared/settings/app-settings.ts` |
 | Whether a Schedule can be accepted, and why not: one check for the editor, the cards and the Assistant's tools | `src/shared/schedules/acceptance.ts` |
-| Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
+| Where a run of a Project would work, or why none can: the look of a run at its start | `schedulePlace` in `src/main/schedules/repositories.ts` |
+| Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
@@ -265,12 +277,14 @@ does a branch git lists for a worktree at another path, one moved with `git work
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
 (Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
-those commits on a branch first. Only a window of this Machine has the button: the channel is `local`.
+those commits on a branch first. The dialog of a run [over several repositories](#a-project-over-several-repositories)
+names everything that goes. Only a window of this Machine has the button: the channel is `local`.
 
 #### A Project over several repositories
 
 The folder of such a Project is no git repository itself: its Profile names the repositories in it. A run works over all of
-them. The form does not take an Accept for such a Project yet; what follows is what a run of it does.
+them, and [the editor](#the-editor) and the cards of the chat say which they are before the Accept. That look is the one a
+run takes again at its start: a repository that is gone by then makes the run an Error.
 
 - **A worktree in each.** `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` is then a plain folder, and the
   worktree of the repository `apps/web` lies in it at `apps/web`. The Session starts in the plain folder, so the
@@ -290,8 +304,11 @@ them. The form does not take an Accept for such a Project yet; what follows is w
   plain folder goes once nothing is left in it. Remove worktree takes every worktree that is left, and then the files beside
   them; one that is refused stays and is named with its reason, and the others go. A git repository made in the plain folder
   during the run is never removed, nor a link put in the place of one of its folders, nor anything behind it.
+- **The dialog of Remove worktree** names the plain folder, each worktree left in it and any other file the run left there,
+  and says that uncommitted changes and commits that no branch or tag holds are lost, while the branch stays in a
+  repository where it has commits. After a refusal it names only what is left.
 - **A restart of worfy** continues the run only when all its worktrees are in place.
-- A PR goes with the repository it was opened in; the line shows the first one worfy saw.
+- A PR goes with the repository it was opened in, and [the History](#history) has a line of each repository.
 
 #### Timing
 

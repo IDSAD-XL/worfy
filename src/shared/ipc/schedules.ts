@@ -83,6 +83,17 @@ export const schedulesNextRuns = invokeChannel(
   'local',
 )
 
+/**
+ * Where a run of the Project would work, or why none can (worfy-polish ticket 343; SchedulePlace of
+ * src/shared/schedules/acceptance.ts): main looks as a run does at its start, for the line «Runs in:» and the Accept.
+ */
+export const schedulesPlace = invokeChannel(
+  'schedules.place',
+  z.object({ projectId: z.string().min(1) }),
+  z.union([z.object({ ok: z.literal(true), repositories: z.array(z.string().min(1)) }), z.object({ ok: z.literal(false), error: z.string().min(1) })]),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'schedules.list': typeof schedulesList
@@ -97,5 +108,6 @@ declare module './channels' {
     'schedules.runNow': typeof schedulesRunNow
     'schedules.removeWorktree': typeof schedulesRemoveWorktree
     'schedules.nextRuns': typeof schedulesNextRuns
+    'schedules.place': typeof schedulesPlace
   }
 }

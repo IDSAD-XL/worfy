@@ -13,7 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { ScheduleView } from '../../src/shared/ipc/schedules'
-import type { ScheduledRun } from '../../src/shared/schedules/schedule'
+import type { RunRepositoryLine, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { SchedulesViewProps } from '../../src/renderer/schedules/SchedulesView'
 import { ms } from '../time-scale'
 
@@ -487,7 +487,8 @@ describe('Delete', () => {
 })
 
 describe('the history', () => {
-  const rows = (): HTMLElement[] => within(card('schedule 1')).getAllByRole('listitem')
+  /** The lines of the runs; the repositories of a run over several are a list inside its line. */
+  const rows = (): HTMLElement[] => within(card('schedule 1')).getAllByRole('listitem').filter((each) => each.dataset.testid !== 'run-repository')
   const rowText = (n: number, part: string): string | undefined => within(rows()[n]!).queryByTestId(`run-${part}`)?.textContent ?? undefined
 
   async function opened(runs: ScheduledRun[], props: SchedulesViewProps = {}, over: Partial<ScheduleView> = {}): Promise<void> {
@@ -649,6 +650,44 @@ describe('the history', () => {
     expect(rowText(0, 'offline')).toBe('offline')
     expect(within(rows()[0]!).getByTestId('run-offline').getAttribute('title')).toBe('git fetch failed: the run started from the local default branch, not from origin')
     expect(rowText(1, 'offline')).toBeUndefined()
+  })
+
+  describe('a run over several repositories (worfy-polish 343)', () => {
+    const FOLDER = '/projects/shop/.claude/worktrees/schedule-daily-audit-20261127-0740'
+    const BRANCH = 'schedule/daily-audit/2026-11-27-0740'
+    const PRS = ['https://github.com/example/api/pull/7', 'https://github.com/example/web/pull/9'] as const
+    const at = (repository: string, over: Partial<RunRepositoryLine> = {}): RunRepositoryLine => ({ repository, worktree: `${FOLDER}/${repository}`, branch: BRANCH, base: 'abc', pr: null, ...over })
+    const GONE_THERE = { worktree: null, branch: null }
+    const several = (n: number, repositories: RunRepositoryLine[], over: Partial<ScheduledRun> = {}): ScheduledRun => run(n, { worktree: FOLDER, branch: BRANCH, repositories, ...over })
+    const lines = (row: number): (string | null)[] => within(rows()[row]!).queryAllByTestId('run-repository').map((each) => each.textContent)
+
+    it('each has its line: its own PR, offline, and what the run left in it; the row says the shared branch once', async () => {
+      await opened([several(1, [at('api', { pr: PRS[0] }), at('apps/web', { pr: PRS[1], offline: true }), at('docs', { worktree: null }), at('tools', GONE_THERE)], { pr: PRS[0], offline: true })])
+      expect(lines(0)).toEqual(['apiPR #7worktree kept', 'apps/webPR #9offlineworktree kept', 'docsbranch kept', 'toolsnothing left'])
+      expect(rowText(0, 'branch')).toBe(BRANCH)
+      const row = within(rows()[0]!)
+      expect(row.getAllByRole('button', { name: /^PR/ }).map((each) => each.textContent)).toEqual(['PR #7', 'PR #9'])
+      expect(row.getAllByTestId('run-offline')).toHaveLength(1)
+      fireEvent.click(row.getByRole('button', { name: 'PR #9' }))
+      await waitFor(() => expect(sent('shell.openExternal')).toEqual([{ url: PRS[1] }]))
+    })
+
+    it('while it goes nothing is kept; files alone in its folder are said, with Remove worktree', async () => {
+      const onRemoveWorktree = vi.fn()
+      await opened([several(1, [at('api'), at('apps/web')], { outcome: null, endedAt: null }), several(2, [at('api', GONE_THERE), at('apps/web', GONE_THERE)], { branch: null })], { onRemoveWorktree })
+      expect(lines(0)).toEqual(['api', 'apps/web'])
+      expect(rowText(0, 'files')).toBeUndefined()
+      expect(rowText(1, 'files')).toBe('files kept in its folder')
+      expect(within(rows()[0]!).queryByRole('button', { name: 'Remove worktree' })).toBeNull()
+      expect(within(rows()[1]!).getByRole('button', { name: 'Remove worktree' })).toBeTruthy()
+    })
+
+    it('a run in one repository has no such lines', async () => {
+      await opened([run(1, { worktree: FOLDER, branch: BRANCH, pr: PRS[0] })])
+      expect(lines(0)).toEqual([])
+      expect(within(rows()[0]!).queryByRole('list')).toBeNull()
+      expect(rowText(0, 'worktree')).toBe('worktree kept')
+    })
   })
 })
 
