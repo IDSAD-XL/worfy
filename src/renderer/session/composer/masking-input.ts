@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
-import { enabledCategories, exactlyCategories, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
+import { CATEGORIES, enabledCategories, LEVELS, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
-import { DEFAULT_MASKING, type ProjectMasking } from '../../../shared/projects/action-templates'
+import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke, showSubscribeError, subscribe } from '../../ipc'
-import { useDraftMasking, type DraftMasking, type DraftSession } from '../drafts'
+import { draftKey, useDraftMasking, type DraftMasking, type DraftSession } from '../drafts'
 
 // The state of Masking in the input field (worfy-prompt-privacy ticket 06), for the shield and the menus of
 // Masking.tsx and for MessageInput.tsx: what main answers of the Session's Masking (every channel `local`), the
@@ -162,12 +162,25 @@ function hidden({ level, categories, mode }: ProjectMasking): ReadonlySet<Maskin
   return mode === 'detect' ? new Set() : enabledCategories(level, categories)
 }
 
-/** The level that hides what `now` or `back` hides, each the Project's when none was chosen: one of the two when it does alone. */
-function hidingBoth(now: ProjectMasking | undefined, back: ProjectMasking | undefined, project: ProjectMasking): ProjectMasking | undefined {
-  const [byNow, byBack] = [hidden(now ?? project), hidden(back ?? project)]
+/** Masking by exactly `categories`, named by the highest level they cover, with the others turned on over it. */
+function byLevel(categories: ReadonlySet<MaskingCategory>): ProjectMasking {
+  const level = LEVELS.findLast((each) => [...enabledCategories(each)].every((category) => categories.has(category))) ?? 'off'
+  const over = [...categories].filter((category) => !enabledCategories(level).has(category))
+  return { level, ...(over.length === 0 ? {} : { categories: Object.fromEntries(over.map((category) => [category, true])) }), mode: 'mask' }
+}
+
+/**
+ * The level that hides what `now` or `back` hides, each the Project's when none was chosen: one of the two when it does
+ * alone. `project` null: main has not told it, so it counts as the strictest, and a level that hides something is not
+ * left to it either.
+ */
+function hidingBoth(now: ProjectMasking | undefined, back: ProjectMasking | undefined, project: ProjectMasking | null): ProjectMasking | undefined {
+  const everything = byLevel(new Set(CATEGORIES))
+  const [byNow, byBack] = [hidden(now ?? project ?? everything), hidden(back ?? project ?? everything)]
+  if (project === null && (now === undefined) !== (back === undefined)) return Math.min(byNow.size, byBack.size) === 0 ? undefined : everything
   const both = new Set([...byNow, ...byBack])
   if (both.size === byNow.size) return now
-  return both.size === byBack.size ? back : exactlyCategories(both)
+  return both.size === byBack.size ? back : byLevel(both)
 }
 
 const sameSession = (one: DraftSession, other: DraftSession): boolean => one.sessionId === other.sessionId || one.conversation === other.conversation
@@ -184,7 +197,7 @@ function levelBack({ now, back, chosenIn, text, standing, here, project }: {
   /** Something stood in the field already, in the Session `here`. */
   standing: boolean
   here: DraftSession | null
-  project: ProjectMasking
+  project: ProjectMasking | null
 }): Pick<DraftMasking, 'override' | 'levelOf'> {
   const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
   // Chosen meanwhile in the empty field, for a Session that still has it: for the next message, not for this one.
@@ -226,16 +239,6 @@ export function useInputMasking(sessionId: string | null, conversation: string |
   }, [sessionId, asked])
 
   const refresh = () => setAsked((count) => count + 1)
-  // The Project's settings were saved: the next message goes by the new ones, so the shield shows them.
-  const running = sessionId !== null
-  useEffect(() => {
-    if (!running) return
-    try {
-      return subscribe('projects.settings.changed', () => setAsked((count) => count + 1))
-    } catch (error) {
-      showSubscribeError('projects.settings.changed', error)
-    }
-  }, [running])
   const mine = answer !== null && answer.sessionId === sessionId ? answer : null
   const ready = mine?.ok === true
   const project = mine?.project ?? null
@@ -249,11 +252,29 @@ export function useInputMasking(sessionId: string | null, conversation: string |
   const levelHere = stored !== null && (stored.levelOf === null || isHere(stored.levelOf))
   const override = (levelHere || !empty ? stored?.override : null) ?? null
   const reveal: ReadonlySet<string> = new Set(asIsHere(stored))
-  // What a send that failed goes by once it is answered: the Session then, and the last Masking main told of its Project.
-  const latest = useRef<{ here: DraftSession | null; project: ProjectMasking }>({ here, project: DEFAULT_MASKING })
+  // What a send that failed goes by once it is answered: the Session then, and the last Masking main told of its
+  // Project; null: none yet.
+  const hereNow = useRef(here)
+  const projectNow = useRef<ProjectMasking | null>(null)
   useLayoutEffect(() => {
-    latest.current = { here: sessionId === null ? null : { sessionId, conversation: conversation ?? sessionId }, project: ready ? (project ?? MASKING_OFF) : latest.current.project }
-  }, [sessionId, conversation, ready, project])
+    hereNow.current = sessionId === null ? null : { sessionId, conversation: conversation ?? sessionId }
+  }, [sessionId, conversation])
+  useLayoutEffect(() => {
+    if (ready) projectNow.current = project ?? MASKING_OFF
+  }, [ready, project])
+  // The Project's settings were saved: the next message goes by the new ones, so the shield shows them.
+  const running = sessionId !== null
+  useEffect(() => {
+    if (!running) return
+    try {
+      return subscribe('projects.settings.changed', ({ id, settings }) => {
+        if (settings.masking !== undefined && draft?.startsWith(draftKey('chat', id, '')) === true) projectNow.current = settings.masking
+        setAsked((count) => count + 1)
+      })
+    } catch (error) {
+      showSubscribeError('projects.settings.changed', error)
+    }
+  }, [running, draft])
   const field = useRef({})
   useLayoutEffect(() => {
     if (draft === undefined || !content.files) return
@@ -329,10 +350,10 @@ export function useInputMasking(sessionId: string | null, conversation: string |
           if (text && preview) setPreviewOf(sessionId)
           if (!text && !files) return
           comingBack.current = files && !stands
-          const { here: hereNow, project: byProject } = latest.current
+          const [hereThen, byProject] = [hereNow.current, projectNow.current]
           const standing = stands || (draft !== undefined && withFiles.has(draft))
           setStored((now) => {
-            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereNow, project: byProject })
+            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereThen, project: byProject })
             if (stored === null) return now === null ? null : { ...now, ...level }
             // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
             const same = now === null || now.reveal.length === 0 || sameSession(now, stored)

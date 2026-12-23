@@ -39,6 +39,9 @@ let table: PlaceholderTable
 let sent: OutgoingMessage[]
 /** While set, main answers a paste only once it settles: the person types meanwhile. */
 let pasteHeld: Promise<void> | null = null
+/** While set, main answers the field's Masking, or an attached file, only once it settles. */
+let inputHeld: Promise<void> | null = null
+let attachHeld: Promise<void> | null = null
 const asked: string[] = []
 /** The handlers the fields put on the window's events, by the name of the channel; a handler goes with its field. */
 let heard: { id: number; channel: string; handler: (payload: unknown) => void }[] = []
@@ -70,6 +73,7 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
       return { text: `for the model: ${masked(input.text as string, choice.override ?? project, PlaceholderTable.restore(table.snapshot()), choice.reveal)}` }
     }
     case 'agent.attach':
+    case 'agent.attachPick':
       // A pasted image, taken as main takes it (src/main/agent/attachments.ts): a chip of kind image.
       return { results: [{ ok: true, attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', size: 4, data: 'iVBORw==' } }] }
     default:
@@ -84,6 +88,8 @@ beforeEach(() => {
   heard = []
   sent = []
   pasteHeld = null
+  inputHeld = null
+  attachHeld = null
   project = { level: 'secrets', mode: 'mask' }
   words = []
   table = new PlaceholderTable()
@@ -91,6 +97,8 @@ beforeEach(() => {
     invoke: async (channel: string, input: Record<string, unknown>) => {
       asked.push(channel)
       if (channel === 'agent.maskPaste' && pasteHeld !== null) await pasteHeld
+      if (channel === 'agent.maskingInput' && inputHeld !== null) await inputHeld
+      if ((channel === 'agent.attach' || channel === 'agent.attachPick') && attachHeld !== null) await attachHeld
       try {
         return Promise.resolve({ ok: true, value: answer(channel, input) })
       } catch (error) {
@@ -128,10 +136,10 @@ interface Field {
   shielded?: boolean
 }
 
-/** Main saved the settings of a Project: every window hears it. */
-async function settingsSaved() {
+/** Main saved the settings of a Project, with `masking` in them when given: every window hears it. */
+async function settingsSaved(masking?: ProjectMasking, id = 'p-00000001') {
   await act(async () => {
-    for (const each of heard.filter(({ channel }) => channel === 'projects.settings.changed')) each.handler({ id: 'p-00000001', settings: {} })
+    for (const each of heard.filter(({ channel }) => channel === 'projects.settings.changed')) each.handler({ id, settings: masking === undefined ? {} : { masking } })
   })
 }
 
@@ -229,7 +237,7 @@ async function mount(failures: (string | null)[] = [], { sessionId = 's', conver
   /** The Node shows another Session, or the same one under another id: the field stays. */
   const become = async (next: Field) => {
     await act(async () => view.rerender(element(next)))
-    await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
+    if (next.shielded !== false) await vi.waitFor(() => expect(within(view.container).getByTestId('masking-shield')).toBeTruthy())
   }
   return { view, field, paste, type, send, shield, choose, asIs, become, flushDrafts }
 }
@@ -807,7 +815,98 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
     await type('ask Anna')
     await settle()
     await send()
-    expect(sent[1]?.masking?.override).toEqual({ level: 'off', categories: { secrets: true, finance: true, ownWords: true, people: true }, mode: 'mask' })
+    expect(sent[1]?.masking?.override).toEqual({ level: 'secrets', categories: { people: true }, mode: 'mask' })
+  })
+
+  it('names what it hides by the highest level all of it covers: the shield says that level, not Off', async () => {
+    project = { level: 'secretsContacts', categories: { network: false }, mode: 'mask' }
+    localStorage.setItem(`worfy.draft:${DRAFT_KEY}`, 'see the file')
+    localStorage.setItem(MASKING_STORED, JSON.stringify({ sessionId: 's', conversation: 's', override: { ...CONTACTS, categories: { contacts: false } }, reveal: [] }))
+    const { until, settle } = held()
+    const { field, type, send, shield } = await mount(['Session is not running'], { until })
+    await pasteImage(field)
+    await send()
+    await type(`ask ${EMAIL}`)
+    await settle()
+    expect(shield()).toBe(BY_CHOICE)
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it.each([
+    ['one that hides something: everything is hidden', CONTACTS, { override: { level: 'allPersonal', categories: { identifiers: true }, mode: 'mask' }, reveal: [] }],
+    ['Off: the message goes by the Project', { level: 'off', mode: 'mask' }, undefined],
+  ])('while main has not told the Project’s settings they count as the strictest, beside %s', async (_name, override, expected) => {
+    localStorage.setItem(`worfy.draft:${DRAFT_KEY}`, 'see the file')
+    localStorage.setItem(MASKING_STORED, JSON.stringify({ sessionId: 's', conversation: 's', override, reveal: [] }))
+    inputHeld = new Promise(() => undefined)
+    const { until, settle } = held()
+    const { field, type, send } = await mount(['Session is not running'], { until, shielded: false })
+    await pasteImage(field)
+    await send()
+    await type(`ask ${EMAIL}`)
+    await settle()
+    await send()
+    expect(masking()).toEqual([{ override, reveal: [] }, expected])
+  })
+
+  it('a Session main has not answered for yet has the settings it told last: another one of the same Node', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    inputHeld = new Promise(() => undefined)
+    await become({ sessionId: 'other', shielded: false })
+    await type(`ask ${EMAIL}`)
+    await settle()
+    await send()
+    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+  })
+
+  it.each([
+    ['this Project', 'p-00000001', undefined],
+    ['another Project', 'p-00000002', { override: CONTACTS, reveal: [] }],
+  ])('goes by the settings just saved for %s before main answers the field again', async (_name, id, expected) => {
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await type(`ask Anna, ${EMAIL}`)
+    inputHeld = new Promise(() => undefined)
+    await settingsSaved({ level: 'allPersonal', mode: 'mask' }, id)
+    await settle()
+    await send()
+    expect(sent[1]?.masking).toEqual(expected)
+  })
+
+  it.each(['pasted', 'picked in the dialog'])('a file %s and still being attached stands in the field as one that is there does', async (how) => {
+    const { until, settle } = held()
+    const attach = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running', 'Session is not running'], { until })
+    await choose(0)
+    await type(`ask ${EMAIL}`)
+    await send()
+    attachHeld = attach.until
+    await act(async () => {
+      if (how === 'pasted') fireEvent.paste(field, { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], '', { type: 'image/png' })], types: ['Files'], getData: () => '' } })
+      else fireEvent.click(screen.getByTestId('input-attach'))
+    })
+    expect(screen.queryByTestId('attachment-chip')).toBeNull()
+    await settle()
+    await attach.settle()
+    await vi.waitFor(() => expect(screen.getByTestId('attachment-chip')).toBeTruthy())
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_PROJECT)
+    // Removed again, with nothing under way: the next refusal finds the field empty.
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('attachment-remove'))
+    })
+    await choose(0)
+    await send()
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    expect(shield()).toBe('Masking: 0 masked, Off')
   })
 
   it('Detect only hides nothing: a file sent so does not open the text typed meanwhile', async () => {
@@ -923,6 +1022,39 @@ describe('a send that fails gives its level back only with what came back (worfy
     expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
   })
 
+  it('a file back in the empty field and removed there leaves no trace either', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield, become } = await mount(['Session is not running'], { until })
+    await choose(0)
+    await pasteImage(field)
+    await send()
+    await settle()
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId('attachment-remove'))
+    })
+    await become({ sessionId: 'other' })
+    await type(`ask ${EMAIL}`)
+    expect(shield()).toBe(BY_PROJECT)
+  })
+
+  it('a file back beside a text brings its level to the Session that has the text: emptied by hand, the field keeps it', async () => {
+    project = { level: 'off', mode: 'mask' }
+    const { until, settle } = held()
+    const { field, type, send, choose, shield, become } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await pasteImage(field)
+    await send()
+    await choose(1)
+    await type('the next one')
+    await become({ sessionId: 'other' })
+    await settle()
+    await act(async () => {
+      fireEvent.click(await screen.findByTestId('attachment-remove'))
+    })
+    await type('')
+    expect(shield()).toBe(BY_CHOICE)
+  })
+
   it('a refusal that comes at once finds the field empty, whatever is drawn yet: the file and the text have their level back', async () => {
     const { field, type, send, choose, shield } = await mount(['Session is not running'])
     await choose(0)
@@ -954,7 +1086,7 @@ describe('a send that fails gives its level back only with what came back (worfy
     expect(shield()).toBe(BY_PROJECT)
   })
 
-  it('a view left just as the refusal of its file comes leaves the level to its own Session: another one starts by the Project', async () => {
+  it.each([null, 0])('a view left just as the refusal of its file comes leaves the level to its own Session: another one starts by the Project (chosen meanwhile: %s)', async (meanwhile) => {
     const { readDraftMasking } = await import('../../src/renderer/session/drafts')
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
@@ -962,31 +1094,32 @@ describe('a send that fails gives its level back only with what came back (worfy
     })
     const one = await mount(['Session is not running'], { recipient: 'one', until })
     const other = await mount([], { recipient: 'other', sessionId: 'other' })
-    await one.choose(0)
+    await one.choose(2)
     await pasteImage(one.field)
     await one.send()
+    if (meanwhile !== null) await one.choose(meanwhile)
     await act(async () => {
       release()
       // Up to the refusal, and no further: the file is not drawn yet.
-      for (let turn = 0; turn < 50 && readDraftMasking(DRAFT_KEY) === null; turn += 1) await Promise.resolve()
+      for (let turn = 0; turn < 50 && readDraftMasking(DRAFT_KEY)?.override?.level !== 'secretsContacts'; turn += 1) await Promise.resolve()
       one.view.unmount()
     })
-    expect(readDraftMasking(DRAFT_KEY)?.override).toEqual({ level: 'off', mode: 'mask' })
+    expect(readDraftMasking(DRAFT_KEY)?.override).toEqual(CONTACTS)
     expect(other.shield()).toBe(BY_PROJECT)
   })
 
   it('a level chosen meanwhile in an empty field another Session took is not the text’s that comes back', async () => {
     const { until, settle } = held()
     const { field, type, send, choose, become } = await mount(['Session is not running'], { until })
-    await choose(2)
+    await choose(0)
     await type(`ask ${EMAIL}`)
     await send()
-    await choose(0)
+    await choose(2)
     await become({ sessionId: 'other' })
     await settle()
     expect(field.value).toBe(`ask ${EMAIL}`)
     await send()
-    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: [] })
+    expect(sent[1]?.masking).toEqual({ override: { level: 'off', mode: 'mask' }, reveal: [] })
   })
 })
 

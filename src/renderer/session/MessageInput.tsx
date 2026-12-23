@@ -308,6 +308,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const chipsNow = useRef<Chip[]>([])
   // The attachments of a message being sent: they come back as chips if it is not sent.
   const sendingCount = useRef(0)
+  // The answers of main awaited for files being attached: their chips are not there yet.
+  const attaching = useRef(0)
   const field = useRef<HTMLTextAreaElement>(null)
   const chooser = useRef<HTMLInputElement>(null)
   // A window on a Linked machine picks files with this Machine's dialog (the hidden input). The
@@ -416,8 +418,13 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   /** Pasted or dropped files: read here, checked in main (attach-files.ts). */
   const attachFiles = async (files: readonly File[], kind: FileKind) => {
     if (sessionId === null) return
-    const { results, refused } = await attachFilesIn(files, kind, room(), sessionId, invoke)
-    took(results, refused)
+    attaching.current += 1
+    try {
+      const { results, refused } = await attachFilesIn(files, kind, room(), sessionId, invoke)
+      took(results, refused)
+    } finally {
+      attaching.current -= 1
+    }
   }
 
   const pick = () => {
@@ -426,7 +433,9 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       chooser.current?.click()
       return
     }
+    attaching.current += 1
     void invoke('agent.attachPick', { sessionId }).then((result) => {
+      attaching.current -= 1
       if (result.ok) took(result.value.results)
       else setError(result.error)
     })
@@ -466,7 +475,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       // The text goes into the draft, also with this field gone; the files had this field alone.
       const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
       const shown = field.current !== null
-      taken.giveBack({ text: message !== '' && typed === '', files: shown && attached.length > 0, stands: typed !== '' || (shown && chipsNow.current.length > 0) })
+      taken.giveBack({ text: message !== '' && typed === '', files: shown && attached.length > 0, stands: typed !== '' || (shown && chipsNow.current.length + attaching.current > 0) })
       setText((current) => (current === '' ? message : current))
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       changeChips((current) => [...attached, ...current])
