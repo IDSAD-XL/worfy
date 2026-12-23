@@ -5,7 +5,8 @@
 // keys go to the page (`browser.input`), in the page's CSS pixels, and an address typed in the bar
 // goes there (`browser.navigate`). A read-only screen never watches: it shows the frame alone. The
 // watch is told again every BROWSER_SCREEN_RENEW_MS, and ends on `pagehide`: main ends one it is not
-// told again of, as a reload or a closed window of a Linked machine tells it nothing.
+// told again of, as a reload or a closed window of a Linked machine tells it nothing. Each frame drawn is
+// a watch of its own: Focus mode draws a second copy of it in its tile (worfy-polish ticket 345).
 import { useEffect, useState } from 'react'
 import { BROWSER_SCREEN_RENEW_MS, type BrowserInput } from '../../shared/ipc/browser'
 import { screenId } from '../canvas/screen'
@@ -18,8 +19,16 @@ export interface BrowserFrame {
   height: number
 }
 
-function watch(projectId: string, nodeId: string, on: boolean): void {
-  void invoke('browser.frames.watch', { projectId, nodeId, screen: screenId(), watch: on }).then(
+let watches = 0
+
+/** The id of one drawn frame's watch: this screen's, and a number no other frame of it has. */
+function nextWatchId(): string {
+  watches += 1
+  return `${screenId()}:${watches}`
+}
+
+function watch(projectId: string, nodeId: string, screen: string, on: boolean): void {
+  void invoke('browser.frames.watch', { projectId, nodeId, screen, watch: on }).then(
     (result) => {
       if (!result.ok) console.warn('browser.frames.watch failed:', result.error)
     },
@@ -30,6 +39,8 @@ function watch(projectId: string, nodeId: string, on: boolean): void {
 /** The frames of Browser `nodeId` while `on`: the last one, null until one comes. */
 export function useBrowserFrames(projectId: string, nodeId: string, on: boolean): BrowserFrame | null {
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
+  // One id for as long as the frame is drawn: to main its renewals are the same watch.
+  const [screen] = useState(nextWatchId)
   useEffect(() => {
     if (!on) return
     let stop: () => void
@@ -43,19 +54,19 @@ export function useBrowserFrames(projectId: string, nodeId: string, on: boolean)
       console.error('browser.frame: cannot subscribe', error)
       return undefined
     }
-    watch(projectId, nodeId, true)
+    watch(projectId, nodeId, screen, true)
     // main ends a watch it is not told again of (FRAMES_WATCH_MS, src/main/browser/screencast.ts).
-    const renew = setInterval(() => watch(projectId, nodeId, true), BROWSER_SCREEN_RENEW_MS)
+    const renew = setInterval(() => watch(projectId, nodeId, screen, true), BROWSER_SCREEN_RENEW_MS)
     // A reload or a close of the window runs no cleanup of React: the watch ends here, or by itself.
-    const hide = () => watch(projectId, nodeId, false)
+    const hide = () => watch(projectId, nodeId, screen, false)
     window.addEventListener('pagehide', hide)
     return () => {
       stop()
       clearInterval(renew)
       window.removeEventListener('pagehide', hide)
-      watch(projectId, nodeId, false)
+      watch(projectId, nodeId, screen, false)
     }
-  }, [projectId, nodeId, on])
+  }, [projectId, nodeId, screen, on])
   return on ? frame : null
 }
 

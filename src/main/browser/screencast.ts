@@ -16,7 +16,9 @@
 // A watch lasts FRAMES_WATCH_MS unless the screen renews it (src/renderer/browser/frames.ts renews it
 // every BROWSER_SCREEN_RENEW_MS and ends it on `pagehide`): the windows of a Linked machine share one
 // connection, and a window reloaded here takes a new screen id, so neither the end of a client nor
-// the window's own cleanup tells main of every screen that went. A screencast that ended by itself
+// the window's own cleanup tells main of every screen that went. A still page sends no frame, so each
+// screencast keeps its last one for a screen that begins to watch later (worfy-polish ticket 345): it is
+// sent once, and never after the page went to another document or the screencast stopped. A screencast that ended by itself
 // — the debugger detached (DevTools), an acknowledgement failed — or could not start is dropped and
 // started again on the next sync: a new page, a watch or its renewal.
 import type { CdpPage, ScreencastFrame, ScreencastOptions } from './cdp'
@@ -48,12 +50,16 @@ interface Stream {
   page: CdpPage
   /** The stop of the screencast once it started; null when it could not start. */
   stop: Promise<(() => Promise<void>) | null>
+  /** The last frame, and the document of the page it shows (CdpPage.documents); null before one came. */
+  last: { frame: ScreencastFrame; document: number } | null
 }
 
 interface Watcher {
   client: Client
   /** Ends the watch when the screen does not renew it in time. */
   expiry: ReturnType<typeof setTimeout>
+  /** Its client was sent the newest frame since the watch began: a renewal needs none again. */
+  got: boolean
 }
 
 export class Screencasts {
@@ -88,13 +94,22 @@ export class Screencasts {
         void this.watch(client, screen, projectId, nodeId, false)
       }, FRAMES_WATCH_MS)
       expiry.unref?.()
-      watchers.set(id, { client, expiry })
+      const watcher: Watcher = { client, expiry, got: before?.client === client && before.got }
+      watchers.set(id, watcher)
       this.watchers.set(key, watchers)
-    } else {
-      watchers.delete(id)
-      if (watchers.size === 0) this.watchers.delete(key)
+      return this.sync(projectId, nodeId).then(() => this.catchUp(key, projectId, nodeId, watcher))
     }
+    watchers.delete(id)
+    if (watchers.size === 0) this.watchers.delete(key)
     return this.sync(projectId, nodeId)
+  }
+
+  /** Sends `watcher` the last frame of the page as it is now, when none reached it since its watch began. */
+  private catchUp(key: string, projectId: string, nodeId: string, watcher: Watcher): void {
+    const stream = this.streams.get(key)
+    if (watcher.got || stream === undefined || stream.last === null || stream.last.document !== stream.page.documents()) return
+    if (![...(this.watchers.get(key)?.values() ?? [])].includes(watcher)) return
+    watcher.got = this.sendTo(watcher.client, projectId, nodeId, stream.last.frame)
   }
 
   /** How many screens watch Browser `nodeId`. */
@@ -142,14 +157,18 @@ export class Screencasts {
       await stop?.().catch((error: unknown) => console.warn(`Browser ${nodeId}: its screencast could not be stopped`, error))
     }
     if (page === undefined) return
-    const next: Stream = { page, stop: Promise.resolve(null) }
+    const next: Stream = { page, stop: Promise.resolve(null), last: null }
     const ended = () => {
       // Chromium sends no more frames of it: started again while somebody watches.
       if (this.streams.get(key) !== next) return
       this.streams.delete(key)
       void this.sync(projectId, nodeId)
     }
-    next.stop = page.screencast((frame) => this.deliver(key, projectId, nodeId, frame), this.deps.options ?? FRAME_OPTIONS, ended).catch((error: unknown) => {
+    const onFrame = (frame: ScreencastFrame) => {
+      next.last = { frame, document: page.documents() }
+      this.deliver(key, projectId, nodeId, frame)
+    }
+    next.stop = page.screencast(onFrame, this.deps.options ?? FRAME_OPTIONS, ended).catch((error: unknown) => {
       console.warn(`Browser ${nodeId}: its screencast could not start`, error)
       return null
     })
@@ -164,14 +183,23 @@ export class Screencasts {
   }
 
   private deliver(key: string, projectId: string, nodeId: string, frame: ScreencastFrame): void {
-    const clients = new Set([...(this.watchers.get(key)?.values() ?? [])].map((watcher) => watcher.client))
-    for (const client of clients) {
-      if (client.isDestroyed()) continue
-      try {
-        this.deps.send(client, projectId, nodeId, frame)
-      } catch (error) {
-        console.warn(`Browser ${nodeId}: a frame could not be sent to client ${String(client.id)}`, error)
-      }
+    const watchers = [...(this.watchers.get(key)?.values() ?? [])]
+    // Once per client, however many of its screens watch.
+    for (const client of new Set(watchers.map((watcher) => watcher.client))) {
+      const got = this.sendTo(client, projectId, nodeId, frame)
+      for (const watcher of watchers) if (watcher.client === client) watcher.got = got
+    }
+  }
+
+  /** Sends `frame` to `client`; false when it could not be sent. */
+  private sendTo(client: Client, projectId: string, nodeId: string, frame: ScreencastFrame): boolean {
+    if (client.isDestroyed()) return false
+    try {
+      this.deps.send(client, projectId, nodeId, frame)
+      return true
+    } catch (error) {
+      console.warn(`Browser ${nodeId}: a frame could not be sent to client ${String(client.id)}`, error)
+      return false
     }
   }
 

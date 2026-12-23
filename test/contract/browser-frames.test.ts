@@ -8,7 +8,7 @@
 // events a test asks for (`Page.screencastFrame`). Never run here: a real Electron, the network.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CdpContents, CdpDebugger } from '../../src/main/browser/cdp'
 import { addClient } from '../../src/main/broadcast'
 import { createLinkIpc, LinkPeer, readOnlyRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
@@ -663,6 +663,81 @@ describe('a watch of the frames ends without its screen', () => {
     expect(starts(next)).toBe(3)
     // The page is listened to for its close once, however often its screencast started.
     expect(next.listenersOf('destroyed')).toBe(listening)
+  })
+})
+
+describe('a screen that begins to watch a page others watch already (worfy-polish ticket 345)', () => {
+  const watch = (from: Linked, screen: string, on = true) => from.call('browser.frames.watch', { projectId: PROJECT, nodeId: NODE, screen, watch: on })
+  const images = (of: Linked) => of.events('browser.frame').map((event) => (event as { image: string }).image)
+  const count = (page: FakePage, method: string) => page.methods().filter((each) => each === method).length
+  let page: FakePage
+  let first: Linked
+  let second: Linked
+  // The first screen watches the page, and got its one frame: Chromium sends the next when the page changes.
+  beforeEach(async () => {
+    // A page of its own: nothing of an earlier test's watchers is left on it.
+    current?.close()
+    page = await livePage()
+    first = linked('mac-one', 'all')
+    second = linked('mac-two', 'all')
+    expect(await watch(first, 's1')).toEqual({ ok: true, value: {} })
+    expect(count(page, 'Page.startScreencast')).toBe(1)
+    page.frame('/9j/still', 1)
+    expect(images(first)).toEqual(['/9j/still'])
+  })
+
+  it('gets the last frame of the still page at once, and its renewals bring it no second time', async () => {
+    expect(await watch(second, 's2')).toEqual({ ok: true, value: {} })
+    expect(second.events('browser.frame')).toEqual([{ projectId: PROJECT, nodeId: NODE, image: '/9j/still', width: 640, height: 400 }])
+    await watch(second, 's2')
+    await watch(first, 's1')
+    expect(images(second)).toEqual(['/9j/still'])
+    expect(images(first)).toEqual(['/9j/still'])
+    // The screencast that ran goes on: the new screen started none.
+    expect(count(page, 'Page.startScreencast')).toBe(1)
+    page.frame('/9j/changed', 2)
+    expect(images(second)).toEqual(['/9j/still', '/9j/changed'])
+  })
+
+  it('is a second frame of the same window too (Focus mode): it gets the frame, each new one is sent to the window once, and the end of one watch leaves the other', async () => {
+    await watch(first, 's1-tile')
+    expect(images(first)).toEqual(['/9j/still', '/9j/still'])
+    page.frame('/9j/changed', 2)
+    expect(images(first)).toEqual(['/9j/still', '/9j/still', '/9j/changed'])
+    await watch(first, 's1-tile', false)
+    page.frame('/9j/after-focus', 3)
+    expect(images(first).at(-1)).toBe('/9j/after-focus')
+  })
+
+  it('gets no frame of the page before the last navigation; one inside the document or in a frame of the page keeps it', async () => {
+    page.event('Page.navigatedWithinDocument', { frameId: 'main', url: `${SECRET_URL}#part` })
+    page.event('Page.frameNavigated', { frame: { id: 'inner', parentId: 'main', url: 'http://127.0.0.1:4100/inner' } })
+    await watch(second, 's2')
+    expect(images(second)).toEqual(['/9j/still'])
+
+    page.event('Page.frameNavigated', { frame: { id: 'main', url: 'http://127.0.0.1:4100/other' } })
+    const third = linked('mac-three', 'all')
+    await watch(third, 's3')
+    expect(images(third)).toEqual([])
+    page.frame('/9j/other', 2)
+    expect(images(third)).toEqual(['/9j/other'])
+  })
+
+  it('gets no frame of a page that was made anew, nor of a screencast that stopped', async () => {
+    page.close()
+    const next = await livePage()
+    await vi.waitFor(() => expect(count(next, 'Page.startScreencast')).toBe(1))
+    await watch(second, 's2')
+    expect(images(second)).toEqual([])
+    next.frame('/9j/new-page', 1)
+    expect(images(second)).toEqual(['/9j/new-page'])
+
+    await watch(first, 's1', false)
+    await watch(second, 's2', false)
+    expect(count(next, 'Page.stopScreencast')).toBe(1)
+    await watch(second, 's2')
+    expect(count(next, 'Page.startScreencast')).toBe(2)
+    expect(images(second)).toEqual(['/9j/new-page'])
   })
 })
 
