@@ -72,7 +72,7 @@ export interface IntegrationServerName {
  */
 export function integrationServerNames(integrations: readonly { id: string; label: string; serverName?: string | undefined }[], taken: readonly string[]): IntegrationServerName[] {
   const claude = new Set(taken.map((name) => name.toLowerCase()))
-  const named = withServerNames(integrations)
+  const { integrations: named } = withServerNames(integrations)
   const used = new Set([...claude, ...named.map((each) => each.serverName)])
   return named.map(({ id, label, serverName }) => {
     const slug = serverNameSlug(label)

@@ -35,18 +35,47 @@ describe('the names given on a Machine', () => {
   const A = { id: 'a1b2c3d4e5f60718', label: 'Jira: A' }
   const B = { id: 'b7c8d9e0f1a2b3c4', label: 'Jira (A)' }
 
-  it('a list from before names gets them in its order: the first its slug, another of that slug a part of its id', () => {
-    expect(withServerNames([A, B]).map((each) => each.serverName)).toEqual(['jira-a', 'jira-a-b7c8d9'])
-    expect(withServerNames([B, A]).map((each) => each.serverName)).toEqual(['jira-a', 'jira-a-a1b2c3'])
+  const names = (...given: Parameters<typeof withServerNames>): string[] => withServerNames(...given).integrations.map((each) => each.serverName)
+  const labelled = (...labels: string[]): { id: string; label: string }[] => labels.map((label, n) => ({ id: `${String.fromCharCode(97 + n).repeat(6)}0000000000`, label }))
+
+  it('a list from before names: the only owner of a slug keeps it, and a slug of two goes to neither, nor does a number of it', () => {
+    expect(withServerNames([A, { id: 'c0c0c0c0c0c0c0c0', label: 'Linear' }, B])).toMatchObject({
+      integrations: [{ serverName: 'jira-a-a1b2c3' }, { serverName: 'linear' }, { serverName: 'jira-a-b7c8d9' }],
+      retired: ['jira-a', 'jira-a-2'],
+    })
+    expect(withServerNames(labelled('Jira', 'Jira.', 'Jira!')).retired).toEqual(['jira', 'jira-2', 'jira-3'])
+    expect(withServerNames([A, B], ['tracker']).retired).toEqual(['tracker', 'jira-a', 'jira-a-2'])
+    expect(withServerNames(labelled('Linear'))).toMatchObject({ integrations: [{ serverName: 'linear' }], retired: [] })
+  })
+
+  it('a slug that may have been a number of another one goes to nobody either: «Jira 2» next to two «Jira»', () => {
+    // The two were `jira` and `jira-2`, or `jira-3` where «Jira 2» had taken its slug; «Jira 2» then was `jira-2-2`.
+    const { integrations, retired } = withServerNames(labelled('Jira', 'Jira.', 'Jira 2'))
+    expect(integrations.map((each) => each.serverName)).toEqual(['jira-aaaaaa', 'jira-bbbbbb', 'jira-2-cccccc'])
+    expect([...retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3'])
+    // Wherever it stands in the list.
+    expect([...withServerNames(labelled('Jira 2', 'Jira', 'Jira.')).retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3'])
+    // A number no two of them could reach stays its owner's.
+    expect(names(labelled('Jira', 'Jira.', 'Jira 3'))).toEqual(['jira-aaaaaa', 'jira-bbbbbb', 'jira-3'])
+  })
+
+  it('a slug under worfy`s prefix had a number even alone: that number goes to nobody', () => {
+    expect(withServerNames(labelled('worfy canvas'))).toMatchObject({ integrations: [{ serverName: 'worfy-canvas-aaaaaa' }], retired: ['worfy-canvas', 'worfy-canvas-2'] })
+    expect(withServerNames(labelled('worfy canvas', 'Worfy: canvas')).retired).toEqual(['worfy-canvas', 'worfy-canvas-2', 'worfy-canvas-3'])
+  })
+
+  it('a number is cut into 24 characters as it was then', () => {
+    const long = 'abcdefghijklmnopqrstuvwx'
+    expect(withServerNames(labelled(long, `${long}y`)).retired).toEqual([long, 'abcdefghijklmnopqrstuv-2'])
   })
 
   it('a name kept stays, whoever else is there; a name nobody has any more is given to nobody', () => {
-    expect(withServerNames([A, { ...B, serverName: 'jira-a' }]).map((each) => each.serverName)).toEqual(['jira-a-a1b2c3', 'jira-a'])
-    expect(withServerNames([A], ['jira-a']).map((each) => each.serverName)).toEqual(['jira-a-a1b2c3'])
+    expect(names([A, { ...B, serverName: 'jira-a' }])).toEqual(['jira-a-a1b2c3', 'jira-a'])
+    expect(names([A], ['jira-a'])).toEqual(['jira-a-a1b2c3'])
   })
 
   it('of two that say one name the second gets another', () => {
-    expect(withServerNames([{ ...A, serverName: 'jira' }, { ...B, serverName: 'jira' }]).map((each) => each.serverName)).toEqual(['jira', 'jira-a'])
+    expect(names([{ ...A, serverName: 'jira' }, { ...B, serverName: 'jira' }])).toEqual(['jira', 'jira-a'])
   })
 
   it('a slug under worfy`s own prefix has a part of the id: worfy-canvas is never shadowed', () => {

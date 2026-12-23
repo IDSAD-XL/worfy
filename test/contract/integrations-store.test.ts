@@ -171,7 +171,7 @@ describe('«On in» and «Accounts» in integrations.json (worfy-mcp-accounts ti
 
 describe('the server names in integrations.json (worfy-polish ticket 329)', () => {
   let dir: string
-  const file = (): { integrations: Record<string, unknown>[]; retiredNames?: string[] } => JSON.parse(readFileSync(join(dir, 'integrations.json'), 'utf8')) as ReturnType<typeof file>
+  const file = (): { integrations: Record<string, unknown>[]; retiredNames?: string[]; earlierNamesUnknown?: boolean } => JSON.parse(readFileSync(join(dir, 'integrations.json'), 'utf8')) as ReturnType<typeof file>
   const names = (store: IntegrationStore): (string | undefined)[] => store.list().map((entry) => entry.serverName)
   const add = (store: IntegrationStore, label: string) => store.add({ service: 'atlassian', label, auth: 'oauth' })
   /** Writes the list as a worfy from before names kept it. */
@@ -195,15 +195,16 @@ describe('the server names in integrations.json (worfy-polish ticket 329)', () =
     expect(add(store, 'worfy canvas').serverName).toMatch(/^worfy-canvas-[0-9a-f]{6}$/u)
   })
 
-  it('a list from before names gets them on the first read, in its order, and keeps them from read to read', () => {
+  it('a list from before names gets them on the first read and keeps them from read to read; a slug of two goes to neither', () => {
     const store = new IntegrationStore(dir)
     const a = add(store, 'Jira — клиент А')
     const linear = add(store, 'Linear')
     const b = add(store, 'Jira — клиент Б')
     forget()
-    const given = ['jira', 'linear', `jira-${b.id.slice(0, 6)}`]
+    const given = [`jira-${a.id.slice(0, 6)}`, 'linear', `jira-${b.id.slice(0, 6)}`]
     expect(names(new IntegrationStore(dir))).toEqual(given)
     expect(file().integrations.map((entry) => entry.serverName)).toEqual(given)
+    expect(file().retiredNames).toEqual(['jira', 'jira-2'])
     const written = readFileSync(join(dir, 'integrations.json'), 'utf8')
     expect(names(new IntegrationStore(dir))).toEqual(given)
     expect(readFileSync(join(dir, 'integrations.json'), 'utf8')).toBe(written)
@@ -213,6 +214,9 @@ describe('the server names in integrations.json (worfy-polish ticket 329)', () =
       [linear.id, 'linear'],
       [b.id, given[2]],
     ])
+    // Nor does a new label of a name either of the two may have had.
+    const two = add(new IntegrationStore(dir), 'Jira 2')
+    expect(two.serverName).toBe(`jira-2-${two.id.slice(0, 6)}`)
   })
 
   it('a removed Integration`s name goes to no other, not even one of the same label, in a store read anew too', () => {
@@ -248,6 +252,22 @@ describe('the server names in integrations.json (worfy-polish ticket 329)', () =
     expect(store.setAsideFile()).toMatch(/^integrations\.json\.unreadable-/u)
     const next = add(store, 'Jira')
     expect(next.serverName).toBe(`jira-${next.id.slice(0, 6)}`)
+    vi.restoreAllMocks()
+  })
+
+  it('the file set aside deleted by hand: the names it gave stay unknown, in a store read anew and after other writes too', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const store = new IntegrationStore(dir)
+    add(store, 'Jira')
+    expect(file().earlierNamesUnknown).toBeUndefined()
+    writeFileSync(join(dir, 'integrations.json'), '{"version":1,')
+    const linear = add(store, 'Linear')
+    unlinkSync(join(dir, store.setAsideFile() ?? 'none'))
+    expect(store.setAsideFile()).toBeNull()
+    const jira = add(new IntegrationStore(dir), 'Jira')
+    expect(jira.serverName).toBe(`jira-${jira.id.slice(0, 6)}`)
+    store.setOnIn(jira.id, 'all')
+    expect(new IntegrationStore(dir).rename(linear.id, 'Tracker').serverName).toBe(`tracker-${linear.id.slice(0, 6)}`)
     vi.restoreAllMocks()
   })
 })

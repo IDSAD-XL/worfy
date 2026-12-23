@@ -42,9 +42,21 @@ export const INTEGRATION_SECRETS_FILE = 'secrets.json'
 const integrationsFileSchema = z.object({
   version: z.literal(1),
   integrations: z.array(integrationSchema),
-  /** Server names given before, to an Integration removed or renamed since: no other gets them. Absent: none. */
+  /**
+   * Server names no Integration gets: of one removed or renamed since, and those that may have led to more than one
+   * account before names were kept (server-name.ts). Absent: none.
+   */
   retiredNames: z.array(z.string()).optional(),
+  /** A list before this one was set aside as unreadable, so the names it gave are not known. Absent: none was. */
+  earlierNamesUnknown: z.literal(true).optional(),
 })
+
+/** What the file of the list says: the Integrations with a name each, the names that go to nobody, `earlierNamesUnknown`. */
+interface MachineList {
+  integrations: (Integration & { serverName: string })[]
+  retired: string[]
+  unknown: boolean
+}
 
 /** The folder of the Machine's Integrations: <WORFY_DATA_DIR>/integrations. */
 export function integrationsDir(root: string = dataRoot()): string {
@@ -100,18 +112,18 @@ export class IntegrationStore {
    * The list with a server name each, and the names no longer anybody's. Names given here are written down at once; a
    * write that fails changes no name, since the same list gives the same ones.
    */
-  private read(): { integrations: (Integration & { serverName: string })[]; retired: string[] } {
+  private read(): MachineList {
     const file = readJsonFile(this.file, integrationsFileSchema)
-    const retired = file?.retiredNames ?? []
-    const integrations = withServerNames(file?.integrations ?? [], retired)
+    const { integrations, retired } = withServerNames(file?.integrations ?? [], file?.retiredNames)
+    const unknown = file?.earlierNamesUnknown === true
     if (integrations.some((each, index) => each.serverName !== file?.integrations[index]?.serverName)) {
       try {
-        this.write(integrations, retired)
+        this.write({ integrations, retired, unknown })
       } catch (error) {
         console.warn(`[integrations] the server names could not be kept: ${error instanceof Error ? error.name : 'an error'}`)
       }
     }
-    return { integrations, retired }
+    return { integrations, retired, unknown }
   }
 
   /**
@@ -132,6 +144,11 @@ export class IntegrationStore {
    */
   setAsideFile(): string | null {
     this.list()
+    return this.asideFile()
+  }
+
+  /** setAsideFile without a read of the list first. */
+  private asideFile(): string | null {
     if (!existsSync(this.dir)) return null
     const names = readdirSync(this.dir).filter((name) => name.startsWith(`${INTEGRATIONS_FILE}.unreadable-`)).sort()
     return names.at(-1) ?? null
@@ -143,15 +160,21 @@ export class IntegrationStore {
 
   /** Keeps `integrations`; `retire` — a server name that is nobody's from now on. */
   private save(integrations: readonly Integration[], retire?: string): void {
-    const { retired } = this.read()
-    this.write(integrations, retire === undefined ? retired : [...retired, retire])
+    const { retired, unknown } = this.read()
+    this.write({ integrations, retired: retire === undefined ? retired : [...retired, retire], unknown })
   }
 
-  private write(integrations: readonly Integration[], retired: readonly string[]): void {
+  private write({ integrations, retired, unknown }: { integrations: readonly Integration[]; retired: readonly string[]; unknown: boolean }): void {
     // The folder holds secrets.json too: 0700 from the first write, whichever file comes first.
     mkdirSync(this.dir, { recursive: true, mode: SECRET_DIR_MODE })
     chmodSync(this.dir, SECRET_DIR_MODE)
-    writeJsonFile(this.file, integrationsFileSchema, { version: 1, integrations: [...integrations], ...(retired.length === 0 ? {} : { retiredNames: [...retired] }) })
+    writeJsonFile(this.file, integrationsFileSchema, {
+      version: 1,
+      integrations: [...integrations],
+      ...(retired.length === 0 ? {} : { retiredNames: [...retired] }),
+      // Kept for good: the file set aside may be deleted by hand, and its names are as unknown after that.
+      ...(unknown || this.asideFile() !== null ? { earlierNamesUnknown: true as const } : {}),
+    })
   }
 
   private existing(id: string): Integration {
@@ -161,12 +184,12 @@ export class IntegrationStore {
   }
 
   /**
-   * A server name for `label` that no Integration of the Machine has or had. With a list set aside as unreadable the names
-   * it gave are not known, and the slug may be one of them: the name then has a part of the id.
+   * A server name for `label` that no Integration of the Machine has or had. Once a list was set aside as unreadable the
+   * names it gave are not known, and the slug may be one of them: the name then has a part of the id.
    */
-  private freeName(label: string, id: string, integrations: readonly { serverName: string }[], retired: readonly string[]): string {
+  private freeName(label: string, id: string, { integrations, retired, unknown }: MachineList): string {
     const taken = new Set([...retired, ...integrations.map((each) => each.serverName)])
-    return this.setAsideFile() === null ? freeServerName(label, id, taken) : nameWithId(serverNameSlug(label), id, taken)
+    return unknown || this.asideFile() !== null ? nameWithId(serverNameSlug(label), id, taken) : freeServerName(label, id, taken)
   }
 
   /** Adds an Integration under a new random id; a label taken on the Machine throws LabelTakenError. */
@@ -188,7 +211,8 @@ export class IntegrationStore {
     }
     if (input.auth === 'header' && input.headerName === undefined) throw new Error('sign-in with a header needs the header name')
     const label = integrationLabelSchema.parse(input.label)
-    const { integrations, retired } = this.read()
+    const list = this.read()
+    const { integrations } = list
     if (integrations.some((other) => sameLabel(other.label, label))) throw new LabelTakenError(label)
     let id = randomBytes(8).toString('hex')
     while (integrations.some((other) => other.id === id)) id = randomBytes(8).toString('hex')
@@ -196,7 +220,7 @@ export class IntegrationStore {
       id,
       service: entry.key,
       label,
-      serverName: this.freeName(label, id, integrations, retired),
+      serverName: this.freeName(label, id, list),
       transport,
       auth: input.auth,
       headerName: input.auth === 'header' ? (input.headerName ?? null) : null,
@@ -213,10 +237,11 @@ export class IntegrationStore {
   rename(id: string, label: string): Integration {
     const was = this.existing(id)
     const next = integrationLabelSchema.parse(label)
-    const { integrations, retired } = this.read()
+    const list = this.read()
+    const { integrations } = list
     if (integrations.some((other) => other.id !== id && sameLabel(other.label, next))) throw new LabelTakenError(next)
     const moved = serverNameSlug(next) !== serverNameSlug(was.label)
-    const serverName = moved ? this.freeName(next, id, integrations, retired) : was.serverName
+    const serverName = moved ? this.freeName(next, id, list) : was.serverName
     this.save(
       integrations.map((integration) => (integration.id === id ? { ...integration, label: next, serverName } : integration)),
       moved ? was.serverName : undefined,

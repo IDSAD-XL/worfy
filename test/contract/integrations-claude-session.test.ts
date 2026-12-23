@@ -13,7 +13,7 @@
 // Flight recorder read. The arguments are those the Agent SDK itself builds: its real query() runs with a spawn of the
 // test's own that records them and starts nothing (`spawnClaudeCodeProcess`); no Claude Code binary runs.
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -470,6 +470,23 @@ describe('two Integrations whose labels have one slug', () => {
     const names = await jiras()
     expect(names).toEqual([ofB, `jira-${again.slice(0, 6)}`])
     for (const name of names) expect(await isAsked(name, 'deny')).toBe(true)
+  })
+
+  it('a list from before names: a rule for mcp__jira__* reaches neither account, whichever of the two was `jira` in the Project', async () => {
+    // Б stands before А in the Project, so Б was `jira` here and А `jira-2`; in the list А is the first.
+    writeProjectIntegrations(projectData, [entry(b), entry(a)])
+    const list = join(scratch, 'integrations', 'integrations.json')
+    const old = JSON.parse(readFileSync(list, 'utf8')) as { integrations: object[] }
+    writeFileSync(list, JSON.stringify({ version: 1, integrations: old.integrations }, (key, value: unknown) => (key === 'serverName' ? undefined : value)))
+    const started = await start()
+    expect(serverNames(started)).toEqual([CANVAS_SERVER_NAME, ofB, `jira-${a.slice(0, 6)}`])
+    for (const name of ['jira', 'jira-2']) expect(await whoami(started, name)).toBeNull()
+    expect(await whoami(started, ofB)).toContain('beta')
+    expect(await whoami(started, `jira-${a.slice(0, 6)}`)).toContain('alpha')
+    // Nor an Integration added later under a label of either name.
+    const two = add('Jira 2', TOKEN_L)
+    writeProjectIntegrations(projectData, [entry(two)])
+    expect(serverNames(await start())).toEqual([CANVAS_SERVER_NAME, `jira-2-${two.slice(0, 6)}`])
   })
 
   it('the one turned on while the Session runs is a row «not started» with Restart, whatever the other is called', async () => {
