@@ -30,7 +30,6 @@
 // the Session (Orchestrators.statusChanged).
 import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import { codexRequestWords } from '../../shared/agent/codex-request'

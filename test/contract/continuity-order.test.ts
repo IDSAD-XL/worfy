@@ -230,12 +230,26 @@ describe('worfy crashes in the middle of the restore', () => {
     const before = readFileSync(file('a'), 'utf8')
     for (let times = 0; times < 2; times++) {
       const h = start(['a'], registry().parts)
+      // The Orchestrator is told of, idle as it is, before the restore and after it.
+      h.live.orchestrator(view('a', 'orch', 's-orch'))
       expect(await h.continuity.run()).toMatchObject([{ outcome: 'interrupted' }])
-      // Its Node is told of, idle as it is.
       h.live.orchestrator(view('a', 'orch', 's-orch'))
       await h.live.settled()
       expect(readFileSync(file('a'), 'utf8')).toBe(before)
     }
+  })
+
+  it('a Session that showed the chip and works again by Continue: its record holds the queue once', async () => {
+    write('a', [cut('node-1', ['next'], { lastEventAt: Date.now() - 61 * MINUTE })])
+    const sessions = registry()
+    const h = start(['a'], sessions.parts)
+    expect(await h.continuity.run()).toMatchObject([{ outcome: 'interrupted' }])
+    sessions.sessions.set('s-1', { sdkId: sessionId('0a'), unattended: false })
+    h.live.node({ projectId: 'a', nodeId: 'node-1', vendor: 'claude', sessionId: 's-1', sdkSessionId: null, state: 'idle', error: null, cwd: dir, model: null, version: 1 })
+    sessions.emit('s-1', { type: 'queue', items: [{ id: 'q', text: 'next' }], paused: true })
+    await h.live.settled()
+    expect(onDisk('a')).toMatchObject([{ nodeId: 'node-1', queue: { items: [message('next')], held: true } }])
+    expect(onDisk('a')).toHaveLength(1)
   })
 })
 
