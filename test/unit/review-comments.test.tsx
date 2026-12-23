@@ -1000,6 +1000,33 @@ describe('a Submit that did not go through, then Cancel in the dialog (worfy-pol
     }
   })
 
+  it('Review mode closed and opened again while the Submit runs: its answer shows there too', async () => {
+    preload({ draft: withComments([{ comment: on(2, 'A.'), by: 'person' }]), answers: { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }) } })
+    const { view } = await mountReview()
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke
+    let answer = (): void => undefined
+    bridge.invoke = ((channel, input) => {
+      if (channel !== 'prReview.submit') return invoke(channel, input)
+      return new Promise((done) => {
+        answer = () => {
+          main.draft = unconfirmed(input as Record<string, unknown>)
+          done({ ok: true, value: { outcome: 'failed', reason: REASON, reviewUrl: null, head: null, draft: main.draft } } as never)
+        }
+      })
+    }) as WorfyBridge['invoke']
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    const dialog = await screen.findByTestId('pr-review-finish-dialog')
+    await waitFor(() => expect(within(dialog).getByTestId('pr-review-dialog-lint').textContent).toContain('Checked'))
+    fireEvent.click(within(dialog).getByTestId('pr-review-submit'))
+    fireEvent.click(within(dialog).getByTestId('pr-review-dialog-cancel'))
+    view.unmount()
+    await mountReview()
+    expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('person')
+    answer()
+    await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('unconfirmed'))
+  })
+
   it('refused before the POST: the bar stays, with the draft main has now', async () => {
     await failed(() => {
       main.draft = withComments([{ comment: on(2, 'A.'), by: 'person' }, { comment: on(3, 'From another window.'), by: 'person' }])

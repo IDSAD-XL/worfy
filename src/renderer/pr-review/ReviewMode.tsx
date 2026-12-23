@@ -53,7 +53,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, onSubmitFailed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, submitFailed, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -120,6 +120,10 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       if (payload.projectId === projectId && payload.repo.toLowerCase() === repo.toLowerCase() && payload.number === number) readDraft()
     })
   }, [local, readDraft, projectId, repo, number])
+  useEffect(() => {
+    if (!local) return
+    return onSubmitFailed(readDraft)
+  }, [local, readDraft])
   const draft = local ? (draftRead?.draft ?? null) : null
   const draftCommit = draft === null ? null : draftCommitOf(draft)
   const moved = draftCommit !== null && subject !== null && !sameCommit(draftCommit, subject.headOid)
@@ -314,12 +318,6 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
     refreshNow()
     endReviewMode()
-  }
-  /** A Submit refused or failed: the draft as it left it — GitHub did not confirm it, or it is as before. */
-  const submitFailed = (after: ReviewDraft | null): void => {
-    if (after === null) readDraft()
-    else takeAnswer({ draft: after, problem: null })
-    draftChanged()
   }
   /** Start a new review of a PR whose review is submitted: the submitted draft goes, Start review makes a new one. */
   const newReview = (): void => {

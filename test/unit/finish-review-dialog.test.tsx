@@ -268,7 +268,7 @@ describe('the Finish review dialog', () => {
     expect(calls('prReview.submit')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, event: 'APPROVE', body: 'Ship it.', comments: [went], commit: START, head: START })
   })
 
-  it('a Submit that did not go through hands its draft on, once per answer; one GitHub took does not', async () => {
+  it('a Submit that did not go through is told, once per answer; one GitHub took is not', async () => {
     const draft = draftOf([{ comment: on(1, 'One.'), by: 'person' }])
     const after = { ...draft, error: `${UNCONFIRMED}: gh: Bad Gateway (HTTP 502)` }
     const answers: PrReviewSubmitAnswer[] = [
@@ -279,10 +279,10 @@ describe('the Finish review dialog', () => {
     preload({ submit: () => answers.shift()! })
     const { onFailed, onSubmitted } = await mount(draft)
     fireEvent.click(submit())
-    await waitFor(() => expect(onFailed.mock.calls).toEqual([[after]]))
+    await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1))
     await settle()
     fireEvent.click(submit())
-    await waitFor(() => expect(onFailed.mock.calls).toEqual([[after], [null]]))
+    await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(2))
     await settle()
     fireEvent.click(submit())
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
