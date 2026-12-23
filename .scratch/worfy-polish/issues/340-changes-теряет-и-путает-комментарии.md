@@ -1,7 +1,8 @@
 # 340 — Changes теряет набранный текст и пишет комментарию чужой commit
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:21Z
+Branch: worfy-polish/340
 Blocked by: —
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красными test-ами
 

@@ -6,7 +6,7 @@ import { windowMachine } from '../ipc'
 import { linesLabel, type CodeComment, type CommentImage } from '../session/quote-comments'
 import { imageDataOf } from '../session/quote-store'
 import { matches as matchesShortcut } from '../shortcuts/match'
-import { Popover as KitPopover, type DismissReason } from '../theme/kit/Popover'
+import { Popover as KitPopover, type DismissReason, type PopupAnchor } from '../theme/kit/Popover'
 import '../session/quote-comments.css'
 
 // A comment on lines of the Changes screen (worfy-changes-view ticket 05): the popover that takes it — its text and up
@@ -59,8 +59,8 @@ export function LineCommentPopover({
 }: {
   popover: LinePopover
   saveKeys: string
-  /** The last line's row on the screen; null while it is not drawn. */
-  anchor: () => Element | null
+  /** The last line's row on the screen. A function is asked once, as the popover opens; an element or a box may change. */
+  anchor: PopupAnchor
   onText: (text: string) => void
   /** Without these two the comment takes no images (a comment of a review of a PR, worfy-pr-review ticket 10). */
   onRemoveImage?: (index: number) => void

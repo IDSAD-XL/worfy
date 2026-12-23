@@ -10,6 +10,12 @@
 // - GIT_LITERAL_PATHSPECS=1: a path after `--` is a path, never a pattern or a `:(magic)` pathspec;
 // - `core.quotePath=false` and `-z` where names are printed: a path with spaces or letters outside ASCII comes as it
 //   is, on Windows too;
+// - the settings of the person's git that make it print something else than the parser reads are put back to git's own
+//   defaults (worfy-polish ticket 340): `log.showSignature` prints the check of a signature before a commit;
+//   `log.showRoot=false` leaves the first commit of a repository without its files; `i18n.logOutputEncoding` gives names
+//   and subjects in another encoding than UTF-8; `diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix` and
+//   `diff.dstPrefix` name the sides of a patch otherwise than `a/` and `b/`; `diff.submodule` prints a list of commits in
+//   place of a patch. What only picks the lines or the algorithm (`diff.context`, `diff.algorithm`) stays the person's;
 // - `--no-ext-diff`, `--no-textconv`, `--no-color` on every command that prints a patch: no program of the
 //   repository's configuration runs, and the output is git's own.
 //
@@ -71,7 +77,11 @@ const PATCH_COMMANDS: ReadonlySet<string> = new Set(['diff', 'log', 'show'])
 export const PATCH_FLAGS = ['--no-ext-diff', '--no-textconv', '--no-color'] as const
 
 /** `-c` settings of every run (see the top of the file). */
-export const READ_CONFIG = ['-c', 'core.quotePath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'] as const
+export const READ_CONFIG = [
+  ...['-c', 'core.quotePath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false'],
+  ...['-c', 'log.showSignature=false', '-c', 'log.showRoot=true', '-c', 'i18n.logOutputEncoding=UTF-8'],
+  ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short'],
+] as const
 
 /** The environment of every run on top of main's own. */
 export const READ_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as const

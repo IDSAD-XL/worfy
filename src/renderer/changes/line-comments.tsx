@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import type { z } from 'zod'
 import type { Attachment } from '../../shared/agent/attachments'
 import type { ChangedFile, ChangesScope, ChangesTicketRef, DiffHunk, DiffLine, FileDiff } from '../../shared/changes/types'
@@ -15,13 +15,14 @@ import { addDraft, editDraft, imageDataOf, keepImageData, markPending, quoteKey,
 import { label as shortcutLabel } from '../shortcuts/match'
 import { ContextMenu } from '../theme/kit/ContextMenu'
 import { MenuItem } from '../theme/kit/Menu'
+import type { AnchorBox } from '../theme/kit/Popover'
 import { dismissToast, showToast } from '../toast/toasts'
 import type { DiffPaneHandle, DiffPaneProps, FileReadOf, LineSide } from './DiffPane'
 import { lineNumber, type FileEntry } from './diff-window'
-import { LineCommentBox, LineCommentPopover, SentLineBox, type LinePopover } from './LineComment'
+import { LineCommentBox, LineCommentPopover, SentLineBox } from './LineComment'
 import { lineAt, pickRange, useLinePick } from './line-pick'
 import { addSeenHeads, seenHead, seenHeadsKey } from './seen-heads'
-import { lineRequestFor, useLineRequests, type ChangesSubject } from './open'
+import { changesWritingFor, changeWriting, lineRequestFor, useChangesView, useLineRequests, type ChangesSubject, type ChangesWriting, type OpenComment } from './open'
 import type { RepoList, RepoScopes } from './ScopeBar'
 import { addSentLines, sentLinesKey, useSentLines, type SentLine } from './sent-lines'
 import { Tray } from './Tray'
@@ -48,7 +49,12 @@ import { Tray } from './Tray'
 //   side (the work tree for null); one whose lines are gone is marked «Line changed» and stays in the tray. On the new
 //   side of All changes and Compare against a comment on no commit or on a head of the Ticket this view has read is
 //   looked for too, and takes the commit of the new read: the agent committed its file, or edited it again (ticket 09).
-// - A popover with text or images not saved yet stays open: «+», `c`, Comment and Edit do not replace it.
+// - A popover with text or images not saved yet stays open: «+», `c`, Comment and Edit do not replace it. It and the
+//   tray's text are kept per Ticket in the window's store (open.ts, ChangesWriting), so another Ticket shown loses
+//   neither (worfy-polish ticket 340).
+// - A popover is of the repository, the commit and the lines it was opened on, and Save keeps the comment there, whatever
+//   scope was picked since. A Refresh moves it as it moves the comments not sent yet. An edit of a comment that was sent
+//   or deleted meanwhile stays open and says so; the next Save adds its text as a new comment.
 // - A read-only screen (a Linked machine with Read only, ADR-0066) shows no «+», no `c`, no Comment and no tray: the diff
 //   reads as it is.
 
@@ -56,6 +62,15 @@ export type ChangesTarget = z.infer<typeof changesTargetSchema>
 
 /** The Session id the comments of a Session that has not reported its own yet are kept under. */
 export const NOT_STARTED = 'not-started'
+
+/** The popover of an edit whose comment is no longer among the ones to send. */
+const NOT_WAITING = 'This comment was already sent or deleted; your change is not in it. Save adds this text as a new comment.'
+
+/** The popover whose lines a Refresh read and did not find. */
+const LINES_GONE = `${LINE_CHANGED}: the file no longer has these lines as the comment quotes them. Save keeps the comment as it is quoted.`
+
+/** The popover's place from the corner of the view while its lines are not drawn, in px. */
+const TOP_GAP = 16
 
 /** How long Undo of a deletion is offered, in ms. */
 const UNDO_MS = 6000
@@ -126,6 +141,9 @@ function commitOf(scope: ChangesScope, side: LineSide, file: Pick<ChangedFile, '
   return hex(list?.base?.mergeBase ?? scopes?.base?.mergeBase) ?? hex(head)
 }
 
+/** Whether the popover holds what Save has not kept: text or images other than the comment had, or an image being read. */
+const isUnsaved = (open: OpenComment): boolean => open.text.trim() !== open.was.text.trim() || open.images.length !== open.was.images || open.reading > 0
+
 export interface LineCommentsOptions {
   projectId: string
   subject: ChangesSubject
@@ -167,6 +185,19 @@ const OWN_CONTROLS = 'button, a, input, textarea, .w-cl'
 export function useLineComments({ projectId, subject, ticket, scope, scopes, lists, entries, readOnly, pane, body, hideWhitespace, generation }: LineCommentsOptions): LineCommentsLayer {
   const saveKeys = shortcutLabel(SHORTCUTS.quoteSave)
 
+  // ── what is written and not saved or sent: kept per Ticket past this view (open.ts) ───────
+  const { epic, num } = subject
+  const { popover, general, to: chosen, sending, sendError } = useChangesView((state) => changesWritingFor(state.writing, projectId, subject))
+  /** As it is now, ahead of the next render: reading images and Send are async. */
+  const writingNow = useCallback((): ChangesWriting => changesWritingFor(useChangesView.getState().writing, projectId, { epic, num }), [projectId, epic, num])
+  const write = useCallback((change: Partial<ChangesWriting>) => changeWriting(projectId, { epic, num }, () => change), [projectId, epic, num])
+  const putPopover = useCallback(
+    (next: OpenComment | null | ((open: OpenComment | null) => OpenComment | null)) => changeWriting(projectId, { epic, num }, (now) => ({ popover: typeof next === 'function' ? next(now.popover) : next })),
+    [projectId, epic, num],
+  )
+  // An untouched popover does not come back with the Ticket.
+  useEffect(() => () => putPopover((open) => (open !== null && isUnsaved(open) ? open : null)), [putPopover])
+
   // ── «To» ──────────────────────────────────────────────────────────────────────────────────
   const [answer, setAnswer] = useState<{ targets: ChangesTarget[]; defaultNodeId: string | null; autopilot: boolean } | null>(null)
   const [asked, setAsked] = useState(0)
@@ -190,12 +221,15 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   // The Session «To» keeps: the one the user picked, or the one shown once it held comments or took a Send. Main's
   // default may name another Session on the next read of the list (a Refresh, after a Send); «To» does not follow it
   // then, or the comments would stay in the store of a Session the tray no longer shows.
-  const [chosen, setChosen] = useState<string | null>(null)
+  // It is kept with the text written (open.ts): after a visit to another Ticket the text would go to another agent.
   const target = targets.find((each) => each.nodeId === chosen) ?? targets.find((each) => each.nodeId === answer?.defaultNodeId) ?? targets[0] ?? null
   const storeKey = target === null ? null : quoteKey(projectId, target.nodeId, target.sessionId ?? NOT_STARTED)
   const quotes = useQuotes(storeKey)
   const all = quotes.drafts
-  if (chosen === null && target !== null && all.length > 0) setChosen(target.nodeId)
+  const holds = chosen === null && all.length > 0 ? (target?.nodeId ?? null) : null
+  useEffect(() => {
+    if (holds !== null) write({ to: holds })
+  }, [holds, write])
   const ordered = useMemo(() => inTextOrder(all), [all])
   const isMine = useCallback((comment: { kind?: string; subject?: CodeComment['subject'] }): comment is CodeComment => comment.kind === 'code' && comment.subject?.epic === subject.epic && Number(comment.subject.number) === subject.num, [subject.epic, subject.num])
   const mine = useMemo(() => all.filter(isMine), [all, isMine])
@@ -222,7 +256,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       removeDrafts(storeKey, mine.map((each) => each.id))
       for (const each of mine) addDraft(nextKey, each)
     }
-    setChosen(nodeId)
+    write({ to: nodeId })
   }
 
   // ── the files' lines ──────────────────────────────────────────────────────────────────────
@@ -256,25 +290,13 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   }, [lists, headsKey])
 
   // ── the lines picked ──────────────────────────────────────────────────────────────────────
-  const [popover, setPopover] = useState<LinePopover | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; key: string; side: LineSide; block: string | null; line: number; text: string | null } | null>(null)
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
-  // Send is on its way: «To», the tray's field, Edit and removing a comment wait for it (Send below).
-  const [sending, setSending] = useState(false)
-  // The popover as it is now, ahead of the next render: reading images is async.
-  const popoverNow = useRef<LinePopover | null>(null)
-  const putPopover = useCallback((next: LinePopover | null | ((open: LinePopover | null) => LinePopover | null)) => {
-    popoverNow.current = typeof next === 'function' ? next(popoverNow.current) : next
-    setPopover(popoverNow.current)
-  }, [])
 
-  /**
-   * Whether the popover open now holds what Save has not kept: text or images other than the comment had, or an image
-   * being read. Another popover does not replace it then; the user saves or cancels it first.
-   */
+  /** Whether the popover open now holds what Save has not kept. Another popover does not replace it then; the user saves or cancels it first. */
   const keepsOpen = (): boolean => {
-    const open = popoverNow.current
-    if (open === null || (open.text.trim() === open.was.text.trim() && open.images.length === open.was.images && open.reading === 0)) return false
+    const open = writingNow().popover
+    if (open === null || !isUnsaved(open)) return false
     showToast({ kind: 'info', key: 'changes-comment-open', text: 'Save or cancel the comment you are writing first' })
     return true
   }
@@ -294,7 +316,25 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     }
     if (code.length === 0) return
     setMenu(null)
-    putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: end, code: code.join('\n'), text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
+    const repo = facts(entry.repo)
+    const comment: CodeComment = {
+      kind: 'code',
+      id: newId(),
+      path: entry.file.path,
+      repository: repo.repository,
+      side,
+      startLine: from,
+      endLine: end,
+      code: code.join('\n'),
+      commit: repo.commit(side, entry.file),
+      subject: { kind: 'ticket', epic: subject.epic, number: nn(subject.num) },
+      worktree: repo.worktree,
+      branch: repo.branch,
+      text: '',
+      images: [],
+      at: Date.now(),
+    }
+    putPopover({ comment, kind: 'new', key, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 }, lineChanged: false })
   }
 
   const pick = useLinePick({
@@ -316,20 +356,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     // A comment is not edited while Send takes it: the message would go with the text it had.
     if (sending || keepsOpen()) return
     const entry = entries.find((each) => onEntry(comment, each))
-    putPopover({
-      id: comment.id,
-      key: entry?.key ?? '',
-      path: comment.path,
-      side: comment.side,
-      startLine: comment.startLine,
-      endLine: comment.endLine,
-      code: comment.code,
-      text: comment.text,
-      images: comment.images,
-      reading: 0,
-      error: null,
-      was: { text: comment.text, images: comment.images.length },
-    })
+    putPopover({ comment, kind: 'edit', key: entry?.key ?? '', text: comment.text, images: comment.images, reading: 0, error: null, was: { text: comment.text, images: comment.images.length }, lineChanged: changed.has(comment.id) })
   }
 
   const remove = (ids: readonly string[]) => {
@@ -337,7 +364,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     if (storeKey === null || sending) return
     const gone = removeDrafts(storeKey, ids)
     if (gone.length === 0) return
-    putPopover((open) => (open !== null && open.id !== null && ids.includes(open.id) ? null : open))
+    putPopover((open) => (open !== null && open.kind === 'edit' && ids.includes(open.comment.id) ? null : open))
     const key = storeKey
     const toast = showToast({
       kind: 'action',
@@ -349,45 +376,41 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     setTimeout(() => dismissToast(toast), UNDO_MS)
   }
 
+  /** Whether the comment the popover edits is still among the ones to send; a Send or the Session's own field may have taken it. */
+  const stillWaits = (open: OpenComment): boolean => open.kind !== 'new' && storeKey !== null && readQuotes(storeKey).drafts.some((each) => each.id === open.comment.id)
+
   const save = () => {
-    const open = popoverNow.current
+    const open = writingNow().popover
     if (open === null || storeKey === null) return
-    if (open.text.trim() === '' && open.images.length === 0) return
-    if (open.id !== null) {
+    const written = { text: open.text.trim(), images: open.images }
+    if (written.text === '' && written.images.length === 0) return
+    if (stillWaits(open)) {
       if (sending) {
         putPopover({ ...open, error: 'Send is taking this comment with the text it had; it cannot change now.' })
         return
       }
-      editDraft(storeKey, open.id, { text: open.text.trim(), images: open.images })
+      editDraft(storeKey, open.comment.id, written)
       putPopover(null)
       return
     }
-    const entry = entryOf(open.key)
-    if (entry === undefined) return
-    const repo = facts(entry.repo)
-    const comment: CodeComment = {
-      kind: 'code',
-      id: newId(),
-      path: open.path,
-      repository: repo.repository,
-      side: open.side,
-      startLine: open.startLine,
-      endLine: open.endLine,
-      code: open.code,
-      commit: repo.commit(open.side, entry.file),
-      subject: { kind: 'ticket', epic: subject.epic, number: nn(subject.num) },
-      worktree: repo.worktree,
-      branch: repo.branch,
-      text: open.text.trim(),
-      images: open.images,
-      at: Date.now(),
+    if (open.kind === 'edit') {
+      putPopover({ ...open, kind: 'gone', error: NOT_WAITING })
+      return
     }
+    const comment: CodeComment = { ...open.comment, ...written, id: open.kind === 'gone' ? newId() : open.comment.id, at: Date.now() }
     if (!addDraft(storeKey, comment)) {
       putPopover({ ...open, error: 'This comment could not be kept: its file or commit does not read.' })
       return
     }
+    if (open.lineChanged) setChanged((was) => new Set([...was, comment.id]))
     putPopover(null)
     setPicked(null)
+  }
+
+  /** Delete in the popover of an edit: a comment that no longer waits cannot be taken back, and the popover says so. */
+  const removeOpen = (open: OpenComment) => {
+    if (stillWaits(open)) remove([open.comment.id])
+    else putPopover({ ...open, kind: 'gone', error: NOT_WAITING })
   }
 
   /** The live Session of the target: started when it runs no more, as its Node's Start does; its id for `agent.*`. */
@@ -401,7 +424,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
   /** Images from a file, a paste or a drop, scaled and checked by main within the limits, as a comment on a quote takes them. */
   const addImages = async (files: readonly File[]) => {
     const images = files.filter((file) => file.type.startsWith('image/'))
-    if (popoverNow.current === null || target === null) return
+    if (writingNow().popover === null || target === null) return
     if (files.length > 0 && images.length === 0) {
       putPopover((open) => open && { ...open, error: 'Only images can be attached here.' })
       return
@@ -412,9 +435,9 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       return
     }
     for (const file of images) {
-      const open = popoverNow.current
+      const open = writingNow().popover
       if (open === null) return
-      const others = all.filter((each) => each.id !== open.id).reduce((sum, each) => sum + each.images.length, 0)
+      const others = all.filter((each) => each.id !== open.comment.id).reduce((sum, each) => sum + each.images.length, 0)
       const refused = imageRefusal(open.images.length + open.reading, others)
       if (refused !== null) {
         putPopover({ ...open, error: refused })
@@ -441,20 +464,18 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         error = `${file.name || 'The image'} could not be read.`
         console.error('[changes] an image could not be read', reason)
       }
-      putPopover((now) => (now !== null && now.id === open.id && now.key === open.key && now.startLine === open.startLine ? { ...now, reading: Math.max(0, now.reading - 1), images: image === null ? now.images : [...now.images, image], error: error ?? now.error } : now))
+      putPopover((now) => (now !== null && now.comment.id === open.comment.id ? { ...now, reading: Math.max(0, now.reading - 1), images: image === null ? now.images : [...now.images, image], error: error ?? now.error } : now))
     }
   }
 
   // ── Send ──────────────────────────────────────────────────────────────────────────────────
-  const [general, setGeneral] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const setError = (reason: string) => write({ sendError: reason })
   const send = async () => {
-    if (target === null || storeKey === null || sending) return
+    if (target === null || storeKey === null || writingNow().sending) return
     // «To» is locked while Send runs (Tray.tsx): the round goes to this Session and waits in its store.
     const to = target
     const key = storeKey
-    setSending(true)
-    setError(null)
+    write({ sending: true, sendError: null })
     try {
       const live = await liveSession(to)
       if ('error' in live) {
@@ -505,14 +526,13 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         round.filter(isMine).map((each): SentLine => ({ id: each.id, repository: each.repository, path: each.path, side: each.side, startLine: each.startLine, endLine: each.endLine, text: each.text, images: each.images.length, to: to.title, at: Date.now() })),
       )
       // The field was locked while Send ran (Tray.tsx): what it held is what went.
-      setGeneral('')
       // A Session that took a Send stays in «To» when main's default turns to another one.
-      setChosen((was) => was ?? to.nodeId)
+      write({ general: '', to: writingNow().to ?? to.nodeId })
       showToast({ kind: 'success', key: `changes-sent:${sentKey}`, text: round.length === 0 ? `Sent to ${to.title}` : `Sent ${plural(round.length, 'comment')} to ${to.title}`, testId: 'changes-sent-toast' })
       // The Session may report its id now: the list is read again.
       setAsked((value) => value + 1)
     } finally {
-      setSending(false)
+      write({ sending: false })
     }
   }
 
@@ -533,28 +553,36 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
     if (key === null || diff.kind !== 'hunks') return
     const scopesOf = scoped.find((each) => each.repo === entry.repo)
     const listOf = listed?.find((each) => each.repo === entry.repo)
-    const ids = { lost: [] as string[], found: [] as string[] }
-    for (const comment of drafts) {
-      if (!isOn(comment, entry)) continue
+    /** The comment as this read shows it, moved with its lines; `lost` — the read shows its place without them; null — not looked for, or not shown. */
+    const inThisRead = (comment: CodeComment): CodeComment | 'lost' | null => {
+      if (!isOn(comment, entry)) return null
       // A comment on lines of another commit than the one this read shows on its side belongs to another scope: its
       // lines are true at its commit, and stay as they are. On the new side of All changes and Compare against a comment
       // on the work tree or on a head of this Ticket read before follows the file: the agent committed it, or edited it
       // again, after the comment was made; it takes the commit of this read.
       const now = commitOf(readOf.scope, comment.side, entry.file, scopesOf, listOf)
       const follows = comment.side === 'new' && (readOf.scope.kind === 'all' || readOf.scope.kind === 'compare') && (comment.commit === null || seenHead(seen, entry.repo, comment.commit))
-      if (comment.commit !== now && !follows) continue
+      if (comment.commit !== now && !follows) return null
       const lines = sideLines(diff.hunks, comment.side)
       const at = anchorLines(sideText(diff.hunks, comment.side), comment)
       if ('mark' in at && at.mark === LINE_CHANGED) {
         // Lines this view does not show are no news: they may stand there unchanged.
         let shown = true
         for (let number = comment.startLine; number <= comment.endLine; number += 1) shown &&= lines.has(number)
-        if (shown) ids.lost.push(comment.id)
-        continue
+        return shown ? 'lost' : null
       }
-      ids.found.push(comment.id)
       const moved = 'startLine' in at && at.startLine !== comment.startLine ? { startLine: at.startLine, endLine: at.endLine } : null
-      if (moved !== null || comment.commit !== now) addDraft(key, { ...comment, ...moved, commit: now })
+      return moved !== null || comment.commit !== now ? { ...comment, ...moved, commit: now } : comment
+    }
+    const open = writingNow().popover
+    const openNow = open === null ? null : inThisRead(open.comment)
+    if (open !== null && openNow !== null) putPopover({ ...open, comment: openNow === 'lost' ? open.comment : openNow, lineChanged: openNow === 'lost' })
+    const ids = { lost: [] as string[], found: [] as string[] }
+    for (const comment of drafts) {
+      const now = inThisRead(comment)
+      if (now === null) continue
+      ;(now === 'lost' ? ids.lost : ids.found).push(comment.id)
+      if (now !== 'lost' && now !== comment) addDraft(key, now)
     }
     if (ids.lost.length === 0 && ids.found.length === 0) return
     setChanged((was) => {
@@ -563,7 +591,7 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       for (const id of ids.lost) next.add(id)
       return next
     })
-  }, [])
+  }, [putPopover, writingNow])
 
   // ── a line asked for by a block of a sent message ─────────────────────────────────────────
   // The view handles a request once its files are read; another opening of the view drops it (open.ts).
@@ -619,14 +647,30 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
 
 
   // ── drawing ───────────────────────────────────────────────────────────────────────────────
-  const rowOf = (key: string, side: LineSide, line: number): Element | null => {
-    const hunks = Array.from(body.current?.querySelectorAll<HTMLElement>('[data-testid="changes-hunk"]') ?? []).filter((each) => each.dataset.key === key)
-    for (const hunk of hunks) {
-      const cell = hunk.querySelector(`[data-side="${side}"][data-line="${line}"]`)
-      if (cell !== null) return cell
+  // The popover stands under the last of its lines; at the top of the view while they are not drawn — a Refresh, a scope
+  // without the file, the Ticket shown again — so what is written stays in sight. The rows come and go with the diff's
+  // window, which this hook does not hear of: it watches them while the popover is open.
+  const [row, setRow] = useState<Element | null>(null)
+  const rowKey = popover?.key
+  const rowAt = popover === null ? '' : `[data-side="${popover.comment.side}"][data-line="${popover.comment.endLine}"]`
+  useLayoutEffect(() => {
+    const box = body.current
+    if (rowKey === undefined || box === null) return
+    const find = () => {
+      const hunks = Array.from(box.querySelectorAll<HTMLElement>('[data-testid="changes-hunk"]')).filter((each) => each.dataset.key === rowKey)
+      setRow(hunks.map((hunk) => hunk.querySelector(rowAt)).find((cell) => cell !== null) ?? null)
     }
-    return null
-  }
+    find()
+    const drawn = new MutationObserver(find)
+    drawn.observe(box, { childList: true, subtree: true })
+    return () => drawn.disconnect()
+  }, [body, rowKey, rowAt])
+  const [topOfView] = useState<AnchorBox>(() => ({
+    getBoundingClientRect: () => {
+      const box = body.current?.getBoundingClientRect()
+      return new DOMRect((box?.left ?? 0) + TOP_GAP, (box?.top ?? 0) + TOP_GAP, 0, 0)
+    },
+  }))
   const menuLine = menu?.text ?? null
   const overlay = (
     <>
@@ -642,16 +686,29 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
       </ContextMenu>
       {popover !== null && canComment ? (
         <LineCommentPopover
-          key={popover.id ?? `new:${popover.key}:${popover.side}:${popover.startLine}`}
-          popover={popover}
+          key={popover.comment.id}
+          popover={{
+            id: popover.kind === 'edit' ? popover.comment.id : null,
+            key: popover.key,
+            path: popover.comment.path,
+            side: popover.comment.side,
+            startLine: popover.comment.startLine,
+            endLine: popover.comment.endLine,
+            code: popover.comment.code,
+            text: popover.text,
+            images: popover.images,
+            reading: popover.reading,
+            error: popover.error ?? (popover.lineChanged ? LINES_GONE : null),
+            was: popover.was,
+          }}
           saveKeys={saveKeys}
-          anchor={() => rowOf(popover.key, popover.side, popover.endLine)}
+          anchor={row ?? topOfView}
           onText={(text) => putPopover((open) => open && { ...open, text })}
           onRemoveImage={(index) => putPopover((open) => open && { ...open, images: open.images.filter((_, at) => at !== index) })}
           onFiles={(files) => void addImages(files)}
           onSave={save}
           onCancel={() => putPopover(null)}
-          onDelete={popover.id === null ? null : () => remove([popover.id as string])}
+          onDelete={popover.kind === 'edit' ? () => removeOpen(popover) : null}
         />
       ) : null}
     </>
@@ -667,12 +724,12 @@ export function useLineComments({ projectId, subject, ticket, scope, scopes, lis
         onTarget={pickTarget}
         autopilot={answer?.autopilot === true}
         general={general}
-        onGeneral={setGeneral}
+        onGeneral={(text) => write({ general: text })}
         onGo={goTo}
         onRemove={remove}
         onSend={() => void send()}
         sending={sending}
-        error={error}
+        error={sendError}
         sendKeys={saveKeys}
       />
     )

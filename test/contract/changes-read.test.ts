@@ -21,7 +21,7 @@ import { dirname, join, relative } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { gitProbe } from '../../src/main/changes/base'
 import { changesGitRunner, refusal, type ChangesGit } from '../../src/main/changes/git'
-import { fileDiff, listChanges, type ChangesContext } from '../../src/main/changes/scopes'
+import { fileDiff, listChanges, listCommits, type ChangesContext } from '../../src/main/changes/scopes'
 import { nativePath, ticketSubjects } from '../../src/main/changes/subjects'
 import { changesHandlers, type ChangesDeps } from '../../src/main/ipc/changes'
 import type { InvokeHandler } from '../../src/main/ipc/index'
@@ -604,6 +604,95 @@ describe('the edge cases of reading: a Ticket on the checkout itself', () => {
     await list({ kind: 'all' }, { hideWhitespace: true })
     await file({ kind: 'uncommitted' }, 'mixed.txt', { whole: true })
     expect(snapshot(join(edge, '.git'))).toEqual(before)
+  })
+})
+
+// worfy-polish ticket 340: the reader's git reads the person's own configuration, and some settings change what it prints.
+describe('the settings of the person\'s git', () => {
+  let repo: string
+  let context: ChangesContext
+  let shas: string[]
+  let plain: Awaited<ReturnType<typeof everything>>
+  const setGit = (text: string): void => writeFileSync(join(root, '.gitconfig'), text)
+
+  /** What the screen reads of the Ticket: its commits, the files of each commit and of the work tree, and their patches. */
+  async function everything() {
+    const scopes = [...shas.map((sha) => ({ kind: 'commit' as const, repo: 'repo', sha })), { kind: 'uncommitted' as const }]
+    const read = []
+    for (const scope of scopes) {
+      const { error, files } = await listChanges(context, scope)
+      read.push({ error, files, diffs: await Promise.all(files.map((file) => fileDiff(context, scope, file))) })
+    }
+    return { commits: (await listCommits(context)).commits, read }
+  }
+
+  beforeAll(async () => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-changes-settings-')))
+    ownGitHome()
+    setGit('')
+    repo = join(root, 'repo')
+    mkdirSync(repo)
+    gitIn(repo, 'init', '-q')
+    const first = commit(repo, 'первый', { 'a/kind.txt': 'a\nb\n', 'a/x.txt': 'x\n' })
+    gitIn(repo, 'update-ref', 'refs/remotes/origin/main', first)
+    gitIn(repo, 'checkout', '-q', '-b', 'ep/08')
+    // Through the index, so it is the same on Windows: a file that became a link (two patches of one path), a submodule.
+    write(root, { 'target.txt': 'x.txt' })
+    const link = gitIn(repo, 'hash-object', '-w', '--no-filters', join(root, 'target.txt'))
+    gitIn(repo, 'update-index', '--cacheinfo', `120000,${link},a/kind.txt`)
+    gitIn(repo, 'update-index', '--add', '--cacheinfo', `160000,${first},sub`)
+    gitIn(repo, 'commit', '-q', '-m', 'второй')
+    const second = gitIn(repo, 'rev-parse', 'HEAD')
+    // A signed commit without a key: the signature is a header of the commit's object. git has no list of allowed signers
+    // here, starts no program and prints «No signature» on stdout, where the check of a good signature stands too.
+    write(repo, { 'a/x.txt': 'y\n' })
+    gitIn(repo, 'add', 'a/x.txt')
+    const signature = ['-----BEGIN SSH SIGNATURE-----', 'AAAA', '-----END SSH SIGNATURE-----'].join('\n ')
+    write(root, { 'signed.txt': `tree ${gitIn(repo, 'write-tree')}\nparent ${second}\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\ngpgsig ${signature}\n\nsigned\n` })
+    const signed = gitIn(repo, 'hash-object', '-t', 'commit', '-w', '--no-filters', join(root, 'signed.txt'))
+    gitIn(repo, 'reset', '-q', '--hard', signed)
+    // In the work tree the link is a file again.
+    unlinkSync(join(repo, 'a', 'kind.txt'))
+    write(repo, { 'a/kind.txt': 'now a file\n' })
+    shas = [signed, second, first]
+    context = { subject: { repo: 'repo', checkout: repo, cwd: repo, kind: 'worktree', branch: 'ep/08', head: 'HEAD', headSha: signed }, git, facts: { mainBranch: 'origin/main', finish: 'pr-green-ci' }, workflowPrefix: null }
+    plain = await everything()
+  })
+  afterAll(() => {
+    vi.unstubAllEnvs()
+    removeTestTree(root)
+  })
+
+  it('without any: the commits by their hashes, the files of each, a patch of every file', () => {
+    expect(plain.commits.map((each) => [each.sha, each.subject])).toEqual([
+      [shas[0], 'signed'],
+      [shas[1], 'второй'],
+    ])
+    expect(plain.read.map(({ error, files }) => [error, files.map((file) => file.path)])).toEqual([
+      [null, ['a/x.txt']],
+      [null, ['a/kind.txt', 'sub']],
+      [null, ['a/kind.txt', 'a/x.txt']],
+      [null, ['a/kind.txt']],
+    ])
+    for (const { diffs } of plain.read) for (const diff of diffs) expect(diff.kind === 'hunks' && diff.hunks.length, diff.path).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['log.showSignature', '[log]\nshowSignature = true\n'],
+    ['log.showRoot', '[log]\nshowRoot = false\n'],
+    ['i18n.logOutputEncoding', '[i18n]\nlogOutputEncoding = windows-1251\n'],
+    ['diff.noprefix', '[diff]\nnoprefix = true\n'],
+    // Seen only where the work tree has links: on Windows a link stays a link for git, one patch.
+    ['diff.mnemonicPrefix', '[diff]\nmnemonicPrefix = true\n'],
+    ['diff.srcPrefix and diff.dstPrefix', '[diff]\nsrcPrefix = old/\ndstPrefix = new/\n'],
+    ['diff.submodule', '[diff]\nsubmodule = log\n'],
+  ])('%s changes nothing the screen reads', async (_name, text) => {
+    setGit(text)
+    try {
+      expect(await everything()).toEqual(plain)
+    } finally {
+      setGit('')
+    }
   })
 })
 
