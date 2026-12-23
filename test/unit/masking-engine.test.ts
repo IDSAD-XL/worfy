@@ -265,6 +265,8 @@ describe('Secrets in the forms of a command line', () => {
     [`curl -H "Authorization: ApiKey ${S}" https://x.dev`, 'curl -H "Authorization: ApiKey ‹TOKEN_1›" https://x.dev'],
     [`curl -H 'Authorization: Bot ${S}' https://x.dev`, "curl -H 'Authorization: Bot ‹TOKEN_1›' https://x.dev"],
     [`> Authorization: ApiKey ${S}`, '> Authorization: ApiKey ‹TOKEN_1›'],
+    [`> Authorization: Bot ${S}`, '> Authorization: Bot ‹TOKEN_1›'],
+    [`> authorization: apikey ${S}`, '> authorization: apikey ‹TOKEN_1›'],
     [`curl -uadmin:${S} https://x.dev`, 'curl -uadmin:‹PASSWORD_1› https://x.dev'],
     [`curl -su admin:${S} https://x.dev`, 'curl -su admin:‹PASSWORD_1› https://x.dev'],
     [`curl -u admin:"${S}" https://x.dev`, 'curl -u admin:"‹PASSWORD_1›" https://x.dev'],

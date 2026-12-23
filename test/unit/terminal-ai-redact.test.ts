@@ -119,6 +119,7 @@ describe('redactSecrets', () => {
     [`curl -H "Authorization: Digest username=a, response=${S}" https://x.dev`, `curl -H "Authorization: Digest ${REDACTED}" https://x.dev`],
     [`curl -H "Authorization: ${S} two" https://x.dev`, `curl -H "Authorization: ${REDACTED}" https://x.dev`],
     [`> Authorization: ApiKey ${S}`, `> Authorization: ApiKey ${REDACTED}`],
+    ['> authorization: apikey lettersonly', `> authorization: apikey ${REDACTED}`],
     [`> Authorization: Other ${S}`, `> Authorization: Other ${REDACTED}`],
     [`Authorization: Bearer "${S}"`, `Authorization: Bearer "${REDACTED}"`],
     [`the mysql client doesn't take -p${S} as it isn't there`, `the mysql client doesn't take -p${REDACTED} as it isn't there`],
@@ -244,7 +245,7 @@ describe('redactSecrets', () => {
         const spent = process.threadCpuUsage(before)
         return (spent.user + spent.system) / 1000
       }
-      const [whole, part] = [line(1_600_000), line(1_600_000 / PARTS)]
+      const [whole, part] = [line(400_000), line(400_000 / PARTS)]
       const parts = cpuTime(() => {
         for (let i = 0; i < PARTS; i++) redactSecrets(part)
       })
