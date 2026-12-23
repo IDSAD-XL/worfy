@@ -1,7 +1,8 @@
 # 341 — Неактивный Accept у Schedule выглядит активным и молчит
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:20Z
+Branch: worfy-polish/341
 Blocked by: —
 Source: владелец, 2026-12-23: «почему ничего не происходит на accept?»; причина найдена чтением кода на 5037a4f52
 

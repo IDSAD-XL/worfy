@@ -3,6 +3,8 @@
 // - New schedule: the fields, a preset, «Next runs:» with the three dates main counts (`schedules.nextRuns`), the error of
 //   a rule under the field, Accept sends the fields as the person sees them (`schedules.create`), a refusal of main stays;
 // - a Project without git: «Schedules need a git repository: each run works in its own worktree.», Accept inactive;
+// - an inactive Accept or Save says why in a line above the buttons that its aria-describedby names, one test a reason
+//   (worfy-polish ticket 341);
 // - Edit: a change of Prompt, Project, Vendor or Model says «This change needs a new Accept» and Accepts
 //   (`schedules.accept`); any other change Saves only what changed (`schedules.update`); Review and Accept accepts;
 // - Run now on a card: `schedules.runNow`, inactive while a run of the Schedule goes on or it is not Active.
@@ -201,7 +203,7 @@ describe('New schedule', () => {
     await waitFor(() => expect(nextRuns()).toHaveLength(3))
     expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
     change('Project', NOTES)
-    expect(within(dialog()).getByText('Schedules need a git repository: each run works in its own worktree.')).toBeTruthy()
+    expect(within(dialog()).getByTestId('schedule-place-refusal').textContent).toBe('Schedules need a git repository: each run works in its own worktree.')
     expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(button('Accept'))
     await act(async () => undefined)
@@ -231,6 +233,115 @@ describe('New schedule', () => {
     fireEvent.click(button('Accept'))
     await waitFor(() => expect(sent('schedules.create')).toHaveLength(1))
     expect(sent('schedules.create')[0]).toMatchObject({ fields: { limits: { fiveHour: 60, week: 90 } } })
+  })
+})
+
+/** What the button says of why it is inactive: the text its aria-describedby names; null when it names none. */
+function whyOf(name: string): string | null {
+  const id = button(name).getAttribute('aria-describedby')
+  return id === null ? null : (document.getElementById(id)?.textContent ?? '')
+}
+
+describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
+  const filled = async (answers: Record<string, Answer> = {}): Promise<void> => {
+    await editor(undefined, answers)
+    change('Name', 'nightly-audit')
+    change('Model', 'claude-opus-5-5')
+    change('Prompt', 'Audit the modules.')
+  }
+  /** Inactive, and a click sends nothing. */
+  const inactive = async (name = 'Accept'): Promise<void> => {
+    expect(button(name).getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button(name))
+    await act(async () => undefined)
+    expect([...sent('schedules.create'), ...sent('schedules.accept'), ...sent('schedules.update')]).toEqual([])
+  }
+
+  it('the empty fields by name, fewer as they are filled, and no line once it is active', async () => {
+    await editor()
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    expect(whyOf('Accept')).toBe('Fill in Name, Model and Prompt.')
+    await inactive()
+    change('Name', 'nightly-audit')
+    expect(whyOf('Accept')).toBe('Fill in Model and Prompt.')
+    change('Model', 'claude-opus-5-5')
+    // A prompt of spaces is empty.
+    change('Prompt', '  \n')
+    expect(whyOf('Accept')).toBe('Fill in Prompt.')
+    await inactive()
+    change('Prompt', 'Audit the modules.')
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+    expect(button('Accept').hasAttribute('aria-describedby')).toBe(false)
+    expect(within(dialog()).queryByTestId('schedule-why-inactive')).toBeNull()
+  })
+
+  it('a Project without git', async () => {
+    await filled()
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    change('Project', NOTES)
+    expect(whyOf('Accept')).toBe('Schedules need a git repository: each run works in its own worktree.')
+    await inactive()
+    // The line stands right before the buttons.
+    expect(within(dialog()).getByTestId('schedule-why-inactive').nextElementSibling?.contains(button('Accept'))).toBe(true)
+  })
+
+  it('a date in the past: main counts no date after now', async () => {
+    await filled({ 'schedules.nextRuns': () => ({ ok: true, value: { ok: true, dates: [] } }) })
+    change('When', 'once')
+    change('Date', '2026-11-02')
+    await waitFor(() => expect(whyOf('Accept')).toBe('This rule has no dates after now: choose a later date.'))
+    await inactive()
+  })
+
+  it('a rule main refuses, and one the fields cannot make', async () => {
+    await filled({ 'schedules.nextRuns': () => ({ ok: true, value: { ok: false, error: 'More often than once an hour is not allowed' } }) })
+    await waitFor(() => expect(whyOf('Accept')).toBe('More often than once an hour is not allowed'))
+    await inactive()
+    change('When', 'custom')
+    change('RRULE', '')
+    expect(whyOf('Accept')).toBe('Enter a rule, for example FREQ=WEEKLY;BYDAY=MO')
+    await inactive()
+  })
+
+  it('a threshold that is no share', async () => {
+    await filled()
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))
+    change('5-hour window threshold', '0')
+    expect(whyOf('Accept')).toBe('A threshold is a share from 1 to 100 %.')
+    await inactive()
+  })
+
+  it('a Project that is not in the list any more', async () => {
+    preload()
+    const { ScheduleEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
+    render(<ScheduleEditor schedule={schedule(1, { projectId: 'gone-0000000d', state: 'Needs Accept', next: null })} timeZone="Europe/Berlin" onClose={() => undefined} />)
+    await waitFor(() => expect(whyOf('Accept')).toBe('Choose a project of this machine for this schedule.'))
+    await inactive()
+  })
+
+  it('no list of Projects yet: it says that it reads them', async () => {
+    preload({ 'projects.list': () => new Promise(() => undefined) })
+    const { ScheduleEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
+    render(<ScheduleEditor timeZone="Europe/Berlin" onClose={() => undefined} />)
+    expect(whyOf('Accept')).toBe('Reading the projects…')
+    await inactive()
+  })
+
+  it('Save too: an empty name, and a new rule with no dates; a Finished Schedule still saves another name', async () => {
+    const { onClose } = await editor(schedule(1, { state: 'Finished', next: null }), { 'schedules.nextRuns': () => ({ ok: true, value: { ok: true, dates: [] } }) })
+    change('Name', '')
+    expect(whyOf('Save')).toBe('Fill in Name.')
+    await inactive('Save')
+    change('Name', 'weekday-audit')
+    change('Time', '08:15')
+    await waitFor(() => expect(whyOf('Save')).toBe('This rule has no dates after now: choose a later date.'))
+    await inactive('Save')
+    change('Time', '07:40')
+    await waitFor(() => expect(button('Save').getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(button('Save'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent('schedules.update')).toEqual([{ id: uuid(1), fields: { name: 'weekday-audit' } }])
   })
 })
 

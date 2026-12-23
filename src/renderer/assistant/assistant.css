@@ -368,7 +368,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.w-asst-button:hover {
+.w-asst-button:hover:where(:not(:disabled, [aria-disabled='true'])) {
   box-shadow: var(--hover-shadow);
 }
 .w-asst-button--assistant {
@@ -382,6 +382,15 @@
   background: transparent;
   color: var(--text-secondary);
   padding: 0 5px;
+}
+/* Inactive, as the action buttons of F-SPEC (canvas/actions/actions.css): no fill, a border, muted text; the Assistant's
+   own colour goes too, or it still reads as active. */
+.w-asst-button:disabled,
+.w-asst-button[aria-disabled='true'] {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
 }
 /* A text link (.w-link) in the Assistant's colour. */
 .w-asst-link {
@@ -1293,6 +1302,7 @@
   overflow-wrap: anywhere;
 }
 .w-asst-schedule__accept-line,
+.w-asst-schedule__why-inactive,
 .w-asst-schedule__refused {
   margin: 0;
   padding: 6px 10px;

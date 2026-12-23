@@ -60,11 +60,12 @@ import type { PrInboxComment, PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { AssistantProposal } from '../../shared/assistant/proposals'
-import { changedFields, consentChanges, needsAcceptLine, scheduleChangeRows, type ScheduleChangeFields } from '../../shared/assistant/schedule-proposal'
+import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeFields } from '../../shared/assistant/schedule-proposal'
 import { dutyChangeProblems } from '../../shared/assistant/settings-change'
 import { NEXT_RUNS } from '../../shared/ipc/schedules'
+import { scheduleRefusal, type AcceptProject, type ScheduleClick } from '../../shared/schedules/acceptance'
 import { describeRule, nextOccurrences, parseRule, type RecurrenceRule } from '../../shared/schedules/recurrence'
-import { pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleState } from '../../shared/schedules/schedule'
+import { pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleFields, type ScheduleState } from '../../shared/schedules/schedule'
 import type { ActionJournal } from '../assistant/actions/journal'
 import type { ProposalBook } from '../assistant/proposals/book'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
@@ -222,14 +223,17 @@ export interface WorfyAppDeps {
 }
 
 /**
- * The Schedules as the tools read them: only reading functions of the store (src/main/schedules/store.ts). No tool makes,
- * changes or deletes a Schedule: the person's click on a card does, through the window's own channels.
+ * The Schedules as the tools read them: only reading functions, those of the store (src/main/schedules/store.ts) and
+ * projectOf. No tool makes, changes or deletes a Schedule: the person's click on a card does, through the window's own
+ * channels.
  */
 export interface AppSchedules {
   list(): readonly Schedule[]
   stateOf(schedule: Schedule): ScheduleState
   /** The runs of a Schedule, newest first. */
   history(id: string): readonly ScheduledRun[]
+  /** What the check of an Accept reads of a Project (src/shared/schedules/acceptance.ts); undefined: this Machine has none of this id. */
+  projectOf(id: string): Promise<AcceptProject | undefined>
 }
 
 /** A refusal the agent reads; anything else thrown is answered the same way. */
@@ -466,8 +470,11 @@ function handlers(deps: WorfyAppDeps): Handlers {
   }
   /** The next dates of a rule after `after`, counted by main: the Assistant never counts them (the spec, its section on the recurrence rule). */
   const nextDates = (rule: RecurrenceRule, after: number): string[] => nextOccurrences(rule, after, NEXT_RUNS).map((ms) => wallDate(ms, rule.timeZone))
-  const refuseNoDates = (rule: RecurrenceRule): void => {
-    if (nextOccurrences(rule, deps.now(), 1).length === 0) throw new ToolError('This rule has no dates after now. Nothing was proposed.')
+  /** Refuses a card whose Accept could not go: the check of the card and the editor, so the Assistant tells the user the same reason. */
+  const refuseUnacceptable = async (fields: ScheduleFields, click: ScheduleClick): Promise<void> => {
+    const project = click.accepts ? await schedulesHere().projectOf(fields.projectId) : undefined
+    const reason = scheduleRefusal({ ...fields, next: { ok: true, dates: nextOccurrences(fields.rule, deps.now(), 1) } }, project, click)
+    if (reason !== null) throw new ToolError(`The user could not accept this schedule: ${reason} Nothing was proposed; tell the user why.`)
   }
 
   /**
@@ -797,19 +804,19 @@ function handlers(deps: WorfyAppDeps): Handlers {
     },
 
     // A card of a new Schedule: main checks the fields and counts the dates; only the person's Accept on the card makes it.
-    schedule_propose: ({ title, why, schedule }) => {
+    schedule_propose: async ({ title, why, schedule }) => {
       schedulesHere()
       ownProject(schedule.projectId, 'A Schedule is proposed only in a Project of this Machine')
       const rule = checkedRule(schedule.rule)
-      refuseNoDates(rule)
       const fields = scheduleFieldsSchema.parse({ ...schedule, prompt: redactSecrets(schedule.prompt), rule, limits: schedule.limits ?? 'global', modelAlias: null })
+      await refuseUnacceptable(fields, { accepts: true, ruleChanged: true })
       const draft = clean({ title, why })
       const proposal = deps.proposals.create({ title: draft.title, why: draft.why, item: null, prepare: null, schedule: { kind: 'new', fields } })
       return { proposal: proposalView(proposal), when: describeRule(rule), next: nextDates(rule, deps.now()), accept: 'Nothing is scheduled until the user presses Accept on its card.' }
     },
 
     // A card «before → after»: the Schedule stays as it is until the person's click on the card.
-    schedule_change_propose: ({ title, why, id, action, fields }) => {
+    schedule_change_propose: async ({ title, why, id, action, fields }) => {
       const store = schedulesHere()
       const schedule = store.list().find((each) => each.id === id)
       if (schedule === undefined) throw new ToolError(`No schedule ${id}: schedules_list lists them. Nothing was proposed.`)
@@ -823,7 +830,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
         if (named.projectId !== undefined) ownProject(named.projectId, 'A Schedule moves only to a Project of this Machine')
         change = changedFields(schedule, named)
         if (Object.keys(change).length === 0) throw new ToolError('This edit changes nothing: name the fields that change, with their new values. Nothing was proposed.')
-        if (change.rule !== undefined) refuseNoDates(change.rule)
+        await refuseUnacceptable(fieldsAfter(schedule, change), { accepts: consentChanges(schedule, change).length > 0, ruleChanged: change.rule !== undefined })
       } else {
         if (fields !== undefined) throw new ToolError(`${action} takes no fields. Nothing was proposed.`)
         if (action === 'pause' && schedule.paused !== null) throw new ToolError(`The schedule ${schedule.name} is already paused. Nothing was proposed.`)
@@ -960,6 +967,10 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/window/app'),
       import('../schedules/store'),
     ])
+  const projectOf = async (id: string): Promise<AcceptProject | undefined> => {
+    const project = projectStore().list().find((each) => each.id === id)
+    return project === undefined ? undefined : { branch: await projectStore().branch(project.path) }
+  }
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
     now: appNow,
@@ -1011,7 +1022,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     journal: journalTo(actionJournalFile(actionJournalPath(dataRoot()), appNow)),
     memory: appSessionMemory(),
     // Only the store's reading functions are handed over: no tool can reach one that writes.
-    schedules: { list: () => scheduleStore().list(), stateOf: (schedule) => scheduleStore().stateOf(schedule), history: (id) => scheduleStore().history(id) },
+    schedules: { list: () => scheduleStore().list(), stateOf: (schedule) => scheduleStore().stateOf(schedule), history: (id) => scheduleStore().history(id), projectOf },
     ...(await appHelpDeps()),
   }
 }

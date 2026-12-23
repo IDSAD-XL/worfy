@@ -146,7 +146,9 @@ Name, Project, Vendor, Model, Prompt (the exact text, shown whole), When, Time z
 and checked by main, "Next runs:" with the three dates main counts (never dates the Assistant wrote), "Runs only on this
 machine while worfy is open and the machine is awake." and "Nothing is scheduled until you press Accept.". The user may
 change any field on the card; Accept makes the Schedule as the card shows it, Edit… opens the editor of the Schedules
-view with the card's fields, and Dismiss drops the card. A card «before → after» proposes a change of a Schedule: one
+view with the card's fields, and Dismiss drops the card. When Accept cannot go, it is inactive and a line above the
+buttons says why; a Schedule the user could not accept is refused when the Assistant proposes it, with the reason
+([Schedules](schedules.md#the-editor)). A card «before → after» proposes a change of a Schedule: one
 row per field that changes (Name, Project, Vendor, Model, Prompt, When, Limits), or the state for a Pause or a Resume,
 with "Not now" and "Accept". A change of the rule adds "Next runs:" with the three dates main counts for the new rule.
 A change of the prompt, the Project, the Vendor or the model adds the line "Changing the model needs a new Accept"
