@@ -1,7 +1,8 @@
 # 312 — Папка Project-а, которая появилась после старта worfy, читается без перезапуска
 
 Type: task
-Status: claimed 2026-12-23T01:40Z
+Status: done 2026-12-23T03:31Z
+PR: #3310
 Branch: worfy-polish/312
 Blocked by: —
 Source: чтение жизни Project-а на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
@@ -43,6 +44,7 @@ Harness gives no answer», обещает повтор без перезапус
 - [ ] `docs/features/projects.md` называет случай «папки нет».
   - evidence: commit pass · worfy-polish/312: a Project folder that comes after worfy started is read without a restart · - - · a671505d59f0ec51efe0a1034c0ce45b40523db1
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3308 · - - · 8a8df820bb95a7fac163ec937e504ddcda6e5f70
 
 ## Где в коде
 

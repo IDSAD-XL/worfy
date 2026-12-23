@@ -1,7 +1,8 @@
 # 315 — Autopilot после перезапуска worfy помнит Stop и правки очереди
 
 Type: task
-Status: claimed 2026-12-23T01:50Z
+Status: done 2026-12-23T03:31Z
+PR: #3310
 Branch: worfy-polish/315
 Blocked by: —
 Source: чтение Schedules и Autopilot на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; test на fake agent, который это показывает, красный
@@ -50,6 +51,7 @@ worfy продолжает run Autopilot-а после quit, Update или crash
   - evidence: test-run pass · mutants M1 (crash, no run-suspended), M2 (Stop), M5 and M6 (queue), M7 (Limits): `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts test/unit/autopilot-checkpoint.test.ts` exit 1 each · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
   - evidence: test-run pass · mutants M1 (crash, no run-suspended), M2 (Stop), M5 (queue), M7 (Limits): `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts test/unit/autopilot-checkpoint.test.ts` exit 1 each · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3307 · - - · 8a8df820bb95a7fac163ec937e504ddcda6e5f70
 
 ## Где в коде
 

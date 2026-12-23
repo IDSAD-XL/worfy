@@ -1,7 +1,8 @@
 # 309 — Выбор на щите Masking держится, пока сообщение не ушло, и действует на `/btw`
 
 Type: task
-Status: claimed 2026-12-23T01:41Z
+Status: done 2026-12-23T03:31Z
+PR: #3310
 Branch: worfy-polish/309
 Blocked by: —
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
@@ -41,6 +42,7 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 - [ ] `docs/features/masking.md` и страница о `/btw` обновлены.
   - evidence: commit pass · worfy-polish/309: the level after a refusal is named, and counts what is not known yet · - - · 9c99c94f10283a2e7441312e033f114ea34de888
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3301 · - - · 8a8df820bb95a7fac163ec937e504ddcda6e5f70
 
 ## Где в коде
 
