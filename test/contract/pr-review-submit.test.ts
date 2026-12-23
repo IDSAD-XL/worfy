@@ -9,6 +9,7 @@
 // - GitHub 500 without the review landed: nothing more is posted; the next Submit looks on GitHub first, then posts once;
 //   with the review landed it is only marked submitted; a 422 says GitHub's reason, gives back the comments removed in
 //   the dialog, and the next Submit posts at once;
+// - a mark that cannot be written (a full disk): no POST, and the draft stays as it was;
 // - `submitting` left by a crash, or a Submit GitHub did not confirm: only the same texts go again, and the lookup runs
 //   before every other check (a moved head too); it takes a review of this account on that commit with that body and
 //   those line comments, in any state, given from the mark on; nothing found frees the draft;
@@ -23,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PrReviewDrafts, reviewDraftFilePath } from '../../src/main/github/pr-review-draft'
+import { PrReviewDrafts, reviewDraftFilePath, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { AGENT_WRITING, NO_ACCOUNT, NOT_LISTED_YET, OWN_PULL, PrReviewSubmitter, submitLintArgs, UNCONFIRMED, type PrReviewSubmitterOptions } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
@@ -128,7 +129,7 @@ function draftOf(comments: readonly { comment: ReviewComment; by: 'person' | 'ag
   }
 }
 
-async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrReviewSubmitterOptions> = {}): Promise<Setup> {
+async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrReviewSubmitterOptions> = {}, draftsOver: Partial<PrReviewDraftsOptions> = {}): Promise<Setup> {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-submit-')))
   temps.push(base)
   const root = join(base, 'project')
@@ -150,7 +151,7 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
   const file = reviewDraftFilePath(profileDir, API, PR)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(draft, null, 2)}\n`)
-  const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), warn: () => undefined })
+  const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), warn: () => undefined, ...draftsOver })
   const submitter = new PrReviewSubmitter({ run: gh.run, account: async () => ME, drafts, profileDir: async () => ({ dir: profileDir, reason: null }), lint: lintRunner(base), ...over })
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
@@ -429,6 +430,30 @@ describe('Submit review', () => {
     expect(after.payload.comments).toEqual(comments)
     expect(after.anchors).toEqual(draft.anchors)
     expect(after.submittingAt).toBeUndefined()
+  })
+
+  it('the mark before the POST cannot be written (a full disk): no POST, the draft and the comment removed in the dialog stay as they were; Submit works once there is room', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.'), on(3, 'Two.')]
+    const draft = draftOf(comments.map((comment, at) => ({ comment, by: at === 1 ? 'agent' : 'person' })))
+    let full = true
+    const s = await setup(draft, {}, {}, {
+      writeFile: async (file, text) => {
+        if (full) throw new Error('ENOSPC: no space left on device')
+        writeFileSync(file, text)
+      },
+    })
+    const send = () => s.submitter.submit(s.root, API, PR, shown({ event: 'APPROVE', body: 'Body.', comments: [comments[0]!] }))
+    const refused = await send()
+    expect(refused).toMatchObject({ outcome: 'refused', reason: 'Not submitted: the draft could not be marked before the POST: The review draft could not be written: ENOSPC: no space left on device' })
+    expect(s.writes()).toEqual([])
+    expect(refused.draft).toEqual(draft)
+    full = false
+    // A later change writes the draft without the mark.
+    const read = ok(await s.call<{ draft: ReviewDraft }>('prReview.setViewed', { projectId: PROJECT, repo: API, number: PR, head: START, path: FILE, blob: 'b10b5a' }))
+    expect(read.draft).toEqual({ ...draft, viewed: { [FILE]: 'b10b5a' } })
+    expect(s.onDisk()).toEqual(read.draft)
+    expect((await send()).outcome).toBe('submitted')
+    expect(s.posted().map((each) => each.request.comments)).toEqual([[comments[0]]])
   })
 
   it('`submitting` left by a crash: the next Submit looks on GitHub first and only marks a review found', { timeout: ms(60_000) }, async () => {

@@ -315,6 +315,12 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     refreshNow()
     endReviewMode()
   }
+  /** A Submit refused or failed: the draft as it left it — GitHub did not confirm it, or it is as before. */
+  const submitFailed = (after: ReviewDraft | null): void => {
+    if (after === null) readDraft()
+    else takeAnswer({ draft: after, problem: null })
+    draftChanged()
+  }
   /** Start a new review of a PR whose review is submitted: the submitted draft goes, Start review makes a new one. */
   const newReview = (): void => {
     void invoke('prReview.discard', { projectId, repo, number }).then((answer) => {
@@ -493,7 +499,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const mine = row.author !== null && viewer !== null && row.author.toLowerCase() === viewer.toLowerCase()
   const dialog: ReactNode =
     finishing !== null && subject !== null ? (
-      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} />
+      <FinishReviewDialog projectId={projectId} repo={repo} number={number} draft={finishing} head={subject.headOid} mine={mine} off={offIndexes} onClose={() => setFinishing(null)} onSubmitted={submitted} onFailed={submitFailed} />
     ) : null
 
   const value = list?.value

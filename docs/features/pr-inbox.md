@@ -232,11 +232,12 @@ comment goes into the review draft, not to a Session, and nothing goes to GitHub
 line, dragged over lines for a range, or **c** or the hint «Comment on lines N–M (c)» on the lines picked (a click picks
 a line; a click with Shift on a line or its **+**, or a selection across lines, picks a range), opens it, as in
 [Changes](changes.md#picking-a-range); the text is Markdown, **Suggest change** (new side only) adds a `suggestion` block with the text of the lines
-picked, **⌘↵** saves. Images are not taken. A range covers lines of one hunk: GitHub refuses a range across hunks, so
+picked (its fence is longer than any run of backticks in them, so a code fence of a Markdown file stays inside), **⌘↵** saves. Images are not taken. A range covers lines of one hunk: GitHub refuses a range across hunks, so
 a pick stays in the hunk it began in, and a line of another hunk is picked alone. The lines are read without Hide whitespace and unfolded (a lock,
 generated or too large file too). A popover with text not saved stays open on **Escape** and on a click outside; **Cancel**
 closes it. A comment stands under its last line: "Pending · Edit · Delete", or "Written by the agent · Edit · Delete" for
-the agent's; an edit makes the comment the person's. New comments are made only while the diff shows All changes of the
+the agent's; an edit makes the comment the person's. Deleting or moving one comment leaves an Edit or a Move open on
+another as it is. New comments are made only while the diff shows All changes of the
 commit the draft is on: when the head moved past it, the comments are listed above the diff and stay on that commit's
 lines. A popover opened before the head moved keeps its lines and saves on that commit. When its comment cannot be
 saved — the draft was discarded, submitted, is being submitted, or is on another commit now — the popover says why and
@@ -276,7 +277,9 @@ the toast says "GitHub had this review of example-org/web#41 already: it is mark
 again". Opened again, its bar says "You reviewed
 this pull request · Approve" with **Open the review on GitHub** and **Start a new review**; the comments say
 "Submitted · on GitHub". GitHub refused it: its reason in the dialog, the draft stays with all its comments, the
-removed ones too. GitHub did not answer: the bar keeps "GitHub did not confirm the review: <reason>", and the texts that
+removed ones too. So it does when worfy could not write the mark of the Submit into the draft file (a full disk): "Not submitted",
+and nothing was sent. After any Submit that did not go through, the bar, Discard and the dialog opened again show the draft
+as that Submit left it. GitHub did not answer: the bar keeps "GitHub did not confirm the review: <reason>", and the texts that
 went stay as they are — no edits, no agent, and the dialog opens on them, locked; the next Submit first looks whether
 GitHub has the review. Within 5 minutes of the Submit, not finding it says "Not submitted: GitHub did not confirm the review, and it has
 not listed it yet — try again in a minute"; later the same texts are posted. **Discard** still works there, and warns that the review may be on GitHub
@@ -496,7 +499,9 @@ draft: Start review is inactive there, and Review mode opens read only through *
   under the lock of the draft file, so a comment written meanwhile keeps the draft where it is, and a window that has
   not read the new head yet does not take the draft back to a commit it left. `prReview.saveComment`
   names the commit the commented lines are of, and a draft on another commit refuses it; the window then
-  reads the draft again. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  reads the draft again. An edit, a move (`prReview.saveComment`) and a delete (`prReview.deleteComment`) name the comment by its file, its lines and side,
+  its text and its place (`ref`, found by `commentPlace`): one not there as named is refused, never taken for a neighbour with the same text.
+  Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)
@@ -504,7 +509,7 @@ draft: Start review is inactive there, and Review mode opens read only through *
   draft file again and takes the shown texts, runs `review-draft-lint` over them (the Team reviewer's `lint.json` with
   `--untiered`, else the template's lengths), reads the PR (`GET repos/{o}/{r}/pulls/{n}`: its head, base and author), checks each
   comment against GitHub's diff of its commit (`pulls/{n}/files` at the head, else `compare/{base}...{commit}`), marks
-  the draft `submitting` and sends one `POST repos/{o}/{r}/pulls/{n}/reviews` with
+  the draft `submitting` (a mark that cannot be written is taken back, and nothing is posted) and sends one `POST repos/{o}/{r}/pulls/{n}/reviews` with
   `{commit_id, event, body, comments}`, `commit_id` the commit the comments are on (`anchoredOn`, else `startedOn`), as
   the Profile's `github.account`. A 4xx but 408 is GitHub's refusal; a 408, a 5xx, a lost connection or gh's timeout is "did not
   confirm", and the next Submit, before any other check, reads `GET …/reviews` for a review of that account on that
