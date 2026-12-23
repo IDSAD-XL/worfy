@@ -34,18 +34,23 @@ Source: чтение хранения и восстановления Session н
 - [ ] Test: два Project-а, в B пишут, пока продолжается A, — записи B решены верно, очередь цела; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts test/unit/live-sessions.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/unit/continuity-rules.test.ts test/contract/asks-hub.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
 - [ ] Test: crash после первой из трёх Session одного Project-а — следующий старт решает остальные две, первую не повторяет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/unit/continuity-rules.test.ts test/contract/asks-hub.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
 - [ ] Test: Run Autopilot-а продолжается одновременно с восстановлением Session другого Project-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/unit/continuity-rules.test.ts test/contract/asks-hub.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
 - [ ] Test: сообщение только с картинкой не уходит пустым, notice прежний; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/unit/continuity-rules.test.ts test/contract/asks-hub.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
 - [ ] `docs/features/sessions.md` и страница о продолжении после перезапуска обновлены. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutants.py` 17 mutants, each run of the tests exit 1 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
   - evidence: test-run pass · `python3 mutants.py` 48 mutants, each run of the tests exit 1 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
+  - evidence: test-run pass · `python3 mutants.py` 65 mutants, each run of the tests exit 1 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -70,7 +75,14 @@ Source: чтение хранения и восстановления Session н
   в файле остаётся одна очередь. Каждый старт решает по такой записи заново: отказавшая Session пробует снова в пределах часа.
 - **В Session писали после старта.** Она не получает «продолжай с места остановки», какой бы ни была оборванная команда:
   возвращается только очередь, удержанная, со строкой о причине (`WORKED_REASON`). Вопрос задаётся дважды, до чтения transcript-а и
-  перед самым стартом. Оборванный turn такой Session уходит и из файла, так что crash его не вернёт.
+  перед самым стартом. Оборванный turn такой Session уходит и из файла, так что crash его не вернёт. У Session Node строка с
+  причиной приходит и без очереди.
+- **Session продолжили мимо worfy**, в терминале: в её transcript-е есть сообщение человека новее последнего события, которое
+  записал worfy (`personWroteSince`, Claude Code и Codex). Это та же `WORKED_REASON`. Запас 35 с: время события worfy пишет раз в
+  30 с, и сообщение оборванного turn-а может быть настолько новее. Сообщение из терминала в эти 35 с считается частью turn-а.
+- **Node в архиве** chip-а больше не показывает: старт, который нашёл его в архиве, убирает запись. До следующего старта возврат из
+  архива вернёт chip с очередью, а в «Needs you» его нет сразу. Node, скрытый руками, держит chip, запись и Ask, как раньше.
+- **Node убрали, пока Project на паузе.** Снятие паузы продолжает остальные Session Project-а.
 - **Node работает раньше своей очереди.** В файле остаётся одна запись, старые сообщения перед новыми (`withUndecided`).
   Пока Orchestrator у Run-а, очередь ждёт отдельной записью.
 - **Orchestrator на другой session** (новый разговор, Run) сообщения не получает: очередь возвращается удержанной, при
@@ -79,7 +91,7 @@ Source: чтение хранения и восстановления Session н
 
 Отдельной страницы о продолжении после перезапуска нет, это раздел «After a restart» в `sessions.md`; обновлена и строка о
 файле в `storage-and-diagnostics.md`. Кроме файлов из «Где в коде» изменены `node-sessions.ts` и `app-node-sessions.ts`: только
-они знают, когда Continue отдал то, что держит chip.
+они знают, когда Continue отдал то, что держит chip. Ask Node-а в архиве убирает `src/main/asks/sources.ts`.
 
 Осталось как было: Orchestrator с очередью, который не открылся, при следующем старте получает очередь без сообщения (решение
 тикета 183). Без очереди его запись теперь остаётся целой.

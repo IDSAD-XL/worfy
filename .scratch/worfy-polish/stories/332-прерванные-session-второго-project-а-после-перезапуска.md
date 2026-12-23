@@ -75,7 +75,7 @@ Code: `src/main/agent/live-sessions.ts:169-186` · key lines: 169, 170, 174, 175
 
 ## 4. Continuity отмечает только то, что решено
 
-Code: `src/main/agent/continuity.ts:685-698` · key lines: 688, 691, 697, 698
+Code: `src/main/agent/continuity.ts:713-726` · key lines: 716, 719, 725, 726
 
 ```ts
           const outcome = await this.one(project, record, startedAt, updatedAt)
@@ -102,7 +102,7 @@ Code: `src/main/agent/continuity.ts:685-698` · key lines: 688, 691, 697, 698
 
 ## 5. Session Node говорит, что chip отдал своё
 
-Code: `src/main/agent/node-sessions.ts:465-473` · key lines: 471, 472
+Code: `src/main/agent/node-sessions.ts:471-479` · key lines: 477, 478
 
 ```ts
   private deliverMark(projectId: string, nodeId: string): void {
@@ -120,31 +120,52 @@ Code: `src/main/agent/node-sessions.ts:465-473` · key lines: 471, 472
 - Почему здесь: `node-sessions.ts` нет в «Где в коде», но только этот модуль знает момент, когда Continue или запущенная руками Session получила очередь.
 - Без него: одна и та же очередь стояла бы в файле дважды: из старой записи и из живой Session.
 - Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
-- Риски и пробелы test-ов: запись удалённого Node лежит в файле до следующего старта, он её и убирает.
+- Риски и пробелы test-ов: запись Node, который удалён или ушёл в архив, лежит в файле до следующего старта, он её и убирает. Поэтому возврат из архива в том же запуске вернёт и chip, и очередь.
 
 ## 6. В Session уже писали
 
-Code: `src/main/agent/continuity.ts:869-877` · key lines: 869, 872, 875
+Code: `src/main/agent/continuity.ts:902-911` · key lines: 902, 905, 909, 910
 
 ```ts
-    const worked = workedSince()
+    worked = workedSince() ?? worked
     if (worked !== null) {
       reason = worked
       held = false
     }
     if (worked !== null && record.kind === 'session-node') {
-      if (queue.items.length + queue.lostImages > 0) return queueKept(worked)
-      this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${worked}`)
-      return done('skipped', worked)
+      // Its queue is all a later start gives, and nothing without one: work in a terminal is known from this record alone.
+      this.deps.keep?.(project.id, record.nodeId, true)
+      return queueKept(worked)
+    }
 ```
 
-- Что делает: если Session получила сообщение или начала turn после старта, прежний turn не продолжается. Очередь возвращается удержанной.
+- Что делает: если Session получила сообщение или начала turn после старта, прежний turn не продолжается. Очередь возвращается удержанной, а строка с причиной приходит и без очереди.
 - Почему здесь: проверка стоит и до чтения transcript-а, и здесь, перед самым стартом: ожидание старого процесса длится секунды.
 - Без него: оборванный `git push` был бы уже не последним turn-ом, проверка его не увидела бы, и агент получил бы «продолжай с места остановки».
 - Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
 - Риски и пробелы test-ов: Session, которую только открыли, но ничего ей не написали, идёт по общим правилам.
 
-## 7. Orchestrator уже на другой session
+## 7. В Session писали мимо worfy
+
+Code: `src/main/agent/continuity.ts:136-142` · key lines: 138, 140, 141
+
+```ts
+export function personWroteSince({ entries, since }: SessionTranscript, lastEventAt: number): boolean {
+  const starts = entries.filter((entry) => !entry.sidechain && startsTurn(entry.event))
+  const message = starts.findLast((entry) => entry.compactSummary !== true)
+  // The start of a turn longer than what was read of it is not among the entries.
+  const at = starts.length === 0 ? (since ?? Number.NaN) : Date.parse(message?.timestamp ?? '')
+  return at > lastEventAt + NEWER_MESSAGE_MS
+}
+```
+
+- Что делает: сравнивает время последнего сообщения человека в transcript-е с последним событием, которое записал worfy. Если сообщение новее больше чем на 35 с, с Session работали в терминале, и это тот же случай, что в шаге 6.
+- Почему здесь: правило считается по transcript-у, который `Continuity` и так читает перед resume; Codex даёт те же записи.
+- Без него: `cutOffTurn` видел бы только более позднее сообщение, а push без результата остался бы незамеченным.
+- Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
+- Риски и пробелы test-ов: сообщение из терминала в первые 35 с после последнего события считается частью оборванного turn-а. Запас нужен, потому что время события worfy пишет раз в 30 с.
+
+## 8. Orchestrator уже на другой session
 
 Code: `src/main/agent/app-orchestrators.ts:598-601` · key lines: 599, 600
 
@@ -161,9 +182,9 @@ Code: `src/main/agent/app-orchestrators.ts:598-601` · key lines: 599, 600
 - Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
 - Риски и пробелы test-ов: Session Node проверяется отдельно, по session в `layout.json`, это правило не менялось.
 
-## 8. Сообщение только с картинкой не отправляется
+## 9. Сообщение только с картинкой не отправляется
 
-Code: `src/main/agent/continuity.ts:267-273` · key lines: 269, 273
+Code: `src/main/agent/continuity.ts:289-295` · key lines: 291, 295
 
 ```ts
   const { text, queue } = delivery
@@ -181,7 +202,7 @@ Code: `src/main/agent/continuity.ts:267-273` · key lines: 269, 273
 - Требование: [Что делаем](../issues/332-прерванные-session-второго-project-а-после-перезапуска.md#что-делаем)
 - Риски и пробелы test-ов: notice «the queue is back» показывается и тогда, когда в очереди была одна картинка.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Правило часа, cap и unknown side effects (ADR-0108). Уточнено одно: отказавший старт в cap не считается.
 - Orchestrator с очередью, который не открылся: следующий старт отдаёт очередь без сообщения, как решено в тикете 183.
@@ -189,11 +210,11 @@ Code: `src/main/agent/continuity.ts:267-273` · key lines: 269, 273
 - Потерю самой картинки: это записанный предел.
 - `src/main/autopilot/` и `src/main/ipc/autopilot.ts`: Run-у ничего знать не нужно.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- `test/contract/continuity.test.ts`: chip через несколько перезапусков, отказ старта, cap, очередь один раз, Session, в которую писали. `test/contract/continuity-order.test.ts`: два Project-а, crash после первой из трёх Session, настоящий продолженный Run. `test/unit/live-sessions.test.ts`: файл. `test/contract/app-orchestrators-pause.test.ts`: сборка приложения. Exit 0, с `--repeats 9` тоже.
-- Новые test-ы доработки на прежнем коде: 16 красных, exit 1.
-- 48 mutant-ов, все красные; восемь сначала выжили: для семи test-ы дополнены, одна лишняя строка кода убрана.
+- `test/contract/continuity.test.ts`: chip через несколько перезапусков, отказ старта, cap, очередь один раз, Session, в которую писали, в том числе в терминале, Node в архиве. `test/contract/continuity-order.test.ts`: два Project-а, crash после первой из трёх Session, настоящий продолженный Run. `test/unit/live-sessions.test.ts`: файл. `test/contract/app-orchestrators-pause.test.ts`: сборка приложения. Exit 0, с `--repeats 9` тоже.
+- Новые test-ы доработок на прежнем коде: 16 и 13 красных, exit 1.
+- 65 mutant-ов, все красные. Те, что сначала выжили, закрыты test-ами; одна лишняя строка кода убрана.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Настоящий crash приложения не проверялся.
 
 ## Проверить себя
@@ -208,8 +229,12 @@ Code: `src/main/agent/continuity.ts:267-273` · key lines: 269, 273
 
 ### 3. Почему `decided` вызывается только после последней записи Node?
 Ответ: у Orchestrator-а под Run-ом очередь человека стоит второй записью того же Node, и решение по первой убрало бы из файла обе.
-Строки: `src/main/agent/continuity.ts:685-698`
+Строки: `src/main/agent/continuity.ts:713-726`
 
 ### 4. Человек нажал Continue, Session приняла сообщение, но закрылась до очереди. Что останется в файле?
 Ответ: одна очередь, удержанная. Turn из записи убран: сообщение Session могла получить, и второй раз оно не уйдёт.
-Строки: `src/main/agent/node-sessions.ts:465-473`
+Строки: `src/main/agent/node-sessions.ts:471-479`
+
+### 5. Turn оборвался на `git push` без результата, а человек продолжил Session в терминале. Почему worfy не шлёт «продолжай»?
+Ответ: последний turn в transcript-е уже другой, и push в нём не виден. Поэтому сообщение новее последнего события worfy считается работой после перезапуска, и возвращается только очередь.
+Строки: `src/main/agent/continuity.ts:136-142`
