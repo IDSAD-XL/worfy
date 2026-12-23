@@ -417,10 +417,81 @@ describe('the Session view field keeps its draft', () => {
         fail(LOST)
       })
       expect(field().value).toBe('typed while it was sending')
-      expect(line()).toBe(MAY)
+      expect(line()).toBe(`Previous message: ${MAY}`)
       const again = await reload(view)
       expect(again.field().value).toBe('typed while it was sending')
       expect(line()).toBeNull()
+    })
+
+    it('the line about the previous message goes with an emptied field; a refusal stays', async () => {
+      let fail: (reason: string) => void = () => undefined
+      const { type, clickSend } = await mount(() => new Promise<string | null>((done) => (fail = done)))
+      const lose = async (reason: string) => {
+        await type('deploy it')
+        await clickSend()
+        await type('typed while it was sending')
+        await act(async () => {
+          fail(reason)
+        })
+      }
+      await lose(LOST)
+      expect(line()).toBe(`Previous message: ${MAY}`)
+      await type('')
+      await type('a third one')
+      expect(line()).toBeNull()
+      await lose('The Session is not running')
+      await type('')
+      expect(line()).toBe('The Session is not running')
+    })
+
+    it.each([
+      ['an edit of it keeps the line', 'Please deploy it now', MAY],
+      ['one word of it is left', 'deploy', MAY],
+      ['another text in its place in one go', 'Check the logs', null],
+    ])('the sent text changed, %s: also after the window loaded again', async (_name, now, shown) => {
+      const { type, clickSend, view } = await mount(() => Promise.resolve(LOST))
+      await type('deploy it')
+      await clickSend()
+      await type(now)
+      expect(line()).toBe(shown)
+      const again = await reload(view)
+      expect(again.field().value).toBe(now)
+      expect(line()).toBe(shown)
+      // Read from the storage, the mark still knows the words of the message.
+      await again.type('Check the logs')
+      expect(line()).toBeNull()
+    })
+
+    it('an edited text whose second send main refused: the doubt is about the words of the first send only', async () => {
+      let answer = LOST
+      const { type, clickSend } = await mount(() => Promise.resolve(answer))
+      await type('deploy it')
+      await clickSend()
+      await type('deploy it after the tests')
+      answer = 'The Session is not running'
+      await clickSend()
+      expect(line()).toBe(`${MAY}\nThe Session is not running`)
+      await type('after the tests')
+      expect(line()).toBe('The Session is not running')
+    })
+
+    it('a storage with no room for the mark keeps the text', async () => {
+      const { drafts, key, type, clickSend } = await mount(() => Promise.resolve(LOST))
+      await type('deploy it')
+      await clickSend()
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const write = Storage.prototype.setItem
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name: string, value: string) {
+        if (name.startsWith('worfy.draftMayBeSent:')) throw new Error('quota')
+        write.call(this, name, value)
+      })
+      try {
+        drafts.flushDrafts()
+      } finally {
+        setItem.mockRestore()
+        error.mockRestore()
+      }
+      expect(stored()).toEqual({ [key]: 'deploy it' })
     })
 
     it('the answer lost after the field went away: the field made again says so', async () => {

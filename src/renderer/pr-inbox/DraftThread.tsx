@@ -11,6 +11,7 @@
 // `prInbox.discard`. The drafts live on the machine of the Project only: a window of a Linked machine shows none.
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { create } from 'zustand'
+import { sendProblem } from '../../shared/ipc/linked'
 import type { PrInboxComment, PrReplyDrafts, PrReplyItem, PrReplyRef, PrReplySendResult } from '../../shared/ipc/pr-inbox'
 import { hasPreloadBridge, invoke, readableReason, windowMachine } from '../ipc'
 import { useNavigation } from '../session/navigation'
@@ -585,7 +586,7 @@ function ThisMachineDrafts({ projectId, repo, number, readOnly, threads, childre
         return
       }
       void invoke('agent.send', { sessionId: state.session, text: rewriteMessage(repo, number, item, place(item)), attachments: [] }).then((result) =>
-        setAsked(result.ok ? `Asked the Session to rewrite the reply for ${place(item)}` : readableReason(result.error)),
+        setAsked(result.ok ? `Asked the Session to rewrite the reply for ${place(item)}` : sendProblem(result.error, readableReason(result.error))),
       )
     })
   }

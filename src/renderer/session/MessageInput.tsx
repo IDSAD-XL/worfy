@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
 import type { MessageMaskingChoice } from '../../shared/ipc/agent'
-import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent } from '../../shared/ipc/linked'
+import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -19,7 +19,7 @@ import { MaskingSheet } from './MaskingSheet'
 import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, markMayBeSent, readDraft, useDraft, useMayBeSent } from './drafts'
+import { clearDraft, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from './drafts'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
@@ -302,7 +302,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const placeCaret = useRef<number | null>(null)
   // Where ↑/↓ are in the history; null while the field holds the user's own text.
   const [at, setAt] = useState<number | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useFieldProblem(text)
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(draft)
   const [sending, setSending] = useState(false)
@@ -465,6 +465,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     if (offeredIn !== null) markField(offeredIn, 'sent')
     setSending(true)
     setError(null)
+    // The doubt about an earlier send of this text: it stays when this one is refused.
+    const earlier = draft === undefined ? undefined : readMayBeSent(draft)
     // Its Masking choices go with it: what the person chooses from now on is the next message's.
     const taken = masking.take()
     setText('')
@@ -485,9 +487,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       changeChips((current) => [...attached, ...current])
       const lost = mayHaveBeenSent(failure)
-      // The doubt about an earlier send of this text stays when this one was refused.
-      const marked = (lost || doubted) && draft !== undefined && markMayBeSent(draft, message)
-      setError(!lost ? failure : marked ? null : MAY_HAVE_BEEN_SENT)
+      const marked = (lost || earlier !== undefined) && draft !== undefined && markMayBeSent(draft, message, lost ? undefined : earlier)
+      setError(!lost ? failure : marked ? null : message !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
     }
   }
 

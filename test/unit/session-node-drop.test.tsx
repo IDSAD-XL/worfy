@@ -585,6 +585,20 @@ describe('a send whose answer the link lost', () => {
     await vi.waitFor(() => expect(line()).toBe(`${MAY}\nThe Session is closed`))
   })
 
+  it('another text typed meanwhile: the line is about the previous message, and goes with an emptied field', async () => {
+    let lose: () => void = () => undefined
+    sendAnswer = () => new Promise((resolve) => (lose = () => resolve({ ok: false, error: 'agent.send: Mini is unreachable' })))
+    await mountRunning()
+    await submit('deploy it')
+    await vi.waitFor(() => expect(sentTexts()).toEqual(['deploy it']))
+    fireEvent.change(input(), { target: { value: 'typed while it was sending' } })
+    await act(async () => lose())
+    await vi.waitFor(() => expect(line()).toBe(`Previous message: ${MAY}`))
+    fireEvent.change(input(), { target: { value: '' } })
+    fireEvent.change(input(), { target: { value: 'a third one' } })
+    expect(line()).toBeNull()
+  })
+
   it('the link lost the answer to Resume before it: nothing was sent, and the Node does not say it may have been', async () => {
     views = []
     startAnswer = () => Promise.resolve({ ok: false, error: 'sessions.start: Mini is unreachable' })

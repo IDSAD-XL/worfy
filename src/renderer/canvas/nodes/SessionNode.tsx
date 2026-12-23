@@ -3,7 +3,7 @@ import type { AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
-import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent } from '../../../shared/ipc/linked'
+import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
@@ -27,7 +27,7 @@ import { activeProject, useProjects, useReadOnly } from '../../projects/useProje
 import { checkFiles, readFiles, roomFor, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
-import { clearDraft, draftKey, markMayBeSent, useDraft, useMayBeSent } from '../../session/drafts'
+import { clearDraft, draftKey, markMayBeSent, readDraft, readMayBeSent, useDraft, useFieldProblem, useMayBeSent } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips, type Chip } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
@@ -566,7 +566,7 @@ function LiveSessionNode({
   const [draft, setDraft] = useDraft(draftId)
   // Its text may have been sent already: the link lost the answer to its send (worfy-polish ticket 319).
   const doubted = useMayBeSent(draftId)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useFieldProblem(draft)
   const [chips, setChips] = useState<Chip[]>([])
   const [dragging, setDragging] = useState(false)
   const nextKey = useRef(1)
@@ -636,6 +636,8 @@ function LiveSessionNode({
     // or removed while it is on its way (Resume can take a while) belongs to the next message.
     sendingNow.current = attached
     setProblem(null)
+    // The doubt about an earlier send of this text: it stays when this one is refused.
+    const earlier = readMayBeSent(draftId)
     setDraft('')
     clearDraft(draftId)
     changeChips(() => [])
@@ -658,12 +660,12 @@ function LiveSessionNode({
     }
     if (failure === null) return
     // Not sent, or not known to be: the text and the attachments come back, ahead of what came since, so nothing is lost.
+    const typed = readDraft(draftId)
     setDraft((current) => (current === '' ? text : current))
     changeChips((current) => [...attached, ...current])
     const lost = !failure.named && mayHaveBeenSent(failure.problem)
-    // The doubt about an earlier send of this text stays when this one was refused.
-    const marked = (lost || doubted) && markMayBeSent(draftId, text)
-    if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : MAY_HAVE_BEEN_SENT)
+    const marked = (lost || earlier !== undefined) && markMayBeSent(draftId, text, lost ? undefined : earlier)
+    if (!failure.named) setProblem(!lost ? failure.problem : marked ? null : text !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
   }
 
   /** Dropped files: read here; the Session started if it is not running; checked in main. */

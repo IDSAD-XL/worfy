@@ -1019,6 +1019,22 @@ describe('SessionPanel', () => {
     expect(field.value).toBe('')
   })
 
+  // worfy-polish ticket 319: the field knows a lost answer by the error as the link gives it.
+  it('a message whose answer the link lost: the field says it may have been sent', async () => {
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const invoke = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'agent.send' ? Promise.resolve({ ok: false, error: 'agent.send: Mini is unreachable' }) : invoke(channel, input))
+    await mountPanel()
+    const field = screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement
+    fireEvent.change(field, { target: { value: 'deploy it' } })
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' })
+    })
+    expect(screen.getByRole('alert').textContent).toBe('May have been sent: check the transcript before sending again')
+    expect(field.value).toBe('deploy it')
+    fireEvent.change(field, { target: { value: '' } })
+  })
+
   // The race left from ticket 33: the view recorded the prompt under the temporary id, `renamed`
   // moved it to the final id, and the take-back after a failed send looked under the old id, so the
   // undelivered prompt stayed in the transcript. Prompts now come only from main, after delivery.

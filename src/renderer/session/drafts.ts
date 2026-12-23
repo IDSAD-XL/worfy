@@ -1,6 +1,7 @@
 import { useCallback, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import { z } from 'zod'
 import { messageMaskingSchema } from '../../shared/ipc/agent'
+import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { isArchived, type Layout } from '../../shared/layout/types'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
@@ -34,7 +35,8 @@ import { isArchived, type Layout } from '../../shared/layout/types'
 //   come back to. A stored choice that does not read by the schema is no choice.
 // - A draft whose send lost its answer in the link (worfy-polish ticket 319) is marked: its message may have been sent, and
 //   every field of the key says so (MAY_HAVE_BEEN_SENT, src/shared/ipc/linked.ts). The drop that loses the answer also
-//   makes the window load again, so the mark is stored beside the text; it goes with the next send or an emptied field.
+//   makes the window load again, so the mark is stored beside the text. It holds the words of that message, and goes with
+//   the next send, or once none of them is left in the field: an edit of the message keeps it, another text does not.
 //   worfy does not take the text out by itself: the transcript names no message by the send it came from, so an equal
 //   prompt there may be another one.
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
@@ -75,8 +77,8 @@ export type DraftMasking = z.output<typeof draftMaskingSchema>
 let drafts: Map<string, string> | null = null
 /** The Masking choices of the drafts, by key; read with them. A field with no text yet may have them in memory alone. */
 const maskings = new Map<string, DraftMasking>()
-/** The drafts whose message may have been sent, by key; read with them. */
-const mayBeSent = new Set<string>()
+/** The drafts whose message may have been sent, by key: its words still in the field. Read with the drafts. */
+const mayBeSent = new Map<string, readonly string[]>()
 /** The keys whose storage is behind their draft in memory. */
 const pending = new Set<string>()
 /** The fields shown now, by key: each is told when its draft changes. */
@@ -89,6 +91,21 @@ function parsedMasking(stored: string | null): DraftMasking | null {
     return stored === null ? null : (draftMaskingSchema.safeParse(JSON.parse(stored)).data ?? null)
   } catch {
     return null
+  }
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
+/** The words of a text, each once. */
+function wordsOf(text: string): string[] {
+  return [...new Set(Array.from(segmenter.segment(text), (each) => (each.isWordLike === true ? each.segment : '')).filter((word) => word !== ''))]
+}
+
+/** The words of a stored mark; undefined for one that does not read: no mark. */
+function parsedWords(stored: string | null): string[] | undefined {
+  try {
+    return stored === null ? undefined : z.array(z.string()).safeParse(JSON.parse(stored)).data
+  } catch {
+    return undefined
   }
 }
 
@@ -106,7 +123,8 @@ function known(): Map<string, string> {
       drafts.set(key, text)
       const masking = parsedMasking(storage.getItem(MASKING_PREFIX + key))
       if (masking !== null) maskings.set(key, masking)
-      if (storage.getItem(MAY_BE_SENT_PREFIX + key) !== null) mayBeSent.add(key)
+      const words = parsedWords(storage.getItem(MAY_BE_SENT_PREFIX + key))
+      if (words !== undefined) mayBeSent.set(key, words)
     }
   } catch {
     // An unreadable storage holds no draft.
@@ -136,10 +154,12 @@ function store(key: string): void {
     // The choices first: a storage too full for them keeps no newer text without them.
     if (masking === undefined) globalThis.localStorage.removeItem(MASKING_PREFIX + key)
     else globalThis.localStorage.setItem(MASKING_PREFIX + key, JSON.stringify(masking))
-    if (mayBeSent.has(key)) globalThis.localStorage.setItem(MAY_BE_SENT_PREFIX + key, '1')
-    else globalThis.localStorage.removeItem(MAY_BE_SENT_PREFIX + key)
     if (text === '') globalThis.localStorage.removeItem(PREFIX + key)
     else globalThis.localStorage.setItem(PREFIX + key, text.slice(0, DRAFT_LIMIT))
+    // The mark last: a storage too full for it still keeps the text.
+    const words = mayBeSent.get(key)
+    if (words === undefined) globalThis.localStorage.removeItem(MAY_BE_SENT_PREFIX + key)
+    else globalThis.localStorage.setItem(MAY_BE_SENT_PREFIX + key, JSON.stringify(words))
   } catch (error) {
     console.error('[drafts] could not keep the draft of a message', error)
   }
@@ -161,29 +181,33 @@ export function readDraft(key: string): string {
 export function keepDraft(key: string, text: string): void {
   const map = known()
   if ((map.get(key) ?? '') === text) return
-  if (text === '') {
-    map.delete(key)
-    mayBeSent.delete(key)
-  } else map.set(key, text)
+  if (text === '') map.delete(key)
+  else map.set(key, text)
+  const words = mayBeSent.get(key)
+  if (words !== undefined) {
+    const now = new Set(wordsOf(text))
+    const left = words.filter((word) => now.has(word))
+    if (left.length > 0) mayBeSent.set(key, left)
+    else mayBeSent.delete(key)
+  }
   changed(key)
 }
 
-/** Whether the message of a field's draft may have been sent (markMayBeSent). */
-function readMayBeSent(key: string): boolean {
+/** The mark of a field's draft whose message may have been sent (markMayBeSent): its words; undefined for none. */
+export function readMayBeSent(key: string): readonly string[] | undefined {
   known()
-  return mayBeSent.has(key)
+  return mayBeSent.get(key)
 }
 
 /**
  * Marks the draft under `key` as one whose message may have been sent, when it is that message: `text`, put back after
- * the send failed. False, and no mark, for a field with another text in it by now, or none.
+ * the send failed. `earlier`: the mark it had before this send, when only an earlier one may have gone. False, and no
+ * mark, for a field with another text in it by now, or none.
  */
-export function markMayBeSent(key: string, text: string): boolean {
+export function markMayBeSent(key: string, text: string, earlier?: readonly string[]): boolean {
   if (text === '' || readDraft(key) !== text) return false
-  if (!mayBeSent.has(key)) {
-    mayBeSent.add(key)
-    changed(key)
-  }
+  mayBeSent.set(key, earlier ?? wordsOf(text))
+  changed(key)
   return true
 }
 
@@ -288,7 +312,21 @@ export function useDraftMasking(key: string | undefined): [DraftMasking | null, 
 /** Whether the message of the draft under `key` may have been sent already; every field of the key is told. */
 export function useMayBeSent(key: string | undefined): boolean {
   const subscribe = useCallback((listener: () => void) => (key === undefined ? () => undefined : listen(key, listener)), [key])
-  return useSyncExternalStore(subscribe, () => key !== undefined && readMayBeSent(key))
+  return useSyncExternalStore(subscribe, () => key !== undefined && readMayBeSent(key) !== undefined)
+}
+
+/**
+ * What went wrong at a field that shows `text`. The line about a message that may have been sent goes once the field is
+ * emptied; any other reason stays until it is set again.
+ */
+export function useFieldProblem(text: string): [string | null, Dispatch<SetStateAction<string | null>>] {
+  const [problem, setProblem] = useState<string | null>(null)
+  const [shown, setShown] = useState(text)
+  if (shown !== text) {
+    setShown(text)
+    if (text === '' && (problem === MAY_HAVE_BEEN_SENT || problem === PREVIOUS_MAY_HAVE_BEEN_SENT)) setProblem(null)
+  }
+  return [problem, setProblem]
 }
 
 // A quit or a reload goes before the timer fires: the drafts are written as the page goes.

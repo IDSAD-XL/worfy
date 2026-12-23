@@ -36,6 +36,8 @@ export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreacha
 
 /** What a field says of a message whose answer the link lost (worfy-polish ticket 319). */
 export const MAY_HAVE_BEEN_SENT = 'May have been sent: check the transcript before sending again'
+/** The same, over a field that holds another text by then. */
+export const PREVIOUS_MAY_HAVE_BEEN_SENT = `Previous message: ${MAY_HAVE_BEEN_SENT}`
 /**
  * The message may have reached its Session, though the send failed with `error`: the link lost the answer to `agent.send`
  * itself. A step before it that lost its answer (a start of the Session, a check of an attachment) sent nothing.

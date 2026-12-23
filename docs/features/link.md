@@ -293,13 +293,16 @@ reached. The lines are: `<name> is unreachable` (no connection), `<name> stopped
 over there) or `<name> is no longer linked to this Machine` (the link was removed).
 
 **When the answer to a message is lost.** The link can break off, or 30 seconds can pass, after a message left and before
-its answer came. worfy cannot tell then whether the Session took it. The text stays where it was typed, under the line
+its answer came. worfy cannot tell then whether the Session took it. A text typed in a field stays there, under the line
 "May have been sent: check the transcript before sending again". This holds for the Session view, the field of a Session
-on the Canvas, the answers in Needs you and the comments in the Changes view. In the first two the line is kept with the
-draft: it is there again after the window loads again, and goes with the next send or an emptied field. In the other
-places it goes when the window loads again. worfy never takes the text out by itself: the transcript does not name the
-send a prompt came from, so an equal prompt there may be another one. The line also shows for a message sent while the
-Machine was already known to be unreachable, which did not go. A refusal of the Session reads as its own reason.
+on the Canvas, the answers in Needs you, the comments in the Changes view, and "Ask the Session to rewrite" of a drafted
+reply to a review. In the first two the line is kept with the draft and is there again after the window loads again. It
+goes with the next send, or once none of the words of that message is left in the field. When another text was typed
+there before the answer was lost, the line starts with "Previous message:" and goes when the field is emptied or the
+window loads again. In the other places it goes when the window loads again. worfy never takes the text out by itself:
+the transcript does not name the send a prompt came from, so an equal prompt there may be another one. The line also
+shows for a message sent while the Machine was already known to be unreachable, which did not go. A refusal of the
+Session reads as its own reason.
 
 **Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
