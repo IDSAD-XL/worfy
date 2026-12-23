@@ -15,7 +15,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
 import { PrInbox } from '../../src/main/github/inbox'
-import { draftFilePath, IN_FLIGHT, NO_ACCOUNT, POSTS_PER_MINUTE, PrReplySender, UNCONFIRMED, type LintRun, type PrReplySenderOptions } from '../../src/main/github/pr-reply-send'
+import { draftFilePath, EARLIER_TEXT, IN_FLIGHT, NO_ACCOUNT, POSTS_PER_MINUTE, PrReplySender, UNCONFIRMED, type LintRun, type PrReplySenderOptions } from '../../src/main/github/pr-reply-send'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prInboxHandlers, type PrReplyDraftsAccess } from '../../src/main/ipc/pr-inbox'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
@@ -524,6 +524,108 @@ describe('a second Send only looks on GitHub first', () => {
     clean = true
     expect(ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef('Thanks!'), body: 'Thanks!' }] })).results[0]!.outcome).toBe('already-sent')
     expect(writes(s.gh)).toEqual([])
+  })
+})
+
+describe('a reply GitHub did not confirm, changed before the next Send (worfy-polish 328)', () => {
+  const SENT = 'The server drops one try.'
+  const CHANGED = 'The server drops the first try.'
+  /** The stand-in answers again: a POST lands and is confirmed. */
+  const back = (gh: GhWorld): void => writeFileSync(join(gh.dir, 'replies.json'), JSON.stringify({ threads: { [THREAD]: REPLY_TO } }))
+  const send = async (s: Setup, base: string, body: string, ref: Record<string, unknown> = threadRef(base)): Promise<PrReplySendResult> => ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...ref, body }] })).results[0]!
+
+  it.each([
+    ['in a review thread', threadItem(SENT), threadRef(SENT), threadRef(CHANGED), 'discussion_r9001'],
+    ['in the conversation', conversationItem(SENT), conversationRef(0, SENT), conversationRef(0, CHANGED), 'issuecomment-9001'],
+  ])('%s: GitHub took it, the answer was lost, the user changed a word: nothing is posted, the reply is sent with the earlier text, and the change stays', async (_, item, ref, changedRef, anchor) => {
+    const s = await setup([item], { replies: { status: 500, landed: true } })
+    expect((await send(s, SENT, SENT, ref)).outcome).toBe('failed')
+    expect(s.draft().items[0]).toMatchObject({ state: 'draft', body: SENT, sentBody: SENT })
+    back(s.gh)
+    // The field saves on blur, then Send.
+    ok(await s.call('prInbox.saveDraft', { ...pull, item: ref, body: CHANGED }))
+    expect(s.draft().items[0]).toMatchObject({ body: CHANGED, sentBody: SENT })
+    const url = `https://github.com/${API}/pull/${PR}#${anchor}`
+    expect(await send(s, CHANGED, CHANGED, changedRef)).toEqual({ index: 0, outcome: 'already-sent', reason: EARLIER_TEXT, sentUrl: url })
+    expect(posted(s.gh).map((each) => each.body)).toEqual([SENT])
+    expect(writes(s.gh)).toHaveLength(1)
+    // What the view reads: the link, the text on GitHub and the change.
+    const view = prReplyDraftsSchema.parse(ok(await s.call('prInbox.drafts', pull))).items[0]!
+    expect(view).toMatchObject({ state: 'sent', sentUrl: url, body: CHANGED, sentBody: SENT, error: null })
+  })
+
+  it('GitHub does not have the earlier text: the changed one is posted, once, and is what the next Send looks for', async () => {
+    const s = await setup([threadItem(SENT)], { replies: { status: 500 } })
+    expect((await send(s, SENT, SENT)).outcome).toBe('failed')
+    expect(posted(s.gh)).toEqual([])
+    // The changed text is posted and lost too: its text replaces the earlier one in the file.
+    expect((await send(s, SENT, CHANGED)).outcome).toBe('failed')
+    expect(s.draft().items[0]).toMatchObject({ state: 'draft', body: CHANGED, sentBody: CHANGED })
+    back(s.gh)
+    expect((await send(s, CHANGED, CHANGED)).outcome).toBe('sent')
+    expect(posted(s.gh).map((each) => each.body)).toEqual([CHANGED])
+    // Sent as shown: no second text in the file.
+    expect(s.draft().items[0]).toEqual(threadItem(CHANGED, { edited: true, state: 'sent', sentUrl: `https://github.com/${API}/pull/${PR}#discussion_r9001`, error: null }))
+  })
+
+  it('the text is back to the one that went: found and marked sent, with no change left over', async () => {
+    const s = await setup([threadItem(SENT)], { replies: { status: 500, landed: true } })
+    await send(s, SENT, SENT)
+    back(s.gh)
+    expect(await send(s, SENT, SENT)).toMatchObject({ outcome: 'already-sent', reason: 'It was on GitHub already: marked sent, not posted again' })
+    expect(s.draft().items[0]).not.toHaveProperty('sentBody')
+  })
+
+  it('worfy stopped between the mark and the answer: the text that went is in the file with the mark, before the POST', async () => {
+    let stop = true
+    const s: Setup = await setup([threadItem(SENT)], {
+      over: {
+        run: async (args, cwd, env) => {
+          const answer = await s.gh.run(args, cwd, env)
+          // As a crash after GitHub took the POST: what the file holds then is all the next start has.
+          if (args[2] === 'POST' && stop) writeFileSync(join(s.gh.dir, 'crashed.json'), readFileSync(s.file, 'utf8'))
+          return answer
+        },
+      },
+    })
+    await send(s, SENT, SENT)
+    stop = false
+    const crashed = readFileSync(join(s.gh.dir, 'crashed.json'), 'utf8')
+    expect((JSON.parse(crashed) as { items: unknown[] }).items[0]).toMatchObject({ state: 'draft', error: IN_FLIGHT, sentBody: SENT })
+    writeFileSync(s.file, crashed)
+    expect(await send(s, SENT, CHANGED)).toMatchObject({ outcome: 'already-sent', reason: EARLIER_TEXT })
+    expect(posted(s.gh).map((each) => each.body)).toEqual([SENT])
+    // Stopped before the POST instead: GitHub has nothing, the changed text goes.
+    const unposted = await setup([threadItem(SENT, { error: IN_FLIGHT, sentBody: SENT })])
+    expect((await send(unposted, SENT, CHANGED)).outcome).toBe('sent')
+    expect(posted(unposted.gh).map((each) => each.body)).toEqual([CHANGED])
+  })
+
+  it('the earlier text from another account is not this reply: the changed text is posted', async () => {
+    const s = await setup([threadItem(CHANGED, { error: IN_FLIGHT, sentBody: SENT })])
+    writeFileSync(join(s.gh.dir, 'posted.json'), JSON.stringify([{ repo: API, pr: PR, replyTo: REPLY_TO, login: ANA, body: SENT, url: 'https://github.com/x' }]))
+    expect((await send(s, CHANGED, CHANGED)).outcome).toBe('sent')
+    expect(writes(s.gh)).toHaveLength(1)
+  })
+
+  it('a file of before the field, or with null in it: read as before, and its Send looks for the text shown only', async () => {
+    for (const over of [{}, { sentBody: null }]) {
+      const s = await setup([threadItem(CHANGED, { error: IN_FLIGHT, edited: true, ...over })])
+      writeFileSync(join(s.gh.dir, 'posted.json'), JSON.stringify([{ repo: API, pr: PR, replyTo: REPLY_TO, login: ME, body: SENT, url: 'https://github.com/x' }]))
+      const view = prReplyDraftsSchema.parse(ok(await s.call('prInbox.drafts', pull)))
+      expect(view.problem).toBeNull()
+      expect(view.items[0]).not.toHaveProperty('sentBody')
+      expect((await send(s, CHANGED, CHANGED)).outcome).toBe('sent')
+      expect(posted(s.gh).map((each) => each.body)).toEqual([SENT, CHANGED])
+    }
+  })
+
+  it('a field this worfy does not know, in the file and in a reply, survives a save and a Send', async () => {
+    const s = await setup([threadItem(SENT, { later: 'kept' })])
+    writeFileSync(s.file, JSON.stringify({ ...s.draft(), laterToo: 1 }))
+    ok(await s.call('prInbox.saveDraft', { ...pull, item: threadRef(SENT), body: CHANGED }))
+    expect((await send(s, CHANGED, CHANGED)).outcome).toBe('sent')
+    expect(s.draft()).toMatchObject({ laterToo: 1, items: [{ later: 'kept', state: 'sent' }] })
   })
 })
 

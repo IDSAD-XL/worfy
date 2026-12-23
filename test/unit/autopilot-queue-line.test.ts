@@ -1,10 +1,10 @@
 // The Autopilot line and the chips of a run over a queue of Epics (worfy-autopilot-queue ticket 17): the line of the
 // Epic the run is on says where in the queue it is ("Epic 2/3: checkout · Wave 1 · running"); the frame of each other
-// Epic of the queue gets a chip by its status (`done`, `running`, `next`, `waits-owner`, `elsewhere`); the line's
+// Epic of the queue gets a chip by its status (`done`, `running`, `next`, `waits-owner`, `elsewhere`, `no-tickets`); the line's
 // tooltip lists the queue; "⋯" offers "Add to queue" or "Remove from queue" by the same state, and an edit made during
 // a Wave shows as waiting for its end.
 import { describe, expect, it } from 'vitest'
-import { autopilotStatusLine, queueAction, queueChip, queueTitle, type AutopilotState, type QueueEpicStatus } from '../../src/shared/ipc/autopilot'
+import { autopilotStatusLine, QUEUE_EPIC_STATUSES, queueAction, queueChip, queueTitle, type AutopilotState, type QueueEpicStatus } from '../../src/shared/ipc/autopilot'
 
 type QueueState = Pick<AutopilotState, 'status' | 'wave' | 'reason' | 'epic' | 'queue' | 'index' | 'stopping'>
 
@@ -78,6 +78,20 @@ describe('queueChip: the chip of an Epic of the queue that the run is not on', (
 
   it('`elsewhere`: Runs elsewhere', () => {
     expect(queueChip(FIVE, 'payments', NO_EDITS)).toMatchObject({ label: 'Runs elsewhere', tone: 'stopped' })
+  })
+
+  it('`no-tickets`: No Tickets found, with what to check (worfy-polish ticket 317)', () => {
+    const run = queueRun([['demo', 'no-tickets'], ['checkout', 'running']], 1)
+    expect(queueChip(run, 'demo', NO_EDITS)).toEqual({ label: 'No Tickets found', tone: 'stopped', title: 'Autopilot passed demo: no Tickets found: was the Epic renamed or removed?' })
+    expect(queueTitle(run, NO_EDITS)).toBe('Queue of this run:\n1. demo — skipped: no Tickets found: was the Epic renamed or removed?\n2. checkout — running')
+    expect(queueAction(run, 'demo', NO_EDITS)).toBeNull()
+  })
+
+  it('every status of the queue has its words in the tooltip, and only `done`, `running` and `next` are not passed over', () => {
+    for (const status of QUEUE_EPIC_STATUSES) {
+      const words = queueTitle(queueRun([['demo', status], ['checkout', 'running']], 1), NO_EDITS)!.split('\n')[1]!
+      expect(words, status).toMatch(['done', 'running', 'next'].includes(status) ? new RegExp(`^1\\. demo — ${status}$`, 'u') : /^1\. demo — skipped: /u)
+    }
   })
 
   it('`running` and `done`: no chip (the line is on the running one, a done one is on the done shelf)', () => {

@@ -149,8 +149,8 @@ The rows, top to bottom:
    Wave and the gap between them. In a run over a queue of Epics each Epic counts its Waves from 1, so a Wave is named
    with its Epic, `Wave 1 · worfy-retry`; two Epics may share a Ticket number, so a Ticket is named with its Epic too,
    `Ticket worfy-retry/01`. An `i` mark on the run's row stands for the start of each next Epic (`Epic 2/3:
-   worfy-retry`) and for an Epic the run passed over (`Epic worfy-retry skipped: waits for the owner`, or `runs
-   elsewhere`).
+   worfy-retry`) and for an Epic the run passed over (`Epic worfy-retry skipped: waits for the owner`, `runs
+   elsewhere`, or `no Tickets found: was the Epic renamed or removed?`).
 
 At first the run, its Waves and Tickets and the Waits lane are open. A row has `▸` or `▾`, a dot in the colour of its
 kind, its name, and its outcome in words when it is not `ok`. A collapsed row draws its children as thin bars under its

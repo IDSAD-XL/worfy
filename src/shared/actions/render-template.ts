@@ -39,7 +39,7 @@ import {
 } from '../projects/action-templates'
 import { prFollowBlock, type PrFollowRow } from './pr-follow'
 import type { Ticket } from '../workflow/types'
-import { doneOnlyInBranch, inWork, readyWave, unparsedText, waveNumbers, type SkippedTicket } from '../workflow/waves'
+import { doneOnlyInBranch, donePending, inWork, isDone, readyWave, unparsedText, waveNumbers, type SkippedTicket } from '../workflow/waves'
 
 /** The values one action has; a placeholder without one cannot be rendered. */
 export type TemplateValues = Partial<Record<Placeholder, string>>
@@ -116,6 +116,8 @@ function planWaveNumber(tickets: readonly WaveTicket[], epic: string, nums: read
       .map((ticket) => ({
         ...ticket,
         state: 'open' as const,
+        // Nor is one merged with its done mark in the docs queue: it would close its dependants a Wave early.
+        donePending: null,
         ...(ticket.state === 'done' && ticket.blockedRaw === null && !ticket.blockedParsed ? { blockedParsed: true, blockedNums: [] } : {}),
       })),
     epic,
@@ -147,10 +149,10 @@ const STATE_REASONS: Readonly<Record<Exclude<Ticket['state'], 'open'>, string>> 
   none: 'Ticket has no status',
 }
 
-type ShipTicket = Pick<Ticket, 'epic' | 'num' | 'slug' | 'state' | 'blockedNums' | 'blockedParsed' | 'blockedRaw'>
+type ShipTicket = Pick<Ticket, 'epic' | 'num' | 'slug' | 'state' | 'blockedNums' | 'blockedParsed' | 'blockedRaw'> & Partial<Pick<Ticket, 'donePending'>>
 
 /** A Ticket as a blocker of "Ship ticket". Absent or null `fromBranch`: the status comes from the checkout. */
-type BlockerTicket = Pick<Ticket, 'epic' | 'num' | 'state'> & Partial<Pick<Ticket, 'fromBranch'>>
+type BlockerTicket = Pick<Ticket, 'epic' | 'num' | 'state'> & Partial<Pick<Ticket, 'fromBranch' | 'donePending'>>
 
 /** The reason on "Ship ticket" while a Session it launched for the Ticket is still live. */
 export const launchedHint = (num: number): string => `Ship ticket already started a Session for ${ticketNumber(num)}; close that Session to start another`
@@ -162,17 +164,20 @@ export const launchedHint = (num: number): string => `Ship ticket already starte
  * the Project's Tickets (other Epics are ignored). A blocker done only in its unmerged worktree
  * branch (`fromBranch`, ADR-0033) is still open, as for the Wave: the new Session starts from the
  * main branch, which does not have the blocker's code yet. Without `fromBranch` a Ticket's status
- * comes from the checkout.
+ * comes from the checkout. A Ticket whose PR is merged and whose `ticket done` waits in the docs queue of `land`
+ * (`donePending`) is not shipped again, and as a blocker it is closed, as for the Wave (waves.ts, isDone).
  */
 export function shipTicketState(input: { ticket: ShipTicket; tickets: readonly BlockerTicket[]; template: string; branch: string | null; launched?: boolean }): ActionState {
   const { ticket, tickets, template, branch, launched = false } = input
+  if (donePending(ticket)) return { enabled: false, reason: `Ticket is merged (done pending #${ticket.donePending})` }
   if (ticket.state !== 'open') return { enabled: false, reason: STATE_REASONS[ticket.state] }
   if (launched) return { enabled: false, reason: launchedHint(ticket.num) }
   if (!ticket.blockedParsed) return { enabled: false, reason: unparsedText(ticket.blockedRaw) }
   const open = ticket.blockedNums.flatMap((num) => {
     const blocker = tickets.find((each) => each.epic === ticket.epic && each.num === num)
+    if (blocker && isDone(blocker)) return []
     if (blocker && doneOnlyInBranch(blocker)) return [`${ticketNumber(num)} (done in branch ${blocker.fromBranch}, not merged)`]
-    return blocker?.state === 'done' ? [] : [ticketNumber(num)]
+    return [ticketNumber(num)]
   })
   if (open.length > 0) return { enabled: false, reason: `blocked by ${open.join(', ')}` }
   if (!isActionConfigured(template)) return { enabled: false, reason: emptyTemplateHint('shipTicket') }

@@ -5,7 +5,9 @@
 // - an OAuthClientProvider over the Integration store's secret store: the registered client under `<id>:client`
 //   (JSON, as the package gave it, with its `issuer`), the tokens under `<id>:access` and `<id>:refresh`, the PKCE
 //   code verifier in memory for the time of one sign-in. A client is registered once per Integration and kept
-//   until Sign out; two Integrations on one address register two clients and keep two sets of tokens.
+//   until Sign out, or until a sign-in with it brings no redirect back while no token works (worfy-polish ticket
+//   330); one a person typed in goes only with Sign out. Two Integrations on one address register two clients and
+//   keep two sets of tokens.
 // - the sign-in itself (IntegrationOAuth.signIn): in a worfy window on the cookie partition
 //   `persist:integration-<id>`, so a second account of the same service does not pick up the first one's login, its
 //   redirect to http://127.0.0.1/worfy-oauth/<id> caught by the window's own request hook with no listener, the
@@ -282,6 +284,14 @@ function keepOnly(store: TokenStore, id: string, parts: readonly IntegrationSecr
   for (const [part, value] of kept) store.setSecret(id, part, value)
 }
 
+/**
+ * Whether worfy registered `client` for Integration `id` itself: a registration names worfy's redirect URI
+ * (clientMetadataOf, sent back by RFC 7591), a client a person typed in does not. Only the first may be thrown away.
+ */
+function registeredByWorfy(client: OAuthClientInformationMixed | undefined, id: string): boolean {
+  return client !== undefined && 'redirect_uris' in client && Array.isArray(client.redirect_uris) && client.redirect_uris.includes(redirectUrlOf(id))
+}
+
 /** The client metadata worfy registers with: a public client (PKCE, no secret) with the window's redirect URI. */
 function clientMetadataOf(id: string, scope: string | undefined): OAuthClientMetadata {
   return {
@@ -357,7 +367,8 @@ function providerOf(
     invalidateCredentials: (scope) => {
       if (scope === 'verifier') verifier = undefined
       else if (scope === 'tokens') keepOnly(store, id, ['client'])
-      else if (scope !== 'discovery') store.deleteSecrets(id)
+      // The service refused the client: worfy's own registers anew at the next sign-in, one a person typed in stays.
+      else if (scope !== 'discovery') keepOnly(store, id, registeredByWorfy(keptOf(store, id).client, id) ? [] : ['client'])
     },
   }
 }
@@ -381,6 +392,50 @@ function carriesAccessToken(body: string): boolean {
   } catch {
     return false
   }
+}
+
+/** The errors with which a token endpoint refuses the refresh token or the client (RFC 6749 5.2). */
+const REFUSALS = ['invalid_grant', 'invalid_client', 'unauthorized_client']
+
+/**
+ * What a refresh met when its answer says nothing about the sign-in — a 5xx, a 4xx without an OAuth refusal, such as the
+ * 403 page of a proxy or a VPN, a 2xx with no access token — or null for tokens and for a refusal (REFUSALS).
+ */
+function refreshTrouble({ status, body }: Captured): string | null {
+  if (status >= 200 && status < 300) return carriesAccessToken(body) ? null : 'the service answered without a token'
+  let error: unknown
+  try {
+    error = (JSON.parse(body) as { error?: unknown } | null)?.error
+  } catch {
+    error = undefined
+  }
+  return status < 500 && REFUSALS.includes(String(error)) ? null : `the service answered HTTP ${status}`
+}
+
+/**
+ * The error of a refresh that failed for no reason of the sign-in's (worfy-polish ticket 330). An OAuthError other than
+ * ServerError is what the package's auth() passes on as it is; anything else thrown there it swallows and goes to a new
+ * sign-in, which the proxy would answer «Sign-in needed». The proxy knows it by this class (failureOf). A service may
+ * refuse in words of its own, which reads as a failure for ever: the text names the way out.
+ */
+async function refreshFailed(why: string): Promise<Error> {
+  const { TemporarilyUnavailableError } = await import('@modelcontextprotocol/sdk/server/auth/errors.js')
+  return new TemporarilyUnavailableError(`the sign-in could not be refreshed: ${why}. The sign-in is kept; try again later. If it goes on, sign in again in worfy.`)
+}
+
+/** Sends a refresh and reads its answer whole: tokens or a refusal; a failure of the service throws refreshFailed. */
+async function sendRefresh(send: () => Promise<Response>): Promise<Captured> {
+  let captured: Captured
+  try {
+    const response = await send()
+    captured = { status: response.status, headers: [...response.headers.entries()], body: await response.text() }
+  } catch {
+    // Without the reason: a fetch may name anything in it, and the agent can only try again.
+    throw await refreshFailed('the service did not answer')
+  }
+  const trouble = refreshTrouble(captured)
+  if (trouble !== null) throw await refreshFailed(trouble)
+  return captured
 }
 
 const jsonAnswer = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -407,7 +462,7 @@ interface LockState {
   /**
    * The last refresh that went to the service: its refresh token, its answer, and whether that answer is still on its
    * way into the store (`pending`: from the request until the tokens it gave are saved, or it failed). Dropped when it
-   * failed for no reason of the token's (a failure of the service, no answer).
+   * failed for no reason of the token's (refreshFailed).
    */
   last: { from: string; answer: Promise<Captured>; pending: boolean } | null
 }
@@ -603,21 +658,17 @@ export class IntegrationOAuth {
         return kept.access === undefined ? jsonAnswer(400, { error: 'invalid_grant', error_description: 'signed out' }) : this.keptAnswer(kept)
       }
       if (kept.access !== undefined && !state.refused.has(kept.access)) return this.keptAnswer(kept)
-      const answer = base(input, init).then(async (response): Promise<Captured> => ({ status: response.status, headers: [...response.headers.entries()], body: await response.text() }))
+      const answer = sendRefresh(() => base(input, init))
       const current = { from: spent, answer, pending: true }
       state.last = current
-      const forget = (): void => {
-        if (state.last === current) state.last = null
-      }
       try {
         const captured = await answer
-        // A refusal (invalid_grant) stays the answer to this token; a failure of the service — a 5xx, or a 2xx with no
-        // access token, such as an error page — lets a later refresh try again.
-        if (captured.status >= 500 || (captured.status < 300 && !carriesAccessToken(captured.body))) forget()
-        else if (captured.status >= 300) current.pending = false
+        // A refusal (invalid_grant) stays the answer to this token.
+        if (captured.status >= 300) current.pending = false
         return replay(captured)
       } catch (error) {
-        forget()
+        // A failure of the service: a later refresh tries again.
+        if (state.last === current) state.last = null
         throw error
       }
     }
@@ -626,6 +677,15 @@ export class IntegrationOAuth {
   /** The kept tokens as a token endpoint's answer, for a refresh that needs none. */
   private keptAnswer(kept: Kept): Response {
     return jsonAnswer(200, { access_token: kept.access, token_type: 'Bearer', ...(kept.refresh === undefined ? {} : { refresh_token: kept.refresh }) })
+  }
+
+  /**
+   * Whether the kept tokens of Integration `id` still work, as far as the service has said: an access token it did not
+   * refuse, or a refresh token: a refused one is not kept (invalidateCredentials).
+   */
+  private tokensWork(id: string): boolean {
+    const { access, refresh } = keptOf(this.store, id)
+    return refresh !== undefined || (access !== undefined && !this.lock(id).refused.has(access))
   }
 
   /** Tokens were saved: the refusals were of the tokens before them, and the last refresh's answer is in the store. */
@@ -686,7 +746,13 @@ export class IntegrationOAuth {
         current = (this.options.openWindow ?? appWindow)({ authorizationUrl: url, id, state, partition: partitionOf(id), title: `Sign in — ${integration.label}`, timeoutMs })
         wait = current
       }
-      const outcome = await current.outcome
+      const outcome = await current.outcome.catch((error: unknown) => {
+        // No redirect came back: closed by the person, or out of time — perhaps because the service no longer knows the
+        // client and shows its own error page, at every sign-in with it (worfy-polish ticket 330). With no tokens that
+        // work, the client worfy registered goes, and the next sign-in registers another.
+        if (!this.tokensWork(id) && registeredByWorfy(keptOf(this.store, id).client, id)) keepOnly(this.store, id, ['access', 'refresh'])
+        throw error
+      })
       if ('error' in outcome) throw new Error(`${integration.label}: the service did not sign you in: ${scrubServiceText(outcome.error, [])}`)
       await auth(provider, { serverUrl, fetchFn, authorizationCode: outcome.code, ...(scope === undefined ? {} : { scope }) })
       const signIn: IntegrationSignIn = { account: null, site: null, at: (this.options.now ?? (() => new Date()))().toISOString() }

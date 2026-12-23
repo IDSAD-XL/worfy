@@ -317,6 +317,11 @@ function statusOf(store: IntegrationStore, integration: Integration, errors: Rea
   return { state: 'signed-in' }
 }
 
+/** The mark of an Integration at «Sign-in needed» with something for Sign out to erase (keptField of the channels). */
+function keptOf(store: IntegrationStore, id: string, status: IntegrationStatus): { kept?: true } {
+  return status.state === 'needs-sign-in' && store.keepsSignIn(id) ? { kept: true } : {}
+}
+
 export function integrationsHandlers(options: IntegrationsHandlersOptions = {}): HandlerModule {
   const store = options.store ?? integrationStore
   const check = options.check ?? ((integration, headers) => checkSignIn(integration, headers))
@@ -357,10 +362,24 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     return project
   }
 
-  /** The status a token sign-in answered, its error kept while `token` — the one checked — is still the Integration's. */
+  /**
+   * The status a token sign-in answered, recorded while `token` — the one checked — is still the Integration's: its error
+   * kept, and what the proxy knew forgotten, since that was heard before this check. A refusal leaves the proxy's as it is.
+   */
   const recordChecked = (machine: IntegrationStore, id: string, token: string | undefined, status: CheckedStatus): CheckedStatus => {
-    if (status.state === 'error' && isCurrentToken(machine, id, token)) errors.set(id, status.message)
+    if (status.state === 'needs-sign-in' || !isCurrentToken(machine, id, token)) return status
+    if (status.state === 'error') errors.set(id, status.message)
+    proxyOf().clearStatus(id)
     return status
+  }
+
+  /**
+   * Where Integration `integration` stands without asking its service, by the rule of integrations.tools: a sign-in it
+   * lacks first, then what the proxy last heard from the service, then the last check (worfy-polish ticket 331).
+   */
+  const lastKnown = (machine: IntegrationStore, integration: Integration): IntegrationStatus => {
+    const own = statusOf(machine, integration, errors)
+    return own.state === 'needs-sign-in' ? own : (proxyOf().status(integration.id)?.status ?? own)
   }
 
   /** The data folder of a Project of this Machine; an unknown id throws. */
@@ -434,7 +453,10 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const statuses = machine
         .list()
         .filter((integration) => projectEntryOf(integration, used) !== null)
-        .map((integration) => ({ id: integration.id, status: statusOf(machine, integration, errors) }))
+        .map((integration) => {
+          const status = statusOf(machine, integration, errors)
+          return { id: integration.id, status, ...keptOf(machine, integration.id, status) }
+        })
       return { statuses }
     }),
     defineHandler(integrationsSetOnIn, ({ projectId, id, onIn }) => {
@@ -553,15 +575,19 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const whole = machine.wholeList()
       const projects = projectsOf()
       const entries = projects.list().map((project) => ({ project, used: readProjectIntegrations(projects.dataDir(project.id)) }))
-      const items = integrations.map((integration) => ({
-        integration,
-        status: statusOf(machine, integration, errors),
-        // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
-        projects: entries.flatMap(({ project, used }) => {
-          const entry = projectEntryOf(integration, used)
-          return entry === null ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
-        }),
-      }))
+      const items = integrations.map((integration) => {
+        const status = lastKnown(machine, integration)
+        return {
+          integration,
+          status,
+          ...keptOf(machine, integration.id, status),
+          // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
+          projects: entries.flatMap(({ project, used }) => {
+            const entry = projectEntryOf(integration, used)
+            return entry === null ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
+          }),
+        }
+      })
       const dangling = (whole === null ? [] : entries).flatMap(({ project, used }) => {
         const count = used.filter((entry) => !integrations.some((integration) => integration.id === entry.id)).length
         return count === 0 ? [] : [{ projectId: project.id, name: project.name, count }]

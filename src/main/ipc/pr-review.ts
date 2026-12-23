@@ -62,9 +62,9 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
     defineHandler(prReviewSetViewed, ({ projectId, repo, number, head, path, blob }) => access.drafts().setViewed(access.root(projectId), repo, number, head, path, blob)),
     defineHandler(prReviewDiscard, ({ projectId, repo, number }) => access.drafts().discard(access.root(projectId), repo, number)),
     defineHandler(prReviewDrafts, ({ projectId }) => access.drafts().list(access.root(projectId))),
-    defineHandler(prReviewStart, ({ projectId, repo, number, head, files }) => {
+    defineHandler(prReviewStart, ({ projectId, repo, number, head, files, restart }) => {
       const github = access.github?.(projectId)
-      return access.drafts().start(access.root(projectId), repo, number, { head, files, viewed: github === undefined ? null : () => viewedOnGithub(github, repo, number) })
+      return access.drafts().start(access.root(projectId), repo, number, { head, files, restart, viewed: github === undefined ? null : () => viewedOnGithub(github, repo, number) })
     }),
     defineHandler(prReviewAgentReview, ({ projectId, repo, number, head, fill }) => agentOf(access).start({ projectId, root: access.root(projectId), repo, number, head, fill })),
     defineHandler(prReviewStopAgent, ({ projectId, repo, number }) => agentOf(access).stop({ projectId, root: access.root(projectId), repo, number })),

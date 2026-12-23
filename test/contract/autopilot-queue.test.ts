@@ -5,7 +5,7 @@
 // the Tickets of a Wave done when its "Run wave" reaches it. The second part drives the run's queue
 // logic over stand-ins (the Session, the waves, the workflow), so each branch is reached in the order
 // the test gives. keep-awake is a fake; no real Claude Code or Codex runs, nothing goes to ~/.claude.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -50,6 +50,7 @@ import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templ
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { readyWave } from '../../src/shared/workflow/waves'
 import { APP_URL, INDEX_HTML } from '../app-url'
+import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
@@ -123,10 +124,10 @@ function setStatus(epic: string, num: number, status: string): void {
   writeTicket(epic, { ...specs.get(epic)!.get(num)!, status })
 }
 
-/** `epic-status --json` over every Epic's files, as the real script reads these simple Tickets. */
+/** `epic-status --json` over every Epic's files, as the real script reads these simple Tickets; no folder is an empty list, as there. */
 const runner: EpicStatusRunner = (cwd) => {
   const root = join(cwd, '.scratch')
-  const epics = readdirSync(root).filter((name) => readdirSync(join(root, name)).includes('issues'))
+  const epics = (existsSync(root) ? readdirSync(root) : []).filter((name) => readdirSync(join(root, name)).includes('issues'))
   const tickets = epics.flatMap((epic) =>
     readdirSync(join(root, epic, 'issues')).map((name) => {
       const text = readFileSync(join(root, epic, 'issues', name), 'utf8')
@@ -379,6 +380,77 @@ describe('a Run over a queue of Epics on the fake agent', () => {
     expect(h.autopilot.state(PROJECT).queue).toEqual([
       { epic: 'alpha', status: 'waits-owner' },
       { epic: 'beta', status: 'running' },
+    ])
+  })
+
+  const gone = (epic: string): void => removeTestTree(join(repo, '.scratch', epic))
+
+  it('an Epic of the queue renamed while another ran: epic-finished no-tickets, never done, and the next Epic goes (worfy-polish ticket 317)', async () => {
+    for (const epic of ['alpha', 'beta', 'gamma']) writeEpic(epic)
+    const h = harness({ onWave: (epic) => void (epic === 'alpha' && renameSync(join(repo, '.scratch', 'beta'), join(repo, '.scratch', 'beta-new'))) })
+    await h.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta', 'gamma'] })
+    await h.stopped()
+    expect(await h.story()).toEqual([
+      ['run-started', 'alpha', ['alpha', 'beta', 'gamma']],
+      ['wave-started', 'alpha', '01,02'],
+      ['wave-finished', 'alpha', '01,02'],
+      ['epic-finished', 'alpha', 'done'],
+      ['epic-started', 'beta', '2/3'],
+      ['epic-finished', 'beta', 'no-tickets'],
+      ['epic-started', 'gamma', '3/3'],
+      ['wave-started', 'gamma', '01,02'],
+      ['wave-finished', 'gamma', '01,02'],
+      ['run-stopped', 'gamma', 'no-ready-wave'],
+    ])
+    expect(h.autopilot.state(PROJECT).queue).toEqual([
+      { epic: 'alpha', status: 'done' },
+      { epic: 'beta', status: 'no-tickets' },
+      { epic: 'gamma', status: 'running' },
+    ])
+    for (const state of h.states) expect(autopilotStateSchema.safeParse(state).success).toBe(true)
+  })
+
+  it('the folder of the Tickets disappears at the end of the first Epic: the run stops there, and no Epic is passed over (worfy-polish ticket 317)', async () => {
+    for (const epic of ['alpha', 'beta', 'gamma']) writeEpic(epic)
+    const h = harness({ onWave: () => removeTestTree(join(repo, '.scratch')) })
+    await h.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta', 'gamma'] })
+    await h.stopped()
+    expect(await h.story()).toEqual([
+      ['run-started', 'alpha', ['alpha', 'beta', 'gamma']],
+      ['wave-started', 'alpha', '01,02'],
+      ['wave-finished', 'alpha', '01,02'],
+      ['run-stopped', 'alpha', 'no-ready-wave'],
+    ])
+    expect(h.autopilot.state(PROJECT).queue).toEqual([
+      { epic: 'alpha', status: 'running' },
+      { epic: 'beta', status: 'next' },
+      { epic: 'gamma', status: 'next' },
+    ])
+  })
+
+  it('the Epic the run is on removed during its Wave, and the last Epic removed too: each says no-tickets, and the run stops (worfy-polish ticket 317)', async () => {
+    writeEpic('alpha')
+    writeEpic('beta')
+    // The Project still has Tickets, so its folder was read.
+    writeEpic('other')
+    const h = harness({
+      onWave: () => {
+        gone('alpha')
+        gone('beta')
+      },
+    })
+    await h.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
+    await h.stopped()
+    expect((await h.story()).slice(2)).toEqual([
+      ['wave-finished', 'alpha', '01,02'],
+      ['epic-finished', 'alpha', 'no-tickets'],
+      ['epic-started', 'beta', '2/2'],
+      ['epic-finished', 'beta', 'no-tickets'],
+      ['run-stopped', 'beta', 'no-ready-wave'],
+    ])
+    expect(h.autopilot.state(PROJECT).queue).toEqual([
+      { epic: 'alpha', status: 'no-tickets' },
+      { epic: 'beta', status: 'no-tickets' },
     ])
   })
 
@@ -1065,6 +1137,19 @@ describe('the queue of a run over stand-ins', () => {
       'wave-finished gamma',
       'run-stopped gamma no-ready-wave',
     ])
+  })
+
+  // `open` and `blocked`: the claim never reached main (worfy-polish ticket 325).
+  it.each(['work', 'open', 'blocked'] as const)('the Tickets of the first Epic are merged, their done marks still in the docs queue, and read %s: the Epic is done and the next one goes (worfy-polish ticket 317)', async (state) => {
+    const s = stand({ epics: ['alpha', 'beta'], hold: true })
+    await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
+    await until(() => s.out.waves.length === 1, 'the Wave of alpha')
+    s.out.tickets = s.out.tickets.map((each) => (each.epic === 'alpha' ? { ...each, state, donePending: 41 } : each))
+    s.out.finish()
+    await until(() => s.out.waves.length === 2, 'the Wave of beta')
+    expect(s.said().slice(-4)).toEqual(['wave-finished alpha', 'epic-finished alpha done', 'epic-started beta 2/2', 'wave-started beta'])
+    s.out.finish()
+    await s.stopped()
   })
 
   it('an Epic removed twice during a Wave is removed once', async () => {

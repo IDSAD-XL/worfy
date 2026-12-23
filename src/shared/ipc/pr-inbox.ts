@@ -267,6 +267,12 @@ export const prReplyItemSchema = z.object({
   error: z.string().nullable(),
   /** The user changed the text: skill pr-reply keeps it as it is when it runs again. */
   edited: z.boolean(),
+  /**
+   * Of a draft: the text its last Send posted, which GitHub did not confirm. Of a sent reply: the text on GitHub, when
+   * it is not `body` — the user changed the text after a Send whose answer was lost, and the change was not posted.
+   * Absent otherwise, and in a draft file of before the field.
+   */
+  sentBody: z.string().optional(),
 })
 export type PrReplyItem = z.infer<typeof prReplyItemSchema>
 
@@ -298,9 +304,9 @@ export type PrReplyRef = z.infer<typeof prReplyRefSchema>
 export const prReplySendResultSchema = z.object({
   index: z.number().int().nonnegative(),
   /**
-   * `sent` — posted now (with a reason when the draft file could not record it); `already-sent` — the text of this
-   * account was on GitHub already (a Send whose answer was lost; asked only when an earlier Send was not confirmed),
-   * the reply is only marked sent; `refused` — not posted, and nothing was sent to GitHub: a lint finding, a reply
+   * `sent` — posted now (with a reason when the draft file could not record it); `already-sent` — the text, or the
+   * one the user changed since (`sentBody`), was on GitHub already from this account (a Send whose answer was lost;
+   * asked only when an earlier Send was not confirmed), the reply is only marked sent; `refused` — not posted, and nothing was sent to GitHub: a lint finding, a reply
    * sent or discarded before, a file that changed, a thread whose first comment is not the one the draft answers;
    * `failed` — GitHub or the network failed, the reply stays a draft with the reason; `skipped` — not tried, since an
    * earlier reply of the same Send failed.

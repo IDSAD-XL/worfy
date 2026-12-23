@@ -60,7 +60,7 @@
 // event changes nothing.
 import { resumedTickets } from '../actions/render-template'
 import type { Ticket } from '../workflow/types'
-import { donePending, doneOnlyInBranch, inWork, readyWave } from '../workflow/waves'
+import { inWork, isDone, readyWave } from '../workflow/waves'
 
 /**
  * Why a run ended; the `reason` of its `run-stopped` journal line. `start-cancelled` and
@@ -404,14 +404,11 @@ function readyNums(state: CycleState, tickets: readonly CycleTicket[]): number[]
   return readyWave(tickets, state.epic, state.named).ready.map((entry) => entry.num)
 }
 
-/**
- * A run over named Tickets: every one of them is done in the checkout (not only in its unmerged branch), or merged with
- * its done mark in the docs queue of `land` (donePending, worfy-dev-speed ticket 04).
- */
+/** A run over named Tickets: every one of them is done (waves.ts, isDone). */
 function namedDone(state: CycleState, tickets: readonly CycleTicket[]): boolean {
   const named = state.named
   if (named === undefined) return false
-  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ((ticket.state === 'done' && !doneOnlyInBranch(ticket)) || donePending(ticket))))
+  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && isDone(ticket)))
 }
 
 /**

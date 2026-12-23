@@ -86,11 +86,17 @@ export const integrationsSetAccounts = invokeChannel(
   'write',
 )
 
+/**
+ * With «Sign-in needed»: whether something of a sign-in is kept all the same — an OAuth client, a refused token — which
+ * Sign out erases (worfy-polish ticket 330). Absent: nothing is, or the Machine's worfy is older.
+ */
+const keptField = z.boolean().optional()
+
 /** Where each Integration the Project uses stands. Writes nothing. */
 export const integrationsStatus = invokeChannel(
   'integrations.status',
   z.object({ projectId: projectIdSchema }),
-  z.object({ statuses: z.array(z.object({ id: integrationIdSchema, status: integrationStatusSchema })) }),
+  z.object({ statuses: z.array(z.object({ id: integrationIdSchema, status: integrationStatusSchema, kept: keptField })) }),
   'project',
   'read',
 )
@@ -214,6 +220,7 @@ export const integrationsSignOut = invokeChannel('integrations.signOut', z.objec
 export const machineIntegrationSchema = z.object({
   integration: integrationSchema,
   status: integrationStatusSchema,
+  kept: keptField,
   projects: z.array(z.object({ id: projectIdSchema, name: z.string(), enabled: z.boolean() })),
 })
 export type MachineIntegration = z.infer<typeof machineIntegrationSchema>

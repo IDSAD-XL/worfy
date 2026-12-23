@@ -151,7 +151,7 @@ ledger](limits-ledger.md).
    Wave называется вместе со своим Epic-ом, `Wave 1 · worfy-retry`; у двух Epic-ов может быть один номер Ticket-а,
    поэтому и Ticket называется вместе с Epic-ом, `Ticket worfy-retry/01`. Отметка `i` в строке run-а стоит за старт
    каждого следующего Epic-а (`Epic 2/3: worfy-retry`) и за Epic, который run пропустил (`Epic worfy-retry skipped:
-   waits for the owner` или `runs elsewhere`).
+   waits for the owner`, `runs elsewhere` или `no Tickets found: was the Epic renamed or removed?`).
 
 Сначала открыты run, его Wave-ы и Ticket-ы и дорожка Waits. У строки есть `▸` или `▾`, точка цвета её вида, её имя и её
 исход словами, когда он не `ok`. Свёрнутая строка рисует своих детей тонкими полосами под своей полосой. Подпись полосы

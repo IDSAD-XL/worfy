@@ -28,7 +28,7 @@ import type { ProjectView } from '../../shared/ipc/projects'
 import type { PrSearchNotice, PrSearchPull, PrSearchRow } from '../../shared/ipc/pr-search'
 import type { Epic, Ticket } from '../../shared/workflow/types'
 import { ReviewMode } from '../pr-review/ReviewMode'
-import { closeReviewMode, draftKey, lastReviewChoice, openReviewMode, plural, reviewAway, reviewOpenOn, short, useReviewDrafts, useReviewMode } from '../pr-review/review-store'
+import { closeReviewMode, draftKey, lastReviewChoice, leaveReviewMode, openReviewMode, plural, reviewAway, reviewOpenOn, sayUnsaved, short, useReviewDrafts, useReviewMode } from '../pr-review/review-store'
 import { StartReviewMenu } from '../pr-review/StartReviewMenu'
 import { openStoryFile, ticketStoryPath } from '../stories/open'
 import { StoryBuildButton } from '../stories/StoryBuildButton'
@@ -720,13 +720,14 @@ export interface SearchPanes {
 
 /**
  * The list folded into a column of 48 px beside Review mode (worfy-pr-review ticket 09): `← Results` or `← Inbox` gives
- * the list back, an avatar with its number picks another PR — Review mode closes on it, the draft stays.
+ * the list back, an avatar with its number picks another PR — Review mode closes on it, the draft stays. A comment typed
+ * and not saved keeps Review mode open (leaveReviewMode).
  */
 function ReviewColumn({ rows, current, viewer, results, onPick }: { rows: readonly PrInboxRow[]; current: PrInboxRow; viewer: string | null; results: boolean; onPick: (row: PrInboxRow) => void }) {
   const back = results ? 'Results' : 'Inbox'
   return (
     <nav className="w-pr-review-narrow" aria-label={back} data-testid="pr-review-column">
-      <button type="button" className="w-pr-review-narrow__back" data-testid="pr-review-back" title="Back to the list (Escape). The draft stays." onClick={closeReviewMode}>
+      <button type="button" className="w-pr-review-narrow__back" data-testid="pr-review-back" title="Back to the list (Escape). The draft stays." onClick={() => void leaveReviewMode()}>
         <span aria-hidden="true">←</span>
         <span>{back}</span>
       </button>
@@ -741,8 +742,7 @@ function ReviewColumn({ rows, current, viewer, results, onPick }: { rows: readon
           aria-current={rowKey(row) === rowKey(current) ? 'true' : undefined}
           title={`${row.repo}#${row.number} ${row.title}`}
           onClick={() => {
-            closeReviewMode()
-            onPick(row)
+            if (leaveReviewMode()) onPick(row)
           }}
         >
           <Avatar login={row.author} viewer={viewer} small />
@@ -773,20 +773,34 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
   const listed = results !== null ? [...(results.rows ?? []), ...(results.current === null ? [] : [results.current.row])] : order.map(({ row }) => row)
   const decided = results !== null ? results.settled !== false : snapshot.readAt !== null && !readingNow
   const reviewGone = reviewOpen !== null && reviewOpen.projectId === snapshot.projectId && decided && !listed.some((row) => reviewOpenOn(reviewOpen, snapshot.projectId, row))
+  // A comment typed there and not saved keeps Review mode in its place, on the PR as it was read last, whatever the view
+  // would show instead (worfy-polish ticket 327): it closes, or gives way, once the comment is saved or cancelled.
+  const unsaved = useReviewMode((store) => store.unsaved)
+  const [reviewed, setReviewed] = useState<PrInboxRow | null>(null)
+  if (reviewing && reviewed !== current.row) setReviewed(current.row)
+  const kept = !reviewing && unsaved && reviewed !== null && reviewOpenOn(reviewOpen, snapshot.projectId, reviewed) ? (listed.find((row) => reviewOpenOn(reviewOpen, snapshot.projectId, row)) ?? reviewed) : null
   useEffect(() => {
-    if (reviewGone) closeReviewMode()
-  }, [reviewGone])
+    if (!reviewGone) return
+    if (unsaved && reviewOpen !== null) sayUnsaved(`${reviewOpen.repo}#${reviewOpen.number} left the list. Save or cancel the comment you are writing: Review mode closes then`)
+    else closeReviewMode()
+  }, [reviewGone, unsaved, reviewOpen])
+  // Another PR was asked for over it (a notification, the digest).
+  const keptOver = kept !== null && !reviewGone && current !== undefined
+  useEffect(() => {
+    if (keptOver) sayUnsaved()
+  }, [keptOver])
+  const reviewRow = reviewing ? current.row : kept
   const review =
-    current !== undefined && reviewing ? (
+    reviewRow !== null ? (
       <>
         <ReviewColumn
           rows={results !== null ? (results.rows ?? []) : order.map(({ row }) => row)}
-          current={current.row}
+          current={reviewRow}
           viewer={snapshot.viewer}
           results={results !== null}
           onPick={(row) => (results !== null ? results.onPick?.(row) : onSelect(row))}
         />
-        <ReviewMode key={rowKey(current.row)} projectId={snapshot.projectId} row={current.row} readOnly={reviewAway()} onRefresh={() => onRefreshPr?.(current.row)} viewer={snapshot.viewer} />
+        <ReviewMode key={rowKey(reviewRow)} projectId={snapshot.projectId} row={reviewRow} readOnly={reviewAway()} onRefresh={() => onRefreshPr?.(reviewRow)} viewer={snapshot.viewer} />
       </>
     ) : null
   const pane =
@@ -853,7 +867,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
           {missingText(missing, snapshot)}
         </p>
       ) : null}
-      {snapshot.enabled && empty ? (
+      {snapshot.enabled && empty && review === null ? (
         <div className="w-pr-inbox-empty" data-testid="pr-inbox-empty">
           <span className="w-pr-inbox-empty__icon">
             <Icon name="check" />
@@ -862,7 +876,8 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
           <p className="w-pr-inbox-empty__text">Your open pull requests and the reviews asked of you in this Project&apos;s repositories show here after a search.</p>
         </div>
       ) : null}
-      {results === null && snapshot.enabled && groups.length > 0 && review !== null ? (
+      {/* One place for both lists: a search begun or cleared does not mount Review mode again. */}
+      {review !== null && (results !== null || snapshot.enabled || kept !== null) ? (
         <div className="w-pr-inbox__panes is-reviewing" data-testid="pr-review-panes">
           {review}
         </div>
@@ -905,11 +920,6 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
             ))}
           </nav>
           {pane}
-        </div>
-      ) : null}
-      {results !== null && review !== null ? (
-        <div className="w-pr-inbox__panes is-reviewing" data-testid="pr-review-panes">
-          {review}
         </div>
       ) : null}
       {results !== null && review === null ? (

@@ -208,6 +208,12 @@ marks the file Viewed or takes the mark off, **c** comments on the lines picked.
 draft stays. Another tab and back keeps the PR, its file and Show new commits. A PR that leaves the list (it left
 the inbox on a read, or the search was cleared) closes Review mode, and the list takes its keys again.
 
+A comment typed and not saved keeps Review mode open: **Escape**, **Close**, **← Inbox** and another PR of the column
+leave it as it is and say "Save or cancel the comment you are writing first". A PR that leaves the list meanwhile stays
+in Review mode too: "example-org/web#41 left the list. Save or cancel the comment you are writing: Review mode closes
+then". So does a review that ends by Submit or Discard: the text stays to be copied, and Review mode closes on
+**Cancel**. Another Project shows its own pull requests at once, and a comment typed and not saved is lost there.
+
 **The draft.** Start review creates the review draft of the PR on its head when there is none: a file on
 this machine, in the Project's Profile folder, never on GitHub. That first time main reads which files the account marked Viewed on github.com — one
 GraphQL query, `viewerViewedState`, read only — and marks them Viewed in the draft, for at most the first 3,000
@@ -227,18 +233,25 @@ generated or too large file too). A popover with text not saved stays open on **
 closes it. A comment stands under its last line: "Pending · Edit · Delete", or "Written by the agent · Edit · Delete" for
 the agent's; an edit makes the comment the person's. New comments are made only while the diff shows All changes of the
 commit the draft is on: when the head moved past it, the comments are listed above the diff and stay on that commit's
-lines. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
+lines. A popover opened before the head moved keeps its lines and saves on that commit. When its comment cannot be
+saved — the draft was discarded, submitted, is being submitted, or is on another commit now — the popover says why and
+keeps the text. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
 above the diff — GitHub would refuse it — with **Move to line** (the comment goes on the next line whose **+** is
 clicked, or the lines picked with **c**) and **Delete**.
 
 **The bar Your review** at the bottom: "Your review · 3 pending comments on 2 files", or "5 comments (5 by the agent) on
-3 files" when the agent wrote some. **Discard**, inactive while the draft has no comment, asks "Discard 3 pending comments?" and then deletes the draft file and
-closes Review mode; nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
+3 files" when the agent wrote some. **Discard** asks "Discard 3 pending comments?" and then deletes the draft file and
+closes Review mode. It is inactive while the draft has no comment and is on the head of the PR; on an older commit it is active
+without one too, and asks "Discard this review?". Nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
 Submit review below; it is inactive while the Session of an Agent review writes ("Waits until the agent finishes or you
 stop it").
 
 **Finish review and Submit.** The dialog "Submit review to example-org/web#41" shows what will go, exactly:
-- **Summary**, the text of the review as a whole;
+- **Summary**, the text of the review as a whole. A summary you changed and did not submit is kept while worfy runs, and
+  Finish review gives it back; one you left as it was is not kept, so the text the agent writes later shows. When the
+  agent wrote a summary after you typed yours, yours stays in the field and the agent's stands under it: "The agent
+  wrote a summary too", with **Add it to yours**. What you typed goes with its review: Discard, a review GitHub has, and
+  Start a new review begin with nothing kept;
 - **Comment**, **Approve** or **Request changes**: it always starts on Comment. After an Agent review a line says "The
   agent suggests: Request changes — you choose". Approve and Request changes are inactive on your own PR; Comment and
   Request changes need a summary or a comment;
@@ -273,6 +286,10 @@ read is over a minute old, and every 2 minutes while it is shown and the window 
 commit of the draft, a strip says "2 new commits since you started · you started on 3f2a9c1, the head is 7d0e4b2. Your
 comments stay on the lines of 3f2a9c1." ("The head moved since you started" when the count of new commits is not
 known.) Its comments are then listed above the diff with their lines.
+A draft with nothing in it — no comment, no summary in it or typed in Finish review, no Agent review — starts again on
+the new head by itself, with its Viewed marks, so **+** works at once; an open comment popover or the Finish review
+dialog holds that back until it is closed. When it could not start again, the reason stands above the diff, and
+**Discard** is the way to a new review.
 **Show new commits** shows the diff since that commit (Since my review); **Show all changes** goes back. The commit of
 the strip is the one the comments' lines are numbered on (`anchoredOn`, else `startedOn` of the draft).
 
@@ -309,7 +326,8 @@ shown here". A plan for a code change, when the skill wrote one, shows under the
   its `path:line`, so two threads on the same line are told apart. Inactive when no such Session is known; when it has closed, the line
   under the replies says so. Inactive too for a reply the user has changed (`Edited`, or a text typed in the field),
   with the tooltip "You changed this reply: the Session keeps your text when it drafts again, so it cannot rewrite
-  it": the skill keeps an edited reply as it is while its thread waits, so a rewrite would change nothing.
+  it": the skill keeps an edited reply as it is while its thread waits, so a rewrite would change nothing. The skill
+  keeps a reply GitHub did not confirm the same way, and the button is inactive for it too, with a tooltip that says so.
 
 An edit is kept in the draft file when the field loses the focus, so the skill keeps the user's text when it runs
 again. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
@@ -338,9 +356,14 @@ draft file then says `sent` and the comment's URL.
 
 - **A failure.** When GitHub or the network fails, the reply stays a draft with "GitHub did not confirm the reply:
   <reason>". worfy never posts it again by itself. Send again of such a reply — or of one still marked as being sent,
-  after worfy stopped in the middle — first asks GitHub whether the account has posted this very text there; if so,
-  the reply is only marked sent, so a reply whose answer was lost is not posted twice. A first Send never asks: a
-  "Thanks!" the account wrote under the same thread before is posted again.
+  after worfy stopped in the middle — first asks GitHub whether the account has posted this text there, or the text
+  that earlier Send posted, which the draft file keeps; if so, the reply is only marked sent, so a reply whose answer
+  was lost is not posted twice, even when the user changed a word in between. When GitHub has the earlier text and the
+  user's is another one, the reply says "GitHub has the text of your earlier Send: your change was not posted": it
+  shows the text on GitHub with **View on GitHub**, and the change below it in a read-only field to copy from. When
+  GitHub has neither, the text in the field is posted. In a draft file of before this text was kept, only the text in
+  the field is looked for. A first Send never asks: a "Thanks!" the account wrote under the same thread before is
+  posted again.
 - **Send all** posts one reply after another, at most 80 a minute, GitHub's limit. The first failure of GitHub stops
   the rest; a reply the check refuses does not.
 - A reply sent already is never sent again, and is neither edited nor discarded.
@@ -440,7 +463,7 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Drafts and Send: the four channels `prInbox.drafts`, `prInbox.saveDraft`, `prInbox.discard` and `prInbox.send` are
   `local`, so the link adapter refuses them to a Linked machine before any handler runs. Main writes into a draft file
   only the user's text (`edited`), a discard, the mark of a Send in flight and the reason a Send failed (both in
-  `error`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
+  `error`), the text that Send posted (`sentBody`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
   its text, and right before the rename its inode, size and modification time: a Session that wrote new drafts
   meanwhile is not overwritten. One change of a file at a time, so two clicks on Send post once
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), points 2–6).
@@ -457,7 +480,11 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Review mode: the rows carry the PR's base branch and commit (`baseRefName`, `baseRefOid`), the subject of the diff
   with the head. Start review is `prReview.start` (`local`): a PR without a draft gets one on its head, and main reads
   the files the account marked Viewed on github.com once, with gh as the Project's account; a PR with a draft reads
-  nothing. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  nothing. With `restart` a draft with nothing in it (`emptyReview`) starts again on the head given; main decides it
+  under the lock of the draft file, so a comment written meanwhile keeps the draft where it is, and a window that has
+  not read the new head yet does not take the draft back to a commit it left. `prReview.saveComment`
+  names the commit the commented lines are of, and a draft on another commit refuses it; the window then
+  reads the draft again. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)

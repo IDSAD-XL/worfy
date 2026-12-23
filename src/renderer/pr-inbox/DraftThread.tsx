@@ -1,7 +1,7 @@
 // The drafts of replies of one PR in the Pull requests view (worfy-pr-inbox ticket 05, ADR-0105). Skill pr-reply
 // writes them into a file on this machine; main reads it (`prInbox.drafts`). Under a thread: its draft in a field
-// the user edits, and Send, Discard and Ask the Session to rewrite (off for a reply the user changed: the skill keeps
-// the user's text). Send all opens a dialog with every text first; what it shows is what goes, whatever a read of the
+// the user edits, and Send, Discard and Ask the Session to rewrite (off for a reply the user changed, or one GitHub did
+// not confirm: the skill keeps both). Send all opens a dialog with every text first; what it shows is what goes, whatever a read of the
 // file brings meanwhile. The view keeps the typed text and what a call said by the reply's thread (in the
 // conversation: by its text), never by its place in the file, which shifts when the Session writes the drafts again.
 //
@@ -342,7 +342,12 @@ function postedOff(result: PrReplySendResult | null): string | null {
   return `Posted already${result.sentUrl !== null ? `: ${result.sentUrl}` : ''}`
 }
 
-/** A draft reply under its thread: the field, and Send, Discard, Ask the Session to rewrite; a sent one, its link. */
+const fieldRows = (text: string): number => Math.min(10, Math.max(3, text.split('\n').length + 1))
+
+/**
+ * A draft reply under its thread: the field, and Send, Discard, Ask the Session to rewrite; a sent one, its link and the
+ * text on GitHub, with the user's change under it when that one was not posted.
+ */
 export function DraftThread({ item, place, comments = [], repo = null, text, busy, result, disabled, rewriteOff, onText, onSave, onSend, onDiscard, onAskRewrite }: DraftThreadProps) {
   const fieldId = useId()
   const line = resultLine(item, result)
@@ -394,8 +399,15 @@ export function DraftThread({ item, place, comments = [], repo = null, text, bus
           ) : null}
           {/* The sent text reads as GitHub shows it; the field above a draft stays the text as written. */}
           <div style={draftStyles.sentText} data-testid="pr-draft-sent-text">
-            <CommentBody body={item.body} repo={repo} />
+            <CommentBody body={item.sentBody ?? item.body} repo={repo} />
           </div>
+          {/* GitHub has the text of an earlier Send: the user's change stays here, to be copied. */}
+          {item.sentBody !== undefined ? (
+            <>
+              <label htmlFor={fieldId}>Your change is not on GitHub. Copy it from here:</label>
+              <textarea id={fieldId} style={draftStyles.field} data-testid="pr-draft-unsent" value={text} rows={fieldRows(text)} readOnly />
+            </>
+          ) : null}
         </div>
       ) : (
         <>
@@ -404,7 +416,7 @@ export function DraftThread({ item, place, comments = [], repo = null, text, bus
             style={draftStyles.field}
             data-testid="pr-draft-field"
             value={text}
-            rows={Math.min(10, Math.max(3, text.split('\n').length + 1))}
+            rows={fieldRows(text)}
             readOnly={disabled !== null}
             onChange={(event) => onText(event.target.value)}
             onBlur={onSave}
@@ -576,6 +588,8 @@ function ThisMachineDrafts({ projectId, repo, number, readOnly, threads, childre
   const rewriteOff = (item: PrReplyItem): string | null => {
     // pr-reply-draft keeps an edited draft as it is while its thread waits: a rewrite would change nothing.
     if (item.edited || state.textOf(item) !== item.body) return 'You changed this reply: the Session keeps your text when it drafts again, so it cannot rewrite it'
+    // It keeps one GitHub did not confirm too: only a Send finds out whether that text is on GitHub.
+    if (item.sentBody !== undefined) return 'GitHub did not confirm this reply: the Session keeps it until Send has looked for it on GitHub, so it cannot rewrite it'
     return state.session === null ? 'No Session of Draft replies runs for this pull request in this window' : null
   }
 

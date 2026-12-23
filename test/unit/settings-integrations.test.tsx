@@ -74,6 +74,42 @@ describe('Settings → Integrations', () => {
     expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id })
   })
 
+  it('an OAuth Integration at an error has Sign in too, one on a token has none (worfy-polish ticket 330)', async () => {
+    const error = { state: 'error', message: 'the sign-in could not be refreshed' }
+    const projects = [{ id: 'alpha-0000000a', name: 'alpha', enabled: true }]
+    main.answers['integrations.machine'] = {
+      ok: true,
+      value: {
+        items: [
+          { integration: { ...oauth, id: 'tttt0008', label: 'Jira — token', auth: 'bearer' }, status: error, projects },
+          { integration: oauth, status: error, projects },
+          { integration: { ...oauth, id: 'ssss0006', label: 'Jira — client B' }, status: { state: 'signed-in' }, projects },
+        ],
+        dangling: [],
+        setAside: null,
+      },
+    }
+    main.answers['integrations.signIn'] = { ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } }
+    render(<IntegrationsSection />)
+    await flush()
+    // The only one: neither the token's row nor the signed-in one has it.
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.signIn').map((call) => call.input)).toEqual([{ projectId: 'alpha-0000000a', id: oauth.id }])
+  })
+
+  it.each([true, undefined])('Sign out at «Sign-in needed» is active only while something of the sign-in is kept: %s (worfy-polish ticket 330)', async (kept) => {
+    main.answers['integrations.machine'] = { ok: true, value: { items: [{ integration: oauth, status: { state: 'needs-sign-in' }, projects: [], kept }], dangling: [], setAside: null } }
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    render(<IntegrationsSection />)
+    await flush()
+    const signOut = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign out' })
+    expect(signOut.disabled).toBe(kept !== true)
+    fireEvent.click(signOut)
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.signOut').map((call) => call.input)).toEqual(kept === true ? [{ id: oauth.id }] : [])
+  })
+
   it('an Integration added from a row of Claude plugins shows the server`s name, not its key (worfy-connector-catalogue ticket 03)', async () => {
     const row = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
     if (row?.server.kind !== 'http') throw new Error('the catalogue has no row of a plugin with several servers')

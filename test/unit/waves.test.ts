@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { codeSection } from '../../src/main/workflow/reader'
-import { runWaveState } from '../../src/shared/actions/render-template'
+import { readyWaveNumber, runWaveState } from '../../src/shared/actions/render-template'
 import { initialCycle, step } from '../../src/shared/autopilot/cycle'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { epicStatusSchema, type Ticket } from '../../src/shared/workflow/types'
-import { filesOverlap, readyWave, ticketLevels, waveNumbers } from '../../src/shared/workflow/waves'
+import { filesOverlap, inWork, readyWave, ticketLevels, waveNumbers } from '../../src/shared/workflow/waves'
 
 const FIXTURE = join(import.meta.dirname, '../fixtures/worfy-mvp-epic')
 
@@ -513,6 +513,43 @@ describe('ready wave', () => {
 
     it('lists a blocked Ticket behind it as skipped, as behind a done one', () => {
       expect(readyWave([pending(1), ticket(2, { ...blocked(1), state: 'blocked', statusRaw: 'blocked' })]).skipped).toEqual([{ num: 2, state: 'blocked' }])
+    })
+
+    // The claim never reached main (worfy-polish 325): the checkout still says open, blocked or nothing.
+    for (const state of ['open', 'blocked', 'none'] as const) {
+      const merged = (over: Partial<Ticket> = {}) => pending(1, { state, statusRaw: state === 'none' ? null : state, ...over })
+
+      it(`${state}: merged already, it is in no list of the Wave and holds no files`, () => {
+        expect(readyWave([merged()])).toEqual({ ready: [], waiting: [], skipped: [] })
+        expect(readyWave([merged()], 'e', [1])).toEqual({ ready: [], waiting: [], skipped: [] })
+        expect(readyWave([merged(blocked(3)), ticket(3)])).toEqual({ ready: [{ num: 3, filesNotListed: false }], waiting: [], skipped: [] })
+        expect(readyWave([merged({ files: ['src/shared.ts'] }), ticket(2, { files: ['src/shared.ts'] })])).toMatchObject({ ready: [{ num: 2 }], waiting: [] })
+        expect(Object.fromEntries(waveNumbers([merged(), ticket(2, blocked(1))]))).toEqual({ 2: 1 })
+        expect(readyWave([merged({ donePending: null })])).not.toEqual({ ready: [], waiting: [], skipped: [] })
+      })
+    }
+
+    it('its worktree branch that cannot be read, or that holds the done, keeps it neither in work nor its files held', () => {
+      for (const over of [{ state: 'open', unreadBranch: 'e/01' }, { state: 'done', fromBranch: 'e/01' }] as Partial<Ticket>[]) {
+        const merged = pending(1, { ...over, files: ['src/shared.ts'] })
+        expect(inWork(merged)).toBe(false)
+        expect(readyWave([merged, ticket(2, { files: ['src/shared.ts'] })])).toMatchObject({ ready: [{ num: 2 }], waiting: [] })
+      }
+    })
+
+    it('is not named by "Run wave", nor taken again by a resumed run, and its Epic has no Wave left', () => {
+      const merged = pending(1, { state: 'open', statusRaw: 'open' })
+      const run = (tickets: Ticket[]) => runWaveState({ epic: 'e', tickets, template: DEFAULT_ACTION_TEMPLATES.runWave, branch: 'main', resumable: [1] })
+      expect(run([merged])).toEqual({ enabled: false, reason: 'No ready wave' })
+      expect(run([{ ...merged, unreadBranch: 'e/01' }])).toEqual({ enabled: false, reason: 'No ready wave' })
+      expect(run([merged, ticket(2)])).toMatchObject({ enabled: true, tickets: [2] })
+      expect(step(initialCycle('e'), { type: 'start', tickets: [merged] }).effects).toEqual([{ kind: 'stopped', reason: 'no-ready-wave' }])
+    })
+
+    it('counts in the plan as any other Ticket: its dependant keeps the number of the Waves table', () => {
+      const tickets = (donePending: number | null) => [pending(1, { state: 'done', statusRaw: 'done', donePending }), ticket(2, blocked(1))]
+      expect(readyWaveNumber(tickets(null), 'e')).toBe(2)
+      expect(readyWaveNumber(tickets(41), 'e')).toBe(2)
     })
 
     it('a claimed Ticket without the mark still blocks', () => {
