@@ -362,7 +362,8 @@ reported its id yet keeps its comments under a placeholder; they move to its id 
 
 The comments are kept in the store of comments on quotes, in this window's localStorage, which lives in worfy's data
 folder: nothing is written into the repository. The comments that went are kept per Ticket, the newest 200, so they
-stay dim after a restart. The commit of a comment is the head of the scope it was made in: the work tree for the lines of
+stay dim after a restart. They and the heads read are kept per Machine too, since one folder at one path on two Machines
+has one Project id: a comment sent in a window on one Machine is not dim in a window on another. The commit of a comment is the head of the scope it was made in: the work tree for the lines of
 a file with uncommitted edits, HEAD for the other files of a worktree and for a branch, the commit of a Commit scope,
 the merge-base for the old side. Which files have uncommitted edits main reads once per list with
 `git diff --name-only --no-renames -z <head>` against the head the answer names (read only, as every read of this page), and gives each file of the answer of
@@ -382,6 +383,8 @@ Picking the lines is one hook, `useLinePick`, for this view and Review mode of a
 - `src/main/changes/scopes.ts` — `uncommitted` of each file (`listChanges`).
 - `src/renderer/changes/LineComment.tsx` — the popover and the boxes under the lines; `src/renderer/changes/Tray.tsx` —
   the tray; `src/renderer/changes/sent-lines.ts` — the comments that went.
+- `src/renderer/changes/ticket-key.ts` — the key the comments that went and the heads read are kept under; in a window on a
+  Linked machine it names that Machine.
 - `src/renderer/changes/DiffPane.tsx` — the gutter, the lines picked, the boxes under the lines, the scroll to a line.
 - `src/renderer/changes/open.ts` — the request that opens the view on a line; `src/renderer/session/QuotedPrompt.tsx` —
   the block of a comment in the chat.
