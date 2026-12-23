@@ -43,3 +43,45 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 - `src/main/agent/node-sessions.ts` — id Session на Node
 - `src/main/masking/store.ts` — `copyTable`, `pruneWithoutHistory`
 - `src/renderer/session/drafts.ts`
+
+## Итог
+
+Все три пути воспроизведены на Claude Code и на Codex через настоящие Orchestrators, NodeSessions, Layout store и registry:
+на прежнем коде 15 из 19 test-ов `test/contract/masking-next-session.test.ts` красные.
+
+Теперь новая Session Node начинает с полной таблицы последней Session этого Node. Прежний placeholder значит то же, новое
+значение получает свободный номер, «Send as is» отдаёт то, что человек видел в поле, и в сообщении из переданной очереди тоже.
+
+- **Как main находит таблицу.** В store появилась запись `node:<Project>/<Node>`: id последней Session с таблицей. Она
+  нужна Session без хода, id которой Node не хранит. Запись пишет `SessionMasker`; на Codex она переходит на id thread-а.
+  У Node, где ничего не маскировали, в store не пишется ничего.
+- **Почему копия всем, а не только при черновике.** Черновик знает только renderer, и чтобы main узнал о нём, нужен новый
+  канал и порядок «черновик сообщён раньше, чем Session сменилась», в том числе при выходе из worfy. Копия этого не требует.
+- **Session, которую продолжают после другой.** Autopilot взял новую Session на Wave, хода в ней не было, и Orchestrator
+  вернулся к прежнему разговору: тот забирает и замаскированное за это время. Свои номера он сохраняет, их видела модель.
+- **Другой Vendor или account** у Orchestrator-а — тот же Node, таблица переходит.
+- **Чистка** не трогает таблицу последней Session Node, пока Node на Canvas. Node удалён или в архиве — его черновиков нет,
+  и таблица живёт по transcript-у, как раньше. Project вне списка: таблица остаётся, черновики вернутся вместе с ним.
+- **Диск не принял запись.** Session работает, значения верны из памяти, копия пишется при следующем обращении, а Node до
+  этого называет прежнюю Session.
+- **Свежий Node, run расписания, другой Project, Session без Node** начинают с пустой таблицы.
+
+Цена:
+
+- **Session без черновика тоже начинает иначе**: номера идут дальше, первый email после `‹EMAIL_1›` будет `‹EMAIL_2›`.
+- **Значения живут дольше.** На Node Orchestrator-а, который не удаляют, — пока живёт Project, а не пока живёт transcript.
+  Раньше таблица уходила вместе с ним. Файл тот же, 0600, к модели и на Linked machine значения не идут.
+- **Файл растёт.** Копия есть у каждой Session, пока жив её transcript. Замер: 2000 значений и 100 Session — 9 MB, старт
+  Session 80 ms, вставка 26 ms; по 5 новых значений в 300 Session подряд — 10 MB и 70 ms. Дальше нужна одна таблица на Node:
+  в коде стоит `shortcut:`.
+
+Осталось: разговор, к которому вернулись, мог получить номер, пока шла Session после него, — только если Linked machine
+в это время прочла его историю и нашла новое значение. Тогда placeholder черновика с тем же номером покажет значение этого
+разговора. Поле и модель при этом согласны, человек видит его до отправки.
+
+Вне «Где в коде»: `src/main/agent/session/masking.ts`, `session/registry.ts`, `session-settings.ts` (Node в `SessionLaunch`),
+`app-registry.ts`, `src/shared/masking/placeholders.ts`, фраза в `docs/features/sessions.md`. `session.ts` и `drafts.ts` не
+изменены. В `test/contract/node-sessions.test.ts` три ожидания launch-а называют Node.
+
+gate fast не запускался: полный run делает CI. Настоящие Claude Code и Codex, собранное приложение и Windows локально не
+проверялись; поле ввода с новой Session — по коду (`agent.maskingInput` спрашивается заново на каждый id Session).

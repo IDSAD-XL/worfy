@@ -50,8 +50,8 @@ let scratch: string
 let repo: string
 /** The app-servers started so far: each new thread has an id of its own. */
 let threads: number
-let registries: SessionRegistry[] = []
-let children: ChildProcess[] = []
+const registries: SessionRegistry[] = []
+const children: ChildProcess[] = []
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-masking-next-')))
