@@ -134,8 +134,8 @@ Code: `src/main/agent/node-sessions.ts:783-787` · key lines: 786
 
 ## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` — exit 0; на прежнем коде — exit 1, красные 8 из 9 (девятый — Interrupt самого worfy — и должен был остаться зелёным). Test-ы второго круга на коде первого — красные 14.
-- 21 mutant правил этого PR — все красные.
+- `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` — exit 0; на прежнем коде — exit 1, красные 8 из 9 (девятый — Interrupt самого worfy — и должен был остаться зелёным). Test-ы второго круга на коде первого — красные 16.
+- 33 mutant-а правил этого PR — красные 32. Последний (`event.tasks.length < this.tasks` заменено на `true`) ничего не меняет: без задач Session остаётся, только когда их число уменьшилось.
 - `pnpm lint` и `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя

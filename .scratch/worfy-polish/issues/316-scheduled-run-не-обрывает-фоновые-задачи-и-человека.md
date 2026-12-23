@@ -31,17 +31,17 @@ Run по расписанию кончается на первом `result` аг
 ## Готово, когда
 
 - [ ] Contract test на каждый из трёх путей на Claude Code, на Codex — там, где он даёт те же события; красные до правки.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] Задача, которая не кончается, упирается в предел 2 часа; test.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] Interrupt самого worfy по пределу времени ведёт себя, как сейчас.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts --repeats 9` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] Run без фоновых задач и без человека кончается, как сейчас: Session закрыта, чистый worktree удалён.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] Mutant-ы красные, по одному на каждый путь.
-  - evidence: test-run pass · 11 mutants of run.ts, each: `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts` exit 1 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · 33 mutants of run.ts, store.ts and node-sessions.ts, 32 red and one equivalent (exit 0): `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts` exit 1 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] `docs/features/schedules.md` описывает все три случая.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 60e6ef5955e9acdde713a0cb9f8bec704ece98fc
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -79,5 +79,9 @@ Run по расписанию кончается на первом `result` аг
 
 Не менялось: по пределу 2 часа Session закрывается, и сообщение, которое в этот момент ждёт в очереди, уходит вместе с
 ней. `src/main/agent/session.ts` не тронут: взяты готовые `handOverQueue` и `adoptQueue`. ADR-0118 получил Amendment к пункту 8.
+
+Осталось: запрос из park снят раньше ответа, а ход потом упал — run кончается Error, и Attention item «waits for your
+answer» остаётся открытым до следующего события Schedule-а или пока человек его не закроет. То же было и раньше, когда ход
+падал с запросом в park.
 
 gate fast не запускался: полный run делает CI.
