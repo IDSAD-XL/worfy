@@ -24,13 +24,40 @@ tell which Profile … has: spawn …/node ENOENT». «Remove from list» уби
 ## Готово, когда
 
 - [ ] Contract test: папка перенесена, Profile и его запись в registry удалены, папку на новом месте можно подключить под прежним именем. Красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts test/contract/projects.test.ts test/unit/remove-project.test.tsx --repeats 9` exit 0 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
 - [ ] Два Profile-а, у которых есть этот путь, или ни одного — отказ с причиной, ничего не удалено.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts test/contract/projects.test.ts test/unit/remove-project.test.tsx --repeats 9` exit 0 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
 - [ ] Silent mode: файлы Workflow folder остаются на диске или в Trash по тем же правилам, что сейчас; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/projects-remove.test.ts test/contract/projects.test.ts test/unit/remove-project.test.tsx --repeats 9` exit 0 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
 - [ ] Mutant-ы красные, один из них — чужой Profile.
+  - evidence: test-run pass · `node mutants.mjs` 17 mutants, each run of the tests exit 1 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
 - [ ] `docs/features/projects.md` описывает случай.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/projects/remove.ts` — `removalPreview`, `registeredRepos`
 - `harness/bin/project-connect` — «the name is taken»
+
+## Итог
+
+На прежнем `src/main/projects/remove.ts` 12 из 14 новых contract test-ов красные, с тем самым `spawn node ENOENT`.
+
+- **Поиск Profile-а.** Папки нет — worfy берёт записи gate registry и ищет путь по правилам `bin/profile`: ближайшая запись
+  самой папки или выше неё, иначе Profile над несколькими репозиториями, чья это общая папка. Это новый модуль
+  `src/main/projects/missing-folder.ts`.
+- **Сравнение путей.** Ссылки в уцелевшей части пути раскрываются. Регистр букв не важен, только если его не различает папка,
+  где лежала пропавшая; на Windows он не важен никогда.
+- **Отказы.** Ни одного Profile-а, несколько, registry не читается, папки Profile-а в Harness-е нет: причина и что делать, ничего
+  не удалено. Одинокий репозиторий внутри пропавшей папки — чужой Project, его Profile не берётся.
+- **Подтверждение.** Окно передаёт в main то, что показало: имя Profile-а и была ли папка. Если папка вернулась или пропала
+  после открытия диалога либо Profile теперь другой, main отказывает и просит открыть диалог заново. Папку проверяют ещё раз
+  перед самым запуском `project-connect`, после закрытия Session-ов. Так теперь и для Project-а, чья папка на месте.
+- **Диалог** говорит, что папки нет и что неподключённый диск выглядит так же.
+- **Workflow folder.** Правила прежние: с Ticket-ами внутри — отказ, выбранная человеком папка остаётся.
+
+`harness/bin/project-connect` не менялся: после удаления имя свободно само.
+
+Не проверено: настоящий отключённый диск и собранное приложение; диск, который различает регистр букв, на этом Mac не
+проверялся, эту ветку того же test-а проходит Linux в CI. gate fast не запускался: полный run делает CI.
