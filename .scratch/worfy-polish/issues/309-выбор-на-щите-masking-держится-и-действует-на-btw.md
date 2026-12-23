@@ -30,16 +30,16 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 ## Готово, когда
 
 - [ ] Test-ы на каждый из трёх путей: уходит `override`, выбранный человеком; каждый красный на коде до правки.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · bf82bf0a04717c4976c73c2f0d78e4ec7f817140
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 44c9eae257bdc0b4b09b521cdbf21892cbd2b541
 - [ ] Уровень, категории и режим идут за черновиком в любую следующую Session того же Node; «Send as is» остаётся у Session, в чьей таблице есть значение; поле, где ничего нет, начинает по Project-у; другой Node выбора не получает. Сам черновик по-прежнему не содержит настоящих значений.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · bf82bf0a04717c4976c73c2f0d78e4ec7f817140
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 44c9eae257bdc0b4b09b521cdbf21892cbd2b541
   - Было «выбор одной Session не попадает в другую» (уточнил Orchestrator, 2026-12-23): текст, написанный под «Secrets + contacts», уходил бы в новой Session по уровню Project-а.
 - [ ] Значения щита в `agent.sideQuestion` от Linked machine отклоняются, test.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · bf82bf0a04717c4976c73c2f0d78e4ec7f817140
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 44c9eae257bdc0b4b09b521cdbf21892cbd2b541
 - [ ] Mutant-ы красные: выбор не восстановлен; снят чужой выбор; `/btw` без выбора; запрет для Linked machine убран.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · bf82bf0a04717c4976c73c2f0d78e4ec7f817140
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input-field.test.tsx test/unit/session-side-question.test.tsx test/unit/message-drafts.test.tsx test/contract/masking-link.test.ts test/contract/agent-side-question.test.ts --repeats 9` exit 0 · mac - · 44c9eae257bdc0b4b09b521cdbf21892cbd2b541
 - [ ] `docs/features/masking.md` и страница о `/btw` обновлены.
-  - evidence: commit pass · worfy-polish/309: the level goes with the draft, Send as is stays with its Session · - - · bf82bf0a04717c4976c73c2f0d78e4ec7f817140
+  - evidence: commit pass · worfy-polish/309: a send that fails never opens what stands in the field · - - · 44c9eae257bdc0b4b09b521cdbf21892cbd2b541
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

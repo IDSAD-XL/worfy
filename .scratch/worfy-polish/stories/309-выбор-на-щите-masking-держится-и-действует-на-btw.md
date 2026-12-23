@@ -38,7 +38,7 @@ function store(key: string): void {
 
 ## 3. Уровень — черновика, «Send as is» — Session
 
-Code: `src/renderer/session/composer/masking-input.ts:182-189` · key lines: 183, 188, 189
+Code: `src/renderer/session/composer/masking-input.ts:244-251` · key lines: 245, 250, 251
 
 ```ts
   /** The placeholders sent as is, when they are of this Session: one of another table may stand for another value here. */
@@ -59,12 +59,12 @@ Code: `src/renderer/session/composer/masking-input.ts:182-189` · key lines: 183
 
 ## 4. Новая Session перенимает уровень вместе с текстом
 
-Code: `src/renderer/session/composer/masking-input.ts:195-204` · key lines: 196, 199, 200, 202
+Code: `src/renderer/session/composer/masking-input.ts:275-284` · key lines: 276, 280, 281, 283
 
 ```ts
-  useLayoutEffect(() => {
-    const written = wasEmpty.current && !empty
+    const written = wasEmpty.current && !empty && !comingBack.current
     wasEmpty.current = empty
+    if (!empty) comingBack.current = false
     if (empty || sessionId === null || stored?.override === undefined) return
     if (written && !levelHere) setStored({ ...stored, override: undefined })
     else if (stored.levelOf === null || (!levelHere && takenFor.current !== sessionId)) {
@@ -82,7 +82,7 @@ Code: `src/renderer/session/composer/masking-input.ts:195-204` · key lines: 196
 
 ## 5. Отправка забирает выбор сразу
 
-Code: `src/renderer/session/composer/masking-input.ts:243-262` · key lines: 244, 251, 254, 257
+Code: `src/renderer/session/composer/masking-input.ts:323-342` · key lines: 324, 329, 331, 334, 336
 
 ```ts
     take: () => {
@@ -90,30 +90,53 @@ Code: `src/renderer/session/composer/masking-input.ts:243-262` · key lines: 244
       setPreviewOf(null)
       return {
         choice: choice(),
-        giveBack: ({ text, files }) => {
+        giveBack: ({ text, files, stands }) => {
           if (text && preview) setPreviewOf(sessionId)
-          if (stored === null || !(text || files)) return
+          if (!text && !files) return
+          comingBack.current = files && !stands
+          const { here: hereNow, project: byProject } = latest.current
+          const standing = stands || (draft !== undefined && withFiles.has(draft))
           setStored((now) => {
-            // The level goes with what is back, whichever Session has the field by now.
-            const level = now?.override === undefined ? { override: override ?? undefined, levelOf: null } : { override: now.override, levelOf: now.levelOf }
+            const level = levelBack({ now, back: override ?? undefined, chosenIn: stored?.levelOf ?? here, text, standing, here: hereNow, project: byProject })
+            if (stored === null) return now === null ? null : { ...now, ...level }
             // Send as is chosen meanwhile in another Session than the one of these stays: one draft keeps one Session's.
-            const same = now === null || now.reveal.length === 0 || now.sessionId === stored.sessionId || now.conversation === stored.conversation
+            const same = now === null || now.reveal.length === 0 || sameSession(now, stored)
             return same ? { ...stored, ...level, reveal: [...new Set([...(now?.reveal ?? []), ...(text ? stored.reveal : [])])] } : { ...now, ...level }
           })
         },
       }
-    },
-  }
-}
 ```
 
-- Что делает: снимает выбор до ответа main; при отказе возвращает его тексту или файлам, не трогая выбранное за это время.
+- Что делает: снимает выбор до ответа main; при отказе возвращает его только вместе с текстом или файлом, который вернулся.
 - Почему здесь: файл назван в «Где в коде»; прежний `reset()` после ответа не мог отличить ушедший выбор от нового.
 - Без него: уровень для следующего сообщения снимался бы вместе с прежним.
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
-- Риски и пробелы test-ов: если в поле уже новый текст, а вернулся файл, уровень файла действует и на этот текст.
+- Риски и пробелы test-ов: файл виден только своему полю; файл другого поля того же черновика учтён через `withFiles`, на это есть test.
 
-## 6. main принимает выбор вопроса и отказывает Linked machine
+## 6. Возврат не ослабляет то, что уже в поле
+
+Code: `src/renderer/session/composer/masking-input.ts:189-198` · key lines: 191, 192, 193, 196, 198
+
+```ts
+  const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
+  if (standing) {
+    const override = hidingBoth(chosen.override, back, project)
+    return override === chosen.override ? chosen : { override, levelOf: null }
+  }
+  // Chosen meanwhile in the empty field, and for a Session that still has it.
+  if (chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))) return chosen
+  // A text takes its level to whichever Session has the draft; files alone leave it with the one it was chosen in.
+  return { override: back, levelOf: text ? null : chosenIn }
+}
+```
+
+- Что делает: если в поле что-то стоит, берёт уровень, который скрывает всё, что скрыл бы любой из двух; иначе возвращает уровень ушедшего.
+- Почему здесь: функция стоит рядом с `useInputMasking`, которую Ticket называет в «Где в коде»; review показал, что возврат уровня Off открывал уже набранный email.
+- Без него: файл, отправленный при Off, вернулся бы после отказа, и следующий Enter отправил бы email открытым.
+- Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
+- Риски и пробелы test-ов: уровень, выбранный в пустом поле за время отправки, важнее вернувшегося, даже если он слабее: его видно на щите.
+
+## 7. main принимает выбор вопроса и отказывает Linked machine
 
 Code: `src/main/ipc/agent.ts:369-374` · key lines: 372, 373
 
@@ -132,7 +155,7 @@ Code: `src/main/ipc/agent.ts:369-374` · key lines: 372, 373
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: окно Linked machine щита не имеет; отказ проверен вызовом канала через link adapter.
 
-## 7. «Send as is» открывается только агенту
+## 8. «Send as is» открывается только агенту
 
 Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 
@@ -150,29 +173,33 @@ Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
 - Риски и пробелы test-ов: что модель видит placeholder без пояснения, если `/btw` идёт раньше первого сообщения, было и до этого PR.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Поле Session Node на Canvas щита не имеет и отправляет как раньше.
 - Vendor Orchestrator-а в `SessionView.tsx`: это Ticket 310.
 - Preview для `/btw` по-прежнему показывает текст поля вместе с командой.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- Новые test-ы на прежнем коде — exit 1, красных 12, и ещё 6 для правила об уровне; на новом с `--repeats 9` — exit 0.
+- Новые test-ы на прежнем коде — exit 1, красных 12, ещё 6 для правила об уровне и 13 для замечаний review; на новом с `--repeats 9` — exit 0.
 - 98 файлов test-ов затронутых модулей и тех, кто ими пользуется, — exit 0.
-- 27 mutant-ов этого шага красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
+- 45 mutant-ов красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему выбор снимается до ответа main, а не после успешной отправки?
 Ответ: иначе всё выбранное за время отправки неотличимо от ушедшего и снялось бы вместе с ним; при отказе выбор возвращается.
-Строки: `src/renderer/session/composer/masking-input.ts:243-262`
+Строки: `src/renderer/session/composer/masking-input.ts:323-342`
 
 ### 2. Черновик перешёл к другой Session. Почему уровень идёт за ним, а «Send as is» нет?
 Ответ: без уровня текст ушёл бы менее скрытым, чем его писали; placeholder же в другой таблице под тем же номером может значить другое.
-Строки: `src/renderer/session/composer/masking-input.ts:182-189`
+Строки: `src/renderer/session/composer/masking-input.ts:244-251`
 
-### 3. Почему значения для `/btw` открываются с уровнем Off?
+### 3. Сообщение с файлом ушло при Off, человек набрал email, пришёл отказ. По какому уровню уйдёт следующее сообщение?
+Ответ: по уровню Project-а, если он скрывает больше: возврат берёт всё, что скрыл бы любой из двух уровней.
+Строки: `src/renderer/session/composer/masking-input.ts:189-198`
+
+### 4. Почему значения для `/btw` открываются с уровнем Off?
 Ответ: вопрос к этому месту уже замаскирован по выбору; уровень Off здесь лишь не даёт добавить строку для модели, которая нужна первому сообщению.
 Строки: `src/main/agent/session.ts:875-879`
