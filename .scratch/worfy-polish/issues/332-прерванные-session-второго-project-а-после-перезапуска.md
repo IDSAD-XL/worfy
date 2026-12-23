@@ -33,14 +33,19 @@ Source: чтение хранения и восстановления Session н
 
 - [ ] Test: два Project-а, в B пишут, пока продолжается A, — записи B решены верно, очередь цела; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts test/unit/live-sessions.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
 - [ ] Test: crash после первой из трёх Session одного Project-а — следующий старт решает остальные две, первую не повторяет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
 - [ ] Test: Run Autopilot-а продолжается одновременно с восстановлением Session другого Project-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
 - [ ] Test: сообщение только с картинкой не уходит пустым, notice прежний; красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts --repeats 9` exit 0 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/continuity-order.test.ts test/contract/app-orchestrators-pause.test.ts test/unit/live-sessions.test.ts test/contract/update-wave-boundary.test.ts test/unit/continuity-rules.test.ts --repeats 9` exit 0 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
 - [ ] `docs/features/sessions.md` и страница о продолжении после перезапуска обновлены. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutants.py` 17 mutants, each run of the tests exit 1 · mac - · d14ba822223c14e73e29ee420f5dabd520b61928
+  - evidence: test-run pass · `python3 mutants.py` 48 mutants, each run of the tests exit 1 · mac - · f2b2f902b6bc5097c8d7787b015461268feed495
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -57,21 +62,30 @@ Source: чтение хранения и восстановления Session н
   важно, кто начал первым: человек, Run Autopilot-а или сами окна. `Continuity.run` берёт записи всех Project-ов до
   первого продолжения.
 - **Запись без решения остаётся в файле** рядом с записями нового запуска. Продолженная Session уходит из файла сразу
-  (`release`). Session с chip-ом уходит со следующей записью файла (`decided`), как и раньше. Продолжение считается в cap
-  до старта Session: старт, который роняет worfy, не повторяется без конца.
-- **Node работает раньше своей очереди.** В файле остаётся одна запись: её turn или оборванный, старые сообщения перед новыми
-  (`withUndecided`). Пока Orchestrator у Run-а, очередь ждёт отдельной записью.
-- **Слова о прерванном turn-е.** Orchestrator, turn которого не прерывался, их не получает. Если до его очереди человек начал новый
-  разговор или Orchestrator взял Run, сообщения тоже нет: очередь возвращается удержанной, при Run-е — после него.
+  (`release`). Продолжение считается в cap до старта Session: старт, который роняет worfy, не повторяется без конца. Старт,
+  в котором Session отказала, из счёта убирается (`notContinued`).
+- **Chip «Interrupted by restart» переживает перезапуски.** Запись Session Node с chip-ом, с любой причиной, лежит в файле, пока
+  Continue не отдал сообщение и очередь или человек не возобновил Session из History. Об этом говорит сам Session Node
+  (`restartSettled` в `node-sessions.ts`), сразу, поэтому очередь не удваивается. Если Session взяла сообщение, но не очередь,
+  в файле остаётся одна очередь. Каждый старт решает по такой записи заново: отказавшая Session пробует снова в пределах часа.
+- **В Session писали после старта.** Она не получает «продолжай с места остановки», какой бы ни была оборванная команда:
+  возвращается только очередь, удержанная, со строкой о причине (`WORKED_REASON`). Вопрос задаётся дважды, до чтения transcript-а и
+  перед самым стартом. Оборванный turn такой Session уходит и из файла, так что crash его не вернёт.
+- **Node работает раньше своей очереди.** В файле остаётся одна запись, старые сообщения перед новыми (`withUndecided`).
+  Пока Orchestrator у Run-а, очередь ждёт отдельной записью.
+- **Orchestrator на другой session** (новый разговор, Run) сообщения не получает: очередь возвращается удержанной, при
+  Run-е — после него.
 - **Сообщение только с картинкой** не отправляется (`deliverRestart`), notice о картинке прежний. `session.ts` не менялся.
 
-Уточнена фраза `docs/features/sessions.md` о Session Node, запущенном руками до решения. Она обещала «без сообщения» всегда, а
-код и раньше отправлял его, если правила разрешают продолжить. Отдельной страницы о продолжении после перезапуска нет, это
-раздел «After a restart» в `sessions.md`; обновлена и строка о файле в `storage-and-diagnostics.md`.
+Отдельной страницы о продолжении после перезапуска нет, это раздел «After a restart» в `sessions.md`; обновлена и строка о
+файле в `storage-and-diagnostics.md`. Кроме файлов из «Где в коде» изменены `node-sessions.ts` и `app-node-sessions.ts`: только
+они знают, когда Continue отдал то, что держит chip.
 
-Осталось как было: chip «Interrupted by restart» без нажатого Continue теряется при втором перезапуске, если в Project-е
-что-то записало файл (комментарий `shortcut` в `continuity.ts`).
+Осталось как было: Orchestrator с очередью, который не открылся, при следующем старте получает очередь без сообщения (решение
+тикета 183). Без очереди его запись теперь остаётся целой.
 
-Три test-а probe-а были красными на прежнем коде: очередь B, лишнее «worfy restarted», пустое сообщение. 17 mutant-ов, все
-красные; два сначала выжили, test-ы дополнены. gate fast не запускался: полный run делает CI. Настоящий crash приложения и
-Windows здесь не проверялись.
+Test «a Run took the Orchestrator…» зависал примерно раз на 300 повторов. Причина была в test-е: последняя запись файла от
+прошлого повтора попадала в папку следующего и стирала его запись. Теперь test закрывает watcher в порядке приложения и ждёт
+начатую запись; 2440 повторов прошли.
+
+gate fast не запускался: полный run делает CI. Настоящий crash приложения и Windows здесь не проверялись.
