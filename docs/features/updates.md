@@ -102,13 +102,14 @@ tries again as "Restart when idle" does, and the end of the 3 hours shows "worfy
 something works again, it is the work that holds the restart, and the end names the Wave. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
 the 3 hours, without a second message. When the install of that build failed (the swap was refused and the old copy
 started again, with the toast "worfy was not updated to <version>: <reason>"), the wait ends at once: worfy does not
-try again by itself. Turning the switch off, the build going (installed, set aside or replaced by a newer one) and the
+try again by itself. Turning the switch off ends the wait: turned on again, it begins anew. That, the build going (installed, set aside or replaced by a newer one) and the
 end of the 3 hours drop only the "Restart when idle" the wait itself asked for. A "Restart when idle" the owner pressed,
 before the build was ready or during the wait, stays and restarts at the next quiet. "Restart now" pressed during the
 wait restarts as always, and counts as the restart at a Wave boundary: the Orchestrators told get their continue after
-it. When it is refused, the wait asks for its restart again. The cancel of the owner is final: nothing asks again, and the end of the 3
+it. When it is refused, the wait asks for its restart again, unless all is quiet and the reason does not pass by itself: that one was just told, and the end of the 3
+hours tells it again. The cancel of the owner is final: nothing asks again, and the end of the 3
 hours says "worfy did not restart: "Restart when idle" was cancelled", unless the Wave still runs then. When the next Update
-becomes ready before the restart and before the end of the 3 hours, the wait begins anew for that one, and the Projects told for the one before
+becomes ready before the restart and before the end of the 3 hours, the wait goes on for that one with the rest of the 3 hours, counted from the first message, and the Projects told for the one before
 get their continue after its restart too, though their Waves have ended. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue

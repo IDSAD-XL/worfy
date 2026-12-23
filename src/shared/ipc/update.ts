@@ -123,7 +123,8 @@ export const updateStateSchema = z.object({
     .catch(undefined),
   /**
    * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
-   * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
+   * Update the Orchestrators were told to finish their Wave for, when (`at`; the first message, when Projects told for the
+   * build before are in it), and the Projects told with the Epic each
    * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),
    * or `failed`: an install of this build failed, or the Wave ended and the restart was refused (worfy-polish ticket
    * 335), and another toast tells it. Null while no Update waited

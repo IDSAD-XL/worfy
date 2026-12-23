@@ -70,7 +70,7 @@ Code: `src/main/update/restart.ts:740-749` · key lines: 741, 746, 747
 
 ## 4. Отказ нажатия не отменяет ожидание границы
 
-Code: `src/main/update/wave-boundary.ts:220-229` · key lines: 221
+Code: `src/main/update/wave-boundary.ts:237-246` · key lines: 238
 
 ```ts
   private arm(): void {
@@ -85,36 +85,41 @@ Code: `src/main/update/wave-boundary.ts:220-229` · key lines: 221
   }
 ```
 
-- Что делает: ставит ожидание границы, если человек его не отменил и другого нет. Вызывается в начале ожидания и ещё раз, когда «Restart now» получил отказ: нажатие снимает любое ожидание.
+- Что делает: ставит ожидание границы, если человек его не отменил и другого нет. Вызывается в начале ожидания и ещё раз, когда «Restart now» получил отказ: нажатие снимает любое ожидание. Отказ в полной тишине по причине, которая сама не пройдёт, ожидания не возвращает.
 - Почему здесь: только граница знает, что Orchestrator-ам уже сказано не начинать Wave и что они ждут этого перезапуска.
 - Без него: одно нажатие без сети оставляло Orchestrator-ов стоять, и никто об этом не говорил.
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
-- Риски и пробелы test-ов: отказ нажатия в полной тишине по причине, которая сама не пройдёт, виден дважды.
+- Риски и пробелы test-ов: после такого отказа в тишине worfy до конца 3 часов сама не пробует, даже если причину устранили.
 
 ## 5. Projects прежнего Update
 
-Code: `src/main/update/wave-boundary.ts:183-186` · key lines: 186
+Code: `src/main/update/wave-boundary.ts:196-204` · key lines: 202, 203
 
 ```ts
   private async begin(ready: { sha: string; version: string }): Promise<void> {
-    const at = this.now()
+    this.cancelled = false
+    this.refused = null
+    const now = this.now().getTime()
     const file = this.options.stateFile()
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: state.waveBoundary?.expired === false ? state.waveBoundary.projects : [], expired: false } }), file)
+    const before = readUpdateState(file).waveBoundary
+    const carried = before !== null && !before.expired && before.projects.length > 0 && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > now
+    const [at, told] = carried ? [Date.parse(before.at), before.projects] : [now, []]
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: new Date(at).toISOString(), projects: told, expired: false } }), file)
 ```
 
-- Что делает: запись для новой сборки начинается со списка прежней, если её ожидание не кончилось.
+- Что делает: запись для новой сборки начинается со списка прежней, если с первого сообщения не прошло 3 часа. Время первого сообщения остаётся, и новая сборка ждёт остаток.
 - Почему здесь: `restart.json` берёт список из этой записи, а «continue» после старта — из `restart.json`.
 - Без него: Orchestrator, закончивший Wave ради A, после перезапуска в B стоял бы без «continue».
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
-- Риски и пробелы test-ов: после конца 3 часов список не переходит; об этом конце человеку сказал toast.
+- Риски и пробелы test-ов: сборка, готовая к концу 3 часов, ждёт недолго; потом о Wave говорит toast.
 
 ## 6. Конец 3 часов говорит правду
 
-Code: `src/main/update/wave-boundary.ts:236-246` · key lines: 237, 238, 244
+Code: `src/main/update/wave-boundary.ts:253-263` · key lines: 254, 255, 261
 
 ```ts
   private expire(sha: string): void {
-    const refusal = this.options.refusal?.() ?? null
+    const refusal = this.refused ?? this.options.refusal?.() ?? null
     const waveEnded = refusal !== null || this.options.quiet?.() === true
     this.cancelOurs()
     const end = waveEnded ? { expired: true, failed: true } : { expired: true }

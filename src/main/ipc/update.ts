@@ -126,7 +126,7 @@ export class UpdateService {
     // The owner's press: a wish of "Restart when idle" is not the Wave boundary's any more (worfy-dev-speed ticket 07).
     waveBoundary?.ownerAsked(when)
     const answer = await restarts.restart(when)
-    if (when === 'now' && answer.outcome === 'refused') waveBoundary?.pressRefused()
+    if (when === 'now' && answer.outcome === 'refused') waveBoundary?.pressRefused(answer)
     return answer
   }
 

@@ -19,7 +19,7 @@
 // A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
 // rest of the limit, without a second message; one whose install of that build failed (the helper started the old
 // copy again) ends the wait instead (`failed`), so the helper does not run again at the first quiet. The setting turned
-// off, the build going and the end of the limit drop only a wish the wait armed itself: a "Restart when idle" the owner
+// off (the record of the wait goes too), the build going and the end of the limit drop only a wish the wait armed itself: a "Restart when idle" the owner
 // pressed stays (ownerAsked).
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -102,6 +102,8 @@ export class WaveBoundary {
   private cancelled = false
   /** A refused "Restart now" dropped the wish: the next look asks for it again. */
   private again = false
+  /** Why the owner's last press, "Restart now", was refused in a quiet for good: the wish that went with it is not asked for again. */
+  private refused: string | null = null
   private checking: Promise<void> = Promise.resolve()
   private stopped = false
 
@@ -116,13 +118,21 @@ export class WaveBoundary {
 
   /** The owner pressed a restart button (UpdateService.restart): a wish of "Restart when idle" is the owner's from now on. */
   ownerAsked(when: 'now' | 'idle' | 'cancel'): void {
+    this.refused = null
     if (when === 'now') return
     this.ours = false
     this.cancelled = when === 'cancel'
   }
 
-  /** "Restart now" was refused, and the wish went with that press. The Orchestrators told still wait for this restart: it is asked for again. */
-  pressRefused(): void {
+  /**
+   * "Restart now" was refused, and the wish went with that press. The Orchestrators told still wait for this restart: it
+   * is asked for again, unless all is quiet and the refusal does not pass by itself. That one would only come twice.
+   */
+  pressRefused({ reason, temporary }: Extract<RestartAnswer, { outcome: 'refused' }>): void {
+    if (temporary !== true && this.options.quiet?.() === true) {
+      this.refused = reason
+      return
+    }
     this.again = true
     void this.check()
   }
@@ -140,6 +150,8 @@ export class WaveBoundary {
     if (this.stopped) return
     if (!this.options.enabled()) {
       this.drop()
+      // The consent is gone, and the wait with it: the next one, whenever that is, takes over no Project from it.
+      if (readUpdateState(this.options.stateFile()).waveBoundary?.expired === false) changeUpdateState((state) => ({ ...state, waveBoundary: null }), this.options.stateFile())
       return
     }
     const state = readUpdateState(this.options.stateFile())
@@ -177,13 +189,19 @@ export class WaveBoundary {
   /**
    * The record first, then the message to each Orchestrator with an Epic in work, each Project added once its message
    * went (a crash in between sends no second message), then the wish of "Restart when idle". The Projects told for the
-   * Update before this one stay in the record while its wait was not over: their Waves may have ended, and they stand
-   * still until the continuation after the restart.
+   * Update before this one stay in the record until the 3 h of that message are over: their Waves may have ended, and
+   * they stand still until the continuation after the restart. The record keeps the time of that first message, and the
+   * wait its limit, so a chain of Updates keeps no Project longer.
    */
   private async begin(ready: { sha: string; version: string }): Promise<void> {
-    const at = this.now()
+    this.cancelled = false
+    this.refused = null
+    const now = this.now().getTime()
     const file = this.options.stateFile()
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: state.waveBoundary?.expired === false ? state.waveBoundary.projects : [], expired: false } }), file)
+    const before = readUpdateState(file).waveBoundary
+    const carried = before !== null && !before.expired && before.projects.length > 0 && Date.parse(before.at) + WAVE_BOUNDARY_LIMIT_MS > now
+    const [at, told] = carried ? [Date.parse(before.at), before.projects] : [now, []]
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: new Date(at).toISOString(), projects: told, expired: false } }), file)
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
@@ -193,12 +211,12 @@ export class WaveBoundary {
         continue
       }
       changeUpdateState(
-        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects.filter((told) => told.projectId !== project.projectId), project] } } : state),
+        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects.filter((each) => each.projectId !== project.projectId), project] } } : state),
         file,
       )
     }
     this.options.onChange?.()
-    this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
+    this.wait(ready.sha, at + WAVE_BOUNDARY_LIMIT_MS - now)
   }
 
   /** Keeps a wish of "Restart when idle" for `sha`, at most `ms`; then expire. One the owner pressed already is left the owner's. */
@@ -213,7 +231,6 @@ export class WaveBoundary {
       this.expire(sha)
     }, ms)
     this.waiting = { sha, cancel }
-    this.cancelled = false
     this.arm()
   }
 
@@ -234,7 +251,7 @@ export class WaveBoundary {
    * idle" of the owner still waits: that one restarts, or tells its own end.
    */
   private expire(sha: string): void {
-    const refusal = this.options.refusal?.() ?? null
+    const refusal = this.refused ?? this.options.refusal?.() ?? null
     const waveEnded = refusal !== null || this.options.quiet?.() === true
     this.cancelOurs()
     const end = waveEnded ? { expired: true, failed: true } : { expired: true }
