@@ -163,6 +163,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   /** The reads of the list after «On in» or «Accounts», counted: an older answer never replaces a newer one. */
   const rereads = useRef(0)
   const [statuses, setStatuses] = useState<Record<string, IntegrationStatus>>({})
+  /** The Integrations at «Sign-in needed» with something of a sign-in kept: what Sign out erases (worfy-polish ticket 330). */
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
   const [tools, setTools] = useState<Record<string, ToolsAnswer>>({})
   const [machineItems, setMachineItems] = useState<MachineIntegration[]>([])
   const [failure, setFailure] = useState<string>()
@@ -198,6 +200,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
       setAccounts(list.value.accounts ?? [])
       const known = Object.fromEntries(status.value.statuses.map((each) => [each.id, each.status]))
       setStatuses(known)
+      setKept(new Set(status.value.statuses.flatMap((each) => (each.kept === true ? [each.id] : []))))
       // The Machine's view (used in N Projects) is local: a Linked machine's window does without it.
       if (!remote) {
         const all = await invoke('integrations.machine')
@@ -271,6 +274,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     const result = await invoke('integrations.signOut', { id })
     if (!result.ok) return setProblem(result.error)
     setStatuses((was) => ({ ...was, [id]: result.value.status }))
+    setKept((was) => new Set([...was].filter((each) => each !== id)))
     setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
   }
 
@@ -494,7 +498,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                         Re-sign in
                       </MenuItem>
                     ) : null}
-                    <MenuItem disabled={locked || remote || statuses[id]?.state === 'needs-sign-in'} onClick={() => void signOut(id)} testId="integration-sign-out">
+                    <MenuItem disabled={locked || remote || (statuses[id]?.state === 'needs-sign-in' && !kept.has(id))} onClick={() => void signOut(id)} testId="integration-sign-out">
                       Sign out
                     </MenuItem>
                     <MenuSeparator />

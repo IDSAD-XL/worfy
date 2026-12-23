@@ -149,8 +149,9 @@ Under «worfy integrations» each Integration of the Project has a row:
   Project of the Machine.
 
 **Sign out** deletes the Integration's tokens; for one that signs in through the service's page it first asks the
-service to revoke them, where the service has a revocation address, and clears the cookies of its sign-in window.
-Remove signs out first.
+service to revoke them, where the service has a revocation address, and clears the cookies of its sign-in window. It
+erases the client worfy is registered as too, so it stays active at `Sign-in needed` while anything of the sign-in is
+kept. Remove signs out first.
 
 #### From Claude Code
 
@@ -188,6 +189,9 @@ buttons still work on this Machine, and the sign-in window opens here.
   tells them apart.
 - A tool whose sign-in the service refused answers «Sign-in needed: <label>. Ask the user to sign in in worfy.», not
   silence. A refreshed access token needs no Restart of the Session.
+- A refresh the service failed to answer — a 5xx, «too many requests», a cut connection, a page with no token — is not a
+  refused sign-in: the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
+  later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
 - In the chip «MCP n/m» an Integration's row has its label and the source `worfy integration`; its Sign in opens worfy's
   sign-in window, never Claude Code's or Codex's. An Integration the Project turned on after the Session started stands
   in the group «Enabled in this Project after this Session started.» with Restart Session, which restarts the Session
@@ -247,7 +251,11 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   with PKCE, by the MCP SDK's client: it finds the service's sign-in server, registers worfy as a client once per
   Integration, and asks for the catalogue's scopes, or for those the server names when the catalogue has none. Each Integration's window has its own cookie partition, so a second
   account of one service does not pick up the first one's login. The redirect comes back to `127.0.0.1` and is caught by
-  the window, with no listening port. A sign-in not over in 10 minutes fails. The access token is refreshed inside the
+  the window, with no listening port. A sign-in not over in 10 minutes fails. A service may forget the client worfy
+  registered; its page then shows an error and never redirects back, at every sign-in. So a sign-in that ends without a
+  redirect — its window closed, or out of time — while no token of the Integration works throws that client away, and the
+  next Sign in registers another. A client typed in by a person, not registered by worfy, goes only with Sign out. With
+  tokens that still work, closing the window of a Re-sign in changes nothing. The access token is refreshed inside the
   connection, one refresh at a time, because both services tried rotate the refresh token: a second refresh with the
   old one would lose the sign-in.
 - **The catalogue is data in worfy's code.** worfy's own checked list is one file; the rows from Claude plugins are a
@@ -342,7 +350,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-store.test.ts` | The list without a secret, the secrets 0600 in a 0700 folder, the unique label, Remove with its secrets, the Project's field, nothing written outside worfy's data folder; the server names: given once, kept over Rename and Remove of others, a list from before names, a damaged list. |
 | `test/unit/integrations-auth-headers.test.ts` | The headers of Bearer, Basic and a header of its own, no token in an error. |
 | `test/contract/integrations-token-auth.test.ts` | The token checked with `initialize`: right, refused, a 403 with the service's text, two Integrations on one address, the `gh` account's token; a row from Claude plugins on a server without OAuth: the token field, a server that does not answer, Add keeping the way told. |
-| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
+| `test/contract/integrations-oauth.test.ts` | Discovery, one registration per Integration, PKCE and the resource, the system browser's loopback, a refresh without a Restart and one refresh for ten calls, a refresh the service failed to answer, a client the service forgot, Sign out; how a row from Claude plugins signs in: OAuth with a registration of clients, a token without one, «No sign-in» for a server that answers `initialize` without a token (JSON or an event stream, its session ended), a token for a web page, a JSON-RPC error or a redirect. |
 | `test/unit/integrations-oauth-redirect.test.ts` | The redirect of its own Integration and state, the window on the Integration's partition. |
 | `test/contract/web-policy.test.ts` | The sign-in window may go to the service's pages; new windows and permissions stay refused. |
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |

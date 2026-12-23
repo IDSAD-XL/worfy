@@ -410,6 +410,189 @@ describe('an expired access token, through the proxy', () => {
   })
 })
 
+// worfy-polish ticket 330: the token endpoint that fails says nothing about the sign-in. The access token has expired,
+// the refresh meets a failure — a 5xx, a cut connection, a page without a token — and the agent hears that the sign-in
+// could not be refreshed, never «Ask the user to sign in»; the next call refreshes and goes through.
+describe('a refresh the service failed to answer', () => {
+  /** Every refresh of this test's OAuth gets `failure` while `down.now`; the rest goes to the stub. */
+  function failing(failure: () => Promise<Response>, down: { now: boolean }): void {
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      clearPartition: async (partition) => void cleared.push(partition),
+      scopes: () => ['read', 'write'],
+      fetch: (input, init) => (down.now && String(input).endsWith('/token') ? failure() : fetch(input, init)),
+    })
+  }
+
+  it.each([
+    ['503', () => Promise.resolve(new Response('upstream unavailable', { status: 503 })), 'HTTP 503'],
+    ['429', () => Promise.resolve(new Response('slow down', { status: 429 })), 'HTTP 429'],
+    ['a cut connection', () => Promise.reject(new TypeError('fetch failed')), 'did not answer'],
+    ['a 200 without a token', () => Promise.resolve(new Response('<html>Back soon</html>', { status: 200 })), 'without a token'],
+    ['a 400 that says server_error', () => Promise.resolve(Response.json({ error: 'server_error' }, { status: 400 })), 'HTTP 400'],
+  ])('%s: the calls end with an error, not «Sign-in needed», and the next one goes through without a sign-in', async (_name, failure, says) => {
+    const down = { now: false }
+    failing(failure, down)
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme-client-a')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    const kept = secrets()
+
+    stub.expireAccessTokens()
+    down.now = true
+    const answers = await Promise.all(Array.from({ length: 5 }, () => whoami(client)))
+    for (const answer of answers) {
+      expect(answer.isError).toBe(true)
+      expect(textOf(answer)).toMatch(/^Acme — client A: the sign-in could not be refreshed/u)
+      expect(textOf(answer)).toContain(says)
+      expect(textOf(answer)).not.toContain('Sign-in needed')
+    }
+    expect(proxy.status(id)?.status).toEqual({ state: 'error', message: expect.stringContaining('could not be refreshed') as unknown })
+    // The sign-in is untouched, and a Session that starts now still gets the tools.
+    expect(secrets()).toEqual(kept)
+    expect((await (await session(id, 'acme-client-a')).listTools()).tools.map((tool) => tool.name)).toEqual(['whoami', 'careless'])
+
+    down.now = false
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    expect(proxy.status(id)?.status).toEqual({ state: 'signed-in' })
+    expect(windows).toEqual([partitionOf(id)])
+    // The connection was never the trouble: calls of other Sessions on it went on.
+    expect(stub.initializes()).toBe(1)
+  })
+
+  it('a connection that opens with an expired token meets the same: an error, and the next opening goes through', async () => {
+    const down = { now: false }
+    failing(() => Promise.resolve(new Response('', { status: 502 })), down)
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    stub.expireAccessTokens()
+    down.now = true
+    await expect(proxy.serviceToolsOf(id)).rejects.toThrow(/could not be refreshed/u)
+    expect(proxy.status(id)?.status.state).toBe('error')
+    down.now = false
+    expect((await proxy.serviceToolsOf(id)).map((tool) => tool.name)).toEqual(['whoami', 'careless'])
+  })
+
+  it('a token endpoint that refuses the client with 401 is «Sign-in needed»: the registered client goes, a typed one stays', async () => {
+    const down = { now: false }
+    failing(() => Promise.resolve(Response.json({ error: 'invalid_client' }, { status: 401 })), down)
+    for (const typed of [false, true]) {
+      down.now = false
+      const id = addOAuth(typed ? 'Typed' : 'Registered')
+      await oauth.signIn(id)
+      const { client_id } = JSON.parse(secrets()[`${id}:client`] ?? '{}') as { client_id: string }
+      if (typed) store.setSecret(id, 'client', JSON.stringify({ client_id }))
+      const client = await session(id, 'acme')
+      expect(textOf(await whoami(client))).toBe(`dataset ${client_id}`)
+      stub.expireAccessTokens()
+      down.now = true
+      expect(textOf(await whoami(client))).toBe(signInNeeded(typed ? 'Typed' : 'Registered'))
+      expect(proxy.status(id)?.status).toEqual({ state: 'needs-sign-in' })
+      expect({ client: store.hasSecret(id, 'client'), access: store.hasSecret(id, 'access'), refresh: store.hasSecret(id, 'refresh') }).toEqual({ client: typed, access: false, refresh: false })
+    }
+  })
+})
+
+// worfy-polish ticket 330: a service that dropped worfy's registration shows its own error page and never redirects back,
+// so the person closes the window. With no tokens that work, the client worfy registered goes with it.
+describe('a sign-in that ended without a redirect', () => {
+  /** A signed-in Integration whose refresh the service refused, so no token is left; its registration dropped too. */
+  async function forgotten(label: string): Promise<string> {
+    const id = addOAuth(label)
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    stub.expireAccessTokens()
+    stub.expireRefreshTokens()
+    expect(textOf(await whoami(client))).toBe(signInNeeded(label))
+    stub.registrations.splice(0)
+    return id
+  }
+
+  /** The service's page as a person meets it: a redirect ends the window, an error page they close by hand. */
+  const closedByHand: OpenWindow = ({ authorizationUrl }) => ({
+    outcome: (async () => {
+      const location = (await fetch(authorizationUrl, { redirect: 'manual' })).headers.get('location')
+      if (location === null) throw new Error('The sign-in window was closed before the sign-in finished.')
+      return { code: new URL(location).searchParams.get('code') ?? '' }
+    })(),
+    close: () => undefined,
+  })
+  /** A window the person closes at once, whatever the page. */
+  const cancelled: OpenWindow = () => ({ outcome: Promise.reject(new Error('The sign-in window was closed before the sign-in finished.')), close: () => undefined })
+  const withWindow = (openWindow: OpenWindow, timeoutMs?: number): IntegrationOAuth => new IntegrationOAuth({ store, openWindow, clearPartition: async () => undefined, scopes: () => ['read', 'write'], ...(timeoutMs === undefined ? {} : { timeoutMs }) })
+
+  it('closed by the person: the next Sign in registers a new client and signs in', async () => {
+    oauth = withWindow(closedByHand)
+    const id = await forgotten('Acme')
+    await expect(oauth.signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(store.hasSecret(id, 'client')).toBe(false)
+    expect(stub.registrations).toEqual([])
+    await oauth.signIn(id)
+    expect(stub.registrations).toHaveLength(1)
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+  })
+
+  it('out of time: the same', async () => {
+    const id = await forgotten('Acme')
+    await expect(withWindow(windowOpener(fakeElectron()), 50).signIn(id)).rejects.toThrow(/did not finish in 10 minutes/u)
+    expect(store.hasSecret(id, 'client')).toBe(false)
+    await oauth.signIn(id)
+    expect(stub.registrations).toHaveLength(1)
+  })
+
+  it('a client the person typed in stays, whatever the end', async () => {
+    const id = addOAuth('Acme')
+    const typed = JSON.stringify({ client_id: 'typed-client', client_secret: 'typed-secret-fake' })
+    store.setSecret(id, 'client', typed)
+    await expect(withWindow(closedByHand).signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    await expect(withWindow(windowOpener(fakeElectron()), 50).signIn(id)).rejects.toThrow(/did not finish/u)
+    expect(JSON.parse(secrets()[`${id}:client`] ?? '{}')).toMatchObject({ client_id: 'typed-client', client_secret: 'typed-secret-fake' })
+    expect(stub.registrations).toEqual([])
+  })
+
+  it('cancelled while the tokens work: neither the client nor a token is touched', async () => {
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const kept = secrets()
+    await expect(withWindow(cancelled).signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(secrets()).toEqual(kept)
+    expect(textOf(await whoami(await session(id, 'acme')))).toBe('dataset client-1')
+  })
+
+  it('cancelled while only the access token has expired: the refresh token still works, so nothing is touched', async () => {
+    const down = { now: false }
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: (request) => (down.now ? cancelled : windowOpener(fakeElectron()))(request),
+      clearPartition: async () => undefined,
+      scopes: () => ['read', 'write'],
+      fetch: (input, init) => (down.now && String(input).endsWith('/token') ? Promise.resolve(new Response('', { status: 503 })) : fetch(input, init)),
+    })
+    const id = addOAuth('Acme')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme')
+    await whoami(client)
+    const kept = secrets()
+    stub.expireAccessTokens()
+    down.now = true
+    expect((await whoami(client)).isError).toBe(true)
+    await expect(oauth.signIn(id)).rejects.toThrow(/the sign-in window was closed/iu)
+    expect(secrets()).toEqual(kept)
+    down.now = false
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+  })
+
+  it('a refusal the service redirected back with keeps the client: the service knows it', async () => {
+    const id = addOAuth('Acme')
+    pageRefuses = true
+    await expect(oauth.signIn(id)).rejects.toThrow(/access_denied/u)
+    expect(store.hasSecret(id, 'client')).toBe(true)
+  })
+})
+
 describe('the refresh lock', () => {
   /** A refresh request as the MCP SDK sends it, through the Integration's transport fetch. */
   async function refreshWith(id: string, refreshToken: string): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -647,6 +830,28 @@ describe('the channels of an OAuth Integration', () => {
     expect(Object.keys(secrets())).toEqual([])
     expect(cleared).toEqual([partitionOf(id)])
     expect(store.get(id)).toBeUndefined()
+  })
+
+  it('«Sign-in needed» with the registered client still kept says there is something to erase, and Sign out erases it (worfy-polish ticket 330)', async () => {
+    const id = addOAuth('Acme — client A')
+    const channel = call()
+    // Added and never signed in: nothing to erase.
+    const statusOf = async (): Promise<unknown> => ((await channel('integrations.status', { projectId: 'p1' })) as { statuses: unknown[] }).statuses[0]
+    const machineOf = async (): Promise<unknown> => ((await channel('integrations.machine', undefined)) as { items: unknown[] }).items[0]
+    await channel('integrations.setEnabled', { projectId: 'p1', id, enabled: true })
+    expect(await statusOf()).toEqual({ id, status: { state: 'needs-sign-in' } })
+    expect(await machineOf()).not.toHaveProperty('kept')
+    await channel('integrations.signIn', { projectId: 'p1', id })
+    const client = await session(id, 'acme-client-a')
+    stub.expireAccessTokens()
+    stub.expireRefreshTokens()
+    await whoami(client).catch(() => undefined)
+    expect(Object.keys(secrets())).toEqual([`${id}:client`])
+    expect(await statusOf()).toEqual({ id, status: { state: 'needs-sign-in' }, kept: true })
+    expect(await machineOf()).toMatchObject({ status: { state: 'needs-sign-in' }, kept: true })
+    await channel('integrations.signOut', { id })
+    expect(Object.keys(secrets())).toEqual([])
+    expect(await statusOf()).toEqual({ id, status: { state: 'needs-sign-in' } })
   })
 
   it('a new sign-in through the channel forgets the refusal the proxy remembered', async () => {

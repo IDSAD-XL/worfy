@@ -490,6 +490,26 @@ describe('Sign in with OAuth', () => {
     expect(asked('integrations.tools')).toContainEqual({ projectId: PROJECT.id, id: O.id })
   })
 
+  it.each([
+    ['something of the sign-in is still kept: Sign out is active and erases it', true],
+    ['nothing is kept: Sign out has nothing to do', undefined],
+  ])('«Sign-in needed», %s (worfy-polish ticket 330)', async (_name, kept) => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' } }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, kept }] } }
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await open()
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    const signOut = await screen.findByTestId('integration-sign-out')
+    expect(signOut.getAttribute('aria-disabled') === 'true').toBe(kept !== true)
+    if (kept !== true) return
+    fireEvent.click(signOut)
+    await flush()
+    expect(asked('integrations.signOut')).toEqual([{ id: O.id }])
+    // Erased: Sign out has nothing left to do.
+    fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+    expect((await screen.findByTestId('integration-sign-out')).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('a sign-in that fails shows why, and the row still offers Sign in', async () => {
     project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' } }])
     main.answers['integrations.signIn'] = { ok: false, error: 'Jira — client A: the service did not sign you in: access_denied' }

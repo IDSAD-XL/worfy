@@ -272,6 +272,12 @@ export class IntegrationStore {
     return this.secrets.get(secretKey(id, part))
   }
 
+  /** Whether anything of a sign-in of Integration `id` is kept — a secret or the sign-in itself: what Sign out erases. */
+  keepsSignIn(id: string): boolean {
+    const integration = this.existing(id)
+    return integration.signIn !== null || this.parts(integration).some((part) => this.hasSecret(id, part))
+  }
+
   /** Removes every secret of Integration `id` and keeps the Integration: Sign out (ticket 04). */
   deleteSecrets(id: string): void {
     for (const part of this.parts(this.existing(id))) this.secrets.delete(secretKey(id, part))

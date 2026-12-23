@@ -74,6 +74,18 @@ describe('Settings → Integrations', () => {
     expect(main.calls.find((call) => call.channel === 'integrations.signIn')?.input).toEqual({ projectId: 'alpha-0000000a', id: oauth.id })
   })
 
+  it.each([true, undefined])('Sign out at «Sign-in needed» is active only while something of the sign-in is kept: %s (worfy-polish ticket 330)', async (kept) => {
+    main.answers['integrations.machine'] = { ok: true, value: { items: [{ integration: oauth, status: { state: 'needs-sign-in' }, projects: [], kept }], dangling: [], setAside: null } }
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    render(<IntegrationsSection />)
+    await flush()
+    const signOut = screen.getByRole<HTMLButtonElement>('button', { name: 'Sign out' })
+    expect(signOut.disabled).toBe(kept !== true)
+    fireEvent.click(signOut)
+    await flush()
+    expect(main.calls.filter((call) => call.channel === 'integrations.signOut').map((call) => call.input)).toEqual(kept === true ? [{ id: oauth.id }] : [])
+  })
+
   it('an Integration added from a row of Claude plugins shows the server`s name, not its key (worfy-connector-catalogue ticket 03)', async () => {
     const row = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
     if (row?.server.kind !== 'http') throw new Error('the catalogue has no row of a plugin with several servers')

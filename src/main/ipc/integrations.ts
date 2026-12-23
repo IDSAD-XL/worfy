@@ -317,6 +317,11 @@ function statusOf(store: IntegrationStore, integration: Integration, errors: Rea
   return { state: 'signed-in' }
 }
 
+/** The mark of an Integration at «Sign-in needed» with something for Sign out to erase (keptField of the channels). */
+function keptOf(store: IntegrationStore, id: string, status: IntegrationStatus): { kept?: true } {
+  return status.state === 'needs-sign-in' && store.keepsSignIn(id) ? { kept: true } : {}
+}
+
 export function integrationsHandlers(options: IntegrationsHandlersOptions = {}): HandlerModule {
   const store = options.store ?? integrationStore
   const check = options.check ?? ((integration, headers) => checkSignIn(integration, headers))
@@ -434,7 +439,10 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const statuses = machine
         .list()
         .filter((integration) => projectEntryOf(integration, used) !== null)
-        .map((integration) => ({ id: integration.id, status: statusOf(machine, integration, errors) }))
+        .map((integration) => {
+          const status = statusOf(machine, integration, errors)
+          return { id: integration.id, status, ...keptOf(machine, integration.id, status) }
+        })
       return { statuses }
     }),
     defineHandler(integrationsSetOnIn, ({ projectId, id, onIn }) => {
@@ -553,15 +561,19 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const whole = machine.wholeList()
       const projects = projectsOf()
       const entries = projects.list().map((project) => ({ project, used: readProjectIntegrations(projects.dataDir(project.id)) }))
-      const items = integrations.map((integration) => ({
-        integration,
-        status: statusOf(machine, integration, errors),
-        // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
-        projects: entries.flatMap(({ project, used }) => {
-          const entry = projectEntryOf(integration, used)
-          return entry === null ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
-        }),
-      }))
+      const items = integrations.map((integration) => {
+        const status = statusOf(machine, integration, errors)
+        return {
+          integration,
+          status,
+          ...keptOf(machine, integration.id, status),
+          // An Integration «On in: all» is in every Project, on unless the Project turned it off (projectEntryOf).
+          projects: entries.flatMap(({ project, used }) => {
+            const entry = projectEntryOf(integration, used)
+            return entry === null ? [] : [{ id: project.id, name: project.name, enabled: entry.enabled }]
+          }),
+        }
+      })
       const dangling = (whole === null ? [] : entries).flatMap(({ project, used }) => {
         const count = used.filter((entry) => !integrations.some((integration) => integration.id === entry.id)).length
         return count === 0 ? [] : [{ projectId: project.id, name: project.name, count }]

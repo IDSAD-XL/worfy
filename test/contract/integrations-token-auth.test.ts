@@ -130,7 +130,7 @@ describe('integrations.setSecret checks the token with the service’s initializ
     expect(await setSecret(b, id, WRONG)).toEqual({ status: { state: 'needs-sign-in' } })
     expect(stub.log).toEqual([{ method: 'initialize', dataset: 'unauthorized' }])
     expect(b.store.get(id)?.signIn).toBeNull()
-    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' } }] })
+    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' }, kept: true }] })
   })
 
   it('a 403 with a text is an error with that text, and no token in it', async () => {
@@ -235,7 +235,7 @@ describe('a failure on the way is not a refusal of the token (review rounds 2 an
     expect(fresh.status.state).toBe('error')
     expect(b.store.get(id)?.signIn).toBeNull()
     expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: fresh.status }] })
-    expect(await status?.handle({ projectId: 'p1' }, { event: {} as never })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' } }] })
+    expect(await status?.handle({ projectId: 'p1' }, { event: {} as never })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' }, kept: true }] })
   })
 
   it('a 401 clears the sign-in', async () => {
@@ -526,7 +526,7 @@ describe('the secret variables of a stdio server', () => {
     const b = bench()
     const id = await addStdioWithToken(b)
     expect(await setSecret(b, id, ALPHA)).toEqual({ status: { state: 'needs-sign-in' } })
-    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' } }] })
+    expect(await b.call('integrations.status', { projectId: 'p1' })).toEqual({ statuses: [{ id, status: { state: 'needs-sign-in' }, kept: true }] })
   })
 
   it('with its variable and then its token set it is signed-in, and no HTTP check of the token was made', async () => {

@@ -172,12 +172,13 @@ const MAX_PAGES = 50
 
 /** The MCP SDK's parts the proxy uses, loaded on first use: a Session start loads them, not the app's start. */
 async function mcpSdk() {
-  const [client, http, stdio, types, auth] = await Promise.all([
+  const [client, http, stdio, types, auth, oauthErrors] = await Promise.all([
     import('@modelcontextprotocol/sdk/client/index.js'),
     import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
     import('@modelcontextprotocol/sdk/client/stdio.js'),
     import('@modelcontextprotocol/sdk/types.js'),
     import('@modelcontextprotocol/sdk/client/auth.js'),
+    import('@modelcontextprotocol/sdk/server/auth/errors.js'),
   ])
   return {
     Client: client.Client,
@@ -187,6 +188,7 @@ async function mcpSdk() {
     getDefaultEnvironment: stdio.getDefaultEnvironment,
     McpError: types.McpError,
     UnauthorizedError: auth.UnauthorizedError,
+    TemporarilyUnavailableError: oauthErrors.TemporarilyUnavailableError,
   }
 }
 type McpSdk = Awaited<ReturnType<typeof mcpSdk>>
@@ -227,8 +229,11 @@ type Failure =
   | { kind: 'service'; message: string }
   /** This one request ended early — cancelled by the agent, or past its time limit: the connection stays. */
   | { kind: 'call'; message: string }
-  /** The connection failed: dropped, the next call opens another. */
-  | { kind: 'connection'; message: string }
+  /**
+   * The connection failed: dropped, the next call opens another. With `refresh` it is the refresh of the sign-in the
+   * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
+   */
+  | { kind: 'connection'; message: string; refresh?: true }
 
 /** An Integration that is no longer on the Machine. */
 class IntegrationGone extends Error {}
@@ -346,7 +351,7 @@ export class IntegrationProxy {
     }
   }
 
-  /** The service's tools, every page; with the sign-in refused, the last list known, or SignInNeededError. */
+  /** The service's tools, every page; with the sign-in refused or not refreshed, the last list known, or an error. */
   private async serviceTools(id: string, label: string): Promise<ServiceTool[]> {
     const outcome = await this.withConnection(id, async (live) => {
       const tools: ServiceTool[] = []
@@ -365,11 +370,9 @@ export class IntegrationProxy {
       return outcome.value
     }
     const failure = outcome.failure
-    if (failure.kind === 'sign-in') {
-      const known = this.lastTools.get(id)
-      if (known !== undefined) return known
-      throw new SignInNeededError(signInNeeded(label))
-    }
+    const known = this.lastTools.get(id)
+    if (known !== undefined && (failure.kind === 'sign-in' || (failure.kind === 'connection' && failure.refresh === true))) return known
+    if (failure.kind === 'sign-in') throw new SignInNeededError(signInNeeded(label))
     if (failure.kind === 'gone') throw new IntegrationGone(`${label} is no longer on this Machine: restart the Session without it.`)
     throw new Error(`${label}: ${failure.kind === 'expired' ? 'the service ended the session twice in a row' : failure.message}`)
   }
@@ -408,7 +411,8 @@ export class IntegrationProxy {
    * Runs `work` on the Integration's connection, opened if needed: a changed sign-in opens a new one, a session the
    * service forgot (404) is opened again and `work` runs once more. A failure is classified and the status set — only
    * by the newest connection, so an older one that dies under its last call does not mark the new one failed. The
-   * connection is dropped unless the service only answered an error of the protocol or this one request ended early.
+   * connection is dropped unless the service only answered an error of the protocol, this one request ended early, or
+   * the sign-in could not be refreshed.
    */
   private async withConnection<T>(id: string, work: (live: Live) => Promise<T>, signal?: AbortSignal): Promise<{ ok: true; value: T } | { ok: false; failure: Failure }> {
     for (let attempt = 0; ; attempt++) {
@@ -433,7 +437,7 @@ export class IntegrationProxy {
           live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
         // A refused sign-in lets the calls still running on the connection end with their own refusal, not with its close.
         if (failure.kind === 'sign-in') this.forget(id, live)
-        else if (failure.kind !== 'service' && failure.kind !== 'call') this.drop(id, live)
+        else if (failure.kind === 'expired' || failure.kind === 'gone' || (failure.kind === 'connection' && failure.refresh !== true)) this.drop(id, live)
         if (failure.kind === 'expired' && attempt === 0) continue
         const newest = live === null || this.generations.get(id) === live.generation
         if (newest && failure.kind === 'sign-in') this.setStatus(id, { status: { state: 'needs-sign-in' } })
@@ -600,6 +604,7 @@ export class IntegrationProxy {
       if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration' }
     }
     const message = scrubServiceText(error instanceof Error ? error.message : String(error), secrets)
+    if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
     // limit (shared/protocol.js): that request fails, the connection and every other call on it go on.
     if (opened && error instanceof sdk.McpError && error.code === -32001) return { kind: 'call', message: message === '' ? 'the call ended before the service answered' : message }
