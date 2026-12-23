@@ -316,10 +316,6 @@ const folderChanged = (path: string, missing: boolean): RemoveProjectResult => (
 export async function removeProject(deps: ProjectRemovalDeps, id: string, confirmed: RemovalConfirmed): Promise<RemoveProjectResult> {
   const preview = await removalPreview(deps, id)
   if (preview.status === 'refused') return { status: 'refused', reason: preview.reason, workflowFolder: null }
-  if (preview.folderMissing !== confirmed.folderMissing) return folderChanged(deps.projects.get(id).path, preview.folderMissing)
-  if (preview.profile !== confirmed.profile) {
-    return { status: 'refused', reason: `The Project has the Profile ${preview.profile} now, and the dialog showed ${confirmed.profile}. ${ASK_AGAIN}`, workflowFolder: null }
-  }
   const folder = preview.workflowFolder
   if (folder !== null && folder.inside && folder.holdsFiles) {
     return {
@@ -335,6 +331,10 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
     others = await listedInside(deps, project, preview.profileDir)
   } catch (error) {
     return { status: 'refused', reason: messageOf(error), workflowFolder: null }
+  }
+  if (preview.folderMissing !== confirmed.folderMissing) return folderChanged(project.path, preview.folderMissing)
+  if (preview.profile !== confirmed.profile) {
+    return { status: 'refused', reason: `The Project has the Profile ${preview.profile} now, and the dialog showed ${confirmed.profile}. ${ASK_AGAIN}`, workflowFolder: null }
   }
   const release = deps.stopOrchestrators([project.id, ...others.map((other) => other.id)])
   let watchAgain: () => Promise<void> = () => Promise.resolve()

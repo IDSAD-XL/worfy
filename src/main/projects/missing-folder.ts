@@ -76,7 +76,8 @@ export function profilesOfPath(entries: readonly GateEntry[], path: string): str
   }
 
   const inside = names(owned.filter(({ at }) => isInsidePath(at, root)))
-  if (inside.length !== 1) return inside
+  // Repositories of several Profiles in it: none of them has the folder itself.
+  if (inside.length !== 1) return []
   const places = owned.filter(({ profile }) => profile === inside[0]).map(({ at }) => at)
   if (places.some((at) => !isInsidePath(at, root))) return []
   const common = places.reduce((folder, at) => {

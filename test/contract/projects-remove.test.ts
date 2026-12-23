@@ -828,8 +828,8 @@ describe('Remove project whose folder is not there', () => {
     expect(profilesOfPath(over(join(suite, 'a'), join(suite, 'b', 'c')), suite)).toStrictEqual(['suite'])
     expect(profilesOfPath(over(join(suite, 'a', 'one'), join(suite, 'a', 'two')), suite)).toStrictEqual([])
     expect(profilesOfPath(over(join(suite, 'a'), other), suite)).toStrictEqual([])
-    // A repository of another Profile in it: whose folder it is cannot be told.
-    expect(profilesOfPath([...over(join(suite, 'a'), join(suite, 'b')), { match: join(suite, 'x'), profile: 'x' }], suite)).toStrictEqual(['suite', 'x'])
+    // A repository of another Profile in it: the folder is nobody's, as bin/profile says too.
+    expect(profilesOfPath([...over(join(suite, 'a'), join(suite, 'b')), { match: join(suite, 'x'), profile: 'x' }], suite)).toStrictEqual([])
   })
 
   it.runIf(process.platform === 'win32')('on Windows the registry path may be written with / and in another letter case', () => {
