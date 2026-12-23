@@ -1,9 +1,10 @@
 // The history under a Schedule's card (worfy-schedules ticket 07): the lines main keeps, newest first — the planned date,
 // the kind, the outcome with its reason, how long it took, its Session, branch and PR, that it started offline, and that
-// its worktree is kept. Remove worktree asks first (RemoveWorktreeDialog, worfy-polish 218).
-import { useEffect, useId, useState } from 'react'
+// its worktree is kept. Remove worktree asks first (RemoveWorktreeDialog, worfy-polish 218). A run over several
+// repositories (worfy-polish 343) has a line of each under it: its PR, that it started offline, and what it left there.
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import type { ScheduledRun } from '../../shared/schedules/schedule'
+import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { runDuration } from '../flight-recorder/stop-toast'
 import { invoke } from '../ipc'
@@ -14,7 +15,7 @@ import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
 import { readSchedules, reasonOf } from './useSchedules'
-import { dateWords, kindWords, outcomeWords, prWords } from './words'
+import { dateWords, kindWords, outcomeWords, prWords, repositoryWords } from './words'
 
 export interface ScheduleHistoryProps {
   /** A new object after each reading of the list: the history is then asked for again. */
@@ -85,6 +86,35 @@ function openPr(url: string): void {
   })
 }
 
+function PrLink({ url }: { url: string }) {
+  return (
+    <Button variant="link" onClick={() => openPr(url)}>
+      {prWords(url)}
+    </Button>
+  )
+}
+
+/** `git fetch` failed in the repository of the run, or in this one of several. */
+function Offline() {
+  return (
+    <span className="w-sch-muted" data-testid="run-offline" title="git fetch failed: the run started from the local default branch, not from origin">
+      offline
+    </span>
+  )
+}
+
+/** What a run over several repositories has in one of them; `ended`: before that every worktree is there, and nothing is kept yet. */
+function RepositoryLine({ at, ended }: { at: RunRepositoryLine; ended: boolean }) {
+  return (
+    <li className="w-sch-run__links" data-testid="run-repository">
+      <code className="w-sch-run__branch">{at.repository}</code>
+      {at.pr !== null ? <PrLink url={at.pr} /> : null}
+      {at.offline === true ? <Offline /> : null}
+      {ended ? <span className="w-sch-muted">{repositoryWords(at)}</span> : null}
+    </li>
+  )
+}
+
 interface RunLineProps extends ScheduleHistoryProps {
   run: ScheduledRun
 }
@@ -92,7 +122,7 @@ interface RunLineProps extends ScheduleHistoryProps {
 function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: RunLineProps) {
   const rule = schedule.rule.timeZone
   const session = sessionOf(run, schedule.projectId, projectKnown)
-  const { pr } = run
+  const { pr, repositories } = run
   const kept = run.worktree !== null && run.outcome !== null
   return (
     <li className="w-sch-run">
@@ -125,19 +155,17 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
             {run.branch}
           </code>
         ) : null}
-        {pr !== null ? (
-          <Button variant="link" onClick={() => openPr(pr)}>
-            {prWords(pr)}
-          </Button>
-        ) : null}
-        {run.offline === true ? (
-          <span className="w-sch-muted" data-testid="run-offline" title="git fetch failed: the run started from the local default branch, not from origin">
-            offline
-          </span>
-        ) : null}
-        {kept ? (
+        {/* Of several repositories, the lines below say it of each. */}
+        {pr !== null && repositories === undefined ? <PrLink url={pr} /> : null}
+        {run.offline === true && repositories === undefined ? <Offline /> : null}
+        {kept && repositories === undefined ? (
           <span className="w-sch-muted" data-testid="run-worktree">
             worktree kept
+          </span>
+        ) : null}
+        {kept && repositories?.every((at) => at.worktree === null) === true ? (
+          <span className="w-sch-muted" data-testid="run-files">
+            files kept in its folder
           </span>
         ) : null}
         {kept && onRemoveWorktree !== undefined ? (
@@ -146,17 +174,55 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
           </Button>
         ) : null}
       </div>
+      {repositories !== undefined ? (
+        <ul className="w-sch-run__repositories" aria-label="Repositories of the run">
+          {repositories.map((at) => (
+            <RepositoryLine key={at.repository} at={at} ended={run.outcome !== null} />
+          ))}
+        </ul>
+      ) : null}
     </li>
   )
 }
 
 /**
- * Asks before the worktree a run left goes (the spec: Remove worktree with a confirmation; the Amendment of ADR-0005): its
- * uncommitted changes go with it, a branch with commits stays. Mounted while it is open, so a refusal shown before does
- * not come back; the history reads again on `schedules.changed`.
+ * What goes with the folder of a run over several repositories (removeKeptRepositories, src/main/schedules/repositories.ts):
+ * each worktree left in it, whatever lies beside them, and what in a worktree only its folder holds.
  */
-export function RemoveWorktreeDialog({ schedule, run, onClose }: { schedule: ScheduleView; run: ScheduledRun; onClose: () => void }) {
+function SeveralToRemove({ titleId, run, repositories }: { titleId: string; run: ScheduledRun; repositories: readonly RunRepositoryLine[] }): ReactNode {
+  const left = repositories.filter(({ worktree }) => worktree !== null)
+  return (
+    <>
+      <p id={titleId} className="w-sch-dialog__text">
+        Remove the folder {run.worktree} of this run? All of it goes:
+      </p>
+      <ul className="w-sch-dialog__text w-sch-dialog__list">
+        {left.map(({ repository, worktree }) => (
+          <li key={repository}>
+            the worktree of {repository}: {worktree}
+          </li>
+        ))}
+        <li>{left.length === 0 ? 'the files the run left in it' : 'any other file the run left in the folder'}</li>
+      </ul>
+      {left.length === 0 ? null : (
+        <p className="w-sch-dialog__text">
+          Uncommitted changes in the worktrees are lost, and so are commits that no branch or tag holds
+          {run.branch === null ? '.' : `; the branch ${run.branch} stays in a repository where it has commits.`}
+        </p>
+      )}
+    </>
+  )
+}
+
+/**
+ * Asks before the worktree a run left goes (the spec: Remove worktree with a confirmation; the Amendment of ADR-0005): its
+ * uncommitted changes go with it, a branch with commits stays. Of a run over several repositories it names everything that
+ * goes (SeveralToRemove). Mounted while it is open, so a refusal shown before does not come back; the history reads again
+ * on `schedules.changed`.
+ */
+export function RemoveWorktreeDialog({ schedule, run: asked, onClose }: { schedule: ScheduleView; run: ScheduledRun; onClose: () => void }) {
   const titleId = useId()
+  const [run, setRun] = useState(asked)
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const close = (): void => {
@@ -169,15 +235,26 @@ export function RemoveWorktreeDialog({ schedule, run, onClose }: { schedule: Sch
     setRefused(null)
     const result = await invoke('schedules.removeWorktree', { id: schedule.id, run: run.id })
     setPending(false)
-    if (!result.ok) return setRefused(reasonOf('schedules.removeWorktree', result.error))
+    if (!result.ok) {
+      setRefused(reasonOf('schedules.removeWorktree', result.error))
+      // One of several that refuses does not keep the others: the dialog names what is left.
+      const now = run.repositories === undefined ? null : await invoke('schedules.history', { id: schedule.id })
+      const after = now?.ok === true ? now.value.runs.find(({ id }) => id === run.id) : undefined
+      if (after !== undefined && after.worktree !== null) setRun(after)
+      return
+    }
     await readSchedules()
     onClose()
   }
   return (
     <Dialog open onClose={close} labelledBy={titleId} className="w-sch-dialog" initialFocus={(dialog) => dialog.querySelector('button')}>
-      <p id={titleId} className="w-sch-dialog__text">
-        Remove the worktree {run.worktree}? Its uncommitted changes are lost{run.branch === null ? '.' : `; the branch ${run.branch} stays if it has commits.`}
-      </p>
+      {run.repositories !== undefined ? (
+        <SeveralToRemove titleId={titleId} run={run} repositories={run.repositories} />
+      ) : (
+        <p id={titleId} className="w-sch-dialog__text">
+          Remove the worktree {run.worktree}? Its uncommitted changes are lost{run.branch === null ? '.' : `; the branch ${run.branch} stays if it has commits.`}
+        </p>
+      )}
       {refused !== null ? (
         <p className="w-sch-error" role="alert">
           {refused}

@@ -851,12 +851,6 @@ function handlers(deps: WorfyAppDeps): Handlers {
   }
 }
 
-/** AppSchedules.projectOf over the list of Projects: the branch as `projects.list` gives it to the window. */
-export async function acceptProjectIn(store: { list(): readonly { id: string; path: string }[]; branch(path: string): Promise<string | null> }, id: string): Promise<AcceptProject | undefined> {
-  const project = store.list().find((each) => each.id === id)
-  return project === undefined ? undefined : { branch: await store.branch(project.path) }
-}
-
 /** The runs of a Schedule the list answers: the newest. */
 const LAST_RUNS = 5
 
@@ -1024,7 +1018,7 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     journal: journalTo(actionJournalFile(actionJournalPath(dataRoot()), appNow)),
     memory: appSessionMemory(),
     // Only the store's reading functions are handed over: no tool can reach one that writes.
-    schedules: { list: () => scheduleStore().list(), stateOf: (schedule) => scheduleStore().stateOf(schedule), history: (id) => scheduleStore().history(id), projectOf: (id) => acceptProjectIn(projectStore(), id) },
+    schedules: { list: () => scheduleStore().list(), stateOf: (schedule) => scheduleStore().stateOf(schedule), history: (id) => scheduleStore().history(id), projectOf: async (id) => (await import('../schedules/app')).acceptProject(id) },
     ...(await appHelpDeps()),
   }
 }

@@ -17,6 +17,7 @@
 //   none it reads the starting folder alone. A Codex run gets a copy in the run's folder.
 import { lstat, mkdir, readdir, readFile, realpath, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
+import { INSIDE_ANOTHER, NEEDS_COMMIT, NEEDS_GIT, type SchedulePlace } from '../../shared/schedules/acceptance'
 import type { RunRepositoryLine, ScheduledRun } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { removeTreeAsync } from '../storage/remove'
@@ -33,6 +34,8 @@ export interface RunRepository {
 
 /** What git does in one repository of several (gitWorktrees of run.ts). */
 export interface RepositoryGit extends Pick<RunWorktrees, 'isRepository' | 'removeIfClean'> {
+  /** Where `root` lies in the repository git finds from it: empty at its top, also before the first commit; null when git finds none. */
+  placeInRepository(root: string): Promise<string | null>
   /** The git folder all worktrees of the repository share, by its real path. */
   commonDir(root: string): Promise<string>
   /** The commit a run starts from, after a fetch of the default branch; `offline`: the fetch failed. */
@@ -327,6 +330,22 @@ export function severalWorktrees({ git, listed }: { git: RepositoryGit; listed: 
   }
 }
 
+/**
+ * Where a run of the Project at `root` would work now, for the Accept of its Schedule (worfy-polish ticket 343): the two
+ * looks a run takes at its start (ScheduledRuns.begin), so what is accepted here is what a run finds. The error of a
+ * Project over several repositories names the one that is missing; of a folder that is no repository a run can take and
+ * names none, it says what git finds there. Never rejects.
+ */
+export async function schedulePlace(git: Pick<RepositoryGit, 'isRepository' | 'placeInRepository'>, several: Pick<SeveralWorktrees, 'repositories'>, root: string): Promise<SchedulePlace> {
+  if (await git.isRepository(root)) return { ok: true, repositories: [] }
+  const found = await several.repositories(root)
+  if (found.ok) return { ok: true, repositories: found.repositories.map(({ repository }) => repository) }
+  if (!found.gone) return { ok: false, error: `A run cannot work in this project: ${found.reason.replace(/\.$/u, '')}.` }
+  const at = await git.placeInRepository(root)
+  if (at === null) return { ok: false, error: NEEDS_GIT }
+  return { ok: false, error: at === '' ? NEEDS_COMMIT : INSIDE_ANOTHER }
+}
+
 /** The first git repository in `folder`, at any depth, a bare one too; null when there is none. Links are not followed. */
 async function repositoryBelow(folder: string): Promise<string | null> {
   const entries = await readdir(folder, { withFileTypes: true })
@@ -353,15 +372,20 @@ export async function removeKeptRepositories(worktrees: KeptWorktrees, root: str
       repositories.push(each)
       continue
     }
+    // The errors of repositoryRoot name the repository themselves.
+    let named = false
     try {
       // Only what a run makes: ADR-0005 lets worfy touch no other worktree or branch.
       if (!sameSpelling(resolve(each.worktree), resolve(placeIn(folder, each.repository)))) throw new Error(`${each.worktree} is not a worktree of this run`)
       if (!(await straightBelow(folder, each.worktree))) throw new Error(`a link leads to ${each.worktree} from ${folder}`)
       if (each.branch !== null && !each.branch.startsWith('schedule/')) throw new Error(`${each.branch} is not a branch of a scheduled run`)
-      const { branchRemoved } = await worktrees.removeKept(await repositoryRoot(root, each.repository), { path: each.worktree, branch: each.branch, base: each.base })
+      named = true
+      const at = await repositoryRoot(root, each.repository)
+      named = false
+      const { branchRemoved } = await worktrees.removeKept(at, { path: each.worktree, branch: each.branch, base: each.base })
       repositories.push({ ...each, worktree: null, branch: branchRemoved ? null : each.branch })
     } catch (error) {
-      refused.push(`${each.repository}: ${messageOf(error)}`)
+      refused.push(named ? messageOf(error) : `${each.repository}: ${messageOf(error)}`)
       repositories.push(each)
     }
   }

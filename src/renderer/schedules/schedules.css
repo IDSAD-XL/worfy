@@ -134,6 +134,12 @@
   font-size: var(--text-11);
   color: var(--text-secondary);
 }
+/* A run over several repositories: one line of each (worfy-polish ticket 343). */
+.w-sch-run__repositories {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 /* ── Delete ── */
 .w-sch-dialog {
@@ -158,6 +164,10 @@
   font-size: var(--text-13);
   line-height: 18px;
   overflow-wrap: anywhere;
+}
+.w-sch-dialog__list {
+  margin: 0;
+  padding-left: var(--space-4);
 }
 .w-sch-dialog__buttons {
   display: flex;
@@ -187,6 +197,9 @@
   line-height: 17px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+.w-sch-runs-in {
+  overflow-wrap: anywhere;
 }
 .w-sch-input {
   box-sizing: border-box;

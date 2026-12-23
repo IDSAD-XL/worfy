@@ -7,8 +7,10 @@
 // run is checked against the models a live Codex Session lists, Remove worktree of the history comes here, and each
 // change of a Project's PR inbox puts the PR of a run's branch on its line. worfy-polish 342: the repositories of a
 // Project over several are those its Profile names at the start of the run (projectRepositories), and a PR of such a run
-// goes on the repository whose `origin` it was opened in.
+// goes on the repository whose `origin` it was opened in. worfy-polish 343: an Accept asks where a run would work
+// (placeOfProject) of the same parts.
 import { join, resolve } from 'node:path'
+import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
@@ -30,7 +32,7 @@ import { autoApprovalMode } from '../settings/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { openScheduleApproval, scheduleTempsDir } from './approval'
 import { mayStart } from './limits'
-import { readProfileRepositories, severalWorktrees, type ListedRepositories } from './repositories'
+import { readProfileRepositories, schedulePlace, severalWorktrees, type ListedRepositories } from './repositories'
 import {
   canvasRunResume,
   canvasRunSessions,
@@ -67,6 +69,22 @@ const appWorktrees = (): ReturnType<typeof gitWorktrees> => gitWorktrees({ git: 
 const projectRepositories = (root: string): Promise<ListedRepositories> =>
   readProfileRepositories(root, claudeHome(), (fresh) => harnessScriptEnv(fresh ? { fresh: 'always' } : {}))
 
+/** The worktrees of a run over the repositories its Project's Profile names. */
+const appSeveral = (): ReturnType<typeof severalWorktrees> => severalWorktrees({ git: appWorktrees(), listed: projectRepositories })
+
+/** What the check of an Accept reads of the Project (src/shared/schedules/acceptance.ts); undefined: this Machine has none of this id. */
+export async function acceptProject(projectId: string): Promise<(AcceptProject & { place: SchedulePlace }) | undefined> {
+  const project = appProject(projectId)
+  return project === null ? undefined : { place: await schedulePlace(appWorktrees(), appSeveral(), project.root) }
+}
+
+/** Where a run of the Project would work, or why none can; rejects for one this Machine does not list. */
+export async function placeOfProject(projectId: string): Promise<SchedulePlace> {
+  const project = await acceptProject(projectId)
+  if (project === undefined) throw new Error('Project not found')
+  return project.place
+}
+
 /** The scheduled runs of the app; made on first use. Run now (ticket 08) reaches them through the scheduler (runScheduleNow). */
 export function appScheduledRuns(): ScheduledRuns {
   runs ??= new ScheduledRuns({
@@ -77,7 +95,7 @@ export function appScheduledRuns(): ScheduledRuns {
     consentHolds: (schedule, model) => consentHolds(schedule, model),
     mayStart: (schedule) => mayStart(schedule),
     worktrees: appWorktrees(),
-    several: severalWorktrees({ git: appWorktrees(), listed: projectRepositories }),
+    several: appSeveral(),
     approval: async ({ projectId, ...run }) =>
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     startSession: canvasRunSessions(sharedNodeSessions()),
@@ -86,9 +104,9 @@ export function appScheduledRuns(): ScheduledRuns {
         const core = appAttentionCore()
         if (core !== null) scheduleAttention(core, item)
       },
-      resolve: (scheduleId, projectId) => {
+      resolve: (scheduleId, projectId, run) => {
         const core = appAttentionCore()
-        if (core !== null) scheduleAttentionResolved(core, scheduleId, projectId)
+        if (core !== null) scheduleAttentionResolved(core, scheduleId, projectId, run)
       },
     },
     notify: notifySchedule,

@@ -145,9 +145,11 @@ export interface ScheduleEvent {
   text: string
   /** What tells two events of one kind apart: the run's id, or the time. */
   revision: string
+  /** The run that needs a person: only that run closes the item. Absent for an item about the Schedule itself. */
+  run?: string
 }
 
-const scheduleSubject = (scheduleId: string, name: string): AttentionSubject => ({ kind: 'schedule', id: scheduleId, label: name })
+const scheduleSubject = (scheduleId: string, name: string, run?: string): AttentionSubject => ({ kind: 'schedule', id: scheduleId, label: name, ...(run === undefined ? {} : { run }) })
 
 /**
  * An event of a Schedule (src/main/schedules/run.ts): an item of the source `schedule` in the Schedule's Project. A
@@ -155,12 +157,12 @@ const scheduleSubject = (scheduleId: string, name: string): AttentionSubject => 
  * Project are kept: the core keeps items of no Project.
  */
 export function scheduleAttention(core: Pick<Core, 'ingest'>, event: ScheduleEvent): void {
-  core.ingest({ source: 'schedule', id: `${event.scheduleId}:${event.kind}`, revision: event.revision, projectId: event.projectId, subject: scheduleSubject(event.scheduleId, event.name), kind: event.kind, ...lineOf(event.text) })
+  core.ingest({ source: 'schedule', id: `${event.scheduleId}:${event.kind}`, revision: event.revision, projectId: event.projectId, subject: scheduleSubject(event.scheduleId, event.name, event.run), kind: event.kind, ...lineOf(event.text) })
 }
 
-/** The owner answered what a Schedule waited for (a request in park): its open items in the Project close. */
-export function scheduleAttentionResolved(core: Pick<Core, 'resolve'>, scheduleId: string, projectId: string | null): void {
-  core.resolve(projectId, scheduleSubject(scheduleId, ''))
+/** Run `run` of a Schedule waits for a person no more: its open items close, those of other runs and of the Schedule stay. */
+export function scheduleAttentionResolved(core: Pick<Core, 'resolve'>, scheduleId: string, projectId: string | null, run: string): void {
+  core.resolve(projectId, scheduleSubject(scheduleId, '', run))
 }
 
 const ticketSubject = (ticket: Pick<Ticket, 'epic' | 'num' | 'title'>): AttentionSubject => ({ kind: 'ticket', id: ticketKey(ticket), label: `${ticket.epic} ${String(ticket.num).padStart(2, '0')} — ${ticket.title}` })

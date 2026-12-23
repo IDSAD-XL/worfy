@@ -6,7 +6,9 @@
 // - a change «before → after»: a change of the model says it needs a new Accept and Accepts every field; a change of the
 //   name alone Saves it; Pause goes to `schedules.pause`; Delete asks the question of the Schedules view first.
 // - an inactive Accept of either card says why in a line above the buttons that its aria-describedby names, and
-//   assistant.css draws it inactive (worfy-polish ticket 341).
+//   assistant.css draws it inactive (worfy-polish ticket 341);
+// - a Project over several repositories: either card says «Runs in:» and Accepts; one without git is named, and neither
+//   does (worfy-polish ticket 343).
 // Every Project, Schedule and text is invented.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -62,6 +64,8 @@ function preload(answers: Record<string, Answer> = {}): void {
     if (own !== undefined) return own(input)
     if (channel === 'schedules.list') return { ok: true, value: { schedules: [schedule()], timeZone: 'Europe/Berlin' } }
     if (channel === 'schedules.nextRuns') return { ok: true, value: { ok: true, dates: MAIN_DATES } }
+    // Where a run would work: the folder itself; notes has no git, and its Profile names no repositories.
+    if (channel === 'schedules.place') return { ok: true, value: (input as { projectId: string }).projectId === NOTES ? { ok: false, error: 'Schedules need a git repository: each run works in its own worktree.' } : { ok: true, repositories: [] } }
     if (channel === 'schedules.create') return { ok: true, value: { id: ID } }
     if (channel === 'projects.list') return { ok: true, value: projects() }
     if (channel === 'link.state') return { ok: true, value: { revision: 1, linked: [] } }
@@ -246,6 +250,62 @@ describe('the card of a new Schedule', () => {
     await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
     expect(sent('schedules.create')).toEqual([{ fields: { ...FIELDS, name: 'daily-audit-2' }, from: { kind: 'chat', proposalId: 'prop-1' } }])
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('a Project over several repositories (worfy-polish 343)', () => {
+  const BROKEN = 'A run cannot work in this project: apps/web is not a git repository with a commit.'
+  const several: Record<string, Answer> = { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: ['api', 'apps/web'] } }) }
+  const broken: Record<string, Answer> = { 'schedules.place': () => ({ ok: true, value: { ok: false, error: BROKEN } }) }
+  const cards: [string, ScheduleProposal, string][] = [
+    ['a new Schedule', { kind: 'new', fields: { ...FIELDS, projectId: NOTES } }, 'schedules.create'],
+    ['a move of one there', { kind: 'change', scheduleId: ID, action: 'edit', fields: { projectId: NOTES } }, 'schedules.accept'],
+  ]
+
+  it.each(cards)('%s: the card says where a run goes, and Accept takes it', async (_what, of, channel) => {
+    const shown = await card(of, several)
+    await active(shown)
+    expect(within(shown).getByTestId('schedule-runs-in').textContent).toBe('Runs in: api, apps/web')
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent(channel)).toMatchObject([{ fields: { projectId: NOTES } }]))
+  })
+
+  it.each(cards)('%s, one repository without git: the reason names it, and Accept sends nothing', async (_what, of, channel) => {
+    const shown = await card(of, broken)
+    await waitFor(() => expect(whyOf(shown)).toBe(BROKEN))
+    expect(within(shown).queryByTestId('schedule-runs-in')).toBeNull()
+    fireEvent.click(button(shown, 'Accept'))
+    await act(async () => undefined)
+    expect(sent(channel)).toEqual([])
+  })
+
+  it.each(cards)('%s: until main has looked Accept is inactive and says why, and sends nothing', async (_what, of, channel) => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    const shown = await card(of, { 'schedules.place': () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(sent('schedules.place')).not.toEqual([]))
+    await waitFor(() => expect(sent('schedules.nextRuns')).not.toEqual([]))
+    // main's dates are taken in, nothing but the look is missing, and the line does not come yet.
+    await act(async () => undefined)
+    expect(whyOf(shown)).toBeNull()
+    expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('true')
+    await waitFor(() => expect(whyOf(shown)).toBe('Reading the repositories of the project…'))
+    expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button(shown, 'Accept'))
+    await act(async () => undefined)
+    expect(sent(channel)).toEqual([])
+    await act(async () => answer({ ok: true, value: { ok: true, repositories: ['api', 'apps/web'] } }))
+    await active(shown)
+    expect(whyOf(shown)).toBeNull()
+  })
+
+  it('a change that needs no new Accept asks nothing of the repositories, and one repository gets no line', async () => {
+    const renamed = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { name: 'morning-audit' } }, several)
+    await active(renamed)
+    expect(sent('schedules.place')).toEqual([])
+    cleanup()
+    const one = await card({ kind: 'new', fields: FIELDS })
+    await active(one)
+    expect(within(one).queryByTestId('schedule-runs-in')).toBeNull()
   })
 })
 

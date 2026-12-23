@@ -204,7 +204,7 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
     },
     attention: {
       raise: (item) => items.push(item),
-      resolve: (scheduleId) => resolvedItems.push(scheduleId),
+      resolve: (scheduleId, _projectId, run) => resolvedItems.push(`${scheduleId} ${run}`),
     },
     notify: (note) => notes.push(note),
     now: () => PLANNED,
@@ -577,7 +577,7 @@ describe('ScheduledRuns: one run', () => {
     const h = harness({ now: () => now })
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     h.session.emit(parked('r1'))
-    expect(h.items).toEqual([{ scheduleId: SCHEDULE_ID, name: 'Nightly audit', projectId: 'demo-0001', kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: expect.any(String) }])
+    expect(h.items).toEqual([{ scheduleId: SCHEDULE_ID, name: 'Nightly audit', projectId: 'demo-0001', kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: expect.any(String), run: h.lines[0]?.id }])
     expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Needs you in demo: Bash waits for your answer', sessionId: 'session-1', root: ROOT }])
     now += PARK_LIMIT_MS
     h.session.emit(resolved('r1', 'cancelled'))
@@ -598,7 +598,7 @@ describe('ScheduledRuns: one run', () => {
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     h.session.emit(parked('r1'))
     h.session.emit(resolved('r1', 'allow'))
-    expect(h.resolvedItems).toEqual([SCHEDULE_ID])
+    expect(h.resolvedItems).toEqual([`${SCHEDULE_ID} ${h.lines[0]?.id}`])
     h.session.emit(result())
     expect((await ended).outcome).toEqual({ kind: 'done' })
     expect(h.notes).toHaveLength(1)
@@ -606,10 +606,9 @@ describe('ScheduledRuns: one run', () => {
 
   describe('the Attention item of a request in park when the run ends without a person', () => {
     const failed = result({ isError: true, error: 'API Error: 500' })
-    /** A run with a request in park that ends by `end`; `before`: the lines its Schedule has. */
-    const endedWith = async (end: AgentEvent[] | 'timeout', ...before: ScheduledRun[]): Promise<Harness> => {
+    /** A run with a request in park that ends by `end`. */
+    const endedWith = async (end: AgentEvent[] | 'timeout'): Promise<Harness> => {
       const h = harness()
-      h.lines.push(...before)
       const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
       h.session.emit(parked('r1'))
       if (end === 'timeout') await h.runs.timeOut(SCHEDULE_ID)
@@ -617,8 +616,6 @@ describe('ScheduledRuns: one run', () => {
       await ended
       return h
     }
-    const earlier = (outcome: ScheduledRun['outcome'], endedAt: number): ScheduledRun => ({ id: 'earlier', plannedAt: endedAt, kind: 'scheduled', startedAt: endedAt, endedAt, outcome, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null })
-    const DAY = 24 * HOUR
 
     it.each([
       ['withdrawn, and the turn failed after that', [resolved('r1', 'cancelled'), failed], 'error'],
@@ -628,7 +625,7 @@ describe('ScheduledRuns: one run', () => {
       const h = await endedWith(end === 'timeout' ? end : [...end])
       expect(h.lines.at(-1)?.outcome?.kind).toBe(kind)
       expect(h.items).toHaveLength(1)
-      expect(h.resolvedItems).toEqual([SCHEDULE_ID])
+      expect(h.resolvedItems).toEqual([`${SCHEDULE_ID} ${h.lines.at(-1)?.id}`])
     })
 
     it('open at a clean end: Needs you, whose own item stays', async () => {
@@ -637,12 +634,6 @@ describe('ScheduledRuns: one run', () => {
       expect(h.items.at(-1)?.text).toBe('Nightly audit needs you: Bash stopped waiting before you answered')
       expect(h.resolvedItems).toEqual([])
       expect(h.removed).toEqual([])
-    })
-
-    it('it stays with the item of an earlier run that ended Needs you, as long as that one is kept', async () => {
-      expect((await endedWith([failed], earlier({ kind: 'needs-you', reason: 'its turn was interrupted' }, PLANNED - 14 * DAY))).resolvedItems).toEqual([])
-      expect((await endedWith([failed], earlier({ kind: 'needs-you', reason: 'its turn was interrupted' }, PLANNED - 14 * DAY - 1))).resolvedItems).toEqual([SCHEDULE_ID])
-      expect((await endedWith([failed], earlier({ kind: 'done' }, PLANNED - DAY))).resolvedItems).toEqual([SCHEDULE_ID])
     })
 
     it('a run that raised none closes none', async () => {

@@ -317,6 +317,7 @@ describe('the runs of a Schedule', () => {
         machineName: () => undefined,
         runNow: async () => undefined,
         removeWorktree: async () => undefined,
+        place: async () => ({ ok: true, repositories: [] }),
         now: () => 1,
       }),
     )

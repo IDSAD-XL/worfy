@@ -14,6 +14,7 @@ import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../
 import { consentHolds, scheduleStore, ScheduleStore } from '../../src/main/schedules/store'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
+import type { SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { pauseReasonText, SCHEDULE_REASON_MAX, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
 import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
 import { NO_MASKING } from '../no-masking'
@@ -646,8 +647,10 @@ describe('the channels', () => {
     return removeAnswer()
   }
 
+  const place = (projectId: string): Promise<SchedulePlace> => Promise.resolve(projectId === PROJECTS[0]!.id ? { ok: true, repositories: ['api', 'apps/web'] } : { ok: false, error: 'no git' })
+
   const handlers = (): HandlerModule =>
-    schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, now: () => clock })
+    schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: (id) => (id === LINKED ? 'Studio' : undefined), runNow, removeWorktree, place, now: () => clock })
 
   /** A call from a window of this Machine, with the channel's schemas on both sides. */
   async function call(name: string, input: unknown): Promise<unknown> {
@@ -729,6 +732,13 @@ describe('the channels', () => {
     ])
   })
 
+  it('where a run of a Project would work, or why none can; a Project of another Machine is refused, and a Linked machine may not ask (worfy-polish 343)', async () => {
+    expect(await call('schedules.place', { projectId: PROJECTS[0]!.id })).toEqual({ ok: true, repositories: ['api', 'apps/web'] })
+    expect(await call('schedules.place', { projectId: PROJECTS[1]!.id })).toEqual({ ok: false, error: 'no git' })
+    await expect(call('schedules.place', { projectId: 'gone-0000000c' })).rejects.toThrow('Project not found')
+    expect((await linked('all', 'schedules.place', { projectId: PROJECTS[0]!.id })).ok).toBe(false)
+  })
+
   it('the next three dates of a rule, after now by main’s clock; a rule main refuses gets the text for the person (worfy-schedules ticket 08)', async () => {
     // 28 November 2026, 11:00 in Berlin: today's 07:40 has passed.
     expect(await call('schedules.nextRuns', { rule: DAILY })).toEqual({ ok: true, dates: ['2026-11-29T06:40:00Z', '2026-11-30T06:40:00Z', '2026-12-01T06:40:00Z'].map(Date.parse) })
@@ -803,7 +813,7 @@ describe('the channels', () => {
     for (const [name, expected] of [['x'.repeat(5_000), 'x'.repeat(100)], ['two\nlines', 'two lines'], ['\u0000 ', 'a linked machine'], [undefined, 'a linked machine']] as const) {
       const id = store.create(fields({ name: randomUUID() }), FORM).id
       const ipc = await createLinkIpc({
-        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: () => name, runNow, removeWorktree, now: () => clock })) },
+        modules: { schedules: () => Promise.resolve(schedulesHandlers({ store: () => store, projects: () => PROJECTS, sessions: () => NO_MASKING, machineName: () => name, runNow, removeWorktree, place, now: () => clock })) },
         isLinked: () => true,
       })
       const peer = new LinkPeer({ machineId: LINKED, describe: () => 'linked', push: () => undefined, local: () => ({ ...MACHINE, protocol: 1, build: '1' }), warn: () => undefined })

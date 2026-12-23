@@ -11,7 +11,7 @@ import type { AttentionEvent, AttentionItem } from '../../src/shared/assistant/a
 import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook } from '../../src/shared/assistant/duties'
 import { SOURCE_CHECK_KINDS } from '../../src/shared/assistant/schedule/settings'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
-import { SCHEDULE_ITEM_KINDS, scheduleAttention, sessionAttention } from '../../src/main/assistant/core/sources'
+import { SCHEDULE_ITEM_KINDS, scheduleAttention, scheduleAttentionResolved, sessionAttention } from '../../src/main/assistant/core/sources'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties, IGNORED_AFTER_MS } from '../../src/main/assistant/duties/duties'
 import { mainCiAttention, type MainCiObservation } from '../../src/main/assistant/duties/main-ci'
@@ -386,6 +386,17 @@ describe('review round 1', () => {
     w.add(10 * MIN)
     w.core.tick()
     expect(w.shownOf(projectRuleDutyId(PROJECT, 'asleep-after-wait')).map((item) => item.text)).toEqual(['still asleep after the wait'])
+  })
+
+  it('two runs of one Schedule that need a person arm the rule each: the close of one leaves the other', () => {
+    const w = world()
+    writeProjectAssistantRules(w.projectDir(PROJECT), [{ id: 'run-waits', title: 'the run still waits', when: { item: { source: 'schedule' } }, quietMinutes: 10 }], 'plugin')
+    w.core.onItem(projectRuleAttention(w.core, (id) => w.duties.projectRules(id), w.projectOf, w.now).item)
+    for (const run of ['one', 'two']) scheduleAttention(w.core, { scheduleId: 'sch-1', name: 'Nightly audit', projectId: PROJECT, kind: 'needs-you', text: `run ${run}`, revision: run, run })
+    scheduleAttentionResolved(w.core, 'sch-1', PROJECT, 'two')
+    w.add(10 * MIN)
+    w.core.tick()
+    expect(w.shownOf(projectRuleDutyId(PROJECT, 'run-waits')).map((item) => item.subject.run)).toEqual(['one'])
   })
 
   it('an item glued into another duty starts its counters anew in that duty', () => {
