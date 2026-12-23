@@ -30,13 +30,33 @@ Source: review тикета 348 (дефекты review pull request-а), 2026-12
 ## Готово, когда
 
 - [ ] Test: текст, дописанный во время Save, и Edit другого комментария после Cancel второго комментария не создают; набранное цело.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Test: успешный Submit одного PR оставляет Review mode другого; своего закрывает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Test: после неудачной записи изменение попадает в файл без нового действия человека; timer не остаётся после выхода.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-draft.test.ts --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Test: снова открытый диалог после 502 говорит о неподтверждённом review.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/finish-review-dialog.test.tsx --repeats 9` exit 0 · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: test-run pass · `pnpm lint` exit 0; 27 mutants red · mac - · 8313836928807492b271a09ecb69846559fc036d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/pr-review/review-comments.tsx`, `ReviewMode.tsx`, `FinishReviewDialog.tsx`
 - `src/main/github/pr-review-draft.ts`
+
+## Итог
+
+- **Save.** Ответ на Save заканчивает только тот popover, в котором его нажали. Дописанный текст остаётся в нём, и следующий Save меняет
+  сохранённый комментарий; так же и для нового комментария. Edit другого комментария, открытый тем временем, не тронут.
+- **Submit.** Закрывает Review mode, только если открыт тот же PR. Toast показывается всегда.
+- **Незаписанное изменение.** worfy пишет его снова каждые 5 секунд, пока файл не запишется или пока worfy не выйдет. Сообщение теперь
+  «worfy tries again every 5 s, and when it quits», стоит до удачной записи и потом уходит само. Lock и интервал записей прежние.
+- **Диалог Finish review.** Открытый во время Submit, после 502 он говорит «GitHub did not confirm the review» и показывает ушедшие тексты.
+  Набранный с тех пор summary виден под ними; если GitHub потом отказал, он возвращается в поле.
+
+Вне «Где в коде» изменены `pr-review-submit.ts` (`read`: сообщение рядом с черновиком больше не отказ), `review-store.ts` и
+`src/shared/ipc/pr-review.ts` (`DRAFT_RETRY_MS`).
+
+Проверено в jsdom и в contract test-ах, не в настоящем окне. Обновлён `docs/features/pr-inbox.md`. gate fast не запускался: полный run делает CI.
