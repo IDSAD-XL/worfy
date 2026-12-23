@@ -146,6 +146,24 @@ describe('pr-reply-draft', () => {
     ])
   })
 
+  it('keeps a draft whose Send GitHub did not confirm, with the text that went, edited or not; the new reply to its thread is dropped', { timeout: ms(30_000) }, () => {
+    const lost = { error: 'GitHub did not confirm the reply: HTTP 502' }
+    const items = [
+      thread('PRRT_lost', 'Went out.', { ...lost, sentBody: 'Went out.' }),
+      thread('PRRT_changed', 'Changed since.', { ...lost, edited: true, sentBody: 'Went out too.' }),
+      conversation('Went to the conversation.', { ...lost, sentBody: 'Went to the conversation.' }),
+      thread('PRRT_done', 'Its thread waits no more.', { ...lost, sentBody: 'Its thread waits no more.' }),
+      thread('PRRT_sent', 'The change.', { state: 'sent', sentUrl: 'https://example.invalid/r/1', sentBody: 'What GitHub has.' }),
+      // No text that went (null, or a file of before the field): a draft like any other.
+      thread('PRRT_plain', 'Old model draft.', { ...lost, sentBody: null }),
+    ]
+    reset(replies(items))
+    const run = write(replies([thread('PRRT_lost', 'New one.'), thread('PRRT_changed', 'New two.'), conversation('New three.'), thread('PRRT_plain', 'New four.')]))
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(run.stdout).toContain(': 2 new, 1 kept as edited, 1 discarded, 2 kept: GitHub did not confirm their Send\n')
+    expect(saved().items).toEqual([items[0], items[1], items[2], { ...items[3], state: 'discarded' }, items[4], conversation('New three.'), thread('PRRT_plain', 'New four.')])
+  })
+
   it('nothing waits: marks the drafts of an earlier file discarded, keeps sent ones, and writes no file when there is none', { timeout: ms(30_000) }, () => {
     reset(null)
     const none = write(replies([]))
@@ -165,6 +183,7 @@ describe('pr-reply-draft', () => {
     ['a reply marked edited', replies([thread('PRRT_a', 'Fine.', { edited: true })])],
     ['a reply with a sentUrl', replies([thread('PRRT_a', 'Fine.', { sentUrl: 'https://example.invalid/r/1' })])],
     ['a reply with an error', replies([thread('PRRT_a', 'Fine.', { error: 'HTTP 502' })])],
+    ['a reply with the text of a Send', replies([thread('PRRT_a', 'Fine.', { sentBody: 'Fine.' })])],
     ['no items', { schema: 1, repo: 'example-org/app', pr: 118, headOid: '0123abc4def5' }],
     ['a malformed repo', replies([], { repo: 'example-org' })],
     ['a missing headOid', replies([], { headOid: undefined })],

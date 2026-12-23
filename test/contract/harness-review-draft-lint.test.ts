@@ -487,6 +487,13 @@ describe('review-draft-lint', () => {
       expect(bad.stderr).toContain('items[0] "edited" must be true or false')
     })
 
+    it('reads the text of a Send GitHub did not confirm, checks only the body, and refuses one that is no text', { timeout: ms(30_000) }, () => {
+      expect(lint(['--reply', file(replies([thread('Fine.', { sentBody: 'Fixed, see checkout-flow/05.' }), conversation('Fine.', { sentBody: null })])), '-C', repo]).status).toBe(0)
+      const bad = lint(['--reply', file(replies([thread('Fine.', { sentBody: 1 })]))], outside)
+      expect(bad.status).toBe(2)
+      expect(bad.stderr).toContain('items[0] "sentBody" must be text or null')
+    })
+
     it('reads the draft of replies from stdin with --reply -', { timeout: ms(30_000) }, () => {
       const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, HARNESS_HOME: harnessHome, EVAL_HARNESS_HOME: '' }
       for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_GATE_RESOLVE', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete env[name]

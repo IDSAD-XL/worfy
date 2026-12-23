@@ -309,7 +309,8 @@ shown here". A plan for a code change, when the skill wrote one, shows under the
   its `path:line`, so two threads on the same line are told apart. Inactive when no such Session is known; when it has closed, the line
   under the replies says so. Inactive too for a reply the user has changed (`Edited`, or a text typed in the field),
   with the tooltip "You changed this reply: the Session keeps your text when it drafts again, so it cannot rewrite
-  it": the skill keeps an edited reply as it is while its thread waits, so a rewrite would change nothing.
+  it": the skill keeps an edited reply as it is while its thread waits, so a rewrite would change nothing. The skill
+  keeps a reply GitHub did not confirm the same way, and the button is inactive for it too, with a tooltip that says so.
 
 An edit is kept in the draft file when the field loses the focus, so the skill keeps the user's text when it runs
 again. A text typed and not yet kept stays with its thread when the Session writes new drafts and the replies move in
@@ -338,9 +339,14 @@ draft file then says `sent` and the comment's URL.
 
 - **A failure.** When GitHub or the network fails, the reply stays a draft with "GitHub did not confirm the reply:
   <reason>". worfy never posts it again by itself. Send again of such a reply — or of one still marked as being sent,
-  after worfy stopped in the middle — first asks GitHub whether the account has posted this very text there; if so,
-  the reply is only marked sent, so a reply whose answer was lost is not posted twice. A first Send never asks: a
-  "Thanks!" the account wrote under the same thread before is posted again.
+  after worfy stopped in the middle — first asks GitHub whether the account has posted this text there, or the text
+  that earlier Send posted, which the draft file keeps; if so, the reply is only marked sent, so a reply whose answer
+  was lost is not posted twice, even when the user changed a word in between. When GitHub has the earlier text and the
+  user's is another one, the reply says "GitHub has the text of your earlier Send: your change was not posted": it
+  shows the text on GitHub with **View on GitHub**, and the change below it in a read-only field to copy from. When
+  GitHub has neither, the text in the field is posted. In a draft file of before this text was kept, only the text in
+  the field is looked for. A first Send never asks: a "Thanks!" the account wrote under the same thread before is
+  posted again.
 - **Send all** posts one reply after another, at most 80 a minute, GitHub's limit. The first failure of GitHub stops
   the rest; a reply the check refuses does not.
 - A reply sent already is never sent again, and is neither edited nor discarded.
@@ -440,7 +446,7 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Drafts and Send: the four channels `prInbox.drafts`, `prInbox.saveDraft`, `prInbox.discard` and `prInbox.send` are
   `local`, so the link adapter refuses them to a Linked machine before any handler runs. Main writes into a draft file
   only the user's text (`edited`), a discard, the mark of a Send in flight and the reason a Send failed (both in
-  `error`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
+  `error`), the text that Send posted (`sentBody`), and the sent mark, through a temporary file and a rename, and only while the file is still what it read —
   its text, and right before the rename its inode, size and modification time: a Session that wrote new drafts
   meanwhile is not overwritten. One change of a file at a time, so two clicks on Send post once
   ([ADR-0105](../adr/0105-pr-reply-only-on-the-users-click.md), points 2–6).
