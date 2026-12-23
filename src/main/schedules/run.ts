@@ -904,7 +904,7 @@ export class ScheduledRuns {
       if (run.project !== null && run.made !== null) line = await this.cleanUp(run.project, line, run.made)
     }
     this.put(schedule, line)
-    if (given === null && run.raised > 0) this.closeItem(schedule, line)
+    if (run.raised > 0) this.closeItem(schedule, line)
     this.alert(schedule, run.project, outcome, session.sessionId(), line.id)
     this.log(`[schedules] ${schedule.id}: run ${line.id} ended: ${outcome.kind}`)
     this.runs.delete(schedule.id)
@@ -965,8 +965,8 @@ export class ScheduledRuns {
   }
 
   /**
-   * The run ended without a person, so nothing waits for their answer any more: its Attention item closes. The core closes
-   * every open item of the Schedule, so it stays while an earlier run that ended Needs you may still have one.
+   * The run ended, so none of its requests waits for an answer any more: its Attention item closes. The core closes every
+   * open item of the Schedule, so none closes while a run that ended Needs you, this one or an earlier one, may have one.
    */
   private closeItem(schedule: Schedule, line: ScheduledRun): void {
     try {
