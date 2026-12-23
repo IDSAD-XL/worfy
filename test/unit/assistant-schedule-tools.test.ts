@@ -239,6 +239,19 @@ describe('a card the user could not Accept is refused, and the Assistant gets th
   })
 })
 
+describe('acceptProjectIn: what the app gives the check', () => {
+  it('the branch git reads in the folder of the Project; undefined for one not in the list', async () => {
+    const { acceptProjectIn } = await import('../../src/main/mcp/app-server')
+    const store = {
+      list: () => [{ id: SHOP, path: '/projects/shop' }, { id: NOTES, path: '/projects/notes' }],
+      branch: (path: string) => Promise.resolve(path === '/projects/shop' ? 'main' : null),
+    }
+    expect(await acceptProjectIn(store, SHOP)).toEqual({ branch: 'main' })
+    expect(await acceptProjectIn(store, NOTES)).toEqual({ branch: null })
+    expect(await acceptProjectIn(store, OTHER)).toBeUndefined()
+  })
+})
+
 describe('schedules_list', () => {
   it('answers each Schedule with its state, its next dates by main, its newest outcomes, and its prompt as data', async () => {
     const { call } = await world()
