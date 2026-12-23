@@ -7,7 +7,7 @@
 // for; a Codex Session goes on through thread/resume with one message. The transcripts lie in a temporary Claude
 // home, which the continuation only reads.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir as mkdirAsync, readdir, readFile, rename as renameAsync, rm as rmAsync, writeFile as writeFileAsync } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -21,6 +21,7 @@ import { clockText } from '../../src/main/agent/orchestrator-continue'
 import { Session, SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { projectDirName } from '../../src/main/claude-home/registry'
+import { AutoArchiver } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
 import { quitSteps } from '../../src/main/quit-grace'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
@@ -650,6 +651,66 @@ describe('a Session not continued by itself: the chip and Continue', () => {
       await vi.waitFor(async () => expect(await onDisk(h)).toEqual([...(stays ? [[NODE, 'busy', TEXTS]] : []), ['node-other', 'busy', []]]), UNTIL)
       await crash(h)
     }
+  })
+
+  for (const [name, saved] of [
+    ['', SDK],
+    [', and its Node names another session', 'c0000000-0000-4000-8000-0000000000d6'],
+  ] as const) {
+    it(`worfy closed on Friday and opened on Monday${name}: the archive at the first read of the Layout leaves the Node, before and after its record is decided on; once Continue gave it all it goes as any other (worfy-polish ticket 332)`, async () => {
+      const friday = Date.now() - 3 * 24 * 60 * MINUTE
+      savedNode({ origin: 'worfy', vendor: 'claude', sessionId: saved })
+      writeRecords([{ ...RECORD, queue: QUEUE, lastEventAt: friday }])
+      writeTranscript([said('go on', 3 * 24 * 60)])
+      const h = app('interrupt', [{ sessionId: saved, cwd: repo }])
+      let runs = 0
+      const archiver = new AutoArchiver({
+        store: h.layout,
+        projects: () => [{ id: PROJECT, path: repo }],
+        live: () => Promise.resolve([]),
+        history: () => Promise.resolve([{ sessionId: saved, lastAt: new Date(friday).toISOString() }]),
+        running: () => new Set(h.registry.list().filter(({ state }) => state !== 'closed').flatMap(({ sessionId, sdkSessionId }) => (sdkSessionId === null ? [sessionId] : [sessionId, sdkSessionId]))),
+        waiting: (projectId) => h.live.waitingNodes(projectId),
+        workflow: () => Promise.resolve(undefined),
+        bindings: () => Promise.resolve(new Map()),
+        settings: () => ({ idleMs: 24 * 60 * MINUTE, ticketDone: true }),
+        batchId: () => `b-${(runs += 1)}`,
+        worktreeFailures: () => 0,
+      })
+      const run = (): Promise<number> => archiver.run({ id: PROJECT, path: repo })
+      h.layout.get(PROJECT)
+      expect(await run()).toBe(0)
+      await continuity(h).run()
+      expect(viewOf(h)?.restart?.reason).toBe(saved === SDK ? HOUR : `its Node names the session ${saved}, not ${SDK} that the restart cut off`)
+      expect(await run()).toBe(0)
+      expect(runs).toBe(0)
+
+      await h.sessions.start(PROJECT, NODE)
+      expect(queueOf(h).items).toMatchObject(QUEUE.items.map(({ text }) => ({ text })))
+      expect(await run()).toBe(0)
+      h.registry.closeAll()
+      await vi.waitFor(() => expect(viewOf(h)?.state).toBe('closed'), UNTIL)
+      expect(await run()).toBe(1)
+    })
+  }
+
+  it('layout.json cannot be read at a start: the record stays, and the start that reads it shows the chip with the queue (worfy-polish ticket 332)', async () => {
+    writeTranscript([said('go on', 62)])
+    writeRecords([{ ...RECORD, queue: QUEUE, lastEventAt: TOO_OLD }])
+    const file = join(dataDir, 'layout.json')
+    mkdirSync(file)
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    expect(await continuity(h).run()).toMatchObject([{ outcome: 'skipped', reason: expect.stringMatching(/^E[A-Z]+/u) }])
+    other(h)
+    await vi.waitFor(async () => expect(await onDisk(h)).toEqual([[NODE, 'busy', TEXTS], ['node-other', 'busy', []]]), UNTIL)
+    await crash(h)
+
+    rmdirSync(file)
+    savedNode()
+    const next = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const outcomes = await continuity(next).run()
+    expect(outcomes.find(({ nodeId }) => nodeId === NODE)).toMatchObject({ outcome: 'interrupted', reason: HOUR })
+    expect(viewOf(next)?.restart?.reason).toBe(HOUR)
   })
 
   it('a start refused after a pause that is over: its age counts again at the start after it (worfy-polish ticket 332)', async () => {

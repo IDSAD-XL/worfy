@@ -62,7 +62,8 @@
 // of the restore leaves the others to the next start, and nothing goes on twice. A start that was refused is no decision:
 // an Orchestrator's record stays for the next start. That of a Session Node with the chip stays, whatever the
 // reason, until NodeSessions gave what it holds or a person dropped it (NodeSessionsDeps.restartSettled): each start decides on it anew.
-// A start that finds the Node gone, or archived, drops the record.
+// A start that finds the Node gone, or archived, drops the record; one that cannot read the Layout keeps it. The automatic
+// archive takes no Node whose record waits (LiveSessions.waitingNodes, src/main/layout/archive.ts).
 //
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
@@ -343,6 +344,9 @@ export interface PreviousProcess {
   orphan: boolean
 }
 
+/** The Layout was read, and the Session Node is not on the Canvas: removed, or archived. */
+export class NodeGoneError extends Error {}
+
 export interface ContinuityDeps {
   projects(): readonly ContinuityProject[]
   /** What the run before left in the Project's `live-sessions.json`, whatever this run wrote there since (LiveSessions.before). */
@@ -361,7 +365,10 @@ export interface ContinuityDeps {
    * session the restart cut off, is resumed when the Node keeps none.
    */
   node(projectId: string, nodeId: string, sessionId: string): Promise<ContinuedSession>
-  /** The session id the Session Node keeps in layout.json (NodeSessions.keptSessionOf); null when it keeps none. */
+  /**
+   * The session id the Session Node keeps in layout.json (NodeSessions.keptSessionOf); null when it keeps none. Throws
+   * NodeGoneError for a Node that was removed or archived; any other error says nothing of the Node.
+   */
   keptSession(projectId: string, nodeId: string): string | null
   /** The Session Node keeps the chip «Interrupted by restart» and Continue (NodeSessions.interrupted). */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void
@@ -675,13 +682,16 @@ export class Continuity {
     return this.deps.paused?.(projectId) === true
   }
 
-  /** Whether the Session Node is still on the Canvas: a record of one that was removed or archived has nothing to wait for. */
+  /**
+   * Whether the Session Node is still on the Canvas: a record of one that was removed or archived has nothing to wait for.
+   * A Layout that could not be read tells nothing: the record stays.
+   */
   private nodeStays(projectId: string, nodeId: string): boolean {
     try {
       this.deps.keptSession(projectId, nodeId)
       return true
-    } catch {
-      return false
+    } catch (error) {
+      return !(error instanceof NodeGoneError)
     }
   }
 

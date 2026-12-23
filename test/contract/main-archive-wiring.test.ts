@@ -4,11 +4,13 @@
 // once with WORFY_ARCHIVE_TICK_MS, the archiver «Archive finished sessions now» asks, and its stop on
 // `will-quit`. The archiver's own start is replaced: no run touches a Layout here
 // (test/contract/layout-archive.test.ts runs it).
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AutoArchiveDeps } from '../../src/main/layout/archive'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION } from '../../src/shared/agent/live-sessions'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -140,6 +142,24 @@ describe('the automatic archive in src/main/index.ts', () => {
     } finally {
       list.mockRestore()
     }
+  })
+
+  it('knows the Nodes a restart left something on from the live-sessions.json of the run before, with nothing asked before it (worfy-polish ticket 332)', async () => {
+    const { projectStore } = await import('../../src/main/projects/store')
+    const folder = mkdtempSync(join(resources, 'cut-off-'))
+    execFileSync('git', ['init', '--quiet', folder])
+    const added = await projectStore().add(folder, { keepActive: true })
+    if (added.status !== 'added') throw new Error('the Project was not added')
+    const { project } = added
+    onTestFinished(() => projectStore().remove(project.id))
+    const cutOff = { nodeId: 'node-cut', kind: 'session-node', vendor: 'claude', vendorSessionId: 'sdk-cut', state: 'busy', queue: { items: [], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
+    const dir = projectStore().dataDir(project.id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [cutOff] }))
+    const deps = seen.deps[0]!
+    expect([...deps.waiting!(project.id)]).toEqual(['node-cut'])
+    // Not among the live ones: Archive by hand would refuse it, and bring it back.
+    expect([...deps.running()]).not.toContain('sdk-cut')
   })
 
   it('reads the Setting of Settings → Canvas at every run: 24 h by default, the person\'s threshold and switch after a change', async () => {

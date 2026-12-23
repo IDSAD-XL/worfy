@@ -332,6 +332,14 @@ export class LiveSessions {
     this.schedule(projectId, true)
   }
 
+  /**
+   * The Nodes whose record of the run before still waits: for continuity.ts to decide on it, for the lift of a pause, or
+   * for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts).
+   */
+  waitingNodes(projectId: string): ReadonlySet<string> {
+    return new Set([...this.before(projectId).map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
+  }
+
   /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
   worked(nodeId: string): boolean {
     return this.workedNodes.has(nodeId)

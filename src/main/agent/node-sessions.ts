@@ -72,7 +72,7 @@ import type { RegistryRoot } from '../claude-home/registry'
 import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
-import { deliverRestart, queueAlone, type RestartMark } from './continuity'
+import { deliverRestart, NodeGoneError, queueAlone, type RestartMark } from './continuity'
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -451,11 +451,11 @@ export class NodeSessions {
     return keptSession(this.nodeOnCanvas(projectId, nodeId))
   }
 
-  /** The Session Node a restart may have left something of; throws when it is gone, or the archive took it off the Canvas. */
+  /** The Session Node a restart may have left something of; throws NodeGoneError when it is gone, or the archive took it off the Canvas. */
   private nodeOnCanvas(projectId: string, nodeId: string): LayoutNode {
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
-    if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
-    if (isArchived(node)) throw new Error(`${nodeId} is archived`)
+    if (!node || !isWorfyNode(node)) throw new NodeGoneError(`${nodeId} is not a Session Node of worfy`)
+    if (isArchived(node)) throw new NodeGoneError(`${nodeId} is archived`)
     return node
   }
 

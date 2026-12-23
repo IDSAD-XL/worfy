@@ -337,6 +337,26 @@ describe('what the run before left, until it is decided on (worfy-polish ticket 
     expect(made.live.before('p1')).toEqual([])
   })
 
+  it('names the Nodes that wait, for the automatic archive: from the file at the first question, on a pause too, and no longer once decided on', async () => {
+    leave([record, other, { ...record, nodeId: 'node-3' }])
+    const made = watcher()
+    const waiting = (projectId = 'p1'): string[] => [...made.live.waitingNodes(projectId)].sort()
+    expect(waiting()).toEqual(['node-1', 'node-2', 'node-3'])
+    // A Session of this run has a record too, but it waits for nobody.
+    works(made)
+    await made.live.settled()
+    expect(nodes()).toContain('node-9')
+    made.live.hold('p1', record)
+    made.live.keep('p1', 'node-2', true)
+    made.live.decided('p1', 'node-3')
+    expect(waiting()).toEqual(['node-1', 'node-2'])
+    made.live.release('p1', 'node-1')
+    made.live.release('p1', 'node-2')
+    expect(waiting()).toEqual([])
+    expect(waiting('unknown')).toEqual([])
+    await made.live.settled()
+  })
+
   it('the last one went on and nothing else is recorded: the file is written empty, for the next start not to do it again', async () => {
     leave([record])
     const { live } = watcher()

@@ -144,11 +144,12 @@ alone, at once, as one step of ⌘Z. It is inactive, saying why, while the Sessi
 Node with Keep or pinned. A Product Session's Node never goes by itself: neither threshold, the Ticket rule nor
 "Archive finished sessions now" takes it, so it stays on the Canvas until the user presses its Archive, and Settings →
 Canvas says so under the threshold. One already in the
-Archive stays there until restored.
+Archive stays there until restored. A Node on which a restart left a cut-off turn or a queue that still
+waits does not go by itself either ([Session](sessions.md#session), After a restart): only its own Archive takes it.
 
 Every 10 minutes main reads only the Projects where the rule can decide otherwise than the last time: their Layout, the
-archive's settings, the live Sessions of their Nodes, their worktrees or their transcript folders changed, a Binding or
-the workflow changed while the Ticket rule waits for it, or a Node became old enough. Each is read once an hour whatever
+archive's settings, the live Sessions of their Nodes, the Nodes a restart left something on, their worktrees or
+their transcript folders changed, a Binding or the workflow changed while the Ticket rule waits for it, or a Node became old enough. Each is read once an hour whatever
 happens. A Project is read every time while the Ticket rule waits for a workflow main does not watch, or for a Session with
 no transcript of Claude Code. With Never main reads only the live Sessions of a Project that has archived Session Nodes, so
 that a resumed one comes back; with none, and with no Project opened since the start, it starts no process and reads no file.

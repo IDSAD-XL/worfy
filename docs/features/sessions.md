@@ -79,8 +79,11 @@ continued: …` with the reason, then the line above. Resuming the Session from 
 queue. The chip, with its message and queue, outlasts further restarts: until Continue or a Resume from History, each
 start of worfy applies the rules above to the Session again. So a Session whose start failed is tried once more at a
 start within the hour. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-The chip of a Node archived meanwhile no longer asks in "Needs you", and the next start of worfy, or the lift of the Project's
-pause, drops it with its message and queue: restore the Node before that to have them back. A Node the user hid keeps the chip,
+While a cut-off turn or a queue waits, for worfy to decide on it or for Continue,
+the [automatic archive](canvas.md#node-and-layout) leaves the Node on the Canvas, however long worfy was closed. The Node's own
+Archive still takes it: the chip then no longer asks in "Needs you", and the next start of worfy, or the lift of the Project's
+pause, drops it with its message and queue. Restore the Node before that to have them back. A start that fails to open
+`layout.json` drops nothing: the next one decides. A Node the user hid keeps the chip,
 its queue and its place in "Needs you". A Node removed during a pause has nothing left to go on with, and the other Sessions of the
 Project go on without it.
 
