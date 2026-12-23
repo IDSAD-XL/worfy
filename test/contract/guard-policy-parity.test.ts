@@ -70,8 +70,10 @@ const rootsInput = (platform: NodeJS.Platform, home: string, extra: Partial<Root
 })
 
 describe('the areas of the guard are the hard-deny areas of the policy', () => {
+  // Both sides ask the disk about these made-up homes. None lies under /home: macOS serves that folder through its
+  // automounter, and a call there can block for minutes.
   for (const [platform, home, xdg, appData, data, harness] of [
-    ['linux', '/home/someone', '/home/someone/.xdg', null, '/var/worfy-data', '/opt/harness'],
+    ['linux', '/srv/someone', '/srv/someone/.xdg', null, '/var/worfy-data', '/opt/harness'],
     ['darwin', '/Users/someone', '/Users/someone/.xdg', null, '/Users/someone/Library/Application Support/worfy', '/Users/someone/.claude/worfy-harness'],
     ['win32', 'C:\\Users\\someone', 'C:\\Users\\someone\\.xdg', 'C:\\Users\\someone\\AppData\\Roaming', 'C:\\Users\\someone\\AppData\\Roaming\\worfy', 'C:\\Users\\someone\\.claude\\worfy-harness'],
   ] as const) {
@@ -119,7 +121,7 @@ describe('the areas of the guard are the hard-deny areas of the policy', () => {
   })
 
   it('the home areas are the same names in the same order, by the same ids', () => {
-    const home = '/home/someone'
+    const home = '/srv/someone'
     const policy = rootsOf(rootsInput('linux', home)).hard.map((area) => [area.category, area.path.slice(home.length + 1)])
     expect(areasLib.HOME_AREAS.map(([id, name]) => [id, name])).toEqual(policy)
   })
