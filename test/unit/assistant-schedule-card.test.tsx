@@ -5,7 +5,11 @@
 //   proposal goes; Edit… opens the editor of the Schedules view with the card's fields; Dismiss sends nothing else;
 // - a change «before → after»: a change of the model says it needs a new Accept and Accepts every field; a change of the
 //   name alone Saves it; Pause goes to `schedules.pause`; Delete asks the question of the Schedules view first.
+// - an inactive Accept of either card says why in a line above the buttons that its aria-describedby names, and
+//   assistant.css draws it inactive (worfy-polish ticket 341).
 // Every Project, Schedule and text is invented.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScheduleProposal } from '../../src/shared/assistant/schedule-proposal'
@@ -17,6 +21,8 @@ import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
+/** A Project whose folder is no git repository. */
+const NOTES = 'notes-0000000c'
 const ID = '00000000-0000-4000-8000-000000000001'
 /** Saturday 28 November 2026, 11:00 in Berlin. */
 const NOW = Date.parse('2026-11-28T10:00:00Z')
@@ -29,7 +35,7 @@ const REVIEW_IN_SCHEDULES = 'This schedule needs Review and Accept in the Schedu
 const MAIN_DATES = ['2026-11-30T06:41:00Z', '2026-12-01T06:41:00Z', '2026-12-02T06:41:00Z'].map(Date.parse)
 const RULE = { freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'Europe/Berlin' } as const
 
-const projects = (): ProjectsState => ({ projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }], activeId: SHOP, revision: 1 })
+const projects = (): ProjectsState => ({ projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }, { id: NOTES, name: 'notes', path: '/projects/notes', branch: null }], activeId: SHOP, revision: 1 })
 
 const FIELDS: ScheduleFields = {
   name: 'daily-audit',
@@ -100,6 +106,81 @@ async function card(of: ScheduleProposal, answers: Record<string, Answer> = {}):
 
 const button = (within_: HTMLElement, name: string): HTMLElement => within(within_).getByRole('button', { name })
 const nextRuns = (within_: HTMLElement): string[] => within(within_).queryAllByTestId('schedule-next-run').map((each) => each.textContent ?? '')
+
+/** Accept waits for the Projects and for main's dates. */
+const active = (shown: HTMLElement): Promise<void> => waitFor(() => expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('false'))
+/** What Accept says of why it is inactive: the text its aria-describedby names; null when it names none. */
+function whyOf(shown: HTMLElement): string | null {
+  const id = button(shown, 'Accept').getAttribute('aria-describedby')
+  return id === null ? null : (document.getElementById(id)?.textContent ?? '')
+}
+const NO_DATES: Record<string, Answer> = { 'schedules.nextRuns': () => ({ ok: true, value: { ok: true, dates: [] } }) }
+
+describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
+  const NEEDS_GIT = 'Schedules need a git repository: each run works in its own worktree.'
+  const NO_DATES_LEFT = 'This rule has no dates after now: choose a later date.'
+  const inactive = async (shown: HTMLElement): Promise<void> => {
+    expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('true')
+    // The line stands right before the buttons.
+    expect(within(shown).getByTestId('schedule-why-inactive').nextElementSibling?.contains(button(shown, 'Accept'))).toBe(true)
+    fireEvent.click(button(shown, 'Accept'))
+    await act(async () => undefined)
+    expect([...sent('schedules.create'), ...sent('schedules.accept'), ...sent('schedules.update'), ...sent('assistant.dismissProposal')]).toEqual([])
+  }
+
+  it('a new Schedule in a Project without git; with another Project the line goes and Accept is active', async () => {
+    const shown = await card({ kind: 'new', fields: { ...FIELDS, projectId: NOTES } })
+    await waitFor(() => expect(whyOf(shown)).toBe(NEEDS_GIT))
+    await inactive(shown)
+    fireEvent.change(within(shown).getByLabelText('Project'), { target: { value: SHOP } })
+    await active(shown)
+    expect(whyOf(shown)).toBeNull()
+    expect(within(shown).queryByTestId('schedule-why-inactive')).toBeNull()
+  })
+
+  it('a new Schedule with an empty field', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS })
+    await active(shown)
+    fireEvent.change(within(shown).getByLabelText('Prompt'), { target: { value: '' } })
+    expect(whyOf(shown)).toBe('Fill in Prompt.')
+    await inactive(shown)
+  })
+
+  it('a new Schedule whose date has passed since it was proposed', async () => {
+    const shown = await card({ kind: 'new', fields: FIELDS }, NO_DATES)
+    await waitFor(() => expect(whyOf(shown)).toBe(NO_DATES_LEFT))
+    await inactive(shown)
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, Answer>, string]>([
+    ['a move to a Project without git', { projectId: NOTES }, {}, NEEDS_GIT],
+    ['another model of a Schedule with no dates left', { model: 'claude-sonnet-5' }, NO_DATES, NO_DATES_LEFT],
+    ['a rule whose dates have passed', { rule: { ...FIELDS.rule, byMinute: 40 } }, NO_DATES, NO_DATES_LEFT],
+  ])('a change: %s', async (_what, fields, answers, reason) => {
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields }, answers)
+    await waitFor(() => expect(whyOf(shown)).toBe(reason))
+    await inactive(shown)
+  })
+
+  it('a change of the name of a Schedule in a Project without git, its dates over: a save, and nothing is against it', async () => {
+    const old = schedule({ projectId: NOTES, state: 'Finished', next: null })
+    const shown = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { name: 'morning-audit' } }, { ...NO_DATES, 'schedules.list': () => ({ ok: true, value: { schedules: [old], timeZone: 'Europe/Berlin' } }) })
+    await waitFor(() => expect(within(shown).getByText('morning-audit')).toBeTruthy())
+    await active(shown)
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent('schedules.update')).toEqual([{ id: ID, fields: { name: 'morning-audit' } }]))
+  })
+
+  it('assistant.css draws an inactive button without its fill, and without the hover', () => {
+    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/assistant/assistant.css'), 'utf8').replace(/\r\n/gu, '\n')
+    const [, rule] = /\.w-asst-button\[aria-disabled='true'\] \{\n([^}]*)\}/u.exec(css) ?? []
+    expect(rule).toContain('background: transparent;')
+    expect(rule).toContain('color: var(--text-muted);')
+    // After the Assistant's own fill, or that would win.
+    expect(css.indexOf(".w-asst-button[aria-disabled='true']")).toBeGreaterThan(css.indexOf('.w-asst-button--assistant {'))
+    expect(css).not.toContain('.w-asst-button:hover {')
+  })
+})
 
 describe('the card of a new Schedule', () => {
   it('shows the fields the Assistant filled and the dates main answers, not dates of its own', async () => {
@@ -176,6 +257,7 @@ describe('the card «before → after» of a Schedule', () => {
     expect(within(shown).getByText('claude-sonnet-5')).toBeTruthy()
     // Shown, not applied.
     expect(sent('schedules.accept')).toEqual([])
+    await active(shown)
     fireEvent.click(button(shown, 'Accept'))
     await waitFor(() => expect(sent('assistant.dismissProposal')).toEqual([{ proposalId: 'prop-1' }]))
     expect(sent('schedules.accept')).toEqual([{ id: ID, fields: { ...FIELDS, model: 'claude-sonnet-5' }, from: { kind: 'chat', proposalId: 'prop-1' } }])

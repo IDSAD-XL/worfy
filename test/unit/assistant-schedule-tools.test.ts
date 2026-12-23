@@ -7,6 +7,8 @@
 //   the Assistant passed;
 // - schedule_change_propose: the card «before → after» of a change, Pause, Resume or Delete; a change of the model says
 //   it needs a new Accept; an edit that changes nothing, or a Pause of a paused Schedule, is refused;
+// - a card the user could not Accept — a Project without git, no dates left — is refused with the reason of the card and
+//   the editor (worfy-polish ticket 341);
 // - schedules_list: the fields, the state, the next dates and the newest outcomes, the prompt as data;
 // - the rows and the line of the card, from the shared code the window uses.
 // Every Project, Schedule and text is invented.
@@ -22,6 +24,8 @@ vi.mock('electron', () => ({ app: { on: () => undefined, isPackaged: false, getA
 
 const SHOP = 'shop-0000000a'
 const OTHER = 'other-0000000b'
+/** A Project whose folder is no git repository. */
+const NOTES = 'notes-0000000c'
 /** Saturday 28 November 2026, 11:00 in Berlin. */
 const NOW = Date.parse('2026-11-28T10:00:00Z')
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -62,25 +66,26 @@ const run = (n: number, outcome: ScheduledRun['outcome']): ScheduledRun => ({
 /** The store's functions that write: no tool may reach one. */
 const WRITERS = ['create', 'update', 'accept', 'dropConsent', 'pause', 'resume', 'markHandled', 'remove', 'putRun'] as const
 
-async function world() {
+async function world(over: Partial<Schedule> = {}) {
   const [{ worfyAppToolCaller }, { ProposalBook }] = await Promise.all([import('../../src/main/mcp/app-server'), import('../../src/main/assistant/proposals/book')])
   const states = new Map<string, ScheduleState>([
     [ID, 'Active'],
     [PAUSED_ID, 'Paused'],
   ])
-  const schedules = [schedule(), schedule({ id: PAUSED_ID, slug: 'weekly-notes', name: 'weekly-notes', paused: { kind: 'user' } })]
+  const schedules = [schedule(over), schedule({ id: PAUSED_ID, slug: 'weekly-notes', name: 'weekly-notes', paused: { kind: 'user' } })]
   const writers = Object.fromEntries(WRITERS.map((name) => [name, vi.fn()]))
   const store = {
     list: () => schedules.map((each) => structuredClone(each)),
     stateOf: (each: Schedule) => states.get(each.id) ?? 'Active',
     history: (id: string) => (id === ID ? [run(1, { kind: 'done' }), run(2, { kind: 'error', reason: 'The agent stopped' })] : []),
+    projectOf: (id: string) => Promise.resolve(id === SHOP ? { branch: 'main' } : id === NOTES ? { branch: null } : undefined),
     ...writers,
   }
   let ids = 0
   const proposals = new ProposalBook({ now: () => NOW, id: () => `prop-${++ids}` })
   const deps = {
     now: () => NOW,
-    projects: () => [{ id: SHOP, name: 'shop' }],
+    projects: () => [{ id: SHOP, name: 'shop' }, { id: NOTES, name: 'notes' }],
     machines: () => Promise.resolve([]),
     items: () => [],
     proposals,
@@ -199,6 +204,51 @@ describe('schedule_change_propose', () => {
     expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'pause', fields: { name: 'other' } }))).toMatch(/takes no fields/)
     expect(refusal(await call('schedule_change_propose', { title: 'x', why: 'y', id: ID, action: 'edit', fields: { rule: { ...RULE, byMinute: [0, 30] } } }))).toMatch(/Invalid arguments|once an hour/)
     expect(proposals.list()).toEqual([])
+  })
+})
+
+describe('a card the user could not Accept is refused, and the Assistant gets the reason (worfy-polish 341)', () => {
+  const NEEDS_GIT = 'The user could not accept this schedule: Schedules need a git repository: each run works in its own worktree. Nothing was proposed; tell the user why.'
+  const NO_DATES = 'The user could not accept this schedule: This rule has no dates after now: choose a later date. Nothing was proposed; tell the user why.'
+  const PAST = { ...RULE, byDay: [...RULE.byDay], byHour: [...RULE.byHour], count: 1, start: '2026-11-02T07:30' }
+  const change = (fields: Record<string, unknown>) => ({ title: 'x', why: 'y', id: ID, action: 'edit', fields })
+
+  it('a new Schedule in a Project without git, and one with no date left', async () => {
+    const { call, proposals } = await world()
+    expect(refusal(await call('schedule_propose', { title: 'Notes', why: 'You asked.', schedule: { ...NEW, projectId: NOTES } }))).toBe(NEEDS_GIT)
+    expect(refusal(await call('schedule_propose', { title: 'Past', why: 'You asked.', schedule: { ...NEW, rule: PAST } }))).toBe(NO_DATES)
+    expect(proposals.list()).toEqual([])
+  })
+
+  it('a move of a Schedule to a Project without git, and a rule with no date left', async () => {
+    const { call, proposals } = await world()
+    expect(refusal(await call('schedule_change_propose', change({ projectId: NOTES })))).toBe(NEEDS_GIT)
+    expect(refusal(await call('schedule_change_propose', change({ rule: PAST })))).toBe(NO_DATES)
+    expect(proposals.list()).toEqual([])
+  })
+
+  it('a Schedule in a Project without git, or with no dates left: another model is refused, another name is proposed', async () => {
+    const lost = await world({ projectId: NOTES })
+    expect(refusal(await lost.call('schedule_change_propose', change({ model: 'claude-sonnet-5' })))).toBe(NEEDS_GIT)
+    json(await lost.call('schedule_change_propose', change({ name: 'morning-audit' })))
+    expect(lost.proposals.list()).toHaveLength(1)
+    const over = await world({ rule: PAST })
+    expect(refusal(await over.call('schedule_change_propose', change({ model: 'claude-sonnet-5' })))).toBe(NO_DATES)
+    json(await over.call('schedule_change_propose', change({ name: 'morning-audit' })))
+    expect(over.proposals.list()).toHaveLength(1)
+  })
+})
+
+describe('acceptProjectIn: what the app gives the check', () => {
+  it('the branch git reads in the folder of the Project; undefined for one not in the list', async () => {
+    const { acceptProjectIn } = await import('../../src/main/mcp/app-server')
+    const store = {
+      list: () => [{ id: SHOP, path: '/projects/shop' }, { id: NOTES, path: '/projects/notes' }],
+      branch: (path: string) => Promise.resolve(path === '/projects/shop' ? 'main' : null),
+    }
+    expect(await acceptProjectIn(store, SHOP)).toEqual({ branch: 'main' })
+    expect(await acceptProjectIn(store, NOTES)).toEqual({ branch: null })
+    expect(await acceptProjectIn(store, OTHER)).toBeUndefined()
   })
 })
 

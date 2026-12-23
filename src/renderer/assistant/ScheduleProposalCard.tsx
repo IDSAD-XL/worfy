@@ -9,21 +9,24 @@
 //   window sees; a change of the prompt, the Project, the Vendor or the model says it needs a new Accept, and until then
 //   the Schedule runs as it was. Accept saves or accepts it, pauses or resumes; a card of deletion has Delete, which asks
 //   the question of the Schedules view (DeleteDialog). A change of the rule shows main's next three dates of the new rule.
+// - An Accept that cannot go is inactive and says why right above the buttons (worfy-polish ticket 341): the check of the
+//   editor and of the Assistant's tools, scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A card never gives consent to what it does not show (review round 1): for a Schedule in Needs Accept, whose file may
 //   hold a prompt or a model nobody accepted, Accept only saves the changed fields (`schedules.update`), and the card
 //   sends the person to Review and Accept in the Schedules view.
 //
 // Only these clicks change a Schedule, through the channels of the Schedules view; after one the proposal is done and
 // goes. Nothing here is sent to the Assistant.
-import { useMemo, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { changedFields, consentChanges, fieldsAfter, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal, type ScheduleProposal } from '../../shared/assistant/schedule-proposal'
+import { scheduleRefusal } from '../../shared/schedules/acceptance'
 import type { ScheduleFields } from '../../shared/schedules/schedule'
 import type { WindowProposal } from '../../shared/assistant/window'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
-import { ScheduleFormFields } from '../schedules/ScheduleEditor'
-import { editScheduleDraft, useNextRuns, useScheduleForm } from '../schedules/schedule-form'
+import { ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
+import { editScheduleDraft, READING_PROJECTS, useNextRuns, useScheduleForm } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
@@ -68,6 +71,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
   const state = useScheduleForm({ draft, timeZone: zone })
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const whyId = useId()
   const ready = state.complete && !pending
 
   const accept = async (): Promise<void> => {
@@ -94,6 +98,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
         <p className="w-sch-muted">{RUNS_ONLY_HERE}</p>
       </div>
       <Refused text={refused} />
+      <WhyInactive id={whyId} text={state.refusal} className="w-asst-schedule__why-inactive" />
       <div className="w-asst-change__foot">
         <span className="w-asst-change__note">Nothing is scheduled until you press Accept.</span>
         <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => void dismissProposal(proposal.id)}>
@@ -102,7 +107,7 @@ function NewScheduleCard({ proposal, fields }: { proposal: WindowProposal; field
         <button type="button" className="w-asst-button" onClick={edit}>
           Edit…
         </button>
-        <button type="button" className="w-asst-button w-asst-button--assistant" aria-disabled={!ready} onClick={() => void accept()}>
+        <button type="button" className="w-asst-button w-asst-button--assistant" aria-disabled={!ready} aria-describedby={state.refusal === null ? undefined : whyId} onClick={() => void accept()}>
           <Icon name="check" />
           Accept
         </button>
@@ -128,10 +133,21 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
   const consent = schedule === undefined || change.action !== 'edit' || waiting ? [] : consentChanges(schedule, fields)
   const line = needsAcceptLine(consent)
   const newRule = change.action === 'edit' && schedule !== undefined ? (fields.rule ?? null) : null
-  const next = useNextRuns(newRule)
+  // Accept gives consent, or saves another rule: then the check asks for the dates of the rule it leaves.
+  const after = schedule !== undefined && (consent.length > 0 || newRule !== null) ? fieldsAfter(schedule, fields) : null
+  const next = useNextRuns(after?.rule ?? null)
+  const accepts = consent.length > 0
+  const refusal =
+    after === null
+      ? null
+      : accepts && projects === undefined
+        ? READING_PROJECTS
+        : scheduleRefusal({ ...after, next }, projects?.projects.find(({ id }) => id === after.projectId), { accepts, ruleChanged: newRule !== null })
+  const whyId = useId()
+  const ready = !pending && refusal === null && (after === null || next !== null)
 
   const accept = async (): Promise<void> => {
-    if (schedule === undefined || pending) return
+    if (schedule === undefined || !ready) return
     setPending(true)
     setRefused(null)
     const { id } = schedule
@@ -194,6 +210,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
         </p>
       ) : null}
       <Refused text={refused} />
+      <WhyInactive id={whyId} text={refusal} className="w-asst-schedule__why-inactive" />
       <div className="w-asst-change__foot">
         <span className="w-asst-change__note">{removing ? 'Nothing is deleted until you press Delete.' : 'Nothing changes until you press Accept.'}</span>
         <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => void dismissProposal(proposal.id)}>
@@ -204,7 +221,7 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
             Delete
           </button>
         ) : (
-          <button type="button" className="w-asst-button w-asst-button--assistant" aria-disabled={pending} onClick={() => void accept()}>
+          <button type="button" className="w-asst-button w-asst-button--assistant" aria-disabled={!ready} aria-describedby={refusal === null ? undefined : whyId} onClick={() => void accept()}>
             <Icon name="check" />
             Accept
           </button>
