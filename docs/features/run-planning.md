@@ -234,8 +234,8 @@ and p90) of the total, by the nearest rank. The random numbers come from a fixed
 range. With fewer than 5 samples there is no range.
 
 **The Waves left.** Each open Ticket gets a Wave number by the ready-Wave step repeated to the end, as the Waves table of
-a spec counts it: Wave 1 is the ready Wave now, then its Tickets count as done, and so on. The button counts the Tickets
-the frame holds. In a run over named Tickets only the named ones count, and an open Ticket the
+a spec counts it: Wave 1 is the ready Wave now, then its Tickets count as done, and so on. A Ticket merged with its done
+mark still in the docs queue of `land` is done already and counts nowhere. The button counts the Tickets the frame holds. In a run over named Tickets only the named ones count, and an open Ticket the
 run does not name is never taken, so a named Ticket that waits on it gets no Wave either.
 
 **How many Waves fit.** K is the largest number of first Waves whose p90 sum is at most the share free before the 7-day

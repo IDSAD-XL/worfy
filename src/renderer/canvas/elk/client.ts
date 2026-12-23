@@ -19,7 +19,7 @@ import ELK from 'elkjs/lib/elk-api.js'
 import elkWorkerUrl from 'elkjs/lib/elk-worker.min.js?url&no-inline'
 import { create } from 'zustand'
 import type { Ticket } from '../../../shared/workflow/types'
-import { doneOnlyInBranch } from '../../../shared/workflow/waves'
+import { isDone } from '../../../shared/workflow/waves'
 import { cardHeights, epicColumns, layoutEpic, type CardContext, type EpicLayout, type LayoutTicket } from '../epic-layout'
 import { layoutEpicElk, type ElkEngine } from './layout'
 
@@ -90,7 +90,7 @@ export function elkKey(tickets: readonly (LayoutTicket & Partial<Pick<Ticket, 'f
     name,
     [...tickets]
       .sort((a, b) => a.num - b.num)
-      .map((t) => [t.num, t.state, doneOnlyInBranch(t), t.blockedRaw, t.blockedNums, t.blockedParsed, t.files, t.filesListed, heights.get(t.num)]),
+      .map((t) => [t.num, t.state, isDone(t), t.blockedRaw, t.blockedNums, t.blockedParsed, t.files, t.filesListed, heights.get(t.num)]),
   ])
 }
 

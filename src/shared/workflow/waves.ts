@@ -69,7 +69,7 @@ export const doneOnlyInBranch = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ti
 /**
  * Done in the checkout, or merged with its done mark in the docs queue (`donePending`). The one rule of a done Ticket for
  * Autopilot (worfy-polish ticket 317): a closed blocker of the ready Wave, the end of a run over named Tickets
- * (shared/autopilot/cycle.ts) and the end of an Epic of the queue (shared/autopilot/epic-queue.ts).
+ * (shared/autopilot/cycle.ts), the end of an Epic of the queue (shared/autopilot/epic-queue.ts), and no Ticket to take again (ticket 325).
  */
 export const isDone = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'fromBranch' | 'donePending'>>): boolean =>
   (ticket.state === 'done' && !doneOnlyInBranch(ticket)) || donePending(ticket)
@@ -81,14 +81,14 @@ const closed = (ticket: WaveTicket | undefined): boolean => ticket !== undefined
  * In work: claimed, or open with a worktree branch that could not be read (`unreadBranch`): that branch may hold a
  * claim, so the Ticket counts as in work until a read works — for the ready Wave, for the Tickets a resumed run takes
  * (shared/actions/render-template.ts, resumedTickets) and for the end of an Autopilot Wave (shared/autopilot/cycle.ts).
- * A claimed Ticket whose PR is merged and whose `ticket done` waits in the docs queue of `land` (`donePending`,
- * worfy-dev-speed ticket 04) is not in work: nothing runs for it any more, it is not stuck.
+ * A Ticket whose PR is merged and whose `ticket done` waits in the docs queue of `land` (`donePending`,
+ * worfy-dev-speed ticket 04) is not in work in either case: nothing runs for it any more, it is not stuck.
  */
 export const inWork = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'unreadBranch' | 'donePending'>>): boolean =>
-  (ticket.state === 'work' && !donePending(ticket)) || (ticket.state === 'open' && ticket.unreadBranch !== undefined)
+  !donePending(ticket) && (ticket.state === 'work' || (ticket.state === 'open' && ticket.unreadBranch !== undefined))
 
-/** In work (inWork) or done only in its unmerged worktree branch: its files are held, its dependants wait. */
-const inFlight = (ticket: WaveTicket): boolean => inWork(ticket) || doneOnlyInBranch(ticket)
+/** In work (inWork) or done only in its unmerged worktree branch: its files are held, its dependants wait. A done one (isDone) is neither. */
+const inFlight = (ticket: WaveTicket): boolean => !isDone(ticket) && (inWork(ticket) || doneOnlyInBranch(ticket))
 
 const byNum = (a: { num: number }, b: { num: number }) => a.num - b.num
 
@@ -269,7 +269,8 @@ export function filesOverlap(entryA: string, entryB: string): boolean {
  * Tickets done only in a worktree branch are held from the start, and so are those of an open Ticket
  * whose worktree branch could not be read (`unreadBranch`), which is not taken; a Ticket whose file overlaps a
  * held file, or a file of a Ticket already taken into this Wave, waits for the next one. Blocked and status-less Tickets never go into the Wave; those
- * whose blockers are all done are listed as `skipped`.
+ * whose blockers are all done are listed as `skipped`. A Ticket merged with its done mark in the docs queue (isDone) is in
+ * none of the lists and holds no files, whatever its status line still says.
  *
  * `named` (an Autopilot run over named Tickets, worfy-flight-recorder ticket 21): only those Tickets
  * can be ready, waiting or skipped. The others still block, and hold their files while in work; an
@@ -287,7 +288,7 @@ export function readyWave(tickets: readonly WaveTicket[], epic?: string, named?:
   const waiting: ReadyWave['waiting'] = []
   const skipped: ReadyWave['skipped'] = []
   for (const ticket of [...all.values()].sort(byNum)) {
-    if ((ticket.state !== 'open' && ticket.state !== 'blocked' && ticket.state !== 'none') || inFlight(ticket)) continue
+    if ((ticket.state !== 'open' && ticket.state !== 'blocked' && ticket.state !== 'none') || isDone(ticket) || inFlight(ticket)) continue
     if (named !== undefined && !named.includes(ticket.num)) continue
 
     const problem = ownProblem(ticket, all, cycleOf)

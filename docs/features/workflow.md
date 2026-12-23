@@ -125,6 +125,9 @@ with the prepared items of its Ticket, and the owner passes or fails it there.
   file could match both; a part worfy does not work out, such as `[ab]`, counts as any text, so in doubt the Ticket waits.
 - Its worktree branch, if it has one, was read. An open Ticket whose branch read failed may be claimed there: it is not in
   the Wave and holds its files until a read of the branch works.
+- Its PR is not merged yet. A Ticket whose PR `land` merged and whose done mark waits in the docs queue
+  (`merged (done pending #N)` in `epic-status`) counts as done, whatever its status line still says: it is not taken again,
+  closes the Tickets behind it and holds no files.
 
 A Ticket without a trail section can be in the Wave: it holds nothing. Tickets of the Wave have the `Ready` chip, and the
 label of Level 1 shows `Ready wave · N`.
@@ -136,7 +139,7 @@ gives the reason in its tooltip.
 
 | Action | Shown | Active when | What it does |
 |---|---|---|---|
-| Ship ticket | On a Ticket that is `open`, `blocked` or has no status | It is `open`, every blocker is done in the checkout, no Session it launched for this Ticket is alive, the template is set and renders | A new Session Node with the text as its first message, right of the strip of frames at the Ticket's height. Without those on the Canvas, where any new Node goes. From the Command palette no spot is sent: the Node goes where any new Node goes |
+| Ship ticket | On a Ticket that is `open`, `blocked` or has no status | It is `open`, its PR is not merged with its done mark still in the docs queue, every blocker is done in the checkout or merged so, no Session it launched for this Ticket is alive, the template is set and renders | A new Session Node with the text as its first message, right of the strip of frames at the Ticket's height. Without those on the Canvas, where any new Node goes. From the Command palette no spot is sent: the Node goes where any new Node goes |
 | Run wave | On a frame, unless all its Tickets are done | The ready Wave is not empty and the template is set and renders | The text goes to the Orchestrator, into its queue while a turn runs. Refused while Autopilot runs in the Project |
 | Open PR | On a Ticket with a PR | The address is on `https://github.com/` | Opens the PR in the browser and writes nothing to GitHub |
 | Changes | On a Ticket with a worktree branch, a `Branch:` line or in work; such a card has a second line for its actions | Always, on the read-only screen of a Linked machine too | Opens the Ticket's [Changes view](changes.md#the-changes-view) over the whole window; **← Canvas** and Esc go back. Reads git and writes nothing |

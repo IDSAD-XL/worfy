@@ -138,6 +138,12 @@ describe('the Waves', () => {
     expect(silent().overview.next).toBe(3)
     expect(epicOverview(load('no-spec', { mode: 'silent' })).overview.next).toBeNull()
   })
+
+  it('do not give a merged Ticket whose done mark is in the docs queue as the next one (worfy-polish 325)', () => {
+    const input = load('full', { mode: 'full', sha: SHA })
+    const tickets = input.tickets.map((each) => (each.num === 3 ? { ...each, donePending: 41 } : each))
+    expect(epicOverview({ ...input, tickets }).overview.next).not.toBe(3)
+  })
 })
 
 describe('the Tickets', () => {

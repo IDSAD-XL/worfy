@@ -7,7 +7,7 @@
 // fixed seed, so the same input gives the same range. Fewer than FORECAST_MIN_SAMPLES samples give
 // no range ("not enough data"). Everything here is pure: no Node, no DOM.
 import type { Ticket } from '../workflow/types'
-import { doneOnlyInBranch, waveNumbers } from '../workflow/waves'
+import { isDone, waveNumbers } from '../workflow/waves'
 
 /** Fewer samples than this give no range. */
 export const FORECAST_MIN_SAMPLES = 5
@@ -34,12 +34,9 @@ type ForecastTicket = Parameters<typeof waveNumbers>[0][number] & Pick<Ticket, '
 export interface RemainingWaves {
   /** The number of Tickets of each Wave left, Wave 1 first. */
   waves: number[]
-  /** Tickets not done in the checkout that have no Wave number, in number order. */
+  /** Tickets not done (waves.ts, isDone) that have no Wave number, in number order. */
   uncounted: number[]
 }
-
-/** Done in the checkout. */
-const closed = (ticket: ForecastTicket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
 
 /**
  * The Waves left of `epic` by waveNumbers, and its Tickets that are not closed and get no Wave
@@ -60,7 +57,7 @@ export function remainingWaves(tickets: readonly ForecastTicket[], epic: string,
     if (!counts(ticket)) continue
     const wave = numbers.get(ticket.num)
     if (wave !== undefined) waves[wave - 1] = (waves[wave - 1] ?? 0) + 1
-    else if (!closed(ticket)) uncounted.push(ticket.num)
+    else if (!isDone(ticket)) uncounted.push(ticket.num)
   }
   return { waves: Array.from(waves, (count) => count ?? 0), uncounted: uncounted.sort((a, b) => a - b) }
 }
