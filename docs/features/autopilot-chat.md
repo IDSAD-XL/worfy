@@ -63,7 +63,7 @@ answer `autopilot.confirm.answer` only from that window (`src/shared/ipc/autopil
 closed to a Linked machine, so its screen gets no ask and cannot confirm. Without an answer in 10 minutes the window
 says `time is up — the Session got "declined"` (for the Assistant's ask, `time is up — nothing started`), its controls go inactive, it closes a few seconds later, and the agent
 gets "No one confirmed …". Cancel, Esc and "change in Modes" are a refusal too; a window closed meanwhile answers that
-no worfy window is open. After a click on the start the window stays until main started the run or refused it; a
+no worfy window is open. After a click on the start the window says `Starting…` in place of the time left and stays until main started the run or refused it; a
 refusal is an error toast there, `Autopilot did not start in <Project>: <reason>`, whichever Project is active, and the
 agent gets the reason too, if its Session still runs. Nothing guards the window against a click an agent makes in it. Main shows no native message
 box for this tool any more. **Start Autopilot** starts the same run as the Autopilot button,

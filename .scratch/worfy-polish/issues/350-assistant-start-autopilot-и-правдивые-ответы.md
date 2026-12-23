@@ -72,7 +72,7 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
 - **Отказ после нажатия** видит человек. Ответ `autopilot.confirm.answer` приходит, когда run стартовал или отказан; отказ — toast в том же
   окне, какой бы Project ни был активен. Так для любой Session: спросившая могла закончиться, пока окно ждало. До ответа main окно стоит, как
   у кнопки Autopilot. В журнале Assistant-а у отказа теперь есть причина.
-- **Окно** говорит «Asked by the Assistant», а в конце «time is up — nothing started».
+- **Окно** говорит «Asked by the Assistant», а в конце «time is up — nothing started». После нажатия вместо отсчёта стоит «Starting…».
 - **Выключенный PR inbox** забывает прочитанное: список, время и ошибку. После включения он сразу «ещё не прочитан», а не «выключен».
 - **`disableAutoBackground` не ставим.** В `sdk.d.ts` 0.3.354 его имя есть только в комментарии, в типах server-а поля нет. По документации
   Claude Code долгий вызов MCP уходит в фон только в интерактивном режиме, а в Agent SDK — лишь при `CLAUDE_AUTO_BACKGROUND_TASKS=1`.

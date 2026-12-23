@@ -135,8 +135,8 @@ function useSecondsLeft(deadline: number | null): number | null {
   return seconds
 }
 
-/** The line under the title: where the ask comes from, and for an agent's the time left. */
-function AskedLine({ open, seconds, timeUp }: { open: OpenStart; seconds: number | null; timeUp: boolean }) {
+/** The line under the title: where the ask comes from, and for an agent's the time left, or that the start is on its way. */
+function AskedLine({ open, seconds, starting, timeUp }: { open: OpenStart; seconds: number | null; starting: boolean; timeUp: boolean }) {
   if (open.from === 'accepted') {
     const count = open.epics.length
     return (
@@ -158,6 +158,15 @@ function AskedLine({ open, seconds, timeUp }: { open: OpenStart; seconds: number
     return (
       <div className="w-apstart__asked" data-testid="start-autopilot-asked">
         Asked by {asker} · <span className="w-apstart__count w-apstart__count--late">time is up — {assistant ? 'nothing started' : 'the Session got "declined"'}</span>
+      </div>
+    )
+  }
+  // Answered: the time left says nothing any more, and it may run out before main has started.
+  if (starting) {
+    return (
+      <div className="w-apstart__asked" data-testid="start-autopilot-asked">
+        Asked by {asker}
+        {assistant ? '' : ' in a chat'} · Starting…
       </div>
     )
   }
@@ -439,7 +448,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             </span>
           ) : null}
         </h2>
-        <AskedLine open={open} seconds={seconds} timeUp={timeUp} />
+        <AskedLine open={open} seconds={seconds} starting={starting} timeUp={timeUp} />
       </div>
       <div className="w-apstart__body">
         {busy === null ? null : (

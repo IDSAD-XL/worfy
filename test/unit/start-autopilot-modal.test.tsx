@@ -530,9 +530,12 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
     const dialog = await agentWindow()
     // Clicked in the last second: main's work past the deadline is no "time is up".
     await pass(10 * 60_000 - 1000)
+    expect(countdown(dialog).textContent).toBe('0:01')
     fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    expect(asked(dialog).textContent).toBe('Asked by Session "c0ffee12" in a chat · Starting…')
     await pass(10_000)
     expect(screen.queryByRole('dialog')).toBe(dialog)
+    expect(asked(dialog).textContent).toBe('Asked by Session "c0ffee12" in a chat · Starting…')
     expect(dialog.hasAttribute('data-time-up')).toBe(false)
     answer({ ok: true, value: { refused: 'A Run of Epic billing waits' } })
     await flush()
@@ -556,6 +559,13 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
     expect(asked(dialog).textContent).toBe('Asked by the Assistant · answer within 10:00')
     await pass(10 * 60_000)
     expect(asked(dialog).textContent).toBe('Asked by the Assistant · time is up — nothing started')
+  })
+
+  it("the Assistant's ask says Starting… too while main starts the run (worfy-polish 350)", async () => {
+    fake.answered = new Promise(() => undefined)
+    const dialog = await agentWindow({ ...ASK, assistant: true })
+    fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    expect(asked(dialog).textContent).toBe('Asked by the Assistant · Starting…')
   })
 
   it('Esc answers cancel and closes the window', async () => {

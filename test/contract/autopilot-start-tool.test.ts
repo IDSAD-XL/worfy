@@ -1127,7 +1127,9 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
       app.windows = [main]
       const { start, journal } = await assistant()
       const answer = start()
-      await answerAsk(main, 'budget-aware')
+      await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+      // A run that waits is accepted: the window is told of no refusal.
+      expect(await answerFrom(main, asksOf(main)[0]!.id, 'budget-aware')).toEqual({ refused: null })
       expect((await answer).isError).toBeFalsy()
       expect(w.out.starts).toHaveLength(1)
       expect(journal).toEqual([{ outcome: 'done', text: WAIT_MESSAGE }])
