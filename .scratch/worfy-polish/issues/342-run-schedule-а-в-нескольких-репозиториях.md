@@ -42,17 +42,23 @@ Run работает над всем Project-ом, а не над одним в�
 
 - [x] Contract test-ы на настоящем git, Project из двух репозиториев: worktree и ветка в каждом; занятое имя; один без сети; один без git — run-а нет, ничего не осталось.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [x] Contract test-ы после run-а: оба чистые; один с правкой; один с коммитом; Remove worktree.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [x] Test-ы политики: запись в любой worktree run-а разрешена; в папку run-а, в рабочую копию и в чужой worktree — нет; push из каждого доходит до владельца.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-several-approval.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-several-approval.test.ts --repeats 9` exit 0 · mac - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [x] Перезапуск посреди run-а продолжает его; без одного worktree — Interrupted.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [x] Старая запись run-а читается; test-ы Project-а с одним репозиторием не изменены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-several-lines.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [x] Amendment-ы написаны. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/342: a scheduled run works over every repository of its Project · - - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: commit pass · worfy-polish/342: review round 1 - paths by where they lead, a push after a failed cd, the lows · - - · 5a0b05f52477544c4a02b036eb72cd37d0a22ab5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -77,22 +83,37 @@ Project-а — git repository, значит всё как раньше, инач
 - **`base` самой строки пуст.** Прежняя сборка worfy читает папку и ветку, но такой run не продолжит, а её Remove worktree отклонит
   git: папка Project-а не репозиторий. Если прежняя сборка перепишет строку, список репозиториев в ней пропадёт, и оставшиеся
   worktree-ы придётся убрать руками.
-- **Profile не называет репозиториев** — «Project not found» и пауза, как у папки без git. Profile не прочитался или репозиторий
-  отклонён — Error с причиной; паузу даёт только третья неудача подряд.
+- **Profile не называет репозиториев** — «Project not found» и пауза, как у папки без git. Profile не прочитался (в том числе
+  нет скрипта `profile`) или репозиторий отклонён — Error с причиной; паузу даёт только третья неудача подряд.
+- **Пути сравниваются по тому, куда они ведут** (`src/main/schedules/same-folder.ts`): `.claude` может быть ссылкой, а имя папки —
+  записано двумя видами Unicode. Ветка не удаляется, пока на месте папка её worktree.
+- **`git push` после `cd api` отдельной строкой** доходит до владельца: политика судит его и из папки run-а, где git ничего не push-ит.
 - **Файлы рядом с worktree-ами** держат папку run-а. Remove worktree убирает и их, но не git repository, который появился в папке.
 - **PR** ставится на репозиторий, в котором открыт: по ветке и `origin`, потому что имя ветки у всех общее. Строка показывает первый.
 
 **Инструкции Project-а.** По документации Claude Code читает `CLAUDE.md` всех папок выше своей, git ему не нужен. Codex ищет
 корень проекта по `.git` и без него читает только свою папку. Поэтому run на Codex получает копию `AGENTS.override.md` и `AGENTS.md`
 Project-а, а без `AGENTS.md` — копию `CLAUDE.md` под этим именем. Проверка git repository у Codex — флаг команды `codex exec`; worfy
-запускает `codex app-server`, а в `thread/start` протокола 0.166.0 такого поля нет. Настоящий `codex` и `claude` не запускались.
+запускает `codex app-server`, а в `thread/start` протокола 0.166.0 такого поля нет.
+
+Проверено Orchestrator-ом 2026-12-23 на настоящих программах: `codex app-server` принимает папку без git, называет её `AGENTS.md`
+в `instructionSources` и не пишет в `config.toml` запись о доверии; Claude Code, запущенный в папке run-а, читает `CLAUDE.md` папки
+Project-а над ней.
 
 Кроме файлов из «Где в коде» изменены `src/main/agent/auto-approve/run-approval.ts` и `policy.ts`: чтение git и правила о ветках были
 рассчитаны на один репозиторий, и push из `apps/web` судился бы по основной ветке другого. В `store.ts` PR каждого репозитория
-не теряется, когда run переписывает строку. `src/main/workflow/profile.ts` менять не пришлось: берётся `readResolvedProfile`.
+не теряется, когда run переписывает строку. В `src/main/agent/session/quiet-signs.ts` gate в любом worktree run-а — признак жизни. `src/main/workflow/profile.ts` менять не пришлось: берётся `readResolvedProfile`.
 
 Accept для такого Project-а по-прежнему закрыт, это ticket 343.
 
+**После review (раунд 1).** Закрыты все 15 замечаний, 4 med и 11 low. Правка 15 касается и Project-а с одним репозиторием:
+worktree, в reflog которого есть commit вне веток, больше не считается чистым. Остаётся как есть:
+
+- Remove worktree такого worktree спрашивает как обычно и commit из reflog не защищает; отказ даёт только HEAD вне веток.
+- С `.claude` в виде ссылки run стартует и убирается, но запись по пути через ссылку политика отклоняет, как и раньше.
+- Папка Project-а внутри чужого репозитория: `git push` после `cd api` отдельной строкой там отклоняется, через `&&` — доходит.
+
 Test-ы: `test/contract/schedule-several-repositories.test.ts`, `test/unit/schedule-several-approval.test.ts`,
-`test/unit/schedule-several-lines.test.ts`; по 10 повторов, exit 0. 43 mutant-а, все красные. Test-ы Project-а с одним репозиторием не
-менялись. gate fast не запускался: полный run делает CI. Windows здесь не проверялась.
+`test/unit/schedule-several-lines.test.ts`; по 10 повторов, exit 0. 88 mutant-ов за два раунда, все красные. Прежние test-ы Project-а с
+одним репозиторием не менялись, новые добавлены в `test/contract/schedule-worktree.test.ts`. gate fast не запускался: полный run
+делает CI. Windows здесь не проверялась.
