@@ -176,9 +176,8 @@ describe('the server names in integrations.json (worfy-polish ticket 329)', () =
   const add = (store: IntegrationStore, label: string) => store.add({ service: 'atlassian', label, auth: 'oauth' })
   /** Writes the list as a worfy from before names kept it. */
   const forget = (): void => {
-    const saved = file()
-    const old = { version: 1, integrations: saved.integrations.map(({ serverName: _name, ...rest }) => rest) }
-    writeFileSync(join(dir, 'integrations.json'), JSON.stringify(old))
+    const old = { version: 1, integrations: file().integrations }
+    writeFileSync(join(dir, 'integrations.json'), JSON.stringify(old, (key, value: unknown) => (key === 'serverName' ? undefined : value)))
   }
 
   beforeEach(() => {
