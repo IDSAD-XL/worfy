@@ -1,7 +1,8 @@
 # 350 — Assistant: «Start Autopilot again» открывает диалог; ответы про Schedules и PR называют настоящую причину
 
 Type: task
-Status: claimed 2026-12-23T22:41Z
+Status: done 2026-12-23T23:45Z
+PR: #3350
 Branch: worfy-polish/350
 Blocked by: None — can start immediately
 Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12-24; три дефекта, каждый с красным test-ом
@@ -42,6 +43,7 @@ Source: чтение `src/main/mcp/app-server.ts` на main `2fa900806`, 2026-12
   - evidence: test-run pass · `python3 mut.py` 13 mutants, each run of the tests exit 1 · mac - · f94106201f4c467a8e3a2faa685b5bc8dccfb47a
   - evidence: test-run pass · `python3 mut3.py` 20 mutants of the review round, each run of the tests exit 1 · mac - · d14242ce7da379cc14c0b1307c8b7ad1a47a21fc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3344 · - - · cfc0cc9231df639bf965bde3206b1a3d740a242f
 
 ## Где в коде
 

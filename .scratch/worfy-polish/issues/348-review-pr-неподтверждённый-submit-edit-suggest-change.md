@@ -1,7 +1,8 @@
 # 348 — Review pull request-а: неподтверждённый Submit виден, Edit не теряет текст, Suggest change не обрезает строки
 
 Type: task
-Status: claimed 2026-12-23T22:42Z
+Status: done 2026-12-23T23:45Z
+PR: #3350
 Branch: worfy-polish/348
 Blocked by: None — can start immediately
 Source: чтение `src/renderer/pr-review/` и `src/main/github/pr-review-*.ts` на main `2fa900806`, 2026-12-24; каждый дефект с красным test-ом
@@ -45,6 +46,7 @@ Source: чтение `src/renderer/pr-review/` и `src/main/github/pr-review-*.t
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3345 · - - · cfc0cc9231df639bf965bde3206b1a3d740a242f
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 347 — Browser: browser_read и browser_screenshot говорят, что страница ещё грузится
 
 Type: task
-Status: claimed 2026-12-23T23:00Z
+Status: done 2026-12-23T23:45Z
+PR: #3350
 Branch: worfy-polish/347
 Blocked by: 345
 Source: review тикета 345 (правдивые ответы `browser_open`), round 2, три замечания уровня low, 2026-12-24
@@ -36,6 +37,7 @@ Source: review тикета 345 (правдивые ответы `browser_open`)
 - [x] `docs/features/browser.md` описывает пометку.
   - evidence: commit pass · worfy-polish/347: browser_read and browser_screenshot say that the page is still loading · - - · 00f612634312baa3a883a94e9d7551cf650f6191
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3348 · - - · cfc0cc9231df639bf965bde3206b1a3d740a242f
 
 ## Где в коде
 

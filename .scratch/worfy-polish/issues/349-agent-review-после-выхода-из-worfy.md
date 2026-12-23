@@ -1,7 +1,8 @@
 # 349 — Agent review: после выхода из worfy черновик не пишет «Agent is writing» без конца
 
 Type: task
-Status: claimed 2026-12-23T22:40Z
+Status: done 2026-12-23T23:45Z
+PR: #3350
 Branch: worfy-polish/349
 Blocked by: None — can start immediately
 Source: чтение `src/main/github/pr-review-agent.ts` на main `2fa900806`, 2026-12-24; красный test
@@ -31,6 +32,7 @@ the review…», Finish review неактивен и велит ждать аг�
 - [x] `docs/features/pr-inbox.md` это описывает. Mutant-ы красные.
   - evidence: commit pass · worfy-polish/349: a draft an earlier run of worfy left writing is read as stopped · - - · 0936e888c4546cb0c80d899bfceb0a32b31e84fd
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3343 · - - · cfc0cc9231df639bf965bde3206b1a3d740a242f
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 352 — Terminal AI в shell: here-doc, пробел в начале команды, глобальный alias
 
 Type: task
-Status: claimed 2026-12-23T22:43Z
+Status: done 2026-12-23T23:45Z
+PR: #3350
 Branch: worfy-polish/352
 Blocked by: None — can start immediately
 Source: чтение `src/main/terminal/zsh/` на main `2fa900806`, 2026-12-24; три дефекта, каждый с красным test-ом на настоящем zsh
@@ -41,6 +42,7 @@ Source: чтение `src/main/terminal/zsh/` на main `2fa900806`, 2026-12-24;
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · a9951f8ec2b8864b965e64f770e49bf513d126d8
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3346 · - - · cfc0cc9231df639bf965bde3206b1a3d740a242f
 
 ## Где в коде
 
