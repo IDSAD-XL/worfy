@@ -204,25 +204,33 @@ its `.scratch` are not. A Session without a person does not change its permissio
 in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
 notification; no answer within 60 minutes refuses them. On Codex the Harness guard refuses them at once
 ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
+A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
+"Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
+before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason.
 
 **Background tasks hold the run.** When a turn ends while the Session still has live background tasks (a Subagent or a
 command the agent did not wait for), the run goes on, after an error too: worfy waits for the tasks and for the turn
 that the end of a task starts, and that turn's end is judged again. With no task left and no such turn within 2 minutes,
-the run ends as its last turn did. worfy counts the tasks as for [Autopilot](autopilot.md)
-([ADR-0029](../adr/0029-autopilot-waits-for-background-tasks.md)). A task that never ends holds the run to its 2 hours.
-Only Claude Code tells worfy of background tasks: a run on Codex ends with its turn.
+the run ends as its last turn did. A task that ended while the turn still ran may start a turn after it too, so the run
+waits the same 2 minutes then; a turn in which no background task ran ends the run at once. worfy counts the tasks as
+for [Autopilot](autopilot.md) ([ADR-0029](../adr/0029-autopilot-waits-for-background-tasks.md)). A task that never ends
+holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: a run on Codex ends with its turn.
 
 **You may take a run over.** The Session of a run is yours, and the run ends Needs you, in three cases:
 
 - you interrupt its turn ("its turn was interrupted");
 - a message you wrote during a turn still waits in the queue when the turn ends ("you wrote in its Session"): it goes once
-  the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a message behind an agent
-  that stopped waits for **Send queued**;
+  the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
+  message behind an agent that stopped waits for **Send queued**;
 - you write while the run waits for its background tasks: the tasks go on in your Session.
 
-The worktree stays, the next date is free at once, and the run is no failure for the pause after three. The Interrupt of
-worfy itself at the 2 hours hands nothing over: the Session closes, and a message that waits in its queue then goes with
-it.
+The worktree stays, the next date is free at once, and a run you took over is no failure for the pause after three. The
+Interrupt of worfy itself at the 2 hours hands nothing over: the Session closes, and a message that waits in its queue
+then goes with it.
+
+The text of the Schedule, and what worfy sends a run it continues after a restart, are worfy's own messages, not yours. An
+agent that dies before its first turn ends the run as Error, a failure for the pause after three; a notice in the Session
+says the message was not sent again.
 
 **After the run.** Needs you hands the Session to a person as it is, in its worktree, with its background tasks and its
 queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
@@ -294,9 +302,10 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The previous run still goes | No run | Skipped: previous run still in progress | — | — |
 | The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
 | A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
-| A turn ends with live background tasks | The run waits for them and the turn after them, within its 2 hours | The outcome at its end | — | — |
+| A turn ends with live background tasks, or one ended in it | The run waits for them and the turn after them, within its 2 hours | The outcome at its end | — | — |
 | A person interrupts the turn, or writes in the Session | The Session is theirs, the worktree stays | Needs you | Yes | Yes |
 | A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
+| The agent dies before its first turn | A clean worktree goes | Error | — | Yes |
 | The Project removed from worfy, or its folder gone or not a git repository | The Schedule pauses: "Project not found" | Skipped: Project not found | Yes, in the Machine's scope when the Project is gone | Yes |
 | The model not available | No run | Skipped: model not available | Yes | Yes |
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |

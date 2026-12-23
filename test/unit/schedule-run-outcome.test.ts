@@ -14,7 +14,7 @@
 // and test/contract/schedule-codex-start.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
-import type { ParkEnd, ParkRequest } from '../../src/main/agent/auto-approve/park'
+import { PARK_LIMIT_MS, type ParkEnd, type ParkRequest } from '../../src/main/agent/auto-approve/park'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
@@ -27,7 +27,7 @@ import { TASKS_GRACE_MS } from '../../src/shared/autopilot/cycle'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import type { SessionAccount } from '../../src/shared/vendors/account'
-import { SCHEDULE_REASON_MAX, scheduledRunSchema } from '../../src/shared/schedules/schedule'
+import { scheduledRunSchema } from '../../src/shared/schedules/schedule'
 
 const SCHEDULE_ID = '0b5f2d1c-7a3e-4c8b-9d6f-1e2a3b4c5d6e'
 const ROOT = '/projects/demo'
@@ -245,11 +245,70 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
   })
 
-  it('a request in park that got no answer ends the run as Needs you', () => {
-    const watch = new RunWatch('Claude Code')
-    watch.take(parked('r1'))
+  /** A watch with a request in park that was withdrawn after `waitedMs`. */
+  const withdrawn = (waitedMs: number, ...before: AgentEvent[]): RunWatch => {
+    let now = PLANNED
+    const watch = new RunWatch('Claude Code', () => now)
+    for (const event of [...before, parked('r1')]) watch.take(event)
+    now += waitedMs
     expect(watch.take(resolved('r1', 'cancelled'))).toEqual([])
-    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'Bash got no answer in 60 minutes' } }])
+    return watch
+  }
+  const needsYou = (reason: string) => [{ kind: 'end', outcome: { kind: 'needs-you', reason } }]
+
+  it('a request in park that got no answer in its 60 minutes ends the run as Needs you, whatever its turn ended with', () => {
+    // A timer may fire a hair early by the clock of the Machine.
+    for (const waitedMs of [PARK_LIMIT_MS, PARK_LIMIT_MS - 5]) {
+      expect(withdrawn(waitedMs).take(result())).toEqual(needsYou('Bash got no answer in 60 minutes'))
+      expect(withdrawn(waitedMs).take(result({ isError: true, error: 'x' }))).toEqual(needsYou('Bash got no answer in 60 minutes'))
+    }
+  })
+
+  it('a request withdrawn before its 60 minutes names what ended it: the Interrupt, the failure, or that nobody answered', () => {
+    expect(withdrawn(MINUTE).take(result({ interrupted: true }))).toEqual(needsYou('its turn was interrupted'))
+    expect(withdrawn(59 * MINUTE).take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+    const failed = { kind: 'end', outcome: { kind: 'error', reason: 'API Error: 500' } }
+    expect(withdrawn(MINUTE).take(result({ isError: true, error: 'API Error: 500' }))).toEqual([failed])
+    expect(withdrawn(MINUTE).take(state('closed'))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } }])
+  })
+
+  it("a Subagent's request in park when the turn ends with live tasks: the run goes on, and ends as Needs you with the true reason", () => {
+    // The Session withdraws the requests right after the `result` (Session.onEvent).
+    const open = (): RunWatch => {
+      const watch = new RunWatch('Claude Code', () => PLANNED)
+      for (const event of [tasks('t1'), parked('r1')]) watch.take(event)
+      expect(watch.take(result())).toEqual([])
+      for (const event of [resolved('r1', 'cancelled'), state('idle')]) expect(watch.take(event)).toEqual([])
+      expect(watch.take(tasks())).toEqual([])
+      expect(watch.turnDue).toBe(true)
+      return watch
+    }
+    expect(open().noTurnCame()).toEqual(needsYou('Bash stopped waiting before you answered'))
+    const next = open()
+    next.take(state('busy'))
+    expect(next.take(result())).toEqual(needsYou('Bash stopped waiting before you answered'))
+  })
+
+  it('a turn a task ended in is not the end: the turn the end of the task starts may come yet', () => {
+    const watch = new RunWatch('Claude Code')
+    // needs_permission and back is one turn.
+    for (const event of [tasks('t1', 't2'), tasks(), state('needs_permission'), state('busy')]) watch.take(event)
+    expect(watch.turnDue).toBe(false)
+    expect(watch.take(result())).toEqual([])
+    expect(watch.turnDue).toBe(true)
+    for (const event of [state('idle'), state('busy')]) watch.take(event)
+    expect(watch.turnDue).toBe(false)
+    // No task ended in this one: it ends the run at once.
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('a turn that only started tasks waits for them, and one that ends some of them waits for the rest', () => {
+    const watch = new RunWatch('Claude Code')
+    for (const event of [tasks('t1'), tasks('t1', 't2'), tasks('t2')]) watch.take(event)
+    expect(watch.take(result())).toEqual([])
+    expect(watch.turnDue).toBe(false)
+    watch.take(tasks())
+    expect(watch.noTurnCame()).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
   })
 
   it('an interrupted turn is Needs you, whatever error it carries: the person goes on in the Session', () => {
@@ -303,15 +362,10 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(withdrawn.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
   })
 
-  it('a message behind a failure is Needs you with the reason of the failure, cut to what a line holds', () => {
+  it('a message behind a failure is Needs you with the reason of the failure', () => {
     const turn = new RunWatch('Claude Code')
     turn.take(queue('Go on.'))
     expect(turn.take(result({ isError: true, error: 'API Error: 500' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'you wrote in its Session, and its turn failed: API Error: 500' } }])
-    const long = new RunWatch('Codex')
-    long.take(queue('Go on.'))
-    const [end] = long.take(at({ type: 'state', state: 'error', error: 'x'.repeat(SCHEDULE_REASON_MAX) }))
-    expect(end).toMatchObject({ kind: 'end', outcome: { kind: 'needs-you' } })
-    expect(end?.kind === 'end' && end.outcome.kind === 'needs-you' ? end.outcome.reason.length : 0).toBe(SCHEDULE_REASON_MAX)
   })
 
   it('a Session closed with a message in its queue is Error: nobody can go on in it', () => {
@@ -486,11 +540,13 @@ describe('ScheduledRuns: one run', () => {
   })
 
   it('a park raises the item and the notification at once; no answer ends the run as Needs you, the Session goes to a person', async () => {
-    const h = harness()
+    let now = PLANNED
+    const h = harness({ now: () => now })
     const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
     h.session.emit(parked('r1'))
     expect(h.items).toEqual([{ scheduleId: SCHEDULE_ID, name: 'Nightly audit', projectId: 'demo-0001', kind: 'needs-you', text: 'Nightly audit needs you: Bash waits for your answer', revision: expect.any(String) }])
     expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Needs you in demo: Bash waits for your answer', sessionId: 'session-1', root: ROOT }])
+    now += PARK_LIMIT_MS
     h.session.emit(resolved('r1', 'cancelled'))
     h.session.emit(result())
     const line = await ended
@@ -703,6 +759,33 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect((await ended).outcome).toEqual({ kind: 'timed-out' })
   })
 
+  it('the limit ends the wait at the end of an ordinary turn, whatever tasks live on', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    for (const event of [state('busy'), tasks('t1')]) h.session.emit(event)
+    const timing = h.runs.timeOut(SCHEDULE_ID, HOUR)
+    // The turn ended by itself as the Interrupt came: no hour passes here.
+    h.session.emit(result())
+    await timing
+    expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+    expect(h.session.closed).toBe(true)
+  })
+
+  it('a turn a task ended in waits TASKS_GRACE_MS too; a turn without a background task ends the run at once', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    for (const event of [state('busy'), tasks('t1'), tasks(), result(), state('idle')]) h.session.emit(event)
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS - 1)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    expect(h.removed).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await ended).outcome).toEqual({ kind: 'done' })
+    const plain = harness()
+    const { ended: atOnce } = await plain.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    for (const event of [state('busy'), result(), state('idle')]) plain.session.emit(event)
+    expect((await atOnce).outcome).toEqual({ kind: 'done' })
+  })
+
   it('a quit while the run waits for its tasks cuts it off as in a turn: no outcome, for the start after to continue', async () => {
     let departing = false
     const { h } = await waiting({ departing: () => departing })
@@ -739,8 +822,8 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect((await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED + 24 * HOUR)).line.outcome).toBeNull()
   })
 
-  it('the queue leaves the Session until it is attended, and stays held when it cannot be', async () => {
-    for (const refused of [false, true]) {
+  it('the queue leaves the Session until it is attended, and stays held when it cannot be, or when an Interrupt held it', async () => {
+    for (const { refused, held } of [{ refused: false, held: false }, { refused: true, held: false }, { refused: false, held: true }]) {
       const entry = { id: 'q1', text: 'Go on.', attachments: [] }
       const steps: string[] = []
       const adopted: { items: readonly unknown[]; paused: boolean }[] = []
@@ -748,7 +831,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
         id: 'session-1',
         state: 'idle',
         account: null,
-        handOverQueue: () => (steps.push('taken'), { items: [entry], paused: false }),
+        handOverQueue: () => (steps.push('taken'), { items: [entry], paused: held }),
         adoptQueue: (taken: { items: readonly unknown[]; paused: boolean }) => (steps.push('back'), adopted.push(taken)),
       }
       const giveBack = (): Promise<void> => (steps.push('attended'), refused ? Promise.reject(new Error('refused')) : Promise.resolve())
@@ -759,7 +842,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       if (refused) await expect(given).rejects.toThrow('refused')
       else await given
       expect(steps).toEqual(['taken', 'attended', 'back'])
-      expect(adopted).toEqual([{ items: [entry], paused: refused }])
+      expect(adopted).toEqual([{ items: [entry], paused: refused || held }])
     }
   })
 })

@@ -18,14 +18,16 @@
 //   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message.
 // - The outcome (RunWatch): the end of the turn is Done; a request in park, a failed sign-in, Limits that ran out are
 //   Needs you — the Attention item and the notification go out at once, and a park without an answer ends the run as
-//   Needs you; an error of the turn or of the Session is Error. The run's push hook (src/main/vendors/claude/push-guard.ts)
-//   waits for the owner through the same park.
+//   Needs you, with its 60 minutes as the reason only when they passed; an error of the turn or of the Session is
+//   Error. The run's push hook (src/main/vendors/claude/push-guard.ts) waits for the owner through the same park.
 // - Background tasks (worfy-polish 316; ADR-0029, as Autopilot counts them: the Session's `background_tasks`): while any
 //   lives, the end of a turn is not the end of the run, an error's neither. The turn that the end of a task starts judges
 //   the run again; with no task left and no such turn within TASKS_GRACE_MS the last turn's end is the run's. A task that
-//   never ends runs into the 2 hours. A restart meanwhile is a run cut off, as in a turn.
+//   ended inside a turn may start one after it as well: the same wait. A task that never ends runs into the 2 hours. A
+//   restart meanwhile is a run cut off, as in a turn.
 // - A person takes the run over (worfy-polish 316): their Interrupt, a message of theirs that waits in the queue at the end
-//   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once.
+//   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
+//   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree, with its
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
 //   Resume — and a clean
@@ -55,9 +57,10 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { SCHEDULE_REASON_MAX, scheduledRunSchema, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
+import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from '../agent/live-sessions'
 import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import type { SessionLaunch } from '../agent/session-settings'
@@ -326,29 +329,40 @@ export type RunSignal = { kind: 'needs-you'; reason: string } | { kind: 'answere
 const INTERRUPTED = 'its turn was interrupted'
 const WROTE = 'you wrote in its Session'
 
+/** How much early by the Machine's clock the timer of a park may fire and still be its 60 minutes. */
+const PARK_SLACK_MS = 1_000
+
 /**
  * The outcome of a run from the events of its Session: the end of the turn is Done; a request in park, a failed
  * sign-in or Limits that ran out need a person at once (the signal) and make the end Needs you; an error is Error. While
- * background tasks live the end of a turn is kept, not judged: the next turn's end takes its place, or noTurnCame() ends
- * the run by it. A turn that was interrupted, and a message of a person, make the end Needs you: the Session is theirs.
+ * background tasks live, or once one ended in the turn, its end is kept, not judged: the next turn's end takes its place,
+ * or noTurnCame() ends the run by it. A turn that was interrupted, and a message of a person, make the end Needs you: the Session is theirs.
  * worfy's own Interrupt (Timed out) and its quit never come here (ScheduledRuns.event). Nothing counts after the end.
  */
 export class RunWatch {
   private ended = false
   /** Why a person is needed, once something needed one: the end is Needs you then. */
   private needs: string | null = null
-  /** The requests in park, by id: their tool. */
-  private readonly parked = new Map<string, string>()
+  /** The requests in park, by id: their tool, and when each was put there. */
+  private readonly parked = new Map<string, { tool: string; since: number }>()
+  /** The tool whose request was withdrawn before its 60 minutes: an Interrupt or a failure says more, if either follows. */
+  private withdrawn: string | null = null
   /** The live background tasks and the messages in the queue, as the Session last listed them. */
   private tasks = 0
   private queued = 0
+  /** Whether a turn runs — the run is watched from its first message on — and whether a background task ended since it began. */
+  private inTurn = true
+  private taskEnded = false
   /** How the last turn ended, while its background tasks hold the run; null once another turn starts. */
   private kept: RunOutcome | null = null
 
-  /** `vendor`: the Vendor's name, for a failed sign-in. */
-  constructor(private readonly vendor: string) {}
+  /** `vendor`: the Vendor's name, for a failed sign-in; `now`: the clock a park is measured by. */
+  constructor(
+    private readonly vendor: string,
+    private readonly now: () => number = Date.now,
+  ) {}
 
-  /** Whether the last background task ended after the last turn did: the turn its end starts is due. */
+  /** Whether the last turn and the last background task ended, the task last or in that turn: the turn it starts is due. */
   get turnDue(): boolean {
     return !this.ended && this.kept !== null && this.tasks === 0
   }
@@ -367,17 +381,20 @@ export class RunWatch {
         return this.need('the Limits ran out')
       case 'permission_request':
         if (event.parked === undefined) return []
-        this.parked.set(event.requestId, event.toolName)
+        this.parked.set(event.requestId, { tool: event.toolName, since: this.now() })
         return [{ kind: 'needs-you', reason: `${event.toolName} waits for your answer` }]
       case 'permission_resolved': {
-        const tool = this.parked.get(event.requestId)
-        if (tool === undefined) return []
+        const request = this.parked.get(event.requestId)
+        if (request === undefined) return []
         this.parked.delete(event.requestId)
         if (event.decision !== 'cancelled') return [{ kind: 'answered' }]
-        this.needs ??= `${tool} got no answer in 60 minutes`
+        // The event is the same for the limit of a park and for an Interrupt, the end of the turn or a stopped Subagent.
+        if (this.now() - request.since >= PARK_LIMIT_MS - PARK_SLACK_MS) this.needs ??= `${request.tool} got no answer in 60 minutes`
+        else this.withdrawn ??= request.tool
         return []
       }
       case 'background_tasks':
+        if (event.tasks.length < this.tasks) this.taskEnded = true
         this.tasks = event.tasks.length
         return []
       case 'queue':
@@ -388,15 +405,21 @@ export class RunWatch {
         this.needs ??= WROTE
         return this.end({ kind: 'done' })
       case 'result': {
+        this.inTurn = false
         if (event.interrupted) this.needs ??= INTERRUPTED
         const outcome: RunOutcome = event.isError ? { kind: 'error', reason: event.error ?? 'The turn ended with an error' } : { kind: 'done' }
         // A run that needs a person ends now: the Session goes to them with its tasks.
-        if (this.tasks === 0 || this.needs !== null || this.queued > 0) return this.end(outcome)
+        if ((this.tasks === 0 && !this.taskEnded) || this.needsPerson(outcome) || this.queued > 0) return this.end(outcome)
         this.kept = outcome
         return []
       }
       case 'state':
-        if (event.state === 'busy') this.kept = null
+        // `busy` after a request in the same turn is no new turn.
+        if (event.state === 'busy' && !this.inTurn) {
+          this.inTurn = true
+          this.taskEnded = false
+          this.kept = null
+        }
         if (event.state === 'error') return this.end({ kind: 'error', reason: event.error ?? 'The Session stopped with an error' })
         if (event.state !== 'closed') return []
         // Nobody can go on in a closed Session, whatever its queue holds.
@@ -413,10 +436,16 @@ export class RunWatch {
     return [{ kind: 'needs-you', reason }]
   }
 
+  /** Whether a run that ends with `outcome` needs a person; a failure is told as it is, not by a request it withdrew. */
+  private needsPerson(outcome: RunOutcome): boolean {
+    if (this.withdrawn !== null && outcome.kind !== 'error') this.needs ??= `${this.withdrawn} stopped waiting before you answered`
+    return this.needs !== null
+  }
+
   private end(outcome: RunOutcome): RunSignal[] {
     this.ended = true
     // A message still in the queue would close with the Session; the failure it waits behind stays in the history.
-    if (this.queued > 0) this.needs ??= outcome.kind === 'error' ? `${WROTE}, and its turn failed: ${outcome.reason}`.slice(0, SCHEDULE_REASON_MAX) : WROTE
+    if (!this.needsPerson(outcome) && this.queued > 0) this.needs = outcome.kind === 'error' ? `${WROTE}, and its turn failed: ${outcome.reason}` : WROTE
     return [{ kind: 'end', outcome: this.needs === null ? outcome : { kind: 'needs-you', reason: this.needs } }]
   }
 }
@@ -791,7 +820,7 @@ export class ScheduledRuns {
         made,
         approval,
         session,
-        watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)),
+        watch: new RunWatch(vendorLabel(schedule.vendor as VendorId), () => this.deps.now()),
         ids: new Set([id]),
         raised: 0,
         finishing: false,

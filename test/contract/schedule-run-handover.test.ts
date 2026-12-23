@@ -3,7 +3,9 @@
 // - live background tasks (Claude Code; Codex tells worfy of none) hold the run past its `result`, until the turn their
 //   end starts, or until no turn comes; a task that never ends runs into the limit of 2 hours;
 // - an Interrupt of a person gives them the Session at once, on both Vendors, and the next date is free;
-// - a message a person wrote is answered in the Session, which is theirs from then on: attended, before the message goes.
+// - a message a person wrote is answered in the Session, which is theirs from then on: attended, before the message goes;
+// - the run's own message is no person's: an agent that dies before its first turn ends a run, new or continued after a
+//   restart, as Error.
 // The worktree and the policy are stand-ins; the outcome's own rules: test/unit/schedule-run-outcome.test.ts.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -13,6 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
+import { fakePreToolUse } from '../../src/main/vendors/claude/query'
 import { FakeReleases } from '../../src/main/agent/fake-releases'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { SessionRegistry } from '../../src/main/agent/session'
@@ -20,11 +23,13 @@ import { hasExited } from '../../src/main/agent/session/process'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
-import { canvasRunSessions, ScheduledRuns, type RunStarted } from '../../src/main/schedules/run'
+import { canvasRunResume, canvasRunSessions, ScheduledRuns, type RunStarted } from '../../src/main/schedules/run'
+import { sessionOptions } from '../../src/main/vendors/claude/options'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
+import { SESSION_NODE_KIND } from '../../src/shared/ipc/sessions'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
@@ -38,12 +43,15 @@ vi.mock('electron', () => ({
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const AGENT_SCRIPTS = join(REPO, 'test', 'fixtures', 'agent-scripts')
+const CODEX_SCRIPTS = join(REPO, 'test', 'fixtures', 'codex-scripts')
 const PROJECT = 'demo-00000316'
 const SCHEDULE_ID = '3160c2d4-1f3b-4a5c-8d7e-9f0a1b2c3d4e'
 const WAIT_MS = ms(10_000)
+const runtime = { packaged: false, resourcesPath: '/nowhere', platform: process.platform, arch: process.arch }
 const PLANNED = Date.UTC(2026, 11, 4, 6, 40)
 const PROMPT = 'Audit the dependencies.'
 const WORDS = 'Also check the changelog.'
+const CONTINUE = 'worfy restarted: go on.'
 
 let scratch: string
 let worktree: string
@@ -88,15 +96,24 @@ const scheduleOf = (vendor: VendorId): Schedule => ({
   consent: { fingerprint: 'f', acceptedAt: 0, from: { kind: 'form' } },
 })
 
-/** The background script up to the end of its first turn: two live tasks, and the wait for `tasks`. */
-const backgroundTurn = (): string[] => {
-  const lines = readFileSync(join(AGENT_SCRIPTS, 'autopilot-background.jsonl'), 'utf8').split(/\r?\n/u)
-  return lines.slice(0, lines.findIndex((line) => line.includes('wait_release')) + 1)
+/** The lines of a script of the fixtures, up to and with the first one that has `last` in it. */
+const linesUpTo = (dir: string, script: string, last: string): string[] => {
+  const lines = readFileSync(join(dir, `${script}.jsonl`), 'utf8').split(/\r?\n/u)
+  return lines.slice(0, lines.findIndex((line) => line.includes(last)) + 1)
 }
 
-/** A run of `vendor` on `script` under way; `lines` in place of a script of the fixtures. */
-async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs }: { lines?: readonly string[]; tasksGraceMs?: number } = {}) {
-  const scriptsDir = lines === undefined ? AGENT_SCRIPTS : join(scratch, 'agent-scripts')
+/** The background script up to the end of its first turn: two live tasks, and the wait for `tasks`. */
+const backgroundTurn = (): string[] => linesUpTo(AGENT_SCRIPTS, 'autopilot-background', 'wait_release')
+
+/** The Session told of no live task any more. */
+const NO_TASKS = JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000003161' })
+
+/**
+ * A run of `vendor` on `script` under way; `lines` in place of a script of the fixtures. `continued`: a run a restart of
+ * worfy cut off, on the Node it had, going on.
+ */
+async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs, continued = false }: { lines?: readonly string[]; tasksGraceMs?: number; continued?: boolean } = {}) {
+  const scriptsDir = lines === undefined ? (vendor === 'claude' ? AGENT_SCRIPTS : CODEX_SCRIPTS) : join(scratch, 'agent-scripts')
   if (lines !== undefined) {
     mkdirSync(scriptsDir)
     writeFileSync(join(scriptsDir, `${script}.jsonl`), `${lines.join('\n')}\n`)
@@ -104,13 +121,16 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs 
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
   const log = join(scratch, 'codex.log')
-  const claude = claudeSessions(fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), releases }))
+  // The hooks Claude Code gets of worfy's, the push hook of the run among them, run by the fake agent.
+  const preToolUse: NonNullable<Parameters<typeof fakeQueryFactory>[0]['preToolUse']> = (request) =>
+    Promise.resolve(fakePreToolUse(sessionOptions({ cwd: request.cwd, env: {}, runtime, unattended: request.unattended === true, ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }) }).hooks))
+  const claude = claudeSessions(fakeQueryFactory({ scriptsDir, script, record: (call) => calls.push(call), releases, preToolUse }))
   const codex = codexSessions(() =>
     Promise.resolve({
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: script, WORFY_CODEX_LOG: log },
+      env: { ...process.env, WORFY_CODEX_SCRIPT: script, WORFY_CODEX_SCRIPTS: scriptsDir, WORFY_CODEX_LOG: log },
       spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
         const child = spawn(scriptNode(), args, options)
         children.push(child)
@@ -169,7 +189,13 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs 
     log: () => undefined,
     ...(tasksGraceMs === undefined ? {} : { tasksGraceMs }),
   })
-  const started: RunStarted = await runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+  const goOn = (): Promise<RunStarted> => {
+    const sessionId = vendor === 'claude' ? '3160c2d4-0000-4000-8000-000000000001' : 'thr_fake_1'
+    const { nodes: made } = layout.apply(PROJECT, { op: 'create', node: { kind: SESSION_NODE_KIND, x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor, sessionId } } }).layout
+    const cut: ScheduledRun = { id: '3160c2d4-0000-4000-8000-000000000002', plannedAt: PLANNED, kind: 'scheduled', startedAt: PLANNED, endedAt: null, outcome: null, sessionId, nodeId: made[0]!.id, worktree, branch: 'schedule/audit/2026-12-04-0740', base: 'abc', pr: null }
+    return runs.afterRestart(SCHEDULE_ID, cut, canvasRunResume(nodes, { projectId: PROJECT, nodeId: made[0]!.id, sessionId, cwd: worktree, vendor, text: CONTINUE }))
+  }
+  const started: RunStarted = await (continued ? goOn() : runs.start(SCHEDULE_ID, 'scheduled', PLANNED))
   const nodeId = started.line.nodeId ?? ''
   /** The person's own pick for the Node: they are asked, unlike the run. */
   const pickAsk = (): void => settings.write(PROJECT, nodeId, { ...DEFAULT_SETTINGS, model: schedule.model, permissionMode: 'default' })
@@ -233,7 +259,7 @@ describe('a scheduled run whose agent left background tasks', () => {
 
   it('ends by its last turn when no turn follows the end of the last task', async () => {
     const world = await startRun('claude', 'no-further-turn', {
-      lines: [...backgroundTurn(), JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: [], session_id: '{{session}}', uuid: '00000000-0000-4000-8000-000000003161' }), '{"fake": "wait_message"}'],
+      lines: [...backgroundTurn(), NO_TASKS, '{"fake": "wait_message"}'],
       tasksGraceMs: 20,
     })
     await resultsCome(world, 1)
@@ -241,6 +267,21 @@ describe('a scheduled run whose agent left background tasks', () => {
     expect(world.runs.running(SCHEDULE_ID)).toBe(true)
     world.releases.release('tasks')
     expect((await world.ended).outcome).toEqual({ kind: 'done' })
+    expect(world.removed).toEqual([worktree])
+  })
+
+  it('waits for the turn that a task starts by its end inside the turn before it', async () => {
+    const first = backgroundTurn()
+    const end = first.findIndex((line) => line.includes('"type": "result"'))
+    const [init = '', text = '', result = ''] = readFileSync(join(AGENT_SCRIPTS, 'autopilot-background.jsonl'), 'utf8').split(/\r?\n/u).filter((line) => line !== '').slice(-3)
+    const world = await startRun('claude', 'ended-in-turn', { lines: [...first.slice(0, end), NO_TASKS, first[end]!, '{"fake": "wait_release", "name": "turn"}', init, text, result] })
+    await resultsCome(world, 1)
+    await settle()
+    expect(world.runs.running(SCHEDULE_ID)).toBe(true)
+    expect(world.removed).toEqual([])
+    world.releases.release('turn')
+    expect((await world.ended).outcome).toEqual({ kind: 'done' })
+    expect(world.results()).toHaveLength(2)
     expect(world.removed).toEqual([worktree])
   })
 
@@ -277,6 +318,28 @@ describe('a scheduled run a person interrupted', () => {
     })
   }
 
+  for (const vendor of ['claude', 'codex'] as const) {
+    it(`${vendor}: a message their Interrupt held stays held in the Session they get`, async () => {
+      const world = await startRun(vendor, 'interrupt')
+      await vi.waitFor(() => expect(world.events.some((event) => event.type === 'delta')).toBe(true), { timeout: WAIT_MS })
+      expect(world.session().send(WORDS)).toBe('queued')
+      await world.session().interrupt()
+      await expectHandedOver(world, 'its turn was interrupted')
+      await settle()
+      expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+      expect(world.session().state).toBe('idle')
+    })
+  }
+
+  it('claude: while a push waits for their answer, the reason is the Interrupt, not the 60 minutes', async () => {
+    const push = linesUpTo(AGENT_SCRIPTS, 'schedule-push', 'toolu_sch_push_1')
+    const interrupted = readFileSync(join(AGENT_SCRIPTS, 'permission-interrupt.jsonl'), 'utf8').split(/\r?\n/u)
+    const world = await startRun('claude', 'push-interrupted', { lines: [...push, ...interrupted.slice(interrupted.findIndex((line) => line.includes('wait_interrupt')))] })
+    await vi.waitFor(() => expect(world.events.some((event) => event.type === 'permission_request' && event.parked !== undefined)).toBe(true), { timeout: WAIT_MS })
+    await world.session().interrupt()
+    await expectHandedOver(world, 'its turn was interrupted')
+  })
+
   it("worfy's own Interrupt at the limit is Timed out as ever, and the Session closes", async () => {
     const world = await startRun('claude', 'interrupt')
     await vi.waitFor(() => expect(world.events.some((event) => event.type === 'delta')).toBe(true), { timeout: WAIT_MS })
@@ -310,5 +373,41 @@ describe('a scheduled run a person wrote to during its turn', () => {
     expect(second?.approvalPolicy).not.toBe('never')
     expect(second?.approvalPolicy).toBeTypeOf('string')
     expect(second?.sandboxPolicy?.type).not.toBe('dangerFullAccess')
+  })
+})
+
+describe('a scheduled run whose agent dies before its first turn', () => {
+  /** The script of a Codex thread that is resumed, up to the answer to its turn, and the end of its process there. */
+  const resumedUnbegun = (): string[] => [...linesUpTo(CODEX_SCRIPTS, 'resume', '"expect":"turn/start"'), '{"exit":1}']
+
+  for (const { vendor, script } of [
+    { vendor: 'claude', script: 'crash-before-init' },
+    { vendor: 'claude', script: 'masking-unbegun' },
+    { vendor: 'codex', script: 'masking-unbegun' },
+  ] as const) {
+    for (const continued of [false, true]) {
+      it(`${vendor}, ${script}, ${continued ? 'continued after a restart' : 'a new run'}: Error, its Session closed and the clean worktree gone`, async () => {
+        const world = await startRun(vendor, script, { continued, ...(vendor === 'codex' && continued ? { lines: resumedUnbegun() } : {}) })
+        const { outcome } = await world.ended
+        expect(outcome).toMatchObject({ kind: 'error' })
+        expect(world.results()).toEqual([])
+        expect(world.removed).toEqual([worktree])
+        expect(world.policyClosed()).toBe(true)
+        expect(() => world.session()).toThrow()
+        // worfy's own message never waits in the queue as a person's; the transcript tells that it did not go.
+        expect(world.events.flatMap((event) => (event.type === 'queue' ? event.items : []))).toEqual([])
+        expect(world.events).toContainEqual(expect.objectContaining({ type: 'notice', text: expect.stringContaining('stopped before it began a turn') }))
+      })
+    }
+  }
+
+  it('a message a person wrote meanwhile is theirs all the same: alone in the queue, held, with the reason of the failure', async () => {
+    const world = await startRun('claude', 'crash-later', { lines: ['{"fake": "wait_message"}', '{"fake": "wait_release", "name": "crash"}', '{"fake": "crash", "error": "Claude Code process exited with code 1"}'] })
+    expect(world.session().send(WORDS)).toBe('queued')
+    world.releases.release('crash')
+    const { outcome } = await world.ended
+    expect(outcome).toMatchObject({ kind: 'needs-you', reason: expect.stringMatching(/^you wrote in its Session, and its turn failed: .*exited with code 1/u) })
+    expect(world.removed).toEqual([])
+    expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
   })
 })

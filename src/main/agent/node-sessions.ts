@@ -760,7 +760,8 @@ export class NodeSessions {
    * The Session of a scheduled run (worfy-schedules ticket 06; ADR-0118, item 8): a new Node of `start.vendor` on the
    * Project's Canvas, placed where every Node main makes goes, whose Session starts in `start.cwd` — the run's worktree
    * — with the run's launch (unattended, its approval policy) on `start.model`, and gets `start.text` as its first
-   * message at once. The Node keeps the model as its pick, so a person who takes the Session over keeps it too.
+   * message at once — worfy's own (SendOptions.own): no person wrote it, so it never waits in the queue as theirs. The Node
+   * keeps the model as its pick, so a person who takes the Session over keeps it too.
    * `start.events` gets each event of the Session before the windows do. Answers the Node, the live Session and the
    * give-back: the Session attended from then on, in the Node's own picks (Session.becomeAttended). Throws, leaving the
    * Node closed with the reason, when the Session cannot start.
@@ -782,14 +783,14 @@ export class NodeSessions {
     this.launch(projectId, nodeId, start.cwd, undefined, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text)
+    session.send(start.text, [], { own: true })
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 
   /**
    * The Session of a scheduled run a restart of worfy cut off, continued on its Node (worfy-schedules ticket 06;
    * ADR-0108): `start.sessionId` resumed in `start.cwd` — the run's worktree — with the launch the run opened again
-   * (unattended, its approval policy), never the attended launch of a plain resume; `start.text` is its message.
+   * (unattended, its approval policy), never the attended launch of a plain resume; `start.text` is its message, worfy's own.
    * Answers as startScheduled. Throws when the Node is no Session Node of worfy, runs a Session already, or the Session
    * cannot start.
    */
@@ -809,7 +810,7 @@ export class NodeSessions {
     this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, account, undefined, undefined, { launch: start.launch, events: start.events })
     const session = this.runs.get(nodeId)?.session
     if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
-    session.send(start.text)
+    session.send(start.text, [], { own: true })
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 

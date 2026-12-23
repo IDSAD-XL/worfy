@@ -14,7 +14,7 @@ import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../
 import { consentHolds, scheduleStore, ScheduleStore } from '../../src/main/schedules/store'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
-import { pauseReasonText, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
+import { pauseReasonText, SCHEDULE_REASON_MAX, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
 import type { RecurrenceRule } from '../../src/shared/schedules/recurrence'
 import { NO_MASKING } from '../no-masking'
 import { removeTestTree } from '../remove'
@@ -480,6 +480,23 @@ describe('history', () => {
     expect(() => store.putRun(id, { ...run(), outcome: { kind: 'lost' } } as unknown as ScheduledRun)).toThrow()
     expect(scheduledRunSchema.safeParse(run({ pr: 'javascript:alert(1)' })).success).toBe(false)
     expect(scheduledRunSchema.safeParse(run({ pr: 'https://github.com/o/r/pull/1' })).success).toBe(true)
+  })
+
+  it('a reason longer than a line holds is cut, and the line keeps its outcome', () => {
+    const { id } = store.create(fields(), FORM)
+    const long = 'x'.repeat(SCHEDULE_REASON_MAX + 1)
+    const outcomes: ScheduledRun['outcome'][] = [
+      { kind: 'error', reason: long },
+      { kind: 'needs-you', reason: long },
+      { kind: 'skipped', reason: 'Project not found', detail: long },
+    ]
+    for (const outcome of outcomes) store.putRun(id, run({ outcome }))
+    const cut = 'x'.repeat(SCHEDULE_REASON_MAX)
+    expect(store.history(id).map(({ outcome }) => outcome).reverse()).toEqual([
+      { kind: 'error', reason: cut },
+      { kind: 'needs-you', reason: cut },
+      { kind: 'skipped', reason: 'Project not found', detail: cut },
+    ])
   })
 
   it('a history longer than 50 lines, by hand, reads as its last 50', () => {
