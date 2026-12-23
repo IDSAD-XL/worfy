@@ -40,7 +40,7 @@ export async function repositoryRoot(root: string, repository: string): Promise<
 
 ## 3. Ветка занимается так, чтобы чужая не стала своей
 
-Code: `src/main/schedules/run.ts:266-275` · key lines: 269, 272
+Code: `src/main/schedules/run.ts:277-286` · key lines: 280, 283
 
 ```ts
     claim: async (root, branch, base) => {
@@ -125,7 +125,7 @@ async function severalPlaces(options: ScheduleApprovalOptions, repositories: Non
 
 ## 6. Push судится по своему репозиторию
 
-Code: `src/main/agent/auto-approve/policy.ts:651-655` · key lines: 652, 654
+Code: `src/main/agent/auto-approve/policy.ts:653-657` · key lines: 654, 656
 
 ```ts
 function repositoryOf(top: string | null, { context, win }: Prepared): { checkouts: PolicyContext['checkouts']; defaults: readonly string[] } {
@@ -139,7 +139,7 @@ function repositoryOf(top: string | null, { context, win }: Prepared): { checkou
 - Почему здесь: файла нет в «Где в коде»: правила о ветках стоят здесь и знали один репозиторий. Это наименьшая правка, с которой hook судит верно.
 - Без него: push из `apps/web` в его основную ветку `develop` дошёл бы до владельца как обычный, если у соседа основная `main`.
 - Требование: [Что делаем](../issues/342-run-schedule-а-в-нескольких-репозиториях.md#что-делаем)
-- Риски и пробелы test-ов: `git push` после `cd api` отдельной строкой судится и из папки run-а: `cd` мог не пройти. Там git не push-ит, поэтому push без имени ветки доходит до владельца. Лексический разбор прежний: скрипт, который сам запускает git, проходит мимо.
+- Риски и пробелы test-ов: `git push` после `cd api` отдельной строкой судится и из папки run-а: `cd` мог не пройти. Там нет репозитория, поэтому push без имени ветки доходит до владельца; из любой другой папки без `.git` он отклоняется. Лексический разбор прежний: скрипт, который сам запускает git, проходит мимо.
 
 ## 7. Инструкции Project-а для Codex
 
@@ -245,7 +245,7 @@ export async function sameFolder(a: string, b: string): Promise<boolean> {
 ## 10. Что сознательно не меняли
 
 - Accept для такого Project-а закрыт: его открывает ticket 343.
-- Путь run-а в одном репозитории: имена, база, запись, корни и тексты ошибок прежние, их test-ы не изменены. Строже одно: worktree, чей reflog помнит commit вне веток, остаётся.
+- Путь run-а в одном репозитории: имена, база, запись, корни и тексты ошибок прежние, их test-ы не изменены. Строже одно: worktree, чей reflog помнит commit вне веток и tag-ов, остаётся.
 - Codex по-прежнему не спрашивает владельца о push: его сразу отказывает guard Harness.
 - `src/main/workflow/profile.ts`: взято готовое чтение `readResolvedProfile`.
 
@@ -253,7 +253,7 @@ export async function sameFolder(a: string, b: string): Promise<boolean> {
 
 - `test/contract/schedule-several-repositories.test.ts` — настоящий git, два репозитория; `test/unit/schedule-several-approval.test.ts` — политика; `test/unit/schedule-several-lines.test.ts` — запись, PR и чтение Profile-а. С `--repeats 9` — exit 0.
 - Test-ы Schedule-ов, политики, признаков тихого turn-а и test-ы, которые читают исходники, — 219 файлов, exit 0.
-- 88 mutant-ов за два раунда, все красные.
+- 103 mutant-а за три раунда, все красные.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя
