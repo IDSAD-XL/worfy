@@ -42,7 +42,7 @@ const tableSchema = z.object({
   foreign: z.array(z.string()).default([]),
   /** Epoch milliseconds of the last save; 0 when unknown. */
   savedAt: z.number().default(0),
-  /** Copied for a fork whose model has not had MODEL_LINE from worfy since: see lineDue. */
+  /** The model of the Session has not had MODEL_LINE from worfy yet: see lineDue. */
   lineDue: z.boolean().optional(),
 })
 const wordsSchema = z.array(z.string())
@@ -114,8 +114,13 @@ export class MaskingStore {
     return saved === undefined ? new PlaceholderTable() : PlaceholderTable.restore(saved)
   }
 
-  saveTable(session: MaskedSession, table: PlaceholderTable): void {
-    this.write(session, table, this.lineDue(session))
+  /**
+   * Saves the table. A first one has the line for the model due (lineDue), a later one as it was: another masker of the
+   * Session may have given the line meanwhile. `lineGiven`: the caller's model has had it, so it is not due.
+   */
+  saveTable(session: MaskedSession, table: PlaceholderTable, lineGiven = false): void {
+    const saved = parsed(this.secrets.get(tableKey(session)), tableSchema)
+    this.write(session, table, !lineGiven && (saved === undefined || saved.lineDue === true))
   }
 
   /**
@@ -137,8 +142,10 @@ export class MaskingStore {
   }
 
   /**
-   * Whether the table is a fork's whose model may not know yet what a placeholder is: the copy may end before the
-   * source's first masked message, which carried MODEL_LINE. So its own first one carries the line; then lineGiven.
+   * Whether the model may not know yet what a placeholder is, though the Session has a table: a paste or a history read
+   * for a Linked machine filled it before any message with a placeholder (worfy-polish ticket 306), or it is a fork's,
+   * whose copy may end before the source's first one, which carried MODEL_LINE. The next such message carries the line;
+   * then lineGiven. A table saved by a worfy that did not note this has no field, and its line counts as given.
    */
   lineDue(session: MaskedSession): boolean {
     return parsed(this.secrets.get(tableKey(session)), tableSchema)?.lineDue === true

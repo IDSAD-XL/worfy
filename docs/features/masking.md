@@ -87,6 +87,14 @@ Codex Session and the Flight Recorder's search for a Wave's prompt leave it out.
 end of the message, or ending a message with no placeholder and no attached file, is the person's own and stays. An
 answer to a question never carries the line.
 
+A resumed Session does not get the line again. It gets it when its table was filled before any message with a
+placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, or a Linked
+machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
+line, once. The same when the agent stopped before it began the turn of the message with the line: that message is back
+in the queue, and has the line when it is sent again.
+A message that Codex refused to start a turn for does not count either: the next one with a placeholder has the line.
+A table saved by a version of worfy that did not note this counts as one whose line was given.
+
 **In the input field.** A pasted text is masked before it reaches the field, so the field and its draft hold
 placeholders. A shield on the Send button counts the masked values; its menu chooses the level, the categories and
 Detect only for this message only, shows Preview for the model, and ends with two lines: «Masking does not cover what

@@ -14,8 +14,10 @@
 //   is; a value that only overlaps one (a key with a kept `api` inside it) is masked whole, and a secret or a finance
 //   value is never kept for being in the command's name (`/x:<key>`).
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
-//   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
-//   it; a fork, which has the table of its source, may not have, and gets it once (MaskingStore.lineDue). The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
+//   MODEL_LINE), at its end: a slash command stays first. A resumed Session with a table has had it, unless the table
+//   says it is due (MaskingStore.lineDue): a fork's, or one a paste or a history read filled before any such message.
+//   The line counts as given once the turn of its message began: an agent that stopped before, or refused the message, may not have taken it.
+//   The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
 //   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
 //   BOM, or a file with no NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte, no UTF-16
@@ -581,7 +583,8 @@ export class SessionMasker {
   /** The Vendor id the table was last saved under. */
   private savedAs: string | null = null
   private readonly keep: Set<string>
-  private lineGiven: boolean
+  /** MODEL_LINE for the model: `sent` — with a message whose turn has not begun, so the model may never see it. */
+  private line: 'due' | 'sent' | 'given'
   /** The masked copies made for this Session: a message with one is a masked message. */
   private readonly copies = new Set<string>()
   /** What this Session's settings are read with, for each reader of them (MaskingMemory). */
@@ -596,8 +599,8 @@ export class SessionMasker {
     this.keep = new Set([cwd])
     const hadTable = resume !== undefined && !empty(this.tableOf(resume))
     this.memory = newMaskingMemory(hadTable)
-    // A resumed conversation whose table holds values has had masked messages, and so the line; a fork's may not have.
-    this.lineGiven = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true
+    // A resumed conversation with a table has had the line, unless the table was filled by something else (lineDue).
+    this.line = hadTable && deps.store.lineDue?.({ vendor, id: resume }) !== true ? 'given' : 'due'
     if (resume !== undefined) this.savedAs = resume
   }
 
@@ -638,9 +641,19 @@ export class SessionMasker {
     const { maskedIn } = choice
     const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
     const opened = this.revealed(text, sameTable ? choice.reveal : undefined, id)
-    const given = this.withModelLine(opened, attachments, choice.override)
-    if (given !== opened && id !== null) this.noteLineGiven(id)
-    return given
+    return this.withModelLine(opened, attachments, choice.override)
+  }
+
+  /** A turn of the messages given to the driver has begun: a line sent with one is given, in the store too. */
+  turnBegan(id: string | null): void {
+    if (this.line !== 'sent') return
+    this.line = 'given'
+    if (id !== null) this.noteLineGiven(id)
+  }
+
+  /** The process went, or gave a result, and no turn of the messages it was given began: a line sent with one is due again. */
+  turnNeverBegan(): void {
+    if (this.line === 'sent') this.line = 'due'
   }
 
   /**
@@ -651,7 +664,7 @@ export class SessionMasker {
   withModelLine(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
     const line = this.modelLineFor(text, attachments, override)
     if (line === text) return text
-    this.lineGiven = true
+    this.line = 'sent'
     return line
   }
 
@@ -727,9 +740,9 @@ export class SessionMasker {
     this.deps.addOwnWord(this.cwd, value)
   }
 
-  /** `text` as withModelLine would give it, the line not counted as given. */
+  /** `text` as withModelLine would give it, the line not counted as sent. */
   private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
-    if (this.lineGiven || this.settingsNow(override) === null) return text
+    if (this.line !== 'due' || this.settingsNow(override) === null) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
@@ -740,7 +753,7 @@ export class SessionMasker {
     return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
   }
 
-  /** Tells the store of a fork that its model has had the line; a failure costs the line once more after a restart, not the message. */
+  /** Tells the store that the model has had the line; a failure costs the line once more after a restart, not the message. */
   private noteLineGiven(id: string): void {
     try {
       this.deps.store.lineGiven?.({ vendor: this.vendor, id })
@@ -797,7 +810,7 @@ export class SessionMasker {
       this.pending = table
       return
     }
-    this.deps.store.saveTable({ vendor: this.vendor, id }, table)
+    this.deps.store.saveTable({ vendor: this.vendor, id }, table, this.line === 'given')
     this.savedAs = id
   }
 
