@@ -11,22 +11,25 @@ git в самой папке Project-а. История показывала о�
 
 ## 2. Accept смотрит тем же кодом, что run
 
-Code: `src/main/schedules/repositories.ts:336-341` · key lines: 337, 339, 340
+Code: `src/main/schedules/repositories.ts:339-347` · key lines: 340, 342, 346
 
 ```ts
-export async function schedulePlace(git: Pick<RepositoryGit, 'isRepository'>, several: Pick<SeveralWorktrees, 'repositories'>, root: string): Promise<SchedulePlace> {
+export async function schedulePlace(git: Pick<RepositoryGit, 'isRepository' | 'placeInRepository'>, several: Pick<SeveralWorktrees, 'repositories'>, root: string): Promise<SchedulePlace> {
   if (await git.isRepository(root)) return { ok: true, repositories: [] }
   const found = await several.repositories(root)
   if (found.ok) return { ok: true, repositories: found.repositories.map(({ repository }) => repository) }
-  return { ok: false, error: found.gone ? NEEDS_GIT : `A run cannot work in this project: ${found.reason.replace(/\.$/u, '')}.` }
+  if (!found.gone) return { ok: false, error: `A run cannot work in this project: ${found.reason.replace(/\.$/u, '')}.` }
+  const at = await git.placeInRepository(root)
+  if (at === null) return { ok: false, error: NEEDS_GIT }
+  return { ok: false, error: at === '' ? NEEDS_COMMIT : INSIDE_ANOTHER }
 }
 ```
 
-- Что делает: спрашивает git о папке Project-а, а если она не репозиторий — берёт репозитории из Profile-а. Отвечает их местами или причиной отказа.
+- Что делает: спрашивает git о папке Project-а, а если она не репозиторий — берёт репозитории из Profile-а. Отвечает их местами или причиной отказа, а папку без commit-а и папку внутри чужого репозитория отличает от папки без git.
 - Почему здесь: Amendment 2026-12-23 к ADR-0118: main смотрит тем же кодом, что run на старте, и форма с run-ом не расходятся.
 - Без него: форма обещала бы то, чего run не сможет, или отказывала бы там, где он может.
 - Требование: [Что делаем](../issues/343-принять-schedule-для-нескольких-репозиториев.md#что-делаем)
-- Риски и пробелы test-ов: между Accept и run-ом папка может измениться; run проверяет место заново. Связь с `src/main/schedules/app.ts` держит только test, который читает исходник.
+- Риски и пробелы test-ов: между Accept и run-ом папка может измениться; run проверяет место заново. Связь с `src/main/schedules/app.ts` проверяет `test/contract/schedule-accept-place.test.ts`, для нескольких репозиториев — только чтение исходника.
 
 ## 3. Ответ main привязан к Project-у
 
@@ -142,7 +145,7 @@ function SeveralToRemove({ titleId, run, repositories }: { titleId: string; run:
 
 ### 1. Почему окно не решает само по ветке Project-а, есть ли где работать run-у?
 Ответ: ветка есть и у папки внутри чужого репозитория, а репозитории из Profile-а окно не видит. Main смотрит тем же кодом, что run.
-Строки: `src/main/schedules/repositories.ts:336-341`
+Строки: `src/main/schedules/repositories.ts:339-347`
 
 ### 2. Человек сменил Project, а ответ о прежнем уже лежит в hook-е. Что будет с Accept?
 Ответ: ответ другого Project-а не берётся, место равно `null`, и Accept ждёт нового ответа.

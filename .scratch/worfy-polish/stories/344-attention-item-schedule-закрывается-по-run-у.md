@@ -25,7 +25,7 @@ const sameSubject = (a: AttentionSubject, b: AttentionSubject): boolean => a.kin
 
 ## 3. Запрос и ответ идут от имени run-а
 
-Code: `src/main/schedules/run.ts:962-968` · key lines: 964, 965
+Code: `src/main/schedules/run.ts:968-974` · key lines: 970, 971
 
 ```ts
   private follow(run: Running, sessionId: string, signals: readonly RunSignal[]): void {
@@ -45,7 +45,7 @@ Code: `src/main/schedules/run.ts:962-968` · key lines: 964, 965
 
 ## 4. Конец run-а закрывает своё без оглядки на другие
 
-Code: `src/main/schedules/run.ts:998-1001` · key lines: 1000
+Code: `src/main/schedules/run.ts:1004-1007` · key lines: 1006
 
 ```ts
     this.put(schedule, line)
@@ -62,7 +62,7 @@ Code: `src/main/schedules/run.ts:998-1001` · key lines: 1000
 
 ## 5. Перезапуск, после которого run не продолжен
 
-Code: `src/main/schedules/run.ts:819-825` · key lines: 822
+Code: `src/main/schedules/run.ts:825-831` · key lines: 828
 
 ```ts
   private interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun): ScheduledRun {
@@ -99,8 +99,8 @@ Code: `src/main/schedules/run.ts:819-825` · key lines: 822
 
 ### 2. Зачем в revision время, если есть счётчик?
 Ответ: после перезапуска счётчик начинается заново, и ключ первого запроса совпал бы с уже принятым.
-Строки: `src/main/schedules/run.ts:962-968`
+Строки: `src/main/schedules/run.ts:968-974`
 
 ### 3. Run поднял запрос и кончился Needs you. Почему item остаётся?
 Ответ: человек ещё нужен, поэтому закрытие пропускается, а item получает новую причину.
-Строки: `src/main/schedules/run.ts:998-1001`
+Строки: `src/main/schedules/run.ts:1004-1007`
