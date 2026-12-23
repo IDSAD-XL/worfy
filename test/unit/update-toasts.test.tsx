@@ -263,6 +263,21 @@ describe('failed', () => {
     expect(toast(FAILED_KEY)?.text).toBe('Update failed')
   })
 
+  it('a reason of worfy itself is in the text; a build that could not begin has no log to show (worfy-polish ticket 336)', () => {
+    const update = make(true)
+    const failed = (build: Partial<UpdateSnapshot['build']>) => snapshot({ available, build: { phase: 'failed', sha: SHA, version: VERSION, reason: 'ENOSPC: no space left on device', ...build } })
+    const building = snapshot({ available, build: { phase: 'building', sha: SHA, version: VERSION } })
+    update.update(building)
+    update.update(failed({ log: '/data/update/build.log' }))
+    expect(toast(FAILED_KEY)).toMatchObject({ kind: 'action', text: 'Update failed: ENOSPC: no space left on device' })
+    expect(labels(FAILED_KEY)).toEqual(['Show log'])
+    dismissToast(FAILED_KEY)
+    // Pressed again on a disk still full: told again.
+    update.update(building)
+    update.update(failed({}))
+    expect(toast(FAILED_KEY)).toMatchObject({ kind: 'error', text: 'Update failed: ENOSPC: no space left on device' })
+  })
+
   it('the same version built again and failed again in this window is told again', () => {
     const update = make(true)
     const failed = snapshot({ available, build: { phase: 'failed', sha: SHA, version: VERSION } })

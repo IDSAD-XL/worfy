@@ -50,7 +50,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
 | "worfy restarts when no Session is working and no Autopilot Wave is under way" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
-| "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing |
+| "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
 | "worfy updated to <version>. The new Harness applies from the next Session." | None | The first start after a restart into an Update |
@@ -149,10 +149,14 @@ it. Once a restart into an Update (or a roll back) began, the chip says "Restart
 
 **A failed build** leaves the running Stable copy as it is. The chip's tooltip names the failure, the toast "Update
 failed" offers "Show log", which opens `build.log` in the system's program for it, and the Health row says "update
-failed" with the last line of the log. When git, node or pnpm is missing from the PATH, nothing runs: Settings says
+failed" with the last line of the log, or with the reason when worfy itself has one. When git, node or pnpm is missing from the PATH, nothing runs: Settings says
 "Updates need git, node and pnpm: <missing> not found. See Settings → Health.", and Health names the tool with the
 command that installs it. A git step that runs longer than 30 minutes is stopped and fails the build. A full disk is a
-failed build like any other, with its log: there is no check of free space before. worfy does not build a failed commit
+failed build like any other: there is no check of free space before. A failed build removes the app it left in `dist` of
+the clone. When there is still no room to write that it failed, worfy keeps the end of the build in memory: every window
+shows it, "Update worfy" works again, and the next write of `state.json` carries it into the file. A build that could not even
+begin, because the log or the state could not be written, is a failed one too, with the reason and without a log. After a restart of
+worfy a build the file still calls running is none: the commit counts as never built. worfy does not build a failed commit
 again by itself: the next new commit of `main` is built as usual, and "Update worfy" builds the same one again.
 
 **The restart.** A built Update is installed by a press of "Restart now" or "Restart when idle", in the toast, the

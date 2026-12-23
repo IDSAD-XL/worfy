@@ -819,6 +819,14 @@ describe('the worfy version row and the Harness behind this build (worfy-update 
     expect(await updateRow({ build: { phase: 'failed', log: join(root, 'gone.log') } })).toMatchObject({ status: 'fail', detail: 'update failed', hint: '', actions: [{ id: 'update-log' }] })
   })
 
+  it('a failed build with a reason of worfy itself says it; one that could not begin has no log to show (worfy-polish ticket 336)', async () => {
+    const reason = 'ENOSPC: no space left on device'
+    const log = join(root, 'build.log')
+    writeFileSync(log, 'pnpm exited with 1\n')
+    expect(await updateRow({ build: { phase: 'failed', reason } })).toMatchObject({ status: 'fail', detail: 'update failed', hint: reason, actions: [] })
+    expect(await updateRow({ build: { phase: 'failed', reason, log } })).toMatchObject({ status: 'fail', detail: 'update failed', hint: reason, actions: [{ id: 'update-log', label: 'Show log' }] })
+  })
+
   it('tools the build did not find: each named, with its install command', async () => {
     expect(await updateRow({ build: { phase: 'failed', missing: ['pnpm'] } })).toMatchObject({
       status: 'fail',

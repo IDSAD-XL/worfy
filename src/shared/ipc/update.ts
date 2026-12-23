@@ -58,6 +58,8 @@ export const updateBuildSchema = z.object({
   log: z.string().optional(),
   /** The tools the build needs and did not find (git, node, pnpm). */
   missing: z.array(z.string()).optional(),
+  /** Why a failed build could not begin, go on or be written (worfy-polish ticket 336); without it the log tells. */
+  reason: z.string().optional(),
   /**
    * While it builds (ticket 16): when the build began, the step it runs and when that step began,
    * and how many steps it has as far as is known: 3, or 4 once the step `electron` came. A state

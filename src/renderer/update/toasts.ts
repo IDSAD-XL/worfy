@@ -8,7 +8,8 @@
 // - otherwise, without "Update automatically", an Available update that is not quiet: "New worfy
 //   <version> available" · "Update" · "Later" (R11: with it on, the build runs in the background
 //   and only "ready" comes);
-// - a failed build: "Update failed" · "Show log", which names the missing git, node or pnpm (ticket 16);
+// - a failed build: "Update failed" · "Show log", which names the missing git, node or pnpm (ticket 16), or the reason
+//   when worfy itself has one (a full disk, worfy-polish ticket 336); without a log, no button;
 // - a refused "Update": its reason, with "Show log" when a build left a log (ticket 16, store.ts);
 // - a Harness behind this copy's: "Harness out of date: <from> → <to>" · "Update" · "Later";
 // - the end of the restart that ended the last run (`lastRestart`), and a Harness of the new copy
@@ -210,8 +211,10 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
     if (before === undefined && stored(FAILED_SHOWN_ITEM) === failed) return
     store(FAILED_SHOWN_ITEM, failed)
     const missing = state.build.missing ?? []
-    const text = missing.length === 0 ? 'Update failed' : `Update failed: git, node and pnpm are needed, and ${missing.join(', ')} ${missing.length === 1 ? 'was' : 'were'} not found`
-    showToast({ kind: 'action', key: FAILED_KEY, testId: FAILED_KEY, text, actions: [{ label: 'Show log', run: () => call('update.showLog') }] })
+    const { reason, log } = state.build
+    const text = missing.length === 0 ? `Update failed${reason === undefined ? '' : `: ${reason}`}` : `Update failed: git, node and pnpm are needed, and ${missing.join(', ')} ${missing.length === 1 ? 'was' : 'were'} not found`
+    if (reason !== undefined && log === undefined) showToast({ kind: 'error', key: FAILED_KEY, testId: FAILED_KEY, text })
+    else showToast({ kind: 'action', key: FAILED_KEY, testId: FAILED_KEY, text, actions: [{ label: 'Show log', run: () => call('update.showLog') }] })
   }
 
   function drawHarness(state: UpdateSnapshot): void {
