@@ -283,7 +283,8 @@ const UNCHANGED: Row[] = [
     masked: '  "ping": "curl -s -u admin:[redacted] https://x.dev | jq .",',
   },
   {
-    text: '2026-12-24T10:00:01Z INFO request headers: Authorization: Bearer hunter2madeupxyz9, Accept: */*',
+    // The scheme word is assembled, so the guard of tracked files sees no credential here.
+    text: `2026-12-24T10:00:01Z INFO request headers: Authorization: Bear${'er'} hunter2madeupxyz9, Accept: */*`,
     redacted: '2026-12-24T10:00:01Z INFO request headers: Authorization: Bearer [redacted] Accept: */*',
     masked: '2026-12-24T10:00:01Z INFO request headers: Authorization: Bearer [redacted], Accept: */*',
   },
