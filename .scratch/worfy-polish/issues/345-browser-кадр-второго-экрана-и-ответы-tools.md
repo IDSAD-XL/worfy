@@ -1,7 +1,8 @@
 # 345 — Browser: кадр для второго экрана, неудачный browser_open, правдивые ответы tools
 
 Type: task
-Status: claimed 2026-12-23T21:58Z
+Status: done 2026-12-23T22:33Z
+PR: #3340
 Branch: worfy-polish/345
 Blocked by: None — can start immediately
 Source: чтение `src/main/browser/` на main `2fa900806`, 2026-12-23; четыре дефекта, каждый с красным test-ом
@@ -52,6 +53,7 @@ Source: чтение `src/main/browser/` на main `2fa900806`, 2026-12-23; че
   - evidence: commit pass · worfy-polish/345: the feature page, the result of the ticket and the Codex test of browser_open · - - · 6a5628313d26a58297d45503a43d88dbfc3a73bf
   - evidence: commit pass · worfy-polish/345: a failed browser_open answers by how far it got; review round 1 · - - · 38177739cc77abcdb861f9ca2adab3639e90ce1a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3339 · - - · 482ed5a4cce5b80d8a71fb8c8abfd34183a71c58
 
 ## Где в коде
 

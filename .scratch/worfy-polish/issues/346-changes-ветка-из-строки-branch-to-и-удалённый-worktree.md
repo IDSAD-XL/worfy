@@ -1,7 +1,8 @@
 # 346 — Changes: ветка из строки Branch:, свежая Session Codex в «To», удалённая папка worktree
 
 Type: task
-Status: claimed 2026-12-23T22:00Z
+Status: done 2026-12-23T22:33Z
+PR: #3340
 Branch: worfy-polish/346
 Blocked by: None — can start immediately
 Source: чтение `src/main/changes/` на main `2fa900806`, 2026-12-23; три дефекта, каждый с красным test-ом
@@ -43,6 +44,7 @@ Source: чтение `src/main/changes/` на main `2fa900806`, 2026-12-23; тр
 - [x] `docs/features/changes.md` верна. Mutant-ы красные.
   - evidence: commit pass · Changes: read the worktree of a Branch: line, pass over a deleted one, count Codex records in "To" · - - · 472e75a1a9fa61b09f9250fc928883ac9d003b27
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3338 · - - · 482ed5a4cce5b80d8a71fb8c8abfd34183a71c58
 
 ## Где в коде
 
