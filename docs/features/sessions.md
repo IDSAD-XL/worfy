@@ -446,8 +446,8 @@ what the agent reads itself» and «Masking can miss things». The level, catego
 to this message only — its pastes, its send and the line for the model — and never change the Project's settings; from
 the send on, the field goes by the Project's settings again, and a level chosen while the message is on its way is the
 next message's. A send that fails brings the choices back with the text or the files that come back, and none when neither
-does; a level chosen meanwhile in the empty field stays. When a text or a file stands in the field already, the level
-after it hides what either of the two hides, and Send as is of the message comes back with its text alone. The shield
+does. When a text or a file stands in the field already, or a level was chosen in it meanwhile, the level after it
+hides what either of the two hides, and Send as is of the message comes back with its text alone. The shield
 reads the Project's settings again when they are saved with the field open. The level and the
 placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
 worfy, and go when the draft does; the storage holds a level and placeholders, never a value. The level goes with the

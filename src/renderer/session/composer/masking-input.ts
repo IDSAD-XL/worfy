@@ -136,9 +136,9 @@ export interface TakenChoice {
   choice: MessageMaskingChoice | undefined
   /**
    * The message was not sent, and its text, its files or both are back in the field: so are its choices, and with
-   * neither back none are. In an empty field a level chosen meanwhile stays. In one something `stands` in by then, the
-   * level hides what either of the two hides: a refusal never opens a text typed under the other. Send as is comes back
-   * with the text alone, since the next message's text did not ask for it.
+   * neither back none are. When something `stands` in the field by then, or a level was chosen in it meanwhile, the level
+   * hides what either of the two hides: a refusal never opens a text written under the other. Send as is comes back with
+   * the text alone, since the next message's text did not ask for it.
    */
   giveBack(back: { text: boolean; files: boolean; stands: boolean }): void
 }
@@ -187,12 +187,12 @@ function levelBack({ now, back, chosenIn, text, standing, here, project }: {
   project: ProjectMasking
 }): Pick<DraftMasking, 'override' | 'levelOf'> {
   const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
-  if (standing) {
+  // Chosen meanwhile in the empty field, for a Session that still has it: for the next message, not for this one.
+  const meanwhile = chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))
+  if (standing || meanwhile) {
     const override = hidingBoth(chosen.override, back, project)
-    return override === chosen.override ? chosen : { override, levelOf: null }
+    return override === chosen.override ? chosen : { override, levelOf: standing || text ? null : chosenIn }
   }
-  // Chosen meanwhile in the empty field, and for a Session that still has it.
-  if (chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))) return chosen
   // A text takes its level to whichever Session has the draft; files alone leave it with the one it was chosen in.
   return { override: back, levelOf: text ? null : chosenIn }
 }

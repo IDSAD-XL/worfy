@@ -453,7 +453,7 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     expect(shield()).toBe(BY_PROJECT)
   })
 
-  it('a send that fails gives its choices back with its text, under a level chosen meanwhile', async () => {
+  it('a send that fails gives its choices back with its text, under what hides more of its level and one chosen meanwhile', async () => {
     let release = () => undefined as void
     const until = new Promise<void>((done) => {
       release = done
@@ -471,7 +471,7 @@ describe("the choices live with the message's draft (worfy-polish ticket 309)", 
     })
     await vi.waitFor(() => expect(field.value).toContain('‹API_KEY_1›'))
     await send()
-    expect(sent[1]?.masking).toEqual({ override: CONTACTS, reveal: ['‹API_KEY_1›'] })
+    expect(sent[1]?.masking).toEqual({ override: { level: 'allPersonal', mode: 'mask' }, reveal: ['‹API_KEY_1›'] })
   })
 
   it('a send that fails after the next message was typed gives that one no choice of its own', async () => {
@@ -765,6 +765,23 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
     await settle()
     await send()
     expect(masking()).toEqual([{ override: CONTACTS, reveal: [] }, { override: CONTACTS, reveal: [] }])
+  })
+
+  it.each([
+    ['a weaker level chosen meanwhile does not open the text that comes back', 2, 0, CONTACTS],
+    ['a stricter level chosen meanwhile hides more in it', 0, 2, CONTACTS],
+    ['a weaker level chosen meanwhile does not open a text sent by the Project’s level', null, 0, undefined],
+  ])('in the empty field %s', async (_name, sentAt, meanwhile, override) => {
+    const { until, settle } = held()
+    const { field, type, send, choose } = await mount(['Session is not running'], { until })
+    if (sentAt !== null) await choose(sentAt)
+    await type(`ask ${EMAIL}`)
+    await send()
+    await choose(meanwhile)
+    await settle()
+    expect(field.value).toBe(`ask ${EMAIL}`)
+    await send()
+    expect(sent[1]?.masking).toEqual(override === undefined ? undefined : { override, reveal: [] })
   })
 
   it('a file sent by the Project’s level comes back under a text typed at Off: the message goes by the Project again', async () => {

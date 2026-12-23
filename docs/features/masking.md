@@ -116,9 +116,10 @@ A send takes the choice out of the field at once, so a level chosen while the me
 message's. A send that fails brings the choice back with what comes back, and never opens what stands in the field by
 then:
 
-- The field is empty: the level comes back with the text or the file. A level the person chose there meanwhile stays.
-- A text or a file stands in it already: the message goes by a level that hides everything either of the two would hide,
-  the one the field has, chosen or the Project's, and the one that comes back.
+- The field is empty: the level comes back with the text or the file as it was.
+- A text or a file stands in it already, or the person chose a level there meanwhile: the message goes by a level that
+  hides everything either of the two would hide, the one the field has, chosen or the Project's, and the one that comes
+  back.
 - Nothing comes back, as with a file whose view was left meanwhile or a message of comments alone: no level comes back.
 
 **Boundary hints in the field.** While the message's Masking turns a category on, a line under the attachments says
