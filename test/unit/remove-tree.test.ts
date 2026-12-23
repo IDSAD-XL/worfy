@@ -195,8 +195,12 @@ describe('removeTree and removeFile over real folders', () => {
     const archive = join(tree, 'worfy.app', 'app.asar')
     mkdirSync(join(tree, 'worfy.app'), { recursive: true })
     writeAsar(archive)
-    expect(lstatSync(archive).isDirectory()).toBe(true)
-    expect(lstatSync(archive).dev).not.toBe(lstatSync(tree).dev)
+    // The premise. Not on Windows: Electron's node:fs keeps an archive it looked at open for the rest of the process, and
+    // Windows does not remove an open file. The bytes are the same there.
+    if (!WINDOWS) {
+      expect(lstatSync(archive).isDirectory()).toBe(true)
+      expect(lstatSync(archive).dev).not.toBe(lstatSync(tree).dev)
+    }
     await remove(tree)
     expect(plainFs.existsSync(tree)).toBe(false)
   })

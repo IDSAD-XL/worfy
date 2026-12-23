@@ -795,27 +795,36 @@ describe('a build on a full disk (worfy-polish ticket 336)', () => {
     expect(onDisk().build).toEqual({ phase: 'failed', sha, version: `0.9.0+${sha.slice(0, 7)}`, log: join(dir, 'build.log') })
   })
 
+  // The build before it ends ready with an archive in its app, in the same process: whatever worfy's own look at that app
+  // held open, Windows would refuse to remove for the next build (git clean) and for this removal.
   it('a failed build removes a dist with a packed app in it: its app.asar is no other volume', async () => {
-    const sha = commit('A')
     const dist = join(dir, 'repo', 'dist')
     const script = join(root, 'packed.mjs')
     const packed = join(root, 'packed.asar')
     writeAsar(packed)
-    writeFileSync(script, `import { copyFileSync, mkdirSync } from 'node:fs'\nmkdirSync('dist/half', { recursive: true })\ncopyFileSync(${JSON.stringify(packed)}, 'dist/half/app.asar')\nprocess.exitCode = 1\n`)
+    const app = expectedApp()
+    writeFileSync(
+      script,
+      `import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'\nconst ready = readFileSync('marker.txt', 'utf8').trim() === 'A'\nconst app = ready ? ${JSON.stringify(app)} : 'dist/half'\nmkdirSync(app, { recursive: true })\ncopyFileSync(${JSON.stringify(packed)}, app + '/app.asar')\nprocess.exitCode = ready ? 0 : 1\n`,
+    )
     let packedOnce = false
     disk.full = () => {
       packedOnce ||= plainFs.existsSync(join(dist, 'half', 'app.asar'))
       return false
     }
     const builds = builder({ build: script })
-    builds.install(available(sha))
+    builds.install(available(commit('A')))
+    await builds.settled()
+    expect(onDisk().build).toMatchObject({ phase: 'ready', appPath: app })
+    expect(plainFs.existsSync(join(app, 'app.asar'))).toBe(true)
+    builds.install(available(commit('B')))
     await builds.settled()
     expect(packedOnce).toBe(true)
     expect(plainFs.existsSync(dist)).toBe(false)
     expect(onDisk().build.phase).toBe('failed')
   })
 
-  it('stopped while the dist of a failed build is removed: the build stays `building`, for the next start to make idle', async () => {
+  it('stopped while the dist of a failed build is removed: the build stays `building`, for the next start to make idle; on Windows the removal and `failed` come first', async () => {
     const sha = commit('A')
     const builds = builder({ build: halfDist() })
     // The line the step's end adds to the log: the removal of dist begins in the same turn, the stop comes in the next.
@@ -831,7 +840,9 @@ describe('a build on a full disk (worfy-polish ticket 336)', () => {
     await builds.settled()
     expect(ended).toBe(true)
     expect(existsSync(join(dir, 'repo', 'dist'))).toBe(false)
-    expect(onDisk().build.phase).toBe('building')
+    // On Windows removeTreeAsync is the walk of removeTree, which blocks: no stop can come before its end, and the build
+    // has ended, `failed`, by the time this one does.
+    expect(onDisk().build.phase).toBe(WINDOWS ? 'failed' : 'building')
   })
 
   it('a build that ended ready is ready, though the hash of its dependencies cannot be written', async () => {
