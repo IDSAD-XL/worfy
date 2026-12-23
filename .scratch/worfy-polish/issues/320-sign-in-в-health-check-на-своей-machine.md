@@ -23,6 +23,7 @@ Source: чтение Linked machines на main `f936f05b8` агентом Orches
 
 - [ ] Test: окно на Linked machine, «Sign in…»; на другой Machine не открыт ни один Terminal. Красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-health.test.tsx test/unit/sign-in-terminal.test.tsx test/unit/settings-vendors.test.tsx --repeats 9` exit 0; before the change exit 1, layout.apply and terminal.open reached the Linked machine · mac - · 2c6314bdacf74a3ea75857bf318423fe94d776f2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-integrations.test.tsx --repeats 9` exit 0; before the change exit 1, integrations.signIn, setOnIn and setAccounts reached the Linked machine · mac - · f5eef1937efd7ffa7309acf76449c1d024fcc912
 - [ ] Окно на своей Machine — как сейчас.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-health.test.tsx test/unit/first-run-dialog.test.tsx test/unit/settings-vendor-accounts.test.tsx` exit 0, the earlier tests of a window on this Machine unchanged · mac - · 2c6314bdacf74a3ea75857bf318423fe94d776f2
 - [ ] `docs/features/onboarding.md` говорит, что происходит в окне на Linked machine.
