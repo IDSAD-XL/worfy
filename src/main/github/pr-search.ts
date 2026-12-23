@@ -10,7 +10,9 @@
 // - Search: the strings of src/shared/pr-search/query.ts, each `search(type: ISSUE, query: $q, first: 30, after:
 //   $cursor)` with `issueCount`, only the number, `updatedAt` and repository of each PR; "Load more" sends the cursor
 //   back. GitHub stops at 1,000 results a search. The same search less than 60 s ago answers from memory: GitHub's
-//   search has a limit of its own (30 a minute for REST; GraphQL's is not documented).
+//   search has a limit of its own (30 a minute for REST; GraphQL's is not documented). Only an answer with every row and
+//   none of the notices of a failure or of missing results is kept (worfy-polish 339): the user who searches again after
+//   one asks GitHub again.
 // - Rows: a PR the Project's inbox holds takes the inbox's row, a PR read before with the same `updatedAt` takes the
 //   one in memory, and only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
 //   a row by its rowOf: one PR is never read twice. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
@@ -101,6 +103,9 @@ function answerOf(output: string, reason: string): GhAnswer {
   }
   return { status: answer.status, headers: answer.headers, json, reason: redactSecrets(reason) }
 }
+
+/** The notices of a whole answer: any other one says the search failed or that results are missing. */
+const WHOLE_NOTICES: ReadonlySet<PrSearchNotice['kind']> = new Set<PrSearchNotice['kind']>(['issue-dropped', 'own-scope', 'first-1000'])
 
 const notice = (kind: PrSearchNotice['kind'], text: string, url: string | null = null): PrSearchNotice => ({ kind, text, url })
 
@@ -357,7 +362,7 @@ export class PrSearch {
       fromMemory: false,
       notices,
     }
-    this.memory.set(memoryKey, { result, at: now })
+    if (rows.length === unique.length && notices.every((each) => WHOLE_NOTICES.has(each.kind))) this.memory.set(memoryKey, { result, at: now })
     return result
   }
 

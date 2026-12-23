@@ -255,6 +255,15 @@ export const newText = (count: number): string | null => (count > 0 ? `${count} 
 /** "1 open thread", "3 open threads"; null when none is open. */
 export const threadsText = (count: number): string | null => (count === 0 ? null : `${count} open thread${count === 1 ? '' : 's'}`)
 
+/** "50 review threads not read", "7 older comments not read" or both: what of the PR main did not read; null when nothing. */
+export function unreadText(row: Pick<PrInboxRow, 'unreadThreads' | 'unreadComments'>): string | null {
+  const parts = [
+    row.unreadThreads === undefined ? null : countOf(row.unreadThreads, 'review thread'),
+    row.unreadComments === undefined ? null : countOf(row.unreadComments, 'older comment'),
+  ].filter((part): part is string => part !== null)
+  return parts.length === 0 ? null : `${parts.join(' and ')} not read`
+}
+
 /** The review decision as the row says it; null when GitHub gives none. */
 export function reviewText(decision: string | null): { label: string; status: 'ready' | 'blocked' | null } | null {
   switch (decision) {
@@ -522,6 +531,11 @@ export function nextStep(group: PrInboxGroup, row: PrInboxRow, now: number, draf
     case 'needs-answer': {
       // Only the threads where the move is the user's (main's rule for this group): on a colleague's PR not every open one.
       const waiting = waitingThreads(row, viewer)
+      const unread = unreadText(row)
+      if (waiting === 0 && unread !== null) {
+        // Main keeps such a PR out of Ready (worfy-polish 339): it cannot tell whether someone waits.
+        return { tone: 'answer', title: 'Look at this PR on GitHub', text: `${unread}: someone may wait for your answer there.`, action: { kind: 'link', label: 'Open the PR', url: row.url }, more: [] }
+      }
       return {
         tone: 'answer',
         title: waiting > 0 ? `Answer ${plural(waiting, 'open thread', 'open threads')}` : 'Your answer is awaited',

@@ -493,6 +493,17 @@ describe('the view of a snapshot', () => {
     expect(within(fact('review')).getByTestId('pr-inbox-review').querySelector('[data-status]')?.getAttribute('data-status')).toBe('ready')
     cleanup()
 
+    // Threads main did not read keep the PR out of Ready: its row, its strip and its count of threads say so (worfy-polish 339).
+    const partly = { ...ROWS.answer, unresolvedThreads: 0, threads: ROWS.answer.threads.filter((thread) => thread.isResolved), unreadThreads: 50 }
+    await body({ ...snapshotOf('web-00000001'), groups: [{ group: 'needs-answer', rows: [partly] }] }, TICKETS, { selected: `${API}#118` })
+    expect(screen.getByTestId('pr-inbox-threads').textContent).toBe('0+')
+    expect(screen.getByTestId('pr-inbox-threads').title).toBe('50 review threads not read')
+    next = within(pane()).getByTestId('pr-inbox-next-step')
+    expect(text(next, 'pr-inbox-next-step-title')).toBe('Look at this PR on GitHub')
+    expect(within(next).getByTestId('pr-inbox-next-step-action').getAttribute('href')).toBe(partly.url)
+    expect(text(pane(), 'pr-inbox-thread-count')).toBe('0 open · 1 resolved · 50 not read')
+    cleanup()
+
     await body(snapshotOf('web-00000001'), TICKETS, { selected: `${WEB}#39` })
     next = within(pane()).getByTestId('pr-inbox-next-step')
     expect(next.dataset.tone).toBe('waiting')
@@ -728,6 +739,14 @@ describe('the pure parts of the two panes', () => {
     expect(nextStep('needs-answer', { ...ROWS.answer, threads: ROWS.answer.threads.filter((thread) => thread.isResolved) }, NOW, 0, true, ME).title).toBe('Your answer is awaited')
     // Without a viewer no thread can wait for the user.
     expect(nextStep('needs-answer', ROWS.answer, NOW, 0, true, null).title).toBe('Your answer is awaited')
+    // Nothing waits in what was read, and not all was read (worfy-polish 339): the PR is looked at on GitHub.
+    const partly = { ...ROWS.answer, threads: ROWS.answer.threads.filter((thread) => thread.isResolved), unreadThreads: 50, unreadComments: 1 }
+    expect(nextStep('needs-answer', partly, NOW, 0, true, ME)).toMatchObject({
+      title: 'Look at this PR on GitHub',
+      text: '50 review threads and 1 older comment not read: someone may wait for your answer there.',
+      action: { kind: 'link', url: partly.url },
+    })
+    expect(nextStep('needs-answer', { ...ROWS.answer, unreadThreads: 50 }, NOW, 0, true, ME).title).toBe('Answer 2 open threads')
   })
 
   it("nextStep of a colleague's PR counts only the threads that wait for the user, not every unresolved one (worfy-polish 141)", async () => {
