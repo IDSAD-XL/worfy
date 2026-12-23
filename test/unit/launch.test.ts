@@ -82,6 +82,14 @@ describe('shipTicketState', () => {
     expect(shipTicketState({ ticket: noLine, tickets: TICKETS, template: 'x', branch: null })).toEqual({ enabled: false, reason: 'empty or missing “Blocked by:” line' })
   })
 
+  it('a Ticket whose PR is merged and whose done mark is in the docs queue: not shipped again, and it blocks nothing (worfy-polish 325)', () => {
+    for (const status of ['open', 'blocked', 'none', 'work'] as const) {
+      const merged = { ...t(7, status), donePending: 41 }
+      expect(shipTicketState({ ticket: merged, tickets: [merged], template: 'x', branch: null }), status).toEqual({ enabled: false, reason: 'Ticket is merged (done pending #41)' })
+      expect(shipTicketState({ ticket: t(10, 'open', [7]), tickets: [merged], template: 'x', branch: null }), status).toEqual({ enabled: true, text: 'x' })
+    }
+  })
+
   it('with an empty or blank template, points to Project settings', () => {
     expect(state(7, '')).toEqual({ enabled: false, reason: 'Set the Ship ticket template in Project settings' })
     expect(state(7, '  \n')).toEqual({ enabled: false, reason: 'Set the Ship ticket template in Project settings' })

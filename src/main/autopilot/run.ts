@@ -65,7 +65,8 @@
 //   it takes none, unless the Run went on after a restart and had sent no Wave since: then, whatever ended it, the
 //   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323). The start reads them from the journals of the Project's runs (deps.pastRuns,
 //   src/shared/autopilot/checkpoint.ts, worfy-continuity ticket 02), so a restart of the app keeps
-//   them; a run cut off by the restart leaves none until it is continued or discarded. A Session in
+//   them; a run cut off by the restart leaves none until it is continued or discarded, and one cut off before its first
+//   Wave still takes, once continued, those it was given (worfy-polish ticket 333). A Session in
 //   error during a Wave (`session-error`, worfy-retry ticket 14) leaves them `resumable` too, unless a graceful Stop came first: its implementers died with the
 //   Orchestrator, and a Ticket one of them claimed would otherwise wait for a person (ADR-0050,
 //   Amendments).
@@ -901,10 +902,11 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 /**
  * The Tickets of the cut-off Wave of a continued Run that ends with `reason` before it sent a Wave: nobody works on them
  * since the restart, so the next Run takes them, also after a graceful Stop (worfy-polish ticket 323). Its run-stopped
- * names them, and checkpoint.ts gives them back by the same rule (leavesCutOffWave).
+ * names them, and checkpoint.ts gives them back by the same rule (leavesCutOffWave). None for a Run cut off before its
+ * first Wave: what it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333).
  */
 function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
-  return run.continuedFrom !== null && run.cycle.wave === run.firstWave && reason !== null && leavesCutOffWave(reason) ? run.given : []
+  return run.firstWave > 0 && run.cycle.wave === run.firstWave && reason !== null && leavesCutOffWave(reason) ? run.given : []
 }
 
 /** `tickets` of the run's `run-stopped`: those its stop names, else those of the cut-off Wave (cutOffWave); absent without any. */
@@ -922,8 +924,8 @@ function stoppedTickets(run: Run, reason: AutopilotStopReason, named: readonly n
 function resumableOf(run: Run): number[] {
   // A run that sent no Wave took none of the Tickets it was given: they stay resumable, whatever
   // ended it (a Stop during the wait for the Start window, worfy-resource-planner ticket 05). A continued Run counts
-  // its Waves on from the cut-off one's (worfy-continuity ticket 06) and leaves what its run-stopped names.
-  const given = run.continuedFrom !== null ? cutOffWave(run, run.cycle.reason) : run.cycle.wave === run.firstWave ? run.given : []
+  // its Waves on from the cut-off one's (worfy-continuity ticket 06), when there was one, and leaves what its run-stopped names.
+  const given = run.firstWave > 0 ? cutOffWave(run, run.cycle.reason) : run.cycle.wave === run.firstWave ? run.given : []
   // A Ticket given back by Checked, include that no Wave carried is resumable; a marked one never (worfy-continuity ticket 07).
   const marked = new Set(run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket))
   return [...new Set([...given, ...run.interrupted, ...run.carried, ...(run.cycle.included ?? []), ...run.givenBack])].filter((num) => !marked.has(num)).sort((a, b) => a - b)
@@ -2422,9 +2424,9 @@ export class Autopilot {
   /**
    * Discard (worfy-continuity ticket 06): the Project's Run a restart cut off ends — `run-stopped` with `discarded` and
    * the Tickets of its cut-off Wave in work, which the next Run of the Epic takes along as after a Force stop
-   * (checkpoint.ts). Nothing is sent; the Orchestrator is left as it is. Answers the stopped state; a journal that
-   * cannot be written leaves the Run cut off, with the error in `message`. Refused while the Run is being resumed or
-   * discarded already (from the screen of a Linked machine, say): one journal does not get both ends.
+   * (checkpoint.ts), with those the Run before left to it when it had sent no Wave. Nothing is sent; the Orchestrator is
+   * left as it is. Answers the stopped state; a journal that cannot be written leaves the Run cut off, with the error in
+   * `message`. Refused while the Run is being resumed or discarded already (from the screen of a Linked machine, say): one journal does not get both ends.
    */
   async discardCutOff(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
@@ -2465,7 +2467,7 @@ export class Autopilot {
     }
     this.cutOffs.delete(projectId)
     const included = checkpoint.included.filter((each) => each.epic === checkpoint.epic).map((each) => Number(each.ticket))
-    this.stoppedState(projectId, checkpoint, { reason: 'discarded', resumable: [...checkpoint.inWork.map(Number), ...included], marks: [...marksOf(checkpoint), ...added] })
+    this.stoppedState(projectId, checkpoint, { reason: 'discarded', resumable: [...[...checkpoint.given, ...checkpoint.carried, ...checkpoint.inWork].map(Number), ...included], marks: [...marksOf(checkpoint), ...added] })
     return this.state(projectId)
   }
 
@@ -2596,8 +2598,10 @@ export class Autopilot {
    * is not continued. Then as a start: a busy Orchestrator is waited for (`orchestrator-busy`), and the run takes it.
    * The wait it was in (the Limits, the Start window, the budget, a retry) goes on to its until; otherwise the cycle
    * starts at once, and its next Wave goes to a new session of the Orchestrator with `wave-brief` (waveBriefText), the
-   * Tickets of the cut-off Wave still in work in it as resumed. The Waves are counted on from the cut-off one's. A
-   * refusal leaves the Run cut off, its reason in the state, also one that comes after `run-continued` (cutOffAgain).
+   * Tickets of the cut-off Wave still in work in it as resumed, or, for a Run cut off before its first Wave, those a Force
+   * stop of the Run before left to it (checkpoint.ts, `given`; worfy-polish ticket 333). The Waves are counted on from
+   * the cut-off one's. A refusal leaves the Run cut off, its reason in the state, also one that comes after
+   * `run-continued` (cutOffAgain).
    */
   private async continueRun(projectId: string, cut: CutOffRun): Promise<AutopilotState> {
     const live = this.runs.get(projectId)
@@ -2637,7 +2641,10 @@ export class Autopilot {
       const marked = new Set(marks.filter((mark) => mark.epic === checkpoint.epic).map((mark) => mark.ticket))
       // A Ticket given back by Checked, include that no Wave carried yet goes along as the cut-off Wave's do.
       const included = checkpoint.included.filter((each) => each.epic === checkpoint.epic).map((each) => Number(each.ticket))
-      const resume = [...new Set([...inWork.filter((num) => !marked.has(num)), ...included])]
+      const cutOffTickets = [...new Set([...inWork.filter((num) => !marked.has(num)), ...included])]
+      // Cut off before its first Wave: what the Run before left to it still goes along with that Wave, as at its start (worfy-polish
+      // ticket 333). A marked Ticket is not among it (checkpoint.ts, resumableAfter).
+      const resume = [...new Set([...checkpoint.given.map(Number), ...cutOffTickets])]
       const run = new Run(projectId, checkpoint.epic, root, named, startedLine?.by ?? 'button', queue)
       run.index = index
       for (const each of checkpoint.finished) if (each.outcome !== 'removed') run.outcomes.set(each.epic, each.outcome)
@@ -2646,7 +2653,7 @@ export class Autopilot {
         maxContinuations: this.ceiling(),
         from: {
           wave: checkpoint.wave,
-          tickets: resume,
+          tickets: cutOffTickets,
           continued: Object.fromEntries(ladder.filter((rung) => rung.continued > 0).map((rung) => [Number(rung.ticket), rung.continued])),
           setAside: ladder.filter((rung) => rung.setAside).map((rung) => Number(rung.ticket)),
         },
@@ -2660,6 +2667,7 @@ export class Autopilot {
       if (Number.isFinite(startedAt)) run.startedAt = startedAt
       run.resume = resume
       run.given = resume
+      run.carried = checkpoint.carried.map(Number)
       run.marks = marks
       run.continuedFrom = { after, events: cut.events, cut }
       run.restoredWait = checkpoint.waiting

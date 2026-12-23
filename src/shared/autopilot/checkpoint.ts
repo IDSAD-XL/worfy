@@ -41,6 +41,9 @@
 //   before that ticket has none and leaves none. What a Run was given is what the Run before it left, when
 //   that one was on the same Epic: resumableAfter() reads a Project's journals in order for it. A
 //   cut-off Run leaves none until it is continued or discarded.
+// - `given`: what of it no Wave of this Run could carry yet — all of it before its first Wave, on the Epic it began with —
+//   so the continuation of a Run a restart cut off before that Wave still takes it along (worfy-polish ticket 333).
+//   `carried`: the part a Run over named Tickets does not name; it stays for a later Run of the whole Epic.
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
@@ -115,6 +118,10 @@ export interface RunCheckpoint {
   unknownSideEffects: { epic: string; ticket: string; actions: string[] }[]
   /** The Tickets given back by Checked, include that no later Wave carried yet, in order of their lines. */
   included: { epic: string; ticket: string }[]
+  /** The Tickets the Run before left to this one (`before`) while it has sent no Wave; none after that, or on a later Epic of its queue. */
+  given: string[]
+  /** Of the Tickets the Run before left, those a Run over named Tickets does not name: it leaves them to the next Run. */
+  carried: string[]
   /** The Tickets the next Run of the Epic takes along, in number order. */
   resumable: string[]
   /** The lines of the file that did not read (journal.ts, Reading): a torn last line, a kind of a later build. */
@@ -267,14 +274,15 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   const last = events[events.length - 1]!
   const cutOff: RunCheckpoint['cutOff'] = stopped === null ? (suspended ?? { after: 'crash', at: last.at }) : null
 
-  const given = before !== null && before.epic === first ? [...before.resumable] : []
+  const left = before !== null && before.epic === first ? [...before.resumable] : []
+  const given = wave === 0 && epic === first ? left : []
   const named = start?.tickets ?? null
-  const carried = named === null ? [] : given.filter((ticket) => !named.includes(ticket))
+  const carried = named === null ? [] : left.filter((ticket) => !named.includes(ticket))
   const interrupted = stopped !== null && (RESUMABLE_STOPS.has(stopped.reason) || (noWaveSince && leavesCutOffWave(stopped.reason))) ? stopped.tickets : []
   const marked = new Set([...marks.values()].filter((mark) => mark.epic === epic).map((mark) => mark.ticket))
   const giveBack = [...included.values()].filter((each) => each.epic === epic).map((each) => each.ticket)
   const resumable =
-    cutOff !== null ? [] : [...new Set([...(wave === 0 ? given : []), ...interrupted, ...carried, ...giveBack])].filter((ticket) => !marked.has(ticket)).sort(byNumber)
+    cutOff !== null ? [] : [...new Set([...given, ...interrupted, ...carried, ...giveBack])].filter((ticket) => !marked.has(ticket)).sort(byNumber)
 
   return {
     run: head.run,
@@ -299,6 +307,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     cutOff,
     unknownSideEffects: [...marks.values()],
     included: [...included.values()],
+    given,
+    carried,
     resumable,
     skipped: options.skipped ?? 0,
   }

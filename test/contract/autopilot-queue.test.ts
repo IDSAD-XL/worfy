@@ -1139,11 +1139,12 @@ describe('the queue of a run over stand-ins', () => {
     ])
   })
 
-  it('the Tickets of the first Epic are merged, their done marks still in the docs queue: the Epic is done and the next one goes (worfy-polish ticket 317)', async () => {
+  // `open` and `blocked`: the claim never reached main (worfy-polish ticket 325).
+  it.each(['work', 'open', 'blocked'] as const)('the Tickets of the first Epic are merged, their done marks still in the docs queue, and read %s: the Epic is done and the next one goes (worfy-polish ticket 317)', async (state) => {
     const s = stand({ epics: ['alpha', 'beta'], hold: true })
     await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
     await until(() => s.out.waves.length === 1, 'the Wave of alpha')
-    s.out.tickets = s.out.tickets.map((each) => (each.epic === 'alpha' ? { ...each, state: 'work' as const, donePending: 41 } : each))
+    s.out.tickets = s.out.tickets.map((each) => (each.epic === 'alpha' ? { ...each, state, donePending: 41 } : each))
     s.out.finish()
     await until(() => s.out.waves.length === 2, 'the Wave of beta')
     expect(s.said().slice(-4)).toEqual(['wave-finished alpha', 'epic-finished alpha done', 'epic-started beta 2/2', 'wave-started beta'])

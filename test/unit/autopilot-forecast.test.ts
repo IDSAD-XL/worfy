@@ -190,6 +190,14 @@ describe('remainingWaves', () => {
     expect(remainingWaves(tickets, 'e', [3, 4])).toEqual({ waves: [1, 1], uncounted: [] })
   })
 
+  it('a Ticket merged with its done mark in the docs queue is closed, whatever the checkout says (worfy-polish 325)', () => {
+    for (const state of ['work', 'open', 'blocked', 'none'] as const) {
+      const pending = ticket(1, { state, statusRaw: state, donePending: 41 })
+      expect(remainingWaves([pending, ticket(2, blocked(1))], 'e'), state).toEqual({ waves: [1], uncounted: [] })
+      expect(remainingWaves([pending, ticket(2, blocked(1))], 'e', [2]), state).toEqual({ waves: [1], uncounted: [] })
+    }
+  })
+
   it('a closed Epic has no Waves and nothing uncounted', () => {
     expect(remainingWaves([ticket(1, { state: 'done', statusRaw: 'done' })], 'e')).toEqual({ waves: [], uncounted: [] })
   })

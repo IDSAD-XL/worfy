@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { onJournalLine, reopenRun } from '../../src/main/autopilot/journal'
 import type { Autopilot, AutopilotDeps, RunJournalLike } from '../../src/main/autopilot/run'
-import { runCheckpoint } from '../../src/shared/autopilot/checkpoint'
+import { resumableAfter, runCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { formatJournalLine, journalFileName, type JournalEvent, type SuspendCause } from '../../src/shared/autopilot/journal'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import { checkRecovery } from '../autopilot-invariants'
@@ -837,6 +837,128 @@ describe('a continued Run stopped before it sent a Wave (worfy-polish ticket 323
     expect(stopped!.tickets).toBeUndefined()
     expect(autopilot.state(PROJECT).resumable).toEqual([])
     expect(runCheckpoint(h.journal(1))?.resumable).toEqual([])
+  })
+})
+
+describe('a Run a restart cut off before its first Wave, given the Tickets of a Force stop (worfy-polish ticket 333)', () => {
+  /** The Orchestrator is busy until `free`: a Run that starts or goes on waits for it before its Wave. */
+  function busy(h: FaultRun): { free: () => void } {
+    const spy = vi.spyOn(h.orchestrators, 'busy').mockReturnValue({ turn: true, queued: 0, tasks: [] })
+    return { free: () => spy.mockRestore() }
+  }
+
+  /** A Force stop interrupted Wave 1 with 01 and 02; the next Run, of `epic`, waits for the Orchestrator, and the app goes away. */
+  async function cutOffBeforeItsWave(how: Departure, options: { epic?: string; tickets?: number[]; before?: (h: FaultRun) => Promise<void> | void } = {}): Promise<FaultRun> {
+    const h = faultRun({ ...CLAIMED, secondEpic: true })
+    await inWave1(h)
+    expect(await h.autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [1, 2] })
+    h.setMarks('none')
+    await options.before?.(h)
+    const { free } = busy(h)
+    expect(await h.autopilot.start(PROJECT, options.epic ?? EPIC, options.tickets === undefined ? {} : { tickets: options.tickets })).toMatchObject({ waitingFor: 'orchestrator' })
+    await leave(h, how === 'crash' ? 'quit' : how)
+    if (how === 'crash') withoutLast(h, 2)
+    free()
+    return h
+  }
+
+  /** The journal of Run `n` without its last line, the quit's: the app was killed. */
+  function withoutLast(h: FaultRun, n: number): void {
+    const file = join(h.dataRoot, 'autopilot', journalFileName(h.journal(n)[0]!.run))
+    const lines = readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
+    expect((JSON.parse(lines.pop()!) as JournalEvent).kind).toBe('run-suspended')
+    writeFileSync(file, `${lines.join('\n')}\n`)
+  }
+
+  const waveOrEnd = (h: FaultRun, n: number): Promise<void> => until(() => h.journals().length === n && (h.kinds(n).includes('wave-started') || h.kinds(n).includes('run-stopped')), `Run ${n} to send its Wave or to stop`)
+
+  for (const how of ['quit', 'update', 'crash'] as const) {
+    it(`${how}: the continued Run takes them into its first Wave, once`, async () => {
+      const h = await cutOffBeforeItsWave(how)
+      const { autopilot } = await startApp(h)
+      await waveOrEnd(h, 2)
+      expect(h.kinds(2)).toContain('run-continued')
+      expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01', '02'] }])
+      // The next restart cuts that Wave off: 01, done meanwhile, is not given again.
+      h.setStatus(1, 'done')
+      await until(() => ofKind(h, 'ticket-status', 2).some((event) => event.ticket === '01' && event.state === 'done'), 'the done of 01')
+      await leave(h)
+      expect(autopilot.running(PROJECT)).toBe(false)
+      const { autopilot: later } = await startApp(h)
+      await until(() => ofKind(h, 'wave-started', 2).length === 2, 'the Wave after the second restart')
+      expect(ofKind(h, 'wave-started', 2)[1]).toMatchObject({ wave: 2, tickets: ['02'] })
+      await later.forceStop(PROJECT)
+    })
+  }
+
+  it('cut off twice before its Wave: it still takes them', async () => {
+    const h = await cutOffBeforeItsWave('quit')
+    const { free } = busy(h)
+    const { state } = await startApp(h)
+    expect(state).toMatchObject({ waitingFor: 'orchestrator' })
+    await leave(h)
+    free()
+    const { autopilot } = await startApp(h)
+    await waveOrEnd(h, 2)
+    expect(ofKind(h, 'run-continued', 2)).toHaveLength(2)
+    expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01', '02'] }])
+    await autopilot.forceStop(PROJECT)
+  })
+
+  for (const where of ['the same app', 'the next start of worfy'] as const) {
+    for (const end of ['stop', 'discardCutOff'] as const) {
+      it(`${end} before its Wave, then a start in ${where}: the next Run takes them`, async () => {
+        const h = await cutOffBeforeItsWave('quit')
+        const { free } = busy(h)
+        if (end === 'stop') await startApp(h)
+        else {
+          // Older than an hour: it waits for a person.
+          h.restartApp()
+          vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + 2 * HOUR)
+          expect(await h.autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' } })
+        }
+        expect(await h.autopilot[end](PROJECT)).toMatchObject({ status: 'stopped', resumable: [1, 2] })
+        free()
+        // No Wave of its own was cut off: a Stop names no Tickets, as in a Run no restart overtook.
+        if (end === 'stop') expect(ofKind(h, 'run-stopped', 2)[0]!.tickets).toBeUndefined()
+        if (where === 'the next start of worfy') await startApp(h)
+        expect(await h.start()).toEqual({ refusal: null })
+        await waveOrEnd(h, 3)
+        expect(ofKind(h, 'wave-started', 3)).toMatchObject([{ wave: 1, tickets: ['01', '02'] }])
+        await h.autopilot.forceStop(PROJECT)
+      })
+    }
+  }
+
+  it('a Ticket marked for Unknown side effects stays with the person', async () => {
+    const h = await cutOffBeforeItsWave('quit', {
+      before: async (each) => (await reopenRun(each.journal(1)[0]!.run, { env: { WORFY_DATA_DIR: each.dataRoot } })).append({ kind: 'unknown-side-effects', ticket: '01', actions: ['gh pr merge 41'] }, EPIC),
+    })
+    const { autopilot } = await startApp(h)
+    await waveOrEnd(h, 2)
+    expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['02'] }])
+    expect(await autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [2], unknownSideEffects: [{ epic: EPIC, ticket: 1 }] })
+  })
+
+  it('a Run over named Tickets takes only those it names, and leaves the others to the Run after it', async () => {
+    const h = await cutOffBeforeItsWave('quit', { tickets: [1] })
+    const { autopilot } = await startApp(h)
+    await waveOrEnd(h, 2)
+    expect(ofKind(h, 'wave-started', 2)).toMatchObject([{ wave: 1, tickets: ['01'] }])
+    // The state in this app and the journals for the next one say the same.
+    expect(await autopilot.forceStop(PROJECT)).toMatchObject({ resumable: [1, 2] })
+    expect(resumableAfter([h.journal(1), h.journal(2)])).toEqual({ epic: EPIC, resumable: ['01', '02'] })
+  })
+
+  it('a Run of another Epic takes none of them, though it has a claimed Ticket of the same number', async () => {
+    const h = await cutOffBeforeItsWave('quit', { epic: EPIC_B })
+    const file = join(h.repo, '.scratch', EPIC_B, 'issues', '01-ticket-1.md')
+    writeFileSync(file, readFileSync(file, 'utf8').replace('Status: open', 'Status: claimed — 2026-11-05'))
+    const { autopilot } = await startApp(h)
+    await waveOrEnd(h, 2)
+    expect(ofKind(h, 'wave-started', 2)).toEqual([])
+    expect(ofKind(h, 'run-stopped', 2)).toMatchObject([{ epic: EPIC_B, reason: 'no-ready-wave' }])
+    expect(autopilot.state(PROJECT).resumable).toEqual([])
   })
 })
 

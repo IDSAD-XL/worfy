@@ -117,7 +117,7 @@ export interface EpicLayout {
 
 /** What the layout reads of a Ticket: its blocking, and what its card shows, which sets the card's height. */
 export type LayoutTicket = Pick<Ticket, 'epic' | 'num' | 'title' | 'slug' | 'state' | 'blockedRaw' | 'blockedNums' | 'blockedParsed' | 'files' | 'filesListed'> &
-  Partial<Pick<Ticket, 'blockedReason' | 'waits' | 'repo' | 'repos' | 'evidence' | 'fromBranch' | 'branch'>>
+  Partial<Pick<Ticket, 'blockedReason' | 'waits' | 'repo' | 'repos' | 'evidence' | 'fromBranch' | 'donePending' | 'branch'>>
 
 export interface EpicLayoutInput {
   /** The Tickets of one Epic. */

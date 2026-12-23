@@ -54,6 +54,13 @@ describe('elkKey', () => {
     expect(elkKey(inBranch, 'a')).not.toBe(elkKey(merged, 'a'))
   })
 
+  it('differs once a Ticket is merged with its done mark in the docs queue: its dependant is ready (worfy-polish 325)', () => {
+    for (const state of ['work', 'open'] as const) {
+      const before = [ticket(1, { state, statusRaw: state }), inBranch[1]!]
+      expect(elkKey([{ ...before[0]!, donePending: 41 }, before[1]!], 'a'), state).not.toBe(elkKey(before, 'a'))
+    }
+  })
+
   it('keeps the key when fromBranch does not change the layout: a Ticket in work, or the field left out', () => {
     expect(elkKey([ticket(1, { state: 'work', statusRaw: 'claimed', fromBranch: 'a/01' })], 'a')).toBe(elkKey([ticket(1, { state: 'work', statusRaw: 'claimed' })], 'a'))
     const withoutField: Omit<Ticket, 'fromBranch'> & { fromBranch?: string | null } = { ...merged[0]! }
