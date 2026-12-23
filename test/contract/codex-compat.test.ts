@@ -371,6 +371,8 @@ const EXCEPTIONS: readonly Exception[] = [
   { kind: 'result thread/inject_items', reason: 'the live run asked no thread/inject_items' },
   // A refusal of it (code and message of a JSON-RPC error): what worfy must survive if a Codex refuses the developer item.
   { kind: 'error thread/inject_items', reason: 'the live run asked no thread/inject_items, so none was refused' },
+  // A refused turn/start (worfy-polish ticket 306): Codex lives on, and the message never reached its model.
+  { kind: 'error turn/start', reason: 'the live run had no turn/start refused' },
 
   // JSON types at a key path the recordings have with another type. Each is one the generated schema
   // allows there (`X | null`, src/main/vendors/codex/protocol/ts/v2/) and worfy reads; where worfy reads
