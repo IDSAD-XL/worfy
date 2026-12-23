@@ -18,11 +18,15 @@
 // `update`). "Restart when idle" keeps the wish (RestartIntent) and restarts once nothing works
 // (spec R6, src/main/update/idle.ts); "Restart now", or a cancel, drops it, and so does a quit of
 // worfy. A roll back is still refused while something works.
+//
+// A quiet may meet a refusal of the moment (`temporary`: GitHub's comparison failed, the next Update
+// builds): the wish stays and tries again after a pause (worfy-polish ticket 335). Any other refusal
+// ends it, and `refused` tells the windows why, unless a press waits for that very answer.
 import { spawn as nodeSpawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import { z } from 'zod'
-import type { RestartAnswer, UpdateState } from '../../shared/ipc/update'
+import type { RestartAnswer, UpdateSnapshot, UpdateState } from '../../shared/ipc/update'
 import { numberedVersion } from '../../shared/version-number'
 import { toolStart } from '../first-run/checks'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
@@ -185,7 +189,9 @@ export function settleLastRestart({
     const done = record.action === 'install' ? record.sha : record.from.sha
     if (next.build.sha !== undefined && sameCommit(next.build.sha, done)) next = { ...next, build: { phase: 'idle' } }
     if (record.action === 'install' && !noEffect) {
-      return { ...next, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
+      // The Projects told of it get their continuation from restart.json: they are not told of the next Update by this one's record.
+      const waveBoundary = next.waveBoundary !== null && sameCommit(next.waveBoundary.sha, record.sha) ? null : next.waveBoundary
+      return { ...next, waveBoundary, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
     }
     // Spec R8: the commit rolled back from, or the one that did not take effect, is quiet until the next one.
     const available = next.available !== null && sameCommit(next.available.sha, done) ? { ...next.available, quiet: true } : next.available
@@ -249,9 +255,11 @@ export interface RestartsOptions {
   quit: () => void
   spawn?: SpawnDetached
   platform?: NodeJS.Platform
-  /** Hears a change of `pending`. */
+  /** Hears a change of `pending` and of `refused`. */
   onChange?: () => void
   now?: () => Date
+  /** Calls `run` once after `ms`; answers its cancel (setTimeout by default): the pause of a wish. */
+  timer?: RestartTimer
 }
 
 /** What a restart that may go ahead does. */
@@ -287,14 +295,37 @@ export class Restarts {
   private quittingNow = false
   /** Raised by each cancel: an install asked for before it does not start the helper. */
   private generation = 0
+  private told: UpdateSnapshot['restartRefused']
 
   constructor(private readonly options: RestartsOptions) {
-    this.intent = new RestartIntent({ idle: options.idle, restartNow: () => this.now(true), ...(options.onChange === undefined ? {} : { onChange: options.onChange }) })
+    this.intent = new RestartIntent({
+      idle: options.idle,
+      restartNow: () => this.now(true),
+      onRefused: (reason) => this.noteRefused(reason),
+      ...(options.onChange === undefined ? {} : { onChange: options.onChange }),
+      ...(options.timer === undefined ? {} : { timer: options.timer }),
+    })
   }
 
   /** "Restart when idle" waits. */
   get pending(): boolean {
     return this.intent.pending
+  }
+
+  /** Why worfy gave up a restart it was to make by itself; undefined once another is asked for. For the windows. */
+  get refused(): UpdateSnapshot['restartRefused'] {
+    return this.told
+  }
+
+  /** Tells the windows that worfy does not restart by itself any more, and why; a reason told since the last request stays. */
+  tellRefused(reason: string): void {
+    if (this.told !== undefined) return
+    this.noteRefused(reason)
+    this.options.onChange?.()
+  }
+
+  private noteRefused(reason: string): void {
+    this.told = { reason, at: (this.options.now ?? (() => new Date()))().toISOString() }
   }
 
   /** At the start: the result of the restart that ended the last run, and `previous` (settleLastRestart). */
@@ -308,14 +339,20 @@ export class Restarts {
     })
   }
 
-  restart(when: 'now' | 'idle' | 'cancel'): Promise<RestartAnswer> {
+  /** `by`: a press, whose window shows the answer, or worfy itself (the Wave boundary), whose refusal goes to `refused`. */
+  restart(when: 'now' | 'idle' | 'cancel', by: 'press' | 'worfy' = 'press'): Promise<RestartAnswer> {
     if (when === 'cancel') {
       this.generation += 1
       this.intent.cancel()
       return Promise.resolve(this.quittingNow ? QUITTING : { outcome: 'cancelled' })
     }
     // Always through the wish: a Session that begins a turn while the restart is asked for keeps it waiting.
-    if (when === 'idle') return this.quittingNow ? Promise.resolve(QUITTING) : this.intent.arm()
+    if (when === 'idle' && this.quittingNow) return Promise.resolve(QUITTING)
+    if (this.told !== undefined) {
+      this.told = undefined
+      this.options.onChange?.()
+    }
+    if (when === 'idle') return this.intent.arm(by)
     // A new press of "Restart now" drops the wish of "Restart when idle", whatever it answers.
     this.intent.cancel()
     return this.now(false)
@@ -343,7 +380,8 @@ export class Restarts {
       if (!untilIdle) this.inFlight.untilIdle = false
       return this.inFlight.answer
     }
-    if (this.inFlight !== null) return Promise.resolve({ outcome: 'refused', reason: 'a roll back is under way' })
+    // Of the moment: its dialog may still be answered with Cancel.
+    if (this.inFlight !== null) return Promise.resolve({ outcome: 'refused', reason: 'a roll back is under way', temporary: true })
     const flight: Flight = { kind: 'install', answer: Promise.resolve(QUITTING), untilIdle }
     this.inFlight = flight
     flight.answer = this.installNow(flight).finally(() => {
@@ -381,7 +419,7 @@ export class Restarts {
     } catch (error) {
       comparison = { ok: false, reason: message(error) }
     }
-    if (!comparison.ok) return { outcome: 'refused', reason: `whether ${record.version} is newer than the copy that runs is not known (${comparison.reason})` }
+    if (!comparison.ok) return { outcome: 'refused', reason: `whether ${record.version} is newer than the copy that runs is not known (${comparison.reason})`, temporary: true }
     if (comparison.value === null) return this.discardBuild(record, 'GitHub does not know it or the commit that runs')
     if (comparison.value.status !== 'ahead') return this.discardBuild(record, `${NOT_AHEAD[comparison.value.status]} the copy that runs`)
     return null
@@ -427,7 +465,7 @@ export class Restarts {
     const plan = this.plan(action, flight.untilIdle ? 'fresh' : 'none')
     if ('outcome' in plan) return plan
     // Another build became ready while the one checked was compared: that one was not checked.
-    if (checked !== undefined && plan.record.sha !== checked) return { outcome: 'refused', reason: 'another Update became ready while this one was checked: press Restart now again' }
+    if (checked !== undefined && plan.record.sha !== checked) return { outcome: 'refused', reason: 'another Update became ready while this one was checked: press Restart now again', temporary: true }
     const { dir } = this.options
     const platform = this.options.platform ?? process.platform
     const args = [
@@ -508,8 +546,10 @@ export class Restarts {
   private plan(action: 'install' | 'rollback', look: IdleLook): Plan | RestartAnswer {
     if (look !== 'none' && !(look === 'fresh' ? this.options.idle.recheck() : this.options.idle.idle)) return BUSY
     const { dir } = this.options
-    if (!existsSync(helperScript(dir))) return { outcome: 'refused', reason: `the clone of Update has no ${helperScript(dir)}` }
     const state = readUpdateState(this.options.stateFile())
+    // Before the look at the clone, which the build may be making anew.
+    if (action === 'install' && state.build.phase === 'building') return { outcome: 'refused', reason: 'no Update is built and ready', temporary: true }
+    if (!existsSync(helperScript(dir))) return { outcome: 'refused', reason: `the clone of Update has no ${helperScript(dir)}` }
     const running = this.options.running()
     const from = { sha: running.commit, version: running.version, ...(running.number === undefined ? {} : { number: running.number }) }
     if (action === 'install') {
@@ -550,53 +590,98 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Calls `run` once after `ms`; answers its cancel. */
+export type RestartTimer = (run: () => void, ms: number) => () => void
+
+const defaultTimer: RestartTimer = (run, ms) => {
+  const handle = setTimeout(run, ms)
+  return () => clearTimeout(handle)
+}
+
+/**
+ * The pause of a wish after a temporary refusal: a minute, doubled by each one after it, up to a quarter of an hour.
+ * Each try asks GitHub once, and without sign-in it answers 60 requests an hour (worfy-polish ticket 335).
+ */
+export const RESTART_RETRY_MS = 60_000
+export const RESTART_RETRY_MAX_MS = 15 * 60_000
+
 export interface RestartIntentOptions {
   idle: IdleSignal
   /** "Restart now"; called once nothing works. */
   restartNow: () => Promise<RestartAnswer>
+  /** Hears why a wish ended without a restart, right before it ends; not when a press waits for that answer. */
+  onRefused?: (reason: string) => void
   /** Hears a change of `pending`. */
   onChange?: () => void
+  timer?: RestartTimer
+}
+
+/** One wish of "Restart when idle", from its press to its restart, its refusal or its cancel. */
+interface Wish {
+  /** The temporary refusals it met. */
+  refusals: number
+  /** A press waits for the answer of the restart under way, and its window shows it. */
+  answered: boolean
 }
 
 /**
  * The wish of "Restart when idle": kept until nothing works, then "Restart now", once. A refusal
  * because something works again (the quiet ended while the restart was asked for) keeps it for the
- * next quiet; any other refusal drops it, and is logged.
+ * next quiet; a temporary one keeps it too, for the first quiet after a pause; any other refusal
+ * drops it, and is told (`onRefused`).
  */
 export class RestartIntent {
-  private armed = false
+  private wish: Wish | null = null
   private done = false
   private running: Promise<RestartAnswer> | null = null
   private unsubscribe: (() => void) | null = null
+  /** The cancel of the pause that runs. */
+  private pause: (() => void) | null = null
+  private refusedAtQuiet: string | null = null
 
   constructor(private readonly options: RestartIntentOptions) {}
 
   get pending(): boolean {
-    return this.armed
+    return this.wish !== null
+  }
+
+  /**
+   * Why the last quiet the wish met did not restart worfy, temporary or not; null when it met none, or when its pause
+   * ended and work holds the restart since. Kept after the end of the wish until the next one: the wait for a Wave
+   * boundary knows by it that the Wave did end.
+   */
+  get refusal(): string | null {
+    return this.refusedAtQuiet
   }
 
   /**
    * Keeps the wish; when all is quiet already, restarts at once and answers how that went. A refusal
-   * because something works answers `waiting`: the wish stays for the next quiet.
+   * that keeps the wish answers `waiting`.
    */
-  async arm(): Promise<RestartAnswer> {
+  async arm(by: 'press' | 'worfy' = 'press'): Promise<RestartAnswer> {
     if (this.done) return QUITTING
-    if (!this.armed) {
-      this.armed = true
+    if (this.wish === null) {
+      this.wish = { refusals: 0, answered: false }
+      this.refusedAtQuiet = null
       this.unsubscribe = this.options.idle.subscribe((idle) => {
         if (idle) void this.fire()
       })
       this.options.onChange?.()
     }
     const attempt = this.options.idle.idle ? this.fire() : null
-    const answer = attempt === null ? null : await attempt
-    if (answer === null || (answer.outcome === 'refused' && answer.busy === true && this.armed)) return { outcome: 'waiting' }
-    return answer
+    if (attempt === null) return { outcome: 'waiting' }
+    if (by === 'press') this.wish.answered = true
+    const answer = await attempt
+    return this.pending ? { outcome: 'waiting' } : answer
   }
 
   cancel(): void {
-    if (!this.armed) return
-    this.disarm()
+    if (this.wish === null) return
+    this.wish = null
+    this.unsubscribe?.()
+    this.unsubscribe = null
+    this.pause?.()
+    this.pause = null
     this.options.onChange?.()
   }
 
@@ -606,32 +691,28 @@ export class RestartIntent {
     this.cancel()
   }
 
-  private disarm(): void {
-    this.armed = false
-    this.unsubscribe?.()
-    this.unsubscribe = null
-  }
-
-  /** The restart of the wish; the one under way when there is one, null when there is no wish. */
+  /** The restart of the wish; the one under way when there is one, null when there is no wish or it pauses. */
   private fire(): Promise<RestartAnswer> | null {
-    if (!this.armed) return null
+    const { wish } = this
+    if (wish === null || this.pause !== null) return null
     if (this.running === null) {
       // Taken before the restart is asked for: a change it causes on the way (the restart looks at
       // the Sessions afresh) must not start a second one.
       let settle: (answer: RestartAnswer) => void = () => undefined
       this.running = new Promise((resolve) => (settle = resolve))
-      void this.attempt().then((answer) => {
+      void this.attempt(wish).then((answer) => {
         this.running = null
         settle(answer)
-        // Refused because something worked; a quiet that came back while it was asked for sends no
-        // new change, so it is looked at here.
-        if (answer.outcome === 'refused' && answer.busy === true && this.options.idle.idle) void this.fire()
+        if (this.wish !== null) this.wish.answered = false
+        // Refused because something worked, or asked for by a wish cancelled since, with a new one in its place: a
+        // quiet that came back meanwhile sends no new change, so it is looked at here.
+        if (this.options.idle.idle) void this.fire()
       })
     }
     return this.running
   }
 
-  private async attempt(): Promise<RestartAnswer> {
+  private async attempt(wish: Wish): Promise<RestartAnswer> {
     let answer: RestartAnswer
     try {
       answer = await this.options.restartNow()
@@ -639,9 +720,31 @@ export class RestartIntent {
       console.warn('[update] "Restart when idle" failed', error)
       answer = { outcome: 'refused', reason: message(error) }
     }
-    const busy = answer.outcome === 'refused' && answer.busy === true
-    if (answer.outcome === 'refused' && !busy) console.warn(`[update] "Restart when idle" gave up: ${answer.reason}`)
-    if (!busy) this.cancel()
+    // Cancelled meanwhile: the answer is not about the wish there may be now.
+    if (this.wish !== wish) return answer
+    if (answer.outcome === 'refused') {
+      if (answer.busy === true) return answer
+      this.refusedAtQuiet = answer.reason
+      if (answer.temporary === true) {
+        this.retryLater(wish, answer.reason)
+        return answer
+      }
+      console.warn(`[update] "Restart when idle" gave up: ${answer.reason}`)
+      if (!wish.answered) this.options.onRefused?.(answer.reason)
+    }
+    this.cancel()
     return answer
+  }
+
+  /** Begins the pause after a temporary refusal; the first quiet after it, or the one that lasts, tries again. */
+  private retryLater(wish: Wish, reason: string): void {
+    const ms = Math.min(RESTART_RETRY_MS * 2 ** wish.refusals, RESTART_RETRY_MAX_MS)
+    wish.refusals += 1
+    console.warn(`[update] "Restart when idle" tries again in ${ms / 60_000} min: ${reason}`)
+    this.pause = (this.options.timer ?? defaultTimer)(() => {
+      this.pause = null
+      if (this.options.idle.idle) void this.fire()
+      else this.refusedAtQuiet = null
+    }, ms)
   }
 }

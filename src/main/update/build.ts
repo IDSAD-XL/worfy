@@ -24,6 +24,10 @@
 // A lighter build (worfy-polish ticket 156, issue #2252): every step runs below normal priority
 // (spawnBelowNormal), and `pnpm install` is skipped when the files it depends on are those of the
 // last build that was ready and node_modules is there (dependencyHash, the state's `dependencies`).
+//
+// A full disk (worfy-polish ticket 336): a build that failed removes its `dist` before it writes
+// `failed`; an end that cannot be written all the same is kept in memory (setUpdateBuild), and one that
+// could not begin is `failed` with its `reason`. A line the log has no room for is dropped, not thrown.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -32,9 +36,9 @@ import { join, resolve } from 'node:path'
 import type { AvailableUpdate, UpdateBuildStep, UpdateState } from '../../shared/ipc/update'
 import { getVar, type CapturedEnv } from '../agent/env'
 import { killTool, toolStart } from '../first-run/checks'
-import { removeTree } from '../storage/remove'
+import { removeTree, removeTreeAsync } from '../storage/remove'
 import { electronBinary, ELECTRON_INSTALL_SCRIPT } from './electron-binary'
-import { changeUpdateState, readUpdateState } from './state'
+import { changeUpdateState, readUpdateState, setUpdateBuild } from './state'
 
 type Env = Readonly<Record<string, string | undefined>>
 type UpdateBuild = UpdateState['build']
@@ -221,6 +225,7 @@ export interface UpdateBuilderOptions {
 
 /** What the service of src/main/ipc/update.ts needs of a builder; tests pass a fake. */
 export interface UpdateBuilds {
+  /** Throws when the build cannot begin (a full disk) and the one that is ready stays. */
   install(update: AvailableUpdate): void
   readonly building: boolean
   /** A build the state file says runs, while none does (worfy quit during it), is idle again. */
@@ -237,6 +242,8 @@ export class UpdateBuilder implements UpdateBuilds {
   private stopped = false
   /** The state of the build that runs, which each step writes again with its own fields. */
   private progress: UpdateBuild | null = null
+  /** Why the last build did not begin, when that left another one ready. */
+  private notBegun: Error | null = null
 
   constructor(private readonly options: UpdateBuilderOptions) {}
 
@@ -256,6 +263,7 @@ export class UpdateBuilder implements UpdateBuilds {
       return
     }
     this.begin(update)
+    if (this.notBegun !== null) throw this.notBegun
   }
 
   /** Resolves when no build runs and none waits. */
@@ -266,9 +274,11 @@ export class UpdateBuilder implements UpdateBuilds {
   recover(): void {
     if (this.current !== null) return
     try {
-      changeUpdateState((state) => (state.build.phase === 'building' ? { ...state, build: { phase: 'idle' } } : state), this.options.stateFile())
+      if (readUpdateState(this.options.stateFile()).build.phase !== 'building') return
+      const unwritten = setUpdateBuild({ phase: 'idle' }, this.options.stateFile())
+      if (unwritten !== null) throw unwritten
     } catch (error) {
-      console.error('[update] the build state could not be reset', error)
+      console.error('[update] the build state could not be reset in the file', error)
     }
   }
 
@@ -300,36 +310,9 @@ export class UpdateBuilder implements UpdateBuilds {
   }
 
   private begin(update: AvailableUpdate): void {
-    const { dir } = this.options
-    const log = this.logFile
-    const start = (): void => {
-      const startedAt = this.now().toISOString()
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(log, `worfy Update ${update.version} (${update.sha}), ${startedAt}\n`)
-      this.progress = { phase: 'building', sha: update.sha, version: update.version, startedAt }
-      this.write(this.progress)
-    }
-    let done: Promise<void>
-    try {
-      start()
-      done = this.build(update)
-        .catch((error: unknown): UpdateBuild => {
-          // A step that threw (the login shell's environment did not come, the log could not be
-          // written) fails the build all the same: the state never stays `building`.
-          console.error(`[update] the build of ${update.sha} failed`, error)
-          return { phase: 'failed', sha: update.sha, version: update.version, log }
-        })
-        .then((build) => {
-          // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
-          // SHA is built again by itself rather than counted as failed.
-          if (!this.stopped) this.write(build)
-        })
-    } catch (error) {
-      done = Promise.reject(error instanceof Error ? error : new Error(String(error)))
-    }
     this.current = {
       sha: update.sha,
-      done: done
+      done: this.run(update)
         .catch((error: unknown) => console.error(`[update] the build of ${update.sha} failed`, error))
         .finally(() => {
           this.current = null
@@ -339,6 +322,50 @@ export class UpdateBuilder implements UpdateBuilds {
           if (next !== null && !this.stopped) this.begin(next)
         }),
     }
+  }
+
+  /** One build from its first write to its last. It runs up to its first wait at once, so the caller's snapshot says `building`. */
+  private async run(update: AvailableUpdate): Promise<void> {
+    const { sha, version } = update
+    const log = this.logFile
+    const startedAt = this.now().toISOString()
+    const progress: UpdateBuild = { phase: 'building', sha, version, startedAt }
+    this.progress = progress
+    this.notBegun = null
+    let begun = false
+    let end: UpdateBuild
+    try {
+      mkdirSync(this.options.dir, { recursive: true })
+      writeFileSync(log, `worfy Update ${version} (${sha}), ${startedAt}\n`)
+      this.write(progress)
+      begun = true
+      end = await this.build(update)
+    } catch (error) {
+      // A step that threw (the login shell's environment did not come, the state could not be
+      // written) fails the build all the same: the state never stays `building`.
+      console.error(`[update] the build of ${sha} failed`, error)
+      // The state names another build still, so this one did not begin.
+      if (readUpdateState(this.options.stateFile()).build.phase === 'ready') {
+        this.notBegun = new Error(why(error), { cause: error })
+        return
+      }
+      end = { phase: 'failed', sha, version, ...(begun ? { log } : {}), reason: why(error) }
+      if (!begun) {
+        // The windows hear the start too, so that a second press is seen to fail again. The end waits
+        // for the answer to that press, which would else come after it and bring `building` back.
+        this.finish(progress)
+        await new Promise((resolveTurn) => setImmediate(resolveTurn))
+      }
+    }
+    // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
+    // SHA is built again by itself rather than counted as failed.
+    if (this.stopped) return
+    // The room its app took goes first: the state needs some.
+    if (end.phase === 'failed') {
+      await removeTreeAsync(join(this.options.dir, 'repo', 'dist')).catch((error: unknown) => console.error('[update] the dist of the failed build could not be removed', error))
+      if (this.stopped) return
+    }
+    this.finish(end)
   }
 
   private now(): Date {
@@ -359,6 +386,30 @@ export class UpdateBuilder implements UpdateBuilds {
 
   private write(build: UpdateBuild): void {
     changeUpdateState((state) => ({ ...state, build }), this.options.stateFile())
+    this.changed()
+  }
+
+  /** Writes how the build stands, whatever the disk: a write that fails keeps it in memory, a failure with the reason. */
+  private finish(build: UpdateBuild): void {
+    const file = this.options.stateFile()
+    const unwritten = setUpdateBuild(build, file)
+    if (unwritten !== null) {
+      console.error(`[update] the build (${build.phase}) could not be written into ${file}`, unwritten)
+      if (build.phase === 'failed' && build.reason === undefined) setUpdateBuild({ ...build, reason: why(unwritten) }, file)
+    }
+    this.changed()
+  }
+
+  /** Adds `text` to the log; a line it has no room for is dropped. */
+  private note(text: string): void {
+    try {
+      appendFileSync(this.logFile, `${text}\n`)
+    } catch (error) {
+      console.error('[update] a line of build.log could not be written', error)
+    }
+  }
+
+  private changed(): void {
     try {
       this.options.onChange?.()
     } catch (error) {
@@ -370,7 +421,7 @@ export class UpdateBuilder implements UpdateBuilds {
   private async build(update: AvailableUpdate): Promise<UpdateBuild> {
     const { dir, repo, build } = this.options
     const log = this.logFile
-    const note = (text: string): void => appendFileSync(log, `${text}\n`)
+    const note = (text: string): void => this.note(text)
     const failed = (extra: Partial<UpdateBuild> = {}): UpdateBuild => ({ phase: 'failed', sha: update.sha, version: update.version, log, ...extra })
     const captured = await this.options.env()
     if (captured.from === 'fallback' && captured.error !== null) note(`The environment of the login shell was not read; the build runs with a minimal one: ${captured.error}`)
@@ -427,7 +478,12 @@ export class UpdateBuilder implements UpdateBuilds {
       note(this.platform === 'win32' ? 'Expected dist\\win-unpacked after the build, and it is not there.' : 'Expected exactly one dist/mac*/worfy.app after the build.')
       return failed()
     }
-    this.keepDependencies(dependencies)
+    try {
+      this.keepDependencies(dependencies)
+    } catch (error) {
+      // The build is ready without it; the next one installs the dependencies again.
+      console.error('[update] the hash of the dependencies could not be kept', error)
+    }
     note('Ready.')
     return { phase: 'ready', sha: update.sha, version: update.version, appPath, log }
   }
@@ -470,9 +526,9 @@ export class UpdateBuilder implements UpdateBuilds {
   private step(tool: string, args: readonly string[], cwd: string, env: Env, log: string): Promise<boolean> {
     if (this.stopped) return Promise.resolve(false)
     const start = toolStart(tool, args, env, this.platform)
-    appendFileSync(log, `\n$ ${[tool, ...args].join(' ')}\n`)
+    this.note(`\n$ ${[tool, ...args].join(' ')}`)
     if (start === null) {
-      appendFileSync(log, `${tool} not found\n`)
+      this.note(`${tool} not found`)
       return Promise.resolve(false)
     }
     const fd = openSync(log, 'a')
@@ -487,10 +543,10 @@ export class UpdateBuilder implements UpdateBuilds {
           this.platform,
         )
         child = started.child
-        if (started.problem !== null) appendFileSync(log, `could not lower the priority of ${tool}: ${started.problem}\n`)
+        if (started.problem !== null) this.note(`could not lower the priority of ${tool}: ${started.problem}`)
       } catch (error) {
         closeSync(fd)
-        appendFileSync(log, `could not start ${tool}: ${error instanceof Error ? error.message : String(error)}\n`)
+        this.note(`could not start ${tool}: ${why(error)}`)
         resolveStep(false)
         return
       }
@@ -513,9 +569,9 @@ export class UpdateBuilder implements UpdateBuilds {
         clearTimeout(timer)
         this.child = null
         closeSync(fd)
-        if (timedOut) appendFileSync(log, `${tool} did not end within ${limit % 60_000 === 0 ? `${limit / 60_000} min` : `${limit / 1000} s`} and was stopped\n`)
-        else if (failure !== null) appendFileSync(log, `could not start ${tool}: ${failure.message}\n`)
-        else if (code !== 0) appendFileSync(log, `${tool} exited with ${code ?? signal ?? 'nothing'}\n`)
+        if (timedOut) this.note(`${tool} did not end within ${limit % 60_000 === 0 ? `${limit / 60_000} min` : `${limit / 1000} s`} and was stopped`)
+        else if (failure !== null) this.note(`could not start ${tool}: ${failure.message}`)
+        else if (code !== 0) this.note(`${tool} exited with ${code ?? signal ?? 'nothing'}`)
         resolveStep(!timedOut && failure === null && code === 0)
       })
     })

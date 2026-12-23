@@ -4,6 +4,8 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { updateSnapshotSchema, type UpdateSnapshot, type WhatsNew } from '../../src/shared/ipc/update'
 import type { HarnessStatusState } from '../../src/renderer/harness/useHarnessStatus'
 import { VersionChipView } from '../../src/renderer/shell/footer/VersionChip'
+import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
+import { ERROR_KEY } from '../../src/renderer/update/store'
 
 // worfy-update ticket 10: "What's new" from the version chip. Since worfy-layout ticket 03 the button sits
 // after the Update's first action on the app row of the chip's popover (footer/VersionChip.tsx), and opens a
@@ -34,14 +36,14 @@ const globals = globalThis as { worfy?: WorfyBridge }
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 
 /** A preload bridge that records each call; `whatsNew` is what main answers to update.whatsNew. */
-function fakeBridge(whatsNew: Answer | Promise<Answer>) {
+function fakeBridge(whatsNew: Answer | Promise<Answer>, restart: unknown = { outcome: 'waiting' }) {
   const calls: { channel: string; input: unknown }[] = []
   globals.worfy = {
     invoke: (channel: string, input: unknown) => {
       calls.push({ channel, input })
       if (channel === 'update.whatsNew') return Promise.resolve(whatsNew)
       if (channel === 'update.install') return Promise.resolve({ ok: true, value: snapshot() })
-      if (channel === 'update.restart') return Promise.resolve({ ok: true, value: { outcome: 'waiting' } })
+      if (channel === 'update.restart') return Promise.resolve({ ok: true, value: restart })
       if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: (input as { url: string }).url } })
       return Promise.resolve({ ok: false, error: `${channel}: not in this test` })
     },
@@ -54,6 +56,7 @@ function fakeBridge(whatsNew: Answer | Promise<Answer>) {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  resetToasts()
   delete globals.worfy
 })
 
@@ -154,6 +157,18 @@ describe("What's new", () => {
       await Promise.resolve()
     })
     expect(calls.at(-1)).toEqual({ channel: 'update.restart', input: { when: 'idle' } })
+  })
+
+  it('a refused restart of its button is an error toast with the reason: the popover has closed (worfy-polish ticket 335)', async () => {
+    fakeBridge({ ok: true, value: ANSWER }, { outcome: 'refused', reason: 'node was not found' })
+    render(<UpdateChip version="0.4.0+aaaaaaa" update={withUpdate({ build: { phase: 'ready', sha: SHA, version: NEW }, idle: true })} />)
+    const popover = await openWhatsNew()
+    await act(async () => {
+      fireEvent.click(within(popover).getByRole('button', { name: 'Restart now' }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(toasts.getState().toasts.map(({ id, kind, text }) => ({ id, kind, text }))).toEqual([{ id: ERROR_KEY, kind: 'error', text: 'node was not found' }])
   })
 
   it('a failure shows its reason as text; no line, no button press needed', async () => {

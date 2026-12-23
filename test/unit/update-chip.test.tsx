@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { updateSnapshotSchema, type UpdateSnapshot } from '../../src/shared/ipc/update'
 import { pressToastAction, resetToasts, toasts } from '../../src/renderer/toast/toasts'
-import { INSTALL_REFUSED_KEY, useUpdateStore } from '../../src/renderer/update/store'
+import { ERROR_KEY, INSTALL_REFUSED_KEY, useUpdateStore } from '../../src/renderer/update/store'
 import type { HarnessStatusState } from '../../src/renderer/harness/useHarnessStatus'
 import { VersionChipView } from '../../src/renderer/shell/footer/VersionChip'
 
@@ -408,6 +408,32 @@ describe('the version chip while an update is under way (ticket 16)', () => {
     expect(toasts.getState().toasts.map(({ id, kind, text }) => ({ id, kind, text }))).toEqual([
       { id: INSTALL_REFUSED_KEY, kind: 'error', text: 'The update did not start: there is no new version to build' },
     ])
+  })
+
+  it.each([
+    ['Restart now', true, 'now', { ok: true, value: { outcome: 'refused', reason: 'whether it is newer is not known (offline)', temporary: true } }, 'whether it is newer is not known (offline)'],
+    ['Restart now', false, 'now', { ok: true, value: { outcome: 'refused', reason: 'node was not found' } }, 'node was not found'],
+    ['Restart when idle', false, 'idle', { ok: true, value: { outcome: 'refused', reason: 'node was not found' } }, 'node was not found'],
+    ['Restart now', true, 'now', { ok: false, error: 'update.restart failed: no answer' }, 'no answer'],
+  ])('"%s" refused (idle: %s, %s) is an error toast with its reason (worfy-polish ticket 335)', async (label, idle, when, answer, text) => {
+    const calls: unknown[] = []
+    globals.worfy = {
+      invoke: (channel: string, input: unknown) => {
+        calls.push({ channel, input })
+        return Promise.resolve(answer)
+      },
+      on: () => 0,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    render(<UpdateChip version="0.4.0+aaaaaaa" update={snapshot({ idle, build: { phase: 'ready', sha: SHA, version: NEW } })} />)
+    fireEvent.click(chip())
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(calls).toEqual([{ channel: 'update.restart', input: { when } }])
+    expect(toasts.getState().toasts.map(({ id, kind, text: said }) => ({ id, kind, said }))).toEqual([{ id: ERROR_KEY, kind: 'error', said: text }])
   })
 
   it('a restart that began is "Restarting…" with the spinner, and the popover offers no Update action', () => {

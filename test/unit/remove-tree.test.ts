@@ -18,7 +18,8 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { REMOVE_RETRIES, removeFile, removeTree } from '../../src/main/storage/remove'
+import { REMOVE_RETRIES, removeFile, removeTree, removeTreeAsync } from '../../src/main/storage/remove'
+import { plainFs, writeAsar } from '../asar'
 import { builtCopy, COPIES } from './remove-tree-model'
 import { ms } from '../time-scale'
 
@@ -183,6 +184,21 @@ describe('removeTree and removeFile over real folders', () => {
     expect(readdirSync(tree)).toEqual(['link'])
     expect(readdirSync(join(far, 'victim'))).toEqual(['same-name.txt'])
     outsideIsWhole()
+  })
+
+  // worfy-polish ticket 336: the dist of a failed Update build holds the app's archive.
+  it.each([
+    ['removeTree', (path: string) => Promise.resolve(removeTree(path))],
+    ['removeTreeAsync', removeTreeAsync],
+  ])('%s removes a tree with an asar archive in it, which the node:fs of Electron shows as a folder on another volume', async (_, remove) => {
+    const tree = join(dir, 'dist')
+    const archive = join(tree, 'worfy.app', 'app.asar')
+    mkdirSync(join(tree, 'worfy.app'), { recursive: true })
+    writeAsar(archive)
+    expect(lstatSync(archive).isDirectory()).toBe(true)
+    expect(lstatSync(archive).dev).not.toBe(lstatSync(tree).dev)
+    await remove(tree)
+    expect(plainFs.existsSync(tree)).toBe(false)
   })
 
   it('a link to a file goes as a link, and a link that leads nowhere goes too', () => {

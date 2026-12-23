@@ -14,7 +14,7 @@ import { QuitGrace, setAppQuitGrace } from '../../src/main/quit-grace'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 import type { UpdateGitHub } from '../../src/main/update/check'
 import { IdleWatch, type IdleRun, type IdleSignal } from '../../src/main/update/idle'
-import { helperScript, helperStart, NODE_MISSING, NODE_NOT_EXE, previousPaths, restartFile, Restarts, resultFile, settleLastRestart, type SpawnDetached } from '../../src/main/update/restart'
+import { helperScript, helperStart, NODE_MISSING, NODE_NOT_EXE, previousPaths, RESTART_RETRY_MAX_MS, RESTART_RETRY_MS, restartFile, Restarts, resultFile, settleLastRestart, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
@@ -552,6 +552,258 @@ describe('Restart when idle', () => {
   })
 })
 
+describe('"Restart when idle" that meets a refusal at the quiet (worfy-polish ticket 335)', () => {
+  /** GitHub's comparison as the test sets it, counted. */
+  const github = () => {
+    const state = { offline: true, asked: 0 }
+    const client: Pick<UpdateGitHub, 'compare'> = {
+      compare: () => {
+        state.asked += 1
+        return Promise.resolve(state.offline ? { ok: false, reason: 'offline' } : { ok: true, value: { status: 'ahead', files: ['src/main/x.ts'], commits: [] } })
+      },
+    }
+    return { state, client }
+  }
+  /** The pauses the wish began; `elapse` ends the last one, unless it was cancelled. */
+  const clock = () => {
+    const pauses: { ms: number; run: () => void; cancelled: boolean }[] = []
+    return {
+      pauses,
+      timer: (run: () => void, ms: number) => {
+        const pause = { ms, run, cancelled: false }
+        pauses.push(pause)
+        return () => void (pause.cancelled = true)
+      },
+      elapse: () => {
+        const last = pauses.at(-1)
+        if (last !== undefined && !last.cancelled) last.run()
+      },
+    }
+  }
+  /** Lets the restart's awaits (the environment, the comparison) run. */
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done))
+  }
+  const REFUSED_OFFLINE = 'whether 0.6.0+bbbbbbb is newer than the copy that runs is not known (offline)'
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('a comparison that failed, then one that is made: one restart, and nothing is told as given up', async () => {
+    readyBuild()
+    const idle = new FakeIdle(false)
+    const { state, client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject, quit } = restarts(idle, { client, timer })
+    expect(await subject.restart('idle')).toEqual({ outcome: 'waiting' })
+    idle.set(true)
+    await settle()
+    expect(subject.pending).toBe(true)
+    expect(subject.refused).toBeUndefined()
+
+    state.offline = false
+    elapse()
+    await settle()
+    expect(quit).toHaveBeenCalledTimes(1)
+    expect(spawned).toHaveLength(1)
+    expect(subject.pending).toBe(false)
+  })
+
+  it('does not ask GitHub at each quiet within the pause; the first quiet after it asks again', async () => {
+    readyBuild()
+    const idle = new FakeIdle(false)
+    const { state, client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject, quit } = restarts(idle, { client, timer })
+    await subject.restart('idle')
+    for (let i = 0; i < 4; i++) {
+      idle.set(true)
+      await settle()
+      idle.set(false)
+    }
+    expect(state.asked).toBe(1)
+    // The pause ends while something works: nothing is asked until the next quiet.
+    elapse()
+    await settle()
+    expect(state.asked).toBe(1)
+    state.offline = false
+    idle.set(true)
+    await settle()
+    expect(state.asked).toBe(2)
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('the pause doubles from a minute to a quarter of an hour, and a new wish begins at a minute', async () => {
+    readyBuild()
+    const { client } = github()
+    const { timer, elapse, pauses } = clock()
+    const { restarts: subject } = restarts(new FakeIdle(true), { client, timer })
+    // Pressed when all is quiet: it waits too.
+    expect(await subject.restart('idle')).toEqual({ outcome: 'waiting' })
+    for (let i = 0; i < 5; i++) {
+      elapse()
+      await settle()
+    }
+    expect(pauses.map((pause) => pause.ms)).toEqual([RESTART_RETRY_MS, 2 * RESTART_RETRY_MS, 4 * RESTART_RETRY_MS, 8 * RESTART_RETRY_MS, RESTART_RETRY_MAX_MS, RESTART_RETRY_MAX_MS])
+    await subject.restart('cancel')
+    await subject.restart('idle')
+    expect(pauses.at(-1)?.ms).toBe(RESTART_RETRY_MS)
+  })
+
+  it('the next Update builds at the quiet: worfy restarts into that one once it is ready', async () => {
+    readyBuild()
+    const idle = new FakeIdle(false)
+    const { timer, elapse } = clock()
+    const { restarts: subject, quit } = restarts(idle, { timer })
+    await subject.restart('idle')
+    changeUpdateState((state) => ({ ...state, build: { phase: 'building', sha: PREVIOUS_SHA, version: '0.7.0+ccccccc' } }), stateFile)
+    // The build makes the clone anew: it has no helper meanwhile.
+    removeTestTree(join(dir, 'repo', 'scripts'))
+    idle.set(true)
+    await settle()
+    expect(subject.pending).toBe(true)
+    expect(quit).not.toHaveBeenCalled()
+
+    mkdirSync(dirname(helperScript(dir)), { recursive: true })
+    writeFileSync(helperScript(dir), '// stands in for scripts/install-stable.mjs\n')
+    changeUpdateState((state) => ({ ...state, build: { phase: 'ready', sha: PREVIOUS_SHA, version: '0.7.0+ccccccc', appPath } }), stateFile)
+    elapse()
+    await settle()
+    expect(quit).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(readFileSync(restartFile(dir), 'utf8'))).toMatchObject({ action: 'install', sha: PREVIOUS_SHA })
+  })
+
+  it('a refusal that is not of the moment ends the wish, and `refused` tells the windows why with the same change', async () => {
+    readyBuild()
+    const idle = new FakeIdle(false)
+    const { timer, pauses } = clock()
+    const seen: { pending: boolean; refused: string | undefined }[] = []
+    const { restarts: subject } = restarts(idle, { timer, env: () => Promise.resolve({ PATH: '' }), onChange: () => seen.push({ pending: subject.pending, refused: subject.refused?.reason }) })
+    await subject.restart('idle')
+    idle.set(true)
+    await settle()
+    expect(pauses).toEqual([])
+    expect(subject.refused).toEqual({ reason: NODE_MISSING, at: '2026-10-31T10:00:00.000Z' })
+    expect(seen).toEqual([
+      { pending: true, refused: undefined },
+      { pending: false, refused: NODE_MISSING },
+    ])
+    // The next press takes it away.
+    idle.set(false)
+    await subject.restart('idle')
+    expect(subject.refused).toBeUndefined()
+  })
+
+  it('a press that gets the refusal as its answer is not told a second time; a wish of worfy itself is', async () => {
+    readyBuild()
+    const { restarts: subject } = restarts(new FakeIdle(true), { env: () => Promise.resolve({ PATH: '' }) })
+    expect(await subject.restart('idle')).toEqual({ outcome: 'refused', reason: NODE_MISSING })
+    expect(subject.refused).toBeUndefined()
+    expect(await subject.restart('idle', 'worfy')).toEqual({ outcome: 'refused', reason: NODE_MISSING })
+    expect(subject.refused?.reason).toBe(NODE_MISSING)
+  })
+
+  it('a press answered `waiting` heard no reason: the refusal its wish ends with later is told', async () => {
+    readyBuild()
+    const { state, client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject } = restarts(new FakeIdle(true), { client, timer })
+    expect(await subject.restart('idle')).toEqual({ outcome: 'waiting' })
+    state.offline = false
+    removeTestTree(join(dir, 'repo', 'scripts'))
+    elapse()
+    await settle()
+    expect(subject.pending).toBe(false)
+    expect(subject.refused?.reason).toContain('the clone of Update has no ')
+  })
+
+  it('`refusal` is of this wish and of this moment: a new wish has none, and neither has one that work holds after its pause', async () => {
+    readyBuild()
+    const idle = new FakeIdle(true)
+    const { client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject } = restarts(idle, { client, timer })
+    await subject.restart('idle')
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    idle.set(false)
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    await subject.restart('cancel')
+    await subject.restart('idle')
+    expect(subject.intent.refusal).toBeNull()
+
+    idle.set(true)
+    await settle()
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    idle.set(false)
+    elapse()
+    expect(subject.intent.refusal).toBeNull()
+  })
+
+  it('cancelled in the pause: nothing is tried again', async () => {
+    readyBuild()
+    const idle = new FakeIdle(true)
+    const { state, client } = github()
+    const { timer, pauses } = clock()
+    const { restarts: subject, quit } = restarts(idle, { client, timer })
+    await subject.restart('idle')
+    expect(await subject.restart('cancel')).toEqual({ outcome: 'cancelled' })
+    expect(pauses.map((pause) => pause.cancelled)).toEqual([true])
+    state.offline = false
+    idle.set(false)
+    idle.set(true)
+    await settle()
+    expect(state.asked).toBe(1)
+    expect(quit).not.toHaveBeenCalled()
+  })
+
+  it('cancelled while GitHub is asked: the refusal that comes then begins no pause and tells nothing', async () => {
+    readyBuild()
+    const held = deferred<Awaited<ReturnType<UpdateGitHub['compare']>>>()
+    const { timer, pauses } = clock()
+    const { restarts: subject } = restarts(new FakeIdle(true), { client: { compare: () => held.promise }, timer })
+    const answer = subject.restart('idle')
+    await settle()
+    await subject.restart('cancel')
+    held.resolve({ ok: false, reason: 'offline' })
+    expect(await answer).toMatchObject({ outcome: 'refused', reason: REFUSED_OFFLINE })
+    expect(pauses).toEqual([])
+    expect(subject.pending).toBe(false)
+    expect(subject.refused).toBeUndefined()
+  })
+
+  it('a wish cancelled and made anew while GitHub is asked is kept, and gets a restart of its own', async () => {
+    readyBuild()
+    const held = deferred<Awaited<ReturnType<UpdateGitHub['compare']>>>()
+    let asked = 0
+    const client: Pick<UpdateGitHub, 'compare'> = { compare: (base, head) => ((asked += 1) === 1 ? held.promise : aheadClient.compare(base, head)) }
+    const { restarts: subject, quit } = restarts(new FakeIdle(true), { client })
+    void subject.restart('idle')
+    await settle()
+    await subject.restart('cancel')
+    const second = subject.restart('idle')
+    held.resolve({ ok: true, value: { status: 'ahead', files: [], commits: [] } })
+    expect(await second).toEqual({ outcome: 'waiting' })
+    await settle()
+    expect(quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('the snapshot of the service carries the reason to the windows', async () => {
+    readyBuild()
+    const idle = new FakeIdle(false)
+    const { restarts: subject } = restarts(idle, { env: () => Promise.resolve({ PATH: '' }) })
+    const service = new UpdateService({ enabled: true, running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }), client: {} as UpdateGitHub, stateFile: () => stateFile, broadcast: () => undefined, restarts: subject })
+    expect(service.snapshot()).not.toHaveProperty('restartRefused')
+    await service.restart('idle')
+    idle.set(true)
+    await settle()
+    expect(service.snapshot()).toMatchObject({ restartWhenIdle: false, restartRefused: { reason: NODE_MISSING } })
+  })
+})
+
 describe('a ready build that is not ahead of the copy that runs now (worfy-polish ticket 53)', () => {
   /** A comparison that answers `status`, or null (GitHub does not know a commit), or a failed read. */
   const answering = (answer: 'ahead' | 'behind' | 'diverged' | 'identical' | null | 'offline'): Pick<UpdateGitHub, 'compare'> => ({
@@ -613,7 +865,7 @@ describe('a ready build that is not ahead of the copy that runs now (worfy-polis
   it('a comparison that could not be made refuses and keeps the build for the next press', async () => {
     readyBuild()
     const { restarts: subject } = restarts(new FakeIdle(true), { client: answering('offline') })
-    expect(await subject.restart('now')).toEqual({ outcome: 'refused', reason: 'whether 0.6.0+bbbbbbb is newer than the copy that runs is not known (offline)' })
+    expect(await subject.restart('now')).toEqual({ outcome: 'refused', reason: 'whether 0.6.0+bbbbbbb is newer than the copy that runs is not known (offline)', temporary: true })
     expect(spawned).toEqual([])
     const state = readUpdateState(stateFile)
     expect(state.build.phase).toBe('ready')
@@ -638,7 +890,7 @@ describe('a ready build that is not ahead of the copy that runs now (worfy-polis
     const answer = subject.restart('now')
     changeUpdateState((state) => ({ ...state, build: { ...state.build, sha: PREVIOUS_SHA, version: '0.7.0+ccccccc' } }), stateFile)
     held.resolve({ ok: true, value: { status: 'ahead', files: ['src/main/x.ts'], commits: [] } })
-    expect(await answer).toEqual({ outcome: 'refused', reason: 'another Update became ready while this one was checked: press Restart now again' })
+    expect(await answer).toEqual({ outcome: 'refused', reason: 'another Update became ready while this one was checked: press Restart now again', temporary: true })
     expect(spawned).toEqual([])
   })
 })
@@ -712,7 +964,7 @@ describe('Roll back', () => {
     const answer = subject.rollback(() => asked.promise)
     // A second press while the dialog is open is refused; so is a restart.
     expect(await subject.rollback(confirm)).toEqual({ outcome: 'refused', reason: 'a restart is under way' })
-    expect(await subject.restart('now')).toEqual({ outcome: 'refused', reason: 'a roll back is under way' })
+    expect(await subject.restart('now')).toEqual({ outcome: 'refused', reason: 'a roll back is under way', temporary: true })
     idle.set(false)
     asked.resolve(true)
     expect(await answer).toMatchObject({ outcome: 'refused', busy: true })
@@ -726,7 +978,8 @@ describe('At the start', () => {
 
   it('a result file gives lastRestart and is removed; restart.json stays', () => {
     readyBuild()
-    changeUpdateState((state) => ({ ...state, available: { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', quiet: false } }), stateFile)
+    const waveBoundary = { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', at: '2026-10-31T09:00:00.000Z', projects: [{ projectId: 'demo-00000007', epic: 'demo-epic' }], expired: false }
+    changeUpdateState((state) => ({ ...state, available: { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', quiet: false }, waveBoundary }), stateFile)
     previousCopy(RUNNING_SHA)
     writeFileSync(restartFile(dir), JSON.stringify({ action: 'install', version: '0.6.0+bbbbbbb', sha: BUILT_SHA, from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' }, harness: true, at: '2026-10-31T10:00:00.000Z' }))
     writeFileSync(resultFile(dir), JSON.stringify({ ok: true, action: 'install', commit: BUILT_SHA, previous: previousPaths(process.platform, target).copy, notes: [] }))
@@ -738,6 +991,8 @@ describe('At the start', () => {
     expect(state.previous).toEqual({ version: '0.5.0+aaaaaaa' })
     // The build installed is no Update to restart into any more.
     expect(state.build).toEqual({ phase: 'idle' })
+    // Nor does the next Update take over the Projects told of it: restart.json has them.
+    expect(state.waveBoundary).toBeNull()
     expect(state.available).toBeNull()
     expect(existsSync(resultFile(dir))).toBe(false)
     expect(existsSync(restartFile(dir))).toBe(true)

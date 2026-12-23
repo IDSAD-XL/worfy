@@ -13,6 +13,7 @@ import {
   HARNESS_AFTER_UPDATE_KEY,
   HARNESS_KEY,
   READY_KEY,
+  RESTART_REFUSED_KEY,
   RESTART_RESULT_KEY,
   WAITING_KEY,
   WAVE_BOUNDARY_KEY,
@@ -36,14 +37,14 @@ let answers: Record<string, Answer>
 let openHealth: ReturnType<typeof vi.fn<() => void>>
 let stored: Map<string, string>
 
-function make(autoUpdate = false) {
+function make(autoUpdate = false, storage = true) {
   const actions: UpdateToastActions = {
     invoke: ((channel: string, input?: unknown) => {
       calls.push({ channel, input })
       return Promise.resolve(answers[channel] ?? { ok: false, error: `${channel}: not in this test` })
     }) as UpdateToastActions['invoke'],
     openHealth,
-    storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },
+    storage: storage ? { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) } : undefined,
   }
   const made = createUpdateToasts(actions)
   made.autoUpdate(autoUpdate)
@@ -113,7 +114,7 @@ describe('ready', () => {
     press(READY_KEY, 'Restart when idle')
     await settle()
     expect(calls).toEqual([{ channel: 'update.restart', input: { when: 'idle' } }])
-    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session is working and no Autopilot Wave is under way' })
+    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers' })
   })
 
   it('a refused restart shows its reason', async () => {
@@ -123,6 +124,38 @@ describe('ready', () => {
     press(READY_KEY, 'Restart now')
     await settle()
     expect(all().map((each) => ({ kind: each.kind, text: each.text }))).toEqual([{ kind: 'error', text: 'a Session is working' }])
+  })
+
+  it('a restart worfy gave up by itself: one error with the reason, until another restart is asked for (worfy-polish ticket 335)', () => {
+    const update = make()
+    const refused = (at: string) => ready(true, { restartRefused: { reason: 'node was not found', at } })
+    update.update(ready(false, { restartWhenIdle: true }))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T10:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toMatchObject({ kind: 'error', text: 'worfy did not restart: node was not found' })
+    // Closed, it stays closed for this refusal.
+    dismissToast(RESTART_REFUSED_KEY)
+    update.update(refused('2026-12-23T10:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T11:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeDefined()
+    // Nor does it come back when the window loads again in the same run of worfy.
+    dismissToast(RESTART_REFUSED_KEY)
+    make().update(refused('2026-12-23T11:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T12:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeDefined()
+    update.update(ready(false, { restartWhenIdle: true }))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+  })
+
+  it('a restart worfy gave up is told once per window load where nothing can be stored (worfy-polish ticket 335)', () => {
+    const update = make(false, false)
+    const refused = ready(true, { restartRefused: { reason: 'node was not found', at: '2026-12-23T10:00:00.000Z' } })
+    update.update(refused)
+    dismissToast(RESTART_REFUSED_KEY)
+    update.update(refused)
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
   })
 
   it('the build becoming ready while worfy runs shows the toast; leaving ready closes it', () => {
@@ -243,6 +276,21 @@ describe('failed', () => {
     // Another build failed before this start: it is told.
     make(true).update(failedAt('0.6.1+ccccccc'))
     expect(toast(FAILED_KEY)?.text).toBe('Update failed')
+  })
+
+  it('a reason of worfy itself is in the text; a build that could not begin has no log to show (worfy-polish ticket 336)', () => {
+    const update = make(true)
+    const failed = (build: Partial<UpdateSnapshot['build']>) => snapshot({ available, build: { phase: 'failed', sha: SHA, version: VERSION, reason: 'ENOSPC: no space left on device', ...build } })
+    const building = snapshot({ available, build: { phase: 'building', sha: SHA, version: VERSION } })
+    update.update(building)
+    update.update(failed({ log: '/data/update/build.log' }))
+    expect(toast(FAILED_KEY)).toMatchObject({ kind: 'action', text: 'Update failed: ENOSPC: no space left on device' })
+    expect(labels(FAILED_KEY)).toEqual(['Show log'])
+    dismissToast(FAILED_KEY)
+    // Pressed again on a disk still full: told again.
+    update.update(building)
+    update.update(failed({}))
+    expect(toast(FAILED_KEY)).toMatchObject({ kind: 'error', text: 'Update failed: ENOSPC: no space left on device' })
   })
 
   it('the same version built again and failed again in this window is told again', () => {

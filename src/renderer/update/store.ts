@@ -103,8 +103,8 @@ export function restartWhens(when: 'now' | 'idle'): readonly ('now' | 'idle')[] 
   return when === 'idle' ? ['idle', 'now'] : ['now']
 }
 
-/** What "Restart when idle" waits for, as the toast and Settings say it. */
-export const WAITING_TEXT = 'worfy restarts when no Session is working and no Autopilot Wave is under way'
+/** What "Restart when idle" waits for, as the toast and Settings say it; GitHub is asked whether the Update is still the newer one. */
+export const WAITING_TEXT = 'worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers'
 
 /**
  * Builds the Available update (`update.install`) and takes the snapshot with the build begun; the
@@ -205,6 +205,20 @@ function refusalOf(answer: RestartAnswer): string | undefined {
 export async function restartIntoUpdate(when: 'now' | 'idle'): Promise<string | undefined> {
   const result = await invoke('update.restart', { when })
   return result.ok ? refusalOf(result.value) : failureReason('update.restart', result.error)
+}
+
+/** Where a refusal or a failure of an Update button's call is told. */
+export const ERROR_KEY = 'update-error'
+
+/**
+ * A restart button without a place of its own for the answer (the toasts, the version popover, "What's new"): a refusal
+ * is told in a toast (worfy-polish ticket 335). Answers main's answer; undefined when the call failed, which is told too.
+ */
+export async function restartTelling(when: 'now' | 'idle', call: typeof invoke = invoke): Promise<RestartAnswer | undefined> {
+  const result = await call('update.restart', { when })
+  const reason = result.ok ? refusalOf(result.value) : failureReason('update.restart', result.error)
+  if (reason !== undefined) showToast({ kind: 'error', key: ERROR_KEY, testId: ERROR_KEY, text: reason })
+  return result.ok ? result.value : undefined
 }
 
 /** "Roll back to previous version": main asks the native dialog first; `cancelled` is no problem. */

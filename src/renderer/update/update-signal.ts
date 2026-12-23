@@ -1,6 +1,5 @@
 import type { UpdateSnapshot } from '../../shared/ipc/update'
-import { invoke } from '../ipc'
-import { installUpdateTelling, RESTART_LABEL, updateVersionLabel } from './store'
+import { installUpdateTelling, RESTART_LABEL, restartTelling, updateVersionLabel } from './store'
 import type { WhatsNewAction } from './WhatsNew'
 
 // What the Update of worfy offers for a snapshot (worfy-update ticket 06): its phase, its text, whether
@@ -46,10 +45,7 @@ function install(update: UpdateSnapshot | null): void {
 }
 
 export function restart(when: 'now' | 'idle'): void {
-  void invoke('update.restart', { when }).then((result) => {
-    if (!result.ok) console.error('update.restart failed:', result.error)
-    else if (result.value.outcome === 'refused') console.warn(`update.restart (${when}) refused: ${result.value.reason}`)
-  })
+  void restartTelling(when)
 }
 
 /** The first action of the app row and the button of "What's new": without `run`, inactive. */
