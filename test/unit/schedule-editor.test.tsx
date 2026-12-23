@@ -399,11 +399,27 @@ describe('a Project over several repositories (worfy-polish 343)', () => {
   it('while main looks, Accept waits and says so; an answer for the Project left behind does not count', async () => {
     let answer: (result: IpcResult<unknown>) => void = () => undefined
     await onNotes(() => new Promise((resolve) => (answer = resolve)))
-    expect(whyOf('Accept')).toBe('Reading the repositories of the project…')
+    // Not at once: most answers come sooner, and the line would only flicker.
+    expect(whyOf('Accept')).toBeNull()
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
+    await waitFor(() => expect(whyOf('Accept')).toBe('Reading the repositories of the project…'))
     expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
     change('Project', DOCS)
     await waitFor(() => expect(button('Accept').getAttribute('aria-disabled')).toBe('false'))
     await act(async () => answer({ ok: true, value: BROKEN }))
+    expect(whyOf('Accept')).toBeNull()
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
+  })
+
+  it('main is slow over a Project with git of its own: Accept says why it waits too', async () => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    await editor(undefined, { 'schedules.place': () => new Promise((resolve) => (answer = resolve)) })
+    change('Name', 'nightly-audit')
+    change('Model', 'claude-opus-5-5')
+    change('Prompt', 'Audit the modules.')
+    await waitFor(() => expect(whyOf('Accept')).toBe('Reading the repositories of the project…'))
+    expect(button('Accept').getAttribute('aria-disabled')).toBe('true')
+    await act(async () => answer({ ok: true, value: { ok: true, repositories: [] } }))
     expect(whyOf('Accept')).toBeNull()
     expect(button('Accept').getAttribute('aria-disabled')).toBe('false')
   })

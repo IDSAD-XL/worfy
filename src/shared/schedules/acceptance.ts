@@ -18,6 +18,8 @@ export interface AcceptProject {
 }
 
 export const NEEDS_GIT = 'Schedules need a git repository: each run works in its own worktree.'
+export const NEEDS_COMMIT = 'This repository has no commit yet: a run needs one to start from.'
+export const INSIDE_ANOTHER = "This folder is inside another git repository: add that repository's own folder as the project."
 export const NEEDS_PROJECT = 'Choose a project of this machine for this schedule.'
 export const NOT_A_SHARE = 'A threshold is a share from 1 to 100 %.'
 export const NO_DATES_LEFT = 'This rule has no dates after now: choose a later date.'

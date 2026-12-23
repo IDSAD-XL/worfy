@@ -279,6 +279,25 @@ describe('a Project over several repositories (worfy-polish 343)', () => {
     expect(sent(channel)).toEqual([])
   })
 
+  it.each(cards)('%s: until main has looked Accept is inactive and says why, and sends nothing', async (_what, of, channel) => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    const shown = await card(of, { 'schedules.place': () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(sent('schedules.place')).not.toEqual([]))
+    await waitFor(() => expect(sent('schedules.nextRuns')).not.toEqual([]))
+    // main's dates are taken in, nothing but the look is missing, and the line does not come yet.
+    await act(async () => undefined)
+    expect(whyOf(shown)).toBeNull()
+    expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('true')
+    await waitFor(() => expect(whyOf(shown)).toBe('Reading the repositories of the project…'))
+    expect(button(shown, 'Accept').getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button(shown, 'Accept'))
+    await act(async () => undefined)
+    expect(sent(channel)).toEqual([])
+    await act(async () => answer({ ok: true, value: { ok: true, repositories: ['api', 'apps/web'] } }))
+    await active(shown)
+    expect(whyOf(shown)).toBeNull()
+  })
+
   it('a change that needs no new Accept asks nothing of the repositories, and one repository gets no line', async () => {
     const renamed = await card({ kind: 'change', scheduleId: ID, action: 'edit', fields: { name: 'morning-audit' } }, several)
     await active(renamed)

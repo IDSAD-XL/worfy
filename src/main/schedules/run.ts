@@ -195,6 +195,11 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
   const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+  const placeInRepository = (root: string): Promise<string | null> =>
+    git(root, ['rev-parse', '--show-prefix']).then(
+      (prefix) => prefix.trim(),
+      () => null,
+    )
   const refExists = (root: string, ref: string): Promise<boolean> =>
     git(root, ['rev-parse', '--verify', '--quiet', ref]).then(
       () => true,
@@ -268,7 +273,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
 
   return {
     // The top of it, not a folder inside: a Project folder in a home folder kept in git is no part of that repository.
-    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')) && (await git(root, ['rev-parse', '--show-prefix']).catch(() => null))?.trim() === '',
+    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')) && (await placeInRepository(root)) === '',
+    placeInRepository,
 
     startOf,
     commonDir: async (root) => realpath(resolvePath(root, (await git(root, ['rev-parse', '--git-common-dir'])).trim())),

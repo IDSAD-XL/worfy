@@ -83,8 +83,10 @@ An inactive Accept or Save looks inactive, and a line right above the buttons sa
 | Reason | The line |
 |---|---|
 | The Project has no git repository, and its Profile names none (Accept only) | "Schedules need a git repository: each run works in its own worktree." |
+| The Project folder is a git repository without a commit (Accept only) | "This repository has no commit yet: a run needs one to start from." |
+| The Project folder is inside another git repository, and its Profile names none (Accept only) | "This folder is inside another git repository: add that repository's own folder as the project." |
 | A repository its Profile names is missing, or cannot take a run (Accept only) | The one that is missing, by its place: "A run cannot work in this project: apps/web is not the top of a git repository." A Profile that could not be read is named in the same line. worfy looks again when its window gets the focus |
-| worfy still looks at a Project whose folder is no git repository (Accept only) | "Reading the repositories of the project…" |
+| worfy still looks where a run of the Project would work, for longer than 0.3 s (Accept only) | "Reading the repositories of the project…" |
 | The Project is not in worfy's list any more (Accept only) | "Choose a project of this machine for this schedule." |
 | A field is empty | "Fill in Name, Model and Prompt.", with the empty ones |
 | The rule is refused | The text of the rule, the same as under the field |

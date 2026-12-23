@@ -20,7 +20,7 @@ import { openScheduleApproval } from '../../src/main/schedules/approval'
 import { schedulePlace, severalWorktrees, type ListedRepositories } from '../../src/main/schedules/repositories'
 import { gitRun, gitWorktrees, removeKeptWorktree, ScheduledRuns, type RunSession, type RunSessionStart, type RunStarted } from '../../src/main/schedules/run'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { NEEDS_GIT, type SchedulePlace } from '../../src/shared/schedules/acceptance'
+import { INSIDE_ANOTHER, NEEDS_COMMIT, NEEDS_GIT, type SchedulePlace } from '../../src/shared/schedules/acceptance'
 import { scheduledRunSchema, type Schedule, type ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { removeTestTree } from '../remove'
@@ -398,13 +398,15 @@ describe('where a run would work, as an Accept asks (worfy-polish 343)', () => {
     expect(await place()).toEqual({ ok: false, error: 'A run cannot work in this project: profile failed with exit code 1.' })
   })
 
-  it('no git and no repositories in the Profile, or no commit: a git repository is what it needs', async () => {
+  it('no git and no repositories in the Profile: a git repository is what it needs; with one, its first commit', async () => {
     for (const none of [{ ok: false, none: true, reason: 'the folder has no Profile' }, { ok: true, paths: [] }] satisfies ListedRepositories[]) {
       listed = none
       expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
     }
     git(project, 'init', '-q')
-    expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
+    expect(await place()).toEqual({ ok: false, error: NEEDS_COMMIT })
+    commit(project, 'first')
+    expect(await place()).toEqual({ ok: true, repositories: [] })
   })
 
   it('a Project folder inside another repository is no repository of its own, though git answers a branch there', async () => {
@@ -413,7 +415,8 @@ describe('where a run would work, as an Accept asks (worfy-polish 343)', () => {
     expect(git(project, 'symbolic-ref', '--short', 'HEAD')).toBe('main')
     expect(await place()).toEqual({ ok: true, repositories: ['api', 'apps/web'] })
     listed = { ok: false, none: true, reason: 'the folder has no Profile' }
-    expect(await place()).toEqual({ ok: false, error: NEEDS_GIT })
+    expect(await place()).toEqual({ ok: false, error: INSIDE_ANOTHER })
+    expect(await place(scratch)).toEqual({ ok: true, repositories: [] })
   })
 })
 
@@ -536,6 +539,17 @@ describe('after the run', () => {
     git(join(runFolder(), 'api'), 'branch', 'kept')
     expect(await remove(after)).toMatchObject({ worktree: null, branch: null })
     expect(git(api, 'rev-parse', 'kept')).toBe(lost)
+  })
+
+  it('Remove worktree: a repository that is no longer in the Project is named once', async () => {
+    const line = await ran((folder) => writeFileSync(join(folder, 'apps', 'web', 'new.txt'), 'x\n'))
+    renameSync(web, join(scratch, 'moved'))
+    const said = await remove(line).then(
+      () => '',
+      (error: unknown) => (error as Error).message,
+    )
+    expect(said).toContain(`apps/web: ${web} is not there`)
+    expect(said.split('apps/web: ')).toHaveLength(2)
   })
 
   it('a file the run left beside the worktrees keeps the folder; Remove worktree takes it, but never a repository in it', async () => {

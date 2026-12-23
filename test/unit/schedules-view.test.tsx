@@ -665,6 +665,9 @@ describe('the history', () => {
       await opened([several(1, [at('api', { pr: PRS[0] }), at('apps/web', { pr: PRS[1], offline: true }), at('docs', { worktree: null }), at('tools', GONE_THERE)], { pr: PRS[0], offline: true })])
       expect(lines(0)).toEqual(['apiPR #7worktree kept', 'apps/webPR #9offlineworktree kept', 'docsbranch kept', 'toolsnothing left'])
       expect(rowText(0, 'branch')).toBe(BRANCH)
+      // Said of each repository, so not of the run, and its folder holds more than files.
+      expect(rowText(0, 'worktree')).toBeUndefined()
+      expect(rowText(0, 'files')).toBeUndefined()
       const row = within(rows()[0]!)
       expect(row.getAllByRole('button', { name: /^PR/ }).map((each) => each.textContent)).toEqual(['PR #7', 'PR #9'])
       expect(row.getAllByTestId('run-offline')).toHaveLength(1)

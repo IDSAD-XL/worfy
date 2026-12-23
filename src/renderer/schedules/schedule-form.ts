@@ -173,11 +173,25 @@ export interface ScheduleFormOptions {
 export const READING_PROJECTS = 'Reading the projects…'
 const READING_REPOSITORIES = 'Reading the repositories of the project…'
 
+/** How long main looks before the line comes: most answers take a few git commands, and a line for that long only flickers. */
+export const READING_PLACE_DELAY_MS = 300
+
 /**
- * In place of a reason while main looks at a Project without git of its own: its Profile is read for the repositories,
- * which may take seconds. A Project of one repository is answered at once, and gets no line.
+ * In place of a reason once an Accept has waited READING_PLACE_DELAY_MS for main's look at the Project (useSchedulePlace):
+ * the Profile of a Project over several repositories may take seconds, and so may git on a slow disk.
  */
-export const readingPlace = (project: Pick<ProjectView, 'branch'> | undefined, place: SchedulePlace | null): string | null => (project?.branch === null && place === null ? READING_REPOSITORIES : null)
+export function useReadingPlace(waits: boolean): string | null {
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (!waits) return
+    const timer = setTimeout(() => setLate(true), READING_PLACE_DELAY_MS)
+    return () => {
+      clearTimeout(timer)
+      setLate(false)
+    }
+  }, [waits])
+  return waits && late ? READING_REPOSITORIES : null
+}
 
 /** The form of a Schedule: what the person fills in and what it makes — the rule, main's dates, the fields to send. */
 export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptions) {
@@ -224,13 +238,14 @@ export function useScheduleForm({ schedule, draft, timeZone }: ScheduleFormOptio
       : null
   const ruleChanged = schedule === undefined || (made.ok && JSON.stringify(made.rule) !== JSON.stringify(schedule.rule))
   const place = useSchedulePlace(project)
+  const reading = useReadingPlace(accepts && project !== undefined && place === null)
   const accepted = project === undefined ? undefined : { place }
   const placeRefusal = projects === undefined ? null : projectRefusal(accepted)
   /** Why Accept or Save cannot go, said beside the button; null too while main still counts the dates, for a moment. */
   const refusal =
     projects === undefined && accepts
       ? READING_PROJECTS
-      : (scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, accepted, { accepts, ruleChanged }) ?? (accepts ? readingPlace(project, place) : null))
+      : (scheduleRefusal({ name: form.name, model: form.model, prompt: form.prompt, limits, next: answer }, accepted, { accepts, ruleChanged }) ?? reading)
   /** Accept or Save may go, once nothing is under way: no reason against it, main has counted the dates, and for an Accept it found where a run works. */
   const complete = refusal === null && fields !== null && answer?.ok === true && (!accepts || place !== null)
   return { form, set, projectId, projects: projects?.projects ?? [], project, place, placeRefusal, made, next, ruleError, limits, changedConsent, accepts, fields, refusal, complete, ruleTouched }

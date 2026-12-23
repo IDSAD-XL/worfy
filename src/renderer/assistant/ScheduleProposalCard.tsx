@@ -28,7 +28,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { DeleteDialog } from '../schedules/ScheduleCard'
 import { RunsIn, ScheduleFormFields, WhyInactive } from '../schedules/ScheduleEditor'
-import { editScheduleDraft, READING_PROJECTS, readingPlace, useNextRuns, useScheduleForm, useSchedulePlace } from '../schedules/schedule-form'
+import { editScheduleDraft, READING_PROJECTS, useNextRuns, useReadingPlace, useScheduleForm, useSchedulePlace } from '../schedules/schedule-form'
 import { readSchedules, reasonOf, useSchedules } from '../schedules/useSchedules'
 import { dateWords } from '../schedules/words'
 import { Icon, Spark } from './icons'
@@ -141,12 +141,13 @@ function ScheduleChangeCard({ proposal, change }: { proposal: WindowProposal; ch
   const accepts = consent.length > 0
   const project = accepts ? projects?.projects.find(({ id }) => id === after?.projectId) : undefined
   const place = useSchedulePlace(project)
+  const reading = useReadingPlace(project !== undefined && place === null)
   const refusal =
     after === null
       ? null
       : accepts && projects === undefined
         ? READING_PROJECTS
-        : (scheduleRefusal({ ...after, next }, project === undefined ? undefined : { place }, { accepts, ruleChanged: newRule !== null }) ?? readingPlace(project, place))
+        : (scheduleRefusal({ ...after, next }, project === undefined ? undefined : { place }, { accepts, ruleChanged: newRule !== null }) ?? reading)
   const whyId = useId()
   const ready = !pending && refusal === null && (after === null || next !== null) && (!accepts || place !== null)
 
