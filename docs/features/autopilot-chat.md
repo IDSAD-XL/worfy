@@ -53,16 +53,19 @@ is refused, nothing starts, and the agent is told why. An answer without a list 
 asked. worfy asks the
 user in the same **Start Autopilot** window as the button, in its "Agent asks" view: under the title it says
 `Asked by Session "<first 8 characters of the Session id>" in a chat · answer within 9:59` and counts down 10 minutes;
-the last minute is in the blocked colours. The facts, the Modes and the Run mode are as for the button, and the
+the last minute is in the blocked colours. For the Assistant's ask it says `Asked by the Assistant · answer within 9:59`.
+The facts, the Modes and the Run mode are as for the button, and the
 person chooses the Run mode of this one run there. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on
 Windows) is **Start Autopilot**. [Run planning](run-planning.md) gives the forecast lines. The window opens on one
 window of the Project's Machine, the Machine that runs the Session: the focused window, else one on screen, else a
 minimised or hidden one brought back first. Main sends the ask on the channel `autopilot.confirm.ask` and takes the
 answer `autopilot.confirm.answer` only from that window (`src/shared/ipc/autopilot-confirm.ts`). These channels are
 closed to a Linked machine, so its screen gets no ask and cannot confirm. Without an answer in 10 minutes the window
-says `time is up — the Session got "declined"`, its controls go inactive, it closes a few seconds later, and the agent
+says `time is up — the Session got "declined"` (for the Assistant's ask, `time is up — nothing started`), its controls go inactive, it closes a few seconds later, and the agent
 gets "No one confirmed …". Cancel, Esc and "change in Modes" are a refusal too; a window closed meanwhile answers that
-no worfy window is open. Nothing guards the window against a click an agent makes in it. Main shows no native message
+no worfy window is open. After a click on the start the window says `Starting…` in place of the time left and stays until main started the run or refused it; a
+refusal is an error toast there, `Autopilot did not start in <Project>: <reason>`, whichever Project is active, and the
+agent gets the reason too, if its Session still runs. Nothing guards the window against a click an agent makes in it. Main shows no native message
 box for this tool any more. **Start Autopilot** starts the same run as the Autopilot button,
 in the chosen mode, over the named Tickets when there are any. A command typed in a chat always starts in the default
 mode. When the Orchestrator is busy, also when the asking Session is the Orchestrator in its turn, the run
@@ -72,7 +75,8 @@ waits for it as described under "While the Orchestrator is busy" ([Autopilot, St
   stopped run that still waits for its turn or background tasks is not refused: it gets the window;
 - a Product Session: its canvas server is built without the tool's starter, and the tool answers "A Product Session
   does not start Autopilot: …" (`src/main/mcp/canvas-server.ts`);
-- a Session worfy cannot find;
+- a Session worfy cannot find. The Assistant's Session is not on the Canvas, but worfy knows it: its action **Start
+  Autopilot again** ([Assistant](assistant.md#duties)) opens the same window, with the same refusals below;
 - a Project with a run under way: the same refusal as the command's, with the hint to stop it or use "Add to queue…"; the
   tool never adds an Epic to a running queue, and the journal gets nothing;
 - an Epic (of the queue too) or a Ticket the Project does not have, or a workflow that cannot be read;
@@ -95,7 +99,7 @@ A run started from a chat is the run the Autopilot button starts. How that run w
 | `src/shared/autopilot/chat-command.ts` | `parseChatCommand`: which typed messages are a command, with what Epic and Tickets; the toast of its answer. |
 | `src/shared/workflow/wave-plan.ts` | `parseWavePlan`, `waveTickets`: the Waves table of an Epic's `spec.md`, and the Tickets of Wave N not done yet. |
 | `src/main/ipc/agent.ts` | `agent.send`: a command does not reach the agent; it starts the run through `startFromChat` and answers what became of it. |
-| `src/main/autopilot/chat-confirm.ts` | The tool `autopilot_start` behind the canvas server: the refusals without an ask, the ask in the Start Autopilot window of this Machine (`WindowAsks`) and its 10 minutes. |
+| `src/main/autopilot/chat-confirm.ts` | The tool `autopilot_start` behind the canvas server, and the Assistant's Start Autopilot again: the refusals without an ask, the ask in the Start Autopilot window of this Machine (`WindowAsks`) and its 10 minutes. |
 | `src/main/ipc/autopilot-confirm.ts` | The handler of `autopilot.confirm.answer`: an answer counts only from the window asked. |
 
 The modules of the run itself are listed on the [Autopilot](autopilot.md#modules) page.
@@ -108,6 +112,6 @@ The modules of the run itself are listed on the [Autopilot](autopilot.md#modules
 | `test/unit/wave-plan.test.ts` | Both shapes of the Waves table, ranges, done Tickets, and the refusals. |
 | `test/contract/agent-send-autopilot.test.ts` | `agent.send` with a command: the start, the refusal while a run goes on, and what still reaches the agent. |
 | `test/e2e/autopilot-chat.spec.ts` | The command typed in the Session view and in a Session Node: the toasts and the status line. |
-| `test/contract/autopilot-start-tool.test.ts` | The tool `autopilot_start`: the ask in the window and its answers, its 10 minutes, the window it goes to, the refusals without it, the answer of a run that waits for the Orchestrator. |
+| `test/contract/autopilot-start-tool.test.ts` | The tool `autopilot_start`: the ask in the window and its answers, its 10 minutes, the window it goes to, the refusals without it, the answer of a run that waits for the Orchestrator; the same for the Assistant's Session. |
 | `test/unit/autopilot-chat-start.test.ts` | `startFromChat` for the command and the tool: the checks, the refusal while a run goes on, the answer of a run that waits. |
 | `test/contract/canvas-tools.test.ts` | The canvas server of a Product Session: `autopilot_start` refuses with `isError`, the starter is never asked. |

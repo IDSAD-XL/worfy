@@ -1131,6 +1131,48 @@ describe('the switch in settings.json', () => {
     expect(searches(gh)).toHaveLength(1)
   })
 
+  it.each(['its switch', 'want of a repository'] as const)('off for %s and on again: not read until its first read ends, never the old read with an empty list (worfy-polish 350)', async (why) => {
+    const gh = world([stubPull(API, 1)])
+    const p = project('p1', [API])
+    const during: PrInboxSnapshot[] = []
+    let on = true
+    let inbox: PrInbox | undefined = undefined
+    const run: PrInboxOptions['run'] = (...args) => {
+      during.push(inbox!.snapshot('p1'))
+      return gh.run(...args)
+    }
+    inbox = reader(gh, [p], { run, ...(why === 'its switch' ? { enabled: () => on } : { repos: async () => (on ? [API] : []) }) })
+    await inbox.tick()
+    expect(inbox.snapshot('p1')).toMatchObject({ enabled: true, readAt: new Date(START).toISOString() })
+
+    on = false
+    clock = START + INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(inbox.snapshot('p1')).toMatchObject({ enabled: false, readAt: null, search: null })
+
+    on = true
+    // The switch is known at once; a repository only at the next look.
+    expect(inbox.snapshot('p1')).toMatchObject({ enabled: why === 'its switch', readAt: null, error: null, search: null })
+    during.length = 0
+    clock = START + 2 * INBOX_SEARCH_INTERVAL_MS
+    await inbox.tick()
+    expect(during.length).toBeGreaterThan(0)
+    for (const each of during) expect(each).toMatchObject({ enabled: true, readAt: null })
+    expect(inbox.snapshot('p1')).toMatchObject({ enabled: true, readAt: new Date(clock).toISOString(), search: { found: [`${API}#1`] } })
+  })
+
+  it('an error from before the switch went off is not told once it is on again (worfy-polish 350)', async () => {
+    const gh = world([stubPull(API, 1)])
+    let on = true
+    const inbox = reader(gh, [project('p1', [API])], { enabled: () => on, run: () => Promise.reject(new Error('gh failed')) })
+    await inbox.tick()
+    expect(inbox.snapshot('p1').error).toContain('gh failed')
+    on = false
+    await inbox.tick()
+    on = true
+    expect(inbox.snapshot('p1')).toMatchObject({ enabled: true, readAt: null, error: null })
+  })
+
   it('a Project off for want of a repository on GitHub is not looked at again by prInbox.get before its time', async () => {
     const gh = world([stubPull(API, 1)])
     let looks = 0

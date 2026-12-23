@@ -173,6 +173,7 @@ function thisAssistant(level: AccessLevel) {
     guideLanguage: () => 'en',
     buildVersion: () => null,
     memory: { note: refuse, forget: refuse },
+    schedules: { list: () => [], stateOf: refuse, history: refuse, projectOf: refuse },
   })
   return { call, closedList, autopilotStart, journal, proposals, waits }
 }
@@ -237,6 +238,8 @@ describe("worfy-app gives the Linked machine's Projects to read, and refuses to 
       ['workflow_read', { projectId: DOCS }],
       ['autopilot_runs_read', { projectId: DOCS }],
       ['pr_threads_read', { projectId: DOCS, repo: 'acme/docs', number: 3 }],
+      // No Schedules here is not «no Schedules» of that Project (worfy-polish 350).
+      ['schedules_list', { projectId: DOCS }],
     ] as const) {
       const answer = await w.call(name, args)
       expect(answer.isError, name).toBe(true)

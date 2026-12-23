@@ -273,6 +273,13 @@ describe('a Project over several repositories (worfy-polish 343)', () => {
 })
 
 describe('schedules_list', () => {
+  it('refuses a Project this Machine does not have, instead of answering that it has no Schedules (worfy-polish 350)', async () => {
+    const { call } = await world()
+    expect(refusal(await call('schedules_list', { projectId: 'gone-00000009' }))).toBe('gone-00000009 is not a Project of this Machine: projects_list lists them')
+    // A Project of this Machine without a Schedule still answers an empty list.
+    expect(json(await call('schedules_list', { projectId: NOTES }))).toEqual({ schedules: [] })
+  })
+
   it('answers each Schedule with its state, its next dates by main, its newest outcomes, and its prompt as data', async () => {
     const { call } = await world()
     const answer = json<{ schedules: Record<string, unknown>[] }>(await call('schedules_list', {}))
