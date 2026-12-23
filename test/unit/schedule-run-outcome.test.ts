@@ -1,6 +1,8 @@
 // A scheduled run and what comes of it (worfy-schedules ticket 06; ADR-0118, items 7–9, and how Q1 of the spec holds;
 // the spec's table of failures and what the user sees):
 // - the events of the run's Session make its outcome: Done, Needs you, Error;
+// - background tasks hold the end of the run, and an Interrupt or a message of a person gives them the Session
+//   (worfy-polish ticket 316; over the real Sessions: test/contract/schedule-run-handover.test.ts);
 // - a request in park raises the Attention item «needs you» and a notification at once, and one without an answer ends
 //   the run as Needs you;
 // - the hook on `git push` and `gh pr create` asks the policy's judgePush first and then the owner, in Off, Shadow and
@@ -10,21 +12,22 @@
 // - the Session starts unattended in the run's worktree with exactly the accepted text and WORFY_SCHEDULED_RUN.
 // No git, no model: the worktrees and the Session are stand-ins (the real ones: test/contract/schedule-worktree.test.ts
 // and test/contract/schedule-codex-start.test.ts).
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
 import type { ParkEnd, ParkRequest } from '../../src/main/agent/auto-approve/park'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunSessions, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { TASKS_GRACE_MS } from '../../src/shared/autopilot/cycle'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import type { SessionAccount } from '../../src/shared/vendors/account'
-import { scheduledRunSchema } from '../../src/shared/schedules/schedule'
+import { SCHEDULE_REASON_MAX, scheduledRunSchema } from '../../src/shared/schedules/schedule'
 
 const SCHEDULE_ID = '0b5f2d1c-7a3e-4c8b-9d6f-1e2a3b4c5d6e'
 const ROOT = '/projects/demo'
@@ -56,6 +59,9 @@ const result = (more: Record<string, unknown> = {}): AgentEvent =>
   })
 const parked = (requestId: string): AgentEvent =>
   at({ type: 'permission_request', requestId, subject: 'Bash', toolName: 'Bash', toolUseId: 't1', input: { command: 'git push' }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' }], parked: { rule: 'git-push', targets: [] } })
+const tasks = (...ids: string[]): AgentEvent => at({ type: 'background_tasks', tasks: ids.map((taskId) => ({ taskId, taskType: 'local_bash', description: null })) })
+const queue = (...texts: string[]): AgentEvent => at({ type: 'queue', items: texts.map((text, index) => ({ id: `q${index}`, text })), paused: false })
+const state = (value: string): AgentEvent => at({ type: 'state', state: value, error: null })
 const resolved = (requestId: string, decision: string): AgentEvent => at({ type: 'permission_resolved', requestId, decision })
 
 function schedule(more: Partial<Schedule> = {}): Schedule {
@@ -246,8 +252,79 @@ describe('RunWatch: the events of the Session make the outcome', () => {
     expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'Bash got no answer in 60 minutes' } }])
   })
 
-  it('an interrupted turn ends nothing: the run that interrupted it decides', () => {
-    expect(new RunWatch('Claude Code').take(result({ interrupted: true }))).toEqual([])
+  it('an interrupted turn is Needs you, whatever error it carries: the person goes on in the Session', () => {
+    expect(new RunWatch('Claude Code').take(result({ interrupted: true, isError: true, error: 'aborted' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'its turn was interrupted' } }])
+  })
+
+  it('the end of a turn with live background tasks ends nothing; the end of the turn after them does', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(tasks('t1', 't2'))
+    expect(watch.take(result())).toEqual([])
+    expect(watch.turnDue).toBe(false)
+    watch.take(tasks('t2'))
+    expect(watch.turnDue).toBe(false)
+    watch.take(tasks())
+    expect(watch.turnDue).toBe(true)
+    watch.take(state('busy'))
+    expect(watch.turnDue).toBe(false)
+    expect(watch.noTurnCame()).toEqual([])
+    expect(watch.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('an error of a turn with live tasks is kept: the next turn may make it good, and without one it is the end', () => {
+    const failed = (): RunWatch => {
+      const watch = new RunWatch('Claude Code')
+      watch.take(tasks('t1'))
+      expect(watch.take(result({ isError: true, error: 'API Error: 529' }))).toEqual([])
+      watch.take(tasks())
+      return watch
+    }
+    const good = failed()
+    good.take(state('busy'))
+    expect(good.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+    expect(failed().noTurnCame()).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'API Error: 529' } }])
+  })
+
+  it('a run that needs a person does not wait for its tasks: they go to the person with the Session', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(tasks('t1'))
+    watch.take(at({ type: 'limit_reached', vendor: 'claude', windowId: 'five_hour', resetsAt: null, reason: 'window' }))
+    expect(watch.take(result({ isError: true, error: 'rate limited' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'the Limits ran out' } }])
+  })
+
+  it('a message in the queue at the end of a turn is Needs you, with live tasks too; one taken out again is none', () => {
+    const written = new RunWatch('Claude Code')
+    written.take(tasks('t1'))
+    written.take(queue('Also check the changelog.'))
+    expect(written.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'you wrote in its Session' } }])
+    const withdrawn = new RunWatch('Claude Code')
+    withdrawn.take(queue('Also check the changelog.'))
+    withdrawn.take(queue())
+    expect(withdrawn.take(result())).toEqual([{ kind: 'end', outcome: { kind: 'done' } }])
+  })
+
+  it('a message behind a failure is Needs you with the reason of the failure, cut to what a line holds', () => {
+    const turn = new RunWatch('Claude Code')
+    turn.take(queue('Go on.'))
+    expect(turn.take(result({ isError: true, error: 'API Error: 500' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'you wrote in its Session, and its turn failed: API Error: 500' } }])
+    const long = new RunWatch('Codex')
+    long.take(queue('Go on.'))
+    const [end] = long.take(at({ type: 'state', state: 'error', error: 'x'.repeat(SCHEDULE_REASON_MAX) }))
+    expect(end).toMatchObject({ kind: 'end', outcome: { kind: 'needs-you' } })
+    expect(end?.kind === 'end' && end.outcome.kind === 'needs-you' ? end.outcome.reason.length : 0).toBe(SCHEDULE_REASON_MAX)
+  })
+
+  it('a Session closed with a message in its queue is Error: nobody can go on in it', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(queue('Go on.'))
+    expect(watch.take(state('closed'))).toEqual([{ kind: 'end', outcome: { kind: 'error', reason: 'The Session closed before its turn ended' } }])
+  })
+
+  it('a message that starts a turn while the run waits for its tasks is Needs you at once', () => {
+    const watch = new RunWatch('Claude Code')
+    watch.take(tasks('t1'))
+    watch.take(result())
+    expect(watch.take(at({ type: 'prompt', text: 'How far are you?' }))).toEqual([{ kind: 'end', outcome: { kind: 'needs-you', reason: 'you wrote in its Session' } }])
   })
 
   it('after the end nothing more counts', () => {
@@ -576,6 +653,113 @@ describe('ScheduledRuns: one run', () => {
       expect((await ended).outcome).toEqual({ kind: 'timed-out' })
     } finally {
       vi.useRealTimers()
+    }
+  })
+})
+
+describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** A run that waits: its turn ended with one task alive. */
+  const waiting = async (over: Parameters<typeof harness>[0] = {}) => {
+    const h = harness(over)
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    for (const event of [state('busy'), tasks('t1'), result(), state('idle')]) h.session.emit(event)
+    return { h, ended }
+  }
+
+  it('the turn after the last task has TASKS_GRACE_MS to start; without it the run ends as its last turn did', async () => {
+    const { h, ended } = await waiting()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    h.session.emit(tasks())
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS - 1)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await ended).outcome).toEqual({ kind: 'done' })
+    expect(h.session.closed).toBe(true)
+    expect(h.removed).toEqual([WORKTREE])
+    expect(h.notes).toEqual([])
+  })
+
+  it('a turn that starts in the grace, however long it goes, is judged by its own end', async () => {
+    const { h, ended } = await waiting()
+    h.session.emit(tasks())
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS - 1)
+    h.session.emit(state('busy'))
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(true)
+    h.session.emit(result({ isError: true, error: 'API Error: 500' }))
+    expect((await ended).outcome).toEqual({ kind: 'error', reason: 'API Error: 500' })
+  })
+
+  it('the limit reached in the grace is Timed out: the grace ends nothing after it', async () => {
+    const { h, ended } = await waiting()
+    h.session.emit(tasks())
+    const timing = h.runs.timeOut(SCHEDULE_ID, 2 * TASKS_GRACE_MS)
+    await vi.advanceTimersByTimeAsync(2 * TASKS_GRACE_MS)
+    await timing
+    expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+  })
+
+  it('a quit while the run waits for its tasks cuts it off as in a turn: no outcome, for the start after to continue', async () => {
+    let departing = false
+    const { h } = await waiting({ departing: () => departing })
+    departing = true
+    h.session.emit(tasks())
+    h.session.emit(state('closed'))
+    await vi.advanceTimersByTimeAsync(TASKS_GRACE_MS)
+    expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null, worktree: WORKTREE })
+    expect(h.session.givenBack).toBe(false)
+    expect(h.notes).toEqual([])
+  })
+
+  it("the quit's own Interrupt is no person's: the run is cut off, not given to anybody", async () => {
+    const h = harness({ departing: () => true })
+    await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    for (const event of [state('busy'), result({ interrupted: true }), state('idle'), state('closed')]) h.session.emit(event)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.lines.at(-1)).toMatchObject({ outcome: null, endedAt: null })
+    expect(h.session.givenBack).toBe(false)
+    expect(h.items).toEqual([])
+  })
+
+  it('a run a person interrupted keeps its worktree, tells of it by the table, and frees the next date', async () => {
+    const h = harness()
+    const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+    h.session.emit(result({ interrupted: true }))
+    expect(await ended).toMatchObject({ outcome: { kind: 'needs-you', reason: 'its turn was interrupted' }, worktree: WORKTREE, branch: BRANCH })
+    expect(h.session).toMatchObject({ givenBack: true, closed: false })
+    expect(h.approval.closed).toBe(true)
+    expect(h.removed).toEqual([])
+    expect(isRunSession('session-1')).toBe(false)
+    expect(h.items).toEqual([expect.objectContaining({ kind: 'needs-you', text: 'Nightly audit needs you: its turn was interrupted' })])
+    expect((await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED + 24 * HOUR)).line.outcome).toBeNull()
+  })
+
+  it('the queue leaves the Session until it is attended, and stays held when it cannot be', async () => {
+    for (const refused of [false, true]) {
+      const entry = { id: 'q1', text: 'Go on.', attachments: [] }
+      const steps: string[] = []
+      const adopted: { items: readonly unknown[]; paused: boolean }[] = []
+      const live = {
+        id: 'session-1',
+        state: 'idle',
+        account: null,
+        handOverQueue: () => (steps.push('taken'), { items: [entry], paused: false }),
+        adoptQueue: (taken: { items: readonly unknown[]; paused: boolean }) => (steps.push('back'), adopted.push(taken)),
+      }
+      const giveBack = (): Promise<void> => (steps.push('attended'), refused ? Promise.reject(new Error('refused')) : Promise.resolve())
+      const start = canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session: live as never, giveBack }) })
+      const session = await start({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
+      const given = session.giveBack()
+      expect(steps[0]).toBe('taken')
+      if (refused) await expect(given).rejects.toThrow('refused')
+      else await given
+      expect(steps).toEqual(['taken', 'attended', 'back'])
+      expect(adopted).toEqual([{ items: [entry], paused: refused }])
     }
   })
 })
