@@ -151,3 +151,7 @@
   перезапуск ([ADR-0100](0100-run-epic-queue.md)), а ожидание Limits идёт дальше целиком, с keep-awake дальнего ожидания и с
   выключателем Auto-continue. Сторона Stop — [ADR-0051](0051-autopilot-graceful-stop-force-stop-in-menu.md). Код:
   `src/shared/autopilot/checkpoint.ts`, `src/main/autopilot/run.ts` (`endAsked`, `endStopped`).
+- **2026-12-23 — Stop во время отказа в продолжении** (`worfy-polish` 323). Пункт 6 уточнён: Stop, Force stop или Cancel,
+  нажатые, пока отказ ещё не кончился, сразу пишут `run-stopped` с причиной клика. Run окончен, оборванным он не
+  становится, Resume и Discard не предлагаются. Если клик пришёл раньше строки `continue-refused`, её в журнале нет.
+  Отказ без клика прежний: Run остаётся оборванным, решает человек. Код: `src/main/autopilot/run.ts` (`endRefused`).
