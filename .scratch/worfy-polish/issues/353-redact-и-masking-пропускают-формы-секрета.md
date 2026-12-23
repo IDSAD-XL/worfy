@@ -31,11 +31,39 @@ Masking (`src/shared/masking/detectors.ts`) пропускает redis без и
 ## Готово, когда
 
 - [ ] Test: каждая форма выше скрыта в redact и в Masking; прежние случаи зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
 - [ ] Test: команды из списка обычных не меняются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
 - [ ] Test: длинные строки обрабатываются за время, которое растёт линейно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
 - [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+  - evidence: commit pass · Hide whole secrets in every form of a command line · - - · f687b8607
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/shared/terminal-ai/redact.ts`, `src/shared/masking/detectors.ts`
+
+## Итог
+
+Redaction Terminal AI и Masking скрывают все перечисленные формы целиком.
+
+**Решения.**
+
+- **Общее чтение командной строки** — новый модуль `src/shared/masking/command-line.ts`: слово shell-а, пароль в URL, `curl -u`, `mysql -p`,
+  заголовок `Authorization`. Он говорит, где стоит значение; что с ним делать, решает каждая сторона своим правилом.
+- **`Authorization`**: в аргументе `-H` скрыто всё после схемы, какой бы она ни была. В остальном тексте — слово после известной схемы
+  или первое слово, если оно одно, с цифрой или вплотную к двоеточию. Masking, как и раньше, требует цифру.
+- **`mysql -port 3306`** больше не читается как пароль `ort`; `find . -name mysql -print` redaction тоже не трогает.
+- **Время**: redaction на повторах `curl ` и на длинном слове росла квадратично ещё до этого ticket-а. Теперь линейна.
+- **Правила redaction читают один текст**: раньше замена одного значения могла стереть имя следующей опции.
+
+**Скрыто сверх списка**, потому что читается тем же кодом: `curl -u :ключ`, `http -aимя:пароль`, `-u` после переноса строки `\`,
+значение недописанной строки с открытой кавычкой (только redaction), имя секрета внутри чужого значения (`JAVA_OPTS="-Dpassword=…"`,
+только redaction).
+
+**Остаётся.** Masking не скрывает значение переменной в незакрытой кавычке и хвост `ab"c d"`: рядом может стоять код. Пароль, который
+начинается с пробела, в кавычках сразу после `-p` или `-u имя:` не найден. `curl -U` и `--proxy-user` не читаются, как и раньше.
+
+Проверка: новые test-ы на прежнем коде красные, с правкой — `--repeats 9` exit 0; 14 mutant-ов, все красные. gate fast не
+запускался: полный run делает CI. Windows здесь не проверялась.
