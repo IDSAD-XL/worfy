@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { onJournalLine, reopenRun } from '../../src/main/autopilot/journal'
-import type { Autopilot, AutopilotDeps } from '../../src/main/autopilot/run'
+import type { Autopilot, AutopilotDeps, RunJournalLike } from '../../src/main/autopilot/run'
 import { runCheckpoint } from '../../src/shared/autopilot/checkpoint'
 import { formatJournalLine, journalFileName, type JournalEvent, type SuspendCause } from '../../src/shared/autopilot/journal'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
@@ -162,6 +162,34 @@ describe('a Stop a restart overtook (worfy-polish ticket 315)', () => {
     const texts = h.messages().length
     const { autopilot } = await startApp(h)
     await endedOnce(h, autopilot, 'user-stop', texts)
+  })
+
+  it('a Run that ends by itself as the quit comes, its run-stopped not on the disk yet: no run-suspended beside it', async () => {
+    const h = faultRun({ scripts: [UNTIL_RELEASE], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    const { journal } = [...(h.autopilot as unknown as { runs: Map<string, { journal: RunJournalLike }> }).runs.values()][0]!
+    const append = journal.append.bind(journal)
+    let written: () => void = () => undefined
+    const disk = new Promise<void>((done) => (written = done))
+    let begun = false
+    vi.spyOn(journal, 'append').mockImplementation(async (fields, epic) => {
+      if (fields.kind === 'run-stopped') {
+        begun = true
+        await disk
+      }
+      return append(fields, epic)
+    })
+    for (const ticket of [1, 2, 3]) h.setStatus(ticket, 'done')
+    h.releases.release('wave')
+    await until(() => begun, 'the end of the Run')
+    const quit = leave(h)
+    await settled()
+    written()
+    await quit
+    expect(h.kinds(1)).not.toContain('run-suspended')
+    const texts = h.messages().length
+    const { autopilot } = await startApp(h)
+    await endedOnce(h, autopilot, ofKind(h, 'run-stopped')[0]!.reason, texts)
   })
 
   it('a Force stop, then a crash: its own run-stopped is the only end', async () => {
