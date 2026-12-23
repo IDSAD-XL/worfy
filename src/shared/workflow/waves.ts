@@ -63,11 +63,19 @@ type WaveTicket = Pick<Ticket, 'epic' | 'num' | 'state' | 'blockedRaw' | 'blocke
 /** Merged, its `ticket done` waiting in the docs queue of `land` (the Ticket schema's `donePending`). */
 export const donePending = (ticket: Partial<Pick<Ticket, 'donePending'>>): boolean => (ticket.donePending ?? null) !== null
 
-/** Done in the checkout, or merged with its done mark in the docs queue (`donePending`): a blocker the ready Wave counts as closed. */
-const closed = (ticket: WaveTicket | undefined): boolean => ticket !== undefined && ((ticket.state === 'done' && !ticket.fromBranch) || donePending(ticket))
-
 /** Done only in its unmerged worktree branch: not a closed blocker yet. */
 export const doneOnlyInBranch = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'fromBranch'>>): boolean => ticket.state === 'done' && Boolean(ticket.fromBranch)
+
+/**
+ * Done in the checkout, or merged with its done mark in the docs queue (`donePending`). The one rule of a done Ticket for
+ * Autopilot (worfy-polish ticket 317): a closed blocker of the ready Wave, the end of a run over named Tickets
+ * (shared/autopilot/cycle.ts) and the end of an Epic of the queue (shared/autopilot/epic-queue.ts).
+ */
+export const isDone = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'fromBranch' | 'donePending'>>): boolean =>
+  (ticket.state === 'done' && !doneOnlyInBranch(ticket)) || donePending(ticket)
+
+/** A blocker the ready Wave counts as closed. */
+const closed = (ticket: WaveTicket | undefined): boolean => ticket !== undefined && isDone(ticket)
 
 /**
  * In work: claimed, or open with a worktree branch that could not be read (`unreadBranch`): that branch may hold a

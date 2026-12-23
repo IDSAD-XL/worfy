@@ -51,7 +51,9 @@
 //   A quit before the run's end writes its `run-stopped` instead of `run-suspended`, also for a Force
 //   stop (endAsked); after a crash the next start does (endStopped): a run a person stopped never
 //   goes on after a restart (worfy-polish ticket 315). So with Cancel of a wait (cancelContinue). A stop
-//   between Waves journals `run-stopping` too, before the last reads of the end (noteStopping).
+//   between Waves journals `run-stopping` too, before the last reads of the end (noteStopping). A Stop, a
+//   Force stop or a Cancel while a continuation is being refused ends that run with its `run-stopped` at
+//   once, instead of leaving it cut off (endRefused, worfy-polish ticket 323).
 // - Force stop (`user-force-stop`, worfy-week ticket 17, ADR-0050) does not wait: it halts the
 //   Orchestrator's Session (interrupts its turn, HALT_TURN_MS at most, and holds its queue) and
 //   gives the Orchestrator back at once; closing the old process kills its background tasks. The
@@ -60,7 +62,8 @@
 //   the interrupted Wave, `tasks-killed` when tasks lived, and `orchestrator-returned`; forceStop()
 //   answers after that. The next run of the Epic
 //   takes those Tickets, if still in work, into its first Wave (`resumable`); after a graceful Stop
-//   it takes none. The start reads them from the journals of the Project's runs (deps.pastRuns,
+//   it takes none, unless the Run went on after a restart and had sent no Wave since: then, whatever ended it, the
+//   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323). The start reads them from the journals of the Project's runs (deps.pastRuns,
 //   src/shared/autopilot/checkpoint.ts, worfy-continuity ticket 02), so a restart of the app keeps
 //   them; a run cut off by the restart leaves none until it is continued or discarded. A Session in
 //   error during a Wave (`session-error`, worfy-retry ticket 14) leaves them `resumable` too, unless a graceful Stop came first: its implementers died with the
@@ -191,12 +194,13 @@
 //   one Epic. The run goes through the queue in order, one Epic's cycle at a time (initialCycle anew for
 //   each), and `epic` of the run, of its state and of each journal line is the Epic it is on. When an
 //   Epic's cycle stops, the rule of the queue (epic-queue.ts, epicOutcome) on a fresh read decides: `next`
-//   — the Epic's last statuses and narrow rounds, `epic-finished` with `done` or `waits-owner`, then the
+//   — the Epic's last statuses and narrow rounds, `epic-finished` with `done`, `waits-owner` or `no-tickets`, then the
 //   next Epic with `epic-started` (`index` from 1, `of`); `stop` — the whole run stops as before. With
 //   no Epic left, or after a Stop, a Force stop or the quit, the run stops with the reason of the Epic it
 //   was on (the gate queue's turn first, as for one Epic) — but for a last Epic that waits only for the
 //   owner: it gets `epic-finished` `waits-owner` too, and the run stops with `waits-owner` (ticket 21; a
-//   run of one Epic stops with `blocked-tickets` then, as before). Every Epic of the queue is asked at the start
+//   run of one Epic stops with `blocked-tickets` then, as before), or that has no Ticket any more: `epic-finished`
+//   `no-tickets`, then its cycle's reason (worfy-polish ticket 317). Every Epic of the queue is asked at the start
 //   whether it runs elsewhere (one refusal, past which only "Start anyway" goes), and each later one again
 //   when it is reached: running elsewhere then, it ends with `epic-finished` `elsewhere`, unless the start
 //   went with "Start anyway", and the run goes on. A run of one Epic writes neither line, and run-started
@@ -217,7 +221,7 @@ import { isTaskEvent, type BackgroundTask } from '../../shared/agent/background-
 import { MAX_RETRIES } from '../../shared/agent/continue-plan'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
 import { turnFailureKind, type TurnFailure } from '../../shared/agent/turn-failure'
-import { resumableAfter, runCheckpoint, type RunCheckpoint } from '../../shared/autopilot/checkpoint'
+import { leavesCutOffWave, resumableAfter, runCheckpoint, type RunCheckpoint } from '../../shared/autopilot/checkpoint'
 import { budgetWindows, listsWindows, STORED_LIMITS_VENDOR, type VendorLimits } from '../../shared/autopilot/budget-window'
 import { autoApprovalChatLine, type Judged } from '../../shared/autopilot/auto-approval-summary'
 import { guardDenyFields, type GuardRefusal } from '../../shared/autopilot/guard-deny'
@@ -783,7 +787,7 @@ export const queueRefusals = {
 }
 
 /** What the state says of each Epic of the queue (AutopilotState.queue): its outcome, else running or next. */
-const QUEUE_STATUS: Record<Exclude<EpicFinish, 'removed'>, QueueEpicStatus> = { done: 'done', 'waits-owner': 'waits-owner', elsewhere: 'elsewhere' }
+const QUEUE_STATUS: Record<Exclude<EpicFinish, 'removed'>, QueueEpicStatus> = { done: 'done', 'waits-owner': 'waits-owner', elsewhere: 'elsewhere', 'no-tickets': 'no-tickets' }
 
 /** What the start of a run is refused with while another run of the Project goes on. */
 export const alreadyRunning = (epic: string): string => `Autopilot is already running in this Project (Epic ${epic}): stop it first`
@@ -895,6 +899,22 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 }
 
 /**
+ * The Tickets of the cut-off Wave of a continued Run that ends with `reason` before it sent a Wave: nobody works on them
+ * since the restart, so the next Run takes them, also after a graceful Stop (worfy-polish ticket 323). Its run-stopped
+ * names them, and checkpoint.ts gives them back by the same rule (leavesCutOffWave).
+ */
+function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
+  return run.continuedFrom !== null && run.cycle.wave === run.firstWave && reason !== null && leavesCutOffWave(reason) ? run.given : []
+}
+
+/** `tickets` of the run's `run-stopped`: those its stop names, else those of the cut-off Wave (cutOffWave); absent without any. */
+function stoppedTickets(run: Run, reason: AutopilotStopReason, named: readonly number[] | undefined): { tickets?: string[] } {
+  const left = cutOffWave(run, reason)
+  const tickets = named ?? (left.length === 0 ? undefined : left)
+  return tickets === undefined ? {} : { tickets: tickets.map(ticketNumber) }
+}
+
+/**
  * What a stopped run leaves resumable (AutopilotState.resumable): after a Force stop or a Session in
  * error the Tickets of the Wave it interrupted, in a run over named Tickets those of the last Force stop it did not take,
  * and in a run that sent no Wave the Tickets it was given; in number order.
@@ -902,8 +922,8 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 function resumableOf(run: Run): number[] {
   // A run that sent no Wave took none of the Tickets it was given: they stay resumable, whatever
   // ended it (a Stop during the wait for the Start window, worfy-resource-planner ticket 05). A continued Run counts
-  // its Waves on from the cut-off one's (worfy-continuity ticket 06).
-  const given = run.cycle.wave === run.firstWave ? run.given : []
+  // its Waves on from the cut-off one's (worfy-continuity ticket 06) and leaves what its run-stopped names.
+  const given = run.continuedFrom !== null ? cutOffWave(run, run.cycle.reason) : run.cycle.wave === run.firstWave ? run.given : []
   // A Ticket given back by Checked, include that no Wave carried is resumable; a marked one never (worfy-continuity ticket 07).
   const marked = new Set(run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket))
   return [...new Set([...given, ...run.interrupted, ...run.carried, ...(run.cycle.included ?? []), ...run.givenBack])].filter((num) => !marked.has(num)).sort((a, b) => a - b)
@@ -1011,6 +1031,8 @@ class Run {
   stopLine: Promise<void> | null = null
   /** A refused continuation on its way back to `cutOff` (Autopilot.cutOffAgain); null otherwise. */
   refused: Promise<void> | null = null
+  /** Its cycle when that refusal began: what a Stop, a Force stop or a Cancel during it ends the run from (endAsked); null otherwise. */
+  beforeRefusal: CycleState | null = null
   /** Set once `run-stopped`, `run-suspended` or `continue-refused` could not be written twice: the state's message says so (stopUnwrittenText). */
   stopUnwritten = false
   /** The run's retries after a temporary API error; null when the app gave no Auto-continue (AutopilotDeps.retry). */
@@ -1894,7 +1916,8 @@ export class Autopilot {
    * next Epic begins (beginEpic). Answers true when the run goes on, else the stop it ends with: `effect` as for one
    * Epic — the rule says stop, the workflow cannot be read, the last Epic is done — or `waits-owner` with the
    * owner's Tickets when the Epic it stays on waits only for the owner (ticket 21): the last of the queue, or one
-   * after which no Epic begins. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`.
+   * after which no Epic begins. A last Epic without Tickets (`no-tickets`) gets its `epic-finished` too, and the run
+   * stops with `effect`. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`.
    */
   private async moveOn(run: Run, effect: { reason: AutopilotStopReason; tickets?: number[] }): Promise<true | { reason: AutopilotStopReason; tickets?: number[] }> {
     if (run.stopRequested || run.rushed || this.quitting) return effect
@@ -1905,7 +1928,7 @@ export class Autopilot {
       console.warn(`[autopilot] ${run.projectId}: the queue stops: ${model}`)
       return effect
     }
-    const outcome = epicOutcome(effect.reason, model.tickets, run.epic)
+    const outcome = epicOutcome(effect.reason, model, run.epic)
     if (outcome.kind === 'stop') return effect
     // The last Epic done: the run stops with its cycle's reason, as before ticket 21.
     if (last && outcome.outcome === 'done') return effect
@@ -2071,6 +2094,7 @@ export class Autopilot {
     const run = this.runs.get(projectId)
     if (run === undefined) return this.state(projectId)
     run.requestStop()
+    this.endRefused(run)
     await run.enqueue(async () => {
       if (run.cycle.phase === 'stopped') return
       // Waiting for its Orchestrator, the run has nothing to finish: Stop cancels it (worfy-autopilot-queue ticket 07).
@@ -2184,6 +2208,7 @@ export class Autopilot {
     if (run === undefined) return this.state(projectId)
     // Before its step waits in the run's order: an end that waits for gh there goes on now.
     run.forceRequested = true
+    this.endRefused(run)
     run.rush()
     // A run that waits for its Orchestrator has not taken it: nothing of the person's is interrupted (worfy-autopilot-queue ticket 07).
     await run.enqueue(() => this.feed(run, { type: 'stop', reason: run.wait !== null ? 'start-cancelled' : 'user-force-stop' }))
@@ -2344,13 +2369,15 @@ export class Autopilot {
   /**
    * A Run stopped by a person whose end the restart cut off (worfy-polish ticket 315): it gets its `run-stopped` with
    * `reason`, and the state says it as at any stop. What the Wave left in work is a person's, as after every graceful
-   * Stop (ADR-0051). A journal that cannot be written leaves the Run cut off with the error: it does not go on by itself.
+   * Stop (ADR-0051), and no external call of it was looked for; but a Run that went on after an earlier restart and had
+   * sent no Wave since leaves the Tickets of its cut-off Wave to the next Run (cutOffWave), its marks in the journal. A journal that cannot be written leaves the Run cut off with the error: it does not go on by itself.
    */
   private async endStopped(projectId: string, cut: CutOffRun, reason: string): Promise<void> {
     try {
       const journal = await this.reopen(cut.checkpoint.run)
       // It was over with the app, maybe days ago: the Run history ends it at the last line before this one.
-      await journal.append({ kind: 'run-stopped', reason, cutAt: cut.events.at(-1)?.at }, cut.checkpoint.epic)
+      const { epic, inWork, noWaveSince } = cut.checkpoint
+      await journal.append({ kind: 'run-stopped', reason, ...(noWaveSince && inWork.length > 0 ? { tickets: [...inWork] } : {}), cutAt: cut.events.at(-1)?.at }, epic)
     } catch (error) {
       this.leaveCutOff(projectId, cut, `Autopilot was stopped before the restart, but its stop could not be written: ${messageOf(error)}`)
       return
@@ -2512,7 +2539,8 @@ export class Autopilot {
    * no end, so it reads as cut off since then, and Resume and Discard decide (worfy-polish ticket 287): a `run-stopped`
    * here would end for good what the refusal only puts off. `cut`: the Run as it was cut off; its journal has more lines
    * by now, so it is read again. Nothing when its Session or the quit has ended the run meanwhile; a quit from here on
-   * waits for it (suspendEnd).
+   * waits for it (suspendEnd). A person who stopped the run before the refusal is over has decided on it: it ends with
+   * the `run-stopped` of that click, and is not cut off (worfy-polish ticket 323).
    */
   private cutOffAgain(run: Run, cut: CutOffRun, message: string): Promise<void> {
     if (run.cycle.phase === 'stopped' || this.quitting) return Promise.resolve()
@@ -2522,13 +2550,18 @@ export class Autopilot {
 
   private async backToCutOff(run: Run, cut: CutOffRun, message: string): Promise<void> {
     const { projectId } = run
+    run.beforeRefusal = run.cycle
+    // Stopped while the checks that refuse it ran, the click's own step still behind them.
+    this.endRefused(run)
     // An event of its Session that still waits in the run's order writes no end.
     run.cycle = step(run.cycle, { type: 'stop', reason: 'start-refused' }).state
     this.leaveWait(run)
     await this.release(run, run.taken)
+    if (run.stopLine !== null) return this.refusedStopped(run)
     const cutAt = cut.checkpoint.cutOff ?? { after: 'crash' as const, at: new Date(run.startedAt).toISOString() }
     await this.write(run, { kind: 'continue-refused', after: cutAt.after, cutAt: cutAt.at, message: clipLastText(message) })
     const now = await this.lastRun(projectId)
+    if (run.stopLine !== null) return this.refusedStopped(run)
     run.stoppedAt = Date.now()
     run.done = true
     if (this.runs.get(projectId) === run) this.runs.delete(projectId)
@@ -2536,6 +2569,21 @@ export class Autopilot {
     // The time and the cause of the cut stay the restart's, also when the line could not be written.
     this.leaveCutOff(projectId, same ? { checkpoint: { ...now.checkpoint, cutOff: cut.checkpoint.cutOff }, events: now.events, message: null } : cut, run.stopUnwritten ? stopUnwrittenText(message) : message)
     run.finish()
+  }
+
+  /**
+   * The `run-stopped` of a person's click on a run whose continuation is being refused, at once: a crash before the
+   * refusal is over must not continue it. Once per run, the first click; nothing without a refusal or a click.
+   */
+  private endRefused(run: Run): void {
+    if (run.beforeRefusal === null || run.stopLine !== null || !this.asksToStop(run)) return
+    void this.endAsked(run)
+  }
+
+  /** The end of a run a person stopped during its refusal, once that line is written: over, as after any stop. */
+  private async refusedStopped(run: Run): Promise<void> {
+    await run.stopLine
+    this.over(run)
   }
 
   /**
@@ -2969,6 +3017,11 @@ export class Autopilot {
     // No give-back: the Orchestrator closed with every Session, and a start after the quit continues the run.
     await this.release(run, false)
     this.noteDuration(run, null)
+    this.over(run)
+  }
+
+  /** The run is over in this app: its last state is kept and published. */
+  private over(run: Run): void {
     run.stoppedAt = Date.now()
     run.done = true
     if (this.runs.get(run.projectId) === run) this.runs.delete(run.projectId)
@@ -2983,18 +3036,20 @@ export class Autopilot {
   }
 
   /**
-   * The `run-stopped` of a run a person stopped and the app's quit overtook (worfy-polish ticket 315): the reason its
+   * The `run-stopped` of a run a person stopped and the app's quit overtook (worfy-polish ticket 315), or the refusal of
+   * its continuation did (ticket 323, endRefused): the reason its
    * Stop would have ended it with, and after a Force stop the Tickets of the Wave; or the reason its cycle has already
    * stopped with, when the last reads of the end were still under way.
    */
   private endAsked(run: Run): Promise<void> {
-    const cycle = { ...run.cycle }
+    const cycle = { ...(run.beforeRefusal ?? run.cycle) }
     delete cycle.suspended
     const { state, effects } = step(cycle, { type: 'stop', reason: run.wait !== null ? 'start-cancelled' : run.forceRequested ? 'user-force-stop' : (run.cancelRequested ?? 'user-stop') })
     run.cycle = state
     const tickets = effects.find((effect) => effect.kind === 'stopped')?.tickets
     if (state.reason === 'user-force-stop') run.interrupted = tickets ?? []
-    return this.write(run, { kind: 'run-stopped', reason: state.reason ?? 'user-stop', ...(tickets === undefined ? {} : { tickets: tickets.map(ticketNumber) }), ...actualField(run) })
+    const reason = state.reason ?? 'user-stop'
+    return this.write(run, { kind: 'run-stopped', reason, ...stoppedTickets(run, reason, tickets), ...actualField(run) })
   }
 
   /**
@@ -4284,7 +4339,7 @@ export class Autopilot {
       kind: 'run-stopped',
       reason,
       ...(live.length > 0 ? { tasks: journalTasks(live) } : {}),
-      ...(tickets === undefined ? {} : { tickets: tickets.map(ticketNumber) }),
+      ...stoppedTickets(run, reason, tickets),
       ...(lastText === null ? {} : { lastText }),
       ...actualField(run),
       ...(reason === 'start-refused' && run.message !== null ? { message: clipLastText(run.message) } : {}),
@@ -4324,12 +4379,7 @@ export class Autopilot {
     }
     // A stopped run's state does not say a Wave goes unchecked.
     this.noteDuration(run, null)
-    run.stoppedAt = Date.now()
-    run.done = true
-    if (this.runs.get(run.projectId) === run) this.runs.delete(run.projectId)
-    this.last.set(run.projectId, this.snapshot(run))
-    this.publish(run.projectId)
-    run.finish()
+    this.over(run)
   }
 
   /**
