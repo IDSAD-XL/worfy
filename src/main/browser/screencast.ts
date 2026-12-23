@@ -18,7 +18,9 @@
 // connection, and a window reloaded here takes a new screen id, so neither the end of a client nor
 // the window's own cleanup tells main of every screen that went. A still page sends no frame, so each
 // screencast keeps its last one for a screen that begins to watch later (worfy-polish ticket 345): it is
-// sent once, and never after the page went to another document or the screencast stopped. A screencast that ended by itself
+// sent once, and not after the page went to another document or the screencast stopped. A frame counts for
+// the document the page is on when it comes: one of the earlier page that comes late, right after the
+// navigation, is kept and sent until the new page's first frame replaces it. A screencast that ended by itself
 // — the debugger detached (DevTools), an acknowledgement failed — or could not start is dropped and
 // started again on the next sync: a new page, a watch or its renewal.
 import type { CdpPage, ScreencastFrame, ScreencastOptions } from './cdp'
@@ -50,7 +52,7 @@ interface Stream {
   page: CdpPage
   /** The stop of the screencast once it started; null when it could not start. */
   stop: Promise<(() => Promise<void>) | null>
-  /** The last frame, and the document of the page it shows (CdpPage.documents); null before one came. */
+  /** The last frame, and the document the page was on when it came (CdpPage.documents); null before one came. */
   last: { frame: ScreencastFrame; document: number } | null
 }
 
@@ -104,7 +106,7 @@ export class Screencasts {
     return this.sync(projectId, nodeId)
   }
 
-  /** Sends `watcher` the last frame of the page as it is now, when none reached it since its watch began. */
+  /** Sends `watcher` the last frame that came for the document the page is on, when none reached it since its watch began. */
   private catchUp(key: string, projectId: string, nodeId: string, watcher: Watcher): void {
     const stream = this.streams.get(key)
     if (watcher.got || stream === undefined || stream.last === null || stream.last.document !== stream.page.documents()) return

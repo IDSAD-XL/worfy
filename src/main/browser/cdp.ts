@@ -90,6 +90,12 @@ export interface PagePicture {
 /** A call refused by the page or by a wall: its message is the tool's answer. */
 export class PageError extends Error {}
 
+/** One command to the page, or its load, did not end in time. */
+class PageTimeout extends PageError {}
+
+/** The address of a navigation neither answered nor failed in time: the page still loads it. */
+export class StillLoading extends PageError {}
+
 /** One frame of a page's screencast (worfy-browser ticket 07): a JPEG, base64, and the page's viewport in CSS pixels. */
 export interface ScreencastFrame {
   image: string
@@ -206,7 +212,7 @@ const textOf = (value: AxValue | undefined): string => (value === undefined || v
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new PageError(`${what} did not answer within ${ms / 1000} s`)), ms)
+    timer = setTimeout(() => reject(new PageTimeout(`${what} did not answer within ${ms / 1000} s.`)), ms)
   })
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
@@ -506,7 +512,9 @@ export class CdpPage {
   async navigate(url: string): Promise<PageOutcome & { error: string | null }> {
     let error: string | null = null
     const outcome = await this.settle(async () => {
-      const answer = await this.send('Page.navigate', { url })
+      const answer = await this.send('Page.navigate', { url }).catch((error: unknown) => {
+        throw error instanceof PageTimeout ? new StillLoading(`The address did not answer within ${COMMAND_MS / 1000} s, and the page is still loading.`) : error
+      })
       if (isRecord(answer) && typeof answer.errorText === 'string' && answer.errorText !== '') error = answer.errorText
     }, 50)
     return { ...outcome, error }
@@ -626,7 +634,8 @@ export class CdpPage {
     const text = [header, ...snapshotLines(nodes)].join('\n')
     if (text.length <= BROWSER_SNAPSHOT_MAX) return text
     const note = `\n… the page is longer than ${BROWSER_SNAPSHOT_MAX} characters; the rest is not shown.`
-    return text.slice(0, BROWSER_SNAPSHOT_MAX - note.length) + note
+    // The first half of a surrogate pair is not left alone at the cut.
+    return text.slice(0, BROWSER_SNAPSHOT_MAX - note.length).replace(/[\uD800-\uDBFF]$/, '') + note
   }
 
   /** The last console messages and page errors, oldest first. */

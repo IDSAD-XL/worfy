@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CdpContents, CdpDebugger } from '../../src/main/browser/cdp'
+import type { Client } from '../../src/main/clients'
 import { addClient } from '../../src/main/broadcast'
 import { createLinkIpc, LinkPeer, readOnlyRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import type { IpcResult } from '../../src/shared/ipc/channels'
@@ -738,6 +739,59 @@ describe('a screen that begins to watch a page others watch already (worfy-polis
     await watch(second, 's2')
     expect(count(next, 'Page.startScreencast')).toBe(2)
     expect(images(second)).toEqual(['/9j/new-page'])
+  })
+
+  describe('over a connection of its own', () => {
+    let casts: InstanceType<typeof screencast.Screencasts>
+    let failing: boolean
+    let sent: string[]
+    const client = (id: string): Client => ({ id, send: () => undefined, isDestroyed: () => false, once: () => undefined })
+    const a = client('link:a')
+    const b = client('link:b')
+    beforeEach(() => {
+      failing = false
+      sent = []
+      casts = new screencast.Screencasts({
+        pageOf: (projectId, nodeId) => live.liveBrowsers().page(projectId, nodeId),
+        onPage: () => () => undefined,
+        send: (to, _projectId, _nodeId, frame) => {
+          if (failing) throw new Error('the connection is full')
+          sent.push(`${String(to.id)} ${frame.image}`)
+        },
+      })
+    })
+    afterEach(async () => {
+      for (const each of [a, b]) await casts.watch(each, 's', PROJECT, NODE, false)
+      casts.stop()
+    })
+    const on = (of: Client) => casts.watch(of, 's', PROJECT, NODE, true)
+
+    it('a screen that stops watching before the last frame was sent to it gets none', async () => {
+      await on(a)
+      page.frame('/9j/one', 1)
+      const begins = on(b)
+      const ends = casts.watch(b, 's', PROJECT, NODE, false)
+      await Promise.all([begins, ends])
+      expect(sent).toEqual(['link:a /9j/one'])
+    })
+
+    it('a frame that could not be sent comes with the next renewal, and once', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      await on(a)
+      failing = true
+      page.frame('/9j/lost', 1)
+      // The last frame, sent to a screen that begins to watch, is lost the same way.
+      await on(b)
+      expect(sent).toEqual([])
+      expect(warn).toHaveBeenCalledTimes(2)
+      failing = false
+      await on(a)
+      await on(b)
+      await on(a)
+      await on(b)
+      expect(sent).toEqual(['link:a /9j/lost', 'link:b /9j/lost'])
+      warn.mockRestore()
+    })
   })
 })
 

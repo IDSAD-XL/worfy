@@ -151,10 +151,17 @@ logs start at the Session's first call on a page, and a woken or moved page star
 seconds for a window to draw the page. A click or a typing waits 300 ms for a navigation it may have started. A load is
 waited for at most 20 seconds, and one command to the page gets 20 seconds.
 
-**A `browser_open` that fails.** While no page of a site has loaded in the new Browser, for example because the address
-does not answer, the Browser leaves the Canvas, its Live place is free at once, and the answer says that no Browser was
-opened. Once a page loaded, the Browser stays, and the answer names it and points to `browser_navigate`. A new Browser the
-user took over or locked meanwhile stays too.
+**A `browser_open` that fails.** What becomes of the new Browser depends on how far it got:
+
+- The attempt ended with an error and no page of a site, for example because the address refused the connection, or no
+  window drew the page in time: the Browser leaves the Canvas, its Live place is free at once, and the answer says that no
+  Browser was opened.
+- The address has not answered within 20 seconds and the page is still loading: the Browser stays and keeps its Live
+  place. The answer names it and says to look again later with `browser_read` or `browser_screenshot`.
+- A page of a site loaded, and the call failed after that: the Browser stays, and the answer names it and points to
+  `browser_navigate`. A refusal over an expired sign-in in Autopilot carries no such advice.
+- The user took it over, locked it or marked it Keep meanwhile: it stays. After a takeover the answer says to wait until
+  the user gives it back.
 
 **Origins.** A Session stays on the origins of the Browser's profile, matched whole: another port of localhost is
 another site.
@@ -219,7 +226,8 @@ to the window worked in most recently, otherwise to the one that has shown the P
 
 Frames are JPEGs of quality 60, at most 1280 × 1280 and at most one per 100 ms, sent only while a screen watches. A page
 that does not change sends no new frame, so main keeps the last one while a screen watches and sends it to each screen
-that begins to watch. A frame from before the page went to another document is not sent this way. The copy of a frame
+that begins to watch. A frame that came before the page went to another document is not sent this way; one of the earlier
+page that comes late, just after the navigation, may be, until the new page's first frame. The copy of a frame
 in a Focus mode tile watches on its own, beside the one on the Canvas.
 
 On macOS, ⌘A, ⌘C, ⌘V, ⌘X, ⌘Z and ⌘⇧Z from the frames go with their editing command, because Chromium runs them from
