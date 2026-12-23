@@ -1417,11 +1417,11 @@ export class Session {
   /** One event of the agent: a sign of life; the Session's state follows it, and its subscribers get it. */
   private onEvent(event: AgentEvent): void {
     this.signOfLife(event)
-    // The turn of what was given has begun, or ended before it could: the agent has the message.
-    if ((event.type === 'init' || event.type === 'result') && this.run !== null) {
-      this.run.given = []
-      this.masker?.turnBegan(this.maskingId())
-    }
+    // The turn of what was given has begun, or the agent answered without one: it does not come back to the queue.
+    if ((event.type === 'init' || event.type === 'result') && this.run !== null) this.run.given = []
+    if (event.type === 'init') this.masker?.turnBegan(this.maskingId())
+    // Without an `init` before it the agent refused the message (Codex, turn/start), and its model never saw it.
+    if (event.type === 'result') this.masker?.turnNeverBegan()
     switch (event.type) {
       case 'alive':
         // Taken in by signOfLife; shown nowhere.

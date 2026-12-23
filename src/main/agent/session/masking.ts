@@ -16,7 +16,7 @@
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session with a table has had it, unless the table
 //   says it is due (MaskingStore.lineDue): a fork's, or one a paste or a history read filled before any such message.
-//   The line counts as given once the turn of its message began: an agent that stopped before may not have taken it.
+//   The line counts as given once the turn of its message began: an agent that stopped before, or refused the message, may not have taken it.
 //   The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
 //   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
@@ -651,7 +651,7 @@ export class SessionMasker {
     if (id !== null) this.noteLineGiven(id)
   }
 
-  /** The process went before a turn of the messages it was given began: a line sent with one is due again. */
+  /** The process went, or gave a result, and no turn of the messages it was given began: a line sent with one is due again. */
   turnNeverBegan(): void {
     if (this.line === 'sent') this.line = 'due'
   }

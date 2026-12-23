@@ -53,6 +53,10 @@ const SCRIPT = 'masking-three-turns'
 const CODEX_RESUMED = 'masking-resume'
 /** The process takes the first message and dies before a turn begins, on either fake. */
 const UNBEGUN = 'masking-unbegun'
+/** The process begins the turn of the first message and dies in it, on either fake. */
+const DIED_IN_TURN = 'masking-died-in-turn'
+/** The fake app-server refuses the first turn/start and lives on. */
+const REFUSED = 'masking-refused'
 const ANSWER_MS = ms(10_000)
 
 /** A GitHub token of the right shape, made up and put together here. */
@@ -109,19 +113,26 @@ function codexTurnTexts(log: string): string[] {
 
 /**
  * One Session of `vendor` in the Project, on its real driver over its fake; `masking` read at each message. A second one
- * with `resume` stands for a restart of worfy: a new registry and a new store over the same file. UNBEGUN is the script of
- * its first process alone: the next one plays SCRIPT.
+ * with `resume` stands for a restart of worfy: a new registry and a new store over the same file. UNBEGUN and
+ * DIED_IN_TURN are the script of its first process alone: the next one plays SCRIPT, or the resumed thread on Codex.
  */
 function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCRIPT, resume?: string) {
   const store = new MaskingStore(join(scratch, 'data', 'masking', 'store.json'))
   const copiesDir = join(scratch, 'data', 'attachments', 'masked')
   const claudeTexts: string[] = []
   let claudeStarts = 0
+  const dies = script === UNBEGUN || script === DIED_IN_TURN
+  /** The script of the next app-server: until it got a message, a dying one's is its first. */
+  const codexScript = (): string => {
+    if (dies && codexTurnTexts(log).length === codexBefore) return script
+    if (resume !== undefined || script === DIED_IN_TURN) return CODEX_RESUMED
+    return script === REFUSED ? REFUSED : SCRIPT
+  }
   const permissions: unknown[] = []
   const claude = claudeSessions(
     fakeQueryFactory({
       scriptsDir: AGENT_SCRIPTS,
-      script: () => (script === UNBEGUN && claudeStarts++ > 0 ? SCRIPT : script),
+      script: () => (dies && claudeStarts++ > 0 ? SCRIPT : script),
       record: (call) => {
         if (call.kind === 'message') claudeTexts.push(call.text)
         if (call.kind === 'permission') permissions.push(call.result)
@@ -135,7 +146,7 @@ function harness(vendor: VendorId, masking: MaskingSettings | null, script = SCR
       runtime: { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch },
       appPath: REPO_ROOT,
       clientVersion: '9.9.9',
-      env: { ...process.env, WORFY_CODEX_SCRIPT: script === UNBEGUN && codexTurnTexts(log).length === codexBefore ? UNBEGUN : resume === undefined ? SCRIPT : CODEX_RESUMED, WORFY_CODEX_LOG: log },
+      env: { ...process.env, WORFY_CODEX_SCRIPT: codexScript(), WORFY_CODEX_LOG: log },
       spawnProcess: (_file: string, args: readonly string[], spawnOptions: SpawnOptions): ChildProcess => {
         const child = spawn(scriptNode(), args, spawnOptions)
         children.push(child)
@@ -572,6 +583,43 @@ describe.each(['claude', 'codex'] as const)('the line for the model after a rest
     expect(h.sent()).toEqual([withLine, withLine, `and again ${MASKED_KEY}`])
     expect(h.store.lineDue({ vendor, id: h.session.sdkId! })).toBe(false)
   })
+
+  it('the agent dies in the turn of the message with the line: the next message has no second one', async () => {
+    const h = harness(vendor, SECRETS, DIED_IN_TURN)
+    h.session.send(`deploy with ${KEY}`)
+    await vi.waitFor(() => expect(h.session.state).toBe('error'), { timeout: ANSWER_MS })
+    expect(h.session.queued().items).toEqual([])
+    expect(h.store.lineDue({ vendor, id: h.session.sdkId! })).toBe(false)
+    await h.turn(() => h.session.send(`and again ${KEY}`))
+    expect(h.sent()).toEqual([`deploy with ${MASKED_KEY}\n\n${MODEL_LINE}`, `and again ${MASKED_KEY}`])
+  })
+
+  it('a paste between the message with the line and the start of its turn, then a restart: the line is still due', async () => {
+    const before = harness(vendor, SECRETS)
+    await before.turn(() => before.session.send('hello, nothing hidden here'))
+    before.session.send(`deploy with ${KEY}`)
+    // The line went with the message, and no event of the agent was read since.
+    expect(field(before).masker.preview(MASKED_KEY, field(before).id)).toBe(MASKED_KEY)
+    expect(field(before).masker.paste(NPM_KEY, field(before).id)).toBe('‹API_KEY_2›')
+
+    const h = again(closed(before))
+    expect(field(h).masker.preview('ask ‹API_KEY_2›', field(h).id)).toBe(`ask ‹API_KEY_2›\n\n${MODEL_LINE}`)
+  })
+})
+
+it('Codex refuses the turn of the message with the line and lives on: the same message sent again has the line, the next one not (worfy-polish ticket 306)', async () => {
+  const h = harness('codex', SECRETS, REFUSED)
+  const due = (): boolean => h.store.lineDue({ vendor: 'codex', id: h.session.sdkId ?? h.session.id })
+  await h.turn(() => h.session.send(`deploy with ${KEY}`))
+  expect(h.events.filter((event) => event.type === 'result')).toMatchObject([{ isError: true, error: expect.stringContaining('Input exceeds the maximum length') }])
+  expect(h.events.some((event) => event.type === 'init')).toBe(false)
+  expect(due()).toBe(true)
+
+  await h.turn(() => h.session.send(`deploy with ${KEY}`))
+  expect(due()).toBe(false)
+  await h.turn(() => h.session.send(`and again ${KEY}`))
+  const withLine = `deploy with ${MASKED_KEY}\n\n${MODEL_LINE}`
+  expect(h.sent()).toEqual([withLine, withLine, `and again ${MASKED_KEY}`])
 })
 
 describe.each(['claude', 'codex'] as const)('Autopilot with Masking on %s', (vendor) => {
