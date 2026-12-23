@@ -1,7 +1,8 @@
 # 341 — Неактивный Accept у Schedule выглядит активным и молчит
 
 Type: task
-Status: claimed 2026-12-23T16:20Z
+Status: done 2026-12-23T17:42Z
+PR: #3334
 Branch: worfy-polish/341
 Blocked by: —
 Source: владелец, 2026-12-23: «почему ничего не происходит на accept?»; причина найдена чтением кода на 5037a4f52
@@ -34,6 +35,7 @@ Assistant предложил Schedule, который нельзя принят�
   - evidence: test-run pass · `python3 mutants.py` 17 mutants, each run of the tests exit 1 · mac - · e179d051cff07029d5dfa553149e4acdc98c79d9
   - evidence: commit pass · worfy-polish/341: an inactive Accept of a Schedule looks inactive and says why · - - · dcd9d95c2
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3329 · - - · 29732502514afa727cc7a442324ee8999b540c86
 
 ## Где в коде
 

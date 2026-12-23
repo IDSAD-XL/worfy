@@ -1,7 +1,8 @@
 # 334 — Имя Integration-а совпало с сервером самого Claude Code: разрешение ведёт к другому аккаунту
 
 Type: task
-Status: claimed 2026-12-23T16:23Z
+Status: done 2026-12-23T17:42Z
+PR: #3334
 Branch: worfy-polish/334
 Blocked by: 329
 Source: review PR #3322 (тикеты 329–331), 2026-12-23; воспроизведено probe-ом reviewer-а на stub-ах
@@ -41,6 +42,7 @@ Claude Code есть свой сервер `jira`. Человек нажимае
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 20aaabbba2aab9c41b01833f1f9d71fe783f58df
   - evidence: test-run pass · `python3 mutants3.py` 3 more mutants, each run of the tests exit 1 · mac - · c31899be09040c65f582d28861ae8c97d12e6c24
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3328 · - - · 29732502514afa727cc7a442324ee8999b540c86
 
 ## Где в коде
 

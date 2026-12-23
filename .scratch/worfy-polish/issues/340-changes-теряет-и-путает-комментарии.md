@@ -1,7 +1,8 @@
 # 340 — Changes теряет набранный текст и пишет комментарию чужой commit
 
 Type: task
-Status: claimed 2026-12-23T16:21Z
+Status: done 2026-12-23T17:42Z
+PR: #3334
 Branch: worfy-polish/340
 Blocked by: —
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красными test-ами
@@ -39,6 +40,7 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
   - evidence: test-run pass · `python3 mutate.py` 33 mutants, each run of the tests exit 1; docs/features/changes.md in the same commit · mac - · d05aeeb600e88fbcfb67c77c8291e127e1e73eed
   - evidence: test-run pass · `python3 mutate.py` 54 mutants, each run of the tests exit 1; docs/features/changes.md in the same commit · mac - · 2d12f9f61142e861cda96b960c6c33a9b266aa56
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3330 · - - · 29732502514afa727cc7a442324ee8999b540c86
 
 ## Где в коде
 

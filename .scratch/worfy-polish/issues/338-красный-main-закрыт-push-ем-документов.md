@@ -1,7 +1,8 @@
 # 338 — Красный main показан зелёным после push-а одних документов
 
 Type: task
-Status: claimed 2026-12-23T16:21Z
+Status: done 2026-12-23T17:42Z
+PR: #3334
 Branch: worfy-polish/338
 Blocked by: —
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красным test-ом
@@ -28,6 +29,7 @@ SKIPPED, `ci-ok` зелёный. `src/main/github/main-ci.ts` считает SKI
 - [ ] Страница в `docs/features/` о проверке main обновлена. Mutant-ы красные.
   - evidence: test-run pass · `python3 mut.py` 12 mutants of `main-ci.ts`, each run of the tests exit 1 · mac - · f80111cf99df9c6746e3cf10db87a620111254fc
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3331 · - - · 29732502514afa727cc7a442324ee8999b540c86
 
 ## Где в коде
 
