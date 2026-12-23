@@ -7,9 +7,10 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { historyMaskers, MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
+import { FileSecretStore } from '../../src/main/link/secrets'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
@@ -229,6 +230,58 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the line for the model of a Sess
   })
 })
 
+describe('the table a Session takes over from the last one of its Node (worfy-polish ticket 308)', () => {
+  const NODE = { projectId: 'demo-0000000d', nodeId: 'node-1' }
+  const CLARA = 'clara.made-up@example.net'
+  const on = (store: MaskingStore, resume?: string): SessionMasker =>
+    new SessionMasker({ settings: () => ({ level: 'secretsContacts' }), store, copiesDir: join(root, 'masked') }, 'claude', '/projects/demo', resume, NODE)
+
+  it('is taken over by a resumed one too, whose own values and placeholders stay as its history has them', () => {
+    const store = new MaskingStore(maskingFile(root))
+    on(store).paste(EMAIL, 'first')
+    // The next one took the table over, and masked two more; then the first goes on, its history read meanwhile.
+    expect(on(store).paste(`${OTHER_EMAIL} ${CLARA}`, 'second')).toBe('‹EMAIL_2› ‹EMAIL_3›')
+    const table = store.table({ vendor: 'claude', id: 'first' })
+    table.placeholderFor('EMAIL', CLARA)
+    store.saveTable({ vendor: 'claude', id: 'first' }, table)
+    const again = on(store, 'first')
+    again.started('first')
+    expect(store.table({ vendor: 'claude', id: 'first' }).snapshot().values).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': CLARA, '‹EMAIL_3›': CLARA })
+    expect(again.paste(`${CLARA} ${EMAIL} ${OTHER_EMAIL}`, 'first')).toBe('‹EMAIL_2› ‹EMAIL_1› ‹EMAIL_4›')
+  })
+
+  it('holds the foreign placeholders too: no value takes their number', () => {
+    const store = new MaskingStore(maskingFile(root))
+    expect(on(store).paste(`see ‹EMAIL_1› and ${EMAIL}`, 'first')).toBe('see ‹EMAIL_1› and ‹EMAIL_2›')
+    expect(on(store).paste(OTHER_EMAIL, 'second')).toBe('‹EMAIL_3›')
+  })
+
+  it('a disk that refuses the write: the values are right all the same, and are saved once it takes them', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const secrets = new FileSecretStore(maskingFile(root), 'masking')
+    const store = new MaskingStore(maskingFile(root), { secrets })
+    on(store).paste(EMAIL, 'first')
+    const set = secrets.set.bind(secrets)
+    secrets.set = (key, value) => {
+      if (key.startsWith('table:')) throw new Error('ENOSPC')
+      set(key, value)
+    }
+    const next = on(store)
+    next.started('second')
+    expect(next.values('second')).toEqual({ '‹EMAIL_1›': EMAIL })
+    expect(next.message('nothing hidden here', [], 'second').text).toBe('nothing hidden here')
+    // The Node still names the Session whose table is on the disk.
+    expect(store.sessionOfNode(NODE)).toEqual({ vendor: 'claude', id: 'first' })
+    secrets.set = set
+    expect(next.paste(OTHER_EMAIL, 'second')).toBe('‹EMAIL_2›')
+    expect(next.values('second')).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
+    expect(new MaskingStore(maskingFile(root)).table({ vendor: 'claude', id: 'second' }).snapshot().values).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
+    expect(new MaskingStore(maskingFile(root)).sessionOfNode(NODE)).toEqual({ vendor: 'claude', id: 'second' })
+    expect(JSON.stringify(warned.mock.calls)).not.toContain('made-up')
+    warned.mockRestore()
+  })
+})
+
 describe('the own word list of a Project', () => {
   it('is kept in the same file, read after a restart, and never reaches worfy’s settings', () => {
     const data = join(root, 'data')
@@ -402,5 +455,37 @@ describe('a table goes with the history of its Session', () => {
     expect(sha(maskingFile(data))).toBe(before)
     expect(new MaskingStore(maskingFile(data)).table(fresh).valueOf('‹EMAIL_1›')).toBe(EMAIL)
     expect(failing.table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBe(`${CODEX_SESSION.id}@example.com`)
+  })
+
+  it('keeps the table of the last Session of a Node that may have a draft, whatever its history; a former one goes', async () => {
+    const node = (nodeId: string) => ({ projectId: 'demo-0000000d', nodeId })
+    const file = maskingFile(join(root, 'data'))
+    const of = (id: string): MaskedSession => ({ vendor: 'claude', id })
+    const store = storeWith([of('former'), of('kept'), of('gone'), of('unknown')])
+    store.noteNode(node('a'), of('former'))
+    store.noteNode(node('a'), of('kept'))
+    store.noteNode(node('b'), of('gone'))
+    store.noteNode(node('c'), of('unknown'))
+    const dropped = await store.pruneWithoutHistory(
+      () => Promise.resolve(false),
+      ({ nodeId }) => {
+        if (nodeId === 'c') throw new Error('No Project with id demo-0000000d')
+        return nodeId === 'a'
+      },
+    )
+    expect(dropped).toEqual([of('former'), of('gone')])
+    const secrets = z.object({ secrets: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(file, 'utf8'))).secrets
+    expect(Object.keys(secrets).sort()).toEqual(['node:demo-0000000d/a', 'node:demo-0000000d/c', 'table:claude:kept', 'table:claude:unknown'])
+  })
+
+  it('keeps the table of a Session that came to a Node while its history was looked for', async () => {
+    const store = storeWith([CLAUDE_SESSION])
+    const dropped = await store.pruneWithoutHistory(async () => {
+      await Promise.resolve()
+      store.noteNode({ projectId: 'demo-0000000d', nodeId: 'a' }, CLAUDE_SESSION)
+      return false
+    })
+    expect(dropped).toEqual([])
+    expect(store.table(CLAUDE_SESSION).valueOf('‹EMAIL_1›')).toBe(`${CLAUDE_SESSION.id}@example.com`)
   })
 })

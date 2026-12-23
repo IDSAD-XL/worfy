@@ -445,7 +445,8 @@ the driver would get it, the line for the model included. A click inside a place
 gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
 got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
-a Session with another table (a fresh relaunch) opens nothing. "Always mask" puts the value on the
+the next Session of the Node opens the same value there: that Session took the table over ([Masking](masking.md), "The next
+Session of a Node"). Where the placeholder stands for another value, or for none, it opens nothing. "Always mask" puts the value on the
 Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
 placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
 ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no

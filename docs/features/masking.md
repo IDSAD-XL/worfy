@@ -75,6 +75,17 @@ it. When the table cannot be read or saved, the fork is refused with
 A table file set aside as damaged (below, "A damaged table file") holds no table any more: the fork then goes on
 without one, like its source.
 
+**The next Session of a Node.** The draft of an input field, and a queue handed over, stay with the Node when another
+Session comes to it: "New Orchestrator Session", the new Session of a later Wave, one that starts over because the saved
+conversation is gone or is on another Vendor or account, and a Session that had no turn before worfy restarted. So the
+new Session starts with the whole table of the last one there. A placeholder of the draft or the queue keeps its value,
+in the field, in the chat and for «Send as is», and a new value gets a number of its own; the two tables then go apart.
+worfy does this for every such Session, as the draft is known to the window only: after `‹EMAIL_1›` in the last Session
+the first email of the new one is `‹EMAIL_2›`, draft or no draft. The model gets nothing of the table: only a placeholder
+that stands in a message. When Autopilot gives the Orchestrator back to a conversation from before, that one takes over
+what was masked meanwhile too; a number it has already keeps its own value. A new Node, a scheduled run and a Session of
+another Project start with an empty table.
+
 **What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
 message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
 masked whole, and a key or a card number in the name of the slash command is masked all the same.
@@ -88,10 +99,11 @@ end of the message, or ending a message with no placeholder and no attached file
 answer to a question never carries the line.
 
 A resumed Session does not get the line again. It gets it when its table was filled before any message with a
-placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, or a Linked
-machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
+placeholder went to the model: worfy restarted between a paste or «Mask» on a selection and the message, the table came
+from the Node's last Session, or a Linked machine read the history of a Session that ran without Masking. Then its next message with a placeholder ends with the
 line, once. The same when the agent stopped before it began the turn of the message with the line: that message is back
-in the queue, and has the line when it is sent again.
+in the queue, and has the line when it is sent again. A queued message handed to the Node's next Session, or kept by a
+restart, counts as one with a placeholder also when only its attached file was masked.
 A message that Codex refused to start a turn for does not count either: the next one with a placeholder has the line.
 A table saved by a version of worfy that did not note this counts as one whose line was given.
 
@@ -193,7 +205,11 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
   Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
-  saved anew and goes with the transcript of the fork, not with that of its source.
+  saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
+  Node stays without a transcript as well, while the Node is on the Canvas: a draft there may need it. As each new Session
+  takes the table over, a value masked on the Orchestrator's Node stays on this Machine as long as the Project does. Once
+  the Node is deleted or archived, which drops its drafts, the first rule holds again. A Project taken off the list
+  keeps such tables, for when it comes back.
 - **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
   changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
   connected before the default changed gets it with nothing rewritten on disk.
@@ -217,6 +233,7 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
+| The table of a Node's next Session, and which Session was the last | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
 | The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
 | The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
@@ -228,6 +245,7 @@ Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test
 detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
+the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;
 the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
