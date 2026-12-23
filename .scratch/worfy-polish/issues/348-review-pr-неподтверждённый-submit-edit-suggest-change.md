@@ -34,15 +34,15 @@ Source: чтение `src/renderer/pr-review/` и `src/main/github/pr-review-*.t
 
 ## Готово, когда
 
-- [ ] Test: Submit без подтверждения и закрытый диалог: полоса и Discard говорят о возможном review на GitHub; снова открытый диалог держит вид review.
+- [x] Test: Submit без подтверждения и закрытый диалог: полоса и Discard говорят о возможном review на GitHub; снова открытый диалог держит вид review.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/finish-review-dialog.test.tsx` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
-- [ ] Test: удаление комментариев до и после того, что открыт в Edit, текста не теряет; при одинаковых текстах Save меняет свой комментарий.
+- [x] Test: удаление комментариев до и после того, что открыт в Edit, текста не теряет; при одинаковых текстах Save меняет свой комментарий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx test/unit/pr-review-draft-format.test.ts` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
-- [ ] Test: `suggestion` вокруг строк с fence разбирается целиком; без fence блок прежний.
+- [x] Test: `suggestion` вокруг строк с fence разбирается целиком; без fence блок прежний.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/review-comments.test.tsx` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
-- [ ] Test: незаписанная отметка `submitting` оставляет черновик и все его комментарии как были.
+- [x] Test: незаписанная отметка `submitting` оставляет черновик и все его комментарии как были.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-review-submit.test.ts test/contract/pr-review-draft.test.ts` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
-- [ ] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
+- [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · ef885c629391ef35ce018f8553d60e812a8a0e7e
 - [ ] CI PR-а зелёный.
 
