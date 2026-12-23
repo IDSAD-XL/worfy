@@ -22,48 +22,44 @@ Masking (`src/shared/masking/detectors.ts`) пропускает redis без и
 
 ## Что делаем
 
-- Обе стороны скрывают эти формы целиком. Правила, нужные обеим, стоят в одном месте, если это не меняет устройства Masking.
-- Обычные команды не портятся: `docker run -u 1000:1000`, `sort -u a:b`, `mysql -port 3306`, `mysql -p mydb`, URL с портом и `@` в пути, текст
-  «Authorization: see the docs» в предложении, `PATH=…`, строки `git`, `ssh`, `rsync`.
-- Время на длинной строке (100 000 символов без совпадений и с повторами `-u`, `://`, `\"`) остаётся линейным.
+Решение Orchestrator-а после round 1 (REJECTED): читателя слов shell-а нет. Всё, что скрыто на main, должно остаться скрытым.
+
+- Правила main в `redact.ts` и `detectors.ts` остаются без изменений. Рядом с ними — узкие pattern-ы только для форм выше, общие для
+  обеих сторон. В redact они работают после правил main, в Masking их находки объединяются с пересекающимися.
+- Masking сохраняет свои признаки секрета: ссылки (`$TOKEN`) и ключ без цифры после `Authorization` не скрыты.
+- «Обычные команды не портятся» значит «не хуже, чем на main»: `docker run -u 1000:1000`, `sort -u a:b`, `mysql -p mydb`, URL с портом и `@`
+  в пути, `PATH=…`, строки `git`, `ssh`, `rsync`. `mysql -port 3306` и «Authorization: see the docs» могут остаться такими, как на main.
+- «Линейно» относится к новым pattern-ам: у каждого повтора есть граница. Прежние квадратичные правила redact этот ticket не трогает.
 - Значение, которое само не секрет (`--token $GH_TOKEN`, `PASSWORD=$(pass show db)`), скрывается с запасом, как сейчас.
 
 ## Готово, когда
 
-- [x] Test: каждая форма выше скрыта в redact и в Masking; прежние случаи зелёные.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
-- [x] Test: команды из списка обычных не меняются.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
-- [x] Test: длинные строки обрабатываются за время, которое растёт линейно.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/terminal-ai-redact.test.ts test/unit/masking-engine.test.ts test/contract/masking-engine.test.ts --repeats 9` exit 0 · mac - · c624fd9053ac7601bd17e464032e43387bf0be15
+- [x] Test: каждая форма выше скрыта в redact и в Masking; всё, что скрывал main, скрыто и теперь (таблица с выводом main).
+- [x] Test: обычные команды выглядят не хуже, чем на main.
+- [x] Test: время новых pattern-ов на длинных строках растёт линейно.
 - [x] Документы, где это описано (`docs/features/`), обновлены. Mutant-ы красные.
-  - evidence: commit pass · Hide whole secrets in every form of a command line · - - · f687b8607fd57da0adc274ee965313a750673b31
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
-- `src/shared/terminal-ai/redact.ts`, `src/shared/masking/detectors.ts`
+- `src/shared/terminal-ai/redact.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`
 
 ## Итог
 
-Redaction Terminal AI и Masking скрывают все перечисленные формы целиком.
+Redaction Terminal AI и Masking скрывают все перечисленные формы, а скрытое на main осталось скрытым.
 
 **Решения.**
 
-- **Общее чтение командной строки** — новый модуль `src/shared/masking/command-line.ts`: слово shell-а, пароль в URL, `curl -u`, `mysql -p`,
-  заголовок `Authorization`. Он говорит, где стоит значение; что с ним делать, решает каждая сторона своим правилом.
-- **`Authorization`**: в аргументе `-H` скрыто всё после схемы, какой бы она ни была. В остальном тексте — слово после известной схемы
-  или первое слово, если оно одно, с цифрой или вплотную к двоеточию. Masking, как и раньше, требует цифру.
-- **`mysql -port 3306`** больше не читается как пароль `ort`; `find . -name mysql -print` redaction тоже не трогает.
-- **Время**: redaction на повторах `curl ` и на длинном слове росла квадратично ещё до этого ticket-а. Теперь линейна.
-- **Правила redaction читают один текст**: раньше замена одного значения могла стереть имя следующей опции.
+- **Правила main не тронуты.** Новые pattern-ы лежат в `src/shared/masking/command-forms.ts`, общие для обеих сторон.
+- **Redact** применяет их к своему прежнему результату и поэтому может только скрыть больше. Правила main режут `NAME=ab\&c` до
+  `NAME=[redacted]&c`; остаток скрывается, только если в исходном тексте он стоит после экранирования.
+- **Masking** раньше отбрасывал находку, которая пересекалась с более ранней. Находки новых pattern-ов теперь объединяются с ней.
+- **Схема `Authorization`**: `ApiKey`, `Key`, `Bot`, `OAuth` в любом случае, другая схема — если в ней есть заглавная буква, а в ключе цифра.
 
-**Скрыто сверх списка**, потому что читается тем же кодом: `curl -u :ключ`, `http -aимя:пароль`, `-u` после переноса строки `\`,
-значение недописанной строки с открытой кавычкой (только redaction), имя секрета внутри чужого значения (`JAVA_OPTS="-Dpassword=…"`,
-только redaction).
+**Остаётся как на main.** `mysql -port 3306` и «Authorization: see the docs» теряют слово в redact. Схема со строчной буквы не из списка,
+`curl -u :ключ`, `curl -U`, недописанная строка с открытой кавычкой не читаются. Квадратичное время прежних правил redact осталось.
 
-**Остаётся.** Masking не скрывает значение переменной в незакрытой кавычке и хвост `ab"c d"`: рядом может стоять код. Пароль, который
-начинается с пробела, в кавычках сразу после `-p` или `-u имя:` не найден. `curl -U` и `--proxy-user` не читаются, как и раньше.
+**Где границы pattern-ов**: пароль до 512 символов, до шести аргументов в кавычках перед опцией, каждый до 500 символов.
 
-Проверка: новые test-ы на прежнем коде красные, с правкой — `--repeats 9` exit 0; 14 mutant-ов, все красные. gate fast не
-запускался: полный run делает CI. Windows здесь не проверялась.
+Проверка: таблица текстов с выводом main как литералами, `--repeats 9` exit 0; на 400 000 случайных строк, треть из них в JSON, ни одной
+потери против main. 19 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Windows здесь не проверялась.

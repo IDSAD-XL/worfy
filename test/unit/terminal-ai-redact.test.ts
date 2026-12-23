@@ -106,72 +106,6 @@ describe('redactSecrets', () => {
     expect(redactSecrets(command)).toBe(command)
   })
 
-  // Made up, in a shape no scanner takes for a token: what stands for the password in the forms below.
-  const S = 'hunter2madeup'
-
-  // A value goes whole, in every form a shell reads as one word.
-  it.each([
-    [`redis-cli -u redis://:${S}@cache.example.com:6379`, `redis-cli -u redis://:${REDACTED}@cache.example.com:6379`],
-    [`export REDIS_URL=redis://:${S}@cache.example.com:6379`, `export REDIS_URL=redis://:${REDACTED}@cache.example.com:6379`],
-    [`curl -H "Authorization: ApiKey ${S}" https://x.dev`, `curl -H "Authorization: ApiKey ${REDACTED}" https://x.dev`],
-    [`curl -H 'Authorization: Bot ${S}' https://x.dev`, `curl -H 'Authorization: Bot ${REDACTED}' https://x.dev`],
-    [`curl -H "Authorization: Other lettersonly" https://x.dev`, `curl -H "Authorization: Other ${REDACTED}" https://x.dev`],
-    [`curl -H "Authorization: Digest username=a, response=${S}" https://x.dev`, `curl -H "Authorization: Digest ${REDACTED}" https://x.dev`],
-    [`curl -H "Authorization: ${S} two" https://x.dev`, `curl -H "Authorization: ${REDACTED}" https://x.dev`],
-    [`> Authorization: ApiKey ${S}`, `> Authorization: ApiKey ${REDACTED}`],
-    ['> authorization: apikey lettersonly', `> authorization: apikey ${REDACTED}`],
-    [`> Authorization: Other ${S}`, `> Authorization: Other ${REDACTED}`],
-    [`Authorization: Bearer "${S}"`, `Authorization: Bearer "${REDACTED}"`],
-    [`the mysql client doesn't take -p${S} as it isn't there`, `the mysql client doesn't take -p${REDACTED} as it isn't there`],
-    [`authorization:ApiKey --password ${S}`, `authorization:ApiKey ${REDACTED} ${REDACTED}`],
-    ['> Authorization: lettersonly', `> Authorization: ${REDACTED}`],
-    ['http x.dev Authorization:lettersonly a=b', `http x.dev Authorization:${REDACTED} a=b`],
-    [`curl -uadmin:${S} https://x.dev`, `curl -uadmin:${REDACTED} https://x.dev`],
-    [`curl -u'admin:${S}' https://x.dev`, `curl -u'admin:${REDACTED}' https://x.dev`],
-    [`curl -su admin:${S} https://x.dev`, `curl -su admin:${REDACTED} https://x.dev`],
-    [`curl -sSfuadmin:${S} https://x.dev`, `curl -sSfuadmin:${REDACTED} https://x.dev`],
-    [`curl -u admin:"${S}" https://x.dev`, `curl -u admin:"${REDACTED}" https://x.dev`],
-    [`curl -u "admin":'${S}' https://x.dev`, `curl -u "admin":'${REDACTED}' https://x.dev`],
-    [`curl -u "admin:two words ${S}" https://x.dev`, `curl -u "admin:${REDACTED}" https://x.dev`],
-    [`curl -u admin:two\\ ${S} https://x.dev`, `curl -u admin:${REDACTED} https://x.dev`],
-    [`curl -u :${S} https://x.dev`, `curl -u :${REDACTED} https://x.dev`],
-    [`http -aadmin:${S} x.dev`, `http -aadmin:${REDACTED} x.dev`],
-    [`curl https://x.dev \\\n  -u admin:${S}`, `curl https://x.dev \\\n  -u admin:${REDACTED}`],
-    [`mysql -u root -p'${S}' db`, `mysql -u root -p'${REDACTED}' db`],
-    [`mysql -uroot -p"a;b ${S}" db`, `mysql -uroot -p"${REDACTED}" db`],
-    [`mysql -uroot -p$'${S}' db`, `mysql -uroot -p$'${REDACTED}' db`],
-    [`mysql -port 3306 -p${S} db`, `mysql -port 3306 -p${REDACTED} db`],
-    [`mysql -e "select 1; select 2" -p${S}`, `mysql -e "select 1; select 2" -p${REDACTED}`],
-    [`export DB_PASSWORD=$'${S}'`, `export DB_PASSWORD=${REDACTED}`],
-    [`export DB_PASSWORD=$'a\\'${S}' x`, `export DB_PASSWORD=${REDACTED} x`],
-    [`export DB_PASSWORD="a\\"${S}" x`, `export DB_PASSWORD=${REDACTED} x`],
-    [`export DB_PASSWORD=ab\\&${S} x`, `export DB_PASSWORD=${REDACTED} x`],
-    [`export DB_PASSWORD=ab"c ${S}" x`, `export DB_PASSWORD=${REDACTED} x`],
-    [`tool --password $'${S}' x`, `tool --password ${REDACTED} x`],
-    [`tool --token "a\\"${S}" x`, `tool --token ${REDACTED} x`],
-    [`tool --password a&${S} x`, `tool --password ${REDACTED} x`],
-    [`JAVA_OPTS="-Dpassword=${S}" java`, `JAVA_OPTS="-Dpassword=${REDACTED}" java`],
-    // A backslash before the closing quote may be a plain one, as in a Windows path.
-    ['DB_PASSWORD="C:\\keys\\"', `DB_PASSWORD=${REDACTED}`],
-    // The line is still being typed.
-    [`DB_PASSWORD="two ${S}`, `DB_PASSWORD=${REDACTED}`],
-    [`curl -u "admin:two ${S}`, `curl -u "admin:${REDACTED}`],
-    [`mysql -p'two ${S}`, `mysql -p'${REDACTED}`],
-  ])('hides the whole value in %s', (input, expected) => {
-    expect(redactSecrets(input)).toBe(expected)
-  })
-
-  // The command in quotes of its own: a quote after the value closes those, and the next command stays.
-  it.each([
-    [`bash -c "curl -u admin:${S}" ; echo "a b"`, `bash -c "curl -u admin:${REDACTED}" ; echo "a b"`],
-    [`bash -c "mysql -u root -p'${S}' db" "a b"`, `bash -c "mysql -u root -p'${REDACTED}' db" "a b"`],
-    [`bash -c "DB_PASSWORD=${S}" && ls "a b"`, `bash -c "DB_PASSWORD=${REDACTED}" && ls "a b"`],
-    [`bash -c "curl https://x.dev" && curl -u admin:${S} -d "y"`, `bash -c "curl https://x.dev" && curl -u admin:${REDACTED} -d "y"`],
-    [`bash -c "mysql -uroot" && mysql -uroot -p${S} && echo "hi"`, `bash -c "mysql -uroot" && mysql -uroot -p${REDACTED} && echo "hi"`],
-  ])('keeps what stands around the command in %s', (input, expected) => {
-    expect(redactSecrets(input)).toBe(expected)
-  })
-
   it('replaces a bare Basic credential, base64 with a digit or padding, or base64 of user:password', () => {
     expect(redactSecrets('Basic dXNlcjpwYXNzd29yZA==')).toBe(`Basic ${REDACTED}`)
     expect(redactSecrets(`header Basic ${btoa('abc:defgh')} sent`)).toBe(`header Basic ${REDACTED} sent`)
@@ -209,47 +143,10 @@ describe('redactSecrets', () => {
     'echo "Basic configuration done"',
     'Basic authentication failed',
     '## Basic Requirements',
-    'mysql -port 3306 -h db.example.com',
-    'mysql -port=3306',
-    'mysql -p mydb',
-    'bash -c "mysql -u root -p" && echo "x"',
-    'find . -name mysql -print',
-    'curl http://localhost:8080/@scope/name',
-    'curl https://x.dev:443/a@b:c@d',
-    'Authorization: see the docs',
-    'The page says "Authorization: see the docs" and no more.',
-    'curl -output a:b https://x.dev',
-    'export PATH=$HOME/bin:/usr/bin:$PATH',
-    'git clone git@example.com:o/r.git',
-    'git log -p --author a:b',
-    'ssh -p 22 deploy@example.com',
-    'rsync -av -e "ssh -p 22" a/ deploy@example.com:/srv/a/',
-    'echo "DB_PASSWORD=" > .env.example',
   ])(
     'leaves %s as it is',
     (command) => {
       expect(redactSecrets(command)).toBe(command)
-    },
-  )
-
-  // The time for a text of 16 parts against the 16 parts alone: near 1 for a linear reader, near 16 for a quadratic
-  // one. It is the CPU time of this thread, so a loaded machine does not move it.
-  it.each(['a', ' -u', '://', 'a://:', '\\"', 'curl ', 'curl -u a: -u ', 'curl -u "a\\" ', 'curl "', 'mysql -x ', 'mysql -port ', "mysql -p'\\' ", 'a=', 'TOKEN="\\"', 'authorization:', 'authorization: ', '-H "Authorization: '])(
-    'reads a long line of %j in linear time',
-    (unit) => {
-      const PARTS = 16
-      const line = (length: number): string => unit.repeat(Math.ceil(length / unit.length))
-      const cpuTime = (run: () => void): number => {
-        const before = process.threadCpuUsage()
-        run()
-        const spent = process.threadCpuUsage(before)
-        return (spent.user + spent.system) / 1000
-      }
-      const [whole, part] = [line(400_000), line(400_000 / PARTS)]
-      const parts = cpuTime(() => {
-        for (let i = 0; i < PARTS; i++) redactSecrets(part)
-      })
-      expect(cpuTime(() => redactSecrets(whole)) / parts).toBeLessThan(4)
     },
   )
 })

@@ -1,8 +1,8 @@
 // The detectors of Masking: where in a text the values of each category stand. No DOM, no Node API:
 // the renderer and main run the same code.
 //
-// Secrets: the families of redactSecrets (src/shared/terminal-ai/redact.ts: Terminal AI keeps its own
-// redaction, and both read the forms of a command line by command-line.ts) and the prefixes of known key formats from the rule sets of gitleaks
+// Secrets: the families of redactSecrets (src/shared/terminal-ai/redact.ts, which stays as it is: Terminal
+// AI keeps its own redaction) and the prefixes of known key formats from the rule sets of gitleaks
 // (github.com/gitleaks/gitleaks, config/gitleaks.toml, MIT) and secretlint (github.com/secretlint/secretlint,
 // MIT). No entropy measure: it is the main source of false finds in code and logs.
 // Finance: card numbers with a right Luhn sum and a card prefix, IBANs with right check digits.
@@ -11,7 +11,7 @@
 // looked for (owner decision Q6): a name is masked only when it is in the Project's own word list.
 // Identifiers: UUIDs and long hex strings, off on every level.
 import { type MaskingCategory, VALUE_TYPES, type ValueType } from './categories'
-import { closingQuote, findCredentials, findMysqlPasswords, findUrlPasswords, findUserPasswords, type Span } from './command-line'
+import { AUTHORIZATION_SCHEME, CURL_PASSWORD, ESCAPED_VALUES, MYSQL_QUOTED_PASSWORD, URL_WITHOUT_USER } from './command-forms'
 import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
 
@@ -188,24 +188,21 @@ const KEY = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_FORMATS.join('|')})(?![A-Za-z
 
 /**
  * `NAME=value`, `name: value`, `"name": "value"`, `name = 'value'`. Groups: the quote around the name (1),
- * the name (2), the spaces and the separator (3–5), and the quote a value opens with (6, `$'` of a shell too) or
- * the bare value (7). Every part has a bound, so a search that starts again after each separator stays linear on a
- * line such as `a=a=a=…`. A bare value its bound cut is read on past it (readOn).
- *
- * In a bare value a backslash takes the next character along (`ab\&c`), a quote only inside a word: in code and
- * JSON `\"` ends the value (`"{\"token\": …"`).
+ * the name (2), the spaces and the separator (3–5), and the value in double quotes (6), in single quotes (7)
+ * or bare (8). Every part has a bound, so a search that starts again after each separator stays linear on a
+ * line such as `a=a=a=…`. A value its bound cut is read on past it (readOn, quotedEnd); a quoted value counts only
+ * with its closing quote.
  */
 const QUOTED_LIMIT = 512
 const BARE_LIMIT = 256
-const ESCAPED = String.raw`\\[\\ ,;&|]`
-const BARE = String.raw`[^\s"'${'`'},;&|})\]]`
-const BARE_NEXT = String.raw`(?:${ESCAPED}|\\["'${'`'}](?=[A-Za-z0-9])|${BARE})`
 const ASSIGNMENT = new RegExp(
   String.raw`(?<![A-Za-z0-9_.$-])(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})\1([ \t]{0,64})([:=])([ \t]{0,64})` +
-    String.raw`(?:(\$'|["'])|((?:${ESCAPED}|${BARE})${BARE_NEXT}{0,${BARE_LIMIT - 1}}))`,
+    String.raw`(?:"([^"\n]{0,${QUOTED_LIMIT}})|'([^'\n]{0,${QUOTED_LIMIT}})|([^\s"'${'`'},;&|})\]]{1,${BARE_LIMIT}}))`,
   'dg',
 )
-const BARE_REST = new RegExp(`${BARE_NEXT}*`, 'y')
+const BARE_REST = /[^\s"'`,;&|})\]]*/y
+const DOUBLE_QUOTED_REST = /[^"\n]*/y
+const SINGLE_QUOTED_REST = /[^'\n]*/y
 
 /** `end` moved on over what `rest` (a sticky pattern) takes there. */
 function readOn(text: string, end: number, rest: RegExp): number {
@@ -213,11 +210,13 @@ function readOn(text: string, end: number, rest: RegExp): number {
   return end + (rest.exec(text)?.[0].length ?? 0)
 }
 
-/** The text of a quoted value that starts at `start`, after its opening quote; null when no closing quote ends it on its line. */
-function quotedSpan(text: string, open: string, start: number): Span | null {
-  const quote = open.slice(-1)
-  const end = closingQuote(text, start, quote, quote === '"' || open.startsWith('$'))
-  return end === -1 ? null : { start, end }
+/**
+ * The end of a quoted value its pattern read from `start` to `end`, at most QUOTED_LIMIT characters: read on to
+ * the closing quote when the bound cut the value; null when no closing quote ends it on its line.
+ */
+function quotedEnd(text: string, quote: '"' | "'", start: number, end: number): number | null {
+  const last = end - start < QUOTED_LIMIT ? end : readOn(text, end, quote === '"' ? DOUBLE_QUOTED_REST : SINGLE_QUOTED_REST)
+  return text[last] === quote ? last : null
 }
 
 /**
@@ -233,8 +232,6 @@ function secretType(name: string, environment: boolean): ValueType | null {
   return environment && upper.endsWith('_KEY') ? 'SECRET' : null
 }
 
-const bareSpan = (indices: [number, number] | undefined): Span | null => (indices ? { start: indices[0], end: indices[1] } : null)
-
 /** The values of assignments to a secret name. Code (`password: string`, `token = await …`) is left alone. */
 function findAssignments(text: string): Found[] {
   const found: Found[] = []
@@ -243,73 +240,106 @@ function findAssignments(text: string): Found[] {
     const indices = match.indices
     // A rejected match searches on after its separator: its value may itself be the name of the next assignment.
     pattern.lastIndex = indices?.[4]?.[1] ?? pattern.lastIndex
-    const [, , name = '', before, separator, after, open, bare] = match
+    const [, , name = '', before, separator, after, doubleQuoted, singleQuoted, bare] = match
+    const group = doubleQuoted !== undefined ? 6 : singleQuoted !== undefined ? 7 : 8
+    const span = indices?.[group]
+    const value = doubleQuoted ?? singleQuoted ?? bare ?? ''
     // `NAME=value` as in an environment file or a shell line: upper case, no spaces around `=`.
     const environment = separator === '=' && before === '' && after === '' && name === name.toUpperCase()
     const type = secretType(name, environment)
-    if (!type) continue
-    const span = open !== undefined ? quotedSpan(text, open, pattern.lastIndex + (after ?? '').length + open.length) : bareSpan(indices?.[7])
-    if (!span) continue
-    const value = bare ?? text.slice(span.start, Math.min(span.end, span.start + QUOTED_LIMIT))
-    if (!plausibleSecret(value, bare === undefined)) continue
+    if (!type || !span || !plausibleSecret(value, bare === undefined)) continue
     if (value.replace(/[_.-]/g, '').toLowerCase() === name.replace(/[_.-]/g, '').toLowerCase()) continue
     if (bare === undefined && !environment && /\s/.test(value)) continue // a caption or a sentence of code, not a secret
     if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value.replace(/!+$/, ''))) continue // a type or a variable of code
     if (/^pwd$/i.test(name) && /^(?:[/~.]|[A-Za-z]:\\)/.test(value)) continue // the working folder of a shell
-    const end = bare === undefined || bare.length < BARE_LIMIT ? span.end : readOn(text, span.end, BARE_REST)
-    found.push({ start: span.start, end, type })
+    const end =
+      bare !== undefined
+        ? bare.length < BARE_LIMIT
+          ? span[1]
+          : readOn(text, span[1], BARE_REST)
+        : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
+    if (end === null) continue
+    found.push({ start: span[0], end, type })
     // A masked value is not read again for names: each character is read once.
     pattern.lastIndex = end
   }
   return found
 }
 
-/** A string of code closed and opened again around an expression (`"mysql -p'" + password + "'"`): no value stands there. */
-const CONCATENATION = /^["'`]\s*[+.]\s|\s[+.]\s*["'`]$/
+/**
+ * The command word of `curl -u user:password`, `wget --user user:password`, httpie's `http -a user:password`
+ * (redactSecrets): it starts the line or follows a space, `;`, `&`, `|`, `(`, a quote or a backtick, and may carry a
+ * path; not `my-curl` or `https://x.io/curl`.
+ */
+const USER_COMMAND = /(?<![^\s;&|("'`])(?:[A-Za-z0-9_.~/-]{0,256}\/)?(?:curl|wget|https?)(?=\s)/g
+/**
+ * One argument of that command, read from where the last one ended: a quoted argument whole (so `-H "x -u a:b"` is
+ * no option), the user option with the password in group 4, a word, or a space. Nothing here takes `;`, `&`, `|`, a
+ * line end or an unclosed quote: they end the command.
+ */
+const USER_ARGUMENT = /"[^"\n]*"|'[^'\n]*'|([^\S\n](?:-u|--user|-a|--auth)(?:=|[^\S\n]+)(["']?)([^\s:'"]+):([^\s'"]+)\2)|[^\s;&|"']+|[^\S\n]/dy
 
-/** A detector of the forms of command-line.ts: a password there is masked when it is neither a reference nor code. */
-function commandPasswords(find: (text: string) => Span[]): Detector {
-  return {
-    type: 'PASSWORD',
-    find: (text) =>
-      find(text)
-        .filter(({ start, end }) => {
-          const value = text.slice(start, Math.min(end, start + QUOTED_LIMIT))
-          return isLiteral(value) && !CONCATENATION.test(value)
-        })
-        .map((span) => ({ ...span, type: 'PASSWORD' })),
+/** The passwords of the user options of curl, wget and httpie. Each argument is read once, so the search is linear. */
+function findUserPasswords(text: string): Found[] {
+  const found: Found[] = []
+  const command = new RegExp(USER_COMMAND.source, 'g')
+  const argument = new RegExp(USER_ARGUMENT.source, 'dy')
+  for (let match = command.exec(text); match; match = command.exec(text)) {
+    let end = command.lastIndex
+    argument.lastIndex = end
+    for (let part = argument.exec(text); part; part = argument.exec(text)) {
+      end = argument.lastIndex
+      const span = part.indices?.[4]
+      if (span && isLiteral(text.slice(span[0], span[1]))) found.push({ start: span[0], end: span[1], type: 'PASSWORD' })
+    }
+    // A `curl` among the arguments read is no command of its own.
+    command.lastIndex = end
   }
-}
-
-/** The credentials of Authorization headers that have a digit; a guess is left alone. Outside a header option the word may stand in code, and ends as there. */
-function findAuthorization(text: string): Found[] {
-  return findCredentials(text).flatMap(({ start, end, by }): Found[] => {
-    const inCode = by === 'header' ? -1 : text.slice(start, end).search(/[`,;]/)
-    const last = inCode === -1 ? end : start + inCode
-    const value = text.slice(start, Math.min(last, start + QUOTED_LIMIT))
-    const masked = by !== 'guess' && value.length >= 8 && plausibleSecret(value, by === 'header') && hasDigit(value)
-    return masked ? [{ start, end: last, type: 'TOKEN' }] : []
-  })
+  return found
 }
 
 /**
- * The value of `--password`, `--token` and the like (`names`): bare, or quoted and whole up to its closing quote.
+ * A mysql command word (mysqldump, mysqladmin, mariadb too); not the value of find's `-name`, `-iname`, `-path`,
+ * `-wholename` or `-regex` (`find . -name mysql -print`).
+ */
+const MYSQL_COMMAND = /\b(?<!-(?:i?name|i?path|i?wholename|i?regex)[ \t]+)(?:mysqldump|mysqladmin|mysql|mariadb-dump|mariadb)\b/g
+const COMMAND_REST = /[^\n|;&]*/y
+
+/** `mysql -pSecret`: the password glued to the first `-p` of the command. The command is read once. */
+function findMysqlPasswords(text: string): Found[] {
+  const found: Found[] = []
+  const command = new RegExp(MYSQL_COMMAND.source, 'g')
+  for (let match = command.exec(text); match; match = command.exec(text)) {
+    const start = command.lastIndex
+    const end = readOn(text, start, COMMAND_REST)
+    const option = /\s-p([^\s'"]+)/d.exec(text.slice(start, end))
+    const span = option?.indices?.[1]
+    if (span && isLiteral(option[1] ?? '')) found.push({ start: start + span[0], end: start + span[1], type: 'PASSWORD' })
+    // Another mysql word in the same command is an argument of this one.
+    command.lastIndex = Math.max(end, start)
+  }
+  return found
+}
+
+/**
+ * The value of `--password`, `--token` and the like (`names`): bare, or quoted whole and read on to its closing
+ * quote past QUOTED_LIMIT, as in redactSecrets.
  */
 function optionValues(type: ValueType, names: string): Detector {
-  const source = String.raw`(?<![A-Za-z0-9-])--(?:${names})(?:=|[ \t]{1,64})(?:(\$'|["'])|([^\s'"]+))`
+  const source = String.raw`(?<![A-Za-z0-9-])--(?:${names})(?:=|[ \t]{1,64})(?:"([^"\n]{1,${QUOTED_LIMIT}})|'([^'\n]{1,${QUOTED_LIMIT}})|([^\s'"]+))`
   return {
     type,
     find(text) {
       const found: Found[] = []
       const pattern = new RegExp(source, 'dg')
       for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-        const [, open, bare] = match
-        const span = open !== undefined ? quotedSpan(text, open, pattern.lastIndex) : bareSpan(match.indices?.[2])
-        if (!span) continue
-        const value = bare ?? text.slice(span.start, Math.min(span.end, span.start + QUOTED_LIMIT))
-        if (!plausibleSecret(value, bare === undefined)) continue
-        found.push({ ...span, type })
-        pattern.lastIndex = span.end
+        const [, doubleQuoted, singleQuoted, bare] = match
+        const span = match.indices?.[doubleQuoted !== undefined ? 1 : singleQuoted !== undefined ? 2 : 3]
+        if (!span || !plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '', bare === undefined)) continue
+        const end = bare !== undefined ? span[1] : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
+        if (end === null) continue
+        found.push({ start: span[0], end, type })
+        pattern.lastIndex = end
       }
       return found
     },
@@ -363,10 +393,16 @@ const DETECTORS: readonly Detector[] = [
   byPattern('SECRET', /(?<![A-Za-z0-9_-])hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9+/_-]{20,}/dg),
   byPattern('TOKEN', /\bBearer[ \t]{1,16}([A-Za-z0-9._~+/-]{16,}=*)/dgi, 1, hasDigit),
   byPattern('TOKEN', /\bBasic[ \t]{1,16}([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/dg, 1, isBase64Credential),
-  { type: 'TOKEN', find: findAuthorization },
-  commandPasswords(findUrlPasswords),
-  commandPasswords(findUserPasswords),
-  commandPasswords(findMysqlPasswords),
+  byPattern(
+    'TOKEN',
+    /\bauthorization[ \t]{0,16}[:=][ \t]{0,16}["']?(?:(?:basic|bearer|token|digest)[ \t]{1,16})?([^\s'"`,;]{8,})/dgi,
+    1,
+    (value) => plausibleSecret(value) && hasDigit(value),
+  ),
+  // `scheme://user:password@`. The scheme starts a word and is short, so the search is linear on a long line of letters.
+  byPattern('PASSWORD', /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[^\s/:@'"]{1,256}:([^\s/@'"]{1,256})@/dg, 1, isLiteral),
+  { type: 'PASSWORD', find: findUserPasswords },
+  { type: 'PASSWORD', find: findMysqlPasswords },
   optionValues('PASSWORD', 'password|passwd'),
   optionValues('SECRET', 'token|secret|api-key|apikey'),
   { type: 'SECRET', find: findAssignments },
@@ -415,6 +451,42 @@ const DETECTORS: readonly Detector[] = [
   byPattern('UUID', /(?<![0-9A-Fa-f-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Fa-f-])/dgi),
   byPattern('HEX', /(?<![0-9A-Za-z])[0-9a-f]{20,}(?![0-9A-Za-z])/dgi, 0, (value) => /[a-f]/i.test(value) && hasDigit(value)),
 ]
+
+/** The values of command-forms.ts. They only widen or add to the finds of DETECTORS (findValues). */
+function findCommandForms(text: string): Found[] {
+  const found: Found[] = []
+  const add = (pattern: RegExp, typeOf: (value: string, name: string) => ValueType | null): void => {
+    for (const { indices, groups } of text.matchAll(pattern)) {
+      const span = indices?.groups?.value
+      const type = span ? typeOf(groups?.value ?? '', groups?.name ?? '') : null
+      if (span && type) found.push({ start: span[0], end: span[1], type })
+    }
+  }
+  for (const pattern of [URL_WITHOUT_USER, CURL_PASSWORD, MYSQL_QUOTED_PASSWORD]) add(pattern, (value) => (isLiteral(value) ? 'PASSWORD' : null))
+  add(AUTHORIZATION_SCHEME, (value) => (value.length >= 8 && plausibleSecret(value) && hasDigit(value) ? 'TOKEN' : null))
+  for (const { whole } of ESCAPED_VALUES) {
+    add(whole, (value, name) => {
+      const environment = name === name.toUpperCase()
+      return plausibleSecret(value, true) && (environment || !/\s/.test(value)) ? secretType(name, environment) : null
+    })
+  }
+  return found
+}
+
+/**
+ * `found` (none overlapping) in text order, joined with `more`: finds that overlap become one, so nothing of `found`
+ * is lost.
+ */
+function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
+  const joined: Found[] = []
+  for (const find of [...found, ...more].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = joined.at(-1)
+    if (!last || find.start >= last.end) joined.push({ ...find })
+    else if (find.end > last.end) last.end = find.end
+  }
+  return joined
+}
+
 /** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
@@ -432,7 +504,7 @@ function findWords(text: string, words: readonly string[]): Found[] {
 /**
  * The values of the enabled categories in `text`, in text order, none overlapping another. Of two finds that
  * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
- * placeholder ‹TYPE_N› is never part of a find.
+ * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps.
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const detectors: readonly Detector[] = [...DETECTORS, { type: 'WORD', find: (all) => findWords(all, ownWords) }]
@@ -450,11 +522,12 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   // every kept find, quadratic on a text of thousands of finds.
   const taken = new Uint8Array(text.length)
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
+  const forms = categories.has('secrets') ? findCommandForms(text).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
   for (const { start, end, type } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
     taken.fill(1, start, end)
     found.push({ start, end, type })
   }
-  return found.sort((a, b) => a.start - b.start)
+  return joinFinds(found, forms)
 }
