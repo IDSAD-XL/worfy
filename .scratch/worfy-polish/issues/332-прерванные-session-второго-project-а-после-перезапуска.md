@@ -1,7 +1,8 @@
 # 332 — После перезапуска прерванные Session не теряются ни в одном Project-е
 
 Type: task
-Status: claimed 2026-12-23T05:51Z
+Status: done 2026-12-23T15:44Z
+PR: #3326
 Branch: worfy-polish/332
 Blocked by: None — can start immediately
 Source: чтение хранения и восстановления Session на main `ffebe36ba` агентом Orchestrator-а, 2026-12-23; test-ы, которые это показывают, красные
@@ -57,6 +58,7 @@ Source: чтение хранения и восстановления Session н
   - evidence: test-run pass · `python3 mutants.py` 65 mutants, each run of the tests exit 1 · mac - · edab19ab4386613ef0ac426ae7d325f517d254c5
   - evidence: test-run pass · `python3 mutants.py` 15 mutants, each run of the tests exit 1 · mac - · f5f1e7d380dea3721c25ca4c45de7b7c2d4f7196
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3323 · - - · 052b74b0b42be76514686c1fa700b9055b7de4a7
 
 ## Где в коде
 

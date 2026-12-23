@@ -1,7 +1,8 @@
 # 316 — Scheduled run не обрывает свои фоновые задачи и не теряет слова человека
 
 Type: task
-Status: claimed 2026-12-23T01:47Z
+Status: done 2026-12-23T15:44Z
+PR: #3326
 Branch: worfy-polish/316
 Blocked by: —
 Source: чтение Schedules и Autopilot на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; test на fake agent, который это показывает, красный
@@ -43,6 +44,7 @@ Run по расписанию кончается на первом `result` аг
 - [ ] `docs/features/schedules.md` описывает все три случая.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7d2a43e82db8bbcfcfd1e8ae1df5b69ede77378f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3303 · - - · 052b74b0b42be76514686c1fa700b9055b7de4a7
 
 ## Где в коде
 
