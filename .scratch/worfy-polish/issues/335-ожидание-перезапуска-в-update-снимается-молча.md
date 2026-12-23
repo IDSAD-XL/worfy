@@ -30,12 +30,36 @@ Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроиз�
 ## Готово, когда
 
 - [ ] Test-ы: сбой сравнения, потом успех — один перезапуск; идёт сборка — перезапуск в неё; окончательный отказ — toast; ожидание отменено человеком — повторов нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts test/unit/update-toasts.test.tsx --repeats 9` exit 0 · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
 - [ ] Test границы Wave: сбой сети не даёт ложных слов о Wave.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts --repeats 9` exit 0 · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
 - [ ] Test chip-а и «What's new» с отказом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-chip.test.tsx test/unit/whats-new-view.test.tsx --repeats 9` exit 0 · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
 - [ ] `docs/features/updates.md` обновлена. Mutant-ы красные.
+  - evidence: test-run pass · `python3 mutants.py` 17 mutants of restart.ts, wave-boundary.ts, store.ts and toasts.ts, all red · mac - · 0dae0164c2019bc5d4b3cebb819b191f7d14b3ec
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/update/restart.ts`, `src/main/update/wave-boundary.ts`
 - `src/renderer/update/toasts.ts`, `src/renderer/update/update-signal.ts`
+
+## Итог
+
+- **Временные отказы**: GitHub не сравнил сборки, собирается следующая, готовой стала другая, открыт диалог отката. Ожидание остаётся, worfy
+  пробует снова через 1, 2, 4, 8 и дальше каждые 15 минут, когда ничего не работает. Каждая попытка — один запрос, без входа GitHub даёт 60
+  в час. Перезапуск идёт в ту сборку, которая готова в этот момент.
+- **Остальные отказы** снимают ожидание и показывают toast «worfy did not restart: <причина>». Если на ответ ждёт нажатие, причину
+  показывает его окно, второго toast-а нет.
+- **Граница Wave** повторяет так же. Через 3 часа toast о Wave приходит, только когда тишины не было. Была тишина, а перезапуск не
+  удался, — toast с этой причиной. Предел в 3 часа остался: согласие владельца дано на него.
+- **Chip и «What's new»** показывают причину тем же toast-ом, что остальные кнопки (`restartTelling` в `store.ts`).
+- **Попутно**: отменённое и сразу поставленное снова ожидание больше не снимается ответом на прежний запрос. Так граница Wave могла потерять
+  перезапуск, когда сборку сменила следующая.
+
+**Что это меняет в решённом раньше.** worfy-update 04 («любой другой отказ снимает его со строкой в log main») и 06 («отказ `update.restart`
+пишется в console») записали log вместо текста. Теперь временный отказ ожидание не снимает, а об остальных говорит toast. Строка в log
+main осталась, в console окна больше нет.
+
+Кроме файлов из «Где в коде» изменены `src/shared/ipc/update.ts` и `src/main/ipc/update.ts` (причина доходит до окон в снимке) и
+`src/renderer/update/store.ts`. gate fast не запускался: полный run делает CI. Окно Electron не открывалось.
