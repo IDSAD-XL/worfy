@@ -55,6 +55,9 @@ describe('the names given on a Machine', () => {
       expect(integrations.find((each) => each.label === 'Jira 2')?.serverName).toMatch(/^jira-2-[ab]{6}$/u)
       expect([...retired].sort()).toEqual(['jira-2', 'jira-2-2', 'jira-3'])
     }
+    // Nor does a number that follows it: «Jira» was `jira-4` where all three slugs were taken. Without «Jira 2» it was never `jira-3`.
+    expect(names(labelled('Jira', 'Jira 2', 'Jira 3'))).toEqual(['jira', 'jira-2-bbbbbb', 'jira-3-cccccc'])
+    expect(names(labelled('Jira', 'Jira 3'))).toEqual(['jira', 'jira-3'])
     // Nor to one added later; a slug with one owner stays its own.
     expect(withServerNames(labelled('Linear'))).toMatchObject({ integrations: [{ serverName: 'linear' }], retired: ['linear-2'] })
   })

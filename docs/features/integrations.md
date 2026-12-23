@@ -303,21 +303,25 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   it went by the order of what a Project had on, so nobody can tell whose `jira` was. Each gets a part of its id, `jira`,
   `jira-2` and so on go to nobody, and worfy asks once more for what «Always allow» had let through. An Integration
   labelled «Jira 2» gets a part of its id next to a single «Jira» too: where Claude Code had a server `jira` of its own,
-  that «Jira» was `jira-2`, and the list does not say where. A rule of the user's settings for `mcp__jira-2__*` then has to
+  that «Jira» was `jira-2`, and the list does not say where. So does each number that follows: of «Jira», «Jira 2» and
+  «Jira 3» only the first keeps its slug. The number after a lone slug goes to nobody later either: a «Sentry 2» added
+  next to a «Sentry» of such a list gets a part of its id. A rule of the user's settings for `mcp__jira-2__*` then has to
   be written for the new name. Not covered: a Claude Code that had servers `jira` and `jira-2` both, where «Jira» was
-  `jira-3` and «Jira 3» keeps that name. After a list set aside as
-  damaged every new name has a part of the id, as the names it gave are not known; deleting the file set aside does not
-  change that.
+  `jira-3`; a «Jira 3» with no «Jira 2» in the list keeps that name. After a list set aside as damaged every new name has
+  a part of the id, as the names it gave are not known; deleting the file set aside does not change that.
 - **A server of Claude Code with the same name** keeps it: in a Session next to a `linear` of the user's Claude Code the
   Integration has a part of its id. At each start of a Claude Session worfy reads the names of those servers from Claude
   Code's files — the user's and the Project's in `.claude.json`, and each `.mcp.json` from the Session's folder up — and
-  adds those the last MCP inventory found, so the first Session already starts so. A `linear` added to Claude Code later,
-  or known only to the inventory, takes the name at the next Restart, and a removed one gives it back once the inventory
-  has run without it. Then the
-  conversation's `mcp__linear__…` leads to another account: worfy remembers with «Always allow» whose server the name
+  adds those the last MCP inventory found, so the first Session already starts so. The start waits two seconds at most for
+  all the files; one that has not answered by then adds no names. A server turned off with `/mcp` holds its name too, as
+  it may be turned on again. A `linear` added to Claude Code later, or known only to the inventory, takes the name at the
+  next Restart, and a removed one gives it back once the inventory has run without it. Then the conversation's
+  `mcp__linear__…` leads to another account: worfy remembers with «Always allow» whose server the name
   led to, so the first call that would have passed is asked about, everything allowed under that name is forgotten, and a
   line in the chat says where the name leads now. A rule for `mcp__linear__*` in the user's own Claude Code settings is
-  not worfy's to change: Claude Code applies it to whichever server has the name.
+  not worfy's to change: Claude Code applies it to whichever server has the name. Two servers of Claude Code itself under
+  one name are one to worfy: when a `linear` of `.mcp.json` comes later beside the one of `.claude.json` and Claude Code
+  takes the other after a Restart, «Always allow» goes over to it.
 - **Limits of a name.** A tool whose full name would still
   pass 128 characters is left out. A Codex server of the user's `config.toml` with the same name is replaced in that
   Session, and the chip's row says so.

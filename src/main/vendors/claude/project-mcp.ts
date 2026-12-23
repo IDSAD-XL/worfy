@@ -23,7 +23,7 @@
 //
 // Nothing here writes, and no server's configuration leaves memory.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
@@ -165,17 +165,30 @@ export function projectLocalMcp(folder: string, env: Env): LocalMcp {
   return { servers, disabled }
 }
 
+/** How long the start of a Session waits for the files of configuredServerNames, all of them together. */
+export const CONFIGURED_NAMES_MS = 2000
+
+/** The text of a regular file. Anything else is not opened: a pipe under that name would hold a thread of the process for good. */
+async function regularFile(file: string): Promise<string> {
+  if (!(await stat(file)).isFile()) throw new Error('not a regular file')
+  return readFile(file, 'utf8')
+}
+
 /**
  * The names of the servers Claude Code started with `env` in the folder `folder` has in its files: the user's and the
  * Project's record's in .claude.json, and those of each .mcp.json from the folder up. One turned off counts, as it may
  * be turned on again. A plugin's server and a claude.ai connector are not here: their names have a `:` or a space, which
- * no Integration's has. A file that cannot be read gives none. Never rejects.
+ * no Integration's has. A file that cannot be read, or has not answered within `limitMs`, gives none. Never rejects.
  */
-export async function configuredServerNames(folder: string, env: Env): Promise<string[]> {
+export async function configuredServerNames(folder: string, env: Env, { limitMs = CONFIGURED_NAMES_MS, textOf = regularFile }: { limitMs?: number; textOf?: (file: string) => Promise<string> } = {}): Promise<string[]> {
   const path = process.platform === 'win32' ? win32 : posix
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), limitMs)))
   const read = async (file: string): Promise<Record<string, unknown> | null> => {
     try {
-      const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
+      const text = await Promise.race([textOf(file), late])
+      // Windows PowerShell 5 starts a UTF-8 file with a byte order mark, which JSON.parse refuses.
+      const parsed: unknown = text === null ? null : JSON.parse(text.replace(/^\uFEFF/u, ''))
       return isRecord(parsed) ? parsed : null
     } catch {
       return null
@@ -188,7 +201,7 @@ export async function configuredServerNames(folder: string, env: Env): Promise<s
       if (path.dirname(at) === at) break
     }
   }
-  const [claudeJson, ...shared] = await Promise.all([claudeJsonPath(env), ...above].map(read))
+  const [claudeJson, ...shared] = await Promise.all([claudeJsonPath(env), ...above].map(read)).finally(() => clearTimeout(timer))
   const holders = [claudeJson, projectRecord(claudeJson ?? null, folder), ...shared]
   return [...new Set(holders.flatMap((holder) => (isRecord(holder?.mcpServers) ? Object.keys(holder.mcpServers) : [])))]
 }

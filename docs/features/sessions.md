@@ -395,7 +395,8 @@ The choice is saved per Node. A damaged saved field falls back to its default.
     "Always allow this tool", the tool by its name, since its input names no one stable target. Agent and Task too: the tools
     a Subagent on this machine calls are asked about themselves. An MCP tool is remembered with the server its name leads
     to: when an [Integration](integrations.md) and a server of Claude Code change places under one name after a Restart,
-    worfy forgets what was allowed under it, asks, and says why in one line.
+    worfy forgets what was allowed under it, asks, and says why in one line. Two servers of Claude Code itself under one
+    name (one in `.claude.json`, one added to a `.mcp.json` later) are one to worfy: what was allowed goes over to the other.
 
   Everything else offers no Always allow and asks each time: a tool worfy does not know, a tool that runs or schedules code
   of its own (REPL, Workflow, CronCreate, RemoteTrigger), a plan to approve (ExitPlanMode), an Agent or Task that runs
