@@ -175,6 +175,8 @@ Project»; one on in all Projects shows «All Projects» and names those that tu
 and Accounts here too, as in a Project's section. Entries a Project still keeps of an Integration the Machine no longer has (a Remove cut short) are named in
 one line with Clean up. When the Machine's list could not be read (its file damaged or of another version, and set
 aside), a line names the set-aside file and says Clean up waits: every entry would look removed.
+The list is this Machine's in every window: in one that shows a Linked machine, Sign in, On in, Accounts and the other
+buttons still work on this Machine, and the sign-in window opens here.
 
 #### In a Session
 
@@ -343,7 +345,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/contract/integrations-claude-ai.test.ts` | Add to claude.ai against a stand-in of Claude Code: `claude mcp add --web` with the folder of the Project's account (none for the first account), the install link on a refusal or with no binary, the page Claude Code names when it takes `--web`, a run stopped at its limit (SIGTERM, then SIGKILL), a Codex Project, a Project whose account is gone and a service not «claude.ai only» refused, the account the hint names. |
 | `test/unit/integrations-service-entry.test.ts` | The row main adds from: the data file's, or the stand-in file's of the e2e. |
 | `test/contract/integrations-screen.test.ts` | The channels of the screen: the tools before the filter and the price after it, Sign out, the Machine's list with orphans and Clean up, Remove from Settings, the `gh` account's token. |
-| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects». |
+| `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects»; in a window on a Linked machine every change goes to this Machine. |
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |

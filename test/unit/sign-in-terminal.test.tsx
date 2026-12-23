@@ -67,6 +67,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -101,5 +102,19 @@ describe('the Terminal Node of a sign-in', () => {
     expect(await openAccountSignInTerminal('abcd1234')).toBe('no Vendor account abcd1234 on this Machine')
     expect(ops.map(({ op }) => op.op)).toEqual(['create', 'remove'])
     expect([...main.listeners.values()].filter(({ channel }) => channel === 'terminal.exit')).toEqual([])
+  })
+
+  // worfy-polish ticket 320: the accounts are this Machine's, the Canvas of such a window is the Linked machine's. Two
+  // Machines with a repository at the same path give it the same Project id, so main here would not refuse the call.
+  it('in a window on a Linked machine nothing is made or opened, and the answer says what to do', async () => {
+    window.history.replaceState(null, '', '/?machine=22222222-2222-4222-8222-222222222222&project=p1')
+    const main = preload()
+    const { openAccountSignInTerminal } = await import('../../src/renderer/settings/sign-in-terminal')
+    expect(await openAccountSignInTerminal('a1b2c3d4e5f60708')).toBe(
+      "Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's Canvas.",
+    )
+    expect(ops).toEqual([])
+    expect(main.calls).toEqual([])
+    expect(main.listeners.size).toBe(0)
   })
 })
