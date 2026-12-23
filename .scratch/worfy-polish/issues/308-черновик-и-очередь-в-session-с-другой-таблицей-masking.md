@@ -1,7 +1,8 @@
 # 308 — Черновик и очередь, попавшие в другую Session, не теряют значения Masking
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T01:38Z
+Branch: worfy-polish/308
 Blocked by: 306
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
 
