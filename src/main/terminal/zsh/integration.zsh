@@ -9,14 +9,15 @@
 #   P;Cwd=<dir> the current folder, escaped as E
 #
 # Unlike VS Code, every sequence ends with the nonce of this shell (;<nonce>): a program run in the
-# Terminal does not know it, so it cannot forge one. A command line that starts with a space gets C
-# and D but no E: its text does not reach worfy (zsh's HIST_IGNORE_SPACE convention).
+# Terminal does not know it, so it cannot forge one. A command that starts with a space gets C and D
+# but no E: none of its lines reaches worfy (zsh's HIST_IGNORE_SPACE convention; a tab counts too).
 
 builtin autoload -Uz add-zsh-hook
 
 # Not exported even under the user's `setopt allexport`: zshrc.zsh takes the export off every
 # __worfy_ variable once this file and rc.d/ are read.
 __worfy_executed=0
+__worfy_private=0   # 1 from a command that starts with a space to the next prompt
 __worfy_prompt_start=$'%{\e]633;A;'"$__worfy_nonce"$'\a%}'
 __worfy_prompt_end=$'%{\e]633;B;'"$__worfy_nonce"$'\a%}'
 
@@ -62,9 +63,19 @@ __worfy_precmd_last() {
   precmd_functions=(${precmd_functions:#__worfy_precmd} __worfy_precmd)
 }
 
+# zshaddhistory: zsh runs it for every command it read, before preexec. $1 is all the lines of the
+# command as they were typed; the $1 of preexec comes out of the history, where HIST_REDUCE_BLANKS
+# has cut the space at the start. Status 0: whether the line is saved is not worfy's to say.
+__worfy_zshaddhistory() {
+  builtin emulate -L zsh
+  [[ $1 == [[:blank:]]* ]] && __worfy_private=1 || __worfy_private=0
+  builtin return 0
+}
+
 __worfy_precmd() {
   builtin local code=$?
   builtin emulate -L zsh
+  __worfy_private=0
   # D only after a command ran: an empty line or Ctrl+C at the prompt ran none.
   if (( __worfy_executed )); then
     __worfy_osc "D;$code"
@@ -81,12 +92,13 @@ __worfy_preexec() {
   PS1=${PS1//"$__worfy_prompt_start"/}
   PS1=${PS1//"$__worfy_prompt_end"/}
   __worfy_executed=1
-  if [[ $1 != ' '* ]]; then
+  if (( ! __worfy_private )) && [[ $1 != [[:blank:]]* ]]; then
     __worfy_escape "$1"
     __worfy_osc "E;$__worfy_escaped"
   fi
   __worfy_osc C
 }
 
+add-zsh-hook zshaddhistory __worfy_zshaddhistory
 add-zsh-hook precmd __worfy_precmd
 add-zsh-hook preexec __worfy_preexec

@@ -71,6 +71,10 @@ function nonceIn(text: string): string {
 // eslint-disable-next-line no-control-regex -- the sequences are made of control characters.
 const shown = (text: string) => text.replace(/\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)/g, '')
 
+/** The command lines the shell gave worfy, as it printed them: what main drops of them is here too. */
+// eslint-disable-next-line no-control-regex -- the sequence is ESC ] … BEL.
+const linesSent = (text: string) => [...text.matchAll(/\x1b\]633;E;([^\x07]*)\x07/g)].map((match) => match[1])
+
 /** The user's startup files, in HOME or in a folder under it. */
 async function userFiles(files: Record<string, string>, folder = home): Promise<void> {
   await mkdir(folder, { recursive: true })
@@ -365,6 +369,142 @@ describe('the state of the Terminal, from the sequences with the nonce', () => {
     expect(secret).toEqual({ type: 'command-finished', command: null, exitCode: 0 })
     expect(t.state()?.commands).toEqual(['less long.txt'])
     expect(t.events().some((event) => event.type === 'command-started' && event.command?.includes('secret') === true)).toBe(false)
+  })
+
+  it('with hist_reduce_blanks a command that starts with a space stays out of the list with all its lines, and the next one is in it', async () => {
+    // zsh cuts the space before preexec gets the line; here the user's own hook keeps lines out of the history too.
+    await userFiles({ '.zshrc': "PS1='zle%# '\nPS2='more> '\nsetopt hist_reduce_blanks\nzshaddhistory() { [[ $1 != *unsaved* ]] }" })
+    const { open } = await start()
+    const t = await open()
+    await t.prompt()
+    /** Types the first line of a command that goes on, and waits for the prompt of the next. */
+    const begin = async (line: string) => {
+      const from = t.text().length
+      t.type(`${line}\r`)
+      await t.output(/more> /, from)
+    }
+    const cases = {
+      'one line': () => t.run(' echo made-up-secret'),
+      // Ctrl+V puts the tab itself into the line; alone the key completes.
+      'a tab': () => t.run('\x16\techo made-up-secret'),
+      'a here-doc': async () => {
+        await begin(' cat <<END')
+        t.type('made-up-secret 1\rmade-up-secret 2\r')
+        return t.run('END')
+      },
+      'an open quote': async () => {
+        await begin(" echo '")
+        return t.run("made-up-secret'")
+      },
+      'an open $(…)': async () => {
+        await begin(' echo $(')
+        return t.run('echo made-up-secret)')
+      },
+    }
+    const seen: string[] = []
+    for (const [name, run] of Object.entries(cases)) {
+      expect(await run(), name).toEqual({ type: 'command-finished', command: null, exitCode: 0 })
+      expect(t.state()?.commands, name).toEqual(seen)
+      // The space is that command's alone.
+      await t.run(`echo after ${name.replaceAll(/\W/g, '-')} unsaved`)
+      seen.push(`echo after ${name.replaceAll(/\W/g, '-')} unsaved`)
+      expect(t.state()?.commands, name).toEqual(seen)
+    }
+    expect(JSON.stringify(t.events())).not.toContain('made-up-secret')
+    expect(linesSent(t.text())).toHaveLength(seen.length)
+  })
+
+  it('with hist_reduce_blanks the space of a command that did not run, of an empty line or of an earlier command is not kept for the next one', async () => {
+    await userFiles({
+      '.zshrc': [
+        "PS1='zle%# '",
+        "PS2='more> '",
+        'setopt hist_reduce_blanks',
+        // A widget that ends the line itself, with a command of its own.
+        "own-line() { BUFFER='echo own-widget'; zle .accept-line }",
+        'zle -N own-line',
+        "bindkey '^Xo' own-line",
+      ].join('\n'),
+    })
+    const { open } = await start()
+    const t = await open()
+    await t.prompt()
+    const prompts = () => t.events().filter((event) => event.type === 'prompt').length
+    /** Types `data` and waits for a new prompt, with no command run. */
+    const noCommand = async (data: string) => {
+      const before = prompts()
+      t.type(data)
+      await t.prompt(before + 1)
+    }
+    // Ctrl+C on the first line, and on a later line of a here-doc.
+    t.type(' echo dropped')
+    await t.output(/echo dropped/)
+    await noCommand('\x03')
+    await t.run('echo after-ctrl-c')
+    t.type(' cat <<END\r')
+    await t.output(/more> /)
+    const typedFrom = t.text().length
+    t.type('dropped')
+    await t.output(/dropped/, typedFrom)
+    await noCommand('\x03')
+    await t.run('echo after-ctrl-c-in-a-here-doc')
+    // A line of one space, and an empty one.
+    await noCommand(' \r')
+    await noCommand('\r')
+    await t.run('echo after-empty-lines')
+    // A widget of the user's that ends the line, right after a command with the space.
+    await t.run(' echo private-1')
+    const finished = () => t.events().filter((event) => event.type === 'command-finished').length
+    const before = finished()
+    t.type('\x18o')
+    await vi.waitFor(() => expect(finished()).toBe(before + 1), WAIT)
+    // From the history (↑ twice: past the widget's): the space was cut there, and the user typed none now.
+    await t.run('\x1b[A\x1b[A')
+    expect(t.state()?.commands).toEqual(['echo after-ctrl-c', 'echo after-ctrl-c-in-a-here-doc', 'echo after-empty-lines', 'echo own-widget', 'echo private-1'])
+    // The same line with the space typed before it is private again.
+    await t.run('\x1b[A\x01 ')
+    expect(t.state()?.commands).toHaveLength(5)
+  })
+
+  it('a user who empties zshaddhistory_functions hides that one line: the next command is seen, one with a space is still not', async () => {
+    const { open } = await start()
+    const t = await open()
+    await t.prompt()
+    await t.run(' zshaddhistory_functions=()')
+    await t.run('echo public')
+    await t.run(' echo made-up-secret')
+    await t.run('\x16\techo made-up-secret')
+    expect(t.state()?.commands).toEqual(['echo public'])
+    expect(linesSent(t.text())).toHaveLength(1)
+  })
+
+  it("global aliases of the user (`alias -g C='| wc -l'`) are not put into worfy's scripts, and go on working at the prompt", async () => {
+    // One-letter names, and words the scripts have as arguments.
+    // The last ones are the words that turn aliases off and on again.
+    const names = ['A', 'B', 'C', 'D', 'E', 'P', 'suggestion', 'status', 'bye', 'precmd', 'preexec', 'aliases', 'setopt', 'unsetopt', 'source', 'unset']
+    await userFiles({ '.zshrc': `PS1='zle%# '\n${names.map((name) => `alias -g ${name}='| wc -l'`).join('\n')}` })
+    const { open } = await start()
+    const t = await open()
+    await t.prompt()
+    expect(shown(t.text())).not.toMatch(/\d\r\n|not found|error/)
+    expect(await t.run('echo one')).toEqual({ type: 'command-finished', command: 'echo one', exitCode: 0 })
+    expect(t.events().filter((event) => event.type === 'command-started')).toEqual([{ type: 'command-started', command: 'echo one' }])
+    // After it zsh fills the row (PROMPT_SP) before the D: control sequences and blanks.
+    expect(shown(t.state()?.lastOutput ?? '')).toMatch(/^one\r\n(?!\s*\d)/)
+    expect((await t.run('false')).exitCode).toBe(1)
+    await t.run('echo two C')
+    expect(t.state()?.lastOutput).toMatch(/^\s*1\r\n/)
+    await t.run('echo "left:${(k)parameters[(I)__worfy_(aliases|rc_*)]}."')
+    expect(t.state()?.lastOutput).toMatch(/^left:\.\r\n/)
+  })
+
+  it('aliases the user turned off stay off', async () => {
+    await userFiles({ '.zshrc': "PS1='zle%# '\nunsetopt aliases" })
+    const { open } = await start()
+    const t = await open()
+    await t.prompt()
+    await t.run('[[ -o aliases ]] && echo on || echo off; echo "${(k)parameters[(I)__worfy_(aliases|rc_*)]}."')
+    expect(t.state()?.lastOutput).toMatch(/^off\r\n\.\r\n/)
   })
 
   it('`setopt allexport` in the user\'s .zshrc exports nothing of worfy\'s: the nonce is not in the environment', async () => {
