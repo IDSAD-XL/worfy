@@ -67,22 +67,29 @@ A Session does not go on by itself in these cases:
   session, sends no message, and brings the queue back held;
 - its agent had not named its session yet, so there is nothing to resume. Continue then starts a new conversation, sends
   no message, and brings the queue back held;
-- its start failed. The reason is the error of the start, and Continue tries again;
+- its start failed. The reason is the error of the start, and Continue tries again. A failed start does not count
+  against the two continuations within the hour; one during which worfy itself went down does;
 - it started but refused what it was given, for example because it closed at that moment. Continue then sends no message
   and brings the queue back held.
 
 A previous Claude Code process that the dead worfy left behind is waited for, then killed, before the Session goes on. A
 Session Node that does not go on shows the chip **Interrupted by restart**, with the reason in its tooltip, and
-**Continue**. Continue resumes the Session and sends the same message; the Session view then shows
-`worfy: not continued: …` with the reason, then the line above. Resuming the Session from History instead drops that
-message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
-A Session that the user started by hand before worfy decided on it goes by the same rules, and hears of the restart only
-if the restart cut off its turn. A Session Node the rules keep from going on then gets its queue alone, held. So does an
-Orchestrator in which the user, or an Autopilot run, began another session meanwhile; with a run, once the run is over.
-An Orchestrator that does not go on is only logged, and gets its queue back, held. While it cannot (it does not open,
-another program runs its session, an Autopilot run has it) the queue waits in `live-sessions.json` for the lift of a pause,
-the end of the run or the next start of worfy. One whose agent had not named its session yet gets its queue back,
-held, and no message.
+**Continue**. Continue resumes the Session and sends the same message; the Session view then shows `worfy: not
+continued: …` with the reason, then the line above. Resuming the Session from History instead drops that message and
+queue. The chip, with its message and queue, outlasts further restarts: until Continue or a Resume from History, each
+start of worfy applies the rules above to the Session again. So a Session whose start failed is tried once more at a
+start within the hour. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
+
+A Session in which the user wrote after worfy came back, before worfy decided on it, is not told to continue: the
+cut-off turn, with any command that has no result, is not its last one any more. It gets its queue alone, held, and the
+line `worfy: not continued: it has worked since, started by hand`, or, in the Orchestrator, `worfy: restarted at 14:05;
+the queue is back, held`. A Session that the user started by hand and wrote nothing in goes by the rules above. A
+Session Node they keep from going on then gets its queue alone, held. So does an Orchestrator in which the user, or an
+Autopilot run, began another session meanwhile; with a run, once the run is over. An Orchestrator that does not go on is
+only logged, and gets its queue back, held. One that did not open and had no queue is tried again at the next start of
+worfy. While it cannot (it does not open, another program runs its session, an Autopilot run has it) the queue waits in
+`live-sessions.json` for the lift of a pause, the end of the run or the next start of worfy. One whose agent had not
+named its session yet gets its queue back, held, and no message.
 
 In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
 waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the

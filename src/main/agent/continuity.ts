@@ -52,13 +52,17 @@
 // So does an Orchestrator that runs another session by now (New conversation, a Run, before its record was reached): no
 // turn of that one was cut off.
 //
+// A Session that worked since this start, before its record was reached — a person started it by hand and wrote — is not
+// told to continue from where the restart stopped it: the person had its answer meanwhile, and the calls of the turn cut
+// off, whose result nobody knows, are behind that. It gets its queue alone, held, as after the lift of a pause (WORKED_REASON).
+//
 // A record leaves live-sessions.json once it is decided on (LiveSessions.release, .decided, .hold): a crash in the middle
-// of the restore leaves the others to the next start, and nothing goes on twice.
+// of the restore leaves the others to the next start, and nothing goes on twice. A start that was refused is no decision:
+// an Orchestrator's record stays for the next start. That of a Session Node with the chip stays, whatever the
+// reason, until NodeSessions gave what it holds or a person dropped it (NodeSessionsDeps.restartSettled): each start decides on it anew.
 //
 // shortcut: the Subagents of a Codex Session (its own threads) are not read for unknown side effects, only the
 // Session's thread; redo when the Codex driver gives a Subagent thread's items by its parent.
-// shortcut: the record of a Session Node that shows the chip stays only until another Session of its Project writes
-// the file (LiveSessions.decided): a second restart before Continue loses the chip. Redo with a record that keeps it.
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { baseName, type Attachment } from '../../shared/agent/attachments'
@@ -341,6 +345,8 @@ export interface ContinuityDeps {
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void
   /** worfy continued the Session of Node `nodeId` by itself at `at` (LiveSessions.noteContinued). */
   noteContinued(nodeId: string, at: number): void
+  /** The Session counted at `at` did not start (LiveSessions.notContinued): only one that ran, or took worfy down, counts. */
+  notContinued?(nodeId: string, at: number): void
   /** When the last Update's restart record was written (`update/restart.json`); null without one. */
   updatedAt(): Promise<number | null>
   now(): number
@@ -363,6 +369,10 @@ export interface ContinuityDeps {
   release?(projectId: string, nodeId: string): void
   /** What the run before left of the Node is decided on (LiveSessions.decided): no later start does it again. */
   decided?(projectId: string, nodeId: string): void
+  /** The Session Node shows the chip: its record waits for Continue, over restarts too (LiveSessions.keep); `turnTold`: only its queue. */
+  keep?(projectId: string, nodeId: string, turnTold?: boolean): void
+  /** Whether the Node's Session got a message or began a turn since this start (LiveSessions.worked). Without it, never. */
+  worked?(projectId: string, nodeId: string): boolean
   /**
    * Whether the Project's Orchestrator runs another session than `sessionId` now, or a Run's: started since worfy came
    * back, it was not cut off. Without it, never.
@@ -555,18 +565,21 @@ export class Continuity {
     for (const { each, again, why } of judged) {
       const { nodeId, kind } = each
       let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: why }
+      let refused = false
       try {
         if (again !== null) outcome = await again()
       } catch (error) {
         const reason = messageOf(error)
         this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
         outcome = { ...outcome, reason }
+        refused = true
         each.failed?.(reason)
       }
       if (outcome.outcome === 'continued') this.released(each, true)
       else if (!HELD_REASONS.has(outcome.reason)) {
         // Where a person worked the queue goes back at once; what worfy could not continue waits for the next occasion.
-        if (each.queue === null) this.released(each, false)
+        if (nodeId !== '' && again !== null && (kind === 'session-node' || (refused && each.queue === null))) this.deps.keep?.(projectId, nodeId)
+        else if (each.queue === null) this.released(each, false)
         else if (again !== null) this.keepQueue(each.queue)
         else {
           const reason = await this.giveBack(each.queue)
@@ -634,6 +647,16 @@ export class Continuity {
     return this.deps.paused?.(projectId) === true
   }
 
+  /** Whether the Session Node is still there: a record of one that was removed has nothing to wait for. */
+  private nodeStays(projectId: string, nodeId: string): boolean {
+    try {
+      this.deps.keptSession(projectId, nodeId)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   private untouched(held: Held): boolean {
     try {
       return this.deps.untouched?.(held.projectId, held.kind === 'orchestrator' ? null : held.nodeId, held.sessionId) ?? true
@@ -653,16 +676,26 @@ export class Continuity {
     /** The Projects whose Orchestrator was cut off in a turn, or is a Run's: its record decides, not the Wave boundary. */
     const leftToRecord = new Set<string>()
     for (const { project, records } of found) {
+      /** The Orchestrator whose start was refused: no decision, its record stays. */
+      const refused = new Set<string>()
       for (const [index, record] of records.entries()) {
+        let waits = false
         if (record.kind === 'orchestrator' && (inTurn(record) || record.runId !== null)) leftToRecord.add(project.id)
         try {
-          outcomes.push(await this.one(project, record, startedAt, updatedAt))
+          const outcome = await this.one(project, record, startedAt, updatedAt)
+          outcomes.push(outcome)
+          // Its record is what the chip gives: NodeSessions says when it is done with.
+          waits = record.kind === 'session-node' && outcome.outcome === 'interrupted'
+          if (waits && !HELD_REASONS.has(outcome.reason)) this.deps.keep?.(project.id, record.nodeId)
         } catch (error) {
+          if (record.kind === 'orchestrator') refused.add(record.nodeId)
+          else waits = this.nodeStays(project.id, record.nodeId)
           this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${messageOf(error)}`)
           outcomes.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome: 'skipped', reason: messageOf(error) })
         }
         // The queue of a Run's record stands behind it, as a record of the same Node (runQueuesApart).
-        if (!records.slice(index + 1).some((each) => each.nodeId === record.nodeId)) this.deps.decided?.(project.id, record.nodeId)
+        const last = !records.slice(index + 1).some((each) => each.nodeId === record.nodeId)
+        if (last && !waits && !refused.has(record.nodeId)) this.deps.decided?.(project.id, record.nodeId)
       }
     }
     if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, leftToRecord, startedAt)))
@@ -778,6 +811,11 @@ export class Continuity {
       const back = waitingOf(record)
       if (back !== null) this.keepQueue(back)
     }
+    /** Why the turn cut off is not continued: its Session worked since this start. At a lift resume() has asked (untouched). */
+    const workedSince = (): string | null => {
+      if (lifted || this.deps.worked?.(project.id, record.nodeId) !== true) return null
+      return record.kind === 'orchestrator' && sessionId !== null && this.deps.replaced?.(project.id, sessionId) === true ? REPLACED_REASON : WORKED_REASON
+    }
     /** The Session Node keeps the chip, and its Continue gives the queue alone, held: nothing is sent. */
     const queueKept = (reason: string): ContinuityOutcome => {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
@@ -803,10 +841,10 @@ export class Continuity {
     const kept = record.kind === 'session-node' ? this.deps.keptSession(project.id, record.nodeId) : null
     if (kept !== null && kept !== sessionId) return queueKept(`its Node names the session ${kept}, not ${sessionId} that the restart cut off`)
 
-    let reason: string | null = null
+    let reason = workedSince()
     let text: string | null = null
     // 2. The unknown side effects, over the cut-off turn alone, read before the resume.
-    if (inTurn(record)) ({ reason, text } = await cutOffTurnCheck(this.deps, project, record, at, cause))
+    if (reason === null && inTurn(record)) ({ reason, text } = await cutOffTurnCheck(this.deps, project, record, at, cause))
     // 3. The hour and the cap.
     reason ??= hourAndCap(record, startedAt)
     // 4. The pause of the Project, before the previous process is waited for or stopped, and once more after the wait,
@@ -827,6 +865,17 @@ export class Continuity {
     }
     // At a lift resume() has asked (untouched).
     if (reason === null && !lifted && record.kind === 'orchestrator' && this.deps.replaced?.(project.id, sessionId) === true) reason = REPLACED_REASON
+    // Asked again: the checks take a moment.
+    const worked = workedSince()
+    if (worked !== null) {
+      reason = worked
+      held = false
+    }
+    if (worked !== null && record.kind === 'session-node') {
+      if (queue.items.length + queue.lostImages > 0) return queueKept(worked)
+      this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${worked}`)
+      return done('skipped', worked)
+    }
 
     const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
     /** The Session Node keeps the chip, and its Continue gives the message and the queue as they were. */
@@ -837,7 +886,6 @@ export class Continuity {
     }
     if (reason !== null) {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      chip(reason)
       if (held) {
         this.held.push({
           projectId: project.id,
@@ -849,7 +897,10 @@ export class Continuity {
           failed: chip,
         })
         this.deps.hold?.(project.id, record)
-      } else if (!lifted) {
+      }
+      // After the hold: a Session started by hand that runs takes the queue at once, and nothing waits any more.
+      chip(reason)
+      if (!held && !lifted) {
         // No message goes to an Orchestrator, but its queue is not lost: back now, held, or at the next occasion.
         const back = waitingOf(record)
         if (back !== null && this.paused(project.id)) this.keepQueue(back)
@@ -860,12 +911,14 @@ export class Continuity {
 
     // 5. The continuation, counted against the cap before it starts.
     for (const continued of record.continuedAt) this.deps.noteContinued(record.nodeId, continued)
-    this.deps.noteContinued(record.nodeId, lifted ? this.deps.now() : startedAt)
+    const countedAt = lifted ? this.deps.now() : startedAt
+    this.deps.noteContinued(record.nodeId, countedAt)
     if (record.kind === 'session-node') {
       let session: ContinuedSession
       try {
         session = await this.deps.node(project.id, record.nodeId, sessionId)
       } catch (error) {
+        this.deps.notContinued?.(record.nodeId, countedAt)
         // At a lift resume() marks the Node (Held.failed).
         if (lifted) throw error
         const why = messageOf(error)
@@ -881,6 +934,8 @@ export class Continuity {
         return done('continued', null)
       }
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was started but not continued: ${refused.reason}`)
+      // It may have the message: a later start gives the queue alone.
+      this.deps.keep?.(project.id, record.nodeId, true)
       this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: refused.reason, sessionId, delivery: refused.rest })
       return done('interrupted', refused.reason)
     }
@@ -888,6 +943,7 @@ export class Continuity {
     try {
       session = await this.deps.orchestrator(project.id)
     } catch (error) {
+      this.deps.notContinued?.(record.nodeId, countedAt)
       if (!lifted) keepWaiting()
       throw error
     }

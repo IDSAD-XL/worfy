@@ -4,7 +4,7 @@
 // back, and the held record stays in live-sessions.json. The Session registry and its watcher stand in, on the fake
 // agent, which registers its processes in the Claude home as Claude Code does; the rest is the app's own, over a data
 // folder and a Claude home of the test.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -31,7 +31,7 @@ const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unkno
 vi.mock('../../src/main/agent/app-registry', async (original) => {
   const real = await original<typeof AppRegistry>()
   stand.liveSessionsOf = real.liveSessionsOf
-  return { ...real, sharedRegistry: () => stand.registry, tellLiveSessions: (tell: (live: LiveSessions) => void) => tell(stand.live as LiveSessions) }
+  return { ...real, sharedRegistry: () => stand.registry, tellLiveSessions: (tell: (live: LiveSessions) => void) => void (stand.live !== null && tell(stand.live as LiveSessions)) }
 })
 
 /** The wait for the fake agent: the test's own limit, so a loaded machine does not end it sooner (vi.waitFor's default is 1 s). */
@@ -83,8 +83,14 @@ beforeEach(() => {
   stand.registry = registry
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // In the app's order at a quit, and the write under way to its end: it asks for the folder as it writes, and a late
+  // one emptied the file of the test after this one, whose record was then never found.
+  const live = stand.live as LiveSessions | null
+  stand.live = null
+  live?.stop()
   registry.closeAll()
+  await live?.settled()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
@@ -100,7 +106,8 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
   const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
   const { layoutStore } = await import('../../src/main/layout/store')
   const { projectStore } = await import('../../src/main/projects/store')
-  const live = (stand.liveSessionsOf as typeof AppRegistry.liveSessionsOf)(registry, (projectId) => join(data, projectId))
+  const folder = data
+  const live = (stand.liveSessionsOf as typeof AppRegistry.liveSessionsOf)(registry, (projectId) => join(folder, projectId))
   stand.live = live
   const kind = options.kind ?? 'orchestrator'
   const node =
@@ -127,8 +134,9 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
     if (event.type === 'prompt') prompts.push(event.text)
   })
   if (paused) projectStore().setPaused(PROJECT, true)
-  await options.beforeRun?.()
+  // Before a part of the app is used: the first use loads this module by itself (app-orchestrators.ts, sharedOrchestrators).
   const autopilot = await import('../../src/main/ipc/autopilot')
+  await options.beforeRun?.()
   await autopilot.continueCutOffRuns()
   await continueAfterRestart()
   const orchestrator = () => sharedOrchestrators().liveSession(PROJECT)
@@ -167,6 +175,68 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     const h = await startAfterRestart(false)
     await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
     expect(requests).toHaveLength(1)
+  })
+
+  it('a push without a result in the turn cut off, and a person wrote before the record is reached: no word of that turn, the queue back held (worfy-polish ticket 332)', async () => {
+    const repo = join(scratch, 'repo')
+    const transcript = join(home, 'projects', projectDirName(repo), `${CLAUDE_SESSION}.jsonl`)
+    const add = (...lines: object[]): void => appendFileSync(transcript, lines.map((line) => `${JSON.stringify({ cwd: repo, sessionId: CLAUDE_SESSION, isSidechain: false, ...line })}\n`).join(''))
+    add(
+      { type: 'user', message: { role: 'user', content: 'publish it' } },
+      { type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'tool_use', id: 't-push', name: 'Bash', input: { command: 'git push origin main' } }] } },
+    )
+    const SAID = 'Do not push. What is the status?'
+    const h = await startAfterRestart(false, {
+      queue: NEXT,
+      beforeRun: async () => {
+        const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+        await sharedOrchestrators().open(PROJECT)
+        const state = () => sharedOrchestrators().liveSession(PROJECT)?.state
+        await vi.waitFor(() => expect(state()).toBe('idle'), UNTIL)
+        const states: string[] = []
+        registry.observe((_sessionId, event) => void (event.type === 'state' && states.push(event.state)))
+        sharedOrchestrators().liveSession(PROJECT)!.send(SAID)
+        await vi.waitFor(() => expect(states.at(-1)).toBe('idle'), UNTIL)
+        add({ type: 'user', message: { role: 'user', content: SAID } }, { type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Fine, I will not.' }] } })
+      },
+    })
+    await h.reported('interrupted: it has worked since, started by hand')
+    expect(h.prompts).toEqual([SAID])
+    expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true } }])
+  })
+
+  it('a person wrote in a Session Node before its record is reached: no word of the turn cut off, its queue held in the Session and once in the file (worfy-polish ticket 332)', async () => {
+    const h = await startAfterRestart(false, {
+      kind: 'session-node',
+      queue: NEXT,
+      beforeRun: async () => {
+        const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
+        const { layoutStore } = await import('../../src/main/layout/store')
+        const node = layoutStore().get(PROJECT).layout.nodes.find((each) => each.kind === 'session')!
+        const session = await sharedNodeSessions().started(PROJECT, node.id)
+        const states: string[] = []
+        registry.observe((_sessionId, event) => void (event.type === 'state' && states.push(event.state)))
+        session.send('What is the status?')
+        await vi.waitFor(() => expect(states.at(-1)).toBe('idle'), UNTIL)
+      },
+    })
+    await h.reported('interrupted: it has worked since, started by hand')
+    expect(h.prompts).toEqual(['What is the status?'])
+    expect(await h.kept()).toMatchObject([{ nodeId: h.nodeId, state: 'idle', queue: { ...NEXT, held: true } }])
+  })
+
+  it('the start of a Session Node is refused: its record stays whole and uncounted, and Continue, once it starts, leaves its queue once (worfy-polish ticket 332)', async () => {
+    const start = vi.spyOn(registry, 'start').mockImplementation(() => {
+      throw new Error('spawn claude ENOENT')
+    })
+    const h = await startAfterRestart(false, { kind: 'session-node', queue: NEXT })
+    await h.reported('interrupted: spawn claude ENOENT')
+    expect(await h.kept()).toEqual([h.record])
+    start.mockRestore()
+    await h.nodes.start(PROJECT, h.nodeId)
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, 'then the docs']), UNTIL)
+    await vi.waitFor(async () => expect(await h.kept()).toEqual([]), UNTIL)
   })
 
   it('"New Orchestrator Session" before the record is reached, and a message in it: no word of the turn cut off in the other one, its queue back held (worfy-polish ticket 332)', async () => {

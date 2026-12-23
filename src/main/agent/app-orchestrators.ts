@@ -586,6 +586,15 @@ export async function continueAfterRestart(): Promise<void> {
       return records
     },
     decided: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.decided(projectId, nodeId)),
+    keep: (projectId, nodeId, turnTold) => tellLiveSessions((watcher) => watcher.keep(projectId, nodeId, turnTold)),
+    // From the watcher too: it follows every Session from the first, before this function is called.
+    worked: (_projectId, nodeId) => {
+      let found = false
+      tellLiveSessions((watcher) => {
+        found = watcher.worked(nodeId)
+      })
+      return found
+    },
     replaced: (projectId, sessionId) => {
       const session = sharedOrchestrators().liveSession(projectId)
       return session !== null && (session.unattended || session.sdkId !== sessionId)
@@ -596,6 +605,7 @@ export async function continueAfterRestart(): Promise<void> {
     keptSession: (projectId, nodeId) => sharedNodeSessions().keptSessionOf(projectId, nodeId),
     interrupted: (projectId, nodeId, mark) => sharedNodeSessions().interrupted(projectId, nodeId, mark),
     noteContinued: (nodeId, at) => tellLiveSessions((live) => live.noteContinued(nodeId, at)),
+    notContinued: (nodeId, at) => tellLiveSessions((live) => live.notContinued(nodeId, at)),
     updatedAt: async () => {
       const text = await textOf(restartFile(updateDir()))
       const parsed = text === null ? null : restartRecordSchema.safeParse(JSON.parse(text))

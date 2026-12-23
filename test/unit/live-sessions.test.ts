@@ -356,6 +356,47 @@ describe('what the run before left, until it is decided on (worfy-polish ticket 
     expect(recordsOf()).toEqual([{ ...record, continuedAt: [10, 900] }, other])
   })
 
+  it('a start that was refused is not counted; the one before it still is', async () => {
+    leave([{ ...record, continuedAt: [10] }])
+    const { live } = watcher()
+    live.before('p1')
+    live.noteContinued('node-1', 10)
+    live.noteContinued('node-1', 900)
+    live.notContinued('node-1', 900)
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, continuedAt: [10] }])
+  })
+
+  it('its Node worked, told of before the view or after it: the turn cut off is out of the file, the queue held', async () => {
+    const queued: LiveSession = { ...record, queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }
+    leave([queued, { ...queued, nodeId: 'node-2' }, { ...record, nodeId: 'node-3', queue: { items: [], held: false } }])
+    const { registry, live } = watcher()
+    expect(live.worked('node-1')).toBe(false)
+    live.node(nodeView('s1'))
+    for (const id of ['s1', 's2', 's3']) {
+      registry.state(id, 'busy')
+      registry.state(id, 'idle')
+    }
+    live.node(nodeView('s2', 'node-2'))
+    live.node(nodeView('s3', 'node-3'))
+    await live.settled()
+    expect(['node-1', 'node-2', 'node-3'].map((nodeId) => live.worked(nodeId))).toEqual([true, true, true])
+    const waits = { ...queued, state: 'idle', queue: { ...queued.queue, held: true } }
+    expect(recordsOf()).toEqual([waits, { ...waits, nodeId: 'node-2' }])
+  })
+
+  it("the record of a Run stays while the Run goes on in the Orchestrator: a next start leaves that to the Run, not to the Wave's restart", async () => {
+    const run: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator', runId: RUN }
+    leave([run])
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: true })
+    live.orchestrator(orchestratorView('s1'))
+    registry.state('s1', 'busy')
+    registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([run])
+  })
+
   it('held for the pause, it stands in the file once', async () => {
     leave([record, other])
     const { live } = watcher()

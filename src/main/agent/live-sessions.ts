@@ -34,9 +34,12 @@
 // ticket 332), and continuity.ts takes them from here: whichever Session works first — an Orchestrator a person writes to,
 // a Run that goes on — the restart loses none. Until continuity.ts has decided on a record it is written with the rest,
 // as it was, with the continuations counted since: a crash in the middle of the restore leaves it for the next start.
-// When its Node works meanwhile, one record holds both (withUndecided). Decided, it goes: at once when its Session went
-// on (release), else with the next write (decided). Until a Session of this run of the app has a record in a Project,
-// the file of that Project is not written. A record continuity.ts holds for the pause of its Project
+// When its Node works meanwhile, one record holds both (withUndecided), and the turn cut off is not continued any more:
+// a later start must not tell it to go on from there (worked). Decided, it goes: at once when its Session went on
+// (release), else with the next write (decided). The record of a Session Node with the chip «Interrupted by restart»
+// stays, over any number of restarts, until node-sessions.ts has given what it held or a person dropped it (keep, release).
+// Until a Session of this run of the app has a record in a Project, the file of that Project is not written. A record
+// continuity.ts holds for the pause of its Project
 // (hold, worfy-polish ticket 183) is written with the rest, marked, until the pause is lifted or its Node has a turn or
 // a queue again: a second restart during the pause loses nothing. Of an Orchestrator that works again its queue stays,
 // held, in a record apart, until the lift gives it back. When the app quits, `stop` comes before the registry
@@ -122,6 +125,8 @@ interface Track {
   state: Exclude<SessionState, 'closed'>
   queue: QueueSnapshot
   lastEventAt: number
+  /** It got a message or began a turn. */
+  worked: boolean
 }
 
 /** The file of one Project: what it should hold, what it holds, the write under way. */
@@ -138,6 +143,9 @@ function recorded(text: string): LiveQueuedMessage {
   const lines = attachmentLines(text)
   return { text: lines.typed, files: lines.files, images: lines.images }
 }
+
+/** `record` with its queue alone, held: its turn is not continued. Null without a queue. */
+const queueAlone = (record: LiveSession): LiveSession | null => (record.queue.items.length === 0 ? null : { ...record, state: 'idle', queue: { ...record.queue, held: true } })
 
 /**
  * `now`, the records of this run of the app, with `left`, those of the run before that no decision was made on yet. A Node
@@ -210,6 +218,8 @@ export class LiveSessions {
   /** The Run that owns each Project's Orchestrator, while one runs. */
   private readonly runs = new Map<string, string>()
   private readonly continued = new Map<string, number[]>()
+  /** The Nodes whose Session got a message or began a turn in this run of the app. */
+  private readonly workedNodes = new Set<string>()
   /** The records a paused Project's lift will continue, by Project and Node (hold). */
   private readonly held = new Map<string, Map<string, LiveSession>>()
   /** The person's queue each Project's Orchestrator keeps aside while a run has it, as its record (setAside). */
@@ -251,9 +261,19 @@ export class LiveSessions {
   /** worfy continued the Session of Node `nodeId` by itself at `at` (ticket 05): counted for an hour. */
   noteContinued(nodeId: string, at: number = this.now()): void {
     this.continued.set(nodeId, [...this.continuedOf(nodeId), at])
+    // Written before its Session starts: a start that crashes worfy counts against the cap.
+    this.recount(nodeId)
+  }
+
+  /** The Session of Node `nodeId`, counted at `at` (noteContinued), did not start: it does not count against the cap. */
+  notContinued(nodeId: string, at: number): void {
+    this.continued.set(nodeId, this.continuedOf(nodeId).filter((each) => each !== at))
+    this.recount(nodeId)
+  }
+
+  private recount(nodeId: string): void {
     const owner = [...this.owners.values()].find((each) => each.nodeId === nodeId)
     if (owner !== undefined) this.schedule(owner.projectId)
-    // Written before its Session starts: a start that crashes worfy counts against the cap.
     for (const [projectId, left] of this.left) {
       if (!left.some((record) => record.nodeId === nodeId)) continue
       this.left.set(projectId, left.map((record) => (record.nodeId === nodeId ? { ...record, continuedAt: this.continuedOf(nodeId) } : record)))
@@ -291,6 +311,30 @@ export class LiveSessions {
   decided(projectId: string, nodeId: string): void {
     const left = this.left.get(projectId)
     if (left !== undefined) this.left.set(projectId, left.filter((record) => record.nodeId !== nodeId))
+  }
+
+  /**
+   * What the run before left of Session Node `nodeId` waits for its Continue (the chip «Interrupted by restart»), over
+   * restarts too, and for no pause any more. `turnTold`: its Session may have got the message of the restart, or has
+   * worked since, so only the queue waits, held.
+   */
+  keep(projectId: string, nodeId: string, turnTold = false): void {
+    const left = this.before(projectId)
+    const held = this.held.get(projectId)?.get(nodeId)
+    const record = held ?? left.find((each) => each.nodeId === nodeId)
+    if (record === undefined) return
+    const { paused, ...unpaused } = record
+    // Kept so already.
+    if (!turnTold && held === undefined && paused === undefined) return
+    const kept = turnTold ? queueAlone(unpaused) : unpaused
+    this.held.get(projectId)?.delete(nodeId)
+    this.left.set(projectId, [...left.filter((each) => each.nodeId !== nodeId), ...(kept === null ? [] : [kept])])
+    this.schedule(projectId, true)
+  }
+
+  /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
+  worked(nodeId: string): boolean {
+    return this.workedNodes.has(nodeId)
   }
 
   /** Keeps a record of the run before in the Project's file: its Session waits for the lift of the Project's pause. */
@@ -355,6 +399,7 @@ export class LiveSessions {
     else {
       this.nodeSessions.set(owner.nodeId, sessionId)
       this.owners.set(sessionId, owner)
+      this.noteWorked(sessionId)
     }
     this.schedule(owner.projectId)
   }
@@ -379,14 +424,24 @@ export class LiveSessions {
     }
     let track = this.tracks.get(sessionId)
     if (track === undefined) {
-      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now }
+      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now, worked: false }
       this.tracks.set(sessionId, track)
     }
     if (event.type === 'state' && event.state !== 'closed') track.state = event.state
     if (event.type === 'queue') track.queue = { items: event.items, paused: event.paused }
+    if (event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')) {
+      track.worked = true
+      this.noteWorked(sessionId)
+    }
     if (!CHANGES.has(event.type) && now - track.lastEventAt < TOUCH_MS) return
     track.lastEventAt = now
     this.scheduleOf(sessionId)
+  }
+
+  /** Its Node is known by the view, which may come after the event. */
+  private noteWorked(sessionId: string): void {
+    const owner = this.owners.get(sessionId)
+    if (owner !== undefined && this.tracks.get(sessionId)?.worked === true) this.workedNodes.add(owner.nodeId)
   }
 
   private onInput(sessionId: string): void {
@@ -456,7 +511,9 @@ export class LiveSessions {
       })
     }
     records.push(...this.waiting(projectId))
-    return withUndecided(this.before(projectId), records).sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+    // The record of a Run stays as it is: the Run goes on, not continuity.ts.
+    const left = this.before(projectId).flatMap((record) => (record.runId !== null || !this.workedNodes.has(record.nodeId) ? [record] : (queueAlone(record) ?? [])))
+    return withUndecided(left, records).sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
   }
 
   /** The held records and the queue put aside, one record a Node: what waited since a restart is older than what Start now put aside. */

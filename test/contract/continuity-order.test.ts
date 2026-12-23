@@ -12,6 +12,7 @@ import { LiveSessions, type LiveSessionsDeps } from '../../src/main/agent/live-s
 import type { EventSink } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { makeRunId } from '../../src/shared/autopilot/journal'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { removeTestTree } from '../remove'
 import { EPIC, faultRun, PROJECT, until, type FaultScript } from './autopilot-faults-setup'
@@ -109,6 +110,8 @@ function start(projectIds: readonly string[], parts: Pick<LiveSessionsDeps, 'obs
     projects: () => projectIds.map((id) => ({ id, root: join(dir, id), dataDir: join(dir, id) })),
     before: ({ id }) => live.before(id),
     decided: (projectId, nodeId) => live.decided(projectId, nodeId),
+    keep: (projectId, nodeId, turnTold) => live.keep(projectId, nodeId, turnTold),
+    worked: (_projectId, nodeId) => live.worked(nodeId),
     hold: (projectId, record) => live.hold(projectId, record),
     release: (projectId, nodeId) => live.release(projectId, nodeId),
     transcript: () => Promise.resolve({ entries: [], subagents: [] }),
@@ -124,6 +127,7 @@ function start(projectIds: readonly string[], parts: Pick<LiveSessionsDeps, 'obs
     keptSession: () => null,
     interrupted: (projectId, nodeId, mark) => void given.push(`${projectId}/${nodeId} chip: ${mark.reason}`),
     noteContinued: (nodeId, at) => live.noteContinued(nodeId, at),
+    notContinued: (nodeId, at) => live.notContinued(nodeId, at),
     updatedAt: () => Promise.resolve(null),
     now: () => Date.now(),
     clock: () => '14:05',
@@ -163,13 +167,34 @@ describe('two Projects, a person writes to the Orchestrator of the second while 
     expect(onDisk('b')).toMatchObject([{ nodeId: 'orch', queue: { items: [message('mine')] } }])
   })
 
-  it('the Orchestrator cut off in a turn itself: it is told, once, and until then one record holds both queues, the older first', async () => {
+  it('the Orchestrator cut off in a turn itself: a person has worked in it since, so its queue alone comes back, held; until then one record holds both queues, the older first', async () => {
     const h = await personWrites([orchestratorOf('orch', ['before'], { state: 'busy' })])
     expect(h.disk).toMatchObject([{ nodeId: 'orch', vendorSessionId: ORCH, state: 'busy', queue: { items: [message('before'), message('mine')], held: true }, runId: null }])
     await h.end()
-    expect(h.given).toEqual(['a/node-a held: a1', `b/orch ${CONTINUED}`, 'b/orch held: before'])
+    expect(h.given).toEqual(['a/node-a held: a1', 'b/orch held: before'])
     await h.live.settled()
     expect(onDisk('b')).toMatchObject([{ nodeId: 'orch', queue: { items: [message('mine')], held: false } }])
+  })
+
+  it('the Orchestrator goes on: its queue is in the file once, in the record of its Session of now', async () => {
+    write('a', [orchestratorOf('orch', ['before'], { state: 'busy' })])
+    const sessions = registry()
+    sessions.sessions.set('s-orch', { sdkId: ORCH, unattended: false })
+    const h = start(['a'], sessions.parts, {
+      orchestrator: () => {
+        h.live.orchestrator(view('a', 'orch', 's-orch'))
+        return Promise.resolve({
+          send: () => sessions.emit('s-orch', { type: 'state', state: 'busy', error: null }),
+          notice: () => undefined,
+          adoptQueue: ({ items, paused }) => sessions.emit('s-orch', { type: 'queue', items: items.map(({ id, text }) => ({ id, text })), paused }),
+        })
+      },
+    })
+    h.goOn()
+    expect(await h.continuity.run()).toMatchObject([{ outcome: 'continued' }])
+    await h.live.settled()
+    expect(onDisk('a')).toMatchObject([{ nodeId: 'orch', state: 'busy', queue: { items: [message('before')] } }])
+    expect(onDisk('a')[0]?.queue.items).toHaveLength(1)
   })
 
   it('a new conversation the person began in it: no word of the turn cut off in the other one, and its queue comes back held', async () => {
@@ -244,12 +269,31 @@ describe('worfy crashes in the middle of the restore', () => {
     const sessions = registry()
     const h = start(['a'], sessions.parts)
     expect(await h.continuity.run()).toMatchObject([{ outcome: 'interrupted' }])
+    // As NodeSessions says once the chip gave what it held (restartSettled).
+    h.live.release('a', 'node-1')
     sessions.sessions.set('s-1', { sdkId: sessionId('0a'), unattended: false })
     h.live.node({ projectId: 'a', nodeId: 'node-1', vendor: 'claude', sessionId: 's-1', sdkSessionId: null, state: 'idle', error: null, cwd: dir, model: null, version: 1 })
     sessions.emit('s-1', { type: 'queue', items: [{ id: 'q', text: 'next' }], paused: true })
     await h.live.settled()
     expect(onDisk('a')).toMatchObject([{ nodeId: 'node-1', queue: { items: [message('next')], held: true } }])
     expect(onDisk('a')).toHaveLength(1)
+  })
+})
+
+describe("the Orchestrator's record of a Run, with a person's message in its queue: the two are decided on apart", () => {
+  it('worfy goes down between the two, after another Session wrote the file: the message is still there (worfy-polish ticket 332)', async () => {
+    const record = orchestratorOf('orch', ['from a person'], { state: 'busy', runId: makeRunId(new Date('2026-12-23T00:00:00Z'), 'abc123') })
+    write('a', [record])
+    const sessions = registry()
+    const h = start(['a'], sessions.parts)
+    void h.continuity.run()
+    // The Run's part is left to the Run; the queue waits for the previous process, and never gets past it.
+    await h.atFirst
+    sessions.sessions.set('s-1', { sdkId: sessionId('0a'), unattended: false })
+    h.live.node({ projectId: 'a', nodeId: 'node-1', vendor: 'claude', sessionId: 's-1', sdkSessionId: null, state: 'idle', error: null, cwd: dir, model: null, version: 1 })
+    sessions.emit('s-1', { type: 'state', state: 'busy', error: null })
+    await h.live.settled()
+    expect(onDisk('a')).toMatchObject([{ nodeId: 'node-1' }, record])
   })
 })
 
