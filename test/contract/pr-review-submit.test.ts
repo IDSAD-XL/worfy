@@ -456,6 +456,24 @@ describe('Submit review', () => {
     expect(s.posted().map((each) => each.request.comments)).toEqual([[comments[0]]])
   })
 
+  it('a change of the draft not written yet does not refuse Submit: its mark writes both, once there is room', { timeout: ms(60_000) }, async () => {
+    const comment = on(2, 'One.')
+    let full = true
+    const s = await setup(draftOf([{ comment, by: 'person' }]), {}, {}, {
+      retryMs: 60_000,
+      writeFile: async (file, text) => {
+        if (full) throw new Error('ENOSPC: no space left on device')
+        writeFileSync(file, text)
+      },
+    })
+    const viewed = ok(await s.call<{ problem: string | null }>('prReview.setViewed', { projectId: PROJECT, repo: API, number: PR, head: START, path: FILE, blob: 'b10b5a' }))
+    expect(viewed.problem).toContain('not written yet')
+    full = false
+    expect(await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: 'Body.', comments: [comment] }))).toMatchObject({ outcome: 'submitted', reason: null })
+    expect(s.onDisk()).toMatchObject({ state: 'submitted', viewed: { [FILE]: 'b10b5a' } })
+    expect(s.posted()).toHaveLength(1)
+  })
+
   it('`submitting` left by a crash: the next Submit looks on GitHub first and only marks a review found', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
     const existing = [{ id: 9, user: { login: ME }, body: 'Body.', state: 'COMMENTED', html_url: `https://github.com/${API}/pull/${PR}#pullrequestreview-9`, commit_id: START, submitted_at: '2026-11-21T10:00:05Z', comments: [{ path: FILE, line: 2, body: 'One.' }] }]

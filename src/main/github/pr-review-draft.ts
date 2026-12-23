@@ -9,7 +9,8 @@
 //   file; at most once in WRITE_INTERVAL_MS per file — the changes of a burst wait and go out in the next write. A
 //   write reads the file again and applies the waiting changes to what is there, so a draft an Agent review wrote
 //   meanwhile (bin/pr-review-draft, ticket 08) is changed, not overwritten. Every answer shows the file with the
-//   waiting changes applied. Quitting writes what waits (`flushSync`).
+//   waiting changes applied. A write that failed (a full disk) is tried again every DRAFT_RETRY_MS until it succeeds, and
+//   the answers say so meanwhile (worfy-polish ticket 354). Quitting writes what waits (`flushSync`) and ends the timers.
 // - The lock (ticket 08): the Session of an Agent review writes the same file through bin/pr-review-draft, another
 //   process. Each writer — main here, the script there — holds `<file>.lock`, a file created only when it is not there
 //   yet, for its read, change and rename, so neither drops a change of the other. A lock older than LOCK_STALE_MS was
@@ -32,6 +33,7 @@ import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import {
   commentPlace,
+  DRAFT_RETRY_MS,
   draftCommitOf,
   emptyReview,
   LISTING_WAIT_MS,
@@ -270,6 +272,8 @@ type Change = (draft: ReviewDraft | null) => ReviewDraft
 interface Pending {
   changes: Change[]
   timer: ReturnType<typeof setTimeout> | null
+  /** What the view is told while the last write of these changes failed; null when none did. */
+  problem: string | null
   repo: string
   pr: number
 }
@@ -278,6 +282,8 @@ export interface PrReviewDraftsOptions {
   /** The Project's Profile folder (readProfileFolder): null, with the reason, when it has none. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
   now?: () => number
+  /** For tests: DRAFT_RETRY_MS. */
+  retryMs?: number
   /** For tests: the write of the temporary file. */
   writeFile?: (file: string, text: string) => Promise<void>
   /** For tests: the removal of the temporary file after a write. */
@@ -432,6 +438,8 @@ export class PrReviewDrafts {
   private readonly starts = new Map<string, Promise<PrReviewDraftAnswer>>()
   /** The commits a draft with nothing in it left for a later head, by draft file: a window still on one does not take it back. */
   private readonly left = new Map<string, string[]>()
+  /** worfy quits (flushSync): no timer is set any more. */
+  private ended = false
   private readonly now: () => number
   private readonly warn: (message: string) => void
 
@@ -617,8 +625,9 @@ export class PrReviewDrafts {
     await Promise.all([...this.pending.keys()].map((file) => this.exclusive(file, async () => this.write(file))))
   }
 
-  /** The same, synchronously, for `will-quit`: no promise of main runs after it. */
+  /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again. */
   flushSync(): void {
+    this.ended = true
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
       try {
@@ -649,7 +658,7 @@ export class PrReviewDrafts {
     return this.exclusive(file, async () => {
       // Refused now, with the reason, when it does not apply to what the view sees.
       const draft = change((await this.answer(file, repo, pr)).draft)
-      const pending = this.pending.get(file) ?? { changes: [], timer: null, repo, pr }
+      const pending = this.pending.get(file) ?? { changes: [], timer: null, problem: null, repo, pr }
       pending.changes.push(change)
       this.pending.set(file, pending)
       const wait = (this.lastWrite.get(file) ?? -Infinity) + WRITE_INTERVAL_MS - this.now()
@@ -665,26 +674,45 @@ export class PrReviewDrafts {
             return { ...(await this.answer(file, repo, pr)), problem: `The review draft could not be written: ${messageOf(error)}` }
           }
           // The change is taken and waits: the view shows it, told it is not on disk yet, so it is not saved twice.
-          return { repo, pr, draft, problem: `The review draft is not written yet: ${messageOf(error)}. worfy writes it with the next change, and when it quits` }
+          return { repo, pr, draft, problem: pending.problem }
         }
-      } else if (pending.timer === null) {
-        pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch((error: unknown) => this.warn(`[pr-review] ${file} was not written: ${messageOf(error)}`)), wait)
-        pending.timer.unref?.()
-      }
-      return { repo, pr, draft, problem: null }
+      } else this.writeIn(file, pending, wait)
+      return { repo, pr, draft, problem: this.pending.get(file)?.problem ?? null }
     })
+  }
+
+  /** Writes the waiting changes of `file` in `wait` ms, in place of the time set before. */
+  private writeIn(file: string, pending: Pending, wait: number): void {
+    if (pending.timer !== null) clearTimeout(pending.timer)
+    pending.timer = null
+    if (this.ended) return
+    // A write that fails sets the next try itself.
+    pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch(() => undefined), wait)
+    pending.timer.unref?.()
+  }
+
+  /** The changes of `file` were not written: the view is told, the log once for one reason, and the next try is set. */
+  private notWritten(file: string, pending: Pending, error: unknown): void {
+    // Written after all, discarded, or worfy quit meanwhile (flushSync): nothing waits.
+    if (this.pending.get(file) !== pending) return
+    const retry = this.options.retryMs ?? DRAFT_RETRY_MS
+    const problem = `The review draft is not written yet: ${messageOf(error)}. worfy tries again every ${retry / 1000} s, and when it quits`
+    if (pending.problem !== problem) this.warn(`[pr-review] ${file} was not written: ${messageOf(error)}`)
+    pending.problem = problem
+    this.writeIn(file, pending, retry)
   }
 
   /** The file with the waiting changes applied. */
   private async answer(file: string, repo: string, pr: number): Promise<PrReviewDraftAnswer> {
-    const draft = applied(await this.read(file), this.pending.get(file)?.changes ?? [], file, repo, pr, () => undefined)
-    return { repo, pr, draft, problem: null }
+    const pending = this.pending.get(file)
+    const draft = applied(await this.read(file), pending?.changes ?? [], file, repo, pr, () => undefined)
+    return { repo, pr, draft, problem: pending?.problem ?? null }
   }
 
   /**
    * Writes the waiting changes of `file`, applied to the file as it is now, through a temporary file and a rename. They
    * stop waiting only once written: a write that fails — the file unreadable or broken meanwhile, the disk — keeps them
-   * waiting for the next one, and the file stays as it was.
+   * waiting for the next one, which it sets (notWritten), and the file stays as it was.
    */
   private async write(file: string, now = false): Promise<void> {
     const pending = this.pending.get(file)
@@ -694,8 +722,7 @@ export class PrReviewDrafts {
     const wait = (this.lastWrite.get(file) ?? -Infinity) + WRITE_INTERVAL_MS - this.now()
     if (wait > 0 && !now) {
       // A timer that fired a little early: wait the rest.
-      pending.timer = setTimeout(() => void this.exclusive(file, async () => this.write(file)).catch(() => undefined), wait)
-      pending.timer.unref?.()
+      this.writeIn(file, pending, wait)
       return
     }
     const tmp = `${file}.${randomUUID()}.tmp`
@@ -713,6 +740,9 @@ export class PrReviewDrafts {
         // find the written changes still waiting. Inside exclusive(): no change came meanwhile, so what waited is what was written.
         this.drop(file)
       })
+    } catch (error) {
+      this.notWritten(file, pending, error)
+      throw error
     } finally {
       await (this.options.removeTemp ?? ((path) => rm(path, { force: true })))(tmp)
     }

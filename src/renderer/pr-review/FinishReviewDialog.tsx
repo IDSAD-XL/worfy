@@ -5,7 +5,9 @@
 //   verdict is a line beside it, never chosen by itself — and every comment exactly as it goes: `path:line` and its
 //   text, «by the agent» on a comment the agent wrote and the person did not edit, Remove on each (the comment stays
 //   in the draft until a Submit takes the rest).
-// - The dialog keeps the texts it opened with: a change of the draft while it is open does not change what goes.
+// - The dialog keeps the texts it opened with: a change of the draft while it is open does not change what goes. One
+//   change it takes: GitHub did not confirm a Submit (of this dialog, or of one closed before its answer), and the texts
+//   that went are locked, or they are free again. A summary typed since stands under the one that went (worfy-polish 354).
 // - Inactive: Approve and Request changes on the person's own PR; Comment and Request changes without a summary and
 //   without comments (GitHub needs a body); Submit while a comment is not on a changed line (GitHub refuses the review
 //   whole) or review-draft-lint found something in the texts (`prReview.check`, run again as they change).
@@ -24,7 +26,7 @@ import '../../shared/ipc/pr-review'
 import { submitPending, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { invoke } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
-import { EVENT_WORDS, forgetSummary, keepSummary, openOutside, plural, short, typedSummary } from './review-store'
+import { EVENT_WORDS, forgetSummary, keepSummary, openOutside, plural, short, typedSummary, type TypedSummary } from './review-store'
 
 const OWN_PULL = 'GitHub does not let you approve or request changes on your own pull request'
 const NEEDS_TEXT = 'GitHub needs a summary or a comment for this verdict'
@@ -43,6 +45,8 @@ export interface FinishReviewDialogProps {
   number: number
   /** The draft as Finish review found it: the dialog keeps these texts. */
   draft: ReviewDraft
+  /** The draft as it is now; null while it cannot be read. Its texts are taken only when a Submit locked or freed them. */
+  current: ReviewDraft | null
   /** The head of the PR the view shows. */
   head: string
   /** The PR is the person's own: no Approve, no Request changes. */
@@ -64,21 +68,29 @@ interface Shown {
 
 type Lint = { state: 'checking' } | { state: 'clean' } | { state: 'findings'; findings: string[] } | { state: 'broken'; reason: string }
 
-export function FinishReviewDialog({ projectId, repo, number, draft, head, mine, off, onClose, onSubmitted, onFailed }: FinishReviewDialogProps) {
-  const titleId = useId()
-  // The texts it opened with, kept: a draft that changes while it is open changes nothing here.
-  const [opened] = useState(() => ({
+/** What the dialog holds from the draft, as it opens and when a Submit locked or freed the texts. */
+function openedOn(draft: ReviewDraft, off: ReadonlySet<number>, typed: TypedSummary | undefined) {
+  // A Submit GitHub did not confirm, or one worfy stopped in: its texts went and may be on GitHub (ADR-0112).
+  const unfinished = submitPending(draft)
+  return {
     body: draft.payload.body,
     // A Submit that did not finish goes with the texts that went: nothing typed since replaces them.
-    typed: submitPending(draft) ? undefined : typedSummary(projectId, repo, number),
+    typed: unfinished ? undefined : typed,
+    /** The summary typed since the texts went, shown beside them. */
+    since: unfinished && typed !== undefined && typed.text.trim() !== '' && typed.text !== draft.payload.body ? typed.text : null,
     commit: draft.anchoredOn ?? draft.startedOn,
-    // A Submit GitHub did not confirm, or one worfy stopped in: its texts went and may be on GitHub (ADR-0112).
-    unfinished: submitPending(draft),
+    unfinished,
     stopped: draft.state === 'submitting',
     suggested: draft.suggestedEvent,
     comments: draft.payload.comments.map<Shown>((comment, index) => ({ index, comment, by: draft.anchors[index]?.by ?? 'person' })),
     off: new Set(off),
-  }))
+  }
+}
+
+export function FinishReviewDialog({ projectId, repo, number, draft, current, head, mine, off, onClose, onSubmitted, onFailed }: FinishReviewDialogProps) {
+  const titleId = useId()
+  // The texts it opened with, kept: a draft that changes while it is open changes nothing here.
+  const [opened, setOpened] = useState(() => openedOn(draft, off, typedSummary(projectId, repo, number)))
   // A Submit that did not finish goes again with its own texts, which may be on GitHub already.
   const [event, setEvent] = useState<ReviewEvent>(opened.unfinished ? (draft.payload.event ?? 'COMMENT') : 'COMMENT')
   const [summary, setSummary] = useState(opened.typed?.text ?? opened.body)
@@ -92,6 +104,16 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
   const [checked, setChecked] = useState<{ of: string; lint: Lint } | null>(null)
   const [sending, setSending] = useState(false)
   const sendingNow = useRef(false)
+  // A Submit ended and left the texts locked (GitHub did not confirm it), or free again (GitHub refused them): the dialog
+  // is on that draft now. Not while one runs: its answer is still to come.
+  if (!sending && current?.state === 'draft' && submitPending(current) !== opened.unfinished) {
+    const next = openedOn(current, off, typedSummary(projectId, repo, number))
+    setOpened(next)
+    if (next.unfinished) setEvent(current.payload.event ?? 'COMMENT')
+    setSummary(next.typed?.text ?? next.body)
+    setAgentSummary(null)
+    setRemoved(new Set())
+  }
 
   const list = useMemo(() => opened.comments.filter((each) => !removed.has(each.index)), [opened, removed])
   const offShown = list.filter((each) => opened.off.has(each.index))
@@ -222,6 +244,15 @@ export function FinishReviewDialog({ projectId, repo, number, draft, head, mine,
         readOnly={opened.unfinished}
         onChange={(change) => typeSummary(change.target.value)}
       />
+      {opened.since !== null ? (
+        <div className="w-pr-review-finish__agent" role="note" data-testid="pr-review-typed-since">
+          <span className="w-pr-review-finish__agent-head">
+            <b>You typed another summary since</b>
+            <span className="w-changes__muted">It is not in this Submit. Copy it if you need it: it goes when GitHub has the review.</span>
+          </span>
+          <span className="w-pr-review-finish__body">{opened.since}</span>
+        </div>
+      ) : null}
       {agentSummary !== null ? (
         <div className="w-pr-review-finish__agent" role="note" data-testid="pr-review-agent-summary">
           <span className="w-pr-review-finish__agent-head">
