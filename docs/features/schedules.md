@@ -126,8 +126,8 @@ it), "offline" when `git fetch` failed and the run started from the local defaul
 | Outcome | Meaning |
 |---|---|
 | Running | The run goes on |
-| Done | The turn ended without a request and without an error |
-| Needs you: <reason> | A request waits in park, the Vendor is signed out, or the Limits ran out during the run |
+| Done | The turn ended without a request and without an error, and no background task was left |
+| Needs you: <reason> | A request waits in park, the Vendor is signed out, the Limits ran out during the run, or a person took the Session over: they interrupted its turn or wrote in it |
 | Error: <reason> | The worktree, the Session or the turn failed |
 | Timed out after 2 hours | The run went past its 2 hours |
 | Interrupted: worfy restarted during the run and did not continue it | See [A restart of worfy](#a-restart-of-worfy) |
@@ -204,11 +204,41 @@ its `.scratch` are not. A Session without a person does not change its permissio
 in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
 notification; no answer within 60 minutes refuses them. On Codex the Harness guard refuses them at once
 ([Skills, agents and hooks](skills-agents-and-hooks.md)). A PR comes only when the prompt asks for one and the owner allows the push.
+A run whose request nobody answered ends Needs you: "Bash got no answer in 60 minutes" once the 60 minutes passed, and
+"Bash stopped waiting before you answered" when the turn or the Subagent that asked ended first. When,
+before the 60 minutes, you interrupted the turn or it failed, the run ends for that reason. A run that ends without a
+person, Error or Timed out, closes the Attention item of its request; while an earlier run of the last 14 days ended
+Needs you, the open items of the Schedule stay.
 
-**After the run.** Needs you hands the Session to a person as it is, in its worktree: from then on it is an ordinary
+**Background tasks hold the run.** When a turn ends while the Session still has live background tasks (a Subagent or a
+command the agent did not wait for), the run goes on, after an error too: worfy waits for the tasks and for the turn
+that the end of a task starts, and that turn's end is judged again. With no task left and no such turn within 2 minutes,
+the run ends as its last turn did. A task that ended while the turn still ran may start a turn after it too, so the run
+waits the same 2 minutes then; a turn in which no background task ran ends the run at once. worfy counts the tasks as
+for [Autopilot](autopilot.md) ([ADR-0029](../adr/0029-autopilot-waits-for-background-tasks.md)). A task that never ends
+holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: a run on Codex ends with its turn.
+
+**You may take a run over.** The Session of a run is yours, and the run ends Needs you, in three cases:
+
+- you interrupt its turn ("its turn was interrupted");
+- a message you wrote during a turn still waits in the queue when the turn ends ("you wrote in its Session"): it goes once
+  the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
+  message behind an agent that stopped waits for **Send queued**;
+- you write while the run waits for its background tasks: the tasks go on in your Session.
+
+The worktree stays, the next date is free at once, and a run you took over is no failure for the pause after three. The
+Interrupt of worfy itself at the 2 hours hands nothing over: the Session closes, and a message that waits in its queue
+then goes with it.
+
+The text of the Schedule, and what worfy sends a run it continues after a restart, are worfy's own messages, not yours. An
+agent that dies before its first turn ends the run as Error, a failure for the pause after three; a notice in the Session
+says the message was not sent again.
+
+**After the run.** Needs you hands the Session to a person as it is, in its worktree, with its background tasks and its
+queue: its approval policy closes, the permission mode is the one of its Node, and from then on it is an ordinary
 Session, not a scheduled run. Any other end closes the Session's process; its Node stays. A worktree with no change, no
-new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line says
-"worktree kept". A branch with commits is never deleted, not even when its line leaves the 50.
+new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
+says "worktree kept". A branch with commits is never deleted, not even when its line leaves the 50.
 
 **Remove worktree** on such a line asks first: "Remove the worktree <folder>? Its uncommitted changes are lost; the
 branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes the folder with its uncommitted changes
@@ -224,8 +254,8 @@ those commits on a branch first. Only a window of this Machine has the button: t
 - A date is run at its minute, with no random delay. Schedules of the same minute start one after the other.
 - Runs of one Schedule never overlap: a date that comes while the previous run goes on gets "Skipped: previous run still
   in progress", and no catch-up.
-- A run goes at most 2 hours from its first start. Then worfy interrupts its turn and, a minute later, stops the Session
-  if the turn has not ended: Timed out.
+- A run goes at most 2 hours from its first start, the wait for its background tasks included. Then worfy interrupts its
+  turn and, a minute later, stops the Session if the turn has not ended: Timed out.
 - Three runs in a row that end Error or Timed out pause the Schedule "after 3 failed runs". Done, Needs you and
   Interrupted end the row; Skipped and Missed lines neither count nor end it. Resume starts the count anew: the runs
   that ended before it no longer count.
@@ -251,9 +281,10 @@ line could not be read or written) stays due, and worfy tries it again a minute 
 A run that worfy's restart cut off goes on by itself after the start, under the rules of
 [ADR-0108](../adr/0108-work-continues-after-a-restart-of-worfy.md): cut off less than an hour before, at most twice
 within the hour, its 2 hours not over, its Project not paused. It goes on under the Vendor account its line records; a
-run whose Project uses another account by then is not continued ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)).
-Otherwise it ends Interrupted, with a notification. Its
-date was dealt with before it started, so it never gets a second run.
+run whose Project uses another account by then is not continued
+([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
+that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
+there. Its date was dealt with before it started, so it never gets a second run.
 
 #### Failures and what you see
 
@@ -273,7 +304,10 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | The previous run still goes | No run | Skipped: previous run still in progress | — | — |
 | The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
 | A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
+| A turn ends with live background tasks, or one ended in it | The run waits for them and the turn after them, within its 2 hours | The outcome at its end | — | — |
+| A person interrupts the turn, or writes in the Session | The Session is theirs, the worktree stays | Needs you | Yes | Yes |
 | A request in park | Waits up to 60 minutes | Needs you when nobody answered | Yes | Yes |
+| The agent dies before its first turn | A clean worktree goes | Error | — | Yes |
 | The Project removed from worfy, or its folder gone or not a git repository | The Schedule pauses: "Project not found" | Skipped: Project not found | Yes, in the Machine's scope when the Project is gone | Yes |
 | The model not available | No run | Skipped: model not available | Yes | Yes |
 | Prompt, Project, Vendor or model changed without Accept | Needs Accept | Skipped: consent lost, once until the next Accept | Yes | Yes |
@@ -357,5 +391,6 @@ Main tests: `test/unit/schedule-scheduler.test.ts`, `test/unit/schedule-run-outc
 `test/unit/schedule-run-model.test.ts`, `test/unit/schedule-run-lines.test.ts`,
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/contract/schedule-worktree.test.ts`, `test/contract/schedule-claude-push.test.ts`,
-`test/contract/schedule-codex-start.test.ts`, `test/contract/schedule-tray-wiring.test.ts`,
+`test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
+`test/contract/schedule-tray-wiring.test.ts`,
 `test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.
