@@ -29,7 +29,7 @@ Code: `src/renderer/integrations/IntegrationsSection.tsx:189-193` · key lines: 
 
 ## 3. Окно помнит, что его закрыли
 
-Code: `src/renderer/integrations/AddIntegrationDialog.tsx:316-322` · key lines: 320
+Code: `src/renderer/integrations/AddIntegrationDialog.tsx:321-327` · key lines: 325
 
 ```tsx
   const gone = useRef(false)
@@ -45,9 +45,26 @@ Code: `src/renderer/integrations/AddIntegrationDialog.tsx:316-322` · key lines:
 - Почему здесь: об окончании входа знает только `submit()` этой формы.
 - Без него: после Cancel строка осталась бы «Sign-in needed», хотя вход в окне сервиса закончен.
 - Требование: [Что делаем](../issues/331-список-integration-ов-после-esc-и-статус-в-settings.md#что-делаем)
-- Риски и пробелы test-ов: ошибка такого входа нигде не показана: строка говорит только «Sign-in needed».
+- Риски и пробелы test-ов: ошибка до ответа сервиса ждёт столько, сколько открыто окно входа: до 10 минут.
 
-## 4. Settings спрашивают proxy, что он слышал
+## 4. Поздняя неудача говорит причину
+
+Code: `src/renderer/integrations/AddIntegrationDialog.tsx:292-295` · key lines: 293, 294
+
+```tsx
+function whyNot(status: IntegrationStatus): string | null {
+  if (status.state === 'error') return `The service answered: ${status.message}`
+  return status.state === 'needs-sign-in' ? 'Sign-in needed: the service did not take the sign-in.' : null
+}
+```
+
+- Что делает: переводит статус в причину; `submit()` закрытой формы отдаёт её вместе с меткой в `onLate`, и панель ставит её в строку ошибки.
+- Почему здесь: та же строка стоит в окне результата, поэтому текст один.
+- Без него: человек видел бы «Sign-in needed» без причины.
+- Требование: [Что делаем](../issues/331-список-integration-ов-после-esc-и-статус-в-settings.md#что-делаем)
+- Риски и пробелы test-ов: если закрыта и панель, причина не показана нигде.
+
+## 5. Settings спрашивают proxy, что он слышал
 
 Code: `src/main/ipc/integrations.ts:380-383` · key lines: 382
 
@@ -64,7 +81,7 @@ Code: `src/main/ipc/integrations.ts:380-383` · key lines: 382
 - Требование: [Что делаем](../issues/331-список-integration-ов-после-esc-и-статус-в-settings.md#что-делаем)
 - Риски и пробелы test-ов: сервис не спрашивается: пока Integration-ом никто не пользовался, показана последняя проверка.
 
-## 5. Новый token стирает старый отказ
+## 6. Новый token стирает старый отказ
 
 Code: `src/main/ipc/integrations.ts:369-374` · key lines: 372
 
@@ -83,22 +100,22 @@ Code: `src/main/ipc/integrations.ts:369-374` · key lines: 372
 - Требование: [Готово, когда](../issues/331-список-integration-ов-после-esc-и-статус-в-settings.md#готово-когда)
 - Риски и пробелы test-ов: строка Health check уходит сразу, до первого вызова, как и после Sign in с OAuth.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - `integrations.status` отвечает, как раньше: панель Project-а сама спрашивает `integrations.tools`.
 - Закрытие Add integration не прерывает начатый вход: окно сервиса остаётся открытым.
 
-## 7. Как проверено
+## 8. Как проверено
 
-- `integrations-section.test.tsx`: Esc, щелчок мимо окна, Cancel во время входа и во время проверки token-а; на прежнем коде красные, exit 1.
+- `integrations-section.test.tsx`: Esc, щелчок мимо окна, Cancel во время входа и во время проверки token-а, пять поздних неудач и закрытая панель; на прежнем коде красные, exit 1.
 - `integrations-screen.test.ts`: отказ и ошибка, известные proxy, видны в `integrations.machine`; на прежнем коде красные.
-- 6 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
+- 11 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Зачем читать список второй раз, если он уже прочитан при закрытии?
 Ответ: при закрытии вход ещё идёт, и строка «Sign-in needed». Второе чтение показывает, чем он кончился.
-Строки: `src/renderer/integrations/AddIntegrationDialog.tsx:316-322`
+Строки: `src/renderer/integrations/AddIntegrationDialog.tsx:321-327`
 
 ### 2. Почему сначала проверяется, хватает ли входа, а потом статус proxy?
 Ответ: после Sign out секрета нет, а proxy мог помнить удачный вызов. Без секрета Integration не работает, что бы proxy ни слышал.

@@ -25,11 +25,13 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 
 - [ ] Test-ы на Esc, щелчок мимо окна и Cancel во время входа; красный до правки хотя бы первый.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/contract/integrations-screen.test.ts --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx --repeats 9` exit 0 after the rework, a late failure too · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] Test: отказ token-а, известный proxy, виден в Settings.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-section.test.tsx test/contract/integrations-screen.test.ts --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] `docs/features/integrations.md` обновлена, где она это описывает. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutants.py` 6 mutants, each run of the tests exit 1 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
   - evidence: commit pass · worfy-polish/331: the list follows Add integration however it closes, and Settings says what the proxy knows · - - · df24cceea412c2ab2cab5361c8cad2656511ba12
+  - evidence: test-run pass · `python3 mutants.py` 11 mutants after the rework, each run of the tests exit 1 · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -41,10 +43,12 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
 
 - **Список.** Done, Cancel, Esc и щелчок мимо окна ведут в одну функцию `closeAdd`: окно закрыто, список прочитан заново. Закрытие не
   прерывает начатый вход или проверку token-а: когда они окончатся, список читается ещё раз (`onLate`).
+- **Поздняя неудача.** Вход или проверка не удались уже без окна — причина с меткой Integration-а стоит в строке ошибки панели
+  Integrations. Закрыта и сама панель — не показано ничего.
 - **Settings → Integrations.** Статус по правилу панели Project-а: не хватает входа — «Sign-in needed», иначе то, что proxy последним
   слышал от сервиса, иначе последняя проверка. Сервис при этом не спрашивается.
 - **Новый token.** Прошедшая проверка нового token-а стирает то, что proxy слышал о прежнем, иначе Settings показывали бы старый отказ.
 
 Что изменилось ещё: Esc в каталоге, где ничего не добавлено, тоже перечитывает список, и включённые Integration-ы проверяются снова.
 
-6 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Окно Electron не открывалось.
+11 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Окно Electron не открывалось.

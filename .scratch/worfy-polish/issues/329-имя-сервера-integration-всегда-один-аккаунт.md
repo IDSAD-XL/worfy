@@ -36,9 +36,11 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-session.test.ts test/contract/integrations-store.test.ts test/unit/integration-server-name.test.ts --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
 - [ ] Test: старый файл без имён читается, имена не меняются от чтения к чтению; повреждённый файл обрабатывается, как сейчас.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-session.test.ts test/contract/integrations-store.test.ts test/unit/integration-server-name.test.ts --repeats 9` exit 0 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/integrations-claude-session.test.ts test/contract/integrations-store.test.ts test/unit/integration-server-name.test.ts --repeats 9` exit 0 after the rework · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] `docs/features/integrations.md` («Names») обновлена. Mutant-ы красные.
   - evidence: test-run pass · `python3 mutants.py` 9 mutants, each run of the tests exit 1 · mac - · d75be3dce31643c20110809bcf44caec463d89c9
   - evidence: commit pass · worfy-polish/329: an Integration's server name is given once and is never another's · - - · a037f391d76e073964d3119b9924aa940bab21ec
+  - evidence: test-run pass · `python3 mutants.py` 20 mutants after the rework, each run of the tests exit 1 · mac - · 7ce043d447a1a3d41317c285f498e75aa59b019f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -56,8 +58,14 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
   slug-а под `worfy-`. Правило в `src/main/integrations/server-name.ts`.
 - **Имена, которые уже никому не достанутся** — `retiredNames` в том же файле: имя удалённого Integration-а и прежнее имя после Rename.
   Rename с тем же slug-ом имя не меняет.
-- **Прежний список** получает имена при первом чтении, в порядке списка, и они сразу записываются. У кого slug один, имя прежнее.
-- **Повреждённый список** откладывается, как раньше. Пока отложенный файл лежит рядом, каждое новое имя с частью id: прежние неизвестны.
+- **Прежний список** получает имена при первом чтении, и они сразу записываются. Единственный владелец slug-а сохраняет прежнее имя. Общий
+  slug не достаётся никому: раньше он шёл по порядку включённых в Project-е, и чьим был `jira`, по списку не узнать. Каждый получает slug с
+  частью id, а `jira`, `jira-2` … `jira-N` уходят в `retiredNames`. То же для slug-а под `worfy-`: у него номер был и раньше.
+- **«Jira 2» рядом с двумя «Jira»**: её slug мог быть номером одной из них, поэтому она тоже получает часть id. Тогда вторая «Jira» могла
+  быть и `jira-3` (занятый номер пропускался), так что уходят на один номер больше: `jira-3` и `jira-2-2`.
+- **Цена, принятая Orchestrator-ом**: разрешение, данное общему slug-у, worfy спросит ещё раз.
+- **Повреждённый список** откладывается, как раньше. Новый список запоминает, что прежние имена неизвестны (`earlierNamesUnknown`): каждое
+  новое имя с частью id, даже если отложенный файл удалили руками.
 - **`rows.ts` решает по id.** Session, в которой чужой сервер занял имя, строку включённого позже Integration-а не теряет.
 
 **Что происходит там, где Integration знают по имени, когда имя стало другим:**
@@ -72,13 +80,14 @@ Source: чтение Integrations на main `ffebe36ba` агентом Orchestra
   `config.toml` с тем же именем в этой Session заменён, строка chip-а об этом говорит, как и раньше.
 - Вкладка Tools и usage показывают имена, которые назвал Claude Code: источник тот же.
 - Списки серверов Profile-а (`mcp.allowed`, `src/main/workflow/profile.ts`): Integration-ов в них нет (ADR-0111, п. 10).
-- Правила `permissions.allow: mcp__jira-2__*` в settings.json человека: у второго Integration-а с тем же slug-ом имя один раз меняется с
-  `jira-2` на имя с частью id, и такое правило надо переписать.
+- Правила `permissions.allow: mcp__jira-2__*` в settings.json человека: у Integration-ов с общим slug-ом имя один раз
+  меняется с `jira` или `jira-2` на имя с частью id, и такое правило надо переписать.
 
-**Остаётся.** Если MCP inventory узнал о сервере Claude Code с именем Integration-а после первого старта, Integration уступает имя с Restart-а,
+**Остаётся.** Сервер Claude Code с тем же именем — случай, в котором имя может привести в другое место; им займётся ticket 334. Если MCP inventory узнал о сервере Claude Code с именем Integration-а после первого старта, Integration уступает имя с Restart-а,
 и прежнее имя ведёт к серверу Claude Code. Имя с частью id берётся только в этих Session и не хранится: иначе оно менялось бы и в других
-Project-ах. Старая сборка worfy, записав список, имена сотрёт, и следующая новая даст их снова по порядку.
+Project-ах. Старая сборка worfy, записав список, имена сотрёт, и следующая новая даст их снова по правилу прежнего списка. Если
+отложенный файл удалили раньше, чем записан новый список, о прежних именах worfy не узнает.
 
 По одной строке изменены `src/main/vendors/claude/mcp.ts` и `src/main/vendors/codex/mcp.ts`: они зовут `joinedIntegrationRows`.
 
-9 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие сервисы, Claude Code и Codex не запускались.
+20 mutant-ов, все красные. gate fast не запускался: полный run делает CI. Настоящие сервисы, Claude Code и Codex не запускались.

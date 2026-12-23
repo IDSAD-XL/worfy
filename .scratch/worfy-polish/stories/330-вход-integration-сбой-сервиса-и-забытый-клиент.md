@@ -11,7 +11,7 @@ Access token истёк, а сервер авторизации ответил 5
 
 ## 2. Что в ответе refresh-а — сбой, а что — отказ
 
-Code: `src/main/integrations/auth/oauth.ts:404-414` · key lines: 405, 412
+Code: `src/main/integrations/auth/oauth.ts:404-413` · key lines: 405, 412
 
 ```ts
 function refreshTrouble({ status, body }: Captured): string | null {
@@ -22,8 +22,7 @@ function refreshTrouble({ status, body }: Captured): string | null {
   } catch {
     error = undefined
   }
-  const trouble = status >= 500 || status === 408 || status === 429 || ENDPOINT_TROUBLE.includes(String(error))
-  return trouble ? `the service answered HTTP ${status}` : null
+  return status < 500 && REFUSALS.includes(String(error)) ? null : `the service answered HTTP ${status}`
 }
 ```
 
@@ -31,11 +30,11 @@ function refreshTrouble({ status, body }: Captured): string | null {
 - Почему здесь: `src/main/integrations/auth/oauth.ts` назван в «Где в коде»; refresh и раньше шёл через его `fetchOf`.
 - Без него: 5xx и страница без token-а снова стали бы «Sign-in needed».
 - Требование: [Что делаем](../issues/330-вход-integration-сбой-сервиса-и-забытый-клиент.md#что-делаем)
-- Риски и пробелы test-ов: 408, 429, `server_error` и `temporarily_unavailable` в Ticket-е не названы. 4xx с HTML-страницей остаётся отказом.
+- Риски и пробелы test-ов: сервис, который отказывает без кода OAuth в ответе, будет выглядеть как сбой: вход сохранится, статус `error`.
 
 ## 3. Сбой доходит до proxy своей ошибкой
 
-Code: `src/main/integrations/auth/oauth.ts:421-424` · key lines: 423
+Code: `src/main/integrations/auth/oauth.ts:420-423` · key lines: 422
 
 ```ts
 async function refreshFailed(why: string): Promise<Error> {
@@ -52,7 +51,7 @@ async function refreshFailed(why: string): Promise<Error> {
 
 ## 4. Забытый клиент уходит вместе с неудавшимся входом
 
-Code: `src/main/integrations/auth/oauth.ts:754-760` · key lines: 758
+Code: `src/main/integrations/auth/oauth.ts:748-754` · key lines: 752
 
 ```ts
       const outcome = await current.outcome.catch((error: unknown) => {
@@ -88,18 +87,16 @@ function registeredByWorfy(client: OAuthClientInformationMixed | undefined, id: 
 
 ## 6. Рабочие ли token-ы
 
-Code: `src/main/integrations/auth/oauth.ts:689-694` · key lines: 692, 693
+Code: `src/main/integrations/auth/oauth.ts:685-688` · key lines: 687
 
 ```ts
   private tokensWork(id: string): boolean {
     const { access, refresh } = keptOf(this.store, id)
-    const { refused, last } = this.lock(id)
-    if (access !== undefined && !refused.has(access)) return true
-    return refresh !== undefined && !(last?.from === refresh && last.refused)
+    return refresh !== undefined || (access !== undefined && !this.lock(id).refused.has(access))
   }
 ```
 
-- Что делает: рабочий — access token, на который не было 401, или refresh token, который сервис не отклонил.
+- Что делает: рабочий — access token, на который не было 401, или refresh token: отклонённый worfy не хранит.
 - Почему здесь: отказы уже помнил refresh lock в этом же файле.
 - Без него: отменённый Re-sign in стёр бы клиента, которым token-ы ещё обновляются.
 - Требование: [Готово, когда](../issues/330-вход-integration-сбой-сервиса-и-забытый-клиент.md#готово-когда)
@@ -131,14 +128,14 @@ function keptOf(store: IntegrationStore, id: string, status: IntegrationStatus):
 
 - `integrations-oauth.test.ts`: на прежнем коде 10 новых test-ов красные, exit 1; на новом exit 0, с `--repeats 9` тоже. Сервис — stub на `127.0.0.1`.
 - `integrations-section.test.tsx`, `settings-integrations.test.tsx`: Sign out активен только с `kept`.
-- 16 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
+- 20 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
 ### 1. Почему нельзя просто бросить обычную ошибку из fetch-а?
 Ответ: SDK глотает её внутри `auth()` и начинает новый вход. До proxy дошёл бы `UnauthorizedError`.
-Строки: `src/main/integrations/auth/oauth.ts:421-424`
+Строки: `src/main/integrations/auth/oauth.ts:420-423`
 
 ### 2. Человек открыл Re-sign in и закрыл окно, а token-ы работают. Что изменится?
 Ответ: ничего: проверка `tokensWork` не даёт тронуть ни клиента, ни token-ы.
-Строки: `src/main/integrations/auth/oauth.ts:689-694`
+Строки: `src/main/integrations/auth/oauth.ts:685-688`
