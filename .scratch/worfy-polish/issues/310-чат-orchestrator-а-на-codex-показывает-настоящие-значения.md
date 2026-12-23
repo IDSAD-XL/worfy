@@ -1,7 +1,8 @@
 # 310 — Чат Orchestrator-а на Codex показывает настоящие значения вместо placeholder-ов
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T05:39Z
+PR: #3318
 Branch: worfy-polish/310
 Blocked by: 309
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
@@ -23,6 +24,7 @@ Project с Default vendor «Codex», Orchestrator-у отправлен секр
 - [ ] Проверено, что других мест, где Vendor Orchestrator-а считается `claude`, в `src/renderer/session/` нет; найденные названы в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-session-views.test.tsx test/unit/session-fork.test.tsx --repeats 9` exit 0 · mac - · 5bb2b5a4484a3592185533880629d5ad8228ffda
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3312 · - - · 7d33bc17c8a06006a8f8edc7f2920287b2b67f70
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 322 — HANDOFF и ADR открываются сами, когда папка Project-а появилась после старта worfy
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T05:39Z
+PR: #3318
 Branch: worfy-polish/322
 Blocked by: 312
 Source: замечание implementer-а тикета 312, 2026-12-23; подтверждено его probe-ом в Full mode и Silent mode
@@ -31,6 +32,7 @@ Watch документов начинается сам, когда папка п
 - [ ] Mutant-ы красные.
   - evidence: test-run pass · `python3 mut.py` 22 mutants, each run of the tests exit 1 · mac - · 2d4928c8de924991ae9374131f694363332ce216
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3317 · - - · 7d33bc17c8a06006a8f8edc7f2920287b2b67f70
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 319 — Потерянный ответ Linked machine не показан как «не отправлено»
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T05:39Z
+PR: #3318
 Branch: worfy-polish/319
 Blocked by: 309
 Source: чтение Linked machines на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; показано по частям: другая сторона получила сообщение один раз, поле предлагает отправить его снова
@@ -39,6 +40,7 @@ Source: чтение Linked machines на main `f936f05b8` агентом Orches
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the six test files>` over 15 mutants, each exit 1 · mac - · 97eedded88c3a93fab7fd99b9cc383ef98344625
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the four test files of the round>` over 13 more mutants, each exit 1 · mac - · 164f70904de8b20202949fda2184494096ef98ec
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3311 · - - · 7d33bc17c8a06006a8f8edc7f2920287b2b67f70
 
 ## Где в коде
 

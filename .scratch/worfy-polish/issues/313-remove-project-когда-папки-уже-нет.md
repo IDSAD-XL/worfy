@@ -1,7 +1,8 @@
 # 313 — «Remove project…» работает и тогда, когда папку перенесли или удалили
 
 Type: task
-Status: claimed 2026-12-23T04:40Z
+Status: done 2026-12-23T05:39Z
+PR: #3318
 Branch: worfy-polish/313
 Blocked by: 312
 Source: чтение жизни Project-а на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
@@ -39,6 +40,7 @@ tell which Profile … has: spawn …/node ENOENT». «Remove from list» уби
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · cc67ebf83ee9df2ab5cd18a10ba18c3e5916332f
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · f0b6087a8ea333598f7307a234243a326b0cb3b6
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3313 · - - · 7d33bc17c8a06006a8f8edc7f2920287b2b67f70
 
 ## Где в коде
 

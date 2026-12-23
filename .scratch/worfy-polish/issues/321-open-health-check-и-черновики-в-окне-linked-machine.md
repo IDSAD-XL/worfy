@@ -1,7 +1,8 @@
 # 321 — Окно на Linked machine: «Open Health check» и черновики комментариев не начатой Session
 
 Type: task
-Status: claimed 2026-12-23T05:15Z
+Status: done 2026-12-23T05:39Z
+PR: #3318
 Branch: worfy-polish/321
 Blocked by: 309, 319
 Source: замечания implementer-ов тикетов 318 и 320, 2026-12-23; найдено чтением кода, не воспроизведено
@@ -33,6 +34,7 @@ Source: замечания implementer-ов тикетов 318 и 320, 2026-12-2
 - [x] Страницы в `docs/features/` обновлены. Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the four changed test files>` over 11 mutants, each exit 1 · mac - · 6daa838e641931933623f17658f96c9ea7efd177
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3316 · - - · 7d33bc17c8a06006a8f8edc7f2920287b2b67f70
 
 ## Где в коде
 
