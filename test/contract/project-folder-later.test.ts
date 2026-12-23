@@ -275,6 +275,52 @@ describe('the Project folder goes away and comes back while worfy runs', () => {
     await shows(watcher, 'open')
   })
 
+  /** How many waits of each length were set, by the pace no other timer has (37 ms): 74 is the first pause after the look itself. */
+  const pausesOf = (timers: { mock: { calls: unknown[][] } }) => (pause: number): number => timers.mock.calls.filter(([, wait]) => wait === pause).length
+
+  it('a repository that came back in pieces goes away once more, and comes back in pieces again: the pauses start from the shortest, and the ask of the first return is dropped', async () => {
+    harness('full')
+    repository()
+    renameSync(away, root)
+    const watcher = await start({ ticketsRootRetryMs: 37 })
+    await shows(watcher, 'done')
+    await takeAway(watcher)
+    const pauses = pausesOf(vi.spyOn(globalThis, 'setTimeout'))
+    removeTestTree(join(away, '.git', 'refs'))
+    renameSync(away, root)
+    await vi.waitFor(() => expect(pauses(592)).toBe(1), WAIT)
+    // Gone while the ask of 592 ms is still to come.
+    await takeAway(watcher)
+    renameSync(away, root)
+    await vi.waitFor(() => expect(pauses(592)).toBe(2), WAIT)
+    expect([74, 148, 296].map(pauses)).toEqual([2, 2, 2])
+  })
+
+  it('a repository found after some asks is swapped for one not whole yet, with the folder there all the time: the pauses start from the shortest', async () => {
+    harness('full')
+    repository()
+    renameSync(away, root)
+    const watcher = await start({ ticketsRootRetryMs: 37 })
+    await shows(watcher, 'done')
+    await takeAway(watcher)
+    const pauses = pausesOf(vi.spyOn(globalThis, 'setTimeout'))
+    const refs = join(dir, 'refs')
+    renameSync(join(away, '.git', 'refs'), refs)
+    renameSync(away, root)
+    await vi.waitFor(() => expect(pauses(592)).toBe(1), WAIT)
+    renameSync(refs, join(root, '.git', 'refs'))
+    await shows(watcher, 'done')
+    await watcher.idle()
+
+    // The git folder is a new one that git does not know as a repository: the folder of the Project never went away.
+    cpSync(join(root, '.git'), join(dir, 'other.git'), { recursive: true })
+    removeTestTree(join(dir, 'other.git', 'refs'))
+    removeTestTree(join(root, '.git'))
+    renameSync(join(dir, 'other.git'), join(root, '.git'))
+    await vi.waitFor(() => expect(pauses(592)).toBe(2), WAIT)
+    expect([74, 148, 296].map(pauses)).toEqual([2, 2, 2])
+  })
+
   it('close() while a repository that came back in pieces is asked for: the next ask is dropped', async () => {
     harness('full')
     repository()

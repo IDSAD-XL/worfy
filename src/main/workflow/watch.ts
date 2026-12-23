@@ -45,6 +45,8 @@
 // are gone — and the Project is read. A folder that comes back piece by piece (a copy) may be there
 // before git knows its repository: a repository that was watched is then asked for with a growing pause
 // (`retryRefs`), and the Project is read again once git names it.
+// A Workflow folder that is gone is looked for with them. Each find is told to whoever else reads those folders
+// (`onProjectFolder`): the documents, HANDOFF.md and the ADRs, look for no folder of their own (worfy-polish ticket 322).
 //
 // On Windows the Tickets root is not watched by chokidar (worfy-windows ticket 20): chokidar calls
 // realpath and stat on every link in a folder it watches, and a link to a share in a checked-out
@@ -326,6 +328,31 @@ export class Debounce {
   }
 }
 
+/**
+ * How a watcher found the folders of its Project: 'there' at its start, or 'back' — they were gone, or the Harness had
+ * not said where the workflow lives until now — so what was read of them, and of their place, before is out of date.
+ */
+export type FolderFound = 'there' | 'back'
+
+const folderListeners = new Set<(root: string, found: FolderFound) => void>()
+
+/** Says that a read found the Project folder at `root` and its Workflow folder there. */
+export function projectFolderFound(root: string, found: FolderFound): void {
+  for (const listener of [...folderListeners]) {
+    try {
+      listener(root, found)
+    } catch (error) {
+      console.error('[workflow] a listener of the Project folder failed', error)
+    }
+  }
+}
+
+/** Calls `listener` with the root of each Project whose folders a watcher finds; the answer stops it. */
+export function onProjectFolder(listener: (root: string, found: FolderFound) => void): () => void {
+  folderListeners.add(listener)
+  return () => folderListeners.delete(listener)
+}
+
 /** Watches one Project. Create with `WorkflowWatcher.start`, stop with `close`. */
 export class WorkflowWatcher {
   private model: WorkflowModel | null = null
@@ -366,6 +393,8 @@ export class WorkflowWatcher {
   /** The timer of the next look for a Project folder that is gone, and whether those looks go on. */
   private folderLook: NodeJS.Timeout | null = null
   private awaitingFolder = false
+  /** What the next read that has the folders says of them (`projectFolderFound`); null once it is said. */
+  private folderFound: FolderFound | null = 'there'
   /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
   private refsKnown = false
   /** The timer of the next ask for the git folder of such a Project, and the asks so far, for the pause before the next. */
@@ -717,21 +746,31 @@ export class WorkflowWatcher {
     this.refsRetries = 0
   }
 
-  /**
-   * After a read in a known layout. A Project folder, or the git folder of its watched refs, that is gone is looked
-   * for (`awaitFolder`). A git folder that is another one than the watched one, removed and made again between two
-   * reads, gets its watch made anew.
-   */
-  private async checkFolder(): Promise<void> {
-    const refs = this.refs
-    const [folder, git] = await Promise.all([folderIdentity(this.options.root), refs === null ? null : folderIdentity(refs.common)])
-    if (this.closed || this.refs !== refs) return
-    if (folder === null || (refs !== null && git === null)) this.awaitFolder()
-    else if (refs !== null && git !== refs.id) this.rewatchRefs()
+  /** The folders of the Project: its own, its Workflow folder (the same one in Full mode), and last the git folder of its watched refs. */
+  private folders(): string[] {
+    const { root } = this.options
+    return [...new Set([root, this.layout?.workflowFolder ?? root]), ...(this.refs === null ? [] : [this.refs.common])]
   }
 
   /**
-   * Looks for the Project folder, and for the git folder of its watched refs, every `ticketsRootRetryMs` until both
+   * After a read in a known layout. A folder of the Project (`folders`) that is gone is looked for (`awaitFolder`). A
+   * git folder that is another one than the watched one, removed and made again between two reads, gets its watch made
+   * anew. With all of them there and nothing to make anew, a find not told yet is told.
+   */
+  private async checkFolder(): Promise<void> {
+    const refs = this.refs
+    const found = await Promise.all(this.folders().map(folderIdentity))
+    if (this.closed || this.refs !== refs) return
+    if (found.includes(null)) return this.awaitFolder()
+    if (refs !== null && found.at(-1) !== refs.id) return this.rewatchRefs()
+    if (this.folderFound === null || this.awaitingFolder) return
+    const say = this.folderFound
+    this.folderFound = null
+    projectFolderFound(this.options.root, say)
+  }
+
+  /**
+   * Looks for the folders of the Project (`folders`) every `ticketsRootRetryMs` until all of them
    * are there; then the refs are watched anew, in Full mode, and the Project is read. One run of looks at a time;
    * `close` ends it, as in `awaitTicketsRoot`.
    */
@@ -743,12 +782,14 @@ export class WorkflowWatcher {
     const look = (): void => {
       this.folderLook = setTimeout(() => {
         this.folderLook = null
-        void Promise.all([this.options.root, ...(this.refs === null ? [] : [this.refs.common])].map(folderIdentity)).then((found) => {
+        void Promise.all(this.folders().map(folderIdentity)).then((found) => {
           if (this.closed) return
           if (found.includes(null)) return look()
           this.awaitingFolder = false
-          if (this.layout?.mode === 'silent') this.schedule('checkout')
-          else this.rewatchRefs()
+          if (this.layout?.mode === 'silent') {
+            this.folderFound = 'back'
+            this.schedule('checkout')
+          } else this.rewatchRefs()
         })
       }, this.options.ticketsRootRetryMs ?? TICKETS_ROOT_RETRY_MS)
       this.folderLook.unref?.()
@@ -780,6 +821,7 @@ export class WorkflowWatcher {
     if (read === 'found' && this.refs === null) return
     // What git said of the place of the Project while its folder was not whole does not count.
     forgetPlace(this.options.root)
+    this.folderFound = 'back'
     this.schedule('checkout')
     this.schedule('branches')
   }
@@ -1039,6 +1081,7 @@ export class WorkflowWatcher {
       this.layout = layout
       if (!layout.failed) {
         this.retries = 0
+        this.folderFound = 'back'
         // A timer the read before this one set when it failed (a "Check again" came during it).
         if (this.retry) clearTimeout(this.retry)
         this.retry = null

@@ -614,6 +614,12 @@ export class DocsWatcher {
     this.label = options.adrStatusLabel
   }
 
+  /**
+   * Whether the root was not there at the start (see `start`): nothing is watched or read, and no timer runs. The hub
+   * starts another watcher in its place once the root is found (`DocsHub`).
+   */
+  absent = false
+
   /** Stops following the moves of the main branch. */
   private unfollow: () => void = () => undefined
 
@@ -630,11 +636,23 @@ export class DocsWatcher {
    * with no documents (`read` false) and reads again — after a growing wait (retryRead) and at once when the main
    * branch moves — and the first read that works goes to `onChange`. Otherwise the Project's documents would not be
    * watched until something opened them anew (src/main/ipc/docs.ts, keepActive: until another Project is active).
+   *
+   * A root that is not there (a disk not mounted yet) does not fail the start either: the watcher stands with no
+   * documents (`read` false) and is `absent`. It does not look for the root: the workflow watcher does, and tells
+   * (src/main/ipc/docs.ts, followFolder).
    */
   static async start(options: DocsWatchOptions): Promise<DocsWatcher> {
     const watcher = new DocsWatcher({ ...options, root: resolve(options.root) })
     try {
-      watcher.watch()
+      try {
+        watcher.watch()
+      } catch (error) {
+        if (!notThere(error)) throw error
+        watcher.docs = { handoff: null, adrs: [], readError: `the folder ${watcher.options.root} is not there` }
+        watcher.unread = true
+        watcher.absent = true
+        return watcher
+      }
       // The main branch moves in .git, which the watch of the root does not follow (ADR-0107).
       if (options.source) watcher.unfollow = options.source.onMoved(() => watcher.schedule())
       try {
@@ -703,6 +721,8 @@ export class DocsWatcher {
   async relabel(adrStatusLabel: string | undefined): Promise<void> {
     if (adrStatusLabel === this.label || this.closed) return
     this.label = adrStatusLabel
+    // No folder to read: "no documents" would be reported as a read.
+    if (this.absent) return
     this.request()
     await this.running
   }
@@ -739,6 +759,18 @@ export class DocsWatcher {
     if (!isProductTopicName(name)) return Promise.reject(new Error(`not a Product Session topic name: ${JSON.stringify(name)}`))
     if (this.options.productDir === undefined) return Promise.reject(new Error('docs: this watcher follows no Product Session folder'))
     return this.readTopicInTurn(name)
+  }
+
+  /**
+   * Takes over the topics that `before`, the watcher this one stands in for, knew, with what was last reported of them,
+   * and reads each again: a topic that changed while neither watched goes to `onTopic`.
+   */
+  takeTopics(before: DocsWatcher): void {
+    if (this.options.productDir === undefined) return
+    for (const [name, { last }] of before.topics) {
+      this.topicReads(name).last ??= last
+      if (!this.absent) this.scheduleTopic(name)
+    }
   }
 
   private topicReads(name: string): TopicReads {
@@ -1007,7 +1039,8 @@ export class DocsHub {
    * state. `adrStatusLabel` is that of the Profile: an open with another one than the watcher has
    * reads the documents again with it, for every subscriber. `productDir` is the Project's Product
    * Session folder under `root` (DocsWatchOptions.productDir), taken by the open that starts the watcher, and so is
-   * `source`, the main branch the documents are read from (DocsWatchOptions.source).
+   * `source`, the main branch the documents are read from (DocsWatchOptions.source). An open of a Project whose folder
+   * was not there (DocsWatcher.absent) starts its watcher again, at the root this open names.
    */
   async open(
     projectId: string,
@@ -1051,8 +1084,14 @@ export class DocsHub {
     }
     project.subscribers.set(subscriber.id, subscriber)
     if (!fresh) project.adrStatusLabel = adrStatusLabel
-    const watcher = await project.watcher
-    if (!fresh) await watcher.relabel(adrStatusLabel)
+    const started = project.watcher
+    let watcher = await started
+    if (!fresh) {
+      if (watcher.absent && project.held === 0 && project.watcher === started && this.open_.get(projectId) === project)
+        await this.restart(projectId, project, { root, adrStatusLabel, productDir, source })
+      watcher = await project.watcher
+      await watcher.relabel(adrStatusLabel)
+    }
     return { projectId, ...watcher.current }
   }
 
@@ -1124,11 +1163,13 @@ export class DocsHub {
    * that works reaches them through `onChange`.
    */
   private async restart(projectId: string, project: OpenProject, at: DocsRoot | undefined): Promise<void> {
+    const previous = project.watcher
     const watcher = project.start(project.adrStatusLabel, at)
     project.watcher = watcher
     this.follow(projectId, watcher)
-    const fresh = await watcher.catch(() => null)
-    if (fresh === null || project.watcher !== watcher || !fresh.read) return
+    const [before, fresh] = await Promise.all([previous, watcher].map((each) => each.catch(() => null)))
+    if (before && fresh) fresh.takeTopics(before)
+    if (!fresh?.read || project.watcher !== watcher) return
     const state = { projectId, ...fresh.current }
     for (const target of project.subscribers.values()) target.send(state)
   }
@@ -1140,6 +1181,11 @@ export class DocsHub {
   async topic(projectId: string, name: string): Promise<ProductTopic | null | undefined> {
     const watcher = await this.open_.get(projectId)?.watcher.catch(() => undefined)
     return watcher?.topic(name)
+  }
+
+  /** Whether the Project is open here and its folder was not there when its watcher started (DocsWatcher.absent). */
+  async absent(projectId: string): Promise<boolean> {
+    return (await this.open_.get(projectId)?.watcher.catch(() => undefined))?.absent === true
   }
 
   /** Ends `subscriberId`'s interest in the Project; false when it was not subscribed. */
