@@ -67,8 +67,9 @@ afterEach(async () => {
   removeTestTree(scratch)
 })
 
-/** Closes every Session and waits for the app-servers. */
+/** Closes every Session and waits for the app-servers; a Session still starting first gets its own, which would outlive the test. */
 async function stopAll(): Promise<void> {
+  await vi.waitFor(() => expect(registries.flatMap((registry) => registry.list()).map((session) => session.state)).not.toContain('starting'), WAIT)
   for (const registry of registries.splice(0)) registry.closeAll()
   for (const child of children.splice(0)) {
     if (child.pid === undefined || hasExited(child)) continue
