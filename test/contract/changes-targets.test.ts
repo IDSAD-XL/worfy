@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import type { Session } from '../../src/main/agent/session'
 import { changesHandlers, type ChangesDeps } from '../../src/main/ipc/changes'
-import type { TargetsDeps } from '../../src/main/changes/targets'
+import { lastRecords, type RecordSources, type TargetsDeps } from '../../src/main/changes/targets'
 import type { InvokeHandler } from '../../src/main/ipc/index'
 import { LayoutStore } from '../../src/main/layout/store'
 import { changesTargets } from '../../src/shared/ipc/changes'
@@ -132,6 +132,41 @@ describe('the list «To» of a Ticket', () => {
     expect(fresh.autopilot).toBe(false)
     const none = await call({ nodes: [], stored: [], lastAt: {} })
     expect(none).toEqual({ targets: [], defaultNodeId: null, autopilot: false })
+  })
+})
+
+// worfy-polish ticket 346: the times «To» picks by, of the Sessions of both Vendors.
+describe('the times of the last records', () => {
+  const at = (ago: number) => new Date(NOW - ago).toISOString()
+  /** Sources with one Claude Code Session and one Codex thread; `settled` is Codex's answer to the ask in flight. */
+  const sources = (settled: () => Promise<unknown>, asked: string[] = []): RecordSources => ({
+    claude: async () => [{ sessionId: 'claude', lastAt: at(2 * DAY) }, { sessionId: 'broken', lastAt: 'not a time' }, { sessionId: 'other', lastAt: at(0) }],
+    codex: { settled: (root) => (asked.push(root), settled()), cached: () => [{ id: 'codex', updatedAt: NOW - DAY }, { id: 'untimed', updatedAt: null }, { id: 'stranger', updatedAt: NOW }] },
+  })
+  const both = [
+    ['claude', NOW - 2 * DAY],
+    ['codex', NOW - DAY],
+  ]
+
+  it('has the asked Sessions of both Vendors, and none for a Session without a time', async () => {
+    expect([...(await lastRecords(sources(async () => []), '/repo', ['claude', 'codex', 'broken', 'untimed']))]).toEqual(both)
+  })
+
+  it('does not wait past the limit for a Codex that never answers: its last known list counts', async () => {
+    expect([...(await lastRecords(sources(() => new Promise(() => undefined)), '/repo', ['claude', 'codex'], 5))]).toEqual(both)
+  })
+
+  it('takes a Codex that fails as one with nothing new', async () => {
+    expect([...(await lastRecords(sources(() => Promise.reject(new Error('no codex'))), '/repo', ['claude', 'codex']))]).toEqual(both)
+  })
+
+  it('asks Codex nothing when Claude Code has every time', async () => {
+    const asked: string[] = []
+    const read = sources(async () => [], asked)
+    await lastRecords(read, '/repo', ['claude'])
+    expect(asked).toEqual([])
+    await lastRecords(read, '/repo', ['claude', 'codex'])
+    expect(asked).toEqual(['/repo'])
   })
 })
 

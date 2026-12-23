@@ -1,0 +1,45 @@
+# 346 — Changes: ветка из строки Branch:, свежая Session Codex в «To», удалённая папка worktree
+
+Type: task
+Status: claimed 2026-12-23T22:00Z
+Branch: worfy-polish/346
+Blocked by: None — can start immediately
+Source: чтение `src/main/changes/` на main `2fa900806`, 2026-12-23; три дефекта, каждый с красным test-ом
+
+Кто: агент. Глубина review — `medium`.
+
+## Что происходит
+
+1. **Незакоммиченная работа не видна**, если ветка Ticket-а названа только строкой `Branch:` (так в Silent mode). Агент пишет в worktree на
+   ветке `fix/login-timeout`, а Changes показывает одни commit-ы, пункта Uncommitted нет; без commit-ов список пуст и ошибки нет.
+   `ticketWorktrees` (`src/main/workflow/reader.ts:730`) оставляет только ветки вида `<epic>/<NN>`, поэтому сравнение со строкой `Branch:` в
+   `src/main/changes/subjects.ts:74` такого worktree не видит. `docs/features/changes.md` обещает обратное.
+2. **«To» выбирает старую Session.** К Ticket-у привязаны Session Claude Code девятидневной давности и Session Codex, которая писала минуту
+   назад. По умолчанию стоит старая: время последней записи берётся только из истории Claude Code (`src/main/ipc/changes.ts:271-275`), у
+   Codex его нет. Комментарий уходит старой Session, и worfy её запускает.
+3. **Папку worktree удалили руками** без `git worktree remove`: Changes пишет «No base branch in repo…», хотя `main` на месте, и commit-ов
+   ветки не показывает до `git worktree prune`. `src/main/changes/subjects.ts:73-75` берёт worktree, который git пометил `prunable`, а
+   `src/main/changes/base.ts:84` считает сбой git-а в несуществующей папке ответом «ветки нет».
+
+## Что делаем
+
+- Changes находит worktree по той же ветке, по которой находит Ticket: и `<epic>/<NN>`, и строка `Branch:`, в основном checkout-е тоже. Что
+  видят остальные читатели `ticketWorktrees` (Board, watch), не меняется.
+- Время последней записи Session Codex участвует в выборе «To» наравне с Claude Code. Действия на PR (`src/main/ipc/actions.ts`) читают время
+  так же: если дефект есть и там, чинится одним местом.
+- Worktree без папки пропускается, Ticket читается по ветке.
+
+## Готово, когда
+
+- [ ] Test на настоящем git: ветка из `Branch:` в worktree и в основном checkout-е даёт `worktree` с незакоммиченными и новыми файлами; чужая
+  ветка с похожим именем не подходит.
+- [ ] Test: Board и статус Ticket-ов по этим worktree-ам не изменились.
+- [ ] Test: «To» по умолчанию — Session с более новой записью, какого бы Vendor-а она ни была; недоступная история Codex не мешает списку.
+- [ ] Test на настоящем git: папка worktree удалена руками, Changes показывает commit-ы ветки без ошибки.
+- [ ] `docs/features/changes.md` верна. Mutant-ы красные.
+- [ ] CI PR-а зелёный.
+
+## Где в коде
+
+- `src/main/changes/subjects.ts`, `src/main/workflow/reader.ts`
+- `src/main/ipc/changes.ts`, `src/main/changes/targets.ts`

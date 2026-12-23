@@ -17,7 +17,7 @@ import type { ChangesGit } from '../changes/git'
 import { ghApiGet, PrDiffs, prFileDiff, type GhGet, type GhReader } from '../changes/github'
 import { compareBranches, fileDiff, listChanges, listCommits, resolveBase, scopeKinds, type ChangesContext, type RepoBase } from '../changes/scopes'
 import { ticketSubjects, type RepoSubject, type TicketSubjectRef } from '../changes/subjects'
-import { changesTargets as listTargets, type TargetsDeps } from '../changes/targets'
+import { changesTargets as listTargets, lastRecords, type TargetsDeps } from '../changes/targets'
 import type { ProjectLayout } from '../workflow/folder'
 import { defineHandler, type HandlerModule } from './index'
 
@@ -248,12 +248,12 @@ async function appDeps(): Promise<ChangesDeps> {
 let sharedTargets: Promise<TargetsDeps> | undefined
 
 /**
- * What the list «To» reads of the app, made on first use: the Layouts, the stored Bindings, the transcripts' times as
- * the actions on a PR read them (src/main/ipc/actions.ts), the live Session Nodes and Orchestrators, and Autopilot.
+ * What the list «To» reads of the app, made on first use: the Layouts, the stored Bindings, the times of the
+ * transcripts of Claude Code and of the Codex threads, the live Session Nodes and Orchestrators, and Autopilot.
  */
 function appTargets(): Promise<TargetsDeps> {
   sharedTargets ??= (async (): Promise<TargetsDeps> => {
-    const [{ layoutStore }, { bindingStore }, { ClaudeHomeRegistry }, { claudeHomes }, { projectStore }, { sharedNodeSessions }, { sharedOrchestrators }, { sharedAutopilot }] = await Promise.all([
+    const [{ layoutStore }, { bindingStore }, { ClaudeHomeRegistry }, { claudeHomes }, { projectStore }, { sharedNodeSessions }, { sharedOrchestrators }, { sharedAutopilot }, { appCodexSessions }] = await Promise.all([
       import('../layout/store'),
       import('../layout/bindings'),
       import('../claude-home/registry'),
@@ -262,18 +262,17 @@ function appTargets(): Promise<TargetsDeps> {
       import('../agent/app-node-sessions'),
       import('../agent/app-orchestrators'),
       import('./autopilot'),
+      import('../vendors/codex/sessions-on-canvas'),
     ])
     const claude = new ClaudeHomeRegistry({ homes: claudeHomes })
+    // The one list of Codex threads the Canvas shows too.
+    const codex = appCodexSessions((root) => claude.roots({ path: root, local: true }))
     const reported = (id: string | null | undefined): string | null => (typeof id === 'string' && id !== '' && !id.startsWith('pending-') ? id : null)
     return {
       nodes: (projectId) => layoutStore().get(projectId).layout.nodes,
       stored: (projectId) => bindingStore().get(projectId).bindings,
-      lastAt: async (projectId, sessionIds) => {
-        const wanted = new Set(sessionIds)
-        // This Machine's own call (RegistryRoot), as the actions on a PR read the same times.
-        const { history } = await claude.sessions({ path: projectStore().get(projectId).path, local: true })
-        return new Map(history.flatMap((session) => (wanted.has(session.sessionId) && session.lastAt !== undefined && !Number.isNaN(Date.parse(session.lastAt)) ? [[session.sessionId, Date.parse(session.lastAt)] as const] : [])))
-      },
+      // This Machine's own call (RegistryRoot), as the actions on a PR read the times of Claude Code.
+      lastAt: (projectId, sessionIds) => lastRecords({ claude: async (path) => (await claude.sessions({ path, local: true })).history, codex }, projectStore().get(projectId).path, sessionIds),
       live: (projectId, nodeId) => reported(sharedOrchestrators().view(nodeId)?.sessionId) ?? reported(sharedNodeSessions().list(projectId).find((view) => view.nodeId === nodeId)?.sessionId),
       autopilot: (projectId) => sharedAutopilot().running(projectId),
     }

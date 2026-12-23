@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gitProbe } from '../../src/main/changes/base'
 import { changesGitRunner, refusal, type ChangesGit } from '../../src/main/changes/git'
 import { fileDiff, listChanges, listCommits, type ChangesContext } from '../../src/main/changes/scopes'
@@ -705,20 +705,111 @@ describe('the path of a worktree as git prints it', () => {
     args[0] === 'worktree'
       ? { code: 0, stdout: trees.map(([path, branch], at) => `worktree ${path}\nHEAD ${String(at).repeat(40)}\nbranch refs/heads/${branch}\n`).join('\n'), bytes: 0, truncated: false, stderr: '' }
       : { code: 1, stdout: '', bytes: 0, truncated: false, stderr: 'not asked' }
+  // The folders of the stand-in are on no disk.
+  const there = async (): Promise<boolean> => true
 
   it('gives the worktree as its cwd in the form of Windows on Windows, as the Profile names the checkout', async () => {
     const checkout = 'D:\\a\\_temp\\edge'
-    const [subject] = await ticketSubjects([{ name: 'edge', path: checkout }], t05, listing(['D:/a/_temp/edge', 'main'], ['D:/a/_temp/edge/.claude/worktrees/05', 'ep/05']), 'win32')
+    const [subject] = await ticketSubjects([{ name: 'edge', path: checkout }], t05, listing(['D:/a/_temp/edge', 'main'], ['D:/a/_temp/edge/.claude/worktrees/05', 'ep/05']), 'win32', there)
     expect(subject).toMatchObject({ kind: 'worktree', checkout, cwd: 'D:\\a\\_temp\\edge\\.claude\\worktrees\\05', headSha: '1'.repeat(40) })
     // The checkout itself on the Ticket's branch (`parallel: single`): its cwd is the checkout, in one spelling.
-    const [itself] = await ticketSubjects([{ name: 'edge', path: checkout }], t05, listing(['D:/a/_temp/edge', 'ep/05']), 'win32')
+    const [itself] = await ticketSubjects([{ name: 'edge', path: checkout }], t05, listing(['D:/a/_temp/edge', 'ep/05']), 'win32', there)
     expect(itself).toMatchObject({ kind: 'worktree', checkout, cwd: checkout })
   })
 
   it('leaves a POSIX path as git prints it, past what normalize folds', async () => {
-    const [subject] = await ticketSubjects([{ name: 'edge', path: '/repo' }], t05, listing(['/repo', 'main'], ['/repo/.claude/worktrees/05', 'ep/05']), 'darwin')
+    const [subject] = await ticketSubjects([{ name: 'edge', path: '/repo' }], t05, listing(['/repo', 'main'], ['/repo/.claude/worktrees/05', 'ep/05']), 'darwin', there)
     expect(subject).toMatchObject({ kind: 'worktree', cwd: '/repo/.claude/worktrees/05' })
     expect([nativePath('/a//b/./c', 'linux'), nativePath('D:/a/b', 'win32'), nativePath('D:\\a\\b', 'win32')]).toEqual(['/a/b/c', 'D:\\a\\b', 'D:\\a\\b'])
+  })
+})
+
+// worfy-polish ticket 346: in Silent mode only the `Branch:` line names the branch, and it is not `<epic>/<NN>`.
+describe('the worktree of a Ticket whose `Branch:` line names the branch, and one whose folder is gone', () => {
+  const BRANCH = 'fix/login-timeout'
+  const named = { epic: 'ep', num: 7, branch: BRANCH }
+  let repo: string
+  let tree: string
+
+  beforeEach(() => {
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-changes-branch-')))
+    ownGitHome()
+    repo = join(root, 'repo')
+    tree = join(root, 'tree')
+    mkdirSync(repo)
+    gitIn(repo, 'init', '-q')
+    commit(repo, 'start', { 'a.txt': 'one\n' })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    removeTestTree(root)
+  })
+
+  /** All changes of the Ticket through the channels, as the screen reads them. */
+  async function read(ticket: { epic: string; num: number; branch?: string }) {
+    const layout: ProjectLayout = { ...fullLayout(repo), repos: [{ name: 'repo', path: repo }], finish: 'local-green', mainBranch: 'main' }
+    const call = caller(changesHandlers({ project: async () => ({ root: repo, layout }), git }))
+    const subject = { kind: 'ticket' as const, ...ticket }
+    const { repos } = await call(changesScopes, { projectId: 'p', subject })
+    const [list] = (await call(changesList, { projectId: 'p', subject, scope: { kind: 'all' } })).repos
+    return repos.map((entry) => ({ kind: entry.kind, branch: entry.branch, scopes: entry.scopes, error: entry.error ?? list!.error, files: list!.files.map((file) => [file.path, file.uncommitted]) }))
+  }
+
+  const edited = [
+    ['a.txt', true],
+    ['new.txt', true],
+  ]
+  const WORKTREE_SCOPES = ['all', 'uncommitted', 'commit', 'compare']
+
+  it('reads the worktree of the branch the line names, with what is not committed and the new files', async () => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', BRANCH, tree)
+    write(tree, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+    expect(await read(named)).toEqual([{ kind: 'worktree', branch: BRANCH, scopes: WORKTREE_SCOPES, error: null, files: edited }])
+  })
+
+  it('reads the checkout itself when that branch is checked out there', async () => {
+    gitIn(repo, 'checkout', '-q', '-b', BRANCH)
+    write(repo, { 'a.txt': 'one\ntwo\n', 'new.txt': 'new\n' })
+    expect(await read(named)).toEqual([{ kind: 'worktree', branch: BRANCH, scopes: WORKTREE_SCOPES, error: null, files: edited }])
+  })
+
+  it('takes no worktree of a branch with a like name, nor that branch for a Ticket without the line', async () => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', `${BRANCH}-2`, tree)
+    write(tree, { 'a.txt': 'one\ntwo\n' })
+    expect(await read(named)).toEqual([])
+    expect(await read({ epic: 'ep', num: 7, branch: `${BRANCH}-2` })).toHaveLength(1)
+    expect(await read({ epic: 'ep', num: 7 })).toEqual([])
+  })
+
+  it('of two worktrees that name the Ticket, reads the one of the `Branch:` line', async () => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', join(root, 'earlier'))
+    gitIn(repo, 'worktree', 'add', '-q', '-b', BRANCH, tree)
+    write(tree, { 'new.txt': 'new\n' })
+    expect(await read(named)).toMatchObject([{ kind: 'worktree', branch: BRANCH, files: [['new.txt', true]] }])
+  })
+
+  // git lists a worktree whose folder was deleted until `git worktree prune`; a locked one without the mark `prunable`.
+  it.each([
+    ['deleted by hand', false],
+    ['deleted by hand while the worktree is locked', true],
+  ])('reads the commits of the branch when the folder of its worktree is %s', async (_name, locked) => {
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', tree)
+    commit(tree, 'work', { 'b.txt': 'work\n' })
+    if (locked) gitIn(repo, 'worktree', 'lock', tree)
+    removeTestTree(tree)
+    expect(gitIn(repo, 'worktree', 'list', '--porcelain')).toContain('refs/heads/ep/07')
+    expect(await read({ epic: 'ep', num: 7 })).toEqual([{ kind: 'branch', branch: 'ep/07', scopes: ['all', 'commit', 'compare'], error: null, files: [['b.txt', false]] }])
+  })
+
+  // Inside the checkout git would walk up from such a folder and give the checkout's own changes as the Ticket's.
+  it('reads the commits of the branch when the folder is there again without its `.git`', async () => {
+    const inside = join(repo, '.claude', 'worktrees', '07')
+    gitIn(repo, 'worktree', 'add', '-q', '-b', 'ep/07', inside)
+    commit(inside, 'work', { 'b.txt': 'work\n' })
+    removeTestTree(inside)
+    write(inside, { 'left.log': 'left over\n' })
+    expect(await read({ epic: 'ep', num: 7 })).toMatchObject([{ kind: 'branch', error: null, files: [['b.txt', false]] }])
   })
 })
 
