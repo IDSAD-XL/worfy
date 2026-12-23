@@ -31,14 +31,44 @@ Run по расписанию кончается на первом `result` аг
 ## Готово, когда
 
 - [ ] Contract test на каждый из трёх путей на Claude Code, на Codex — там, где он даёт те же события; красные до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] Задача, которая не кончается, упирается в предел 2 часа; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-scheduler.test.ts test/contract/schedule-run-handover.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] Interrupt самого worfy по пределу времени ведёт себя, как сейчас.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts --repeats 9` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] Run без фоновых задач и без человека кончается, как сейчас: Session закрыта, чистый worktree удалён.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] Mutant-ы красные, по одному на каждый путь.
+  - evidence: test-run pass · 11 mutants of run.ts, each: `node scripts/vitest-electron.mjs test/contract/schedule-run-handover.test.ts test/unit/schedule-run-outcome.test.ts test/unit/schedule-scheduler.test.ts` exit 1 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] `docs/features/schedules.md` описывает все три случая.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a13eb228626bd011cb529371ee5512fafc64e034
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/schedules/run.ts` — `RunWatch.take`, `observe`, `finish`
 - `docs/adr/0029-*.md`, `docs/adr/0118-schedules.md`
+
+## Итог
+
+- **Фоновые задачи держат run.** Конец хода при живых задачах — в том числе с ошибкой — запоминается, а не кончает run
+  (`RunWatch.take`, `src/main/schedules/run.ts`). Судит следующий ход, который начал конец задачи. Задач не осталось, а ход
+  за `TASKS_GRACE_MS` (2 минуты) не начался — run кончается исходом последнего хода. Счёт задач — тот же, что у Autopilot
+  (ADR-0029): событие `background_tasks` самой Session. Предела в 60 минут без событий, как у Autopilot, нет: хватает 2 часов.
+- **Interrupt человека** — сразу Needs you «its turn was interrupted». Interrupt самого worfy — по пределу времени и при
+  выходе из worfy — ведёт себя, как раньше: Timed out и оборванный run, который ADR-0108 продолжает.
+- **Сообщение человека** в очереди к концу хода, или ход, который он начал, пока run ждёт задач, — Needs you «you wrote in
+  its Session». Ход при этом упал — причина падения стоит там же. Очередь выходит из Session и возвращается в неё, когда
+  Session уже отдана: сообщение не начинает ход без человека.
+- **Исход — Needs you, нового нет.** По ADR-0118, пункт 8, это и есть «дальше продолжает человек». В счёт трёх неудач он не
+  идёт и ряд обрывает, как Done. Attention item и уведомление — по таблице, которую подтвердил владелец; уведомление не
+  показывается, пока окно worfy в фокусе.
+- Отданная Session — больше не run: политика закрыта, worktree и задачи остаются, следующая дата свободна.
+- Run, который ждёт задач, при перезапуске worfy считается оборванным, как посреди хода: правила ADR-0108 те же.
+- Codex о фоновых задачах worfy не сообщает, поэтому run на Codex по-прежнему кончается с ходом. Interrupt и сообщение
+  работают на обоих Vendor-ах.
+
+Не менялось: по пределу 2 часа Session закрывается, и сообщение, которое в этот момент ждёт в очереди, уходит вместе с
+ней. `src/main/agent/session.ts` не тронут: взяты готовые `handOverQueue` и `adoptQueue`.
+
+gate fast не запускался: полный run делает CI.
