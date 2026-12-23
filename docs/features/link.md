@@ -196,7 +196,8 @@ and "Link a machine…" opens that dialog over Health check. A connection that o
 removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or
 connected. The row never opens First run by itself. Settings → Health is of this Machine in a window on a Linked machine
 too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
-**Open Health check** ([Gate and GitHub](gate-and-github.md#pr-and-ci-badges)).
+**Open Health check** ([Gate and GitHub](gate-and-github.md#pr-and-ci-badges)). Under a notice of a Session there it does the
+same: "Harness did not load" ([Harness](harness.md)) and a Codex Session without a GitHub token ([Vendors](vendors.md)).
 
 #### Access to the Projects of this Machine
 

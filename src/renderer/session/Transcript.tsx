@@ -11,6 +11,7 @@ import { Markdown, type EpicLinks } from '../markdown/Markdown'
 import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, transcriptChips, useMindMapFocus, type MessageQuote, type NodeChip, type NodeRef } from '../product/node-chips'
 import { NodeChips } from '../product/NodeChips'
 import { useProjects } from '../projects/useProjects'
+import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
@@ -661,7 +662,8 @@ function Disclosure({ summary, children, testId, reveal = null }: { summary: Rea
 
 /**
  * A notice of worfy's own that stands as a block: its heading, its lines and the buttons under it — "Open Health"
- * and "Copy details" (a Claude Session whose Harness did not load, worfy-harness-guarantees ticket 07).
+ * and "Copy details" (a Claude Session whose Harness did not load, worfy-harness-guarantees ticket 07). In a window on
+ * a Linked machine a line names that Machine in place of "Open Health" (HealthHere).
  */
 function NoticeBlock({ title, text, action, details, find }: { title: string; text: string; action: 'open-health-check' | 'open-health' | undefined; details: string | undefined; find: string }) {
   const copy = (): void => {
@@ -677,9 +679,11 @@ function NoticeBlock({ title, text, action, details, find }: { title: string; te
       <div data-find={find}>{text}</div>
       <div className="w-tr__notice-actions">
         {action !== undefined ? (
-          <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health" onClick={openHealthCheck}>
-            Open Health
-          </button>
+          <HealthHere>
+            <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health" onClick={openHealthCheck}>
+              Open Health
+            </button>
+          </HealthHere>
         ) : null}
         {details !== undefined ? (
           <button type="button" className="w-link w-tr__notice-link" data-testid="notice-copy-details" onClick={copy}>
@@ -907,9 +911,11 @@ function Item({ item, props, product, number, asking = false }: { item: Transcri
               {item.action === 'open-health-check' ? (
                 <>
                   {' '}
-                  <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health-check" onClick={openHealthCheck}>
-                    Open Health check
-                  </button>
+                  <HealthHere>
+                    <button type="button" className="w-link w-tr__notice-link" data-testid="notice-open-health-check" onClick={openHealthCheck}>
+                      Open Health check
+                    </button>
+                  </HealthHere>
                 </>
               ) : null}
             </div>

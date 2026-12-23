@@ -1788,4 +1788,53 @@ describe('a notice with a link (worfy-auth-check ticket 08)', () => {
     expect(useSettingsWindow.getState()).toEqual({ open: true, section: 'HealthSection' })
     vi.unstubAllGlobals()
   })
+
+  // worfy-polish ticket 324: the Session runs on the window's Machine, and Settings → Health is of this one.
+  describe('in a window on a Linked machine', () => {
+    beforeEach(() => window.history.replaceState(null, '', '/?machine=machine-mini'))
+    afterEach(() => {
+      cleanup()
+      window.history.replaceState(null, '', '/')
+    })
+
+    it.each([
+      {
+        title: 'the notice «Harness did not load»',
+        event: { type: 'notice', kind: 'notification', title: 'Harness did not load', text: 'Guards and the gate do not hold in this Session.', action: 'open-health', details: 'Claude Code: 2.1.322' },
+        buttons: ['Copy details'],
+      },
+      {
+        title: 'the notice of a Codex Session without GH_TOKEN',
+        event: { type: 'notice', kind: 'notification', text: 'GitHub is not available to this Session: no gh login for octo-user.', action: 'open-health-check' },
+        buttons: [],
+      },
+    ] satisfies { title: string; event: AgentEvent; buttons: string[] }[])('$title names that Machine in place of the link, in words that fit any notice', async ({ event, buttons }) => {
+      const guard = renderGuard()
+      const [{ Transcript }, { acceptLinkState }] = await Promise.all([import('../../src/renderer/session/Transcript'), import('../../src/renderer/machines/useMachines')])
+      guard()
+      render(<Transcript events={[event]} />)
+      const notice = screen.getByTestId('transcript-notice')
+      expect(within(notice).queryAllByRole('button').map((button) => button.textContent)).toEqual(buttons)
+      // Before this Machine's link state names it.
+      expect(within(notice).getByTestId('health-elsewhere').textContent).toBe('Open Health check on the Linked machine')
+      act(() => acceptLinkState({ revision: 1, linked: [{ id: 'machine-mini', name: 'Mini' }] } as never))
+      expect(within(notice).getByTestId('health-elsewhere').textContent).toBe('Open Health check on Mini')
+    })
+
+    it('a notice without a link names no Machine', async () => {
+      const guard = renderGuard()
+      const { Transcript } = await import('../../src/renderer/session/Transcript')
+      guard()
+      render(
+        <Transcript
+          events={[
+            { type: 'notice', kind: 'notification', text: 'verify-08 finished' },
+            { type: 'notice', kind: 'notification', title: 'Harness did not load', text: 'Guards do not hold.' },
+          ]}
+        />,
+      )
+      expect(screen.getAllByTestId('transcript-notice')).toHaveLength(2)
+      expect(screen.queryByTestId('health-elsewhere')).toBeNull()
+    })
+  })
 })

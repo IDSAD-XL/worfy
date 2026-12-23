@@ -1,7 +1,8 @@
 # 324 — Окно на Linked machine: «Open Health» под notice-ом Session ведёт на эту Machine
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T05:40Z
+Branch: worfy-polish/324
 Blocked by: 310, 321
 Source: замечание implementer-а тикета 321, 2026-12-23; найдено чтением кода, не воспроизведено
 
