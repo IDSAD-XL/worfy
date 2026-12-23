@@ -85,6 +85,59 @@ describe('the live Session view', () => {
     act(() => handlers.get('agent.event')?.({ sessionId: 'sdk-1', event: says(`Deployed with ${KEY_PH}`) }))
     await waitFor(() => expect(masked()).not.toHaveLength(0))
     expect(tableCalls()).toEqual([{ vendor: 'claude', id: 'sdk-1' }])
+    expect(screen.getByTestId('transcript-text').textContent).toContain('orch')
+  })
+
+  // The answer a table gives to its own Vendor alone (worfy-polish ticket 310).
+  const tableOf = (vendor: string) => (input: unknown) => ({ values: (input as { vendor: string }).vendor === vendor ? { [KEY_PH]: KEY } : {} })
+  const orchestratorNode = (data: Record<string, unknown>) => ({ ...sessionNode(data), id: 'orch', kind: 'orchestrator' })
+  const orchestratorView = (rest: Record<string, unknown>) => ({ view: { projectId: PROJECT, nodeId: 'orch', sessionId: SESSION, state: 'idle', error: null, vendor: 'codex', model: null, costUsd: 0, statusBlock: null, version: 1, ...rest } })
+  const openOrchestrator = async () => {
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId="orch" blocks={[]} />)
+    await settle()
+  }
+
+  it('of the Orchestrator on Codex asks with Codex and shows the real value; its answers are still signed «orch»', async () => {
+    answers['orchestrator.view'] = () => orchestratorView({})
+    answers['agent.maskingTable'] = tableOf('codex')
+    await openOrchestrator()
+    act(() => handlers.get('agent.event')?.({ sessionId: SESSION, event: says(`Deployed with ${KEY_PH}`) }))
+    await waitFor(() => expect(masked().map((value) => value.textContent)).toEqual([KEY]))
+    expect(tableCalls()).toEqual([{ vendor: 'codex', id: SESSION }])
+    expect(screen.getByTestId('transcript-text').textContent).toContain('orch')
+    // The header asks Codex for its models too: the default level of the model stands for a level not picked.
+    expect(asked).toContainEqual({ channel: 'agent.models', input: { sessionId: SESSION } })
+  })
+
+  it('of the Orchestrator on Codex that starts again asks for the conversation its Node saved', async () => {
+    nodes = [orchestratorNode({ vendor: 'codex', sessionId: SESSION })]
+    answers['orchestrator.view'] = () => orchestratorView({ sessionId: null, state: 'starting' })
+    answers['agent.maskingTable'] = tableOf('codex')
+    await openOrchestrator()
+    await waitFor(() => expect(masked().map((value) => value.textContent)).toEqual([KEY]))
+    expect(tableCalls()).toEqual([{ vendor: 'codex', id: SESSION }])
+  })
+
+  it('of the Orchestrator that starts on another Vendor asks for the conversation its Node still names with the Vendor of that one', async () => {
+    nodes = [orchestratorNode({ sessionId: SESSION })]
+    answers['orchestrator.view'] = () => orchestratorView({ sessionId: 'pending-1', state: 'starting' })
+    answers['agent.maskingTable'] = tableOf('claude')
+    await openOrchestrator()
+    await waitFor(() => expect(masked().map((value) => value.textContent)).toEqual([KEY]))
+    expect(tableCalls()).toEqual([{ vendor: 'claude', id: SESSION }])
+  })
+
+  it('of the Orchestrator on Codex reads its turn in Sequence as one of Codex: asked for, not subscribed to', async () => {
+    const at = Date.UTC(2026, 11, 23, 4)
+    answers['orchestrator.view'] = () => orchestratorView({})
+    answers['claudeHome.agentTurn'] = () => ({ found: false, vendor: 'codex', turn: null, subagents: [] })
+    nodes = [orchestratorNode({ vendor: 'codex', sessionId: SESSION })]
+    answers['claudeHome.transcript'] = () => ({ found: true, events: [{ type: 'notice', kind: 'user', text: 'deploy', at }, { ...says('Done'), at: at + 1000 }], reset: false, more: false, cursor: { offset: 0, fileId: null } })
+    await openOrchestrator()
+    act(() => screen.getByTestId('session-mode-sequence').click())
+    await waitFor(() => expect(asked.map((call) => call.channel)).toContain('claudeHome.agentTurn'))
+    expect(asked.map((call) => call.channel)).not.toContain('claudeHome.watchAgentTurn')
   })
 })
 

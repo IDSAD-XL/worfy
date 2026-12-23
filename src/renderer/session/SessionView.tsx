@@ -316,12 +316,15 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // An empty name reads as unknown («—»), as none does (worfy-polish 52).
   const model = headerModel(modelPick, facts.model, view?.model ?? null)
   const heading = orchestrator !== undefined || nodeSession === undefined ? 'Orchestrator' : product ? 'Product Session' : 'Session'
-  // The Vendor whose agent runs a Session Node (worfy-multi-vendor ticket 24): its view's, else the one
-  // its Node saved, Claude Code for a Node saved without one; null for the Orchestrator.
-  const savedVendor = savedNode?.data.vendor
-  const vendor = orchestrator !== undefined || savedNode?.kind === 'orchestrator' ? null : (nodeSession?.vendor ?? (typeof savedVendor === 'string' ? savedVendor : UNNAMED_VENDOR))
+  // The Vendor whose agent runs the Session, the Orchestrator's too (worfy-multi-vendor ticket 24, worfy-polish ticket
+  // 310): its view's, else the one its Node saved, Claude Code for a Node saved without one.
+  const savedVendor = typeof savedNode?.data.vendor === 'string' ? savedNode.data.vendor : UNNAMED_VENDOR
+  const vendor = view?.vendor ?? savedVendor
+  // The Vendor of the conversation the chat shows (claudeSessionId). An Orchestrator that starts on another Vendor shows
+  // the one its Node still names, of the Vendor saved with it, until the new one has an id.
+  const conversationVendor = orchestratorNode && claudeSessionId !== sessionId ? savedVendor : vendor
   // «orch» is the Orchestrator's alone (worfy-daily ticket 24); any other Session answers by its Vendor's name, «claude» or «codex».
-  const assistantLabel = vendor === null ? 'orch' : vendorLabel(vendor, 'agent')
+  const assistantLabel = orchestrator !== undefined || orchestratorNode ? 'orch' : vendorLabel(vendor, 'agent')
   // A Codex Session with no level picked shows its model's default level (header-facts.ts; worfy-polish 52).
   const runningModel = headerModel(null, facts.model, view?.model ?? null)
   const codexModels = useCodexModels(sessionId, vendor, runningModel)
@@ -347,7 +350,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const modes = useSessionMode(quotes, product ? undefined : turn)
   const sequence = !product && modes.mode === 'sequence'
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
-  const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: vendor === 'codex' }
+  const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
   // once, or after the running turn when it waits in the queue. The comments of the round go in it,
@@ -386,9 +389,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   }
 
   // The Session as the Masking store keys its table, for the real values in the chat (worfy-prompt-privacy ticket 08):
-  // its Vendor (the Orchestrator's agent is Claude Code) and the Vendor's id of it.
-  const maskedVendor = vendor ?? UNNAMED_VENDOR
-  const masking = claudeSessionId === null || !isVendorId(maskedVendor) ? null : { vendor: maskedVendor, id: claudeSessionId }
+  // its Vendor and the Vendor's id of it.
+  const masking = claudeSessionId === null || !isVendorId(conversationVendor) ? null : { vendor: conversationVendor, id: claudeSessionId }
 
   // The transcript and the input field: the body of a plain Session, the chat of a Product Session.
   const chat = (
@@ -443,8 +445,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         narration={product ? (log.narration ?? null) : null}
         jump={modes.jump}
         onJump={modes.onJump}
-        onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
-        attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
+        onFork={readOnly === null && !product && conversationVendor === UNNAMED_VENDOR ? fork : undefined}
+        attachmentLines={vendor !== UNNAMED_VENDOR}
         masking={masking}
         epicLinks={orchestratorNode || orchestrator !== undefined}
       />
@@ -544,7 +546,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
                 </span>
               )}
             </span>
-            <SessionShare projectId={projectId} sessionId={claudeSessionId} vendor={view?.vendor ?? UNNAMED_VENDOR} cost={orchestrator?.costUsd} />
+            <SessionShare projectId={projectId} sessionId={claudeSessionId} vendor={vendor} cost={orchestrator?.costUsd} />
           </>
         )}
         {/* The share of the advisor's advice the Product owner accepted (worfy-product-session ticket 14). */}

@@ -1,7 +1,8 @@
 # 311 — Masking: «Mask» и «Always mask» дают один placeholder; имя вложенного файла
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T04:40Z
+Branch: worfy-polish/310
 Blocked by: 308
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
 
