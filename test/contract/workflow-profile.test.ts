@@ -15,6 +15,7 @@ import {
   DEFAULT_MCP_SERVERS,
   GITHUB_ACCOUNT_FIELD,
   harnessScriptRunner,
+  HarnessScriptStartError,
   MCP_ALLOWED_FIELD,
   PROFILE_DIR_FIELD,
   profileRunner,
@@ -74,7 +75,7 @@ function stubRun(answer: ProfileRun | Error): ProfileRunner & { calls: [string, 
   return Object.assign(run, { calls })
 }
 
-const enoent = (): Error => Object.assign(new Error('spawn profile ENOENT'), { code: 'ENOENT' })
+const enoent = (): Error => new HarnessScriptStartError('ENOENT', 'no Harness script')
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
