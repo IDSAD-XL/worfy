@@ -1,7 +1,8 @@
 # 314 — `getting-started-state.test.ts` висит на Mac: test читает настоящий путь `/home/…`
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T01:42Z
+Branch: worfy-polish/314
 Blocked by: —
 Source: запуски агентов worfy-polish/304 и 306 на Mac Orchestrator-а, 2026-12-22 и 2026-12-23
 

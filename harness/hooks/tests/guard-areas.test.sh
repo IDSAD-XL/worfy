@@ -410,9 +410,10 @@ const at = (p, home, platform) => {
   return m.areaOf(p, areas, open, { platform })?.id || "-"
 }
 // A macOS home outside the usual root: the plugin carries no real-looking home folder path.
+// The Linux home is not under /home: the module reads the disk below it, and on macOS a call under /home can block.
 const mh = "/Volumes/home/someone"
 console.log([at(mh + "/.SSH/id", mh, "darwin"), at(mh + "/.Claude/settings.json", mh, "darwin"),
-  at("/home/someone/.SSH/id", "/home/someone", "linux"), at("/home/someone/.ssh/id", "/home/someone", "linux")].join(" "))
+  at("/srv/someone/.SSH/id", "/srv/someone", "linux"), at("/srv/someone/.ssh/id", "/srv/someone", "linux")].join(" "))
 ' "$LIB")"
 [ "$mac" = "ssh claude-home - ssh" ] && ok "the module on macOS: ~/.SSH and ~/.Claude are the protected folders; on Linux ~/.SSH is not, ~/.ssh is" \
     || bad "the module on macOS: $mac"

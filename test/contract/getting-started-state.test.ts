@@ -36,13 +36,19 @@ vi.mock('electron', () => ({
 }))
 
 const AGENT_SCRIPTS = join(import.meta.dirname, '..', 'fixtures', 'agent-scripts')
-const DEMO: DemoRecord = { projectId: 'demo-id', path: '/home/someone/worfy-demo', profile: 'worfy-demo', cost: 'cheaper' }
 const NOW = new Date('2026-10-30T10:00:00.000Z')
 
 let data: string
+/**
+ * The record of a demo whose folder is not there. startGettingStarted reads that path and watches the nearest folder
+ * above it that is there, so it lies in the test's folder, two missing names deep: with a path under /home macOS opens
+ * the mount point of its automounter, and the first open there can block for minutes.
+ */
+let DEMO: DemoRecord
 
 beforeEach(() => {
   data = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-gs-state-')))
+  DEMO = { projectId: 'demo-id', path: join(data, 'someone', 'worfy-demo'), profile: 'worfy-demo', cost: 'cheaper' }
 })
 
 afterEach(() => {
