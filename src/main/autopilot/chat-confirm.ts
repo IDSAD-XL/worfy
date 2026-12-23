@@ -40,6 +40,9 @@
 //   the ticked Epics in their order, and the run starts over exactly those. A list that is empty, names
 //   an Epic twice or one the Session did not ask for is refused (queueRefusal): nothing starts. An answer
 //   without a list starts the queue as asked.
+// - A refusal after the person's click (startFromChat's checks, a queue that cannot start) goes back to the window
+//   they clicked in, as the answer of `autopilot.confirm.answer`, besides the Session: the Session may have ended
+//   while the window waited, and the person would see nothing (worfy-polish ticket 350).
 // - A start goes to startFromChat with `by: 'tool'` and its mode (src/main/autopilot/chat-start.ts),
 //   as the command typed in a chat: the same run as the button. While the Orchestrator is busy, also
 //   in the turn that asked, the run is accepted and waits for it (WAIT_MESSAGE, worfy-autopilot-queue ticket 07).
@@ -90,6 +93,9 @@ export const NO_WINDOW_MESSAGE = "No worfy window is open on the Project's Machi
 /** The answer when the window was open for another start already, so the ask was not shown. */
 export const WINDOW_OCCUPIED_MESSAGE = 'The Start Autopilot window of worfy is open for another start, so this one was not shown. Nothing started.'
 
+/** What the window hears when it answers an ask that main waits for no longer. */
+export const ASK_OVER_MESSAGE = 'worfy no longer waits for this answer. Nothing started.'
+
 /** What the window names. */
 export interface AutopilotPrompt {
   projectId: string
@@ -102,6 +108,8 @@ export interface AutopilotPrompt {
   tickets?: readonly number[] | undefined
   /** The id of the Session that asks. */
   session: string
+  /** The Assistant asks: the window says so instead of the id. */
+  assistant?: true | undefined
   /** The default Run mode of Settings → Autopilot, chosen when the window opens. */
   mode: RunMode
   /** The forecast lines of the start (dialogLines); empty: none. */
@@ -146,6 +154,8 @@ interface PendingAsk {
   /** The webContents id of the window asked: only its answer counts. */
   sender: number
   done(answer: Confirmation): void
+  /** Why nothing starts after the person's choice of a Run mode; null when the start went. Never rejects. */
+  refused: Promise<string | null>
 }
 
 /**
@@ -159,7 +169,8 @@ export class WindowAsks {
 
   constructor(private readonly waitMs: number = CONFIRM_WAIT_MS) {}
 
-  ask(owner: AskWindow, prompt: AutopilotPrompt): Promise<Confirmation> {
+  /** `refused`: what became of the start the person chose, for the window that asked (answer). */
+  ask(owner: AskWindow, prompt: AutopilotPrompt, refused: Promise<string | null> = Promise.resolve(null)): Promise<Confirmation> {
     if (owner.isDestroyed() || owner.webContents.isDestroyed()) return Promise.resolve('no-window')
     this.made += 1
     const id = `ask-${this.made}`
@@ -176,7 +187,7 @@ export class WindowAsks {
         if (!owner.webContents.isDestroyed()) emit(owner.webContents, autopilotConfirmClose, { id })
         finish('timeout')
       }, this.waitMs)
-      this.pending.set(id, { sender: owner.webContents.id, done: finish })
+      this.pending.set(id, { sender: owner.webContents.id, done: finish, refused })
       owner.once('closed', onClosed)
       emit(owner.webContents, autopilotConfirmAsk, {
         id,
@@ -186,6 +197,7 @@ export class WindowAsks {
         ...(prompt.epics === undefined || prompt.epics.length < 2 ? {} : { epics: [...prompt.epics] }),
         ...(prompt.tickets === undefined || prompt.tickets.length === 0 ? {} : { tickets: [...prompt.tickets] }),
         session: prompt.session,
+        ...(prompt.assistant === true ? { assistant: true as const } : {}),
         mode: prompt.mode,
         forecast: [...prompt.forecast],
         waitMs: this.waitMs,
@@ -196,13 +208,15 @@ export class WindowAsks {
   /**
    * The answer of the window whose webContents id is `sender` to ask `id`; `epics`, with a Run mode: the
    * Epics of the queue left ticked, in their order. An ask that is over (its time was up, its window
-   * closed) takes it and changes nothing; another window's answer is refused.
+   * closed) takes it and changes nothing; another window's answer is refused. Resolves, once the start went or was
+   * refused, to why nothing started after a Run mode; to null when it went, and at once for any other answer.
    */
-  answer(id: string, answer: AutopilotConfirmAnswer, sender: number, epics?: readonly string[]): void {
+  answer(id: string, answer: AutopilotConfirmAnswer, sender: number, epics?: readonly string[]): Promise<string | null> {
     const pending = this.pending.get(id)
-    if (pending === undefined) return
+    if (pending === undefined) return Promise.resolve(isRunMode(answer) ? ASK_OVER_MESSAGE : null)
     if (pending.sender !== sender) throw new Error('This window was not asked to confirm this start of Autopilot')
     pending.done(epics !== undefined && isRunMode(answer) ? { mode: answer, epics: [...epics] } : answer)
+    return isRunMode(answer) ? pending.refused : Promise.resolve(null)
   }
 }
 
@@ -265,8 +279,8 @@ export interface AutopilotToolDeps {
   workflow(projectId: string): Promise<Pick<WorkflowModel, 'epics' | 'tickets' | 'error'>>
   /** The Project's name, as its list shows it. */
   projectName(projectId: string): string
-  /** Asks the person in a window of this Machine (WindowAsks.ask on dialogOwner). */
-  confirm(prompt: AutopilotPrompt): Promise<Confirmation>
+  /** Asks the person in a window of this Machine (WindowAsks.ask on dialogOwner), which hears of a `refused` start. */
+  confirm(prompt: AutopilotPrompt, refused: Promise<string | null>): Promise<Confirmation>
   /** The start from a chat (ChatStarts.startFromChat). */
   startFromChat(request: ChatStartRequest): Promise<ChatStartAnswer>
   /** What the dialog's forecast and its default mode read. */
@@ -323,6 +337,10 @@ export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
     if (busy !== null) throw new Error(busy)
     if (asking.has(projectId)) throw new Error(CONFIRM_PENDING_MESSAGE)
     asking.add(projectId)
+    let tell: (refusal: string | null) => void = () => undefined
+    const refused = new Promise<string | null>((resolve) => {
+      tell = resolve
+    })
     try {
       const model = await deps.workflow(projectId)
       if (model.error !== null) throw new Error(`Cannot read the workflow: ${model.error.message}`)
@@ -334,7 +352,7 @@ export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
       const many = queue.length > 1 ? { epics: queue } : {}
       const settings = deps.forecast.settings()
       const forecast = await forecastLines(deps.forecast, projectId, model, queue, tickets, settings)
-      const answer = await deps.confirm({ projectId, project: deps.projectName(projectId), epic, ...many, ...(tickets === undefined ? {} : { tickets }), session, mode: settings.run.mode, forecast })
+      const answer = await deps.confirm({ projectId, project: deps.projectName(projectId), epic, ...many, ...(tickets === undefined ? {} : { tickets }), session, ...(assistant === true ? { assistant } : {}), mode: settings.run.mode, forecast }, refused)
       if (answer === 'no-window') throw new Error(NO_WINDOW_MESSAGE)
       if (answer === 'occupied') throw new Error(WINDOW_OCCUPIED_MESSAGE)
       if (answer === 'timeout') throw new Error(NO_ONE_CONFIRMED)
@@ -350,7 +368,11 @@ export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
       if (started.kind === 'after-turn') return started.message
       if (chosen.length > 1) return `Autopilot started a queue of ${chosen.length} Epics: ${chosen.join(', ')}.`
       return `Autopilot started ${tickets === undefined ? `Epic ${first}` : `${ticketsText(tickets)} of Epic ${first}`}.`
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error))
+      throw error
     } finally {
+      tell(null)
       asking.delete(projectId)
     }
   }
@@ -391,9 +413,9 @@ function makeAppStarter(): AutopilotStarter {
       busy: (projectId) => sharedChatStarts().busyRefusal(projectId),
       workflow: async (projectId) => (await readWorkflow({ root: projectStore().get(projectId).path, claudeHome: claudeHome(), env: harnessScriptEnv })).model,
       projectName: (projectId) => projectStore().get(projectId).name,
-      confirm: (prompt) => {
+      confirm: (prompt, refused) => {
         const owner = dialogOwner()
-        return owner === null ? Promise.resolve('no-window') : sharedWindowAsks().ask(owner, prompt)
+        return owner === null ? Promise.resolve('no-window') : sharedWindowAsks().ask(owner, prompt, refused)
       },
       startFromChat: (request) => sharedChatStarts().startFromChat(request),
       // The same sources as the button's estimate (autopilot.estimate) and the run's start.

@@ -32,6 +32,8 @@ export const autopilotConfirmAskSchema = z.object({
   tickets: z.array(ticketNumSchema).min(1).max(MAX_NAMED_TICKETS).optional(),
   /** The id of the Session that asked (its SDK id). */
   session: z.string().min(1),
+  /** The Assistant asks (worfy-polish ticket 350): the window names it, not the id of its Session. */
+  assistant: z.literal(true).optional(),
   /** The default Run mode of Settings → Autopilot. */
   mode: z.enum(RUN_MODES),
   /** The forecast lines of the start (dialogLines); empty: none. */
@@ -60,11 +62,14 @@ export type AutopilotConfirmAnswer = (typeof AUTOPILOT_CONFIRM_ANSWERS)[number]
  * ticked, in the order of the window; absent, the queue as asked. Main refuses the start when they are
  * not a part of that queue — none, one named twice, or one not asked for — so the bounds here are only
  * those of a queue.
+ *
+ * Resolves once the start the person chose went or was refused: `refused` is main's reason, for the window to show
+ * it (worfy-polish ticket 350) — the Session that asked may have ended; null when it went, and for any other answer.
  */
 export const autopilotConfirmAnswer = invokeChannel(
   'autopilot.confirm.answer',
   z.object({ id: z.string().min(1).max(100), answer: z.enum(AUTOPILOT_CONFIRM_ANSWERS), epics: z.array(epicNameSchema).max(MAX_QUEUE_EPICS).optional() }),
-  z.void(),
+  z.object({ refused: z.string().nullable() }),
   'local',
 )
 

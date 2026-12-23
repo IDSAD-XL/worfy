@@ -599,6 +599,15 @@ describe('the journal', () => {
   })
 })
 
+describe('a refused action in the journal', () => {
+  it("gives main's words when the refusal has no reason of the closed list (worfy-polish 350)", () => {
+    const w = world()
+    const line: ActionJournalLine = { at: T0, action: 'autopilot-start', by: 'assistant', item: 'x', duty: null, projectId: SHOP, itemKind: null, itemText: null, mode: 'self', sessionId: null, outcome: 'refused', detail: 'A Run of Epic billing waits' }
+    w.journal.push(line, { ...line, at: T0 + 1, action: 'continue-session', reason: 'busy' })
+    expect(w.window.view().journal.map((row) => row.text)).toEqual(['Did not continue the Session: the Session is busy', 'Did not do «autopilot-start»: A Run of Epic billing waits'])
+  })
+})
+
 describe('the summary and the usage', () => {
   it('counts the night over every Project without the model, and names what to take first', () => {
     const w = world()

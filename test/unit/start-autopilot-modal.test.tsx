@@ -71,6 +71,8 @@ interface Fake {
   started: { ok: boolean; value?: unknown; error?: string } | undefined
   /** The subscriptions of the page, by id. */
   listeners: Map<number, { channel: string; handler: (payload: unknown) => void }>
+  /** What main answers to `autopilot.confirm.answer`. */
+  answered: Promise<unknown>
 }
 
 let fake: Fake
@@ -79,7 +81,7 @@ const idle = (): AutopilotState => ({ projectId: PROJECT, epic: null, status: 's
 
 beforeEach(() => {
   vi.resetModules()
-  fake = { calls: [], prepared: PREPARED, started: undefined, listeners: new Map() }
+  fake = { calls: [], prepared: PREPARED, started: undefined, listeners: new Map(), answered: Promise.resolve({ ok: true, value: { refused: null } }) }
   const model: WorkflowModel = { root: ROOT, epics: [EPIC], tickets: TICKETS, error: null, branchErrors: [] } as unknown as WorkflowModel
   const bridge = {
     invoke: (channel: string, input: unknown) => {
@@ -108,7 +110,7 @@ beforeEach(() => {
         case 'autoContinue.read':
           return Promise.resolve({ ok: true, value: { on: true } })
         case 'autopilot.confirm.answer':
-          return Promise.resolve({ ok: true, value: undefined })
+          return fake.answered
         default:
           return Promise.resolve({ ok: false, error: `no ${channel} here` })
       }
@@ -519,6 +521,41 @@ describe('an agent\'s autopilot_start opens the window in its "Agent asks" view 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(answers()).toEqual([{ id: ASK.id, answer: 'fastest' }])
     expect(starts()).toEqual([])
+  })
+
+  it('a start main refuses after the click is an error toast that names the Project, whichever one is active; the window waits for main (worfy-polish 350)', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    let answer: (result: unknown) => void = () => undefined
+    fake.answered = new Promise((resolve) => (answer = resolve))
+    const dialog = await agentWindow()
+    // Clicked in the last second: main's work past the deadline is no "time is up".
+    await pass(10 * 60_000 - 1000)
+    fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    await pass(10_000)
+    expect(screen.queryByRole('dialog')).toBe(dialog)
+    expect(dialog.hasAttribute('data-time-up')).toBe(false)
+    answer({ ok: true, value: { refused: 'A Run of Epic billing waits' } })
+    await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const [toast] = toasts.getState().toasts
+    expect(toast).toMatchObject({ kind: 'error', text: 'Autopilot did not start in Demo shop: A Run of Epic billing waits' })
+    // A toast with a projectId shows only while that Project is the active one.
+    expect(toast).not.toHaveProperty('projectId')
+  })
+
+  it('a start that went shows no toast', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const dialog = await agentWindow()
+    fireEvent.click(within(dialog).getByTestId('start-autopilot-start'))
+    await flush()
+    expect(toasts.getState().toasts).toEqual([])
+  })
+
+  it('an ask of the Assistant names it, not the id of its Session (worfy-polish 350)', async () => {
+    const dialog = await agentWindow({ ...ASK, assistant: true })
+    expect(asked(dialog).textContent).toBe('Asked by the Assistant · answer within 10:00')
+    await pass(10 * 60_000)
+    expect(asked(dialog).textContent).toBe('Asked by the Assistant · time is up — nothing started')
   })
 
   it('Esc answers cancel and closes the window', async () => {

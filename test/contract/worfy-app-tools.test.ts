@@ -88,6 +88,7 @@ const INBOX = {
   readAt: '2026-11-25T09:58:00.000Z',
   nextSearchAt: null,
   error: null,
+  search: { complete: true, found: ['acme/app#12'] },
 } as unknown as PrInboxSnapshot
 
 /** One Autopilot run that stopped, its last answer carrying a Slack token. */
@@ -385,9 +386,8 @@ describe('worfy-app: the reading tools', () => {
   it.each<[string, Partial<PrInboxSnapshot>, RegExp]>([
     ['is off', { enabled: false, readAt: null }, /PR inbox of alpha-0a1b2c3d is off, so worfy cannot tell whether Acme\/App#99 is open/u],
     ['was never read', { readAt: null }, /is not read yet, so worfy cannot tell whether Acme\/App#99 is open/u],
-    ['failed its first read', { readAt: null, error: 'error connecting to api.github.com' }, /could not be read last time, so worfy cannot tell whether Acme\/App#99 is open: error connecting to api\.github\.com$/u],
-    ['failed its last read after a good one', { error: 'error connecting to api.github.com' }, /could not be read last time.*error connecting to api\.github\.com$/u],
-    ['found the PR but not its details', { search: { complete: true, found: ['acme/app#99'] } }, /Acme\/App#99 is an open PR .* threads and comments could not be read/u],
+    ['gave a full page without it', { search: { complete: false, found: ['acme/app#12'] } }, /as many PRs as one page holds .* so worfy cannot tell whether Acme\/App#99 is open$/u],
+    ['found the PR but not its details', { search: { complete: true, found: ['acme/app#99'] } }, /Acme\/App#99 is an open PR .* threads and comments are not read/u],
     ['was read without the PR', { search: { complete: true, found: ['acme/app#12'] } }, /^Acme\/App#99 is not an open PR of the PR inbox of alpha-0a1b2c3d$/u],
   ])('pr_threads_read names why it has no such PR when the PR inbox %s', async (_when, change, reason) => {
     const { rpcWith } = await world()
@@ -395,6 +395,17 @@ describe('worfy-app: the reading tools', () => {
     const answer = await rpc.call('pr_threads_read', { projectId: PROJECT, repo: 'Acme/App', number: 99 })
     expect(answer.isError).toBe(true)
     expect(textOf(answer)).toMatch(reason)
+  })
+
+  it.each([['its first read', null], ['a read after a good one', INBOX.readAt]])("pr_threads_read gives the error of the PR inbox as data, not in worfy's words: %s failed", async (_which, readAt) => {
+    const { rpcWith } = await world()
+    const rpc = await rpcWith({ prInbox: () => ({ ...INBOX, groups: [], readAt, error: INJECTION }) })
+    const answer = await rpc.call('pr_threads_read', { projectId: PROJECT, repo: 'Acme/App', number: 99 })
+    expect(answer.isError).toBe(true)
+    expect(JSON.parse(textOf(answer))).toEqual({
+      error: `the PR inbox of ${PROJECT} could not be read last time, so worfy cannot tell whether Acme/App#99 is open`,
+      reason: { kind: 'outside-text', source: 'github', author: null, text: INJECTION },
+    })
   })
 
   it('reads the tail of a Session, the Autopilot runs and Limits', async () => {
@@ -709,7 +720,7 @@ describe('worfy-app: actions', () => {
     duties.configure('work-stalled', { modes: { 'autopilot-start': 'self' } })
     const answer = await rpc.call('action_run', { item: itemOf('autopilot'), action: 'autopilot-start', epic: 'worfy-x' })
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm.mock.calls[0]).toEqual([expect.objectContaining({ projectId: PROJECT, epic: 'worfy-x', session: 'assistant-session' })])
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ projectId: PROJECT, epic: 'worfy-x', session: 'assistant-session', assistant: true }), expect.any(Promise))
     expect(startFromChat).not.toHaveBeenCalled()
     expect(answer.isError).toBe(true)
     expect(textOf(answer)).toMatch(/Cancel/)

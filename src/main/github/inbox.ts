@@ -526,6 +526,8 @@ interface ProjectState {
   /** Each of the two searches of the last one gave fewer than INBOX_SEARCH_LIMIT PRs: `members` is every open PR. */
   searchComplete: boolean
   enabled: boolean
+  /** Off by the Project's switch, seen at a look; the snapshot is then on again, not read yet, as soon as the switch is. */
+  switchedOff: boolean
   readAt: number | null
   /** When the last read began, whatever its end: the read on opening waits INBOX_OPEN_READ_MS after it. */
   startedAt: number
@@ -684,7 +686,7 @@ export class PrInbox {
   snapshot(projectId: string): PrInboxSnapshot {
     const project = this.projectOf(projectId)
     const state = this.states.get(projectId)
-    const on = this.options.enabled(project) && (state?.enabled ?? true)
+    const on = this.options.enabled(project) && (state === undefined || state.enabled || state.switchedOff)
     const cache = state ? this.accounts.get(state.account ?? '') : undefined
     const viewer = cache?.viewer ?? null
     const members: InboxMember[] = []
@@ -776,7 +778,7 @@ export class PrInbox {
   private stateOf(projectId: string): ProjectState {
     let state = this.states.get(projectId)
     if (state === undefined) {
-      state = { account: null, repos: [], members: new Map(), searchComplete: false, enabled: true, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, offline: false, running: null }
+      state = { account: null, repos: [], members: new Map(), searchComplete: false, enabled: true, switchedOff: false, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, offline: false, running: null }
       this.states.set(projectId, state)
     }
     return state
@@ -796,8 +798,8 @@ export class PrInbox {
     const state = this.stateOf(project.id)
     if (!this.options.enabled(project)) {
       const was = state.enabled
-      state.enabled = false
-      state.members.clear()
+      this.turnOff(state)
+      state.switchedOff = true
       // Read at once when it is turned on again.
       state.nextAt = -Infinity
       // Told once, when it goes off: the PR inbox notifications (src/main/notify.ts) then forget the Project, and a
@@ -811,6 +813,20 @@ export class PrInbox {
       state.running = null
     })
     return state.running
+  }
+
+  /**
+   * The Project goes off: what it read is forgotten, its time and error too. On again it is not read yet, so nothing
+   * takes its empty list for the open PRs (worfy-polish ticket 350).
+   */
+  private turnOff(state: ProjectState): void {
+    state.enabled = false
+    state.members.clear()
+    state.searchComplete = false
+    state.readAt = null
+    state.error = null
+    state.signIn = false
+    state.offline = false
   }
 
   /** A read of the Project failed: its reason in the snapshot, and Health check told when GitHub refused the sign-in. */
@@ -844,13 +860,14 @@ export class PrInbox {
     }
     if (state.repos.length === 0) {
       // No repository on GitHub: off until the next look, without a gh call.
-      state.enabled = false
-      state.members.clear()
+      this.turnOff(state)
+      state.switchedOff = false
       state.nextAt = now + this.base
       this.options.onChange?.(project.id)
       return
     }
     state.enabled = true
+    state.switchedOff = false
     let cache: AccountCache | undefined
     try {
       state.account = await this.options.account(project.root)

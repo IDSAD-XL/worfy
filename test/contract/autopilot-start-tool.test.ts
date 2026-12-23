@@ -913,11 +913,11 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
   }
 
   /** The app's handler of `autopilot.confirm.answer`, called from the page of `from`. */
-  async function answerFrom(from: LocalWindow, id: string, answer: AutopilotConfirmAnswer): Promise<void> {
+  async function answerFrom(from: LocalWindow, id: string, answer: AutopilotConfirmAnswer): Promise<unknown> {
     const { default: handlers } = await import('../../src/main/ipc/autopilot-confirm')
     const handler = handlers.find((each) => each.channel.name === 'autopilot.confirm.answer')
     if (handler === undefined) throw new Error('no handler of autopilot.confirm.answer')
-    await handler.handle({ id, answer }, { event: { sender: from.webContents } } as never)
+    return handler.handle({ id, answer }, { event: { sender: from.webContents } } as never)
   }
 
   it('reads the Session registry at the call: an unattended Session and one not in the registry are refused, and nothing is asked', async () => {
@@ -1034,6 +1034,35 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
     expect(w.out.starts).toEqual([])
   })
 
+  // worfy-polish ticket 350: the Session that asked may have ended while the window waited, so the person hears of it here.
+  it("the window that was answered gets the refusal of the start, for a Session's ask too; null once the start went, and at once after Cancel", async () => {
+    const { starter, w } = appWorld()
+    const main = localWindow('main')
+    app.windows = [main]
+    const rpc = await connect(NODE_SESSION, starter)
+    // A run began while the window asked: nothing checks it again before the click.
+    const refused = rpc.call('autopilot_start', { epic: EPIC })
+    await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+    expect(asksOf(main)[0]).not.toHaveProperty('assistant')
+    w.out.running = 'billing'
+    expect(await answerFrom(main, asksOf(main)[0]!.id, 'fastest')).toEqual({ refused: chatRunningHint('billing') })
+    expect(textOf(await refused)).toBe(chatRunningHint('billing'))
+    // An answer to an ask that is over starts nothing, and says so.
+    expect(await answerFrom(main, asksOf(main)[0]!.id, 'fastest')).toEqual({ refused: confirm.ASK_OVER_MESSAGE })
+    expect(await answerFrom(main, asksOf(main)[0]!.id, 'cancel')).toEqual({ refused: null })
+    w.out.running = null
+    const cancelled = rpc.call('autopilot_start', { epic: EPIC })
+    await vi.waitFor(() => expect(asksOf(main)).toHaveLength(2))
+    expect(await answerFrom(main, asksOf(main)[1]!.id, 'cancel')).toEqual({ refused: null })
+    await cancelled
+    const started = rpc.call('autopilot_start', { epic: EPIC })
+    await vi.waitFor(() => expect(asksOf(main)).toHaveLength(3))
+    expect(await answerFrom(main, asksOf(main)[2]!.id, 'fastest')).toEqual({ refused: null })
+    // The window heard once the start went, not before.
+    expect(w.out.starts).toHaveLength(1)
+    expect((await started).isError).toBeFalsy()
+  })
+
   // worfy-polish ticket 350: the Assistant's Session starts past the Session registry (src/main/vendors/claude/assistant-session.ts).
   describe("asked by the Assistant (worfy-app's action_run autopilot-start), whose Session the registry does not hold", () => {
     const ASSISTANT = 'assistant-session'
@@ -1073,7 +1102,7 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
       await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
       await settle()
       expect(w.startFromChat).not.toHaveBeenCalled()
-      expect(await answerAsk(main, 'fastest')).toMatchObject({ projectId: PROJECT, epic: EPIC, session: ASSISTANT })
+      expect(await answerAsk(main, 'fastest')).toMatchObject({ projectId: PROJECT, epic: EPIC, session: ASSISTANT, assistant: true })
       expect((await answer).isError).toBeFalsy()
       expect(w.out.starts).toEqual([[PROJECT, EPIC, { override: false, by: 'tool', mode: 'fastest' }]])
       expect(journal).toEqual([{ outcome: 'done', text: `Autopilot started Epic ${EPIC}.` }])
@@ -1102,6 +1131,20 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
       expect((await answer).isError).toBeFalsy()
       expect(w.out.starts).toHaveLength(1)
       expect(journal).toEqual([{ outcome: 'done', text: WAIT_MESSAGE }])
+    })
+
+    it("a refusal after the click reaches the window and the Assistant's journal, whoever still listens for the answer", async () => {
+      const { w } = appWorld()
+      const main = localWindow('main')
+      app.windows = [main]
+      const { start, journal } = await assistant()
+      // The Session has ended: nobody reads the tool's answer.
+      void start()
+      await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+      w.out.running = 'billing'
+      expect(await answerFrom(main, asksOf(main)[0]!.id, 'fastest')).toEqual({ refused: chatRunningHint('billing') })
+      await vi.waitFor(() => expect(journal).toEqual([{ outcome: 'refused', text: chatRunningHint('billing') }]))
+      expect(w.out.starts).toEqual([])
     })
 
     it('a call before the Session id is known is refused without an ask', async () => {
