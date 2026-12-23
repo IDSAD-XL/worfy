@@ -23,10 +23,28 @@ Source: чтение `src/main/github/` и `src/main/ipc/pr-inbox.ts` на main 
 
 ## Готово, когда
 
-- [ ] Test: Profile не прочитался: Send и Submit не отправляют и называют причину, Health check тоже; пустое поле — прежний текст.
-- [ ] Mutant-ы красные.
+- [x] Test: Profile не прочитался: Send и Submit не отправляют и называют причину, Health check тоже; пустое поле — прежний текст.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox-send.test.ts test/contract/pr-review-submit.test.ts --repeats 9` exit 0 · mac - · b1e82ad84ad08cfa894e1761c70aee709652c11c
+- [x] Mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/pr-inbox-send.test.ts test/contract/pr-review-submit.test.ts` exit 1 on each of 11 mutants (Health check row: `test/contract/health-github-access.test.ts`) · mac - · b1e82ad84ad08cfa894e1761c70aee709652c11c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/ipc/pr-inbox.ts`, `src/main/github/pr-reply-send.ts`, `src/main/github/pr-review-submit.ts`, `src/main/ipc/pr-review.ts`
+
+## Итог
+
+Send ответа и Submit review получают причину вместе с аккаунтом и показывают её: «Not sent: the Project's GitHub account could not be
+read from its Profile: <причина>. worfy never posts as the gh login of the machine», у Submit — «Not submitted: …». Тот же текст уходит
+в Health check. Token-ы из причины убираются. Поля нет, оно `null` или пустое — прежний текст. Значение, которое не похоже на login,
+считается непрочитанным аккаунтом: поле задано, и причина называет его значение.
+
+PR inbox читает как раньше. Причину при Send он больше не пишет в log, её показывает сам отказ.
+
+Кроме файлов из «Где в коде» изменены `src/main/workflow/profile.ts` и `src/main/first-run/checks.ts`: правило «поле пустое или Profile
+не прочитан» было только в Health check, теперь оно общее. Оно смотрит на начало причины, поэтому ошибка `bin/profile`, которая сама
+упоминает поле, пустым полем не считается. Страницы — `docs/features/pr-inbox.md` и `docs/features/gate-and-github.md`.
+
+Test-ы: `test/contract/pr-inbox-send.test.ts`, `test/contract/pr-review-submit.test.ts`; 11 mutant-ов, все красные. gate fast не
+запускался: полный run делает CI. Windows здесь не проверялась.
