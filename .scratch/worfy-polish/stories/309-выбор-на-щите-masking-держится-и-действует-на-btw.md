@@ -115,26 +115,26 @@ Code: `src/renderer/session/composer/masking-input.ts:323-342` · key lines: 324
 
 ## 6. Возврат не ослабляет то, что уже в поле
 
-Code: `src/renderer/session/composer/masking-input.ts:189-198` · key lines: 191, 192, 193, 196, 198
+Code: `src/renderer/session/composer/masking-input.ts:189-198` · key lines: 192, 193, 194, 195, 198
 
 ```ts
   const chosen = { override: now?.override, levelOf: now?.levelOf ?? null }
-  if (standing) {
+  // Chosen meanwhile in the empty field, for a Session that still has it: for the next message, not for this one.
+  const meanwhile = chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))
+  if (standing || meanwhile) {
     const override = hidingBoth(chosen.override, back, project)
-    return override === chosen.override ? chosen : { override, levelOf: null }
+    return override === chosen.override ? chosen : { override, levelOf: standing || text ? null : chosenIn }
   }
-  // Chosen meanwhile in the empty field, and for a Session that still has it.
-  if (chosen.override !== undefined && (chosen.levelOf === null || (here !== null && sameSession(chosen.levelOf, here)))) return chosen
   // A text takes its level to whichever Session has the draft; files alone leave it with the one it was chosen in.
   return { override: back, levelOf: text ? null : chosenIn }
 }
 ```
 
-- Что делает: если в поле что-то стоит, берёт уровень, который скрывает всё, что скрыл бы любой из двух; иначе возвращает уровень ушедшего.
+- Что делает: если в поле что-то стоит или за это время в нём выбран уровень, берёт уровень, который скрывает всё, что скрыл бы любой из двух; иначе возвращает уровень ушедшего.
 - Почему здесь: функция стоит рядом с `useInputMasking`, которую Ticket называет в «Где в коде»; review показал, что возврат уровня Off открывал уже набранный email.
 - Без него: файл, отправленный при Off, вернулся бы после отказа, и следующий Enter отправил бы email открытым.
 - Требование: [Что делаем](../issues/309-выбор-на-щите-masking-держится-и-действует-на-btw.md#что-делаем)
-- Риски и пробелы test-ов: уровень, выбранный в пустом поле за время отправки, важнее вернувшегося, даже если он слабее: его видно на щите.
+- Риски и пробелы test-ов: более слабый уровень, выбранный за время отправки для следующего сообщения, при отказе снимается: его придётся выбрать ещё раз.
 
 ## 7. main принимает выбор вопроса и отказывает Linked machine
 
@@ -181,9 +181,9 @@ Code: `src/main/agent/session.ts:875-879` · key lines: 877, 878
 
 ## 10. Как проверено
 
-- Новые test-ы на прежнем коде — exit 1, красных 12, ещё 6 для правила об уровне и 13 для замечаний review; на новом с `--repeats 9` — exit 0.
+- Новые test-ы на прежнем коде — exit 1, красных 12, ещё 6 для правила об уровне и 15 для замечаний review; на новом с `--repeats 9` — exit 0.
 - 98 файлов test-ов затронутых модулей и тех, кто ими пользуется, — exit 0.
-- 45 mutant-ов красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
+- 46 mutant-ов красные; один из них не падает, а зависает (`takenFor`). `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast не запускался: полный run — CI.
 
 ## Проверить себя
