@@ -271,6 +271,8 @@ function told(event: JournalEvent): [string, string, unknown] {
       return [event.kind, event.epic, `${event.index}/${event.of}`]
     case 'epic-finished':
       return [event.kind, event.epic, event.tickets === undefined ? event.outcome : `${event.outcome} ${event.tickets.join(',')}`]
+    case 'queue-edited':
+      return [event.kind, event.epic, { add: event.add, remove: event.remove }]
     case 'queue-changed':
       return [event.kind, event.epic, { ...(event.added === undefined ? {} : { added: event.added }), ...(event.removed === undefined ? {} : { removed: event.removed }) }]
     case 'run-started':
@@ -620,6 +622,8 @@ describe('a Run over a queue of Epics on the fake agent', () => {
     expect(await h.story()).toEqual([
       ['run-started', 'alpha', ['alpha', 'beta']],
       ['wave-started', 'alpha', '01,02'],
+      // In the journal at once, for a restart before the Wave's end (worfy-polish ticket 315).
+      ['queue-edited', 'alpha', { add: ['gamma'], remove: ['beta'] }],
       ['wave-finished', 'alpha', '01,02'],
       ['queue-changed', 'alpha', { added: ['gamma'], removed: ['beta'] }],
       ['epic-finished', 'beta', 'removed'],
@@ -853,7 +857,7 @@ function stand(options: StandOptions = {}) {
             ? `${fields.index}/${fields.of}`
             : fields.kind === 'epic-finished'
               ? fields.outcome
-              : fields.kind === 'queue-changed'
+              : fields.kind === 'queue-changed' || fields.kind === 'queue-edited'
                 ? JSON.stringify(fields)
                 : fields.kind === 'run-stopped'
                   ? fields.reason
@@ -1020,7 +1024,7 @@ describe('the queue of a run over stand-ins', () => {
     expect(s.autopilot.state(PROJECT).queue?.map((each) => each.status)).toEqual(['done', 'elsewhere', 'running'])
   })
 
-  it('an add that waits for the Wave\'s end is taken back by a remove of it: nothing is journaled', async () => {
+  it('an add that waits for the Wave\'s end is taken back by a remove of it: nothing waits in the journal, and the queue does not change', async () => {
     const s = stand({ hold: true })
     await s.autopilot.start(PROJECT, 'alpha')
     await until(() => s.out.waves.length === 1, 'the first Wave')
@@ -1028,7 +1032,13 @@ describe('the queue of a run over stand-ins', () => {
     await s.autopilot.editQueue(PROJECT, { remove: 'beta' })
     s.out.finish()
     await s.stopped()
-    expect(s.said()).toEqual(['wave-started alpha', 'wave-finished alpha', 'run-stopped alpha no-ready-wave'])
+    expect(s.said()).toEqual([
+      'wave-started alpha',
+      'queue-edited alpha {"kind":"queue-edited","add":["beta"],"remove":[]}',
+      'queue-edited alpha {"kind":"queue-edited","add":[],"remove":[]}',
+      'wave-finished alpha',
+      'run-stopped alpha no-ready-wave',
+    ])
     expect(s.out.starts[0]).not.toHaveProperty('epics')
   })
 
@@ -1045,6 +1055,8 @@ describe('the queue of a run over stand-ins', () => {
     await s.stopped()
     expect(s.said()).toEqual([
       'wave-started alpha',
+      'queue-edited alpha {"kind":"queue-edited","add":["beta"],"remove":[]}',
+      'queue-edited alpha {"kind":"queue-edited","add":["gamma"],"remove":[]}',
       'wave-finished alpha',
       'queue-changed alpha {"kind":"queue-changed","added":["gamma"]}',
       'epic-finished alpha done',
@@ -1063,7 +1075,14 @@ describe('the queue of a run over stand-ins', () => {
     await s.autopilot.editQueue(PROJECT, { remove: 'beta' })
     s.out.finish()
     await s.stopped()
-    expect(s.said()).toEqual(['wave-started alpha', 'wave-finished alpha', 'queue-changed alpha {"kind":"queue-changed","removed":["beta"]}', 'epic-finished beta removed', 'run-stopped alpha no-ready-wave'])
+    expect(s.said()).toEqual([
+      'wave-started alpha',
+      'queue-edited alpha {"kind":"queue-edited","add":[],"remove":["beta"]}',
+      'wave-finished alpha',
+      'queue-changed alpha {"kind":"queue-changed","removed":["beta"]}',
+      'epic-finished beta removed',
+      'run-stopped alpha no-ready-wave',
+    ])
     expect(s.autopilot.state(PROJECT).queue).toEqual([{ epic: 'alpha', status: 'running' }])
   })
 
@@ -1117,7 +1136,7 @@ describe('the queue of a run over stand-ins', () => {
     await s.autopilot.start(PROJECT, 'alpha', { epics: ['alpha', 'beta'] })
     await s.stopped()
     expect(s.out.waves.map((wave) => wave.epic)).toEqual(['alpha'])
-    expect(s.said().slice(-2)).toEqual(['epic-finished alpha done', 'run-stopped alpha no-ready-wave'])
+    expect(s.said().slice(-3)).toEqual(['epic-finished alpha done', 'run-stopping alpha', 'run-stopped alpha no-ready-wave'])
   })
 
   /**
