@@ -10,7 +10,7 @@
 // - A restart continues the run only with every worktree in place.
 // - The Project's instructions reach the run's folder for Codex, which looks no further up without a `.git`.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -581,6 +581,9 @@ describe('the spelling of the worktrees', () => {
     symlinkSync(theirs, join(runFolder(), 'apps'), 'junction')
     await expect(remove(line)).rejects.toThrow(/apps\/web: .*link/)
     expect(existsSync(join(theirs, 'web', 'a.txt'))).toBe(true)
+    // The link stays too, and with it the run's folder and its line: on Windows an rmdir would take a junction as the link it is.
+    expect(lstatSync(join(runFolder(), 'apps')).isSymbolicLink()).toBe(true)
+    expect(lines.get(line.id)).toMatchObject({ worktree: runFolder(), branch: NAMED })
     expect(branchesOf(web)).toEqual(['develop', 'feature', NAMED])
     // Nor one in the place of the run's folder.
     const whole = join(scratch, 'whole')
@@ -589,6 +592,30 @@ describe('the spelling of the worktrees', () => {
     symlinkSync(whole, runFolder(), 'junction')
     await expect(remove(lines.get(line.id)!)).rejects.toThrow(/is a link, not the worktree of the run/)
     expect(existsSync(join(whole, 'apps', 'web', 'a.txt'))).toBe(true)
+  })
+})
+
+describe('the empty folders between the run\'s folder and its worktrees', () => {
+  const remove = (line: ScheduledRun): Promise<ScheduledRun> =>
+    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, line.id)
+
+  it('one behind a link is never removed: neither after the run nor by Remove worktree', async () => {
+    const core = repository('libs/ui/core', 'main')
+    listed = { ok: true, paths: [api, core] }
+    const theirs = join(scratch, 'theirs')
+    mkdirSync(join(theirs, 'ui'), { recursive: true })
+    const line = await ran((folder) => {
+      writeFileSync(join(folder, 'api', 'a.txt'), 'changed\n')
+      renameSync(join(folder, 'libs'), join(scratch, 'moved-libs'))
+      symlinkSync(theirs, join(folder, 'libs'), 'junction')
+    })
+    const both = (): void => {
+      expect(existsSync(join(theirs, 'ui'))).toBe(true)
+      expect(lstatSync(join(runFolder(), 'libs')).isSymbolicLink()).toBe(true)
+    }
+    both()
+    await expect(remove(line)).rejects.toThrow(/libs\/ui\/core: .*link/)
+    both()
   })
 })
 

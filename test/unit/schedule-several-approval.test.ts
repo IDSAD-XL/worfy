@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
 import { GIT_CONFIG_PARAMETERS, type ApprovalAt } from '../../src/main/agent/auto-approve/run-approval'
@@ -173,6 +173,8 @@ describe('openScheduleApproval: the roots of a run over several repositories', (
   it('a worktree whose .git leads into another repository of the run is not its own: no git there is judged', async () => {
     const approval = await open()
     expect(await judged(approval, bash('git status'), { cwd: wtWeb })).toMatchObject({ outcome: 'allow' })
+    // Removed first: Git for Windows hides a worktree's `.git` file, and Windows refuses to create a hidden file anew.
+    unlinkSync(join(wtWeb, '.git'))
     writeFileSync(join(wtWeb, '.git'), readFileSync(join(wtApi, '.git')))
     expect(await judged(approval, bash('git status'), { cwd: wtWeb })).toMatchObject({ outcome: 'deny', rule: 'not-judged' })
     await approval.close()
@@ -284,9 +286,11 @@ describe('openScheduleApproval: a push is judged by the repository it leaves fro
   it('from any other folder without a `.git` a push that names no branch is refused: there may be a repository the policy does not see', async () => {
     const approval = await open()
     git(scratch, 'clone', '-q', '--bare', api, join(folder, 'bare'))
-    for (const command of ['cd bare && git push', 'git -C bare push', 'git clone https://example.invalid/c.git c && cd c && git push', 'cd /; git push', 'cd api; git push; cd ../apps/web; git push']) {
+    for (const command of ['cd bare && git push', 'git -C bare push', 'git clone https://example.invalid/c.git c && cd c && git push', `cd '${parse(scratch).root}'; git push`, 'cd api; git push; cd ../apps/web; git push']) {
       expect(await answer(approval, command, folder), command).toMatchObject({ answer: 'refuse', decision: { rule: 'hard:git-push-default-branch' } })
     }
+    // `/` is the top of the disk, but on Windows a folder of Git Bash the policy cannot tell: the owner is asked, nothing is allowed.
+    expect(await answer(approval, 'cd /; git push', folder)).toMatchObject(process.platform === 'win32' ? { answer: 'ask', decision: { outcome: 'deny', rule: 'not-judged' } } : { answer: 'refuse' })
     await approval.close()
   })
 
