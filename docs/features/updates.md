@@ -58,6 +58,8 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |
 | "worfy <version> did not restart: the Wave did not end within 3 h" | Restart now, Later | "Install updates at a Wave boundary" waited 3 hours for nothing to work; worfy does not restart by itself after that. Once per build |
+| "worfy did not restart: <reason>" | None | worfy gave up a restart it was to make by itself: "Restart when idle" met a refusal that does not pass by itself, or a Wave ended and the restart could not be made within the 3 hours. It goes with the next press of a restart button |
+| The reason of a refusal | None | "Restart now" or "Restart when idle" of a toast, the version popover or "What's new" was refused. Settings shows the reason under the line |
 
 "Later", or any other way of closing a toast, keeps it closed until the next start; the toast "available" comes once per
 window load, whatever the commit. A new state (another build, a new failure, another Harness version) is offered again.
@@ -95,7 +97,8 @@ and nothing restarts. The Harness's orchestrator rules say what the Orchestrator
 new implementer and no new Wave, takes the Wave in work to merge and its report, saves `wave-brief` and ends its turn.
 Once all is quiet worfy restarts into the Update. When nothing has been quiet for 3 hours after the message, worfy
 stops waiting and shows the toast "worfy <version> did not restart: the Wave did not end within 3 h". After that it does not restart by
-itself. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
+itself. A Wave that ended is not blamed: when all was quiet and the restart was refused for the moment (GitHub did not answer), worfy
+tries again as "Restart when idle" does, and the end of the 3 hours shows "worfy did not restart: <reason>" instead. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
 the 3 hours, without a second message. When the install of that build failed (the swap was refused and the old copy
 started again, with the toast "worfy was not updated to <version>: <reason>"), the wait ends at once: worfy does not
 try again by itself. Turning the switch off, the build going (installed, set aside or replaced by a newer one) and the
@@ -160,7 +163,10 @@ at work: the restart suspends it, and after the start it goes on with the same w
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.
 "Restart when idle" restarts by itself once all is quiet. A turn that starts meanwhile makes it wait longer, and
-quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). "Restart now" pressed while something works restarts all the same: the press is the consent to
+quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). A refusal
+of the moment at the quiet keeps it waiting too: GitHub's comparison (below) could not be made, the next Update builds,
+or the dialog of a roll back is open. worfy tries again after a minute, then after 2, 4, 8 and from then on 15 minutes, once nothing works,
+and restarts into the build that is ready then. Any other refusal ends the waiting, with the toast "worfy did not restart: <reason>". "Restart now" pressed while something works restarts all the same: the press is the consent to
 the quit's grace, in which worfy waits up to 60 seconds for the calls of the Sessions that may act outside the machine
 (the window **Quitting worfy**), and to the suspension of the Autopilot runs. After the start the Sessions cut off and
 the runs go on, and both name the Update as the cause (see [Sessions](sessions.md) and [Autopilot
@@ -171,7 +177,7 @@ Right before the restart worfy asks GitHub's comparison again whether the build 
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or
 unknown to GitHub is not installed. It is set aside (the toast "ready" goes, and `state.json` keeps the reason as
 `discarded`), and the press answers "<version> was not installed: <reason>". When the comparison cannot be made (no
-network), the press is refused and the build stays ready.
+network), the press of "Restart now" is refused and the build stays ready.
 
 Then worfy writes `update/restart.json` (what the restart does, from which copy, and its cause, `update`) and quits,
 and a separate process does the swap. It waits for worfy to quit, two minutes at most, then up to two

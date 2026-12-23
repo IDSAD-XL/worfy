@@ -114,6 +114,7 @@ export class UpdateService {
       checking: this.checks.checking,
       restartWhenIdle: this.options.restarts?.pending ?? false,
       restarting: this.restarting,
+      ...(this.options.restarts?.refused === undefined ? {} : { restartRefused: this.options.restarts.refused }),
       ...(number === undefined || version === '' ? {} : { current: { version, number } }),
     }
   }
@@ -372,7 +373,7 @@ function appIdleWatch(): IdleWatch {
  * no Autopilot run holds and whose workflow has an Epic in work, and their Orchestrator Sessions. The modules are
  * loaded when it first looks, as appIdleWatch does.
  */
-function appWaveBoundary(restarts: Pick<Restarts, 'restart' | 'pending'>): WaveBoundary {
+function appWaveBoundary(restarts: Restarts, idle: IdleWatch): WaveBoundary {
   const orchestrators = async () => (await import('../agent/app-orchestrators')).sharedOrchestrators()
   return new WaveBoundary({
     stateFile: () => updateStateFile(),
@@ -405,8 +406,11 @@ function appWaveBoundary(restarts: Pick<Restarts, 'restart' | 'pending'>): WaveB
       session.send(text, [], { own: true })
     },
     // Restarts itself, not UpdateService.restart: that one is the owner's press.
-    restart: (when) => restarts.restart(when),
+    restart: (when) => restarts.restart(when, 'worfy'),
     pending: () => restarts.pending,
+    quiet: () => idle.recheck(),
+    refusal: () => restarts.intent.refusal,
+    tell: (reason) => restarts.tellRefused(reason),
     onChange: () => broadcast(appUpdate().snapshot()),
   })
 }
@@ -435,7 +439,7 @@ export function appUpdate(): UpdateService {
       quit: () => appUpdate().restartBegan(() => quitForUpdate()),
       onChange: () => broadcast(appUpdate().snapshot()),
     })
-    const waveBoundary = appWaveBoundary(restarts)
+    const waveBoundary = appWaveBoundary(restarts, idle)
     /** The snapshot to the windows, then the look of the wait for a Wave boundary: a build may have become ready. */
     const tell = (snapshot: UpdateSnapshot): void => {
       broadcast(snapshot)

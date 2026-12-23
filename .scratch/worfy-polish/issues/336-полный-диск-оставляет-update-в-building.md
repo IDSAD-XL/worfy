@@ -1,7 +1,8 @@
 # 336 — Диск заполнился во время сборки, и Update навсегда остаётся «Building app»
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:21Z
+Branch: worfy-polish/335
 Blocked by: 335
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красным test-ом на маленьком томе
 

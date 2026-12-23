@@ -207,6 +207,20 @@ export async function restartIntoUpdate(when: 'now' | 'idle'): Promise<string | 
   return result.ok ? refusalOf(result.value) : failureReason('update.restart', result.error)
 }
 
+/** Where a refusal or a failure of an Update button's call is told. */
+export const ERROR_KEY = 'update-error'
+
+/**
+ * A restart button without a place of its own for the answer (the toasts, the version popover, "What's new"): a refusal
+ * is told in a toast (worfy-polish ticket 335). Answers main's answer; undefined when the call failed, which is told too.
+ */
+export async function restartTelling(when: 'now' | 'idle', call: typeof invoke = invoke): Promise<RestartAnswer | undefined> {
+  const result = await call('update.restart', { when })
+  const reason = result.ok ? refusalOf(result.value) : failureReason('update.restart', result.error)
+  if (reason !== undefined) showToast({ kind: 'error', key: ERROR_KEY, testId: ERROR_KEY, text: reason })
+  return result.ok ? result.value : undefined
+}
+
 /** "Roll back to previous version": main asks the native dialog first; `cancelled` is no problem. */
 export async function rollBackUpdate(): Promise<string | undefined> {
   const result = await invoke('update.rollback')

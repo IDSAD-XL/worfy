@@ -123,7 +123,8 @@ export const updateStateSchema = z.object({
    * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
    * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
    * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),
-   * or `failed`: an install of this build failed, and the toast of that restart tells it. Null while no Update waited
+   * or `failed`: an install of this build failed, or the Wave ended and the restart was refused (worfy-polish ticket
+   * 335), and another toast tells it. Null while no Update waited
    * so; a value that does not read is dropped, not the state.
    */
   waveBoundary: z
@@ -176,6 +177,12 @@ export const updateSnapshotSchema = updateStateSchema.extend({
    * `restartWhenIdle`). Absent reads as no.
    */
   restarting: z.boolean().optional(),
+  /**
+   * Why worfy gave up a restart it was to make by itself, and when (worfy-polish ticket 335): "Restart when idle" met
+   * a refusal that is not of the moment, or the wait for a Wave boundary ended before its restart could be made. In
+   * memory only; gone with the next press of a restart button. Absent when there was none.
+   */
+  restartRefused: z.object({ reason: z.string(), at: z.iso.datetime() }).optional(),
   current: z.object({ version: z.string().min(1), number: buildNumberSchema }).optional(),
 })
 export type UpdateSnapshot = z.output<typeof updateSnapshotSchema>
@@ -201,13 +208,15 @@ export const updateShowLog = invokeChannel('update.showLog', z.void(), z.void(),
  * What a restart button answers (ticket 04): worfy quits now (`quitting`), "Restart when idle" waits
  * (`waiting`), the wish or the roll back was cancelled, or a refusal with its reason. `busy`: refused
  * because a Session works or an Autopilot Wave is under way (the wish of "Restart when idle" and a
- * roll back; "Restart now" is not refused for it, worfy-continuity ticket 08).
+ * roll back; "Restart now" is not refused for it, worfy-continuity ticket 08). `temporary`: refused for
+ * the moment (GitHub's comparison failed, an Update builds, a roll back asks): the wish of "Restart when
+ * idle" tries again by itself (worfy-polish ticket 335).
  */
 export const restartAnswerSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('quitting') }),
   z.object({ outcome: z.literal('waiting') }),
   z.object({ outcome: z.literal('cancelled') }),
-  z.object({ outcome: z.literal('refused'), reason: z.string(), busy: z.boolean().optional() }),
+  z.object({ outcome: z.literal('refused'), reason: z.string(), busy: z.boolean().optional(), temporary: z.boolean().optional() }),
 ])
 export type RestartAnswer = z.infer<typeof restartAnswerSchema>
 

@@ -10,13 +10,15 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { QuitGrace } from '../../src/main/quit-grace'
 import type { IdleAutopilot, IdleRun } from '../../src/main/update/idle'
-import type { RestartsOptions } from '../../src/main/update/restart'
+import type { Restarts, RestartsOptions } from '../../src/main/update/restart'
 import type { WaveBoundaryOptions } from '../../src/main/update/wave-boundary'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 
 const seen = vi.hoisted(() => ({
   quits: 0,
   restarts: [] as unknown[],
+  /** The Restarts made, in the order of their options. */
+  made: [] as unknown[],
   /** The runs of the fake Autopilot, by Project id; none: Autopilot has stopped. */
   runs: new Map<string, unknown>(),
   projects: ['alpha', 'beta'],
@@ -40,6 +42,7 @@ vi.mock('../../src/main/update/restart', async (importOriginal) => {
     constructor(options: RestartsOptions) {
       super(options)
       seen.restarts.push(options)
+      seen.made.push(this)
     }
   }
   return { ...actual, Restarts: NotedRestarts }
@@ -179,6 +182,23 @@ describe('appUpdate()', { shuffle: false }, () => {
         { projectId: 'alpha', epic: 'epic-a' },
         { projectId: 'beta', epic: 'epic-a' },
       ])
+    })
+
+    it('its wish is worfy\'s own: a refusal nobody pressed for is told, and the end of the wait asks Restarts and the idle watch (worfy-polish ticket 335)', async () => {
+      const { restart, refusal, quiet, tell, pending } = waveBoundaryOptions()
+      const restarts = seen.made[0] as Restarts
+      // The look of the idle watch is taken anew: a quiet refuses at once.
+      expect(quiet?.()).toBe(true)
+      // No Update was built in the data folder of this test: the clone has no helper.
+      const reason = expect.stringContaining('the clone of Update has no ') as unknown as string
+      expect(await restart('idle')).toEqual({ outcome: 'refused', reason })
+      expect(restarts.refused?.reason).toEqual(reason)
+      expect(refusal?.()).toEqual(reason)
+      expect(pending?.()).toBe(false)
+      tell?.('told by the wait')
+      expect(restarts.refused?.reason).toBe('told by the wait')
+      seen.runs.set('alpha', WAVE)
+      expect(quiet?.()).toBe(false)
     })
 
     it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {

@@ -14,7 +14,9 @@
 // - the end of the restart that ended the last run (`lastRestart`), and a Harness of the new copy
 //   that did not install (`harnessAfterUpdate`);
 // - a built Update that waited for a Wave boundary 3 h in vain (`waveBoundary.expired`, worfy-dev-speed ticket 07):
-//   "worfy <version> did not restart: the Wave did not end within 3 h" · "Restart now" · "Later", once per build.
+//   "worfy <version> did not restart: the Wave did not end within 3 h" · "Restart now" · "Later", once per build;
+// - a restart worfy was to make by itself and gave up (`restartRefused`, worfy-polish ticket 335): "worfy did not
+//   restart: <reason>".
 //
 // Each toast is offered once per window load for the same state: "Later", or any other way the
 // user closes it, keeps it closed until the next start (R12). A new state (another build, a new
@@ -34,7 +36,7 @@ import { autoUpdateOf, type AppSettings } from '../../shared/settings/app-settin
 import { invoke, subscribe } from '../ipc'
 import { openSettings } from '../settings/settings-window'
 import { dismissToast, isToastShown, showToast } from '../toast/toasts'
-import { followUpdate, installUpdate, RESTART_LABEL, tellInstallRefusal, updateVersionLabel, useUpdateStore, WAITING_TEXT } from './store'
+import { ERROR_KEY, followUpdate, installUpdate, RESTART_LABEL, restartTelling, tellInstallRefusal, updateVersionLabel, useUpdateStore, WAITING_TEXT } from './store'
 
 export const AVAILABLE_KEY = 'update-available'
 export const READY_KEY = 'update-ready'
@@ -44,8 +46,7 @@ export const RESTART_RESULT_KEY = 'update-restart-result'
 export const HARNESS_AFTER_UPDATE_KEY = 'update-harness-failed'
 export const WAITING_KEY = 'update-restart-waiting'
 export const WAVE_BOUNDARY_KEY = 'update-wave-boundary-expired'
-/** Where a refusal or a failure of a button's call is told. */
-export const ERROR_KEY = 'update-error'
+export const RESTART_REFUSED_KEY = 'update-restart-refused'
 
 /** The `lastRestart` already told, in localStorage. */
 export const RESTART_SHOWN_ITEM = 'worfy.update.lastRestartShown'
@@ -107,6 +108,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   let restartTold = false
   let harnessAfterTold = false
   let waveFor: string | undefined
+  let refusedFor: string | undefined
 
   /** What `actions.storage` keeps under `item`; null when nothing, or when it cannot be read. */
   const stored = (item: string): string | null => {
@@ -130,10 +132,8 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   }
 
   const restart = (when: 'now' | 'idle'): void => {
-    void actions.invoke('update.restart', { when }).then((result) => {
-      if (!result.ok) fail(failureReason('update.restart', result.error))
-      else if (result.value.outcome === 'refused') fail(result.value.reason)
-      else if (result.value.outcome === 'waiting') showToast({ kind: 'info', key: WAITING_KEY, testId: WAITING_KEY, text: WAITING_TEXT })
+    void restartTelling(when, actions.invoke).then((answer) => {
+      if (answer?.outcome === 'waiting') showToast({ kind: 'info', key: WAITING_KEY, testId: WAITING_KEY, text: WAITING_TEXT })
     })
   }
 
@@ -280,6 +280,18 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
     })
   }
 
+  /** A restart worfy gave up by itself: told once, until another is asked for (worfy-polish ticket 335). */
+  function drawRestartRefused(state: UpdateSnapshot): void {
+    const refused = state.restartRefused
+    if (refused === undefined) {
+      dismissToast(RESTART_REFUSED_KEY)
+      return
+    }
+    if (refusedFor === refused.at) return
+    refusedFor = refused.at
+    showToast({ kind: 'error', key: RESTART_REFUSED_KEY, testId: RESTART_REFUSED_KEY, text: `worfy did not restart: ${refused.reason}` })
+  }
+
   function draw(): void {
     // The available toast waits for the setting: R11 decides it.
     if (snapshot === undefined || !snapshot.enabled || autoUpdate === undefined) return
@@ -290,6 +302,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
     drawFailed(snapshot)
     drawHarness(snapshot)
     drawWaveBoundary(snapshot)
+    drawRestartRefused(snapshot)
   }
 
   return {

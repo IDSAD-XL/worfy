@@ -1,7 +1,8 @@
 # 335 — «Restart when idle» снимается молча после одного сбоя сети, а «Restart now» не говорит об отказе
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:21Z
+Branch: worfy-polish/335
 Blocked by: —
 Source: поиск дефектов 2026-12-23 на 68c2c060f; воспроизведено красными test-ами
 

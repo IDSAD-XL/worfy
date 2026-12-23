@@ -68,7 +68,7 @@ function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void
 }
 
 /** The Update side with a ready build, Restarts over `idle`, and the wait for a Wave boundary over them. */
-function updateAtBoundary(idle: IdleSignal) {
+function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { offline: false }) {
   const dir = join(scratch, 'update')
   const stateFile = join(dir, 'state.json')
   const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
@@ -80,6 +80,8 @@ function updateAtBoundary(idle: IdleSignal) {
   changeUpdateState((state) => ({ ...state, build: { phase: 'ready', sha: BUILT_SHA, version: VERSION, appPath, log: 'build.log' } }), stateFile)
   const spawned: string[][] = []
   const quits: number[] = []
+  /** The pauses of the wish after a refusal of the moment: each runs what comes after it. */
+  const pauses: (() => void)[] = []
   const spawn: SpawnDetached = (_file, args) => {
     spawned.push([...args])
     return { pid: 777, on: () => undefined, unref: () => undefined }
@@ -94,7 +96,11 @@ function updateAtBoundary(idle: IdleSignal) {
     env: () => Promise.resolve(env),
     running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }),
     idle,
-    client: { compare: () => Promise.resolve({ ok: true, value: { status: 'ahead', files: [], commits: [] } }) },
+    client: { compare: () => Promise.resolve(github.offline ? { ok: false, reason: 'offline' } : { ok: true, value: { status: 'ahead', files: [], commits: [] } }) },
+    timer: (run) => {
+      pauses.push(run)
+      return () => undefined
+    },
     quit: () => quits.push(1),
     spawn,
     platform: process.platform === 'win32' ? 'win32' : 'darwin',
@@ -109,7 +115,11 @@ function updateAtBoundary(idle: IdleSignal) {
       sent.push(text)
       return Promise.resolve()
     },
-    restart: (when) => restarts.restart(when),
+    restart: (when) => restarts.restart(when, 'worfy'),
+    pending: () => restarts.pending,
+    quiet: () => idle.recheck(),
+    refusal: () => restarts.intent.refusal,
+    tell: (reason) => restarts.tellRefused(reason),
     now: () => new Date(),
     timer: (run, ms) => {
       timers.push({ ms, run })
@@ -117,7 +127,7 @@ function updateAtBoundary(idle: IdleSignal) {
     },
     log: () => undefined,
   })
-  return { dir, stateFile, restarts, boundary, spawned, quits, timers, sent }
+  return { dir, stateFile, restarts, boundary, spawned, quits, timers, sent, pauses }
 }
 
 /** Lets the restart's awaits (the environment, the comparison) run. */
@@ -153,6 +163,9 @@ describe('the restart at a Wave boundary', () => {
     await settle()
     expect(update.restarts.pending).toBe(false)
     expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: BUILT_SHA, version: VERSION, expired: true })
+    // The Wave does run: its toast says so, and nothing else is told.
+    expect(readUpdateState(update.stateFile).waveBoundary?.failed).toBeUndefined()
+    expect(update.restarts.refused).toBeUndefined()
 
     // The quiet that comes after the limit restarts nothing, and the next look sends no second message.
     idle.set(true)
@@ -160,6 +173,68 @@ describe('the restart at a Wave boundary', () => {
     await settle()
     expect(update.spawned).toEqual([])
     expect(update.sent).toHaveLength(1)
+  })
+
+  it('the Wave ends while GitHub cannot be asked: the wait tries again, and the restart is the one at the Wave boundary (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const github = { offline: true }
+    const update = updateAtBoundary(idle, github)
+    await update.boundary.check()
+    idle.set(true)
+    await settle()
+    expect(update.spawned).toEqual([])
+    github.offline = false
+    update.pauses.at(-1)?.()
+    await settle()
+    expect(update.quits).toEqual([1])
+    expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toEqual(TOLD)
+  })
+
+  it.each([
+    ['nothing works at the end', true],
+    ['a person works again at the end', false],
+  ])('the Wave ended and GitHub could not be asked for 3 h: the end names that reason, not the Wave; %s (worfy-polish ticket 335)', async (_, quietAtEnd) => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: true })
+    await update.boundary.check()
+    idle.set(true)
+    await settle()
+    idle.set(quietAtEnd)
+    update.timers[0]?.run()
+    await settle()
+    // `failed`: the toast "the Wave did not end within 3 h" stays away.
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
+    expect(update.restarts.refused?.reason).toBe(`whether ${VERSION} is newer than the copy that runs is not known (offline)`)
+    expect(update.restarts.pending).toBe(false)
+  })
+
+  it('a refused "Restart now" dropped the wish, and nothing works at the end of the 3 h: the Wave is not blamed (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: true })
+    await update.boundary.check()
+    expect(await update.restarts.restart('now')).toMatchObject({ outcome: 'refused' })
+    idle.set(true)
+    update.timers[0]?.run()
+    await settle()
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
+    // The press was answered with the reason.
+    expect(update.restarts.refused).toBeUndefined()
+  })
+
+  it('a refusal that ended the wish was told then: the end of the 3 h tells nothing more and does not blame the Wave (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    removeTestTree(join(update.dir, 'repo', 'scripts'))
+    idle.set(true)
+    await settle()
+    const told = update.restarts.refused
+    expect(told?.reason).toContain('the clone of Update has no ')
+    idle.set(false)
+    update.timers[0]?.run()
+    await settle()
+    expect(update.restarts.refused).toEqual(told)
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
   })
 
   it('"Restart now" pressed while it waits is the restart at the Wave boundary too: restart.json names the Projects told', async () => {

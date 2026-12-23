@@ -21,7 +21,7 @@ import { primaryOf, restart, updateSignal, type Signal } from './update-signal'
 // - `updateSignal` (update-signal.ts) — whether the Update gives the chip its dot (src/renderer/shell/footer/version-dot.ts).
 // Texts: .scratch/worfy-update/spec.md, its section of the draft texts. Main answers each press with
 // `update.changed`, which the store (src/renderer/update/store.ts) takes; the chip draws the snapshot it is given.
-// A refused press is a toast (store.ts, tellInstallRefusal).
+// A refused press is a toast (store.ts, tellInstallRefusal and restartTelling).
 
 export interface AppLineProps {
   version: string

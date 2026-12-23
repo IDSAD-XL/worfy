@@ -13,6 +13,7 @@ import {
   HARNESS_AFTER_UPDATE_KEY,
   HARNESS_KEY,
   READY_KEY,
+  RESTART_REFUSED_KEY,
   RESTART_RESULT_KEY,
   WAITING_KEY,
   WAVE_BOUNDARY_KEY,
@@ -123,6 +124,23 @@ describe('ready', () => {
     press(READY_KEY, 'Restart now')
     await settle()
     expect(all().map((each) => ({ kind: each.kind, text: each.text }))).toEqual([{ kind: 'error', text: 'a Session is working' }])
+  })
+
+  it('a restart worfy gave up by itself: one error with the reason, until another restart is asked for (worfy-polish ticket 335)', () => {
+    const update = make()
+    const refused = (at: string) => ready(true, { restartRefused: { reason: 'node was not found', at } })
+    update.update(ready(false, { restartWhenIdle: true }))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T10:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toMatchObject({ kind: 'error', text: 'worfy did not restart: node was not found' })
+    // Closed, it stays closed for this refusal.
+    dismissToast(RESTART_REFUSED_KEY)
+    update.update(refused('2026-12-23T10:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T11:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeDefined()
+    update.update(ready(false, { restartWhenIdle: true }))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
   })
 
   it('the build becoming ready while worfy runs shows the toast; leaving ready closes it', () => {
