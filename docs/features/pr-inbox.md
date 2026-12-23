@@ -238,7 +238,11 @@ Submit review below; it is inactive while the Session of an Agent review writes 
 stop it").
 
 **Finish review and Submit.** The dialog "Submit review to example-org/web#41" shows what will go, exactly:
-- **Summary**, the text of the review as a whole;
+- **Summary**, the text of the review as a whole. A summary you changed and did not submit is kept while worfy runs, and
+  Finish review gives it back; one you left as it was is not kept, so the text the agent writes later shows. When the
+  agent wrote a summary after you typed yours, yours stays in the field and the agent's stands under it: "The agent
+  wrote a summary too", with **Add it to yours**. What you typed goes with its review: Discard, a review GitHub has, and
+  Start a new review begin with nothing kept;
 - **Comment**, **Approve** or **Request changes**: it always starts on Comment. After an Agent review a line says "The
   agent suggests: Request changes — you choose". Approve and Request changes are inactive on your own PR; Comment and
   Request changes need a summary or a comment;

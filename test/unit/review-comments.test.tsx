@@ -744,6 +744,83 @@ describe('the bar Your review', () => {
   })
 })
 
+describe('the summary typed in Finish review and the end of the review (worfy-polish 326)', () => {
+  const summary = (): HTMLTextAreaElement => screen.getByTestId('pr-review-summary') as HTMLTextAreaElement
+  const answers: Answers = { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }) }
+  const mine = (body = ''): ReviewDraft => withComments([{ comment: on(2, 'One.'), by: 'person' }], { payload: { body, comments: [on(2, 'One.')] } })
+  /** Finish review, a summary typed, Cancel. */
+  const typeAndCancel = async () => {
+    fireEvent.click(await screen.findByTestId('pr-review-finish'))
+    fireEvent.change(await screen.findByTestId('pr-review-summary'), { target: { value: 'The old review.' } })
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('pr-review-finish-dialog')).toBeNull())
+  }
+  const openedSummary = async (): Promise<string> => {
+    fireEvent.click(await screen.findByTestId('pr-review-finish'))
+    await screen.findByTestId('pr-review-finish-dialog')
+    return summary().value
+  }
+
+  it('Discard: the next review of the PR opens without it', async () => {
+    preload({ draft: mine(), answers })
+    const first = await mountReview()
+    await typeAndCancel()
+    expect(await openedSummary()).toBe('The old review.')
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    fireEvent.click(screen.getByTestId('pr-review-discard'))
+    fireEvent.click(within(await screen.findByTestId('pr-review-discard-confirm')).getByTestId('pr-review-discard-ok'))
+    await waitFor(() => expect(first.mode.useReviewMode.getState().open).toBeNull())
+    first.view.unmount()
+    main.draft = mine()
+    await mountReview()
+    expect(await openedSummary()).toBe('')
+  })
+
+  it('a review submitted or discarded elsewhere, then Start a new review: the summary of the old one is gone', async () => {
+    preload({ draft: mine(), answers })
+    const first = await mountReview()
+    await typeAndCancel()
+    first.view.unmount()
+    // Another window submitted it.
+    main.draft = { ...mine('Sent.'), state: 'submitted' }
+    await mountReview()
+    fireEvent.click(await screen.findByTestId('pr-review-new'))
+    expect(await openedSummary()).toBe('')
+    fireEvent.change(summary(), { target: { value: 'The second review.' } })
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    cleanup()
+    // Another window discarded it: Start review makes a new one.
+    main.draft = null
+    await mountReview()
+    expect(await openedSummary()).toBe('')
+  })
+
+  it('a review not finished keeps it: Review mode closed and opened again gives it back', async () => {
+    preload({ draft: mine(), answers })
+    const first = await mountReview()
+    await typeAndCancel()
+    first.view.unmount()
+    await mountReview()
+    expect(await openedSummary()).toBe('The old review.')
+  })
+
+  it('a draft that could not be read is not a review that is over: the summary is kept', async () => {
+    let broken = false
+    const read = (): IpcResult<unknown> => ({ ok: true, value: { repo: REPO, pr: NUMBER, draft: broken ? null : main.draft, problem: broken ? 'The draft file could not be read' : null } })
+    preload({ draft: mine(), answers: { ...answers, 'prReview.draft': read, 'prReview.start': read } })
+    const first = await mountReview()
+    await typeAndCancel()
+    first.view.unmount()
+    broken = true
+    const second = await mountReview({ draftless: true })
+    expect(screen.getByTestId('pr-review-notice').textContent).toContain('could not be read')
+    second.view.unmount()
+    broken = false
+    await mountReview()
+    expect(await openedSummary()).toBe('The old review.')
+  })
+})
+
 describe('nothing to write to', () => {
   it('the draft could not be read and Start review failed: no «+», `c` opens nothing, nothing is written', async () => {
     preload({ answers: { 'prReview.draft': () => ({ ok: false, error: 'disk' }), 'prReview.start': () => ({ ok: false, error: 'disk' }) } })

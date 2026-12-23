@@ -49,7 +49,7 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, EVENT_WORDS, isViewed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, EVENT_WORDS, forgetSummary, isViewed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
@@ -89,13 +89,21 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   // ── the draft ──
   const [draftRead, setDraftRead] = useState<{ draft: ReviewDraft | null; problem: string | null } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const takeAnswer = useCallback((answer: PrReviewDraftAnswer) => setDraftRead({ draft: answer.draft, problem: answer.problem }), [])
+  const takeAnswer = useCallback(
+    (answer: Pick<PrReviewDraftAnswer, 'draft' | 'problem'>) => {
+      // No draft: the review a summary was typed for is over, discarded here or in another window. Start a new review
+      // discards a submitted one first, so its summary goes here too. A draft that could not be read is not gone.
+      if (answer.draft === null && answer.problem === null) forgetSummary(projectId, repo, number)
+      setDraftRead({ draft: answer.draft, problem: answer.problem })
+    },
+    [projectId, repo, number],
+  )
   const readDraft = useCallback(() => {
     void invoke('prReview.draft', { projectId, repo, number }).then((answer) => {
-      if (answer.ok) setDraftRead({ draft: answer.value.draft, problem: answer.value.problem })
+      if (answer.ok) takeAnswer(answer.value)
       else setDraftRead({ draft: null, problem: failureReason('prReview.draft', answer.error) })
     })
-  }, [projectId, repo, number])
+  }, [projectId, repo, number, takeAnswer])
   useEffect(() => {
     if (!local) return
     readDraft()
@@ -160,7 +168,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         setNotice(failureReason('prReview.start', answer.error))
         return
       }
-      setDraftRead({ draft: answer.value.draft, problem: answer.value.problem })
+      takeAnswer(answer.value)
       draftChanged()
       const asked = useReviewMode.getState().open
       if (asked === null || !asked.agentAsked || !reviewOpenOn(asked, projectId, row)) return
@@ -170,7 +178,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         readDraft()
       })
     })
-  }, [local, subject, filesRead, allEntries, projectId, repo, number, row, readDraft])
+  }, [local, subject, filesRead, allEntries, projectId, repo, number, row, readDraft, takeAnswer])
 
   // ── the commits since the draft's ──
   const [newCommits, setNewCommits] = useState<{ of: string; count: number | null } | null>(null)
@@ -264,7 +272,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   }
   const submitted = (answer: PrReviewSubmitAnswer, event: ReviewEvent, posted: number): void => {
     setFinishing(null)
-    if (answer.draft !== null) setDraftRead({ draft: answer.draft, problem: null })
+    if (answer.draft !== null) takeAnswer({ draft: answer.draft, problem: null })
     draftChanged()
     const text =
       answer.outcome === 'already-submitted'

@@ -149,6 +149,22 @@ export function useReviewDrafts(projectId: string): ReadonlyMap<string, PrReview
 
 // ── Finish review (worfy-pr-review ticket 11) ──
 
+/** A summary the person changed in the Finish review dialog and did not submit. */
+export interface TypedSummary {
+  text: string
+  /** The summary of the draft it was typed over: an agent's one that is not it was written since. */
+  over: string
+}
+
+/** The summaries typed and not submitted, by Project and PR, while worfy runs (worfy-polish ticket 326). */
+const typed = new Map<string, TypedSummary>()
+const typedKey = (projectId: string, repo: string, number: number): string => `${projectId}\n${repo.toLowerCase()}#${number}`
+
+export const typedSummary = (projectId: string, repo: string, number: number): TypedSummary | undefined => typed.get(typedKey(projectId, repo, number))
+export const keepSummary = (projectId: string, repo: string, number: number, summary: TypedSummary): void => void typed.set(typedKey(projectId, repo, number), summary)
+/** The summary is the draft's own again, or its review is over: submitted, discarded, gone. */
+export const forgetSummary = (projectId: string, repo: string, number: number): void => void typed.delete(typedKey(projectId, repo, number))
+
 /** The verdicts as the Finish review dialog and the bar name them. */
 export const EVENT_WORDS: Readonly<Record<ReviewEvent, string>> = { COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes' }
 

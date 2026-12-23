@@ -344,6 +344,24 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* The agent's summary beside the person's own (worfy-polish ticket 326). */
+.w-pr-review-finish__agent {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--space-1);
+  max-height: 160px;
+  overflow: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+}
+.w-pr-review-finish__agent-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .w-pr-review-finish__suggests {
   color: var(--text-secondary);
 }

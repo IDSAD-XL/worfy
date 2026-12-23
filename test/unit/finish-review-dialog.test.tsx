@@ -275,3 +275,108 @@ describe('the Finish review dialog', () => {
     expect(calls('prReview.submit')).toEqual([])
   })
 })
+
+describe('the summary kept between two openings (worfy-polish 326)', () => {
+  const agent = { sessionId: 's-1', state: 'done' as const }
+  const comment = { comment: on(2, 'A.'), by: 'person' as const }
+  const written = (body: string, over: Partial<ReviewDraft> = {}): ReviewDraft => draftOf([comment], { payload: { body, comments: [comment.comment] }, bodyBy: 'agent', agent, ...over })
+  const type = (text: string) => fireEvent.change(summary(), { target: { value: text } })
+  const cancel = (opened: { view: { unmount: () => void } }): void => {
+    fireEvent.click(within(dialog()).getByTestId('pr-review-dialog-cancel'))
+    opened.view.unmount()
+  }
+  const sent = async (): Promise<unknown> => {
+    fireEvent.click(submit())
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    return calls('prReview.submit')[0]!.body
+  }
+  const note = (): HTMLElement | null => screen.queryByTestId('pr-review-agent-summary')
+
+  it('Cancel on an empty summary keeps nothing: the summary the agent writes then is shown and goes', async () => {
+    preload()
+    cancel(await mount(draftOf([comment])))
+    await mount(written('Agent: the retry never stops.'))
+    expect(summary().value).toBe('Agent: the retry never stops.')
+    expect(note()).toBeNull()
+    expect(await sent()).toBe('Agent: the retry never stops.')
+  })
+
+  it('Cancel on an untouched summary keeps nothing: another review shows its own', async () => {
+    preload()
+    cancel(await mount(written('Old review: the retry never stops.')))
+    await mount(written('New review: looks right now.', { startedOn: MOVED }), { head: MOVED })
+    expect(summary().value).toBe('New review: looks right now.')
+    expect(await sent()).toBe('New review: looks right now.')
+  })
+
+  it('a summary the person changed is given back after Cancel, and nothing is said of the text it was changed from', async () => {
+    preload()
+    const first = await mount(written('Agent: the retry never stops.'))
+    type('The retry never stops, see line 2.')
+    cancel(first)
+    await mount(written('Agent: the retry never stops.'))
+    expect(summary().value).toBe('The retry never stops, see line 2.')
+    expect(note()).toBeNull()
+  })
+
+  it('a summary put back to the text of the draft is forgotten', async () => {
+    preload()
+    const first = await mount(draftOf([comment]))
+    type('Mine.')
+    type('')
+    cancel(first)
+    await mount(written('Agent: the retry never stops.'))
+    expect(summary().value).toBe('Agent: the retry never stops.')
+  })
+
+  it("the person's summary and then the agent's own: both are seen, also after one more Cancel; Add puts the agent's below", async () => {
+    preload()
+    const first = await mount(draftOf([comment]))
+    type('Mine: one question.')
+    cancel(first)
+    const second = await mount(written('Agent: the retry never stops.'))
+    expect(summary().value).toBe('Mine: one question.')
+    expect(note()?.textContent).toContain('Agent: the retry never stops.')
+    cancel(second)
+    const third = await mount(written('Agent: the retry never stops.'))
+    expect(summary().value).toBe('Mine: one question.')
+    expect(note()?.textContent).toContain('Agent: the retry never stops.')
+    fireEvent.click(within(note()!).getByRole('button', { name: 'Add it to yours' }))
+    expect(summary().value).toBe('Mine: one question.\n\nAgent: the retry never stops.')
+    expect(note()).toBeNull()
+    cancel(third)
+    await mount(written('Agent: the retry never stops.'))
+    expect(note()).toBeNull()
+    expect(await sent()).toBe('Mine: one question.\n\nAgent: the retry never stops.')
+  })
+
+  it('the dialog going away without Cancel (the PR left the list) keeps the summary typed', async () => {
+    preload()
+    const first = await mount(draftOf([comment]))
+    type('Mine: one question.')
+    first.view.unmount()
+    await mount(draftOf([comment]))
+    expect(summary().value).toBe('Mine: one question.')
+  })
+
+  it('a Submit GitHub did not confirm opens on the texts that went, not on what was typed since', async () => {
+    preload()
+    const first = await mount(draftOf([comment]))
+    type('Typed since.')
+    cancel(first)
+    await mount(draftOf([comment], { payload: { event: 'COMMENT', body: 'What went.', comments: [comment.comment] }, error: `${UNCONFIRMED}: gh timed out` }))
+    expect(summary().value).toBe('What went.')
+    expect(await sent()).toBe('What went.')
+  })
+
+  it('after a Submit GitHub took nothing is kept', async () => {
+    preload()
+    const first = await mount(draftOf([comment]))
+    type('Mine: one question.')
+    expect(await sent()).toBe('Mine: one question.')
+    await waitFor(() => expect(first.onSubmitted).toHaveBeenCalledTimes(1))
+    first.view.unmount()
+    await mount(draftOf([comment]))
+    expect(summary().value).toBe('')
+  })
+})
