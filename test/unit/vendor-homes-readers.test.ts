@@ -49,6 +49,7 @@ const ONE_CLAUDE_HOME: Readonly<Record<string, string>> = {
   'src/main/mcp/app-server.ts': HARNESS,
   'src/main/mcp/canvas-server.ts': HARNESS,
   'src/main/projects/store.ts': HARNESS,
+  'src/main/schedules/app.ts': HARNESS,
   'src/main/vendors/codex/mcp.ts': HARNESS,
   'src/main/vendors/codex/session.ts': HARNESS,
   'src/main/workflow/folder.ts': HARNESS,

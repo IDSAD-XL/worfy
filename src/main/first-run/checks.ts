@@ -797,6 +797,8 @@ function worfyUpdate(update: NonNullable<CheckDeps['update']>, machine: Machine)
   if (build.phase === 'failed') {
     const missing = (build.missing ?? []).filter((tool) => updateToolCommand(machine, tool) !== null)
     if (missing.length > 0) return noFirstRun(row('fail', `${missing.join(', ')} not found`, 'Updates need git, node and pnpm', missing.map((tool) => updateToolCommand(machine, tool)).join('; ')))
+    // A build that could not begin left no log (worfy-polish ticket 336): its reason is all there is.
+    if (build.reason !== undefined) return noFirstRun(row('fail', 'update failed', build.reason, null, build.log === undefined ? [] : [action('update-log', 'Show log')]))
     return noFirstRun(row('fail', 'update failed', build.log === undefined ? '' : lastLineOf(build.log), null, [action('update-log', 'Show log')]))
   }
   // The versions numbered as the version chip shows them (ticket 14), the build version where a number is not known.

@@ -270,8 +270,12 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     const file = this.runs(schedule)
     const parsed = scheduledRunSchema.parse({ ...run, outcome: clipped(run.outcome) })
     const at = file.runs.findIndex((raw) => hasId(raw, parsed.id))
-    const pr = at === -1 || parsed.pr !== null ? null : (scheduledRunSchema.safeParse(file.runs[at]).data?.pr ?? null)
-    const line = pr === null ? parsed : { ...parsed, pr }
+    const before = at === -1 ? undefined : scheduledRunSchema.safeParse(file.runs[at]).data
+    const line: ScheduledRun = { ...parsed, pr: parsed.pr ?? before?.pr ?? null }
+    // Each repository of a run over several keeps its own.
+    if (parsed.repositories !== undefined) {
+      line.repositories = parsed.repositories.map((each) => ({ ...each, pr: each.pr ?? before?.repositories?.find(({ repository }) => repository === each.repository)?.pr ?? null }))
+    }
     if (at === -1) file.runs.push(line)
     else file.runs[at] = line
     writeJsonFile(this.runsFile(schedule), runsFileSchema, { ...file, runs: file.runs.slice(-SCHEDULE_HISTORY_MAX) })

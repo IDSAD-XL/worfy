@@ -13,6 +13,11 @@
 //   network the base is the local default branch, and the line says so (`offline`). No upstream, so a plain `git push`
 //   leads nowhere by itself. No git command of the run starts a hook of the repository (core.hooksPath points
 //   nowhere); the repository's filters still run (ADR-0118, open question 1, decided the hooks only).
+// - A Project over several repositories, whose folder is none itself (worfy-polish 342; repositories.ts): the run's folder
+//   `schedule-<slug>-<YYYYMMDD-HHmm>` is a plain one with a worktree of each repository in it, all on one branch name, and
+//   the Session starts in the folder. All or nothing: one that fails takes the others back, and the run is Error with its
+//   name. The line lists them (ScheduledRun.repositories); what follows holds for each, and a restart continues the run
+//   only with every worktree in place.
 // - The Session: a new Node on the Project's Canvas through the seam of the Vendors (NodeSessions.startScheduled,
 //   ADR-0094), in the worktree, unattended, with the run's approval policy (approval.ts, ticket 13) and the run's own
 //   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message.
@@ -28,10 +33,13 @@
 // - A person takes the run over (worfy-polish 316): their Interrupt, a message of theirs that waits in the queue at the end
 //   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
+// - Paths are compared by where they lead (same-folder.ts): git prints the real path of a worktree, and a line keeps the
+//   path as the Project spells it. A branch never goes while the folder of its worktree is there, or while git lists any
+//   worktree on it.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree, with its
 //   tasks and its queue: it is no scheduled run any more. Any other end closes the Session's process — its Node stays, for
-//   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any
-//   other stays, «worktree kept». A branch with commits is never deleted.
+//   Resume — and a clean worktree (no change, no new or ignored file, no commit past its base, no commit in its reflog
+//   that no branch or tag holds) goes with its branch; any other stays, «worktree kept». A branch with commits is never deleted.
 // - The model (vendorModel, worfy-polish 218): a Codex id is checked against the models a live Codex Session lists
 //   (`model/list` with the hidden ones); Claude Code's supportedModels() lists aliases, not every id it runs, so its id
 //   is taken as recorded.
@@ -51,7 +59,7 @@
 // The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
@@ -69,7 +77,9 @@ import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_VARIABLE } from '../vendors/session'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
+import { removeKeptRepositories, repositoryRoot, type RepositoryGit, type SeveralWorktrees } from './repositories'
 import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
+import { sameFolder, straightBelow } from './same-folder'
 import type { ScheduleStore } from './store'
 
 /** What a run ended with: the outcome of its line. */
@@ -184,7 +194,7 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  * status: ADR-0118, open question 1, decided the hooks only. The same accepted class: the agent of a run can write the
  * shared `.git/config` too — a `core.sshCommand`, a filter — and main's next fetch or checkout runs what it names.
  */
-export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees {
+export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees & KeptWorktrees & RepositoryGit {
   const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
   const refExists = (root: string, ref: string): Promise<boolean> =>
     git(root, ['rev-parse', '--verify', '--quiet', ref]).then(
@@ -195,29 +205,35 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
   /** Whether git lists a worktree at `path`, its folder there or not; read by the path, not by git's words in any language. */
   const listed = async (root: string, path: string): Promise<boolean> => {
     const list = await git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
-    // Windows: git writes `C:/…`, and the case of a path does not count there.
-    const same = (each: string): string => (process.platform === 'win32' ? resolvePath(each).toLowerCase() : resolvePath(each))
-    const wanted = same(path)
-    return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && same(line.slice('worktree '.length)) === wanted)
+    const paths = list.split(/\r?\n/).flatMap((line) => (line.startsWith('worktree ') ? [line.slice('worktree '.length)] : []))
+    return (await Promise.all(paths.map((each) => sameFolder(each, path)))).includes(true)
   }
 
   /** The HEAD git lists for the worktree at `path`, its folder there or not: '' when it names none; null when git lists no worktree there. */
   const headOf = async (root: string, path: string): Promise<string | null> => {
     const list = await git(root, ['worktree', 'list', '--porcelain'])
-    const same = (each: string): string => (process.platform === 'win32' ? resolvePath(each).toLowerCase() : resolvePath(each))
-    const wanted = same(path)
     for (const block of list.split(/\r?\n\r?\n/)) {
       const lines = block.split(/\r?\n/)
       const at = lines.find((line) => line.startsWith('worktree '))
-      if (at === undefined || same(at.slice('worktree '.length)) !== wanted) continue
+      if (at === undefined || !(await sameFolder(at.slice('worktree '.length), path))) continue
       return lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length) ?? ''
     }
     return null
   }
 
-  /** Whether a branch of this clone or of a remote holds the commit `sha`. */
+  /** Whether a branch of this clone or of a remote, or a tag, holds the commit `sha`. */
   const held = async (root: string, sha: string): Promise<boolean> =>
-    (await git(root, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes'])).trim() !== ''
+    (await git(root, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'])).trim() !== ''
+
+  /**
+   * Deletes the run's `branch`, while it still points at `base`: one with commits stays, whatever happened meanwhile. Rejects
+   * when it stays, as it does while git lists a worktree on it, wherever that is (moved by `git worktree move`, say).
+   */
+  const dropBranch = async (root: string, branch: string, base: string): Promise<void> => {
+    const ref = `refs/heads/${branch}`
+    if ((await git(root, ['worktree', 'list', '--porcelain'])).split(/\r?\n/).includes(`branch ${ref}`)) throw new Error(`a worktree is on ${branch}`)
+    await git(root, ['update-ref', '-d', ref, base])
+  }
 
   /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
   const defaultBranch = async (root: string): Promise<string> => {
@@ -229,28 +245,56 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
     return (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim()
   }
 
+  /** The commit a run starts from: the default branch as origin has it now, or as this clone has it (`offline`). */
+  const startOf = async (root: string): Promise<{ base: string; offline: boolean }> => {
+    const branch = await defaultBranch(root)
+    // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
+    const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
+    const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
+    const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
+      () => false,
+      (error: unknown) => {
+        log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
+        return true
+      },
+    )
+    const remote = `refs/remotes/origin/${branch}`
+    const local = `refs/heads/${branch}`
+    const order = offline ? [local, remote] : [remote, local]
+    let from: string | undefined
+    for (const ref of order) if (from === undefined && (await refExists(root, ref))) from = ref
+    if (from === undefined) throw new Error(`no branch ${branch} to start from`)
+    return { base: (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim(), offline }
+  }
+
   return {
-    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')),
+    // The top of it, not a folder inside: a Project folder in a home folder kept in git is no part of that repository.
+    isRepository: async (root) => (await isFolder(root)) && (await refExists(root, 'HEAD')) && (await git(root, ['rev-parse', '--show-prefix']).catch(() => null))?.trim() === '',
+
+    startOf,
+    commonDir: async (root) => realpath(resolvePath(root, (await git(root, ['rev-parse', '--git-common-dir'])).trim())),
+    taken: async (root, branch, path) => (await refExists(root, `refs/heads/${branch}`)) || (await listed(root, path)),
+    claim: async (root, branch, base) => {
+      try {
+        // The empty old value: git makes the branch only while there is none.
+        await git(root, ['update-ref', `refs/heads/${branch}`, base, ''])
+        return true
+      } catch (error) {
+        if (await refExists(root, `refs/heads/${branch}`)) return false
+        throw error
+      }
+    },
+    // The branch is the run's own, just claimed: git gives it no upstream.
+    add: async (root, branch, path) => void (await git(root, ['worktree', 'add', '--quiet', path, branch])),
+    undo: async (root, branch, base, path) => {
+      if (path !== null && (await listed(root, path))) await git(root, ['worktree', 'remove', '--force', path])
+      // A branch never goes before its worktree: what is in the folder may be on it.
+      if (path !== null && (await exists(path))) throw new Error(`the worktree ${path} stays`)
+      await dropBranch(root, branch, base)
+    },
 
     make: async (root, slug, plannedAt, timeZone) => {
-      const branch = await defaultBranch(root)
-      // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
-      const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
-      const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
-      const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
-        () => false,
-        (error: unknown) => {
-          log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
-          return true
-        },
-      )
-      const remote = `refs/remotes/origin/${branch}`
-      const local = `refs/heads/${branch}`
-      const order = offline ? [local, remote] : [remote, local]
-      let from: string | undefined
-      for (const ref of order) if (from === undefined && (await refExists(root, ref))) from = ref
-      if (from === undefined) throw new Error(`no branch ${branch} to start from`)
-      const base = (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim()
+      const { base, offline } = await startOf(root)
       const name = runBranch(slug, plannedAt, timeZone)
       const folder = runWorktreePath(root, slug, plannedAt, timeZone)
       let refused: unknown = new Error(`every name of ${name} is taken`)
@@ -285,10 +329,13 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
         ])
         // A change, a new or ignored file, a commit, another branch: something of the run is there.
         if (status.trim() !== '' || head.trim() !== made.base || onBranch.trim() !== `refs/heads/${made.branch}` || tip.trim() !== made.base) return false
+        // Nor a commit the run made on a detached HEAD and left: only the worktree's own reflog, which goes with it, names it.
+        // rev-list, not log: no setting of the person's git (log.showSignature) adds a line to it.
+        const been = new Set((await git(made.path, ['rev-list', '--walk-reflogs', 'HEAD', '--'])).split(/\r?\n/).filter((sha) => sha !== ''))
+        for (const sha of been) if (!(await held(root, sha))) return false
         // Without --force: git itself refuses a worktree that is not clean.
         await git(root, ['worktree', 'remove', made.path])
-        // Deleted only while it still points at the base: a branch with commits stays, whatever happened meanwhile.
-        await git(root, ['update-ref', '-d', `refs/heads/${made.branch}`, made.base]).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
+        await dropBranch(root, made.branch, made.base).catch((error: unknown) => log(`[schedules] the branch ${made.branch} stays`, error))
         return true
       } catch (error) {
         // Not known to be clean: it stays.
@@ -301,15 +348,15 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       const head = await headOf(root, kept.path)
       // A worktree git does not list (forgotten already) has nothing to remove: a folder there is no worktree of the run.
       if (head !== null) {
-        // A commit no branch holds — a detached HEAD, a rebase stopped midway — would go with the worktree (ADR-0005).
+        // A commit no branch or tag holds — a detached HEAD, a rebase stopped midway — would go with the worktree (ADR-0005).
         if (head !== '' && !(await held(root, head))) throw new Error(DETACHED_COMMITS)
         // One worktree only, its folder there or gone already (removed by hand): never `worktree prune`, which forgets
         // every gone worktree of the Project.
         await git(root, ['worktree', 'remove', '--force', kept.path])
       }
-      if (kept.branch === null || kept.base === null) return { branchRemoved: false }
-      // Deleted only while it still points at the base: a branch with commits stays.
-      return git(root, ['update-ref', '-d', `refs/heads/${kept.branch}`, kept.base]).then(
+      // Nor does its branch go while the folder is there.
+      if (kept.branch === null || kept.base === null || (await exists(kept.path))) return { branchRemoved: false }
+      return dropBranch(root, kept.branch, kept.base).then(
         () => ({ branchRemoved: true }),
         (error: unknown) => {
           log(`[schedules] the branch ${kept.branch} stays`, error)
@@ -582,8 +629,13 @@ export interface ScheduledRunDeps {
   consentHolds(schedule: Schedule, model: string): boolean
   mayStart(schedule: Schedule): MayStart
   worktrees: RunWorktrees
-  /** Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. */
-  approval(open: { projectId: string; root: string; worktree: string; run: string }): Promise<ScheduleApproval>
+  /** The worktrees of a run in a Project over several repositories (repositories.ts). Without it such a Project is not found. */
+  several?: SeveralWorktrees
+  /**
+   * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
+   * over several, whose folder `worktree` then is.
+   */
+  approval(open: { projectId: string; root: string; worktree: string; run: string; repositories?: { repository: string; worktree: string }[] }): Promise<ScheduleApproval>
   startSession(start: RunSessionStart): Promise<RunSession>
   attention: {
     raise(item: ScheduleItem): void
@@ -631,6 +683,7 @@ interface Running {
   schedule: Schedule
   project: RunProject | null
   line: ScheduledRun
+  /** null: a run over several repositories, whose worktrees its line lists. */
   made: Pick<MadeWorktree, 'path' | 'branch' | 'base'> | null
   approval: ScheduleApproval | null
   session: RunSession
@@ -648,6 +701,15 @@ interface Running {
   touchedAt: number
   unobserve: () => void
   done: (line: ScheduledRun) => void
+}
+
+/**
+ * The worktrees of a run over several repositories for its policy, by its line: null for any other run, and while one of
+ * them is not on the line any more.
+ */
+function severalOf(line: ScheduledRun): { repository: string; worktree: string }[] | null {
+  const kept = line.repositories?.flatMap(({ repository, worktree }) => (worktree === null ? [] : [{ repository, worktree }]))
+  return kept === undefined || kept.length !== line.repositories?.length ? null : kept
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -712,20 +774,22 @@ export class ScheduledRuns {
    * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
    * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
    * any other way: without `resume` (the scheduler's checks said no: ADR-0108's, the 2 hours, a paused Project),
-   * without the worktree on the line or the Project, with a policy that cannot be opened again or a continuation that
-   * fails, the run ends Interrupted, with a notification, and its worktree stays as it is. A continuation is counted on
+   * without the worktree on the line (of several, each) or the Project, with a policy that cannot be opened again or a
+   * continuation that fails, the run ends Interrupted, with a notification, and its worktree stays as it is. A continuation is counted on
    * the line, for the cap of ADR-0108. Resolves once the Session goes on, or the run ended; `ended` with the last line.
    */
   async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted> {
     const ended = (last: ScheduledRun): RunStarted => ({ line: last, ended: Promise.resolve(last) })
     const schedule = this.deps.store.get(scheduleId)
     const project = this.deps.project(schedule.projectId)
-    const made = line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
-    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return ended(this.interrupted(schedule, project, line))
+    const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
+    const several = severalOf(line)
+    const cwd = several === null ? made?.path : line.worktree
+    if (resume === null || project === null || cwd === undefined || cwd === null || this.busy.has(scheduleId)) return ended(this.interrupted(schedule, project, line))
     this.busy.add(scheduleId)
     let approval: ScheduleApproval
     try {
-      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(several === null ? {} : { repositories: several }) })
     } catch (error) {
       this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
       this.busy.delete(scheduleId)
@@ -766,7 +830,14 @@ export class ScheduledRuns {
   private async begin(schedule: Schedule, line: ScheduledRun): Promise<RunStarted> {
     const project = this.deps.project(schedule.projectId)
     if (project === null) return this.projectGone(schedule, null, line)
-    if (!(await this.deps.worktrees.isRepository(project.root))) return this.projectGone(schedule, project, line, `${project.root} is not a git repository`)
+    // One repository: the Project folder. Else those in it that its Profile names (worfy-polish 342).
+    const one = await this.deps.worktrees.isRepository(project.root)
+    const several = one ? null : await this.deps.several?.repositories(project.root)
+    if (several === undefined) return this.projectGone(schedule, project, line, `${project.root} is not a git repository`)
+    if (several?.ok === false) {
+      if (several.gone) return this.projectGone(schedule, project, line, several.reason)
+      return this.endedBeforeSession(schedule, project, line, `The repositories of the Project cannot take a run: ${several.reason}`)
+    }
     const model = await this.deps.model(schedule).catch((error: unknown) => {
       this.log(`[schedules] ${schedule.id}: the models of ${schedule.vendor} could not be read`, error)
       return null
@@ -782,24 +853,33 @@ export class ScheduledRuns {
 
     let current: ScheduledRun = { ...line, startedAt: this.deps.now() }
     this.put(schedule, current)
-    let made: MadeWorktree
+    let made: MadeWorktree | null = null
+    let cwd: string
     try {
-      made = await this.deps.worktrees.make(project.root, schedule.slug, line.plannedAt, schedule.rule.timeZone)
+      if (several === null) {
+        made = await this.deps.worktrees.make(project.root, schedule.slug, line.plannedAt, schedule.rule.timeZone)
+        cwd = made.path
+        current = { ...current, worktree: made.path, branch: made.branch, base: made.base, ...(made.offline ? { offline: true as const } : {}) }
+      } else {
+        const places = await this.makeSeveral(schedule, project, several.repositories, line.plannedAt)
+        cwd = places.worktree
+        current = { ...current, ...places, ...(places.repositories.some((each) => each.offline === true) ? { offline: true as const } : {}) }
+      }
     } catch (error) {
-      return this.endedBeforeSession(schedule, project, current, `The worktree could not be made: ${messageOf(error)}`)
+      return this.endedBeforeSession(schedule, project, current, `The ${several === null ? 'worktree' : 'worktrees'} could not be made: ${messageOf(error)}`)
     }
-    current = { ...current, worktree: made.path, branch: made.branch, base: made.base, ...(made.offline ? { offline: true as const } : {}) }
     this.put(schedule, current)
     let approval: ScheduleApproval
     try {
-      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+      const repositories = severalOf(current)
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: cwd, run: line.id, ...(repositories === null ? {} : { repositories }) })
     } catch (error) {
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The approval policy could not be opened: ${messageOf(error)}`)
     }
     let session: RunSession
     try {
       // The text as the Schedule holds it at the start, which the consent was checked on: never a window's copy.
-      session = await this.deps.startSession({ projectId: schedule.projectId, cwd: made.path, vendor: schedule.vendor, model, launch: scheduleLaunch(approval), text: schedule.prompt })
+      session = await this.deps.startSession({ projectId: schedule.projectId, cwd, vendor: schedule.vendor, model, launch: scheduleLaunch(approval), text: schedule.prompt })
     } catch (error) {
       await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
       return this.endedBeforeSession(schedule, project, await this.cleanUp(project, current, made), `The Session could not start: ${messageOf(error)}`)
@@ -809,6 +889,14 @@ export class ScheduledRuns {
     this.put(schedule, current)
     this.log(`[schedules] ${schedule.id}: run ${line.id} started (${schedule.vendor})`)
     return { line: current, ended: this.watch(schedule, project, current, made, approval, session) }
+  }
+
+  /** The worktrees of a run over several repositories: under the names a run in one repository gets (repositories.ts). */
+  private makeSeveral(schedule: Schedule, project: RunProject, repositories: Parameters<SeveralWorktrees['make']>[1], at: number): ReturnType<SeveralWorktrees['make']> {
+    if (this.deps.several === undefined) throw new Error('worfy has no part for several repositories')
+    const { timeZone } = schedule.rule
+    const name = { path: runWorktreePath(project.root, schedule.slug, at, timeZone), branch: runBranch(schedule.slug, at, timeZone) }
+    return this.deps.several.make(project.root, repositories, name, schedule.vendor as VendorId)
   }
 
   /** Follows the Session to the end of the run. */
@@ -901,7 +989,7 @@ export class ScheduledRuns {
       await given
     } else {
       await session.close().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} did not close`, error))
-      if (run.project !== null && run.made !== null) line = await this.cleanUp(run.project, line, run.made)
+      if (run.project !== null) line = await this.cleanUp(run.project, line, run.made)
     }
     this.put(schedule, line)
     if (run.raised > 0) this.closeItem(schedule, line)
@@ -930,8 +1018,11 @@ export class ScheduledRuns {
     this.busy.delete(schedule.id)
   }
 
-  /** Removes the worktree of `line` when it is clean; the line without it then. */
-  private async cleanUp(project: RunProject, line: ScheduledRun, made: Pick<MadeWorktree, 'path' | 'branch' | 'base'>): Promise<ScheduledRun> {
+  /** Removes the worktree of `line` when it is clean, of several each that is; the line without it then. */
+  private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
+    const { repositories } = line
+    if (repositories !== undefined) return { ...line, ...(await this.deps.several?.removeIfClean(project.root, { ...line, repositories })) }
+    if (made === null) return line
     return (await this.deps.worktrees.removeIfClean(project.root, made)) ? { ...line, worktree: null, branch: null } : line
   }
 
@@ -1143,9 +1234,22 @@ function isRunWorktree(root: string, path: string): boolean {
  * its base. Refused for a run under way, a line with no worktree kept, a folder outside `<root>/.claude/worktrees/
  * schedule-…` or a branch outside `schedule/`, and a worktree a live Session still works in; a HEAD no branch holds is
  * refused by KeptWorktrees.removeKept. Answers the line as written: without the
- * worktree, and without the branch when it went too.
+ * worktree, and without the branch when it went too. Of a run over several repositories each worktree left goes, and
+ * then the run's folder; those that refuse stay on the line, and the call rejects with all their reasons.
  */
-export async function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, runId: string): Promise<ScheduledRun> {
+export function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, runId: string): Promise<ScheduledRun> {
+  // A second press while the first goes on gets its answer: on its own it would find the branch gone and keep its name.
+  const going = removing.get(runId)
+  if (going !== undefined) return going
+  const done = removeKeptOnce(deps, scheduleId, runId).finally(() => removing.delete(runId))
+  removing.set(runId, done)
+  return done
+}
+
+/** The removals under way, by the run (removeKeptWorktree). */
+const removing = new Map<string, Promise<ScheduledRun>>()
+
+async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: string): Promise<ScheduledRun> {
   const schedule = deps.store.get(scheduleId)
   const line = deps.store.history(schedule.id).find((each) => each.id === runId)
   if (line === undefined) throw new Error(`No run ${runId} in the history of this schedule`)
@@ -1155,30 +1259,75 @@ export async function removeKeptWorktree(deps: KeptRunDeps, scheduleId: string, 
   if (project === null) throw new Error('Project not found: worfy does not know the repository of this worktree')
   // Only what a run makes (runWorktreePath, runBranch): ADR-0005 lets worfy touch no other worktree or branch.
   if (!isRunWorktree(project.root, line.worktree)) throw new Error(`${line.worktree} is not a worktree of a scheduled run: it stays`)
+  // The run could put a link to another worktree in the place of its own.
+  if (!(await straightBelow(dirname(line.worktree), line.worktree))) throw new Error(`${line.worktree} is a link, not the worktree of the run: it stays`)
   if (line.branch !== null && !line.branch.startsWith('schedule/')) throw new Error(`${line.branch} is not a branch of a scheduled run: it stays`)
-  if (deps.sessionLiveIn(line.worktree)) throw new Error('A Session still works in this worktree: close it first')
+  const { repositories } = line
+  const folders = [line.worktree, ...(repositories ?? []).flatMap((each) => each.worktree ?? [])]
+  if (folders.some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
+  if (repositories !== undefined) {
+    const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
+    const kept: ScheduledRun = { ...line, ...places }
+    deps.store.putRun(schedule.id, kept)
+    if (refused.length > 0) throw new Error(`Not everything was removed. ${refused.join('. ')}`)
+    return kept
+  }
   const { branchRemoved } = await deps.worktrees.removeKept(project.root, { path: line.worktree, branch: line.branch, base: line.base ?? null })
   const after: ScheduledRun = { ...line, worktree: null, branch: branchRemoved ? null : line.branch }
   deps.store.putRun(schedule.id, after)
   return after
 }
 
+/** The repositories of the Project's lines that wait for a PR (notePullRequests), by their places; [] without a run over several. */
+function repositoriesWithoutPull(store: Pick<ScheduleStore, 'list' | 'history'>, projectId: string): string[] {
+  const lines = store.list().flatMap((schedule) => (schedule.projectId === projectId ? store.history(schedule.id) : []))
+  return [...new Set(lines.flatMap((line) => (line.repositories ?? []).filter((each) => each.branch !== null && each.pr === null).map((each) => each.repository)))]
+}
+
+/**
+ * `owner/name` on GitHub of the Project's repositories whose runs wait for a PR, by their places; null for any other.
+ * `remotes` names those of a folder (remoteRepos); it is asked for these repositories only.
+ */
+export async function githubOfRuns(store: Pick<ScheduleStore, 'list' | 'history'>, project: { id: string; root: string }, remotes: (folders: readonly string[]) => Promise<readonly string[]>): Promise<(repository: string) => string | null> {
+  const found = new Map<string, string>()
+  for (const repository of repositoriesWithoutPull(store, project.id)) {
+    const folder = await repositoryRoot(project.root, repository).catch(() => null)
+    const [name] = folder === null ? [] : await remotes([folder])
+    if (name !== undefined) found.set(repository, name)
+  }
+  return (repository) => found.get(repository) ?? null
+}
+
 /** An open PR the PR inbox of a Project sees, by its branch. */
 export interface SeenPull {
   headRefName: string
   url: string
+  /** Its repository on GitHub, `owner/name`. */
+  repo?: string
 }
 
 /**
  * Puts on each line of the Project's Schedules the PR `pulls` names for its branch: a line that has no PR yet and still
  * names its branch. The PR stays on the line after the inbox no longer lists it (merged or closed). A URL the line does
- * not take (not https) is left out.
+ * not take (not https) is left out. The branches of a run over several repositories share one name: a PR goes to the
+ * repository `github` names as its own (`owner/name` of its place in the Project; null or absent: not known, no PR), and
+ * the line itself keeps the first.
  */
-export function notePullRequests(store: Pick<ScheduleStore, 'list' | 'history' | 'putRun'>, projectId: string, pulls: readonly SeenPull[]): void {
+export function notePullRequests(store: Pick<ScheduleStore, 'list' | 'history' | 'putRun'>, projectId: string, pulls: readonly SeenPull[], github: (repository: string) => string | null = () => null): void {
   if (pulls.length === 0) return
   for (const schedule of store.list()) {
     if (schedule.projectId !== projectId) continue
     for (const line of store.history(schedule.id)) {
+      if (line.repositories !== undefined) {
+        const repositories = line.repositories.map((at) => {
+          const repo = at.pr !== null ? undefined : github(at.repository)?.toLowerCase()
+          const pull = repo === undefined ? undefined : pulls.find((each) => each.headRefName === at.branch && each.repo?.toLowerCase() === repo && scheduledRunSchema.shape.pr.safeParse(each.url).success)
+          return pull === undefined ? at : { ...at, pr: pull.url }
+        })
+        const first = repositories.find((at, n) => at !== line.repositories?.[n])
+        if (first !== undefined) store.putRun(schedule.id, { ...line, pr: line.pr ?? first.pr, repositories })
+        continue
+      }
       if (line.branch === null || line.pr !== null) continue
       const pull = pulls.find((each) => each.headRefName === line.branch && scheduledRunSchema.shape.pr.safeParse(each.url).success)
       if (pull !== undefined) store.putRun(schedule.id, { ...line, pr: pull.url })

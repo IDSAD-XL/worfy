@@ -124,6 +124,20 @@ export const SCHEDULE_REASON_MAX = 2_000
 
 const reasonText = z.string().min(1).max(SCHEDULE_REASON_MAX)
 
+/** What a run over several repositories made in one of them (worfy-polish ticket 342). */
+const runRepositorySchema = z.object({
+  /** The repository's place in the Project folder, with `/`: `apps/web`. Checked again at each use (src/main/schedules/repositories.ts). */
+  repository: z.string().min(1).max(1_000),
+  /** Its worktree in the run's folder, as `worktree` of a line. */
+  worktree: z.string().min(1).nullable(),
+  branch: z.string().min(1).nullable(),
+  base: z.string().min(1).max(100),
+  offline: z.literal(true).optional(),
+  /** The PR of its branch: the branches of a run share one name. */
+  pr: z.url({ protocol: /^https$/ }).nullable(),
+})
+export type RunRepositoryLine = z.output<typeof runRepositorySchema>
+
 /** A scheduled run: one line of the history of a Schedule. */
 export const scheduledRunSchema = z.object({
   id: z.uuid(),
@@ -163,6 +177,13 @@ export const scheduledRunSchema = z.object({
   offline: z.literal(true).optional(),
   /** The PR of the branch, when the PR inbox sees one. */
   pr: z.url({ protocol: /^https$/ }).nullable(),
+  /**
+   * The repositories of a run over several (worfy-polish ticket 342); absent on a run in the Project's one. `worktree` is
+   * then the run's folder above their worktrees while anything is left in it, `branch` the name they share while one of
+   * them is left, `offline` whether any fetch failed, `pr` the first one seen. `base` is absent: a build before the
+   * ticket, which knows the folder alone, then neither continues the run nor deletes a branch of it.
+   */
+  repositories: z.array(runRepositorySchema).min(1).optional(),
   /**
    * When main last saw the run's Session do something, ms (worfy-schedules ticket 16): a restart in the middle of the
    * run counts how long ago it was cut off from it (ADR-0108). Absent on a line of a build before it.

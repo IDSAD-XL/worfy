@@ -127,9 +127,16 @@
 // script of src/main/harness/migrate/restore.ts, scripts/remove-tree.mjs and
 // scripts/install-stable.mjs. test/unit/remove-tree-copies.test.ts compares the copies, and
 // test/unit/remove-tree-mounted.test.ts compares their look before rmSync off Windows.
-import { lstatSync, readdirSync, rmdirSync, rmSync, unlinkSync, type Stats } from 'node:fs'
-import { lstat, readdir, rm } from 'node:fs/promises'
+import * as nodeFsModule from 'node:fs'
+import type { Stats } from 'node:fs'
 import { join } from 'node:path'
+
+/**
+ * node:fs as it is without Electron. Electron's own shows an asar archive as a folder on a volume of its own (`dev` 1),
+ * so a tree with a built app in it (dist of an Update) read as one with a volume mounted in it and stayed (worfy-polish
+ * ticket 336). `original-fs` shows the archive as the file it is; a plain Node has no such module and needs none.
+ */
+const { lstatSync, readdirSync, rmdirSync, rmSync, unlinkSync, promises } = (process.getBuiltinModule('original-fs') as typeof nodeFsModule | undefined) ?? nodeFsModule
 
 /**
  * How often and how long a removal waits on Windows when a file is busy. The waits are counted for
@@ -420,7 +427,7 @@ export interface LookFs {
   readdir: (path: string) => Promise<string[]>
 }
 
-const nodeLook: LookFs = { lstat, readdir: (path) => readdir(path) }
+const nodeLook: LookFs = { lstat: (path) => promises.lstat(path), readdir: (path) => promises.readdir(path) }
 
 /** mountedIn without blocking: each lstat and readdir a promise. */
 async function mountedInAsync(path: string, fs: LookFs, outer?: number, folder?: string): Promise<string | null> {
@@ -480,7 +487,7 @@ export async function removeTreeAsync(path: string, options: RemoveOptions & { l
     throw unseen(path, error)
   }
   if (mounted !== null) throw mountedError(path, mounted)
-  await (options.rm ?? rm)(path, { recursive: true, force: true })
+  await (options.rm ?? promises.rm)(path, { recursive: true, force: true })
 }
 
 /**

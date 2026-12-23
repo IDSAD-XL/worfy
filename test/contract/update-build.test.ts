@@ -8,18 +8,32 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AvailableUpdate, UpdateSnapshot } from '../../src/shared/ipc/update'
+import { updateStateSchema, type AvailableUpdate, type UpdateSnapshot } from '../../src/shared/ipc/update'
 import { UpdateService } from '../../src/main/ipc/update'
 import { autoBuildFor, installTarget } from '../../src/main/update/auto'
-import { BUILD_PRIORITY, dependencyHash, UpdateBuilder, updateRepo, UPDATE_REPO, type BuildPriority } from '../../src/main/update/build'
+import { BUILD_PRIORITY, dependencyHash, UpdateBuilder, updateRepo, UPDATE_REPO, type BuildPriority, type UpdateBuilds } from '../../src/main/update/build'
 import type { UpdateGitHub } from '../../src/main/update/check'
 import { changeUpdateState, emptyUpdateState, readUpdateState } from '../../src/main/update/state'
+import { plainFs, writeAsar } from '../asar'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { ms } from '../time-scale'
+
+/** The full disk of a test (worfy-polish ticket 336): while it says so, a write to a file it names fails as on a full volume. */
+const disk = vi.hoisted(() => ({ full: (() => false) as (file: string) => boolean }))
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const orFull =
+    <Args extends [unknown, ...unknown[]]>(write: (...args: Args) => void) =>
+    (...args: Args): void => {
+      if (typeof args[0] === 'string' && disk.full(args[0])) throw Object.assign(new Error(`ENOSPC: no space left on device, open '${args[0]}'`), { code: 'ENOSPC' })
+      write(...args)
+    }
+  return { ...actual, writeFileSync: orFull(actual.writeFileSync), appendFileSync: orFull(actual.appendFileSync) }
+})
 
 vi.mock('electron', () => ({ app: {}, shell: { openPath: () => Promise.resolve('') }, BrowserWindow: { getAllWindows: () => [] } }))
 
@@ -602,7 +616,7 @@ describe('UpdateBuilder', () => {
     builds.install(available(sha))
     await builds.settled()
     quiet.mockRestore()
-    expect(readUpdateState(stateFile()).build).toEqual({ phase: 'failed', sha, version: `0.9.0+${sha.slice(0, 7)}`, log: join(dir, 'build.log') })
+    expect(readUpdateState(stateFile()).build).toEqual({ phase: 'failed', sha, version: `0.9.0+${sha.slice(0, 7)}`, log: join(dir, 'build.log'), reason: 'the env capture threw' })
   })
 
   it('stop() at quit ends the step that runs and builds nothing after it; the state is left `building` for recover()', async () => {
@@ -717,6 +731,200 @@ describe('UpdateBuilder', () => {
   })
 })
 
+describe('a build on a full disk (worfy-polish ticket 336)', () => {
+  /** The files of Update in the data folder: the state, its temporary files and the log. */
+  const inDir = (file: string): boolean => dirname(file) === dir
+  const isState = (file: string): boolean => inDir(file) && basename(file).startsWith('.state.json.')
+  /** The state file as it lies on the disk, without what this process keeps in memory. */
+  const onDisk = (): ReturnType<typeof readUpdateState> => updateStateSchema.parse(JSON.parse(readFileSync(stateFile(), 'utf8')))
+  const canPressUpdate = (sha: string): boolean => installTarget({ available: available(sha), build: readUpdateState(stateFile()).build }) !== null
+  /** A build script that leaves half a dist and fails, after which the disk of the test is full of it. */
+  const halfDist = (): string => {
+    const script = join(root, 'half-dist.mjs')
+    writeFileSync(script, "import { mkdirSync, writeFileSync } from 'node:fs'\nmkdirSync('dist', { recursive: true })\nwriteFileSync('dist/half', 'half')\nprocess.exitCode = 1\n")
+    return script
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+  afterEach(() => {
+    disk.full = () => false
+    vi.restoreAllMocks()
+  })
+
+  it('`failed` cannot be written: the state says it all the same, with the reason, and "Update worfy" can be pressed again', async () => {
+    const sha = commit('A')
+    const seen: string[] = []
+    const builds = builder({
+      build: halfDist(),
+      onChange: () => seen.push(readUpdateState(stateFile()).build.phase),
+    })
+    // Full from the moment `pnpm package` left its half: the log has no room for how that step ended either.
+    let filled = false
+    disk.full = (file) => inDir(file) && (filled ||= existsSync(join(dir, 'repo', 'dist', 'half')))
+    builds.install(available(sha))
+    await builds.settled()
+    expect(builds.building).toBe(false)
+    expect(seen.at(-1)).toBe('failed')
+    expect(readUpdateState(stateFile()).build).toEqual({ phase: 'failed', sha, version: `0.9.0+${sha.slice(0, 7)}`, log: join(dir, 'build.log'), reason: expect.stringContaining('ENOSPC: no space left on device') as unknown as string })
+    expect(canPressUpdate(sha)).toBe(true)
+    expect(onDisk().build.phase).toBe('building')
+
+    // The next write of any field carries it into the file.
+    disk.full = () => false
+    changeUpdateState((state) => ({ ...state, idle: true }), stateFile())
+    expect(onDisk()).toMatchObject({ idle: true, build: { phase: 'failed', sha } })
+  })
+
+  it('a failed build removes its dist before it writes `failed`', async () => {
+    const sha = commit('A')
+    const dist = join(dir, 'repo', 'dist')
+    let atFailed: boolean | undefined
+    const builds = builder({
+      build: halfDist(),
+      onChange: () => {
+        if (readUpdateState(stateFile()).build.phase === 'failed') atFailed = existsSync(dist)
+      },
+    })
+    // Full until the dist is gone: written after its removal, `failed` finds room.
+    disk.full = (file) => isState(file) && existsSync(join(dist, 'half'))
+    builds.install(available(sha))
+    await builds.settled()
+    expect(atFailed).toBe(false)
+    expect(onDisk().build).toEqual({ phase: 'failed', sha, version: `0.9.0+${sha.slice(0, 7)}`, log: join(dir, 'build.log') })
+  })
+
+  // The build before it ends ready with an archive in its app, in the same process: whatever worfy's own look at that app
+  // held open, Windows would refuse to remove for the next build (git clean) and for this removal.
+  it('a failed build removes a dist with a packed app in it: its app.asar is no other volume', async () => {
+    const dist = join(dir, 'repo', 'dist')
+    const script = join(root, 'packed.mjs')
+    const packed = join(root, 'packed.asar')
+    writeAsar(packed)
+    const app = expectedApp()
+    writeFileSync(
+      script,
+      `import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'\nconst ready = readFileSync('marker.txt', 'utf8').trim() === 'A'\nconst app = ready ? ${JSON.stringify(app)} : 'dist/half'\nmkdirSync(app, { recursive: true })\ncopyFileSync(${JSON.stringify(packed)}, app + '/app.asar')\nprocess.exitCode = ready ? 0 : 1\n`,
+    )
+    let packedOnce = false
+    disk.full = () => {
+      packedOnce ||= plainFs.existsSync(join(dist, 'half', 'app.asar'))
+      return false
+    }
+    const builds = builder({ build: script })
+    builds.install(available(commit('A')))
+    await builds.settled()
+    expect(onDisk().build).toMatchObject({ phase: 'ready', appPath: app })
+    expect(plainFs.existsSync(join(app, 'app.asar'))).toBe(true)
+    builds.install(available(commit('B')))
+    await builds.settled()
+    expect(packedOnce).toBe(true)
+    expect(plainFs.existsSync(dist)).toBe(false)
+    expect(onDisk().build.phase).toBe('failed')
+  })
+
+  it('stopped while the dist of a failed build is removed: the build stays `building`, for the next start to make idle; on Windows the removal and `failed` come first', async () => {
+    const sha = commit('A')
+    const builds = builder({ build: halfDist() })
+    // The line the step's end adds to the log: the removal of dist begins in the same turn, the stop comes in the next.
+    let ended = false
+    disk.full = (file) => {
+      if (!ended && basename(file) === 'build.log' && existsSync(join(dir, 'repo', 'dist', 'half'))) {
+        ended = true
+        setImmediate(() => builds.stop())
+      }
+      return false
+    }
+    builds.install(available(sha))
+    await builds.settled()
+    expect(ended).toBe(true)
+    expect(existsSync(join(dir, 'repo', 'dist'))).toBe(false)
+    // On Windows removeTreeAsync is the walk of removeTree, which blocks: no stop can come before its end, and the build
+    // has ended, `failed`, by the time this one does.
+    expect(onDisk().build.phase).toBe(WINDOWS ? 'failed' : 'building')
+  })
+
+  it('a build that ended ready is ready, though the hash of its dependencies cannot be written', async () => {
+    const sha = commit('A')
+    const builds = builder()
+    disk.full = (file) => isState(file) && existsSync(expectedApp())
+    builds.install(available(sha))
+    await builds.settled()
+    expect(buildLog()).toContain('Ready.')
+    expect(readUpdateState(stateFile()).build).toMatchObject({ phase: 'ready', sha, appPath: expectedApp() })
+    expect(existsSync(expectedApp())).toBe(true)
+  })
+
+  it('a build that ended ready is ready, though that cannot be written', async () => {
+    const sha = commit('A')
+    const builds = builder()
+    disk.full = (file) => isState(file) && existsSync(join(dir, 'build.log')) && buildLog().includes('Ready.')
+    builds.install(available(sha))
+    await builds.settled()
+    expect(readUpdateState(stateFile()).build).toMatchObject({ phase: 'ready', sha, appPath: expectedApp() })
+    expect(existsSync(expectedApp())).toBe(true)
+  })
+
+  it('full before the build, with another one ready: the press is refused with the reason, and the ready one stays ready', async () => {
+    const first = commit('A')
+    const { builds, seen } = followedBuilder()
+    builds.install(available(first))
+    await builds.settled()
+    const ready = readUpdateState(stateFile()).build
+    expect(ready).toMatchObject({ phase: 'ready', sha: first })
+
+    const second = commit('B')
+    seen.length = 0
+    disk.full = inDir
+    expect(() => builds.install(available(second))).toThrow('ENOSPC: no space left on device')
+    await builds.settled()
+    expect(seen).toEqual([])
+    expect(readUpdateState(stateFile()).build).toEqual(ready)
+    expect(existsSync(expectedApp())).toBe(true)
+
+    // There is room again: the press builds.
+    disk.full = () => false
+    builds.install(available(second))
+    await builds.settled()
+    expect(onDisk().build).toMatchObject({ phase: 'ready', sha: second })
+  })
+
+  it('full before the build, with none ready: it is seen to begin and to fail, with the reason and no log of its own', async () => {
+    const { builds, seen } = followedBuilder()
+    const second = commit('B')
+    mkdirSync(dir, { recursive: true })
+    disk.full = inDir
+    builds.install(available(second))
+    // What `update.install` answers; the failure comes after that answer, so it is the last the window hears.
+    expect(readUpdateState(stateFile()).build).toMatchObject({ phase: 'building', sha: second })
+    for (let i = 0; i < 50; i++) await Promise.resolve()
+    expect(seen.map((build) => build.phase)).toEqual(['building'])
+    await builds.settled()
+    expect(seen.map((build) => build.phase)).toEqual(['building', 'failed'])
+    expect(seen.at(-1)).toEqual({ phase: 'failed', sha: second, version: `0.9.0+${second.slice(0, 7)}`, reason: expect.stringContaining('ENOSPC') as unknown as string })
+    expect(canPressUpdate(second)).toBe(true)
+
+    // There is room again: the press builds.
+    disk.full = () => false
+    builds.install(available(second))
+    await builds.settled()
+    expect(onDisk().build).toMatchObject({ phase: 'ready', sha: second })
+    expect(readUpdateState(stateFile()).build).toEqual(onDisk().build)
+  })
+
+  it('after a restart of worfy the build left `building` is idle, though that cannot be written either', () => {
+    const sha = 'a'.repeat(40)
+    changeUpdateState((state) => ({ ...state, available: available(sha), build: { phase: 'building', sha, version: '0.9.0+aaaaaaa' } }), stateFile())
+    disk.full = inDir
+    builder().recover()
+    expect(onDisk().build.phase).toBe('building')
+    expect(readUpdateState(stateFile()).build).toEqual({ phase: 'idle' })
+    expect(canPressUpdate(sha)).toBe(true)
+    expect(autoBuildFor(readUpdateState(stateFile()), true)).toEqual(available(sha))
+  })
+})
+
 const A = 'a1'.padEnd(40, '0')
 const B = 'b2'.padEnd(40, '0')
 const RUNNING = 'c3'.padEnd(40, '0')
@@ -790,7 +998,7 @@ describe('UpdateService and "Update automatically"', () => {
     vi.useRealTimers()
   })
 
-  function service(options: { enabled?: boolean; quietMs?: number } = {}): UpdateService {
+  function service(options: { enabled?: boolean; quietMs?: number; builder?: UpdateBuilds } = {}): UpdateService {
     return new UpdateService({
       enabled: options.enabled ?? true,
       running: () => ({ commit: RUNNING, version: `0.8.0+${RUNNING.slice(0, 7)}` }),
@@ -799,7 +1007,7 @@ describe('UpdateService and "Update automatically"', () => {
       ...(options.quietMs === undefined ? {} : { quietMs: options.quietMs }),
       stateFile,
       broadcast: (snapshot) => snapshots.push(snapshot),
-      builder: { install: (update) => asked.push(update.sha), building: false, recover: () => undefined, stop: () => undefined, logFile: join(dir, 'build.log') },
+      builder: options.builder ?? { install: (update) => asked.push(update.sha), building: false, recover: () => undefined, stop: () => undefined, logFile: join(dir, 'build.log') },
       autoUpdate: () => auto,
       openPath: (path) => {
         opened.push(path)
@@ -990,6 +1198,39 @@ describe('UpdateService and "Update automatically"', () => {
     await updates.check()
     expect((await updates.install()).available?.sha).toBe(B)
     expect(asked).toEqual([B])
+  })
+
+  it('a check whose build cannot begin ends as any check: the build that is ready stays (worfy-polish ticket 336)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const updates = service({
+      builder: {
+        install: () => {
+          throw new Error('ENOSPC: no space left on device')
+        },
+        building: false,
+        recover: () => undefined,
+        stop: () => undefined,
+        logFile: join(dir, 'build.log'),
+      },
+    })
+    expect((await updates.check()).available?.sha).toBe(A)
+    expect(logged).toHaveBeenCalledTimes(1)
+    logged.mockRestore()
+    // The press gets the reason as its answer.
+    await expect(Promise.resolve().then(() => updates.install())).rejects.toThrow('ENOSPC: no space left on device')
+  })
+
+  it('once a restart began no build does: one would clean the dist the helper installs from after worfy quits (worfy-polish ticket 336)', async () => {
+    const sha = commit('A')
+    const builds = builder()
+    builds.install(available(sha))
+    await builds.settled()
+    const updates = service({ builder: builds })
+    updates.restartBegan(() => undefined)
+    builds.install(available(commit('B')))
+    expect(builds.building).toBe(false)
+    expect(existsSync(expectedApp())).toBe(true)
+    expect(readUpdateState(stateFile()).build).toMatchObject({ phase: 'ready', sha })
   })
 
   it('a restart that began shows in the snapshot as `restarting`, sent to the windows before worfy quits (ticket 16)', () => {

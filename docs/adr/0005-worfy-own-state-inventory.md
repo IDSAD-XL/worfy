@@ -304,3 +304,16 @@ worfy ничего не пишет в репозитории Project-ов — н
 - 2026-12-20 — Epic `worfy-habits`, Ticket 02: Habit-ы владельца — `<папка данных Project-а>/habits.json` (Habit-ы
   Project-а) и `<WORFY_DATA_DIR>/habits.json` (Habit-ы всех Project-ов), `src/main/habits/store.ts`; запись через
   временный файл и rename, пишет только IPC `habits.*` окна (каналы `local`), в репозитории и `~/.claude` ничего не пишется.
+- 2026-12-23 — **исключение для scheduled run-а: worktree-ы и ветки в нескольких репозиториях** (`worfy-polish` 342;
+  [ADR-0118](0118-schedules.md), Amendment того же дня). Расширяет Amendment 2026-12-02. У Project-а, папка которого не
+  git-репозиторий, main делает для run-а папку `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>/` и в ней по
+  worktree на каждый репозиторий Profile-а, в каждом — ветку `schedule/<slug>/<YYYY-MM-DD-HHmm>`. Правила те же и
+  действуют в каждом репозитории отдельно: чужих веток и worktree-ов worfy не трогает, ветку с коммитами сверх базы не
+  удаляет никогда.
+  - Ветку run занимает командой, которая не проходит, если ветка уже есть (`git update-ref` с пустым старым значением),
+    поэтому откат неудачного старта удаляет только сделанное этим run-ом, а папку — только пустую. Ветка не удаляется,
+    пока на месте папка её worktree.
+  - В папку run-а на Codex main кладёт копии `AGENTS.override.md` и `AGENTS.md` (или `CLAUDE.md`) Project-а и убирает
+    их, пока они не изменены. В рабочие копии и в папку Project-а вне `.claude/worktrees/` ничего не пишется.
+  - Remove worktree, после подтверждения человека, убирает worktree-ы run-а и всё, что лежит в папке run-а рядом с ними;
+    папка, в которой есть чужой git-репозиторий, остаётся.
