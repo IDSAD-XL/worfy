@@ -11,10 +11,12 @@ Kind: pr · Epic: worfy-polish · Ticket: 319 · PR: - · Language: ru
 
 ## 2. Одно правило и один текст
 
-Code: `src/shared/ipc/linked.ts:38-46` · key lines: 38, 44, 46
+Code: `src/shared/ipc/linked.ts:38-48` · key lines: 38, 46, 48
 
 ```ts
 export const MAY_HAVE_BEEN_SENT = 'May have been sent: check the transcript before sending again'
+/** The same, over a field that holds another text by then. */
+export const PREVIOUS_MAY_HAVE_BEEN_SENT = `Previous message: ${MAY_HAVE_BEEN_SENT}`
 /**
  * The message may have reached its Session, though the send failed with `error`: the link lost the answer to `agent.send`
  * itself. A step before it that lost its answer (a start of the Session, a check of an attachment) sent nothing.
@@ -33,37 +35,35 @@ export const sendProblem = (error: string, refused: string = error): string => (
 
 ## 3. Отметка живёт с черновиком
 
-Code: `src/renderer/session/drafts.ts:181-188` · key lines: 182, 184, 185
+Code: `src/renderer/session/drafts.ts:186-192` · key lines: 189, 190, 191
 
 ```ts
-export function markMayBeSent(key: string, text: string): boolean {
-  if (text === '' || readDraft(key) !== text) return false
-  if (!mayBeSent.has(key)) {
-    mayBeSent.add(key)
-    changed(key)
+  const words = mayBeSent.get(key)
+  if (words !== undefined) {
+    const now = new Set(wordsOf(text))
+    const left = words.filter((word) => now.has(word))
+    if (left.length > 0) mayBeSent.set(key, left)
+    else mayBeSent.delete(key)
   }
-  return true
-}
 ```
 
-- Что делает: отмечает черновик под ключом Node, только если в поле лежит именно то сообщение; дальше отметка пишется в `localStorage` рядом с текстом.
+- Что делает: при каждой правке оставляет в отметке только те слова ушедшего сообщения, что ещё есть в поле; без слов отметка уходит. Она пишется в `localStorage` после текста.
 - Почему здесь: Ticket просит, чтобы после перезагрузки окна черновик не выглядел ни разу не отправленным; черновик хранит этот файл.
-- Без него: обрыв, потерявший ответ, заставляет окно загрузиться заново, и строка исчезает, а текст остаётся и выглядит неотправленным.
+- Без него: строка стояла бы и над другим текстом, набранным на месте старого, который никто не отправлял.
 - Требование: [Готово, когда](../issues/319-потерянный-ответ-linked-machine-не-значит-не-отправлено.md#готово-когда)
 - Риски и пробелы test-ов: сообщение из одних вложений или комментариев черновика не имеет: его строка держится до перезагрузки.
 
 ## 4. Поле после неудачной отправки
 
-Code: `src/renderer/session/MessageInput.tsx:487-490` · key lines: 487, 489, 490
+Code: `src/renderer/session/MessageInput.tsx:489-491` · key lines: 489, 490, 491
 
 ```ts
       const lost = mayHaveBeenSent(failure)
-      // The doubt about an earlier send of this text stays when this one was refused.
-      const marked = (lost || doubted) && draft !== undefined && markMayBeSent(draft, message)
-      setError(!lost ? failure : marked ? null : MAY_HAVE_BEEN_SENT)
+      const marked = (lost || earlier !== undefined) && draft !== undefined && markMayBeSent(draft, message, lost ? undefined : earlier)
+      setError(!lost ? failure : marked ? null : message !== '' && typed !== '' ? PREVIOUS_MAY_HAVE_BEEN_SENT : MAY_HAVE_BEEN_SENT)
 ```
 
-- Что делает: решает, что показать: отметку черновика, причину отказа или строку без отметки, когда в поле уже другой текст. Сомнение о прошлой отправке переживает отказ новой.
+- Что делает: решает, что показать: отметку черновика, причину отказа или «Previous message: …», когда в поле уже другой текст. Сомнение о прошлой отправке переживает отказ новой.
 - Почему здесь: файл назван в Ticket-е; то же решение стоит в `src/renderer/canvas/nodes/SessionNode.tsx`.
 - Без него: после отказа второй отправки поле забыло бы, что первая могла дойти.
 - Требование: [Что делаем](../issues/319-потерянный-ответ-linked-machine-не-значит-не-отправлено.md#что-делаем)
@@ -83,7 +83,7 @@ Code: `src/renderer/project-panel/NeedsYou.tsx:216-221` · key lines: 219
 ```
 
 - Что делает: даёт правилу обычный текст отказа; потерянный ответ его заменяет.
-- Почему здесь: Ticket называет «The answer did not go» в этом файле; так же сделано в `ResumeAsk.tsx` и `line-comments.tsx`.
+- Почему здесь: Ticket называет «The answer did not go» в этом файле; так же сделано в `ResumeAsk.tsx`, `line-comments.tsx` и, после review, в `DraftThread.tsx`.
 - Без него: Needs you говорит, что ответ не ушёл, хотя Orchestrator его уже получил.
 - Требование: [Что делаем](../issues/319-потерянный-ответ-linked-machine-не-значит-не-отправлено.md#что-делаем)
 - Риски и пробелы test-ов: после перезагрузки окна строки здесь нет; комментарии Changes остаются в tray.
@@ -95,22 +95,22 @@ Code: `src/renderer/project-panel/NeedsYou.tsx:216-221` · key lines: 219
 
 ## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs <шесть изменённых файлов test-ов> --repeats 9` — exit 0.
-- 81 файл test-ов этих модулей, их пользователей и проверок исходников — exit 0.
+- `node scripts/vitest-electron.mjs <восемь изменённых файлов test-ов> --repeats 9` — exit 0.
+- Файлы test-ов этих модулей, их пользователей и проверок исходников — exit 0.
 - `pnpm lint`, `pnpm typecheck` — exit 0.
-- 15 mutant-ов — каждый exit 1.
+- 28 mutant-ов — каждый exit 1.
 - gate fast не запускался: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему потерянный ответ `sessions.start` перед отправкой не даёт строку «May have been sent»?
 Ответ: сообщение до `agent.send` не дошло, значит, точно не отправлено; правило смотрит на имя канала.
-Строки: `src/shared/ipc/linked.ts:44-46`
+Строки: `src/shared/ipc/linked.ts:46-48`
 
-### 2. Почему отметка не ставится, если в поле уже набран другой текст?
-Ответ: сомнение относится к ушедшему сообщению, а новый текст ещё не отправляли.
-Строки: `src/renderer/session/drafts.ts:181-188`
+### 2. Почему отметка хранит слова сообщения, а не только признак?
+Ответ: по словам видно, осталось ли в поле что-то от ушедшего сообщения: правка отметку оставляет, другой текст снимает.
+Строки: `src/renderer/session/drafts.ts:186-192`
 
 ### 3. Что увидит человек, если первая отправка потеряла ответ, а вторую main отклонил?
 Ответ: обе строки: отметка остаётся с черновиком, рядом стоит причина отказа.
-Строки: `src/renderer/session/MessageInput.tsx:487-490`
+Строки: `src/renderer/session/MessageInput.tsx:489-491`
