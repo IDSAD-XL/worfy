@@ -33,16 +33,22 @@ worfy продолжает run Autopilot-а после quit, Update или crash
 
 - [ ] Contract test-ы: Stop, затем quit; Stop, затем crash (нет `run-suspended`); Force stop, затем crash. Новой Wave нет, в journal один `run-stopped` с верной причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] Stop, после которого человек снова запустил тот же Epic, новый run не задевает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] Contract test-ы: Remove и Add во время Wave, затем quit и crash; очередь та, которую человек видел. Правка, взятая назад до перезапуска, не возвращается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] Contract test: дальнее ожидание Limits после перезапуска отпускает keep-awake; Auto-continue выключен — run ведёт себя, как без перезапуска.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts` exit 0 · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] Journal прежней версии читается как раньше; `journal` в `docs/features/autopilot.md` и `docs/features/ru/autopilot.md` обновлён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-journal.test.ts test/contract/autopilot-journal.test.ts` exit 0 · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-journal.test.ts test/contract/autopilot-journal.test.ts` exit 0 · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] Mutant-ы красные, по одному на каждую из трёх причин и на crash без `run-suspended`.
   - evidence: test-run pass · mutants M1 (crash, no run-suspended), M2 (Stop), M5 and M6 (queue), M7 (Limits): `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts test/unit/autopilot-checkpoint.test.ts` exit 1 each · mac - · 579a9119e8202d2e3e0ac0ff1c67b6e34e9347b2
+  - evidence: test-run pass · mutants M1 (crash, no run-suspended), M2 (Stop), M5 (queue), M7 (Limits): `node scripts/vitest-electron.mjs test/contract/autopilot-faults-restart-asked.test.ts test/unit/autopilot-checkpoint.test.ts` exit 1 each · mac - · 1bacafa3e610c9733ef6ccbc8d6e8e09161f1174
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -58,13 +64,19 @@ worfy продолжает run Autopilot-а после quit, Update или crash
   причиной вместо `run-suspended`. После crash это делает следующий старт: `checkpoint` читает `run-stopping` как `stopping`, и старт
   дописывает один `run-stopped`. Правило одного часа, пауза и лимит Run-ов на это не влияют. Строку нельзя записать — Run ждёт решения
   человека с текстом ошибки и сам не идёт.
-- Stop во время turn-а очереди gate тоже пишет `run-stopping` (с `wave` 0): иначе crash отправил бы эту очередь ещё раз.
+- Stop во время turn-а очереди gate тоже пишет `run-stopping` (с `wave` 0, пока не ушла ни одна Wave): иначе crash отправил бы эту очередь ещё раз.
+- Stop между Wave-ами и Cancel ожидания в чате Orchestrator-а ведут себя так же: клик переживает выход и crash, причина — своя
+  (`user-stop`, `limits-timeout`, `turn-error`). На Run — одна `run-stopping`.
+- `run-stopped`, который пишет старт, несёт `cutAt`: Run history кончает такой Run на последней строке до crash, а не на старте.
+- Stop, пока продолженный Run открывает Orchestrator, возвращает Orchestrator человеку и не держит keep-awake.
 - **Очередь.** Новая строка journal `queue-edited` несёт все правки, которые ждут конца Wave; действует последняя. Продолженный Run
   делает их сразу после `run-continued`. Добавленный Epic, которого в Project-е больше нет, пропускается, и сообщение Run-а его называет.
 - **Limits.** Продолженный Run ждёт через свой `LimitsWait`: дальнее ожидание отпускает keep-awake, выключенный Auto-continue его
-  заканчивает, и тогда, когда его выключили при закрытом worfy. `waiting-until` получил поле `far`; в journal прежней версии дальность
-  берётся из времён.
-- Прежняя версия worfy читает новый journal: строку `queue-edited` она пропускает, остальные читает.
+  заканчивает, и тогда, когда его выключили при закрытом worfy. `waiting-until` получил поля `far` и `window`; в journal прежней версии
+  дальность берётся из времён, а окно — из `limits-hit`.
+- Прежняя версия worfy читает новый journal, но пропускает две строки: `queue-edited` и `run-stopping` с `wave` 0.
 - `orchestrator.ts` и `continuity.ts` не менялись: Session остановленного Run-а не получает ни команды Wave, ни повтора текста.
-- Проверка: 14 mutant-ов красные. Один сначала выжил, для него добавлен test на Run, который заканчивается сам в момент выхода.
-- Остаётся: клик на Stop за миллисекунды до crash, когда его шаг ещё не начался, теряется — строки в journal нет.
+- Проверка: 37 mutant-ов красные. Пять сначала выжили, для каждого добавлен test.
+- ADR-0051, ADR-0100 и ADR-0108 получили Amendment от 2026-12-23.
+- Остаётся: клик на Stop теряется, если crash пришёл раньше его строки в journal — до секунды, пока отправляется Wave или идёт прежний
+  шаг Run-а. При обычном выходе такой клик учтён.

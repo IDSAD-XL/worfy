@@ -12,7 +12,7 @@ worfy продолжает Run Autopilot-а после выхода, Update ил
 
 ## 2. Выход: остановленный Run заканчивается, а не откладывается
 
-Code: `src/main/autopilot/run.ts:2905-2908` · key lines: 2906
+Code: `src/main/autopilot/run.ts:2964-2967` · key lines: 2965
 
 ```ts
     // A Run a person stopped ends here, whatever its Stop still waited for: it is not to go on after the start.
@@ -25,7 +25,7 @@ Code: `src/main/autopilot/run.ts:2905-2908` · key lines: 2906
 - Почему здесь: `suspendEnd` пишет последнюю строку Run-а перед выходом. Причину выбирает `endAsked`, тем же шагом цикла, что и обычный Stop.
 - Без него: journal кончался бы на `run-suspended`, и следующий старт продолжил бы Run.
 - Требование: [Что делаем](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#что-делаем)
-- Риски и пробелы test-ов: клик на Stop, чей шаг ещё стоит в очереди, помнит только память. При обычном выходе он учтён, при crash в эти миллисекунды — нет.
+- Риски и пробелы test-ов: пока отправляется Wave или идёт прежний шаг Run-а, клик на Stop помнит только память. При обычном выходе он учтён, при crash в это время (до секунды) — нет.
 
 ## 3. Checkpoint: Stop действует, пока Run не продолжен
 
@@ -58,13 +58,14 @@ Code: `src/shared/autopilot/checkpoint.ts:218-233` · key lines: 219, 231
 
 ## 4. Старт: Run получает свой конец
 
-Code: `src/main/autopilot/run.ts:2309-2319` · key lines: 2312, 2314
+Code: `src/main/autopilot/run.ts:2349-2360` · key lines: 2353, 2355
 
 ```ts
   private async endStopped(projectId: string, cut: CutOffRun, reason: string): Promise<void> {
     try {
       const journal = await this.reopen(cut.checkpoint.run)
-      await journal.append({ kind: 'run-stopped', reason }, cut.checkpoint.epic)
+      // It was over with the app, maybe days ago: the Run history ends it at the last line before this one.
+      await journal.append({ kind: 'run-stopped', reason, cutAt: cut.events.at(-1)?.at }, cut.checkpoint.epic)
     } catch (error) {
       this.leaveCutOff(projectId, cut, `Autopilot was stopped before the restart, but its stop could not be written: ${messageOf(error)}`)
       return
@@ -74,7 +75,7 @@ Code: `src/main/autopilot/run.ts:2309-2319` · key lines: 2312, 2314
   }
 ```
 
-- Что делает: дописывает один `run-stopped` и показывает Run остановленным. Новой Wave и текстов в Session Orchestrator-а нет.
+- Что делает: дописывает один `run-stopped` и показывает Run остановленным. Новой Wave и текстов в Session Orchestrator-а нет. `cutAt` — время последней строки до обрыва: на нём Run history кончает Run.
 - Почему здесь: `readCutOff` зовёт его раньше правила одного часа, паузы и лимита Run-ов: решать здесь человеку нечего.
 - Без него: после crash остановленный Run начал бы новую Wave.
 - Требование: [Готово, когда](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#готово-когда)
@@ -82,13 +83,22 @@ Code: `src/main/autopilot/run.ts:2309-2319` · key lines: 2312, 2314
 
 ## 5. Правка очереди попадает в journal по клику
 
-Code: `src/main/autopilot/run.ts:1831-1834` · key lines: 1834
+Code: `src/main/autopilot/run.ts:1846-1858` · key lines: 1849, 1857
 
 ```ts
     // Between Waves — waiting for the Orchestrator, the budget or the Start window, or a continued run for the Limits
     // before its first Wave — the change is made now. During a Wave the journal keeps what waits, over a restart too.
     if (run.wait !== null || run.boundary !== null || run.cycle.phase === 'starting') await this.applyEdits(run)
-    else await this.write(run, { kind: 'queue-edited', add: [...run.edits.add], remove: [...run.edits.remove] })
+    else await this.journalEdits(run)
+    return null
+  }
+
+  /** `queue-edited`: every edit that waits now, none once the last is gone. */
+  private async journalEdits(run: Run): Promise<void> {
+    const { add, remove } = run.edits
+    run.editsJournaled = add.length + remove.length > 0
+    await this.write(run, { kind: 'queue-edited', add: [...add], remove: [...remove] })
+  }
 ```
 
 - Что делает: между Wave-ами правка делается сразу. Во время Wave пишется `queue-edited` со всеми правками, которые ещё ждут.
@@ -99,27 +109,27 @@ Code: `src/main/autopilot/run.ts:1831-1834` · key lines: 1834
 
 ## 6. Продолженный Run сразу делает правки
 
-Code: `src/main/autopilot/run.ts:2607-2609` · key lines: 2608, 2609
+Code: `src/main/autopilot/run.ts:2649-2650` · key lines: 2650
 
 ```ts
         // The cut-off Wave is over: the changes of the queue that waited for its end are made now (worfy-polish ticket 315).
-        if (run.edits.add.length + run.edits.remove.length > 0) await this.applyEdits(run)
-        else if (gone.length > 0) await this.write(run, { kind: 'queue-edited', add: [], remove: [] })
+        await this.applyEdits(run)
 ```
 
 - Что делает: после `run-continued` очередь меняется до выбора следующей Wave.
 - Почему здесь: прерванная Wave закончилась вместе с worfy, а правки ждали её конца.
 - Без него: убранный Epic остался бы в очереди и запустился, когда до него дошло бы дело, а добавленного не было бы.
 - Требование: [Готово, когда](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#готово-когда)
-- Риски и пробелы test-ов: добавленный Epic, которого в Project-е больше нет, пропускается, и сообщение Run-а его называет. Пустая `queue-edited` не даёт следующему старту сказать это ещё раз.
+- Риски и пробелы test-ов: добавленный Epic, которого в Project-е больше нет, пропускается, и сообщение Run-а его называет. Пустая `queue-edited` (`journalEdits`) не даёт следующему старту сказать это ещё раз.
 
 ## 7. Ожидание Limits продолжается тем же путём
 
-Code: `src/main/autopilot/run.ts:2804-2808` · key lines: 2805, 2807
+Code: `src/main/autopilot/run.ts:2860-2865` · key lines: 2862, 2864
 
 ```ts
-  private async limitsRestored(run: Run, wait: LimitsWait, until: number, far: boolean): Promise<void> {
-    wait.restore(run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, far)
+  private async limitsRestored(run: Run, wait: LimitsWait, until: number, was: NonNullable<RunCheckpoint['waiting']>): Promise<void> {
+    // A journal of before the ticket has the window only as the refusal named it.
+    wait.restore(was.window ?? run.continuedFrom?.events.findLast((event) => event.kind === 'limits-hit')?.window ?? null, was.far === true)
     this.sleepUntil(run, wait, until)
     await this.farWaitDropped(run)
   }
@@ -129,31 +139,68 @@ Code: `src/main/autopilot/run.ts:2804-2808` · key lines: 2805, 2807
 - Почему здесь: `go` начинает продолженный Run. Раньше любое ожидание шло через ожидание перед Wave, которое всегда держит keep-awake.
 - Без него: Mac не спал бы часами до сброса Limits.
 - Требование: [Готово, когда](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#готово-когда)
-- Риски и пробелы test-ов: дальность берётся из поля `far` строки `waiting-until`, а в journal прежней версии — из её времён. На настоящем сне Mac-а не проверено, test-ы идут на своих часах.
+- Риски и пробелы test-ов: окно и дальность берутся из полей `window` и `far` строки `waiting-until`, а в journal прежней версии — из `limits-hit` и из времён. На настоящем сне Mac-а не проверено, test-ы идут на своих часах.
 
-## 8. Что сознательно не меняли
+## 8. Одна `run-stopping` на каждый Stop и Cancel
+
+Code: `src/main/autopilot/run.ts:4120-4124` · key lines: 4121, 4123
+
+```ts
+  private async noteStopping(run: Run, reason: AutopilotStopReason, wave?: { wave: number; tickets: number[]; inWork: number[] }): Promise<void> {
+    if (run.stoppingNoted) return
+    run.stoppingNoted = true
+    await this.write(run, { kind: 'run-stopping', reason, wave: wave?.wave ?? run.cycle.wave, tickets: (wave?.tickets ?? []).map(ticketNumber), inWork: (wave?.inWork ?? []).map(ticketNumber) })
+  }
+```
+
+- Что делает: пишет `run-stopping` с причиной, с которой Run закончится. Без Wave строка идёт без Ticket-ов.
+- Почему здесь: её зовут три места: Stop во время Wave, Stop между Wave-ами перед последними чтениями конца и Cancel ожидания. Поле `stoppingNoted` не даёт второй строки.
+- Без него: crash во время последних чтений (до нескольких секунд) вернул бы Run, который человек остановил или чьё ожидание отменил.
+- Требование: [Готово, когда](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#готово-когда)
+- Риски и пробелы test-ов: строку с `wave` 0 прежняя версия worfy пропускает.
+
+## 9. Stop, пока продолженный Run открывает Orchestrator
+
+Code: `src/main/autopilot/run.ts:2688-2693` · key lines: 2690, 2691
+
+```ts
+    // A Stop or the quit while the Orchestrator opened has ended the run, which had not taken it: a person gets it back.
+    // The quit closes it with every Session.
+    if (endedMeanwhile(run)) {
+      if (!this.quitting) await this.giveBackUntaken(projectId)
+      return this.state(projectId)
+    }
+```
+
+- Что делает: Run уже остановлен — Orchestrator возвращается человеку, keep-awake не берётся.
+- Почему здесь: `takeOrWait` ждёт Orchestrator, а кнопка Stop в это время уже видна.
+- Без него: Orchestrator остался бы без присмотра и без Run-а, а Mac не спал бы до выхода из worfy.
+- Требование: [Готово, когда](../issues/315-autopilot-помнит-stop-и-правки-очереди-после-перезапуска.md#готово-когда)
+- Риски и пробелы test-ов: на настоящем Orchestrator-е не проверено, test идёт на fake agent.
+
+## 10. Что сознательно не меняли
 
 - Ticket-ы, которые остановленная Wave оставила в работе, Run после Stop не возобновляет: по ADR-0051 они за человеком.
 - `src/main/agent/continuity.ts` и `src/main/agent/orchestrator.ts`: Session остановленного Run-а и так не получает «continue».
 - Ожидания бюджета, Start window и повтора turn-а идут прежним путём.
 
-## 9. Как проверено
+## 11. Как проверено
 
-- `test/contract/autopilot-faults-restart-asked.test.ts`: 30 test-ов — выход, Update, shutdown и crash. До правки 25 из 29 были красными.
-- 14 mutant-ов: на Stop, на crash без `run-suspended`, на правки очереди и на ожидание Limits — все красные. Один сначала выжил: не было
-  test-а на Run, который заканчивается сам в момент выхода. Test добавлен.
+- `test/contract/autopilot-faults-restart-asked.test.ts`: 52 test-а — выход, Update, shutdown и crash. До правки 25 из первых 29 были красными.
+- 37 mutant-ов: на Stop, на crash без `run-suspended`, на правки очереди, на ожидание Limits и на правки после review — все красные.
+  Пять сначала выжили, для каждого добавлен test.
 - Полный gate локально не запускался: полный run — в CI.
 
 ## Проверить себя
 
 ### 1. Почему одного `run-stopped` на выходе мало?
 Ответ: при crash worfy ничего не успевает записать. В journal остаётся только `run-stopping`, и закончить Run может лишь следующий старт.
-Строки: `src/main/autopilot/run.ts:2309-2319`, `src/shared/autopilot/checkpoint.ts:218-220`
+Строки: `src/main/autopilot/run.ts:2349-2360`, `src/shared/autopilot/checkpoint.ts:218-220`
 
-### 2. Что останется в очереди, если человек убрал Epic, вернул его, и worfy закрылся?
-Ответ: очередь прежняя. Вторая `queue-edited` пуста, а при чтении journal действует последняя.
-Строки: `src/main/autopilot/run.ts:1831-1834`
+### 2. Что останется в очереди, если во время Wave человек добавил Epic, тут же убрал его, и worfy закрылся?
+Ответ: очередь прежняя, без этого Epic-а. Вторая `queue-edited` пуста, а при чтении journal действует последняя.
+Строки: `src/main/autopilot/run.ts:1846-1858`
 
 ### 3. Чем восстановленное ожидание Limits отличается от ожидания бюджета?
 Ответ: оно идёт через `LimitsWait` Run-а, поэтому дальнее отпускает keep-awake и слушает Auto-continue. Ожидание бюджета держит keep-awake.
-Строки: `src/main/autopilot/run.ts:2804-2808`
+Строки: `src/main/autopilot/run.ts:2860-2865`
