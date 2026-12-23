@@ -190,6 +190,11 @@ describe('a green commit ends a red run only when what failed passed in it (worf
     expect(await read(history(commit('c3', jobs([skipped(), passed('ci-ok')])), fixed, red, green))).toMatchObject({ state: 'green' })
   })
 
+  it('a check cancelled beside the failure broke nothing: its pass is not waited for', async () => {
+    const cut = commit('c1', jobs([failed(RED_AT), cancelled('lint')]), { number: 10, title: 'Add the parser' })
+    expect(await read(history(commit('c2', jobs([passed(), skipped('lint')])), cut, green))).toMatchObject({ state: 'green' })
+  })
+
   it('a neutral check, or the same name in another workflow, is not the pass of the one that failed', async () => {
     expect(await read(history(commit('c2', jobs([{ name: 'test', conclusion: 'NEUTRAL' }, passed('ci-ok')])), red, green))).toMatchObject(RED)
     expect(await read(history(commit('c2', jobs([passed(), passed('ci-ok')], { workflow: 'Docs' })), red, green))).toMatchObject(RED)

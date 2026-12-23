@@ -629,6 +629,27 @@ describe('a PR with more threads or comments than one details query takes (worfy
     expect(rowIn(inbox).unreadThreads).toBeUndefined()
   })
 
+  it('a failed read of the rest keeps the threads the read before had: the next good one brings no old reply back as new', async () => {
+    const gh = world([approved(1, threads(52, 51))])
+    let broken = false
+    const run: PrInboxOptions['run'] = (args, ...rest) => (broken && args.some((arg) => arg.startsWith('cursor=')) ? Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')) : gh.run(args, ...rest))
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.tick()
+    const ids = rowIn(inbox).threads.map((thread) => thread.id)
+    expect(ids).toHaveLength(52)
+    broken = true
+    await inbox.refresh(API, 1)
+    warned.mockRestore()
+    expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(ids)
+    expect(rowIn(inbox)).toMatchObject({ unresolvedThreads: 1, unreadThreads: 2 })
+    // A read that went well is the whole truth: a thread gone from GitHub goes.
+    broken = false
+    gh.set([approved(1, threads(51, 51))])
+    await inbox.refresh(API, 1)
+    expect(rowIn(inbox).threads.map((thread) => thread.id)).toEqual(ids.slice(0, 51))
+  })
+
   it('below 10 % of the rate limit the rest is not asked, and the PR is not in Ready', async () => {
     const gh = world([approved(1, threads(51, 51))])
     const run: PrInboxOptions['run'] = async (args, ...rest) => {

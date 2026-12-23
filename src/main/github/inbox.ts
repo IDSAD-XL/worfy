@@ -1023,12 +1023,15 @@ export class PrInbox {
     }
     const threadPages = await follow('reviewThreads', raw.reviewThreads, (answer) => threadsSchema.parse(answer), () => true)
     const { unreadThreads: _, ...known } = pull
-    const whole: ReadPull = { ...known, threads: threadPages.flatMap((each) => each.nodes), ...unread('unreadThreads', threadPages) }
+    const threads = threadPages.flatMap((each): InboxThread[] => each.nodes)
+    // A failed call: the threads the last read had stay, else the next good one would bring them back as new replies (PrInboxNotices).
+    const before = again ? (cache.pulls.get(keyOf(pull.repo, pull.number))?.pull.threads ?? []) : []
+    const whole: ReadPull = { ...known, threads: [...threads, ...before.filter((old) => !threads.some((thread) => thread.id === old.id))], ...unread('unreadThreads', threadPages) }
     if (viewer === null) return { pull: whole, again }
-    /** The conversation with its older pages: of those only what has a say in Needs my answer. */
+    /** The conversation with its older pages: of those only what has a say in Needs my answer, which ends the reading, so one page has any. */
     const withComments = ([last, ...older]: readonly Page<InboxComment>[]): ReadPull => ({
       ...whole,
-      comments: [...older.reverse().flatMap((each) => each.nodes.filter((comment) => bearsOnAnswer(comment, viewer))), ...(last?.nodes ?? [])],
+      comments: [...older.flatMap((each) => each.nodes.filter((comment) => bearsOnAnswer(comment, viewer))), ...(last?.nodes ?? [])],
     })
     const hides = (pages: readonly Page<InboxComment>[]): boolean => mayHideMention(withComments(pages), viewer, pages.at(-1)!.nodes[0]?.createdAt ?? '')
     const commentPages = await follow('comments', raw.comments, (answer) => conversationSchema.parse(answer), hides)
