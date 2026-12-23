@@ -12,13 +12,14 @@ main скрывал (команда curl внутри JSON). Она убрана
 
 ## 2. Узкие pattern-ы с границами
 
-Code: `src/shared/masking/command-forms.ts:6-11` · key lines: 7, 9, 11
+Code: `src/shared/masking/command-forms.ts:6-12` · key lines: 7, 10, 12
 
 ```ts
 /** What opens a quoted password: a quote, escaped inside JSON or another string, not one that ends a string there. */
 const OPEN = String.raw`(?:\\|\[redacted\])?["'](?![\s;&|),\]}:"'\\])`
-/** A password, after OPEN or bare: up to its closing quote, else up to a space or a quote. */
-const PASSWORD = String.raw`(?:(?<=[^\\\]]")(?:\\.|[^"\\\n]){1,512}(?=")|(?<=[^\\\]]')[^'\n]{1,512}(?=')|(?<=[\\\]]["'])[^"'\\\n]{1,512}(?=\\["'])|[^\s'"]{1,512})`
+const USER = String.raw`[^\s:'"]{1,128}:`
+/** A password: up to the quote that closes the one before it or before its user (`"user:two words"`), else up to a space or a quote. */
+const PASSWORD = String.raw`(?!\\?["'])(?:(?<=[^\\\]]"(?:${USER})?)(?:\\.|[^"\\\n]){1,512}(?=")|(?<=[^\\\]]'(?:${USER})?)[^'\n]{1,512}(?=')|(?<=[\\\]]["'](?:${USER})?)[^"'\\\n]{1,512}(?=\\["'])|[^\s'"]{1,512})`
 /** The arguments before an option. A `;`, `&` or `|` in quotes does not end the command. */
 const ARGUMENTS = String.raw`(?:[^\n;&|"']{0,200}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')){0,6}?[^\n;&|"']{0,200}?\s`
 ```
@@ -95,7 +96,7 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
 ## 7. Как проверено
 
 - Таблица реалистичных текстов с выводом main как литералами и test-ы обеих сторон с `--repeats 9` — exit 0. 53 файла модулей — exit 0.
-- 400 000 случайных строк против main: потерь нет. 19 mutant-ов, все красные.
+- 400 000 случайных строк против main: потерь нет. 22 mutant-а, все красные.
 - `pnpm lint`, `pnpm typecheck` — exit 0. gate fast не запускался: полный run — CI. Windows не проверялась.
 
 ## Проверить себя

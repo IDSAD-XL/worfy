@@ -30,6 +30,41 @@ interface Row {
 
 const FORMS: Row[] = [
   {
+    text: 'curl -u "admin:two hunter2madeup" https://x.dev',
+    redacted: 'curl -u "admin:two hunter2madeup" https://x.dev',
+    masked: 'curl -u "admin:two hunter2madeup" https://x.dev',
+    redactedNow: 'curl -u "admin:[redacted]" https://x.dev',
+    maskedNow: 'curl -u "admin:[redacted]" https://x.dev',
+  },
+  {
+    text: 'curl -u\'admin:two hunter2madeup\' https://x.dev',
+    redacted: 'curl -u\'admin:two hunter2madeup\' https://x.dev',
+    masked: 'curl -u\'admin:two hunter2madeup\' https://x.dev',
+    redactedNow: 'curl -u\'admin:[redacted]\' https://x.dev',
+    maskedNow: 'curl -u\'admin:[redacted]\' https://x.dev',
+  },
+  {
+    text: 'curl -su "admin:a\\"b hunter2madeup" https://x.dev',
+    redacted: 'curl -su "admin:a\\"b hunter2madeup" https://x.dev',
+    masked: 'curl -su "admin:a\\"b hunter2madeup" https://x.dev',
+    redactedNow: 'curl -su "admin:[redacted]" https://x.dev',
+    maskedNow: 'curl -su "admin:[redacted]" https://x.dev',
+  },
+  {
+    text: '{"command":"curl -u \\"admin:two hunter2madeup\\" https://x.dev"}',
+    redacted: '{"command":"curl -u \\"admin:two hunter2madeup\\" https://x.dev"}',
+    masked: '{"command":"curl -u \\"admin:two hunter2madeup\\" https://x.dev"}',
+    redactedNow: '{"command":"curl -u \\"admin:[redacted]\\" https://x.dev"}',
+    maskedNow: '{"command":"curl -u \\"admin:[redacted]\\" https://x.dev"}',
+  },
+  {
+    text: '{"command":"curl -u \'admin:two hunter2madeup\' https://x.dev"}',
+    redacted: '{"command":"curl -u \'admin:two hunter2madeup\' https://x.dev"}',
+    masked: '{"command":"curl -u \'admin:two hunter2madeup\' https://x.dev"}',
+    redactedNow: '{"command":"curl -u \'admin:[redacted]\' https://x.dev"}',
+    maskedNow: '{"command":"curl -u \'admin:[redacted]\' https://x.dev"}',
+  },
+  {
     text: 'redis-cli -u redis://:hunter2madeup@cache.example.com:6379',
     redacted: 'redis-cli -u redis://:hunter2madeup@cache.example.com:6379',
     masked: 'redis-cli -u redis://:hunter2madeup@cache.example.com:6379',
@@ -443,6 +478,19 @@ describe('the forms of a secret in a command line', () => {
   it('keeps a placeholder of an earlier message out of a find', () => {
     const text = 'export DB_PASSWORD=$\'\u2039PASSWORD_1\u203a and more\''
     expect(maskText(text, { level: 'secrets' }, new PlaceholderTable()).text).toBe(text)
+  })
+
+  it('leaves the forms to Masking with Secrets off', () => {
+    for (const text of ['redis-cli -u redis://:hunter2madeup@cache.example.com:6379', 'curl -uadmin:hunter2madeup https://x.dev', "mysql -p'hunter2madeup' db"]) {
+      expect(mask(text)).not.toBe(text)
+      expect(maskText(text, { level: 'secrets', categories: { secrets: false } }, new PlaceholderTable()).text).toBe(text)
+    }
+  })
+
+  it('leaves a string of code joined after the user alone', () => {
+    const text = `run("curl -u 'admin:" + password + "' https://x.dev")`
+    expect(redactSecrets(text)).toBe(text)
+    expect(mask(text)).toBe(text)
   })
 
   it('leaves the names and values of code and of no secret alone', () => {
