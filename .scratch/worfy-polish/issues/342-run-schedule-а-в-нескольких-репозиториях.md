@@ -1,7 +1,8 @@
 # 342 — Scheduled run в Project-е из нескольких репозиториев: worktree в каждом
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T16:20Z
+Branch: worfy-polish/342
 Blocked by: —
 Source: владелец, 2026-12-23: «нужно что бы была возможность добавлять schedules по проекту с несколькими репозиториями»
 
@@ -39,12 +40,19 @@ Run работает над всем Project-ом, а не над одним в�
 
 ## Готово, когда
 
-- [ ] Contract test-ы на настоящем git, Project из двух репозиториев: worktree и ветка в каждом; занятое имя; один без сети; один без git — run-а нет, ничего не осталось.
-- [ ] Contract test-ы после run-а: оба чистые; один с правкой; один с коммитом; Remove worktree.
-- [ ] Test-ы политики: запись в любой worktree run-а разрешена; в папку run-а, в рабочую копию и в чужой worktree — нет; push из каждого доходит до владельца.
-- [ ] Перезапуск посреди run-а продолжает его; без одного worktree — Interrupted.
-- [ ] Старая запись run-а читается; test-ы Project-а с одним репозиторием не изменены.
-- [ ] Amendment-ы написаны. Mutant-ы красные.
+- [x] Contract test-ы на настоящем git, Project из двух репозиториев: worktree и ветка в каждом; занятое имя; один без сети; один без git — run-а нет, ничего не осталось.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+- [x] Contract test-ы после run-а: оба чистые; один с правкой; один с коммитом; Remove worktree.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+- [x] Test-ы политики: запись в любой worktree run-а разрешена; в папку run-а, в рабочую копию и в чужой worktree — нет; push из каждого доходит до владельца.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-several-approval.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+- [x] Перезапуск посреди run-а продолжает его; без одного worktree — Interrupted.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+- [x] Старая запись run-а читается; test-ы Project-а с одним репозиторием не изменены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/schedule-several-repositories.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-several-lines.test.ts --repeats 9` exit 0 · mac - · d810e4a4bdc3276a07343dbe9f78450d511847b7
+- [x] Amendment-ы написаны. Mutant-ы красные.
+  - evidence: commit pass · worfy-polish/342: a scheduled run works over every repository of its Project · - - · d810e4a4bdc3276a07343dbe9f78450d511847b7
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -53,3 +61,38 @@ Run работает над всем Project-ом, а не над одним в�
 - `src/shared/schedules/schedule.ts`
 - `src/main/vendors/claude/push-guard.ts`, `src/main/workflow/profile.ts` (чтение репозиториев)
 - `docs/adr/0118-schedules.md`, `docs/adr/0005-worfy-own-state-inventory.md`, `docs/adr/0098-approval-policy.md`
+
+## Итог
+
+Scheduled run в Project-е из нескольких репозиториев получает папку run-а и в ней по worktree на каждый репозиторий. Имя ветки
+одно, база, `git fetch` и offline — свои у каждого. Код — новый `src/main/schedules/repositories.ts`; `run.ts` выбирает путь: папка
+Project-а — git repository, значит всё как раньше, иначе репозитории из Profile-а.
+
+**Решения.**
+
+- **Ветку run занимает атомарно**: `git update-ref` с пустым старым значением не проходит, если ветка уже есть. Поэтому откат
+  удаляет только то, что сделал этот run, а если ветку кто-то создал в тот же миг, run берёт следующее имя.
+- **Репозиторий записан местом в Project-е** (`apps/web`), а не полным путём. Место проверяется заново при старте, при открытии
+  политики и при уборке: без ссылок по дороге, со своим `.git`. Вложенные и названные дважды репозитории — отказ до первой правки.
+- **`base` самой строки пуст.** Прежняя сборка worfy читает папку и ветку, но такой run не продолжит, а её Remove worktree отклонит
+  git: папка Project-а не репозиторий. Если прежняя сборка перепишет строку, список репозиториев в ней пропадёт, и оставшиеся
+  worktree-ы придётся убрать руками.
+- **Profile не называет репозиториев** — «Project not found» и пауза, как у папки без git. Profile не прочитался или репозиторий
+  отклонён — Error с причиной; паузу даёт только третья неудача подряд.
+- **Файлы рядом с worktree-ами** держат папку run-а. Remove worktree убирает и их, но не git repository, который появился в папке.
+- **PR** ставится на репозиторий, в котором открыт: по ветке и `origin`, потому что имя ветки у всех общее. Строка показывает первый.
+
+**Инструкции Project-а.** По документации Claude Code читает `CLAUDE.md` всех папок выше своей, git ему не нужен. Codex ищет
+корень проекта по `.git` и без него читает только свою папку. Поэтому run на Codex получает копию `AGENTS.override.md` и `AGENTS.md`
+Project-а, а без `AGENTS.md` — копию `CLAUDE.md` под этим именем. Проверка git repository у Codex — флаг команды `codex exec`; worfy
+запускает `codex app-server`, а в `thread/start` протокола 0.166.0 такого поля нет. Настоящий `codex` и `claude` не запускались.
+
+Кроме файлов из «Где в коде» изменены `src/main/agent/auto-approve/run-approval.ts` и `policy.ts`: чтение git и правила о ветках были
+рассчитаны на один репозиторий, и push из `apps/web` судился бы по основной ветке другого. В `store.ts` PR каждого репозитория
+не теряется, когда run переписывает строку. `src/main/workflow/profile.ts` менять не пришлось: берётся `readResolvedProfile`.
+
+Accept для такого Project-а по-прежнему закрыт, это ticket 343.
+
+Test-ы: `test/contract/schedule-several-repositories.test.ts`, `test/unit/schedule-several-approval.test.ts`,
+`test/unit/schedule-several-lines.test.ts`; по 10 повторов, exit 0. 43 mutant-а, все красные. Test-ы Project-а с одним репозиторием не
+менялись. gate fast не запускался: полный run делает CI. Windows здесь не проверялась.
