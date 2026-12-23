@@ -767,8 +767,9 @@ stay as they were read.
 **When the Project folder comes later.** The documents have no search of their own for a Project folder that is not there. The
 watcher of the Project's Tickets finds it, at the start or after it went away
 ([When the Harness gives no answer](#full-mode-and-silent-mode)), and then the watch of the documents is closed and made
-anew, where the mode has them. A Silent mode Project's Workflow folder is looked for in the same way, every 2 seconds. While the documents have
-not been read, the HANDOFF Node stays as it was, and the views say "could not be read" with `the folder <path> is not there`.
+anew, where the mode has them. A Silent mode Project's Workflow folder is looked for in the same way, every 2 seconds.
+While the documents have not been read, the HANDOFF Node stays as it was, and the views say "could not be read" with
+`the folder <path> is not there`.
 
 #### Windows
 
