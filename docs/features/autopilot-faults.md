@@ -200,8 +200,8 @@ the next run of the same Epic, and a `side-effects-checked` there clears it.
 **A run a person stopped does not go on.** When its journal has `run-stopping` and no end, as after a crash (or a quit of
 a build that wrote `run-suspended` there), worfy writes `run-stopped` with the reason of that line at the start
 (`user-stop`, or that of a cancelled wait), and the run shows as stopped. In Run history it ends at its last line before
-the crash (`cutAt`), not at this start. A click is lost only when the crash comes before its line: up to a second, while a
-Wave is being sent or an earlier step of the run is still under way.
+the crash (`cutAt`), not at this start. A click is lost only when the crash comes before its line: a few seconds at most, while
+a Wave is being sent, the Orchestrator's old process exits or an earlier step of the run is still under way.
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
 graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
