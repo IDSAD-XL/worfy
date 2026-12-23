@@ -1,7 +1,8 @@
 // The draft of a chat input field (worfy-polish ticket 95, src/renderer/session/drafts.ts): kept in
 // memory at once and in the window's localStorage after a delay, cut to DRAFT_LIMIT there, cleared at
 // once by a send, dropped with a Node that leaves the Layout or is archived; the Session view's field
-// (MessageInput.tsx) opens with its draft and clears it when the message goes.
+// (MessageInput.tsx) opens with its draft and clears it when the message goes. Its Masking choices (worfy-polish ticket
+// 309) are kept and dropped with it; the field with them: test/unit/masking-input-field.test.tsx.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -9,6 +10,7 @@ import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
 
 const STORED = 'worfy.draft:'
+const STORED_MASKING = 'worfy.draftMasking:'
 
 const node = (id: string, archived = false): LayoutNode => ({
   id,
@@ -148,6 +150,42 @@ describe('the drafts module', () => {
     expect(stored()).toEqual({ 'chat:p1/kept': 'chat p1 kept', 'chat:p1/unseen': 'chat p1 unseen', 'chat:p2/deleted': 'chat p2 deleted' })
     expect(drafts.readDraft(drafts.draftKey('chat', 'p1', 'deleted'))).toBe('')
     expect(drafts.readDraft(drafts.draftKey('chat', 'p1', 'archived'))).toBe('')
+  })
+
+  it('the Masking choices of a draft go with its Node, those of a field with no text yet too', async () => {
+    const drafts = await import('../../src/renderer/session/drafts')
+    const masking = { sessionId: 's', conversation: 's', levelOf: null, reveal: ['‹API_KEY_1›'] }
+    const keys = ['typed', 'empty', 'kept'].map((id) => drafts.draftKey('chat', 'p1', id))
+    const [typed, , kept] = keys as [string, string, string]
+    drafts.keepDraft(typed, 'text')
+    drafts.keepDraft(kept, 'text')
+    for (const key of keys) drafts.keepDraftMasking(key, masking)
+    drafts.flushDrafts()
+    // The storage has the choices of a draft alone.
+    expect(Object.keys(localStorage).filter((name) => name.startsWith(STORED_MASKING)).sort()).toEqual([STORED_MASKING + kept, STORED_MASKING + typed])
+    drafts.dropGoneDrafts('p1', layout(node('typed'), node('empty'), node('kept')), layout(node('kept')))
+    expect(keys.map(drafts.readDraftMasking)).toEqual([null, null, masking])
+    expect(Object.keys(localStorage).filter((name) => name.startsWith(STORED_MASKING))).toEqual([STORED_MASKING + kept])
+  })
+
+  it('a storage with no room for the Masking choices keeps no newer text without them', async () => {
+    const drafts = await import('../../src/renderer/session/drafts')
+    const key = drafts.draftKey('chat', 'p1', 'n1')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const write = Storage.prototype.setItem
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, name: string, value: string) {
+      if (name.startsWith(STORED_MASKING)) throw new Error('quota')
+      write.call(this, name, value)
+    })
+    try {
+      drafts.keepDraft(key, 'a text under a level')
+      drafts.keepDraftMasking(key, { sessionId: 's', conversation: 's', override: { level: 'allPersonal', mode: 'mask' }, levelOf: null, reveal: [] })
+      drafts.flushDrafts()
+    } finally {
+      setItem.mockRestore()
+      error.mockRestore()
+    }
+    expect({ ...localStorage }).toEqual({})
   })
 
   it("the renderer's Layout copy drops the drafts as it takes a Layout (canvas/useLayout.ts)", async () => {

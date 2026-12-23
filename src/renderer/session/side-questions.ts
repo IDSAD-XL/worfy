@@ -12,6 +12,7 @@
 // stays «Answering…» until it is dismissed; redo when a side question is asked over the link often enough to matter.
 import { create } from 'zustand'
 import { SIDE_QUESTION_ATTACHMENTS, SIDE_QUESTION_EMPTY } from '../../shared/agent/side-question'
+import type { MessageMaskingChoice } from '../../shared/ipc/agent'
 import type { EventPayload } from '../../shared/ipc/channels'
 import { failureReason } from '../../shared/ipc/channels'
 import { LINK_NO_ANSWER } from '../../shared/ipc/linked'
@@ -88,9 +89,10 @@ function ensureSideAnswers(): void {
  * Asks `question` aside and shows it under `key`. Answers once main took it or did not: why it was not asked (it is
  * shown no more, and the field gets its text back) or null. The answer comes to the question shown. A field that has
  * the next message in it by then (`fieldEmpty`) takes no text back (MessageInput.tsx): the question stays, with the
- * reason. So does one the link timed out on: it may have arrived, and its answer may still come.
+ * reason. So does one the link timed out on: it may have arrived, and its answer may still come. `masking`: the field's
+ * Masking choices for it, as a message has them (worfy-polish ticket 309).
  */
-export async function askAside(key: string, of: SideQuestionOf, question: string, files: number, fieldEmpty: () => boolean): Promise<string | null> {
+export async function askAside(key: string, of: SideQuestionOf, question: string, files: number, fieldEmpty: () => boolean, masking?: MessageMaskingChoice): Promise<string | null> {
   if (question === '') return SIDE_QUESTION_EMPTY
   if (files > 0) return SIDE_QUESTION_ATTACHMENTS
   const id = crypto.randomUUID()
@@ -102,7 +104,7 @@ export async function askAside(key: string, of: SideQuestionOf, question: string
   }
   useSideQuestions.setState(({ asked }) => ({ asked: { ...asked, [key]: [...(asked[key] ?? []), { ...of, id, question, reply: null }] } }))
   // Shown before main answers: its answer to the question may come first.
-  const result = await invoke('agent.sideQuestion', { sessionId: of.sessionId, id, question })
+  const result = await invoke('agent.sideQuestion', { sessionId: of.sessionId, id, question, ...(masking === undefined ? {} : { masking }) })
   const refused = result.ok ? result.value.refused : readableReason(failureReason('agent.sideQuestion', result.error))
   if (refused === null) return null
   if (!fieldEmpty() || (!result.ok && LINK_NO_ANSWER.test(result.error))) {

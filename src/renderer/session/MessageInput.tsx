@@ -18,7 +18,7 @@ import { MaskingSheet } from './MaskingSheet'
 import { ImageGallery } from './MessageAttachments'
 import { insertAt, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
-import { clearDraft, useDraft } from './drafts'
+import { clearDraft, readDraft, useDraft } from './drafts'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
@@ -70,7 +70,8 @@ import { useSlashMenu } from './SlashMenu'
 // Masking (composer/Masking.tsx, worfy-prompt-privacy ticket 06): a pasted text is masked in main before it is put in,
 // so the field and its draft hold placeholders, not the values; the shield stands on Send. A click on a placeholder
 // opens its menu (Send as is, Always mask), a selection offers Mask, and Preview for the model shows over the field
-// what the driver gets. The send carries the shield's level and the placeholders sent as is, then forgets them. A paste
+// what the driver gets. The send carries the shield's level and the placeholders sent as is and takes them out of the
+// field at once; they live with the draft (drafts.ts, worfy-polish ticket 309) and come back with a failed send. A paste
 // from LONG_PASTE characters opens the review sheet first (MaskingSheet.tsx, ticket 07), which puts it in or nothing.
 // Under the attachments stand the boundary hints (MaskingBoundary, ticket 09): a pasted image is not checked, and a
 // file named with `@` is read by the agent itself, without Masking.
@@ -88,6 +89,11 @@ export interface MessageInputProps {
   nodeId?: string
   /** The live Session's id; null while none runs, and the field is disabled. */
   sessionId: string | null
+  /**
+   * The Session's conversation (the SDK session id): it stays over a restart, when a resumed Session has a temporary
+   * id. The placeholders sent as is go by it (drafts.ts). Absent or null: the Session's id.
+   */
+  conversation?: string | null
   /** The Session is running a turn. */
   busy: boolean
   /** The prompts sent to this Session, oldest first. */
@@ -284,7 +290,7 @@ export function AttachmentChips({ chips, onRemove }: { chips: readonly Chip[]; o
   )
 }
 
-export function MessageInput({ nodeId, sessionId, busy, history, recipient, draft, product = false, above = null, comments = 0, onSend, onInterrupt, ref }: MessageInputProps) {
+export function MessageInput({ nodeId, sessionId, conversation = null, busy, history, recipient, draft, product = false, above = null, comments = 0, onSend, onInterrupt, ref }: MessageInputProps) {
   const [text, setText] = useDraft(draft)
   // The field's selection, as the textarea reports it: a caret when both ends meet (the slash menu follows it).
   const [caret, setCaret] = useState(0)
@@ -302,6 +308,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   const chipsNow = useRef<Chip[]>([])
   // The attachments of a message being sent: they come back as chips if it is not sent.
   const sendingCount = useRef(0)
+  // The answers of main awaited for files being attached: their chips are not there yet.
+  const attaching = useRef(0)
   const field = useRef<HTMLTextAreaElement>(null)
   const chooser = useRef<HTMLInputElement>(null)
   // A window on a Linked machine picks files with this Machine's dialog (the hidden input). The
@@ -310,7 +318,8 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   // On a read-only screen (worfy-link ticket 25) the field is off as when no Session runs, and says why.
   const readOnly = useReadOnly()
   const disabled = sessionId === null || readOnly !== null
-  const masking = useInputMasking(sessionId)
+  // A window on a Linked machine has no shield, and main there refuses a choice: it neither reads nor sends a kept one.
+  const masking = useInputMasking(sessionId, conversation ?? sessionId, pickHere ? undefined : draft, { text: text !== '', files: chips.length > 0 })
   const preview = useMaskingPreview(sessionId, text, masking)
   // The masked piece whose menu is open; it closes when the piece leaves the field.
   const [piece, setPiece] = useState<MaskedPiece | null>(null)
@@ -409,8 +418,13 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   /** Pasted or dropped files: read here, checked in main (attach-files.ts). */
   const attachFiles = async (files: readonly File[], kind: FileKind) => {
     if (sessionId === null) return
-    const { results, refused } = await attachFilesIn(files, kind, room(), sessionId, invoke)
-    took(results, refused)
+    attaching.current += 1
+    try {
+      const { results, refused } = await attachFilesIn(files, kind, room(), sessionId, invoke)
+      took(results, refused)
+    } finally {
+      attaching.current -= 1
+    }
   }
 
   const pick = () => {
@@ -419,7 +433,9 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       chooser.current?.click()
       return
     }
+    attaching.current += 1
     void invoke('agent.attachPick', { sessionId }).then((result) => {
+      attaching.current -= 1
       if (result.ok) took(result.value.results)
       else setError(result.error)
     })
@@ -444,19 +460,22 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
     if (offeredIn !== null) markField(offeredIn, 'sent')
     setSending(true)
     setError(null)
+    // Its Masking choices go with it: what the person chooses from now on is the next message's.
+    const taken = masking.take()
     setText('')
     if (draft !== undefined) clearDraft(draft)
     changeChips(() => [])
     setAt(null)
     sendingCount.current = attached.length
-    const choice = masking.choice()
-    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(choice === undefined ? {} : { masking: choice }) })
+    const failure = await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
     sendingCount.current = 0
     setSending(false)
-    // Sent: the next message goes by the Project's Masking again, nothing in it as is. Not sent: the choices stay with the text.
-    if (failure === null) masking.reset()
     if (failure !== null) {
-      // Not sent: the text and the attachments come back so nothing is lost.
+      // Not sent: the text and the attachments come back so nothing is lost, and their Masking choices with them.
+      // The text goes into the draft, also with this field gone; the files had this field alone.
+      const typed = draft === undefined ? (field.current?.value ?? '') : readDraft(draft)
+      const shown = field.current !== null
+      taken.giveBack({ text: message !== '' && typed === '', files: shown && attached.length > 0, stands: typed !== '' || (shown && chipsNow.current.length + attaching.current > 0) })
       setText((current) => (current === '' ? message : current))
       if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
       changeChips((current) => [...attached, ...current])

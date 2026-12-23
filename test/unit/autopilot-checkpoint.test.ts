@@ -42,6 +42,8 @@ describe('runCheckpoint over the fixtures', () => {
       mode: null,
       inWork: ['01', '02'],
       waiting: null,
+      stopping: null,
+      edits: { add: [], remove: [] },
       stopped: null,
       cutOff: { after: 'quit', at: '2026-11-03T10:00:20.000Z' },
       unknownSideEffects: [],
@@ -173,6 +175,8 @@ describe('runCheckpoint, line by line', () => {
         { epic: 'beta', ticket: '03', continued: 1, setAside: false },
         { epic: 'beta', ticket: '06', continued: 0, setAside: true },
       ],
+      edits: { add: [], remove: [] },
+      stopping: null,
       stopped: null,
       // Continued after the update, and killed since: no end, and no run-suspended after the run-continued.
       cutOff: { after: 'crash', at: '2026-11-04T08:00:20.000Z' },
@@ -206,6 +210,58 @@ describe('runCheckpoint, line by line', () => {
     // A wait of a shape this build does not know reads as none; the line stays.
     const odd = JSON.stringify({ ...JSON.parse(suspended) as object, wait: { kind: 'restart', until: null } })
     expect(parseJournal(`${start}${odd}\n`).events.at(-1)).toMatchObject({ kind: 'run-suspended', wait: null })
+  })
+})
+
+describe('what a person asked before the restart (worfy-polish ticket 315)', () => {
+  const start = line('alpha', { kind: 'run-started', epics: ['alpha', 'beta'] })
+  const stopping = line('alpha', { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01'], inWork: ['01'] })
+  const suspended = line('alpha', { kind: 'run-suspended', cause: 'quit', wave: 1, tickets: ['01'], wait: null })
+  const continued = line('alpha', { kind: 'run-continued', after: 'quit' })
+  const stopped = line('alpha', { kind: 'run-stopped', reason: 'user-force-stop', tickets: ['01'] })
+  const read = (...lines: string[]) => runCheckpoint(events(start + lines.join('')))
+
+  it('a Stop is asked until the Run goes on: with a run-suspended after it, and after a crash without one', () => {
+    expect(read()?.stopping).toBeNull()
+    expect(read(stopping)).toMatchObject({ stopping: 'user-stop', stopped: null, cutOff: { after: 'crash' } })
+    expect(read(stopping, suspended)).toMatchObject({ stopping: 'user-stop', stopped: null, cutOff: { after: 'quit' } })
+    // The version before went on all the same: what cuts the Run off next is not the old Stop.
+    expect(read(stopping, suspended, continued)).toMatchObject({ stopping: null, cutOff: { after: 'crash' } })
+  })
+
+  it('a run-suspended after the run-stopped, as the version before wrote it at a quit during a Force stop: the Run has ended', () => {
+    expect(read(stopped, suspended)).toMatchObject({ stopped: { reason: 'user-force-stop' }, cutOff: null, resumable: ['01'] })
+    expect(read(stopped, suspended, continued)).toMatchObject({ stopped: null, cutOff: { after: 'crash' } })
+  })
+
+  it('the changes of the queue that wait: the last line says them all, until the queue changes; a continuation alone makes none', () => {
+    const edited = (add: string[], remove: string[]) => line('alpha', { kind: 'queue-edited', add, remove })
+    expect(read(edited(['gamma'], []), edited(['gamma'], ['beta']), suspended, continued)).toMatchObject({ epics: ['alpha', 'beta'], edits: { add: ['gamma'], remove: ['beta'] } })
+    expect(read(edited(['gamma'], []), edited([], []))?.edits).toEqual({ add: [], remove: [] })
+    expect(read(edited([], ['beta']), line('alpha', { kind: 'queue-changed', removed: ['beta'] }))).toMatchObject({ epics: ['alpha'], edits: { add: [], remove: [] } })
+  })
+
+  it('the next Epic began: an edit from before it is over, though the build that went on did not know its line', () => {
+    const edited = line('alpha', { kind: 'queue-edited', add: [], remove: ['beta'] })
+    const moved = line('alpha', { kind: 'epic-finished', outcome: 'done' }) + line('beta', { kind: 'epic-started', index: 2, of: 2 })
+    expect(read(edited, suspended, continued, moved)).toMatchObject({ epic: 'beta', epics: ['alpha', 'beta'], edits: { add: [], remove: [] } })
+  })
+
+  it('the window of a wait for the Limits, as its waiting-until names it', () => {
+    expect(read(line('alpha', { kind: 'waiting-until', until: '2026-11-04T09:00:00.000Z', window: 'seven_day' }))?.waiting).toMatchObject({ window: 'seven_day' })
+  })
+
+  it('a far wait for the Limits: by its line, and by its times in a journal of the version before', () => {
+    const raw = (at: string, fields: Record<string, unknown>) => `${JSON.stringify({ at, run: QUEUE_RUN, project: 'worfy-1a2b3c4d', epic: 'alpha', ...fields })}\n`
+    const hit = raw('2026-11-04T08:00:00.000Z', { kind: 'limits-hit', window: 'seven_day', resetsAt: null })
+    const until = (at: string, far?: true, said = '2026-11-04T08:00:00.000Z') => hit + raw(said, { kind: 'waiting-until', until: at, ...(far === undefined ? {} : { far }) })
+    expect(read(until('2026-11-05T08:00:00.000Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T08:00:00.000Z' })
+    expect(read(until('2026-11-05T08:00:00.001Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T08:00:00.001Z', far: true })
+    expect(read(until('2026-11-04T20:00:00.000Z', true), suspended, continued)?.waiting).toEqual({ kind: 'limits', until: '2026-11-04T20:00:00.000Z', far: true })
+    // Still used up after the wait, it waits once more: the time counts from that line, not from the refusal hours before.
+    expect(read(until('2026-11-05T09:00:00.000Z', undefined, '2026-11-04T18:00:00.000Z'))?.waiting).toEqual({ kind: 'limits', until: '2026-11-05T09:00:00.000Z' })
+    // Only the Limits' wait can be far: the wait for the Start window is not given up.
+    expect(read(hit, line('alpha', { kind: 'start-window', reason: 'outside', until: '2026-11-09T08:00:00.000Z', text: 'x' }), line('alpha', { kind: 'waiting-until', until: '2026-11-09T08:00:00.000Z' }))?.waiting).toEqual({ kind: 'start-window', until: '2026-11-09T08:00:00.000Z' })
   })
 })
 

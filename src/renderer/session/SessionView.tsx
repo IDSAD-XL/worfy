@@ -359,7 +359,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     const aside = sideQuestionIn(outgoing.text)
     if (aside !== null) {
       const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
-      return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty)
+      return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty, outgoing.masking)
     }
     // Without comments the message goes at once, with no wait for main (a command too).
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
@@ -458,7 +458,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
         </p>
       ) : null}
-      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
+      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} conversation={claudeSessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
     </MoveToBackgroundContext.Provider>
   )

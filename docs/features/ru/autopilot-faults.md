@@ -130,7 +130,10 @@ Run, который остановился до своей первой Wave, н
    ждёт background task-и своего Orchestrator-а, пишет `tasks-killed` с task-ами, живыми в этот момент, и отпускает
    keep-awake: эти task-и заканчиваются вместе с остановкой turn-ов.
 4. Каждый приостановленный run пишет `run-suspended` с причиной (`quit`, `update` или `shutdown`), своей Wave, Ticket-ами
-   Wave, которые ещё в работе, и открытым ожиданием с временем его конца. `run-stopped` с `app-quit` больше не пишется;
+   Wave, которые ещё в работе, и открытым ожиданием с временем его конца. Run, который остановил человек, не
+   приостанавливается: **Stop autopilot**, чей run ещё ждал turn или task-и, и незаконченный Force stop кончаются здесь
+   своим `run-stopped` (`user-stop`; `user-force-stop` с Ticket-ами Wave), как и run, чьё ожидание человек отменил
+   (`limits-timeout`, `turn-error`), и после старта run дальше не идёт. `run-stopped` с `app-quit` больше не пишется;
    причина остаётся для journal-ов старых сборок.
 
 Выключение системы пропускает ожидание и остановку turn-ов: run приостанавливается и записывается сразу, с причиной
@@ -145,12 +148,15 @@ run-е, читается обратно только из его строк (`sr
 
 - очередь Epic-ов и Epic, на котором run, названные Ticket-ы, Run mode, Vendor и Auto-approval;
 - номер Wave и её Ticket-ы, которые ещё в работе;
-- ожидание, в котором run (Limits, Start window, бюджет или повтор), с временем его конца;
+- изменения очереди, которые ждали конца Wave (`queue-edited`);
+- ожидание, в котором run (Limits, Start window, бюджет или повтор), с временем его конца, и то, ждёт ли run Limits дольше
+  24 часов, что держит только Auto-continue;
+- просил ли человек run остановиться (`run-stopping`);
 - счёт повторов и продолжений застрявших Ticket-ов;
 - как run закончился, и Ticket-ы, которые возьмёт следующий run Epic-а (`resumable`).
 
-Run **оборван** (cut off), когда последняя строка его journal-а — `run-suspended` или когда в нём вовсе нет `run-stopped`,
-как после убитого приложения. Оборванный run не оставляет ничего `resumable`, пока его не продолжили или не отбросили.
+Run **оборван** (cut off), когда в его journal-е нет `run-stopped`: последняя строка — `run-suspended` или приложение убили.
+Оборванный run не оставляет ничего `resumable`, пока его не продолжили или не отбросили.
 
 Две строки journal-а — для run-а, который прерывает перезапуск приложения. `run-suspended` (`cause`: `quit`, `update` или
 `shutdown`) называет Wave, её Ticket-ы в работе и открытое ожидание с временем его конца. `run-continued` (`after`: одна
@@ -171,13 +177,26 @@ Ticket-ы становятся `resumable`, как после Force stop, кро
 
 #### После перезапуска приложения
 
-Когда worfy стартует, самый новый оборванный run каждого Project-а идёт дальше сам, под тем же id и в том же journal-е:
+**Run, который остановил человек, дальше не идёт.** Когда в journal-е есть `run-stopping` и нет конца, как после падения
+(или после выхода сборки, которая писала здесь `run-suspended`), worfy при старте пишет `run-stopped` с причиной этой
+строки (`user-stop` или причина отменённого ожидания), и run виден как остановленный. В Run history он кончается на
+последней строке до падения (`cutAt`), а не на этом старте. Клик теряется, только если падение пришло раньше его строки:
+это до нескольких секунд, пока отправляется Wave, выходит старый процесс Orchestrator-а или идёт прежний шаг run-а.
+Правило часа и пауза Project-а (ниже) на него не влияют, решать ничего не нужно. Как после любого
+graceful Stop, Ticket-ы, оставшиеся в работе, ведёт человек, и ни одна Wave не уходит, пока человек не запустит run. Если
+строку не удалось записать, run остаётся оборванным с ошибкой рядом с Resume и Discard, и следующий старт приложения
+пробует снова.
+
+Когда worfy стартует, любой другой самый новый оборванный run Project-а идёт дальше сам, под тем же id и в том же journal-е:
 
 1. Run пишет `run-continued` с `after`: причиной своего `run-suspended` или `crash`, когда в journal-е нет ни
    `run-suspended`, ни `run-stopped`. Он сохраняет свой Epic, очередь, названные Ticket-ы, Run mode и счёт продолжений
-   застрявших Ticket-ов.
+   застрявших Ticket-ов. Изменения очереди, которые ждали конца оборванной Wave, вносятся сейчас (`queue-changed`).
+   Добавленный человеком Epic, которого в Project-е больше нет, в очередь не попадает, и об этом говорит сообщение run-а.
 2. Ожидание, открытое в момент обрыва (Limits, Start window, бюджет или повтор), идёт до своего времени конца. До этого
-   Wave не уходит; затем run идёт дальше с `resumed`, как после любого ожидания.
+   Wave не уходит; затем run идёт дальше с `resumed`, как после любого ожидания. Ожидание Limits продолжается целиком:
+   отсчёт и его Cancel, отпущенный keep-awake, пока до сброса больше 24 часов, и остановка с `limits-timeout`, если
+   Auto-continue выключили, в том числе пока worfy был закрыт. **Stop autopilot** кончает его сразу.
 3. Иначе следующая Wave уходит сразу, так, как уходит каждая Wave после первой в run-е: в новую session Orchestrator-а,
    которая сначала читает brief Wave (`wave-brief`), если Harness это умеет и Orchestrator свободен; со старым Harness —
    в Session Orchestrator-а как есть. Команда оборванной Wave снова не уходит. Её Ticket-ы, которые ещё в работе, идут в
@@ -392,6 +411,7 @@ Orchestrator-у шаблон «Process gate queue», один раз за run. �
 | `test/unit/update-quit.test.ts` | Restart now у Update выходит через координатор с причиной `update`, а не собственным выходом Electron. |
 | `test/e2e/autopilot-quit.spec.ts` | Выход в собранном приложении, пока у `git push` Wave нет результата: окно Quitting worfy называет команду с оставшимся временем, Quit now выходит сразу, и journal кончается `run-suspended`. Сохраняет окно в светлой и тёмной теме в `test-results/e2e/snapshots/04-quitting-worfy/`. |
 | `test/contract/autopilot-faults-restart.test.ts` | Run, продолженный после перезапуска приложения: выход посреди Wave и падение (тот же id и journal, `run-continued`, одна новая Wave с возобновлёнными оборванными Ticket-ами, оборванная Wave снова не отправлена); выход во время ожидания Limits (ожидание идёт до своего времени конца, до него ничего не уходит); третий старт за час (`cut off by restart`, старт отклонён, Resume); Discard (`run-stopped` `discarded`, и следующий run берёт Ticket-ы с собой); implementer, оборванный в `gh pr merge` (его Ticket удержан вне Wave); implementer, оборванный в `git push` (`unknown-side-effects` с Ticket-ом и командой, метка в состоянии, Force stop, который оставляет его вне `resumable`, и Checked, include, который возвращает его); Checked, include, пока продолженный run идёт (следующая Wave берёт Ticket как возобновлённый). |
+| `test/contract/autopilot-faults-restart-asked.test.ts` | То, о чём человек попросил run, переживает перезапуск: Stop и Force stop, которые обогнали выход, Update, выключение системы или падение (один `run-stopped` со своей причиной, новой Wave нет, Orchestrator-у ничего не ушло), новый run того же Epic-а не задет; Add to queue и Remove from queue во время Wave, взятое назад изменение, изменение с пропавшим Epic-ом; дальнее ожидание Limits с keep-awake и выключенным Auto-continue. |
 | `test/unit/autopilot-restart.test.ts` | Правило часа и его cap, первое состояние продолженного run-а, строка `cut off by restart · 14:05` и какие Ticket-ы удерживает транскрипт, каждый с вызовами, которые его держат. |
 | `test/unit/autopilot-cut-off-line.test.tsx` | Строка run-а, оборванного по правилу часа: Resume и Discard, toast, неактивная кнопка Autopilot и нет кнопок с доступом Read only на Linked machine. |
 | `test/e2e/autopilot-faults.spec.ts` | Fault scenario-и в собранном приложении: приложение убито SIGKILL посреди Wave и запущено снова (тот же run идёт дальше с `run-continued` после `crash` и одной новой командой Wave, 01 возобновлён и 02); то же убийство, пока implementer 01 выполняет `gh pr merge 41 --squash` без результата (run идёт дальше только с 02, в journal-е есть `unknown-side-effects`, у 01 метка с вызовом в tooltip-е и toast, а «Checked, include» пишет `side-effects-checked` и снимает метку); run, оборванный в третий раз за час (строка с Resume и Discard, ничего не отправлено, Resume продолжает его; сохраняет строку в светлой и тёмной теме в `test-results/e2e/snapshots/autopilot-cut-off-by-restart/`); GitHub недоступен весь run (обе Wave-ы проходят, `gh` только читали). |

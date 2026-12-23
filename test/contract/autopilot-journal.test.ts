@@ -83,6 +83,7 @@ const appended: JournalEventFields[] = [
   { kind: 'ticket-set-aside', ticket: '02', cause: 'no-progress', attempts: 2 },
   { kind: 'wave-finished', wave: 1, tickets: ['01', '02'] },
   { kind: 'queue-changed', added: ['worfy-retry'] },
+  { kind: 'queue-edited', add: [], remove: ['worfy-retry'] },
   { kind: 'epic-finished', outcome: 'done' },
   { kind: 'epic-started', index: 2, of: 2 },
   { kind: 'start-window', reason: 'outside', until: '2026-10-06T20:00:00.000Z', text: 'Outside the start window 23:00–07:00: Autopilot continues at 23:00' },

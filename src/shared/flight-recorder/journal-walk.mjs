@@ -19,6 +19,7 @@ export const JOURNAL_KINDS = [
   'ticket-set-aside',
   'wave-finished',
   'queue-changed',
+  'queue-edited',
   'epic-finished',
   'epic-started',
   'start-window',
@@ -92,7 +93,10 @@ export function parseJournal(text) {
       parsed.badFields++
       continue
     }
-    parsed.events.push({ ...event, at })
+    // A Run a person stopped and a crash cut off gets its run-stopped at the next start of the app, maybe days later:
+    // it ended at `cutAt`, the line before (worfy-polish ticket 315).
+    const cut = event.kind === 'run-stopped' ? time(event.cutAt) : null
+    parsed.events.push({ ...event, at: cut === null || cut > at ? at : cut })
   }
   return parsed
 }

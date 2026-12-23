@@ -653,6 +653,24 @@ describe('from-journal: a Run continued after a restart (worfy-continuity ticket
   })
 })
 
+describe('from-journal: a Run a person stopped and a crash cut off (worfy-polish ticket 315)', () => {
+  const lines = [started(), wave('10:05', 1, ['01']), tasks('10:06', 'implementer 01'), line('10:10', 'limits-hit', { window: 'five_hour', resetsAt: T('12:00') }), line('10:10', 'waiting-until', { until: T('12:01') }), line('10:20', 'run-stopping', { reason: 'user-stop', wave: 1, tickets: ['01'], inWork: ['01'] })]
+
+  it('ends at the line before the crash, with its Wave and its Waits, not when worfy started again', () => {
+    const facts = read(...lines, stopped('18:00', 'user-stop', { cutAt: T('10:20') }))
+    expect(facts.run).toMatchObject({ reason: 'user-stop', stoppedAt: T('10:20'), lastSeenAt: T('10:20') })
+    expect(facts.waves).toMatchObject([{ finishedAt: null, lastSeenAt: T('10:20') }])
+    expect(facts.waits.map(({ cause, end }) => [cause, end])).toEqual([
+      ['background-tasks', T('10:20')],
+      ['limits', T('10:20')],
+    ])
+  })
+
+  it('a cutAt that is no time, or is later than its line, changes nothing', () => {
+    for (const cutAt of ['Friday', T('19:00'), undefined]) expect(read(...lines, stopped('18:00', 'user-stop', { cutAt })).run).toMatchObject({ stoppedAt: T('18:00') })
+  })
+})
+
 describe('from-journal: a Run that waits for its Orchestrator (worfy-autopilot-queue ticket 18)', () => {
   const busy =(hhmm: string, turn: boolean, queued: number, ...descriptions: string[]) =>
     line(hhmm, 'orchestrator-busy', { turn, queued, tasks: descriptions.map((description, index) => ({ id: `t${index}`, type: 'local_bash', description })) })

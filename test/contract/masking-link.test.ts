@@ -96,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   removeTestTree(root)
   sentToSession.length = 0
+  askedAside.length = 0
 })
 
 afterAll(() => {
@@ -118,6 +119,8 @@ interface Answers {
 
 /** The messages the stand-in Session was given, with the input field's Masking choices (ticket 06). */
 const sentToSession: { text: string; choice: unknown }[] = []
+/** The side questions it was asked, with those choices (worfy-polish ticket 309). */
+const askedAside: { question: string; choice: unknown }[] = []
 
 /**
  * A Session registry that starts nothing: its one Session is SESSION, and its sink is the agent handlers'. Its input
@@ -132,7 +135,10 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     id: SESSION.id,
     cwd: '',
     openRequests: () => answers.requests,
-    askAside: () => ({ reply: answers.side }),
+    askAside: (question: string, choice: unknown) => {
+      askedAside.push({ question, choice })
+      return { reply: answers.side }
+    },
     mcp: async () => answers.servers,
     mcpAction: async (name: string) => answers.act([name]),
     mcpAllowAll: async (names: readonly string[]) => answers.act(names),
@@ -876,6 +882,23 @@ describe('the input field of worfy-prompt-privacy ticket 06', () => {
     // A Linked machine's message without choices goes as before.
     expect((await b.linked('agent.send', { sessionId: SESSION.id, text: 'hello' })).ok).toBe(true)
     expect(sentToSession[1]).toEqual({ text: 'hello', choice: {} })
+  })
+
+  it.each([
+    ['Send as is', () => ({ reveal: [keyPlaceholder] })],
+    ['a level', () => ({ override: { level: 'off', mode: 'mask' }, reveal: [] })],
+  ])('takes %s of a side question from a window of this Machine, and refuses it to a Linked machine (worfy-polish ticket 309)', async (_name, choice) => {
+    const masking = choice()
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const aside = { sessionId: SESSION.id, id: 'q1', question: `what is ${keyPlaceholder}`, masking }
+    expect(await b.window('agent.sideQuestion', aside)).toEqual({ ok: true, value: { refused: null } })
+    expect(askedAside).toEqual([{ question: aside.question, choice: masking }])
+    expect(await b.linked('agent.sideQuestion', aside)).toEqual({ ok: false, error: expect.stringContaining(MASKING_STAYS_HERE) })
+    expect(askedAside).toHaveLength(1)
+    // Its question without choices is asked as before.
+    expect(await b.linked('agent.sideQuestion', { sessionId: SESSION.id, id: 'q2', question: 'which port?' })).toEqual({ ok: true, value: { refused: null } })
+    expect(askedAside[1]).toEqual({ question: 'which port?', choice: undefined })
   })
 })
 

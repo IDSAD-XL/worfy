@@ -724,6 +724,7 @@ describe('an Autopilot run on the fake agent', () => {
     expect(messages(h.calls)).toEqual([])
     expect(await h.kinds()).toEqual([
       ['run-started', null],
+      ['run-stopping', 0],
       ['run-stopped', 'user-stop'],
     ])
     expect(h.power).toEqual(['start', 'stop'])
