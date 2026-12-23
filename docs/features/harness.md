@@ -538,8 +538,9 @@ Guards and the gate do not hold in this Session.
 [Open Health]  [Copy details]
 ```
 
-"Open Health" opens Settings → Health. "Copy details" copies the error, the Claude Code version, the Session's folder,
-the copy's folder and the plugins Claude Code loaded. A `hooks/hooks.json` that is not JSON gives such an error: then
+"Open Health" opens Settings → Health. That is the Health of this Machine, so in a window on a Linked machine the line
+"Open Health check on <name>" stands in its place and names the Machine of the Session. "Copy details" copies the error,
+the Claude Code version, the Session's folder, the copy's folder and the plugins Claude Code loaded. A `hooks/hooks.json` that is not JSON gives such an error: then
 no hook of the plugin runs. With the old Harness a Session gets no copy, and only an error of a plugin `worfy` counts.
 Claude Code reports nothing at the start for a hook script that is missing, which only fails when it runs, nor for an
 `engines` field in the manifest, which it ignores. Before Autopilot starts on Claude Code, worfy also asks Claude Code
