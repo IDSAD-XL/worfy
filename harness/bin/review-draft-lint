@@ -34,8 +34,8 @@
 // request, without them (absent or null). label: needs code change, needs answer, FYI, resolved by push. state:
 // draft, sent, discarded; error — why the last send failed, or null; edited — true once the person changed the body
 // (bin/pr-reply-draft keeps such a reply when the skill runs again); sentBody — the text worfy posted, while GitHub did
-// not confirm it or when it is not the body, or null. Only the bodies of the items in `draft` are
-// checked: a sent reply is published, a discarded one never will be. The same rules as a review, a finding named
+// not confirm it or when it is not the body, or null. Only the bodies of the items in `draft` are checked: a sent
+// reply is published, a discarded one never will be. The same rules as a review, a finding named
 // `items[<i>]`, an empty body is one, and one length for every reply: the largest max_chars of --rules, or of the
 // template's lint.json (skills/human-review-setup/template/) without it. A file of the wrong shape — exit 2. `--reply -`
 // reads the draft from stdin: bin/pr-reply-draft checks the new replies that way before it writes them.

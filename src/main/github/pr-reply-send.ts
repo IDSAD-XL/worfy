@@ -4,15 +4,16 @@
 // - Drafts: skill pr-reply writes them through harness/bin/pr-reply-draft into
 //   `<Profile folder>/state/pr-inbox/drafts/<owner>-<name>-<N>.json`, on this machine only. Main reads that file, and
 //   writes into it only the user's text of a reply (`edited: true`), a discard, the reason a Send failed (`error`),
-//   the text a Send posts (`sentBody`) and the mark of a sent reply (`state: "sent"`, `sentUrl`). A write goes through a temporary file beside it and a
-//   rename, and only when the file is still what was read: a Session that wrote new drafts meanwhile is not
-//   overwritten. One change of a file at a time, in this process.
+//   the text a Send posts (`sentBody`) and the mark of a sent reply (`state: "sent"`, `sentUrl`). A write goes
+//   through a temporary file beside it and a rename, and only when the file is still what was read: a Session that
+//   wrote new drafts meanwhile is not overwritten. One change of a file at a time, in this process.
 // - Send of one reply, in this order: the text the user sees in the field is saved into the file; the file is read
 //   again and its text taken as it is; `review-draft-lint --reply` checks that text (traces of the workflow, AI
 //   authorship, personal data, length) — a finding, or a lint that could not run, and nothing is posted; the
 //   Project's account is the one the Profile names (`github.account`) — none named, and nothing is posted; a reply in
 //   a review thread goes only under the thread's first comment, as GitHub has it; the reply is marked "in flight" in
-//   the file (`error`), with the text that goes (`sentBody`); then one POST, with GH_TOKEN of that account, whose body is the text, without a byte added:
+//   the file (`error`), with the text that goes (`sentBody`); then one POST, with GH_TOKEN of
+//   that account, whose body is the text, without a byte added:
 //   - a reply in a review thread: `POST repos/{o}/{r}/pulls/{n}/comments/{replyTo}/replies`;
 //   - a reply in the conversation: `POST repos/{o}/{r}/issues/{n}/comments`.
 //   A failure of GitHub or the network leaves the reply a draft with the reason; it is never retried by itself. Only a
@@ -43,7 +44,10 @@ const FOLDER_TTL_MS = 30_000
 const LOOK_BACK = 100
 
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/u
-/** The fields of a reply the lint gets (harness/bin/review-draft-lint, `--reply`); it refuses one it does not know, so `sentBody`, which a Harness of before does not, stays here. */
+/**
+ * The fields of a reply the lint gets (harness/bin/review-draft-lint, `--reply`). It refuses one it does not know, and an
+ * older Harness on the machine does not know `sentBody`: that one is not handed over, and is no text it checks.
+ */
 const ITEM_FIELDS = ['kind', 'threadId', 'replyTo', 'label', 'body', 'fixPlan', 'state', 'sentUrl', 'error', 'edited'] as const
 
 /** The draft file of the PR `repo`#`pr` in the Profile folder `profileDir`. */
@@ -358,7 +362,7 @@ export class PrReplySender {
         const posted = same ?? earlier
         if (posted != null) {
           const url = posted.url ?? null
-          const marked = await this.markSent(context, ref, body, url, earlier == null ? null : item.sentBody)
+          const marked = await this.markSent(context, ref, body, url, earlier != null)
           if (earlier != null) return result('already-sent', marked === null ? EARLIER_TEXT : `${EARLIER_TEXT}. ${marked}`, url)
           return result('already-sent', marked ?? 'It was on GitHub already: marked sent, not posted again', url)
         }
@@ -434,9 +438,9 @@ export class PrReplySender {
 
   /**
    * Marks the reply sent; null when it is, else why the file could not say so (the reply is on GitHub either way).
-   * `earlier`: the text GitHub has when it is not `body`; it stays in the file as `sentBody`.
+   * `earlier`: GitHub has the text of the earlier Send, not `body`; it stays in the file as `sentBody`.
    */
-  private async markSent(context: SendContext, ref: PrReplyRef, body: string, url: string | null, earlier: string | null = null): Promise<string | null> {
+  private async markSent(context: SendContext, ref: PrReplyRef, body: string, url: string | null, earlier = false): Promise<string | null> {
     try {
       await this.update(context, (raw) => {
         // A Session that rewrote the drafts meanwhile may have moved the reply: found again by its thread and text.
@@ -444,8 +448,7 @@ export class PrReplySender {
         item.state = 'sent'
         item.sentUrl = url
         item.error = null
-        if (earlier === null) delete item.sentBody
-        else item.sentBody = earlier
+        if (!earlier) delete item.sentBody
         return true
       })
       return null
