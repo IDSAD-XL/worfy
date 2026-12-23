@@ -20,7 +20,8 @@
 //      Project's folder is not there (moved, deleted, or on a disk that is not connected), bin/profile cannot
 //      answer, and the Profile is the only one the gate registry has for the path (missing-folder.ts,
 //      worfy-polish ticket 313): none or several is a refusal. The removal goes on only with what the dialog
-//      showed (RemovalConfirmed): a folder that came back or went since then is a refusal too;
+//      showed (RemovalConfirmed): when the folder came back or went, or the Profile or its paths are others
+//      by then, that is a refusal too; step 4 asks all of this once more, as closing the Sessions takes a while;
 //   2. a default Workflow folder that holds files or commits is refused here, before anything closes;
 //   3. the Orchestrators of the Project and of every other listed Project inside its folder that shares
 //      its Profile (one whose Profile cannot be told counts as sharing it) stop and stay closed, and every
@@ -150,7 +151,11 @@ const LIST_ONLY = '"Remove from list" takes it out of worfy\'s list only.'
 async function missingProfileDir(deps: Pick<ProjectRemovalDeps, 'harnessHome' | 'gateEntries'>, path: string): Promise<string> {
   const entries = await deps.gateEntries()
   if (entries === null) throw new Error(`The folder ${path} is not there, and the gate registry of this Machine, which would tell its Profile, is missing or cannot be read. Nothing was removed. ${LIST_ONLY}`)
-  const [profile, ...others] = profilesOfPath(entries, path)
+  const names = profilesOfPath(entries, path)
+  const [profile, ...others] = names.filter((name) => name !== null)
+  if (names.includes(null)) {
+    throw new Error(`The folder ${path} is not there, and an entry of the gate registry of this Machine for this path names no Profile, so worfy cannot tell which one is this Project's. Nothing was removed. Name the Profile in that entry of gate/config.json of the Harness, or take the entry out, then try again. ${LIST_ONLY}`)
+  }
   if (profile === undefined) {
     throw new Error(`The folder ${path} is not there, and no Profile in the gate registry of this Machine has this path. Nothing was removed. If the folder is on a disk that is not connected, connect it and try again. ${LIST_ONLY}`)
   }
@@ -302,12 +307,15 @@ async function closeInside(deps: ProjectRemovalDeps, project: ListedProject, oth
 
 const ASK_AGAIN = 'Nothing was removed. Close this dialog and choose "Remove project…" again to see what it removes now.'
 
-/** The refusal of a folder that came back, or went, since the person was asked. */
-const folderChanged = (path: string, missing: boolean): RemoveProjectResult => ({
-  status: 'refused',
-  reason: `The folder ${path} ${missing ? 'is not there any more' : 'is there again'}: this changed after the dialog was opened. ${ASK_AGAIN}`,
-  workflowFolder: null,
-})
+/** Why the removal `now` is not the one the person `confirmed`; null when it is. `path`: the Project's folder. */
+function changedSince(confirmed: RemovalConfirmed, now: RemovalPreview, path: string): string | null {
+  if (now.status === 'refused') return now.reason
+  if (now.folderMissing !== confirmed.folderMissing) return `The folder ${path} ${now.folderMissing ? 'is not there any more' : 'is there again'}: this changed after the dialog was opened. ${ASK_AGAIN}`
+  if (now.profile !== confirmed.profile) return `The Project has the Profile ${now.profile} now, and the dialog showed ${confirmed.profile}. ${ASK_AGAIN}`
+  const listed = (paths: readonly string[]): string => [...paths].sort().join(', ')
+  if (listed(now.paths) !== listed(confirmed.paths)) return `The gate registry has the Profile ${now.profile} for ${listed(now.paths)} now, and the dialog showed ${listed(confirmed.paths)}. ${ASK_AGAIN}`
+  return null
+}
 
 /**
  * Removes the Project `id` from the Harness, then from the list (see the top of this file), if what would be removed is
@@ -332,17 +340,16 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
   } catch (error) {
     return { status: 'refused', reason: messageOf(error), workflowFolder: null }
   }
-  if (preview.folderMissing !== confirmed.folderMissing) return folderChanged(project.path, preview.folderMissing)
-  if (preview.profile !== confirmed.profile) {
-    return { status: 'refused', reason: `The Project has the Profile ${preview.profile} now, and the dialog showed ${confirmed.profile}. ${ASK_AGAIN}`, workflowFolder: null }
-  }
+  const changed = changedSince(confirmed, preview, project.path)
+  if (changed !== null) return { status: 'refused', reason: changed, workflowFolder: null }
   const release = deps.stopOrchestrators([project.id, ...others.map((other) => other.id)])
   let watchAgain: () => Promise<void> = () => Promise.resolve()
   try {
     await closeInside(deps, project, others)
     watchAgain = await deps.holdWatches([project, ...others])
-    // Closing the Sessions takes a while: a disk may have been connected, or disconnected, meanwhile.
-    if (folderMissing(project.path) !== preview.folderMissing) return folderChanged(project.path, !preview.folderMissing)
+    // Closing the Sessions takes a while: a disk may have come or gone meanwhile, or the registry been changed.
+    const changedMeanwhile = changedSince(confirmed, await removalPreview(deps, id), project.path)
+    if (changedMeanwhile !== null) return { status: 'refused', reason: changedMeanwhile, workflowFolder: null }
     let run: ScriptRun
     try {
       run = await deps.connect(['--remove', preview.profile], '')

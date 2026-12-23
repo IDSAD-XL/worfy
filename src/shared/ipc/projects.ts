@@ -151,8 +151,8 @@ export const removalPreviewSchema = z.discriminatedUnion('status', [
 ])
 export type RemovalPreview = z.output<typeof removalPreviewSchema>
 
-/** What the dialog showed when the person said yes. Main removes only that: when either has changed, it refuses. */
-const removalConfirmedSchema = z.object({ profile: z.string().min(1), folderMissing: z.boolean() })
+/** What the dialog showed when the person said yes (`paths`: of the gate registry entries). Main removes only that: when any of it has changed, it refuses. */
+const removalConfirmedSchema = z.strictObject({ profile: z.string().min(1), folderMissing: z.boolean(), paths: z.array(z.string().min(1)).min(1) })
 export type RemovalConfirmed = z.output<typeof removalConfirmedSchema>
 
 export const projectsRemovalPreview = invokeChannel('projects.removal.preview', projectId, removalPreviewSchema, 'local')

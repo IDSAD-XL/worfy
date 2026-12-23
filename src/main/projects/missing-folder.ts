@@ -62,12 +62,14 @@ export function placeOf(path: string): string {
 /**
  * The Profiles the gate registry gives the folder `path`; the caller goes on only with exactly one. As bin/profile does:
  * the entry nearest to the folder, of the folder itself or above it; without one, the Profile over several repositories
- * whose common folder this is. A lone repository inside the folder is a Project of its own, not this one.
+ * whose common folder this is. A lone repository inside the folder is a Project of its own, not this one. An entry that
+ * names no Profile counts too, as null: the nearest one leaves the folder without a Profile, and one inside the folder
+ * keeps it from being the common folder of the others.
  */
-export function profilesOfPath(entries: readonly GateEntry[], path: string): string[] {
+export function profilesOfPath(entries: readonly GateEntry[], path: string): (string | null)[] {
   const root = placeOf(path).normalize('NFC')
-  const owned = entries.flatMap(({ match, profile }) => (typeof profile === 'string' && profile !== '' ? [{ at: placeOf(match).normalize('NFC'), profile }] : []))
-  const names = (some: typeof owned): string[] => [...new Set(some.map(({ profile }) => profile))]
+  const owned = entries.map(({ match, profile }) => ({ at: placeOf(match).normalize('NFC'), profile: typeof profile === 'string' && profile !== '' ? profile : null }))
+  const names = (some: typeof owned): (string | null)[] => [...new Set(some.map(({ profile }) => profile))]
 
   const covering = owned.filter(({ at }) => isInsidePath(root, at))
   if (covering.length > 0) {
@@ -76,8 +78,8 @@ export function profilesOfPath(entries: readonly GateEntry[], path: string): str
   }
 
   const inside = names(owned.filter(({ at }) => isInsidePath(at, root)))
-  // Repositories of several Profiles in it: none of them has the folder itself.
-  if (inside.length !== 1) return []
+  // Repositories of several Profiles in it, or of none: no Profile has the folder itself.
+  if (inside.length !== 1 || inside[0] === null) return []
   const places = owned.filter(({ profile }) => profile === inside[0]).map(({ at }) => at)
   if (places.some((at) => !isInsidePath(at, root))) return []
   const common = places.reduce((folder, at) => {

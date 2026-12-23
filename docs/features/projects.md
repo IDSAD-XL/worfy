@@ -576,10 +576,13 @@ its Orchestrator runs on, and neither the dialog nor the notice names it. qmd co
   that held the missing one ignores it (always on Windows). The dialog says that the folder is not there and that a disk that
   is not connected looks the same. The rest is as with a folder that is there: the same list, the same checks, a Workflow
   folder with tickets refused, nothing removed before "Remove project". Afterwards the folder can be connected at its new place
-  under the same name. worfy refuses, and removes nothing, when no Profile or more than one has the path, when the gate registry
-  cannot be read, or when the Harness has no folder of that Profile; the dialog gives the reason and what to do.
-- "Remove project" removes only what the dialog showed. When the folder came back or went since the dialog was opened, or the
-  Project has another Profile now, worfy refuses, removes nothing and asks to open the dialog again.
+  under the same name. worfy refuses, and removes nothing, when no Profile or more than one has the path, when the nearest entry
+  names no Profile, when the gate registry cannot be read, or when the Harness has no folder of that Profile; the dialog gives
+  the reason. An entry inside the folder that is of another Profile, or of none, keeps it from being a common folder. A folder
+  that is there but cannot be read is not a missing one: `bin/profile` is asked, and its failure is the refusal.
+- "Remove project" removes only what the dialog showed: the Profile, its gate registry paths, and whether the folder was there.
+  worfy compares them with what it finds now, first before anything closes and again right before `project-connect --remove`,
+  after the Sessions have closed. When something differs, it refuses with the reason and removes nothing.
 
 **A broken list.** A `projects.json` with broken JSON or the wrong shape is set aside, and the app starts with an empty list. A saved active
 Project that is not in the list reads as no active Project.

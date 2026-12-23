@@ -110,7 +110,7 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
     if (ready === null) return
     setBusy(true)
     setRefusal(null)
-    const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing } })
+    const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing, paths: ready.paths } })
     setBusy(false)
     if (!result.ok) return setRefusal({ reason: readableReason(result.error), workflowFolder: null })
     if (result.value.status === 'refused') return setRefusal({ reason: result.value.reason, workflowFolder: result.value.workflowFolder })

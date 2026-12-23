@@ -111,7 +111,7 @@ describe('Remove project: the removal and its refusals', () => {
     fireEvent.click(confirm())
     await waitFor(() => expect(view.onRemoved).toHaveBeenCalledWith(AFTER, []))
     // Main hears what this dialog showed, and refuses when it is no longer so.
-    expect(view.calls.at(-1)).toStrictEqual(['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: true } }])
+    expect(view.calls.at(-1)).toStrictEqual(['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: true, paths: ['/Users/someone/code/shop'] } }])
   })
 
   it('a folder that is there gets no word about a missing one', async () => {
@@ -128,7 +128,7 @@ describe('Remove project: the removal and its refusals', () => {
     await waitFor(() => expect(confirm().disabled).toBe(false))
     fireEvent.click(confirm())
     await waitFor(() => expect(view.onRemoved).toHaveBeenCalledWith(AFTER, ['qmd collections: kept, another profile names them: shared']))
-    expect(view.calls.filter(([channel]) => channel === 'projects.removeProject')).toStrictEqual([['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: false } }]])
+    expect(view.calls.filter(([channel]) => channel === 'projects.removeProject')).toStrictEqual([['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: false, paths: ['/Users/someone/code/shop'] } }]])
     expect(view.onRemoveFromList).not.toHaveBeenCalled()
   })
 

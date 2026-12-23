@@ -6,7 +6,7 @@
 // (the Profile, its gate registry entries, its runs folder) and what never goes (the repositories, their
 // files, a Workflow folder the user chose, tickets in the default Workflow folder, other Profiles).
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,7 +16,7 @@ import { readGateConfig } from '../../src/main/gate/state'
 import { gateRegistryRepos } from '../../src/main/getting-started/demo'
 import type { ConnectScript, ScriptRun } from '../../src/main/projects/connect'
 import { projectOfFolder } from '../../src/main/projects/project-of-folder'
-import { profilesOfPath } from '../../src/main/projects/missing-folder'
+import { folderMissing, profilesOfPath } from '../../src/main/projects/missing-folder'
 import { ProjectRemover, removalPreview, removeProject as removeConfirmed, type ProjectRemovalDeps, type RemoveProjectResult } from '../../src/main/projects/remove'
 import { readProfileDir } from '../../src/main/projects/review-offer'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
@@ -195,7 +195,7 @@ function deps(sessions: { sessionId: string; cwd: string }[] = [], connectScript
 /** What the dialog shows for the Project now, and hands back when the person says yes; a refused preview has no yes. */
 async function shown(id: string): Promise<RemovalConfirmed> {
   const preview = await removalPreview(deps(), id)
-  return preview.status === 'ready' ? { profile: preview.profile, folderMissing: preview.folderMissing } : { profile: 'none shown', folderMissing: false }
+  return preview.status === 'ready' ? { profile: preview.profile, folderMissing: preview.folderMissing, paths: preview.paths } : { profile: 'none shown', folderMissing: false, paths: ['none shown'] }
 }
 
 /** The removal as the dialog asks for it: with what it shows at that moment. */
@@ -609,10 +609,11 @@ describe('Remove project whose folder is not there', () => {
   async function refusesAll(project: { id: string }, reason: RegExp): Promise<void> {
     const before = harnessState()
     const listBefore = store.list().map((each) => each.id)
+    const registeredPaths = (await deps().registeredRepos('shop')).concat('any')
     expect(await removalPreview(deps(), project.id)).toStrictEqual({ status: 'refused', reason: expect.stringMatching(reason) as unknown as string })
     // Whatever the window sent along.
     for (const folderMissing of [true, false]) {
-      const result = await removeConfirmed(deps([{ sessionId: 'inside', cwd: scratch }]), project.id, { profile: 'shop', folderMissing })
+      const result = await removeConfirmed(deps([{ sessionId: 'inside', cwd: scratch }]), project.id, { profile: 'shop', folderMissing, paths: registeredPaths })
       expect(result).toStrictEqual({ status: 'refused', reason: expect.stringMatching(reason) as unknown as string, workflowFolder: null })
     }
     expect(log).toStrictEqual([])
@@ -642,7 +643,7 @@ describe('Remove project whose folder is not there', () => {
       { sessionId: 'inside', cwd: join(shop, 'src') },
       { sessionId: 'outside', cwd: other },
     ]
-    expect(await removeConfirmed(deps(sessions), project.id, { profile: 'shop', folderMissing: true })).toStrictEqual({ status: 'removed', notes: [] })
+    expect(await removeConfirmed(deps(sessions), project.id, { profile: 'shop', folderMissing: true, paths: [shop] })).toStrictEqual({ status: 'removed', notes: [] })
     expect(log).toStrictEqual(['stop shop', 'close inside', 'hold watches shop', 'project-connect --remove shop', 'list remove shop', 'release', 'watch again'])
     expect(registry().map((entry) => entry.profile)).toStrictEqual(['other'])
     expect(existsSync(join(harnessHome, 'projects', 'shop'))).toBe(false)
@@ -759,6 +760,108 @@ describe('Remove project whose folder is not there', () => {
     expect(store.list().map((each) => each.id)).toStrictEqual([project.id])
   })
 
+  it('a folder that goes while the Sessions close: the script is not run', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    await connect('shop', 'full', null, [shop])
+    const project = await listed(shop)
+    const parts = deps([{ sessionId: 'inside', cwd: shop }])
+    const result = await removeConfirmed({ ...parts, sessions: { ...parts.sessions, close: () => Promise.resolve(renameSync(shop, join(scratch, 'away'))) } }, project.id, await shown(project.id))
+    expect(result.status === 'refused' && result.reason).toMatch(/shop is not there any more: this changed after the dialog was opened\. Nothing was removed\./)
+    expect(log).toStrictEqual(['stop shop', 'hold watches shop', 'release', 'watch again'])
+    expect(registry().map((entry) => entry.profile)).toStrictEqual(['shop'])
+    expect(store.list().map((each) => each.id)).toStrictEqual([project.id])
+  })
+
+  it('a registry entry rewritten to another folder, while the dialog is open or while the Sessions close: the script is not run', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    await connect('shop', 'full', null, [shop])
+    const project = await listed(shop)
+    removeTestTree(shop)
+    const asked = await shown(project.id)
+    const elsewhere = join(scratch, 'elsewhere')
+    const parts = deps([{ sessionId: 'inside', cwd: shop }])
+    const rewriting = (change: () => void): ProjectRemovalDeps => ({ ...parts, sessions: { ...parts.sessions, close: () => Promise.resolve(change()) } })
+    const stopped = ['stop shop', 'hold watches shop', 'release', 'watch again']
+
+    // The only entry goes to another folder: the path has no Profile any more.
+    const moved = await removeConfirmed(rewriting(() => editRegistry((repos) => repos.map((entry) => ({ ...entry, match: elsewhere })))), project.id, asked)
+    expect(moved.status === 'refused' && moved.reason).toMatch(/no Profile in the gate registry of this Machine has this path\. Nothing was removed\./)
+    expect(log).toStrictEqual(stopped)
+    expect(registry().map((entry) => entry.match)).toStrictEqual([elsewhere])
+
+    // The Profile gets one more folder, inside this one: still its Profile, but not what the dialog listed.
+    const inner = join(shop, 'inner')
+    editRegistry((repos) => repos.map((entry) => ({ ...entry, match: shop })))
+    log = []
+    const more = await removeConfirmed(rewriting(() => editRegistry((repos) => [...repos, { key: 'inner', profile: 'shop', match: inner }])), project.id, asked)
+    const reason = `The gate registry has the Profile shop for ${shop}, ${inner} now, and the dialog showed ${shop}. Nothing was removed. Close this dialog and choose "Remove project…" again to see what it removes now.`
+    expect(more).toStrictEqual({ status: 'refused', reason, workflowFolder: null })
+    expect(log).toStrictEqual(stopped)
+
+    // The same difference, there before the yes: nothing is stopped or closed.
+    log = []
+    expect(await removeConfirmed(parts, project.id, asked)).toStrictEqual({ status: 'refused', reason, workflowFolder: null })
+    expect(log).toStrictEqual([])
+    expect(existsSync(profileFile('shop'))).toBe(true)
+    expect(store.list().map((each) => each.id)).toStrictEqual([project.id])
+  })
+
+  it('the nearest entry names no Profile: refused, and the Profile of the folder above or beside it is not taken', async () => {
+    const mono = makeRepo(join(scratch, 'mono'))
+    const inner = makeRepo(join(mono, 'packages', 'inner'))
+    await connect('mono', 'full', null, [mono])
+    const project = await listed(inner)
+    removeTestTree(inner)
+    const nameless = /an entry of the gate registry of this Machine for this path names no Profile, .*Nothing was removed\. Name the Profile in that entry/
+    editRegistry((repos) => [...repos, { key: 'inner', match: inner }])
+    await refusesAll(project, nameless)
+    // The same path twice, once with a Profile and once without.
+    editRegistry(() => [{ key: 'one', match: inner, profile: 'mono' }, { key: 'two', match: inner }])
+    await refusesAll(project, nameless)
+  })
+
+  it('an entry without a Profile inside the missing folder: the folder is not the common one of the others, refused', async () => {
+    const pair = join(scratch, 'pair')
+    const one = makeRepo(join(pair, 'one'))
+    const two = makeRepo(join(pair, 'two'))
+    await connect('pair', 'silent', null, [one, two])
+    const project = await listed(realpathSync.native(pair))
+    removeTestTree(pair)
+    expect(await removalPreview(deps(), project.id)).toMatchObject({ status: 'ready', profile: 'pair' })
+    editRegistry((repos) => [...repos, { key: 'three', match: join(realpathSync.native(scratch), 'pair', 'three') }])
+    await refusesAll(project, /no Profile in the gate registry of this Machine has this path/)
+  })
+
+  // Windows has no such permission bits, and root reads everything.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a folder that cannot be read is not a missing one: the gate registry is not asked, refused', async () => {
+    const locked = join(scratch, 'locked')
+    const shop = makeRepo(join(locked, 'shop'))
+    await connect('shop', 'full', null, [shop])
+    const project = await listed(shop)
+    chmodSync(locked, 0o000)
+    try {
+      expect(folderMissing(shop)).toBe(false)
+      await refusesAll(project, /^The Harness could not tell which Profile .*shop has: /)
+    } finally {
+      chmodSync(locked, 0o755)
+    }
+  })
+
+  it('a file in the place of a folder above it: the folder is missing', async () => {
+    const shop = makeRepo(join(scratch, 'code', 'shop'))
+    await connect('shop', 'full', null, [shop])
+    const project = await listed(shop)
+    removeTestTree(join(scratch, 'code'))
+    writeFileSync(join(scratch, 'code'), '')
+    expect(await removalPreview(deps(), project.id)).toMatchObject({ status: 'ready', profile: 'shop', folderMissing: true })
+  })
+
+  it('a missing folder is found whichever way its accents are written, in the registry or in the list', () => {
+    const [composed, decomposed] = [join(scratch, 'gone', 'caf\u00e9'), join(scratch, 'gone', 'cafe\u0301')]
+    expect(profilesOfPath([{ match: decomposed, profile: 'shop' }], composed)).toStrictEqual(['shop'])
+    expect(profilesOfPath([{ match: composed, profile: 'shop' }], decomposed)).toStrictEqual(['shop'])
+  })
+
   it('another Profile than the one the dialog showed is not removed', async () => {
     const shop = makeRepo(join(scratch, 'shop'))
     await connect('shop', 'full', null, [shop])
@@ -844,7 +947,7 @@ describe('ProjectRemover', () => {
     await connect('shop', 'full', null, [shop])
     const project = await listed(shop)
     const remover = new ProjectRemover(() => Promise.resolve(deps()))
-    const [first, second] = await Promise.all([remover.remove(project.id, { profile: 'shop', folderMissing: false }), remover.remove(project.id, { profile: 'shop', folderMissing: false })])
+    const [first, second] = await Promise.all([remover.remove(project.id, { profile: 'shop', folderMissing: false, paths: [shop] }), remover.remove(project.id, { profile: 'shop', folderMissing: false, paths: [shop] })])
     expect(first).toStrictEqual({ status: 'removed', notes: [] })
     expect(second).toBe(first)
     expect(log.filter((line) => line.startsWith('project-connect'))).toStrictEqual(['project-connect --remove shop'])
