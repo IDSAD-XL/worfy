@@ -173,7 +173,7 @@ beforeEach(() => {
   gate = null
   held.on = false
   held.waiting = []
-  useChangesView.setState({ projectId: null, subject: null, back: 'canvas', opened: 0, scopes: {} })
+  useChangesView.setState({ projectId: null, subject: null, back: 'canvas', opened: 0, scopes: {}, writing: {} })
   setView('canvas')
   scopesOf = ['all', 'uncommitted', 'commit', 'compare']
   files = [

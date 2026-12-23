@@ -8,7 +8,20 @@ import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changesGitRunner, LIST_MAX_BYTES, LOCATION_VARS, readArgs, readEnv, refusal } from '../../src/main/changes/git'
 
-const CONFIG = ['-c', 'core.quotePath=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.fsmonitor=false']
+const CONFIG = [
+  'core.quotePath=false',
+  'diff.autoRefreshIndex=false',
+  'core.fsmonitor=false',
+  'log.showSignature=false',
+  'log.showRoot=true',
+  'i18n.logOutputEncoding=UTF-8',
+  'diff.noprefix=false',
+  'diff.mnemonicPrefix=false',
+  'diff.srcPrefix=a/',
+  'diff.dstPrefix=b/',
+  'diff.submodule=short',
+  'diff.ignoreSubmodules=untracked',
+].flatMap((setting) => ['-c', setting])
 const PATCH = ['--no-ext-diff', '--no-textconv', '--no-color']
 
 describe('the commands the runner refuses', () => {
