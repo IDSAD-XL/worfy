@@ -27,7 +27,7 @@
 // - A Run over a queue of Epics (worfy-autopilot-queue ticket 14): `epics` is its queue (runEpics); a
 //   Ticket is `<epic>/<NN>` of the Epic its line names; each Epic counts its Waves from 1, so the Waves are
 //   numbered through the Run and named «Wave <n> · <epic>»; epic-started, and an epic-finished of an Epic
-//   passed over (`waits-owner`, `elsewhere`), are marks on the Run's row.
+//   passed over (`waits-owner`, `elsewhere`, `no-tickets`), are marks on the Run's row.
 // - A Run continued after a restart (worfy-continuity tickets 02, 09) is one Run with a Wait `restart` inside: from
 //   its run-suspended (after a crash, which left none, from the last line before) to run-continued, the detail
 //   what that line went on after (`quit`, `update`, `shutdown`, `crash`). The Wave in work is last seen where the
@@ -77,6 +77,7 @@
 //   `skipped`.
 import { AUTO_APPROVAL_LINE_MODES, AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
 import type { AutopilotStopReason } from '../autopilot/cycle'
+import { NO_TICKETS_WORDS, type EpicFinish } from '../autopilot/epic-queue'
 import { COMMAND_MAX, RUN_STARTED_BY } from '../autopilot/journal'
 import { RUN_MODES, type RunMode } from '../autopilot/run-mode'
 import { isVendorId, type VendorId } from '../vendors/vendor'
@@ -192,6 +193,12 @@ export const STOP_OUTCOMES: Readonly<Record<AutopilotStopReason, SpanOutcome>> =
   'turn-hung': 'failed',
   discarded: 'stopped',
 }
+
+/**
+ * Why the Run passed an Epic over, by the outcome of its epic-finished; null: no mark — one done ends at the next
+ * epic-started, one removed never began. An outcome of a later build is not here, and has no mark either.
+ */
+const PASSED_OVER: Readonly<Record<EpicFinish, string | null>> = { done: null, 'waits-owner': 'waits for the owner', elsewhere: 'runs elsewhere', 'no-tickets': NO_TICKETS_WORDS, removed: null }
 
 const iso = (ms: number): Iso => new Date(ms).toISOString()
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -445,9 +452,8 @@ export function journalFacts(input: JournalInput): JournalFacts | null {
         break
       }
       case 'epic-finished': {
-        // Only an Epic the Run passed over gets a mark: one done ends at the next epic-started, one removed never began.
-        const why = event.outcome === 'waits-owner' ? 'waits for the owner' : event.outcome === 'elsewhere' ? 'runs elsewhere' : undefined
-        if (why === undefined) break
+        const why = PASSED_OVER[event.outcome as EpicFinish] ?? null
+        if (why === null) break
         const left = numbers(event.tickets)
         orchestratorMarks.push({ kind: 'epic-finished', at: iso(at), text: `Epic ${event.epic} skipped: ${why}${left === undefined ? '' : ` (${left.map((num) => key(num, event.epic)).join(', ')})`}` })
         break

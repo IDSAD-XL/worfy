@@ -188,9 +188,9 @@ describe('parseJournal', () => {
   })
 
   // A run over a queue of Epics (worfy-autopilot-queue ticket 14, ADR-0100).
-  it('reads run-started with its queue, the four outcomes of epic-finished, epic-started and queue-changed; skips each outside the format', () => {
+  it('reads run-started with its queue, the five outcomes of epic-finished, epic-started and queue-changed; skips each outside the format', () => {
     const queued: JournalEvent = { ...started, epics: ['demo', 'worfy-retry'] }
-    const finished = (['done', 'waits-owner', 'elsewhere', 'removed'] as const).map((outcome, i): JournalEvent => ({ ...base, at: at(i + 1), kind: 'epic-finished', outcome }))
+    const finished = (['done', 'waits-owner', 'elsewhere', 'no-tickets', 'removed'] as const).map((outcome, i): JournalEvent => ({ ...base, at: at(i + 1), kind: 'epic-finished', outcome }))
     const owner: JournalEvent = { ...base, at: at(5), kind: 'epic-finished', outcome: 'waits-owner', tickets: ['04', '05'] }
     const begun: JournalEvent = { ...base, at: at(6), epic: 'worfy-retry', kind: 'epic-started', index: 2, of: 3 }
     const last: JournalEvent = { ...begun, index: 3 }

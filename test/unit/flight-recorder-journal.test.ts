@@ -786,6 +786,17 @@ describe('from-journal: a Run over a queue of Epics (worfy-autopilot-queue ticke
     expect(journal.orchestratorMarks.map(({ text }) => text)).toEqual(['Epic a skipped: runs elsewhere', 'Epic 2/2: d'])
   })
 
+  it('marks an Epic whose Tickets were not found, with what to check (worfy-polish ticket 317); an outcome of a later build has no mark', () => {
+    const journal = read(
+      on('a', '10:00', 'run-started', { epics: ['a', 'b'] }),
+      on('a', '10:02', 'epic-finished', { outcome: 'no-tickets' }),
+      on('b', '10:02', 'epic-started', { index: 2, of: 2 }),
+      on('b', '10:03', 'epic-finished', { outcome: 'of-a-later-build' }),
+      on('b', '10:03', 'run-stopped', { reason: 'no-ready-wave' }),
+    )
+    expect(journal.orchestratorMarks.map(({ text }) => text)).toEqual(['Epic a skipped: no Tickets found: was the Epic renamed or removed?', 'Epic 2/2: b'])
+  })
+
   it('reads a Run of one Epic as before: its Waves by their own numbers, no label, the Epic alone', () => {
     const journal = read(started(), wave('10:01', 1, ['01']), finished('10:10', 1, ['01']), wave('10:11', 2, ['02']), finished('10:20', 2, ['02']), stopped('10:21'))
     expect(journal.epics).toEqual(['e'])

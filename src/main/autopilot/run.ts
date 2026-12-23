@@ -191,12 +191,13 @@
 //   one Epic. The run goes through the queue in order, one Epic's cycle at a time (initialCycle anew for
 //   each), and `epic` of the run, of its state and of each journal line is the Epic it is on. When an
 //   Epic's cycle stops, the rule of the queue (epic-queue.ts, epicOutcome) on a fresh read decides: `next`
-//   — the Epic's last statuses and narrow rounds, `epic-finished` with `done` or `waits-owner`, then the
+//   — the Epic's last statuses and narrow rounds, `epic-finished` with `done`, `waits-owner` or `no-tickets`, then the
 //   next Epic with `epic-started` (`index` from 1, `of`); `stop` — the whole run stops as before. With
 //   no Epic left, or after a Stop, a Force stop or the quit, the run stops with the reason of the Epic it
 //   was on (the gate queue's turn first, as for one Epic) — but for a last Epic that waits only for the
 //   owner: it gets `epic-finished` `waits-owner` too, and the run stops with `waits-owner` (ticket 21; a
-//   run of one Epic stops with `blocked-tickets` then, as before). Every Epic of the queue is asked at the start
+//   run of one Epic stops with `blocked-tickets` then, as before), or that has no Ticket any more: `epic-finished`
+//   `no-tickets`, then its cycle's reason (worfy-polish ticket 317). Every Epic of the queue is asked at the start
 //   whether it runs elsewhere (one refusal, past which only "Start anyway" goes), and each later one again
 //   when it is reached: running elsewhere then, it ends with `epic-finished` `elsewhere`, unless the start
 //   went with "Start anyway", and the run goes on. A run of one Epic writes neither line, and run-started
@@ -783,7 +784,7 @@ export const queueRefusals = {
 }
 
 /** What the state says of each Epic of the queue (AutopilotState.queue): its outcome, else running or next. */
-const QUEUE_STATUS: Record<Exclude<EpicFinish, 'removed'>, QueueEpicStatus> = { done: 'done', 'waits-owner': 'waits-owner', elsewhere: 'elsewhere' }
+const QUEUE_STATUS: Record<Exclude<EpicFinish, 'removed'>, QueueEpicStatus> = { done: 'done', 'waits-owner': 'waits-owner', elsewhere: 'elsewhere', 'no-tickets': 'no-tickets' }
 
 /** What the start of a run is refused with while another run of the Project goes on. */
 export const alreadyRunning = (epic: string): string => `Autopilot is already running in this Project (Epic ${epic}): stop it first`
@@ -1894,7 +1895,8 @@ export class Autopilot {
    * next Epic begins (beginEpic). Answers true when the run goes on, else the stop it ends with: `effect` as for one
    * Epic — the rule says stop, the workflow cannot be read, the last Epic is done — or `waits-owner` with the
    * owner's Tickets when the Epic it stays on waits only for the owner (ticket 21): the last of the queue, or one
-   * after which no Epic begins. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`.
+   * after which no Epic begins. A last Epic without Tickets (`no-tickets`) gets its `epic-finished` too, and the run
+   * stops with `effect`. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`.
    */
   private async moveOn(run: Run, effect: { reason: AutopilotStopReason; tickets?: number[] }): Promise<true | { reason: AutopilotStopReason; tickets?: number[] }> {
     if (run.stopRequested || run.rushed || this.quitting) return effect

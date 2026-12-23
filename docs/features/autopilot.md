@@ -134,7 +134,9 @@ carries the chip Autopilot in In work of the same panel.
 
 **A run over a queue of Epics** goes through it in order, one Epic at a time, in one Run mode; named Tickets go only with
 a queue of one Epic. When an Epic has no Wave left (`no-ready-wave`, `blocked-tickets`, `tickets-done`), a fresh read
-decides. Every Ticket done in the checkout: the next Epic begins. Only Tickets for the owner left (`blocked` with
+decides. Every Ticket done — in the checkout, or merged with its done mark still in the docs queue of `land` —: the next
+Epic begins. No Ticket of the Epic found, as when its folder was renamed or removed while another Epic ran: the Epic is
+passed with `no-tickets`, never as done, and the next one begins. Only Tickets for the owner left (`blocked` with
 `Waits: owner`, `blocked` with no `Waits:` line — waiting for a release, a date or the owner's later word — no status,
 or blocked only by such Tickets): the Epic is passed with `waits-owner`, and the next one
 begins. A Ticket the run had the Orchestrator set aside after its continuations is such a Ticket: it is `blocked` with
@@ -144,13 +146,15 @@ Linked machines again; an Epic running elsewhere is passed. With no Epic left th
 one, the gate queue's turn first ([Why a run stops](autopilot-faults.md#why-a-run-stops)). The one exception is a last
 Epic with only Tickets for the owner left: it gets `epic-finished` `waits-owner` as a passed one does, and the run stops
 with `waits-owner` (`Epic 3/3: billing · stopped: waits for owner`), so the same state of an Epic has one reason
-wherever it stands in the queue. A run of one Epic stops with `blocked-tickets` then, as before.
+wherever it stands in the queue. A last Epic without Tickets gets its `epic-finished` `no-tickets` too, and the run stops
+with `no-ready-wave`. A run of one Epic stops with `blocked-tickets` then, as before.
 
 The line stands on the frame of the Epic the run is on, and its tooltip lists the
 queue: each Epic with its status (`done`, `running`, `next`, `skipped: waits for the owner`, `skipped: runs on another
-Machine`). While the run goes on, the frame of every other Epic of the queue has a chip under its button: `In queue 3/3`
+Machine`, `skipped: no Tickets found: was the Epic renamed or removed?`). While the run goes on, the frame of every other Epic of the queue has a chip under its button: `In queue 3/3`
 for one not started yet, `Waits for owner` for one the run passed because only the owner's Tickets were left, `Runs
-elsewhere` for one it passed because another Machine ran it. A done Epic and the Epic the run is on have no chip. Once
+elsewhere` for one it passed because another Machine ran it, `No Tickets found` for one it passed because it has none and
+whose frame is still there. A done Epic and the Epic the run is on have no chip. Once
 the run stops the chips go, but for a stop with `waits-owner`: the last Epic keeps `Waits for owner` under its line.
 
 The queue can change while the run goes on, from the "⋯" menu of an Epic frame: **Add to queue** on an Epic outside the
@@ -389,7 +393,7 @@ same PR tracker as the PR badges. The tracker limits `gh` for both together: one
 | `src/renderer/canvas/actions/AutopilotAction.tsx` | The button, the "⋯" menu, the status line and the chips; Start now and Cancel of a waiting run; Resume and Discard of a run cut off by a restart. |
 | `src/renderer/autopilot/StartAutopilotModal.tsx`, `src/renderer/autopilot/start-modal.ts` | The Start Autopilot window and its one open ask: the button's, Run all accepted's or the agent's; the start of a queue, its refusal toast, and Start anyway when an Epic of it runs elsewhere. |
 | `src/shared/ipc/autopilot-prepare.ts`, `src/main/ipc/autopilot-prepare.ts`, `src/main/autopilot/prepare.ts` | `autopilot.prepare`: the facts of the window, read only, from the sources of the `autopilot_start` ask; a queue's Waves and forecast one Epic after another. |
-| `src/shared/autopilot/epic-queue.ts` | The rule of the queue: the next Epic, the Epic passed for the owner, or the stop of the run; at most 10 Epics. Pure. |
+| `src/shared/autopilot/epic-queue.ts` | The rule of the queue: the next Epic, the Epic passed for the owner or without Tickets, or the stop of the run; at most 10 Epics. Pure. |
 | `src/shared/workflow/accepted-epics.ts` | The accepted Epics for Run all accepted and `accepted`: an acceptance date from `epic-status --json` and a ready Ticket. |
 | `src/renderer/autopilot/StartNowModal.tsx` | The "Start now?" window: what Start now stops and what stays. |
 | `src/renderer/autopilot/QueueList.tsx` | The queue of Epics in the Start Autopilot window: tick, drag, ⌥↑/⌥↓, Waves and acceptance date per Epic. |
@@ -448,7 +452,7 @@ it cannot read.
 | `orchestrator-busy` | The run waits for the busy Orchestrator: `turn`, `queued` (messages in its queue) and `tasks`, at the start of the wait and on each change. |
 | `orchestrator-free` | The wait for the Orchestrator ended; the run takes it now. |
 | `epic-started` | The run begins the next Epic of its queue: `index` (from 1) and `of`. The line and the lines after it carry that Epic. The first Epic has none. |
-| `epic-finished` | An Epic of the queue ended and the run goes on: `outcome` is `done`, `waits-owner` (with the owner's `tickets`), `elsewhere` (not begun) or `removed` (taken out, not begun). The Epic the run stops on has none, but for a last Epic that waits for the owner: `waits-owner`, then `run-stopped` with `waits-owner`. A run of one Epic writes none. |
+| `epic-finished` | An Epic of the queue ended and the run goes on: `outcome` is `done`, `waits-owner` (with the owner's `tickets`), `elsewhere` (not begun), `no-tickets` (the Project has no Ticket of the Epic any more) or `removed` (taken out, not begun). The Epic the run stops on has none, but for a last Epic without Tickets, and a last Epic that waits for the owner: `waits-owner`, then `run-stopped` with `waits-owner`. A build older than `no-tickets` skips a line with it. A run of one Epic writes none. |
 | `queue-changed` | The queue was edited: `added`, `removed`. Written at once between Waves, after `wave-finished` for an edit made during a Wave, and after `run-continued` for one a restart cut off. |
 | `queue-edited` | The queue was edited during a Wave, and the edit waits for its end: `add` and `remove` hold every edit that waits now, both empty once the last was taken back. A build older than the line skips it, and the edit is lost over a restart of that build. |
 | `harness-behind` | The Harness in `main` is newer: after `run-started`, and before a `wave-started` when the count changed. |
@@ -521,9 +525,9 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/unit/start-now-modal.test.tsx` | Start now and Cancel in the line of a waiting run, and the "Start now?" window. |
 | `test/e2e/autopilot-start-modal.spec.ts` | The built app: the button opens the window, Start Autopilot, and Start when free with the Orchestrator in a turn; Run all accepted refused for an Epic in another Project, then Start anyway; a queue stopped with `waits-owner` on its last Epic. |
 | `test/e2e/autopilot-wait.spec.ts` | The built app: the waiting line, Start now through its window, and Cancel. |
-| `test/unit/epic-queue.test.ts` | The rule of the queue: every case of next Epic, Epic passed for the owner and stop. |
+| `test/unit/epic-queue.test.ts` | The rule of the queue: every case of next Epic, Epic passed for the owner or without Tickets, and stop; a Ticket counts as done exactly when it does for the ready Wave and a run over named Tickets. |
 | `test/unit/accepted-epics.test.ts` | Which Epics are accepted, and in what order. |
-| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. |
+| `test/contract/autopilot-queue.test.ts` | A run over a queue on the fake agent: the next Epic, the passes, an Epic renamed or removed during the run (`no-tickets`), Tickets merged with their done marks in the docs queue, the stops (`waits-owner` on the last Epic), `epic-started` and `epic-finished`, edits between Waves, Start anyway of a queue. |
 | `test/unit/autopilot-queue-line.test.ts` | The line of a run over a queue (`Epic 2/3: …`), the chip of each status of an Epic of the queue, the queue in the tooltip, and which of Add to queue and Remove from queue "⋯" offers. |
 | `test/e2e/autopilot-queue.spec.ts` | The built app: Run all accepted from "⋯", a run over two Epics (`Epic 1/2`), Add to queue during a Wave made at its end (`Epic 1/3`), Remove from queue leaving the Epic unstarted with `queue-changed` in the journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Two linked apps: the refusal, Start anyway, Stop pressed on two screens. |

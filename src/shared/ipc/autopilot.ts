@@ -6,7 +6,7 @@ import { ticketNumber } from '../actions/render-template'
 import { continuingText } from '../autopilot/continuation'
 import { AUTOPILOT_STOP_REASONS } from '../autopilot/cycle'
 import { CONTINUED_AFTER } from '../autopilot/journal'
-import { MAX_QUEUE_EPICS } from '../autopilot/epic-queue'
+import { MAX_QUEUE_EPICS, NO_TICKETS_WORDS } from '../autopilot/epic-queue'
 import { ESTIMATE_WAVES } from '../autopilot/limits-estimate'
 import { RUN_MODES, WINDOW_WAIT_REASONS } from '../autopilot/run-mode'
 import { DURATION_WAVES } from '../autopilot/wave-duration'
@@ -29,9 +29,10 @@ export type HarnessBehind = z.infer<typeof harnessBehindSchema>
 /**
  * What the state says of an Epic of a run's queue (worfy-autopilot-queue ticket 14): `done` — all its Tickets
  * done; `waits-owner` — passed, only Tickets for the owner were left; `elsewhere` — passed, it ran on another
- * Machine when the run reached it; `running` — the Epic the run is on (or stopped on); `next` — not started yet.
+ * Machine when the run reached it; `no-tickets` — passed, the Project has no Ticket of it any more (worfy-polish
+ * ticket 317; a Linked machine of a build before it refuses a state with this word); `running` — the Epic the run is on (or stopped on); `next` — not started yet.
  */
-export const QUEUE_EPIC_STATUSES = ['done', 'running', 'next', 'waits-owner', 'elsewhere'] as const
+export const QUEUE_EPIC_STATUSES = ['done', 'running', 'next', 'waits-owner', 'elsewhere', 'no-tickets'] as const
 export type QueueEpicStatus = (typeof QUEUE_EPIC_STATUSES)[number]
 
 /**
@@ -450,6 +451,7 @@ const QUEUE_STATUS_WORDS: Record<QueueEpicStatus, string> = {
   next: 'next',
   'waits-owner': 'skipped: waits for the owner',
   elsewhere: 'skipped: runs on another Machine',
+  'no-tickets': `skipped: ${NO_TICKETS_WORDS}`,
 }
 
 /** The chip of an Epic of the queue where only Tickets for the owner are left. */
@@ -462,7 +464,7 @@ const LEAVES = 'leaves after this Wave'
 /**
  * The chip on the frame of `epic` while a run over a queue goes on (worfy-autopilot-queue ticket 17): `In queue 3/3`
  * for one not started, `Waits for owner` for one passed with only the owner's Tickets left, `Runs elsewhere` for
- * one passed because another Machine ran it; `Joins after this Wave` and `Leaves after this Wave` for an edit
+ * one passed because another Machine ran it, `No Tickets found` for one passed because it has none; `Joins after this Wave` and `Leaves after this Wave` for an edit
  * that waits. None for the Epic the run is on (its frame has the line), a done one (its frame is on the done
  * shelf), an Epic outside the queue, and once the run has stopped — but for the Epic a run stopped on with
  * `waits-owner` (the last of its queue, worfy-autopilot-queue ticket 21): `Waits for owner` under its line.
@@ -485,7 +487,12 @@ export function queueChip(state: QueueView, epic: string, edits: QueueEdits): Qu
       return waitsForOwner(epic, 'passed')
     case 'elsewhere':
       return { label: 'Runs elsewhere', tone: 'stopped', title: `Autopilot passed ${epic}: another Machine ran it` }
-    default:
+    case 'no-tickets':
+      return { label: 'No Tickets found', tone: 'stopped', title: `Autopilot passed ${epic}: ${NO_TICKETS_WORDS}` }
+    // Every status is named: a new one without its chip is a type error.
+    case 'done':
+    case 'running':
+    case undefined:
       return null
   }
 }

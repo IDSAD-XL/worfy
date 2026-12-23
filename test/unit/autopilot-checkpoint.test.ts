@@ -134,7 +134,7 @@ describe('runCheckpoint, line by line', () => {
       line('alpha', { kind: 'wave-finished', wave: 1, tickets: ['01'] }),
       line('alpha', { kind: 'queue-changed', added: ['delta'], removed: ['gamma'] }),
       line('gamma', { kind: 'epic-finished', outcome: 'removed' }),
-      line('alpha', { kind: 'epic-finished', outcome: 'done' }),
+      line('alpha', { kind: 'epic-finished', outcome: 'no-tickets' }),
       line('beta', { kind: 'epic-started', index: 2, of: 3 }),
       line('beta', { kind: 'wave-started', wave: 1, tickets: ['03', '04', '05'] }),
       line('beta', { kind: 'ticket-status', ticket: '03', state: 'claimed' }),
@@ -160,7 +160,7 @@ describe('runCheckpoint, line by line', () => {
       epics: ['alpha', 'beta', 'delta'],
       finished: [
         { epic: 'gamma', outcome: 'removed' },
-        { epic: 'alpha', outcome: 'done' },
+        { epic: 'alpha', outcome: 'no-tickets' },
       ],
       tickets: null,
       mode: 'budget-aware',

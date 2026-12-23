@@ -210,14 +210,18 @@
 //                  tickets?          with `waits-owner` (worfy-autopilot-queue tickets 14 and 21,
 //                                    ADR-0100); `epic` of the line
 //                                    is that Epic. outcome: `done` (every Ticket done in the
-//                                    checkout, or the named Tickets), `waits-owner` (only Tickets
+//                                    checkout or merged with its done mark in the docs queue, or
+//                                    the named Tickets), `no-tickets` (none found: the Epic was
+//                                    renamed or removed since the start; worfy-polish ticket 317,
+//                                    a build before it skips the line), `waits-owner` (only Tickets
 //                                    for the owner are left: `Waits: owner`, no status, or blocked
 //                                    by those; tickets names them, as in wave-started), `elsewhere`
 //                                    (it ran on another Machine, or in another Project, when the run
 //                                    reached it: not begun) or `removed` (taken out of the queue
 //                                    before it began, after queue-changed). The Epic a run stops on
-//                                    has none: run-stopped ends it — but for one that waits for the
-//                                    owner, which gets `waits-owner` and then run-stopped
+//                                    has none: run-stopped ends it — but for one with no Ticket
+//                                    found (`no-tickets`, then its cycle's reason) and one that waits
+//                                    for the owner, which gets `waits-owner` and then run-stopped
 //                                    `waits-owner` (ticket 21; journals before it stop with that
 //                                    Epic's `blocked-tickets` and no line). A run of one Epic writes none
 //   epic-started   index, of         the run begins the next Epic of its queue (worfy-autopilot-
@@ -578,7 +582,7 @@ export const TICKET_STATUS_STATES = ['claimed', 'blocked', 'done', 'open'] as co
 export type TicketStatusState = (typeof TICKET_STATUS_STATES)[number]
 
 /** How an Epic of a run's queue ended, as `epic-finished` says it (src/shared/autopilot/epic-queue.ts, EpicFinish). */
-export const EPIC_FINISHES = ['done', 'waits-owner', 'elsewhere', 'removed'] as const satisfies readonly EpicFinish[]
+export const EPIC_FINISHES = ['done', 'waits-owner', 'elsewhere', 'no-tickets', 'removed'] as const satisfies readonly EpicFinish[]
 
 /** Why a run was suspended, as `run-suspended` says it (worfy-continuity ticket 02). */
 export const SUSPEND_CAUSES = ['quit', 'update', 'shutdown'] as const

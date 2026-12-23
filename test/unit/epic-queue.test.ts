@@ -3,9 +3,10 @@
 // owner's Tickets left) or stops as a whole. A wrong skip ends the Run early; a wrong stop leaves it
 // standing all night, so every case of the rule has a row here.
 import { describe, expect, it } from 'vitest'
-import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../src/shared/autopilot/cycle'
+import { AUTOPILOT_STOP_REASONS, initialCycle, step, type AutopilotStopReason } from '../../src/shared/autopilot/cycle'
 import { epicOutcome, MAX_QUEUE_EPICS, nextEpic, ownersOwn, type EpicFinish } from '../../src/shared/autopilot/epic-queue'
 import type { Ticket } from '../../src/shared/workflow/types'
+import { readyWave } from '../../src/shared/workflow/waves'
 
 const EPIC = 'demo'
 
@@ -14,6 +15,7 @@ interface Extra {
   fromBranch?: string | null
   epic?: string
   blockedParsed?: boolean
+  donePending?: number | null
 }
 
 const t = (num: number, state: Ticket['state'], blockedNums: number[] = [], extra: Extra = {}): Ticket => ({
@@ -30,11 +32,14 @@ const t = (num: number, state: Ticket['state'], blockedNums: number[] = [], extr
   files: [`src/f${num}.ts`],
   filesListed: true,
   fromBranch: extra.fromBranch ?? null,
+  ...(extra.donePending === undefined ? {} : { donePending: extra.donePending }),
 })
 
 const owner = { waits: 'owner' }
 const NEXT_DONE = { kind: 'next', outcome: 'done' }
 const STOP = { kind: 'stop' }
+const NO_TICKETS = { kind: 'next', outcome: 'no-tickets' }
+const pending = { donePending: 41 }
 const waitsOwner = (tickets: number[]) => ({ kind: 'next', outcome: 'waits-owner', tickets })
 
 describe('epicOutcome', () => {
@@ -119,6 +124,20 @@ describe('epicOutcome', () => {
       tickets: [t(1, 'done'), t(2, 'open', [], { epic: 'other' }), t(3, 'blocked', [], { epic: 'other', waits: 'agent' })],
       expected: NEXT_DONE,
     },
+    // Its folder renamed or removed while another Epic ran (worfy-polish ticket 317).
+    { name: 'an Epic with no Ticket in the model is not done', reason: 'no-ready-wave', tickets: [], expected: NO_TICKETS },
+    { name: 'nor is one whose Tickets are all of another Epic now', reason: 'no-ready-wave', tickets: [t(1, 'done', [], { epic: 'renamed' })], expected: NO_TICKETS },
+    { name: 'an Epic with no Ticket stops the Run on any other reason', reason: 'session-error', tickets: [], expected: STOP },
+    // Merged by land, the done mark still in its docs queue (worfy-polish ticket 317): done, as for the ready Wave.
+    { name: 'every Ticket merged, the done marks in the docs queue', reason: 'no-ready-wave', tickets: [t(1, 'work', [], pending), t(2, 'work', [1], pending)], expected: NEXT_DONE },
+    { name: 'a merged Ticket whose worktree branch still holds the claim', reason: 'no-ready-wave', tickets: [t(1, 'done'), t(2, 'work', [], { ...pending, fromBranch: 'demo/02' })], expected: NEXT_DONE },
+    {
+      name: 'an owner Ticket beside a merged one: only the owner Ticket is left',
+      reason: 'blocked-tickets',
+      tickets: [t(1, 'work', [], pending), t(2, 'blocked', [1], owner), t(3, 'open', [1, 2])],
+      expected: waitsOwner([2, 3]),
+    },
+    { name: 'a claimed Ticket without a merged PR still stops the Run', reason: 'no-ready-wave', tickets: [t(1, 'work', [], pending), t(2, 'work', [], { donePending: null })], expected: STOP },
     { name: 'red CI on main: the Wave makes no progress', reason: 'no-progress', tickets: [t(1, 'done'), t(2, 'blocked', [1], owner)], expected: STOP },
     { name: 'red CI on main: the Wave is left unfinished', reason: 'wave-unfinished', tickets: [t(1, 'open')], expected: STOP },
     { name: 'limits-timeout stops the Run', reason: 'limits-timeout', tickets: [t(1, 'done')], expected: STOP },
@@ -128,6 +147,30 @@ describe('epicOutcome', () => {
 
   it.each(cases)('$name', ({ reason, tickets, expected }) => {
     expect(epicOutcome(reason, tickets, EPIC)).toEqual(expected)
+  })
+
+  // One rule of a done Ticket (waves.ts, isDone): a dependant is ready, a run over named Tickets ends, the queue goes on.
+  it('takes a Ticket for done exactly when the ready Wave and a run over named Tickets do', () => {
+    const answers: string[] = []
+    for (const state of ['open', 'work', 'blocked', 'done', 'none'] as const) {
+      for (const fromBranch of [null, 'demo/01']) {
+        for (const donePending of [null, 41]) {
+          const ticket = t(1, state, [], { waits: 'agent', fromBranch, donePending })
+          const queue = epicOutcome('no-ready-wave', [ticket], EPIC).kind === 'next' && state !== 'none'
+          const closed = !readyWave([ticket, t(2, 'open', [1])], EPIC).waiting.some(({ num }) => num === 2)
+          const named = step({ ...initialCycle(EPIC, [1]), phase: 'turn', wave: 1, tickets: [1] }, { type: 'turn-ended', isError: false, interrupted: false, message: null, tickets: [ticket], tasks: 0, idle: true })
+          const ended = named.state.reason === 'tickets-done'
+          const name = `${state} ${fromBranch ?? 'checkout'} ${donePending ?? 'no mark'}`
+          // A status-less Ticket is left aside by the queue whether it is done or not.
+          if (state !== 'none') expect(queue, name).toBe(closed)
+          // An open Ticket is ready itself: a Wave of it is what comes next.
+          if (state !== 'open') expect(ended, name).toBe(closed)
+          if (closed) answers.push(name)
+        }
+      }
+    }
+    expect(answers.filter((name) => !name.endsWith('41'))).toEqual(['done checkout no mark'])
+    expect(answers.filter((name) => name.endsWith('41'))).toHaveLength(10)
   })
 
   it('stops the Run on every reason except the three ends of an Epic', () => {
