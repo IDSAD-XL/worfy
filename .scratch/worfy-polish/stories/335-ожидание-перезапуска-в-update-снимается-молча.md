@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 335 · PR: - · Language: ru
 
 ## 2. Что делать с отказом
 
-Code: `src/main/update/restart.ts:711-733` · key lines: 720, 724, 729
+Code: `src/main/update/restart.ts:715-737` · key lines: 724, 728, 733
 
 ```ts
   private async attempt(wish: Wish): Promise<RestartAnswer> {
@@ -47,7 +47,7 @@ Code: `src/main/update/restart.ts:711-733` · key lines: 720, 724, 729
 
 ## 3. Пауза растёт
 
-Code: `src/main/update/restart.ts:736-744` · key lines: 737, 741
+Code: `src/main/update/restart.ts:740-749` · key lines: 741, 746, 747
 
 ```ts
   private retryLater(wish: Wish, reason: string): void {
@@ -57,42 +57,82 @@ Code: `src/main/update/restart.ts:736-744` · key lines: 737, 741
     this.pause = (this.options.timer ?? defaultTimer)(() => {
       this.pause = null
       if (this.options.idle.idle) void this.fire()
+      else this.refusedAtQuiet = null
     }, ms)
   }
 ```
 
-- Что делает: ждёт 1, 2, 4, 8, дальше 15 минут. После паузы пробует сразу, если тихо, иначе в первую тишину.
+- Что делает: ждёт 1, 2, 4, 8, дальше 15 минут. После паузы пробует сразу, если тихо, иначе в первую тишину. Во втором случае прежний отказ забывается: перезапуск держит уже работа.
 - Почему здесь: Ticket просит паузу, а не попытку на каждую тишину; её длина выбрана по пределу GitHub в 60 запросов в час без входа.
 - Без него: частые короткие тишины расходовали бы запросы GitHub, нужные и проверке новых версий.
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
 - Риски и пробелы test-ов: часы в test-ах подставные. После готовой сборки перезапуск может прийти не сразу, а к концу паузы.
 
-## 4. Конец 3 часов говорит правду
+## 4. Отказ нажатия не отменяет ожидание границы
 
-Code: `src/main/update/wave-boundary.ts:211-222` · key lines: 213, 214, 220
+Code: `src/main/update/wave-boundary.ts:220-229` · key lines: 221
+
+```ts
+  private arm(): void {
+    if (this.cancelled || this.options.pending?.() === true) return
+    this.ours = true
+    void this.options.restart('idle').then(
+      (answer) => {
+        if (answer.outcome === 'refused') this.log(`"Restart when idle" for the Wave boundary was refused: ${answer.reason}`)
+      },
+      (error: unknown) => this.log(`"Restart when idle" for the Wave boundary failed: ${messageOf(error)}`),
+    )
+  }
+```
+
+- Что делает: ставит ожидание границы, если человек его не отменил и другого нет. Вызывается в начале ожидания и ещё раз, когда «Restart now» получил отказ: нажатие снимает любое ожидание.
+- Почему здесь: только граница знает, что Orchestrator-ам уже сказано не начинать Wave и что они ждут этого перезапуска.
+- Без него: одно нажатие без сети оставляло Orchestrator-ов стоять, и никто об этом не говорил.
+- Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
+- Риски и пробелы test-ов: отказ нажатия в полной тишине по причине, которая сама не пройдёт, виден дважды.
+
+## 5. Projects прежнего Update
+
+Code: `src/main/update/wave-boundary.ts:183-186` · key lines: 186
+
+```ts
+  private async begin(ready: { sha: string; version: string }): Promise<void> {
+    const at = this.now()
+    const file = this.options.stateFile()
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: state.waveBoundary?.expired === false ? state.waveBoundary.projects : [], expired: false } }), file)
+```
+
+- Что делает: запись для новой сборки начинается со списка прежней, если её ожидание не кончилось.
+- Почему здесь: `restart.json` берёт список из этой записи, а «continue» после старта — из `restart.json`.
+- Без него: Orchestrator, закончивший Wave ради A, после перезапуска в B стоял бы без «continue».
+- Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
+- Риски и пробелы test-ов: после конца 3 часов список не переходит; об этом конце человеку сказал toast.
+
+## 6. Конец 3 часов говорит правду
+
+Code: `src/main/update/wave-boundary.ts:236-246` · key lines: 237, 238, 244
 
 ```ts
   private expire(sha: string): void {
     const refusal = this.options.refusal?.() ?? null
     const waveEnded = refusal !== null || this.options.quiet?.() === true
-    const tried = this.ours && this.options.pending?.() === true
     this.cancelOurs()
     const end = waveEnded ? { expired: true, failed: true } : { expired: true }
     changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, ...end } } : state), this.options.stateFile())
     const hours = WAVE_BOUNDARY_LIMIT_MS / 3_600_000
     this.log(`${waveEnded ? `worfy could not restart (${refusal ?? 'the quiet came at the end'})` : 'nothing was quiet'} within ${hours} h of the message: worfy does not restart by itself`)
-    if (waveEnded && tried) this.options.tell?.(refusal ?? `all was quiet only at the end of the ${hours} h`)
+    if (waveEnded && this.options.pending?.() !== true) this.options.tell?.(this.cancelled ? '"Restart when idle" was cancelled' : (refusal ?? `all was quiet only at the end of the ${hours} h`))
     this.options.onChange?.()
   }
 ```
 
-- Что делает: если тишина была или есть сейчас, помечает конец как `failed`, и toast о Wave не приходит; причина уходит в окна, когда ожидание ещё пробовало.
+- Что делает: если последняя тишина встретила отказ или тихо сейчас, помечает конец как `failed`, и toast о Wave не приходит. Причина уходит в окна, если не ждёт «Restart when idle» самого человека.
 - Почему здесь: `wave-boundary.ts` назван в Ticket-е; только здесь известно, что предел прошёл.
 - Без него: toast говорил бы, что Wave не закончилась, хотя мешала сеть.
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
-- Риски и пробелы test-ов: worfy, запущенная после 3 часов, не знает, была ли тишина раньше, и говорит о Wave, как прежде.
+- Риски и пробелы test-ов: worfy, запущенная после 3 часов, не знает, была ли тишина раньше, и говорит о Wave, как прежде. Работу человека worfy не отличает от Wave.
 
-## 5. Один toast у всех кнопок
+## 7. Один toast у всех кнопок
 
 Code: `src/renderer/update/store.ts:217-222` · key lines: 219, 220
 
@@ -111,9 +151,9 @@ export async function restartTelling(when: 'now' | 'idle', call: typeof invoke =
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
 - Риски и пробелы test-ов: Settings и Command palette показывают причину сами и сюда не ходят.
 
-## 6. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
-Предел границы Wave остался 3 часа: на него дано согласие владельца. «Restart now» при отказе по-прежнему снимает ожидание.
+Предел границы Wave остался 3 часа: на него дано согласие владельца. «Restart now» при отказе по-прежнему снимает ожидание, которое поставил сам человек.
 
 - Требование: [Что делаем](../issues/335-ожидание-перезапуска-в-update-снимается-молча.md#что-делаем)
 
@@ -121,8 +161,8 @@ export async function restartTelling(when: 'now' | 'idle', call: typeof invoke =
 
 ### 1. Почему пауза растёт, а не остаётся в минуту?
 Ответ: каждая попытка спрашивает GitHub, а без входа он отвечает 60 раз в час; первая минута нужна сети после сна.
-Строки: `src/main/update/restart.ts:737`
+Строки: `src/main/update/restart.ts:741`
 
 ### 2. Человек нажал «Restart when idle» в тишине и получил окончательный отказ. Почему нет второго toast-а?
 Ответ: ответ ждёт само нажатие, и причину покажет его окно; остальным окнам её передают, только когда никто не ждёт.
-Строки: `src/main/update/restart.ts:729`
+Строки: `src/main/update/restart.ts:733`

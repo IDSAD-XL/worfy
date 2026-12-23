@@ -32,7 +32,7 @@ export function setUpdateBuild(build: UpdateState['build'], file: string = updat
 
 ## 3. Одна сборка от первой записи до последней
 
-Code: `src/main/update/build.ts:324-360` · key lines: 336, 346, 347, 356
+Code: `src/main/update/build.ts:328-369` · key lines: 341, 348, 356, 365
 
 ```ts
   private async run(update: AvailableUpdate): Promise<void> {
@@ -41,6 +41,7 @@ Code: `src/main/update/build.ts:324-360` · key lines: 336, 346, 347, 356
     const startedAt = this.now().toISOString()
     const progress: UpdateBuild = { phase: 'building', sha, version, startedAt }
     this.progress = progress
+    this.notBegun = null
     let begun = false
     let end: UpdateBuild
     try {
@@ -53,6 +54,11 @@ Code: `src/main/update/build.ts:324-360` · key lines: 336, 346, 347, 356
       // A step that threw (the login shell's environment did not come, the state could not be
       // written) fails the build all the same: the state never stays `building`.
       console.error(`[update] the build of ${sha} failed`, error)
+      // The state names another build still, so this one did not begin.
+      if (readUpdateState(this.options.stateFile()).build.phase === 'ready') {
+        this.notBegun = new Error(why(error), { cause: error })
+        return
+      }
       end = { phase: 'failed', sha, version, ...(begun ? { log } : {}), reason: why(error) }
       if (!begun) {
         // The windows hear the start too, so that a second press is seen to fail again. The end waits
@@ -64,9 +70,8 @@ Code: `src/main/update/build.ts:324-360` · key lines: 336, 346, 347, 356
     // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
     // SHA is built again by itself rather than counted as failed.
     if (this.stopped) return
-    // The room its app took goes first: the state needs some. One that did not begin has no app of its
-    // own there, and the file may still name the one that is ready.
-    if (end.phase === 'failed' && begun) {
+    // The room its app took goes first: the state needs some.
+    if (end.phase === 'failed') {
       await removeTreeAsync(join(this.options.dir, 'repo', 'dist')).catch((error: unknown) => console.error('[update] the dist of the failed build could not be removed', error))
       if (this.stopped) return
     }
@@ -74,15 +79,29 @@ Code: `src/main/update/build.ts:324-360` · key lines: 336, 346, 347, 356
   }
 ```
 
-- Что делает: сборка, которая не началась, показывается начатой, потом `failed` с причиной. Начатая и неудачная сначала удаляет `dist`.
+- Что делает: сборка, которая не началась, показывается начатой, потом `failed` с причиной. Если готова другая сборка, та остаётся готовой, а нажатие получает отказ с причиной. Неудачная сначала удаляет `dist`.
 - Почему здесь: `build.ts` назван в Ticket-е. Начало показывается, чтобы второе нажатие на полном диске снова дало toast: он приходит при переходе из другой фазы.
 - Без него: диск оставался бы занят половиной приложения, а сборка без начала была бы видна только в log.
 - Требование: [Что делаем](../issues/336-полный-диск-оставляет-update-в-building.md#что-делаем)
 - Риски и пробелы test-ов: ENOSPC подставлен в `node:fs`; настоящий том не заполнялся.
 
-## 4. Строка log-а не роняет сборку
+## 4. Собранное приложение — не чужой том
 
-Code: `src/main/update/build.ts:395-401` · key lines: 397
+Code: `src/main/storage/remove.ts:139-139` · key lines: 139
+
+```ts
+const { lstatSync, readdirSync, rmdirSync, rmSync, unlinkSync, promises } = (process.getBuiltinModule('original-fs') as typeof nodeFsModule | undefined) ?? nodeFsModule
+```
+
+- Что делает: берёт функции файловой системы без поддержки asar. В обычном Node такого модуля нет, там подходит `node:fs`.
+- Почему здесь: Electron показывает `app.asar` папкой на другом томе, а защита от чужого тома живёт в `remove.ts`. Исправление в одном месте действует для всех удалений.
+- Без него: `dist` с собранным приложением не удалялся, и диск оставался полным.
+- Требование: [Что делаем](../issues/336-полный-диск-оставляет-update-в-building.md#что-делаем)
+- Риски и пробелы test-ов: архив в test-ах маленький и сделан самим test-ом.
+
+## 5. Строка log-а не роняет сборку
+
+Code: `src/main/update/build.ts:404-410` · key lines: 406
 
 ```ts
   private note(text: string): void {
@@ -102,10 +121,10 @@ Code: `src/main/update/build.ts:395-401` · key lines: 397
 
 ## Проверить себя
 
-### 1. Почему `dist` не удаляется, когда сборка не смогла начаться?
-Ответ: своего `dist` у неё нет, там может лежать прежняя готовая сборка, и файл состояния всё ещё называет её готовой.
-Строки: `src/main/update/build.ts:355`
+### 1. Что остаётся от готовой сборки, когда следующая не смогла начаться?
+Ответ: всё. Состояние ещё называет её готовой, поэтому `run` выходит до удаления `dist`, а нажатие получает причину.
+Строки: `src/main/update/build.ts:348`
 
 ### 2. Зачем `failed` ждёт `setImmediate`?
 Ответ: ответ на нажатие несёт `building`; приди он после события `failed`, окно навсегда показало бы сборку.
-Строки: `src/main/update/build.ts:347`
+Строки: `src/main/update/build.ts:357`
