@@ -229,6 +229,13 @@ answer:
 |---|---|
 | No Profile: exit code 3, no script, a Harness older than Silent mode | Full mode, with the Project root as the Workflow folder and the Tickets in `<root>/.scratch` |
 | The call failed: another exit code, a timeout, output of the wrong shape | The mode is unknown. In place of the Tickets worfy shows "worfy could not ask the Harness where the workflow of this Project lives:" and the first three lines of the reason. It asks again after 10, 30 and 60 seconds, then every 5 minutes, and needs no restart. HANDOFF and the ADRs are read from the Project root meanwhile |
+| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come when the list of Projects changes next or a view opens them |
+
+Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
+
+**A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. The next read
+says `Project folder not found:` and the path, and worfy looks for the folder every 2 seconds. When it is back, the Project
+is read, and in Full mode the branches are followed again.
 
 #### Windows
 
@@ -294,7 +301,8 @@ Project joins the list there without changing that Machine's active Project, and
   for this step and for the Health check. `src/renderer/projects/FolderBrowser.tsx`, `src/main/projects/browse.ts`: the
   folders of a Linked machine. `src/main/projects/temp-folder.ts`: the `%TEMP%` rule.
 - `src/main/workflow/reader.ts`, `src/main/workflow/watch.ts`: read and watch by the layout; a failed layout is asked again
-  on `LAYOUT_RETRY_MS`. `src/main/workflow/marks.ts`, `src/main/workflow/stages.ts`: the marks of both stores.
+  on `LAYOUT_RETRY_MS`, and a Project folder that is gone is looked for every `TICKETS_ROOT_RETRY_MS`.
+  `src/main/workflow/marks.ts`, `src/main/workflow/stages.ts`: the marks of both stores.
 - `src/main/ipc/shell.ts`: `workflowPlaces`, the places of a Ticket outside the root.
 - A Ticket over several repositories: `stageOf` in `src/shared/workflow/pipeline.ts` gives `prs`, `merged` and `release`.
   `src/renderer/pipeline/PipelineBoard.tsx` and `board.ts` draw the card. `reposOfTicket` and `checksSourcesOfTicket` in
@@ -326,6 +334,8 @@ Project joins the list there without changing that Machine's active Project, and
   Session, the time limits, the attribution held to `bin/profile`.
 - `test/contract/profile-draft-session.test.ts`: after the draft and Connect, the Project has no live and no history
   Session, and no transcript of the draft exists.
+- `test/contract/project-folder-later.test.ts`: over the real Harness scripts, a Project folder that comes after worfy
+  started, or goes away and comes back, in both modes, and no Harness at all.
 - `test/e2e/projects-connect.spec.ts`: Silent by default, the draft, the form, Connect, the Harness not installed, the account.
 - `test/e2e/silent-project.spec.ts`: a Silent Project and a Project over two repositories in the built app, with nothing
   written into the Workflow folder or the repositories.

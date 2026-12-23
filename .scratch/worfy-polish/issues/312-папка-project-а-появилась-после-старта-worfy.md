@@ -1,7 +1,8 @@
 # 312 — Папка Project-а, которая появилась после старта worfy, читается без перезапуска
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T01:40Z
+Branch: worfy-polish/312
 Blocked by: —
 Source: чтение жизни Project-а на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
 

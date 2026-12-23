@@ -13,7 +13,7 @@
 // code 3, no script, a Harness from before Silent mode — is Full mode with the Project root as the
 // Workflow folder, one repository and `<root>/.scratch`, as worfy read every Project before. A
 // call that failed — any other exit code (127 when the script finds no node), a timeout, output
-// of the wrong shape — leaves the mode unknown: the layout is marked `failed`, and the workflow
+// of the wrong shape, a Project folder that is not there (a disk not mounted yet) — leaves the mode unknown: the layout is marked `failed`, and the workflow
 // readers show its reason in place of the Tickets instead of guessing where they live
 // (src/main/workflow/reader.ts, watch.ts). Either reason is logged once per Project.
 //
@@ -22,7 +22,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
 import { claudeHome } from '../storage/paths'
 import type { DocHeadings } from '../../shared/workflow/doc-headings'
-import { harnessScriptRunner, readResolvedProfile, scriptFailureDetail, type ProfileEnv, type ProfileRunner, type ResolvedRepo } from './profile'
+import { harnessScriptRunner, HarnessScriptStartError, readResolvedProfile, scriptFailureDetail, type ProfileEnv, type ProfileRunner, type ResolvedRepo } from './profile'
 
 export type ProjectRepo = ResolvedRepo
 
@@ -111,8 +111,8 @@ function logOnce(root: string, message: string): void {
   console.warn(message)
 }
 
-/** The Tickets root from `ticket root` run in the Project root, or null with the reason. */
-async function ticketsRootOf(root: string, run: ProfileRunner): Promise<{ path: string } | { reason: string }> {
+/** The Tickets root from `ticket root` run in the Project root, or the reason there is none; `gone` when the Project folder went away since `profile` answered. */
+async function ticketsRootOf(root: string, run: ProfileRunner): Promise<{ path: string } | { reason: string; gone?: true }> {
   try {
     const result = await run(root, ['root'])
     const path = result.stdout.trim().split('\n').at(-1)?.trim() ?? ''
@@ -122,6 +122,7 @@ async function ticketsRootOf(root: string, run: ProfileRunner): Promise<{ path: 
     if (!isAbsolute(path) || path.includes('\0')) return { reason: `ticket root printed no absolute path: ${JSON.stringify(path.slice(0, 200))}` }
     return { path }
   } catch (error) {
+    if (error instanceof HarnessScriptStartError && error.code === 'NO_FOLDER') return { reason: error.message, gone: true }
     return { reason: `ticket root could not be run: ${error instanceof Error ? error.message : String(error)}` }
   }
 }
@@ -144,6 +145,10 @@ export async function readProjectLayout(options: ReadLayoutOptions): Promise<Pro
   // Full mode: the workflow files are in the root worfy shows, whatever spelling of it the Harness printed.
   const workflowFolder = mode === 'silent' ? read.profile.workflowFolder : root
   const tickets = await ticketsRootOf(root, options.runTicket ?? harnessScriptRunner(options.claudeHome, env, 'ticket'))
+  if ('gone' in tickets) {
+    log(`[workflow] ${root}: the workflow is not read, because ${tickets.reason}`)
+    return failedLayout(root, tickets.reason)
+  }
   if ('reason' in tickets) log(`[workflow] ${root}: the Tickets are read from ${join(workflowFolder, '.scratch')}, because ${tickets.reason}`)
   const ticketsRoot = 'path' in tickets ? tickets.path : join(workflowFolder, '.scratch')
   return {

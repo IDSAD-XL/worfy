@@ -127,12 +127,17 @@ interface Place {
 export const PLACE_TTL_MS = 60_000
 const places = new Map<string, { at: number; place: Promise<Place | null> }>()
 
-/** The place of the Tickets root in its repository, or null where the working tree is read (see resolveSource). */
+/**
+ * The place of the Tickets root in its repository, or null where the working tree is read (see resolveSource). Rejects
+ * when git did not start: the Project folder is not there (a disk not mounted yet), and nothing is known of its place.
+ */
 async function placeOf(root: string, ticketsRoot: string, git: RefGitRunner, paths: typeof nativePath): Promise<Place | null> {
   let top: string
   try {
     top = (await git(root, ['rev-parse', '--show-toplevel'])).trim()
-  } catch {
+  } catch (error) {
+    // An exit code of git is a number; a string is the system's reason for a start that failed (ENOENT).
+    if (typeof (error as { code?: unknown } | null)?.code === 'string') throw error
     return null
   }
   if (top === '') return null
@@ -174,7 +179,11 @@ export async function resolveSource(root: string, layout: SourceLayout, options:
     place = placeOf(root, layout.ticketsRoot, git, paths)
     if (git === runGit) places.set(key, { at: now, place })
   }
-  const found = await place
+  const found = await place.catch(() => {
+    // Not kept: the folder that comes a moment later is asked at once (worfy-polish ticket 312).
+    if (places.get(key)?.place === place) places.delete(key)
+    return null
+  })
   if (found === null) return TREE
   const { top, ticketsRel, rootRel } = found
 

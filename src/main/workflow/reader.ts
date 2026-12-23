@@ -37,7 +37,7 @@ import type { HarnessScriptEnv, HarnessScriptEnvSource } from '../harness/script
 import { cachedLinks, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { layoutFailure, readProjectLayout, type ProjectLayout } from './folder'
 import { refTree, resolveSource, sourceView, type RepoTree, type WorkflowSource } from './main-ref'
-import { harnessScriptCommand, HarnessScriptStartError, NODE_NOT_FOUND, type HarnessScriptCommand } from './profile'
+import { harnessScriptCommand, HarnessScriptStartError, NODE_NOT_FOUND, PROJECT_FOLDER_NOT_FOUND, type HarnessScriptCommand } from './profile'
 import {
   epicStatusSchema,
   repoFactsOf,
@@ -655,7 +655,7 @@ export async function readCheckout(
   source?: WorkflowSource,
 ): Promise<CheckoutModel> {
   const isDir = await stat(root).then((s) => s.isDirectory()).catch(() => false)
-  if (!isDir) return { root, epics: [], tickets: [], error: { code: 'failed', message: `Project folder not found: ${root}` } }
+  if (!isDir) return { root, epics: [], tickets: [], error: { code: 'failed', message: `${PROJECT_FOLDER_NOT_FOUND}: ${root}` } }
   const view = source === undefined ? null : sourceView(source)
   const shown = view === null ? {} : { source: view }
   try {

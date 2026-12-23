@@ -125,19 +125,29 @@ export const environmentExit = (code: number | null): boolean => code === 127 ||
 /** What worfy says when the scripts' environment has no node on its PATH. */
 export const NODE_NOT_FOUND = 'node not found in PATH'
 
+/** What worfy says, with the path after it, when the Project folder is not there. */
+export const PROJECT_FOLDER_NOT_FOUND = 'Project folder not found'
+
 /**
  * Why a Harness script was not started; nothing was run. `ENOENT`: there is no file at the script's
  * path. `NODE_NOT_FOUND`: the PATH of the environment it was to run with has no node. `NOT_NODE`:
  * on Windows, a script of an older Harness that is not a Node script (harnessScriptCommand).
+ * `NO_FOLDER`: the folder it was to run in, the Project's, is not there (harnessScriptRunner).
  */
 export class HarnessScriptStartError extends Error {
   constructor(
-    readonly code: 'ENOENT' | 'NODE_NOT_FOUND' | 'NOT_NODE',
+    readonly code: 'ENOENT' | 'NODE_NOT_FOUND' | 'NOT_NODE' | 'NO_FOLDER',
     message: string,
   ) {
     super(message)
   }
 }
+
+const isFolder = (path: string): Promise<boolean> =>
+  stat(path).then(
+    (stats) => stats.isDirectory(),
+    () => false,
+  )
 
 /** The PATH of `env`. On Windows the variable may be spelled in any case: a plain environment has `Path`. */
 function searchPath(env: HarnessScriptEnv): string | undefined {
@@ -244,7 +254,10 @@ export function profileRunner(claudeHome: string, env: ProfileEnv): ProfileRunne
  * A runner of another read-only script of the same Harness (`ticket root`, src/main/workflow/folder.ts),
  * with the same timeout, size cap and exit-code rules as `profile`. It rejects with a
  * HarnessScriptStartError when the script or node is missing (or, on Windows, the script is not Node),
- * and with the start error otherwise.
+ * or when `cwd` is no folder, and with the start error otherwise. The system answers a start in a folder
+ * that is not there with the same ENOENT as a program that is not there, or with ENOTDIR, which node throws
+ * from execFile itself, and names the program: so after a failed start, whatever its code, the folder itself
+ * is looked at (worfy-polish ticket 312).
  */
 export function harnessScriptRunner(claudeHome: string, env: ProfileEnv, name: 'profile' | 'ticket', timeoutMs = HARNESS_SCRIPT_TIMEOUT_MS): ProfileRunner {
   return async (cwd, args) => {
@@ -253,7 +266,7 @@ export function harnessScriptRunner(claudeHome: string, env: ProfileEnv, name: '
     const script = join(harness.binDir, name)
     const runEnv = scriptEnv(harness, env)
     const command = await harnessScriptCommand(script, args, runEnv)
-    return new Promise((resolvePromise, reject) => {
+    return new Promise<ProfileRun>((resolvePromise, reject) => {
       execFile(command.file, command.args, { cwd, env: runEnv, maxBuffer: MAX_OUTPUT, timeout: timeoutMs, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (!error) return resolvePromise({ code: 0, stdout, stderr })
         const code = (error as NodeJS.ErrnoException).code
@@ -264,6 +277,8 @@ export function harnessScriptRunner(claudeHome: string, env: ProfileEnv, name: '
         if (error.signal) return resolvePromise({ code: null, signal: error.signal, stdout, stderr })
         reject(error)
       })
+    }).catch(async (error: unknown) => {
+      throw (await isFolder(cwd)) ? error : new HarnessScriptStartError('NO_FOLDER', `${PROJECT_FOLDER_NOT_FOUND}: ${cwd}`)
     })
   }
 }
@@ -502,7 +517,8 @@ export type ReadMcpAllowlistOptions = ReadProfileOptions
  * Why `profile` gave no answer. `none`: the folder has no Profile — exit code 3, or no script
  * (worfy-harness ticket 37). `failed`: the call itself failed — no node on the PATH, any other exit
  * code (127 from an older bash Harness's `env node`; 1: a broken registry or profile.json), a
- * timeout, a signal, a script that could not be started, output over the size cap.
+ * timeout, a signal, a script that could not be started, a Project folder that is not there (a disk
+ * not mounted yet), output over the size cap.
  */
 export type ProfileMiss = 'none' | 'failed'
 
@@ -533,12 +549,13 @@ async function runProfile(options: ReadProfileOptions, args: readonly string[], 
   try {
     result = await run(options.root, ['-C', options.root, ...args])
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
+    // Only worfy's own look for the script says there is none: an ENOENT of the system comes after that look found it.
+    const code = error instanceof HarnessScriptStartError ? error.code : null
     // With no Harness found this names <claudeHome>/bin/profile, where it was looked for before the plugin.
     if (code === 'ENOENT') return none(`there is no profile script at ${profilePath(options.claudeHome)}`)
     // The script is there, the environment has no node: a login shell captured again may have it.
     if (code === 'NODE_NOT_FOUND') return failed(`the profile script could not be run: ${NODE_NOT_FOUND}`, true)
-    if (code === 'NOT_NODE') return failed(`the profile script could not be run: ${error instanceof Error ? error.message : String(error)}`)
+    if (code === 'NO_FOLDER') return failed((error as Error).message)
     return failed(`the profile script could not be run: ${error instanceof Error ? error.message : String(error)}`)
   }
 
