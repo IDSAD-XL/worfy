@@ -529,6 +529,20 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     expect(queueOf(h).items).toEqual([])
   })
 
+  it('the Node was started by hand, and the rules let its Session go on: it is told of the turn cut off, once, its queue behind that', async () => {
+    savedNode()
+    writeRecords([{ ...RECORD, queue: QUEUE }])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const transcript = async () => {
+      await h.sessions.start(PROJECT, NODE)
+      return { entries: [], subagents: [] }
+    }
+    expect(await continuity(h, { transcript }).run()).toMatchObject([{ outcome: 'continued' }])
+    await vi.waitFor(() => expect(prompts(h)).toEqual([expect.stringMatching(/^worfy restarted at/u)]), UNTIL)
+    expect(queueOf(h).items).toMatchObject([{ text: 'and then the docs' }, { text: 'and the tests' }])
+    expect(h.requests).toHaveLength(1)
+  })
+
   it('the restart is delivered once: a start after Continue delivered it, the Session closed in between, sends nothing more', async () => {
     savedNode()
     writeRecords([{ ...RECORD, lastEventAt: Date.now() - 61 * MINUTE }])
