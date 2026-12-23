@@ -119,7 +119,8 @@ there when a Binding shows up later.
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
 step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
-Node was changed on another screen" or "Not redone: …". Note text has its own undo inside the Note.
+Node was changed on another screen" or "Not redone: …". Note text has its own undo inside the Note;
+a text an agent replaced is not in it, and the agent can put it back ([Cards](cards.md)).
 
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
