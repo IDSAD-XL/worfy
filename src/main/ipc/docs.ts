@@ -12,6 +12,7 @@ import { projectHolds } from '../projects/holds'
 import { projectStore } from '../projects/store'
 import { projectLayouts, type LayoutCache } from '../workflow/folder'
 import { onMainRefMoved } from '../workflow/main-ref'
+import { onProjectFolder, type FolderFound } from '../workflow/watch'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 // The `docs` channels (src/shared/ipc/docs.ts) and the HANDOFF Node.
@@ -185,6 +186,31 @@ export function keepHeld(): void {
       })
   }
 }
+
+/**
+ * The workflow watcher found the folders of the Project at `root` (src/main/workflow/watch.ts, onProjectFolder; it
+ * watches every listed Project). Folders that are back get the watch of the open documents made anew, where the layout
+ * of now has them: while the Project folder was gone the mode was unknown too. Folders there at the watcher's start
+ * change something only for documents opened before them. A Project whose documents nobody has open starts nothing.
+ */
+async function followFolder(root: string, found: FolderFound): Promise<void> {
+  const layouts = projectLayouts()
+  // The layout kept from before says that the folder is not there.
+  if (found === 'back') layouts.forget(root)
+  const open = projectStore().list().filter(({ id, path }) => resolve(path) === root && docsHub.projects.includes(id))
+  for (const { id, path } of open) {
+    if (found === 'there') {
+      if ((await layouts.get(path)).failed) layouts.forget(path)
+      else if (!(await docsHub.absent(id))) continue
+    }
+    const watchAgain = await docsHub.hold(id)
+    await watchAgain(await docsSource(path).catch(() => undefined))
+  }
+}
+
+onProjectFolder((root, found) => {
+  followFolder(root, found).catch((error: unknown) => console.error(`[docs] could not follow the documents of ${root}`, error))
+})
 
 // Subscribing reads nothing: the Project list is read once a window exists.
 app.on('browser-window-created', keepActive)

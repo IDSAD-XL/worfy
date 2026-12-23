@@ -229,7 +229,7 @@ answer:
 |---|---|
 | No Profile: exit code 3, no script, a Harness older than Silent mode | Full mode, with the Project root as the Workflow folder and the Tickets in `<root>/.scratch` |
 | The call failed: another exit code, a timeout, output of the wrong shape | The mode is unknown. In place of the Tickets worfy shows "worfy could not ask the Harness where the workflow of this Project lives:" and the first three lines of the reason. It asks again after 10, 30 and 60 seconds, then every 5 minutes, and needs no restart. HANDOFF and the ADRs are read from the Project root meanwhile |
-| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come when the list of Projects changes next or a view opens them |
+| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
 
 Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
 
@@ -764,6 +764,12 @@ Project over several repositories with the default Workflow folder is not affect
 when a folder with that path is back. A folder above the root removed or renamed gives no event on macOS, and the documents
 stay as they were read.
 
+**When the Project folder comes later.** The documents have no search of their own for a Project folder that is not there. The
+watcher of the Project's Tickets finds it, at the start or after it went away
+([When the Harness gives no answer](#full-mode-and-silent-mode)), and then the watch of the documents is closed and made
+anew, where the mode has them. A Silent mode Project's Workflow folder is looked for in the same way, every 2 seconds. While the documents have
+not been read, the HANDOFF Node stays as it was, and the views say "could not be read" with `the folder <path> is not there`.
+
 #### Windows
 
 - A UNC or device path outside the root is refused by its text. A link on the way to a document that leads to a share is
@@ -811,8 +817,9 @@ Project's Machine. "Open in Editor" and file links show `File is on <Machine>` i
 
 - `src/main/docs/watch.ts`: `resolveDocPath`, `readDoc`, `parseAdr`, `readDocs`, then `DocsWatcher` for one root and `DocsHub`
   for one watcher per Project. `DOC_SIZE_MAX`, `SETTLE_READS_MS` and `ROOT_RETRY_MS` are the numbers above.
-- `src/main/ipc/docs.ts`: the channels, `docsSource`, which picks the root by the mode, `syncHandoffNode`, and the documents kept
-  for the active and the held Projects.
+- `src/main/ipc/docs.ts`: the channels, `docsSource`, which picks the root by the mode, `syncHandoffNode`, the documents kept
+  for the active and the held Projects, and `followFolder`, which opens them anew when `onProjectFolder` of
+  `src/main/workflow/watch.ts` says that the folder is there.
 - `src/main/watch-gone.ts`, `src/main/remote-links.ts`: a root that is gone, and links that lead to a share.
 - `src/shared/ipc/docs.ts`: the channels and the names and sizes of the files and the Node.
   `src/shared/workflow/doc-headings.ts`: the status label. `src/main/layout/place.ts`: the place of a new Node.
@@ -839,6 +846,8 @@ starts the watcher and answers with the state. Each change sends `docs.changed` 
 - `test/unit/adr-section.test.tsx`: palette requests, "Open in Editor", and the window on a Linked machine.
 - `test/contract/docs-watch-root.test.ts`, `test/unit/docs-watch-root-gone.test.ts`: a root that is removed and comes back;
   the unit file also holds the watch of the root and its folders under Windows paths.
+- `test/contract/docs-folder-later.test.ts`: a Project folder, or a Workflow folder, that comes after worfy started or comes
+  back; no watch and no timer left.
 - `test/contract/docs-watch-ignored.test.ts`: 10 000 files written into `node_modules`, `.git` and `out` give no event in
   JavaScript, and a documents folder that appears later is followed.
 - `test/contract/product-watch.test.ts`: Product Session topics followed in both modes, two quick writes, the Product Session

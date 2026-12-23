@@ -1,7 +1,8 @@
 # 322 — HANDOFF и ADR открываются сами, когда папка Project-а появилась после старта worfy
 
 Type: task
-Status: open
+Status: claimed 2026-12-23T04:40Z
+Branch: worfy-polish/322
 Blocked by: 312
 Source: замечание implementer-а тикета 312, 2026-12-23; подтверждено его probe-ом в Full mode и Silent mode
 
