@@ -184,7 +184,7 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   authorized for an organization's single sign-on (with **Authorize**, GitHub's link), results some organizations hide
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
   time by GitHub's rate limit (the search then runs again by itself at that time, unless another search or Clear
-  comes first; a Load more it refuses keeps the pages shown), a refused sign-in (with **Open Health check**). GitHub's own words of a search it cannot
+  comes first; a Load more it refuses keeps the pages shown), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
 
 On a read-only screen of a Linked machine the search works through the Project machine, as reads do; **☆ Save** is
@@ -356,7 +356,8 @@ a notification read, push, or post anything without the click on **Send** or **S
 - "GitHub refused the sign-in: <reason>" and **Open Health check** when the read failed because GitHub refused gh's sign-in
   (no gh login for `github.account`, HTTP 401, gh without any token, an organization's SAML enforcement). The reason is the one
   of the Project's `GitHub access` row in Health check ([Gate and GitHub](gate-and-github.md#github-access)), which turns red at
-  once and is checked again; the line follows the row. **Open Health check** opens Settings → Health. The next read that
+  once and is checked again; the line follows the row. **Open Health check** opens Settings → Health. In a window on a
+  Linked machine, whose gh was refused, "Check the gh sign-in on <name>, in its Health check" stands in its place. The next read that
   answers takes the row back to `ok`. A Project whose Profile names no `github.account` reads with gh's own account, and
   main logs why once per Project;
 - the notice of the reader when it has one, for example "GitHub notifications unavailable for this token — checking

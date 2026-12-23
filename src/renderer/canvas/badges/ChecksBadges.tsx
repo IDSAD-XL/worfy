@@ -3,9 +3,8 @@ import { checksSourcesOfTicket, pullOfTicket, worktreeOfCwd, worktreeOfTicket, t
 import { TEMP_FOLDER_LABEL, TEMP_FOLDER_WARNING } from '../../../shared/temp-folder'
 import type { Ticket } from '../../../shared/workflow/types'
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
-import { openHealthCheck } from '../../settings/settings-window'
+import { OpenHealthCheck } from '../../settings/OpenHealthCheck'
 import { useWorkflow } from '../../workflow/useWorkflow'
-import { Button } from '../../theme/Button'
 import { Chip, type Status } from '../../theme/Chip'
 import { PreviewCard } from '../../theme/kit/PreviewCard'
 import type { SlotProps } from './index'
@@ -25,7 +24,7 @@ import './checks-badges.css'
 //
 // gh failing because GitHub refused its sign-in (worfy-auth-check ticket 07, `gh.signInFailed`) shows the chip
 // "GitHub sign-in" in place of "gh unavailable": the card under the pointer or the focus says the reason of the
-// Project's GitHub access row in one line, with "Open Health check".
+// Project's GitHub access row in one line, with "Open Health check" (settings/OpenHealthCheck.tsx).
 
 export const order = 10
 
@@ -97,16 +96,7 @@ function SignInBadge({ reason }: { reason: string }) {
       <p className="w-checks-sign-in__reason" data-testid="checks-sign-in-reason">
         {reason}
       </p>
-      <Button
-        variant="link"
-        data-testid="checks-health"
-        onClick={() => {
-          setOpen(false)
-          openHealthCheck()
-        }}
-      >
-        Open Health check
-      </Button>
+      <OpenHealthCheck testId="checks-health" onOpen={() => setOpen(false)} />
     </PreviewCard>
   )
 }

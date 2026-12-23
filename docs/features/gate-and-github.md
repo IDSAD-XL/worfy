@@ -653,7 +653,7 @@ Epic frame shows none. Chips wrap onto a second line and are not cut. The colour
 | `CI passing`, `CI failing`, `CI running` | Ticket | The checks of the PR. No chip when the PR has none. |
 | `VERIFIED`, `REJECTED` | Ticket | The reviewer's verdict on the head commit. No chip when there is none. |
 | `gh unavailable` | Ticket | gh did not answer. The tooltip has the reason. |
-| `GitHub sign-in` | Ticket | GitHub refused gh's sign-in. Its card has the reason in one line and **Open Health check**. |
+| `GitHub sign-in` | Ticket | GitHub refused gh's sign-in. Its card has the reason in one line and **Open Health check**, or the Linked machine to check it on. |
 | `in %TEMP%` | Ticket, Session | The worktree lies in the Windows temporary folder. The tooltip has the warning and the path. |
 | `3 open threads`, `1 open thread` | Ticket | Review threads on the Ticket's PRs that wait for the user's answer, from the [PR inbox](pr-inbox.md). |
 | `changes requested` | Ticket | A PR of the Ticket has the review decision `CHANGES_REQUESTED`, from the PR inbox. |
@@ -706,7 +706,9 @@ them back.
 **`GitHub sign-in`.** In place of `gh unavailable` when GitHub refused gh's sign-in: no gh login for `github.account`, a token that
 does not work (HTTP 401), gh without any token, or an organization's SAML enforcement. The pointer resting on the chip, or the
 keyboard focus, opens a card with one line — the reason of the Project's [GitHub access](#github-access) row — and
-**Open Health check**, which opens Settings → Health. The failure goes to Health check too.
+**Open Health check**, which opens Settings → Health. The failure goes to Health check too. In a window on a Linked machine
+the refusal is of that Machine's gh, and Settings → Health is of this Machine: in place of the button the card says "Check the gh
+sign-in on <name>, in its Health check" (`src/renderer/settings/OpenHealthCheck.tsx`, for the [PR inbox](pr-inbox.md) and its search too).
 
 **How fresh.** The renderer subscribes while the window has focus and the Project has a badge, with the Ticket branches in work; main sends
 the checks at once, and then only when they changed. Main reads them again when a file of the Gate's state changes (within 1 second), when

@@ -49,6 +49,12 @@ export function normalized(type: ValueType, value: string): string {
 /** The table "placeholder → value" of one Session. */
 export class PlaceholderTable {
   private readonly byValue = new Map<string, string>()
+  /**
+   * The placeholder of each SECRET, by the form an own word is known by: «Mask» gives a selection that type, and «Always
+   * mask» then puts it on the own word list (worfy-polish ticket 311). The table does not tell such a piece from a SECRET
+   * a detector found: that one shares its placeholder with an own word too.
+   */
+  private readonly secretAsWord = new Map<string, string>()
   private readonly values = new Map<string, string>()
   private readonly counts = new Map<ValueType, number>()
   /** Placeholders that stood in a text of this Session but are no value of this table (a fixture, an older Session). */
@@ -66,11 +72,12 @@ export class PlaceholderTable {
 
   /**
    * The placeholder of `value`: the one it already has in this Session — whichever detector found it first, so
-   * `TOKEN=x` and `--token x` share it — or the next number of its type that no foreign placeholder took.
+   * `TOKEN=x` and `--token x` share it — or the next number of its type that no foreign placeholder took. An own word
+   * that has none of its own takes the one of a piece masked by hand (secretAsWord).
    */
   placeholderFor(type: ValueType, value: string): string {
     const key = `${VALUE_TYPES[type]}:${normalized(type, value)}`
-    const known = this.byValue.get(key)
+    const known = this.byValue.get(key) ?? (type === 'WORD' ? this.secretAsWord.get(normalized(type, value)) : undefined)
     if (known !== undefined) return known
     let number = this.counts.get(type) ?? 0
     let placeholder: string
@@ -80,8 +87,20 @@ export class PlaceholderTable {
     } while (this.foreign.has(placeholder))
     this.counts.set(type, number)
     this.byValue.set(key, placeholder)
-    this.values.set(placeholder, value)
+    this.keep(type, placeholder, value)
     return placeholder
+  }
+
+  private keep(type: ValueType, placeholder: string, value: string): void {
+    this.values.set(placeholder, value)
+    const word = normalized('WORD', value)
+    if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
+  }
+
+  /** The placeholder exactly `value` already has, of whatever type; undefined when it has none. */
+  placeholderOf(value: string): string | undefined {
+    for (const [placeholder, known] of this.values) if (known === value) return placeholder
+    return undefined
   }
 
   /** The real value behind a placeholder of this Session, as it was first seen. */
@@ -117,7 +136,7 @@ export class PlaceholderTable {
         this.foreign.add(placeholder)
         continue
       }
-      this.values.set(placeholder, value)
+      this.keep(parsed.type, placeholder, value)
       const key = `${VALUE_TYPES[parsed.type]}:${normalized(parsed.type, value)}`
       if (!this.byValue.has(key)) this.byValue.set(key, placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))

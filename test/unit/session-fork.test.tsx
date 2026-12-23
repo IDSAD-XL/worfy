@@ -237,6 +237,15 @@ describe('«Fork from here» in the Session view', () => {
     expect(forks()).toEqual([{ projectId: PROJECT, sessionId: SESSION, messageId: 'a1' }])
   })
 
+  it('the Orchestrator on Codex has no such item: Copy alone (worfy-polish ticket 310)', async () => {
+    answers['orchestrator.view'] = () => ({ view: { projectId: PROJECT, nodeId: NODE, sessionId: SESSION, state: 'idle', error: null, vendor: 'codex', model: null, costUsd: 0, statusBlock: null, version: 1 } })
+    answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [{ ...node({ vendor: 'codex', sessionId: SESSION, costUsd: 0 }), kind: 'orchestrator' }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+    await vi.waitFor(() => expect(copies()).toEqual(['transcript-prompt', 'transcript-text']))
+    expect(items()).toEqual([])
+  })
+
   it('a worfy Session that does not run offers it too', async () => {
     await openFile()
     expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])

@@ -7,7 +7,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import type { PrSearchNotice, PrSearchRow, SavedSearch } from '../../shared/ipc/pr-search'
 import { invoke } from '../ipc'
-import { openHealthCheck } from '../settings/settings-window'
+import { OpenHealthCheck } from '../settings/OpenHealthCheck'
 import { Button } from '../theme/Button'
 import { searchedText, type PrSearch } from './usePrInbox'
 
@@ -37,9 +37,7 @@ function Notice({ notice }: { notice: PrSearchNotice }) {
       {notice.kind === 'sign-in' ? (
         <>
           {' '}
-          <Button variant="link" onClick={openHealthCheck}>
-            Open Health check
-          </Button>
+          <OpenHealthCheck />
         </>
       ) : null}
     </p>

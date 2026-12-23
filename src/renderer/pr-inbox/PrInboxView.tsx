@@ -38,8 +38,7 @@ import { useNow } from '../limits/useLimits'
 import { ticketRef } from '../pipeline/board'
 import { activeProject, useProjects, useReadOnly } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
-import { openHealthCheck } from '../settings/settings-window'
-import { Button } from '../theme/Button'
+import { OpenHealthCheck } from '../settings/OpenHealthCheck'
 import { layerOf } from '../theme/open-layers'
 import { Chip, type ChipVariant } from '../theme/Chip'
 import { useWorkflow } from '../workflow/useWorkflow'
@@ -832,9 +831,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
               // GitHub refused the sign-in (worfy-auth-check ticket 07): the reason of the Project's GitHub access row, and Health check one click away.
               <span className="w-pr-inbox__status-error" data-testid="pr-inbox-error" data-sign-in="true">
                 <span>GitHub refused the sign-in: {snapshot.error}</span>{' '}
-                <Button variant="link" data-testid="pr-inbox-health" onClick={openHealthCheck}>
-                  Open Health check
-                </Button>
+                <OpenHealthCheck testId="pr-inbox-health" />
               </span>
             ) : (
               <span className="w-pr-inbox__status-error" data-testid="pr-inbox-error">

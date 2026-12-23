@@ -45,11 +45,13 @@ it is.
 into the input field, sent by a Card, by Autopilot, by the Orchestrator or from a Linked machine, for Claude Code and
 Codex alike. What the person types into "Other" of a question goes through it too, on the Machine of the Session and
 from a Linked machine, by the Session's own rules; the options picked are the agent's own words and go back as they are.
-An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. A
-text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice: its real
-values never go. A Session whose folder is in no Project is not masked; a git worktree of a Project is in it, wherever
-the worktree lies, and stays in it for a Session that runs there when the worktree is removed, until another repository
-is made in that folder.
+An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never written. The
+name of the copy is masked as its text is, and its extension stays: `Acme report.txt` goes as `‹WORD_1› report.txt`, and
+the chat shows the person the real name. A file from outside the Project, a PDF or another file that is not text too,
+gets such a copy also when only its name holds a value. A text file larger than 4 MB, or one whose copy cannot be
+written, is left out of the message with a notice: its real values never go. A Session whose folder is in no Project is
+not masked; a git worktree of a Project is in it, wherever the worktree lies, and stays in it for a Session that runs
+there when the worktree is removed, until another repository is made in that folder.
 
 **When the Project leaves the list.** A live Session goes on masking until it ends by the settings and own words its
 Project had last, those saved after its last message included; a Restart of its process and a change of the model keep
@@ -202,6 +204,8 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   and title.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine.
+- **The name of an image, and of a file that goes by its own path.** An image goes under its name. A file of the Project
+  goes by its path there, its name included, when it is not text or nothing in its text is hidden.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **Images.** Text on a screenshot or a photo is not read.
@@ -220,7 +224,11 @@ the Project's path stays too. A secret is hidden only as the table has it: anoth
   Session, the list of what waits for the person, the Assistant's items, and the texts of Autopilot, of Schedules and of
   the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
-  again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
+  again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»
+  and then put on the own word list, with «Always mask» or in Project settings, keeps the placeholder of «Mask» in any
+  letter case; «Mask» on a value that has a placeholder already gives that one. Values the detectors find by different
+  categories stay apart: a password that is an own word too has a placeholder of each. The one exception is a value
+  found as `‹SECRET_N›`: the table does not tell it from one hidden by hand, so an own word shares it.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
   Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a

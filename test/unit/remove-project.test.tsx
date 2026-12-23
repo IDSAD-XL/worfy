@@ -16,6 +16,7 @@ const ready = (over: Partial<Extract<RemovalPreview, { status: 'ready' }>> = {})
   status: 'ready',
   profile: 'shop',
   profileDir: '/Users/someone/.claude/worfy-harness/projects/shop',
+  folderMissing: false,
   paths: ['/Users/someone/code/shop'],
   runs: '/Users/someone/.claude/worfy-harness/runs/shop',
   qmd: ['shop-docs'],
@@ -98,6 +99,27 @@ describe('Remove project: what goes and what stays', () => {
 })
 
 describe('Remove project: the removal and its refusals', () => {
+  it('a folder that is not there: the dialog says so and that a disk not connected looks the same, and nothing is removed without the yes', async () => {
+    const view = await mount({
+      'projects.removal.preview': () => ready({ folderMissing: true }),
+      'projects.removeProject': () => ({ status: 'removed', state: AFTER, notes: [] }),
+    })
+    const missing = await screen.findByTestId('remove-project-missing')
+    expect(missing.textContent).toContain('The folder /Users/someone/code/shop is not there: it was moved or deleted, or it is on a disk that is not connected, which looks the same.')
+    expect(screen.getByTestId('remove-project-stays').textContent).toContain('The repositories that were in /Users/someone/code/shop and every file in them, wherever they are now: worfy deletes no repository')
+    expect(view.calls.map(([channel]) => channel)).toStrictEqual(['projects.removal.preview'])
+    fireEvent.click(confirm())
+    await waitFor(() => expect(view.onRemoved).toHaveBeenCalledWith(AFTER, []))
+    // Main hears what this dialog showed, and refuses when it is no longer so.
+    expect(view.calls.at(-1)).toStrictEqual(['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: true, paths: ['/Users/someone/code/shop'] } }])
+  })
+
+  it('a folder that is there gets no word about a missing one', async () => {
+    await mount({ 'projects.removal.preview': () => ready() })
+    await screen.findByTestId('remove-project-goes')
+    expect(screen.queryByTestId('remove-project-missing')).toBeNull()
+  })
+
   it('"Remove project" removes in main and hands the new list and the notes on', async () => {
     const view = await mount({
       'projects.removal.preview': () => ready(),
@@ -106,7 +128,7 @@ describe('Remove project: the removal and its refusals', () => {
     await waitFor(() => expect(confirm().disabled).toBe(false))
     fireEvent.click(confirm())
     await waitFor(() => expect(view.onRemoved).toHaveBeenCalledWith(AFTER, ['qmd collections: kept, another profile names them: shared']))
-    expect(view.calls.filter(([channel]) => channel === 'projects.removeProject')).toStrictEqual([['projects.removeProject', { id: SHOP.id }]])
+    expect(view.calls.filter(([channel]) => channel === 'projects.removeProject')).toStrictEqual([['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: false, paths: ['/Users/someone/code/shop'] } }]])
     expect(view.onRemoveFromList).not.toHaveBeenCalled()
   })
 

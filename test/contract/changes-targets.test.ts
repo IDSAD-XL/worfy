@@ -7,10 +7,19 @@
 // - The default is the bound Session whose transcript's last record is the newest, however old it is (no limit of 24
 //   hours, unlike the actions on a PR); without a bound Session, the Orchestrator (spec, Q2).
 // - A Session that runs names its comments by its live id; `pending-…` is no id yet.
-import { describe, expect, it } from 'vitest'
+// - Only the Orchestrator can be in the list with no session id, and its Node's id is made on its own Machine: the
+//   comments kept until it reports one (`<Project>/<Node>/not-started`, quoteKey) are never those of another Machine.
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Orchestrators } from '../../src/main/agent/orchestrator'
+import type { Session } from '../../src/main/agent/session'
 import { changesHandlers, type ChangesDeps } from '../../src/main/ipc/changes'
 import type { TargetsDeps } from '../../src/main/changes/targets'
 import type { InvokeHandler } from '../../src/main/ipc/index'
+import { LayoutStore } from '../../src/main/layout/store'
 import { changesTargets } from '../../src/shared/ipc/changes'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import type { ManualBinding } from '../../src/shared/ipc/bindings'
@@ -123,5 +132,50 @@ describe('the list «To» of a Ticket', () => {
     expect(fresh.autopilot).toBe(false)
     const none = await call({ nodes: [], stored: [], lastAt: {} })
     expect(none).toEqual({ targets: [], defaultNodeId: null, autopilot: false })
+  })
+})
+
+// worfy-polish ticket 321: one folder at one path on two Machines is one Project id.
+describe('one Project on two Machines, before a Session reported its id', () => {
+  let scratch: string
+  beforeEach(() => {
+    scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-targets-')))
+  })
+  afterEach(() => rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
+
+  /** The Project's Layout on `machine` once its Orchestrator is open there, with a Session that has not reported its id. */
+  async function openedOn(machine: string): Promise<LayoutNode[]> {
+    const folder = join(scratch, machine)
+    mkdirSync(join(folder, PROJECT), { recursive: true })
+    const layout = new LayoutStore((projectId) => join(folder, projectId), { delayMs: 0 })
+    const started = { id: 'pending-1', state: 'idle', queued: () => ({ items: [], paused: false }), started: () => Promise.resolve(), close: () => undefined }
+    const orchestrators = new Orchestrators({
+      layout,
+      projectPath: () => folder,
+      registry: { start: () => started as unknown as Session },
+      settings: { read: () => undefined, write: () => undefined },
+      transcript: () => Promise.resolve({ model: null, statusBlock: null }),
+      broadcast: () => undefined,
+      publish: () => undefined,
+    })
+    await orchestrators.open(PROJECT)
+    layout.flush(PROJECT)
+    // As a restart of worfy reads it back.
+    return new LayoutStore((projectId) => join(folder, projectId), { delayMs: 0 }).get(PROJECT).layout.nodes
+  }
+
+  it('the Orchestrator of each has a Node id of its own, so their comments have two keys', async () => {
+    const [here, there] = [await openedOn('here'), await openedOn('there')]
+    const [mine] = (await call({ nodes: here, stored: [], lastAt: {} })).targets
+    const [theirs] = (await call({ nodes: there, stored: [], lastAt: {} })).targets
+    expect([mine?.sessionId, theirs?.sessionId]).toEqual([null, null])
+    expect(mine?.nodeId).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(theirs?.nodeId).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(mine?.nodeId).not.toBe(theirs?.nodeId)
+  })
+
+  it('a Session Node with no session id is not in the list: the Orchestrator alone keeps comments without one', async () => {
+    const answer = await call({ nodes: [node('session:new', 'session', { origin: 'worfy', vendor: 'claude' }), ORCHESTRATOR], stored: [bound('', 'demo', 3)], lastAt: {} })
+    expect(answer.targets.map((each) => each.nodeId)).toEqual(['orchestrator'])
   })
 })

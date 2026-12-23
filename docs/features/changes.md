@@ -358,7 +358,9 @@ and is sent as it was written; lines the read does not show are no news.
 
 `changes.targets` reads the list «To» in main: the Session Nodes of the Layout, the stored Bindings, the time of each
 transcript's last record and whether Autopilot runs. A Session that runs is named by its live id. A Session that has not
-reported its id yet keeps its comments under a placeholder; they move to its id once it reports one.
+reported its id yet keeps its comments under a placeholder; they move to its id once it reports one. Only the Orchestrator
+can be in the list without an id, and the id of its Node is made on its own Machine, so the comments under the placeholder
+are never those of the same Project on another Machine.
 
 The comments are kept in the store of comments on quotes, in this window's localStorage, which lives in worfy's data
 folder: nothing is written into the repository. The comments that went are kept per Ticket, the newest 200, so they

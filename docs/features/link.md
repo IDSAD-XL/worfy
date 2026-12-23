@@ -194,7 +194,9 @@ machine is "Certificate changed" or while the secrets file was set aside as unre
 the file it was set aside as (`secrets.json.unreadable-<time>`), and never a token. Its step is to link again by code,
 and "Link a machine…" opens that dialog over Health check. A connection that opens to the Machine, linking it again or
 removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or
-connected. The row never opens First run by itself.
+connected. The row never opens First run by itself. Settings → Health is of this Machine in a window on a Linked machine
+too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
+**Open Health check** ([Gate and GitHub](gate-and-github.md#pr-and-ci-badges)).
 
 #### Access to the Projects of this Machine
 
@@ -291,6 +293,18 @@ same line. After a connection lost for less
 than 10 seconds it goes on where it was, without loading again; otherwise it loads again by itself once they can be
 reached. The lines are: `<name> is unreachable` (no connection), `<name> stopped sharing its Projects` (access went off
 over there) or `<name> is no longer linked to this Machine` (the link was removed).
+
+**When the answer to a message is lost.** The link can break off, or 30 seconds can pass, after a message left and before
+its answer came. worfy cannot tell then whether the Session took it. A text typed in a field stays there, under the line
+"May have been sent: check the transcript before sending again". This holds for the Session view, the field of a Session
+on the Canvas, the answers in Needs you, the comments in the Changes view, and "Ask the Session to rewrite" of a drafted
+reply to a review. In the first two the line is kept with the draft and is there again after the window loads again. It
+goes with the next send, or once none of the words of that message is left in the field. When another text was typed
+there before the answer was lost, the line starts with "Previous message:" and goes when the field is emptied or the
+window loads again. In the other places it goes when the window loads again. worfy never takes the text out by itself:
+the transcript does not name the send a prompt came from, so an equal prompt there may be another one. The line also
+shows for a message sent while the Machine was already known to be unreachable, which did not go. A refusal of the
+Session reads as its own reason.
 
 **Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
@@ -414,7 +428,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   on either side every drop changes the epoch.
 - **A drop that left a write without an answer changes the epoch.** The write may have run or not, and what the window
   does next may hang on it: the keys of a Terminal go one call each. The write is not repeated. It answers
-  `<name> is unreachable`, and so does every call made in that drop, without waiting. Two writes do not count:
+  `<name> is unreachable`, and so does every call made in that drop, without waiting. For a message the window says that
+  it may have been sent (`mayHaveBeenSent` in `src/shared/ipc/linked.ts`). Two writes do not count:
   `browser.screen` (what the window shows) and `browser.frames.watch`. A window says each again every 20 seconds by
   itself, so one may be on its way in any drop.
 - **Service messages are not IPC channels.** `hello`, `revoked`, `sleeping`, `awake`, `projects-access`, `note`,

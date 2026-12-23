@@ -95,6 +95,16 @@ describe('the chat of a Session with masked values', () => {
     expect(screen.getByTestId('transcript-thinking').textContent).toContain(`the key is ${KEY}`)
   })
 
+  it('shows the real name of an attached file read back from the transcript, and the placeholder with «As the model saw it» (worfy-polish ticket 311)', async () => {
+    const sent: AgentEvent = { type: 'notice', kind: 'user', text: 'read it', attachments: [{ kind: 'file', name: `${EMAIL_PH} report.txt`, ext: 'txt' }] }
+    render(<Transcript events={[sent]} sessionId="s1" masking={SESSION} />)
+    const chip = () => screen.getByTestId('message-file')
+    await waitFor(() => expect(chip().textContent).toBe(`TXT${EMAIL} report.txt`))
+    expect(chip().title).toBe(`${EMAIL} report.txt`)
+    fireEvent.click(toggle()!)
+    expect(chip().textContent).toBe(`TXT${EMAIL_PH} report.txt`)
+  })
+
   it('keeps the placeholder inside a link, so the address shown is the address it opens', async () => {
     const events: AgentEvent[] = [says(`Call https://api.example.test/v1?key=${KEY_PH} or [the docs for ${KEY_PH}](https://docs.example.test/). Key: ${KEY_PH}`)]
     render(<Transcript events={events} sessionId="s1" masking={SESSION} />)

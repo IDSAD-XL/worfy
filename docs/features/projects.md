@@ -229,7 +229,7 @@ answer:
 |---|---|
 | No Profile: exit code 3, no script, a Harness older than Silent mode | Full mode, with the Project root as the Workflow folder and the Tickets in `<root>/.scratch` |
 | The call failed: another exit code, a timeout, output of the wrong shape | The mode is unknown. In place of the Tickets worfy shows "worfy could not ask the Harness where the workflow of this Project lives:" and the first three lines of the reason. It asks again after 10, 30 and 60 seconds, then every 5 minutes, and needs no restart. HANDOFF and the ADRs are read from the Project root meanwhile |
-| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come when the list of Projects changes next or a view opens them |
+| The Project folder is not there, for example on a disk that is not mounted yet | As for a failed call, with `Project folder not found:` and the path as the reason. Once the folder is there, the next ask reads the mode and the Tickets as if it had been there from the start. HANDOFF and the ADRs come with them, and nothing has to be opened; until then their views say that the folder is not there |
 
 Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
 
@@ -569,6 +569,20 @@ holds worfy up. Removing the Project from the list does not end its pause.
 of its own (a repository registered on its own inside a monorepo) is not part of the removal: its Sessions stay open, those in its worktrees too,
 its Orchestrator runs on, and neither the dialog nor the notice names it. qmd collections that stay (qmd not installed, or another
   Profile names them) are named in that notice. Moving a Project between Full and Silent mode is not part of it.
+- "Remove project…" also works when the Project's folder is not there: moved, deleted, or on a disk that is not connected.
+  `bin/profile` cannot open such a folder, so worfy looks for its path in the gate registry of this Machine, by the rules
+  `bin/profile` has: the nearest entry of the folder or above it, else the Profile over several repositories whose common
+  folder it is. Links in the part of the path that still exists are followed, and letter case does not count where the folder
+  that held the missing one ignores it (always on Windows). The dialog says that the folder is not there and that a disk that
+  is not connected looks the same. The rest is as with a folder that is there: the same list, the same checks, a Workflow
+  folder with tickets refused, nothing removed before "Remove project". Afterwards the folder can be connected at its new place
+  under the same name. worfy refuses, and removes nothing, when no Profile or more than one has the path, when the nearest entry
+  names no Profile, when the gate registry cannot be read, or when the Harness has no folder of that Profile; the dialog gives
+  the reason. An entry inside the folder that is of another Profile, or of none, keeps it from being a common folder. A folder
+  that is there but cannot be read is not a missing one: `bin/profile` is asked, and its failure is the refusal.
+- "Remove project" removes only what the dialog showed: the Profile, its gate registry paths, and whether the folder was there.
+  worfy compares them with what it finds now, first before anything closes and again right before `project-connect --remove`,
+  after the Sessions have closed. When something differs, it refuses with the reason and removes nothing.
 
 **A broken list.** A `projects.json` with broken JSON or the wrong shape is set aside, and the app starts with an empty list. A saved active
 Project that is not in the list reads as no active Project.
@@ -648,6 +662,7 @@ it is refused.
   `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
+  `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;
   `src/renderer/projects/RemoveProject.tsx`: its dialog.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
@@ -684,7 +699,7 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
   Session at work, the refusals and the rollback. `harness/bin/tests/profile-set-move.test.sh`: `--move` itself, with
   each refusal and a failure at every step.
 - `test/contract/projects-remove.test.ts`: "Remove project…" over the real `bin/profile` and `bin/project-connect` in a
-  temporary Harness home: what goes, what stays, the refusals, and the same folders connected again; with the real
+  temporary Harness home: what goes, what stays, the refusals, a folder that is not there, and the same folders connected again; with the real
   Tickets and documents hubs, the removal of a watched Silent Project under a Harness that refuses as Windows does
   while a watch holds the Workflow folder. `test/unit/remove-project.test.tsx`: its dialog. `test/e2e/projects-connect.spec.ts`: connect, remove, connect again in
   the built app. `harness/bin/tests/project-connect.test.sh`: `--remove`, then the same paths connected again.
@@ -764,6 +779,13 @@ Project over several repositories with the default Workflow folder is not affect
 when a folder with that path is back. A folder above the root removed or renamed gives no event on macOS, and the documents
 stay as they were read.
 
+**When the Project folder comes later.** The documents have no search of their own for a Project folder that is not there. The
+watcher of the Project's Tickets finds it, at the start or after it went away
+([When the Harness gives no answer](#full-mode-and-silent-mode)), and then the watch of the documents is closed and made
+anew, where the mode has them. A Silent mode Project's Workflow folder is looked for in the same way, every 2 seconds.
+While the documents have not been read, the HANDOFF Node stays as it was, and the views say "could not be read" with
+`the folder <path> is not there`.
+
 #### Windows
 
 - A UNC or device path outside the root is refused by its text. A link on the way to a document that leads to a share is
@@ -811,8 +833,9 @@ Project's Machine. "Open in Editor" and file links show `File is on <Machine>` i
 
 - `src/main/docs/watch.ts`: `resolveDocPath`, `readDoc`, `parseAdr`, `readDocs`, then `DocsWatcher` for one root and `DocsHub`
   for one watcher per Project. `DOC_SIZE_MAX`, `SETTLE_READS_MS` and `ROOT_RETRY_MS` are the numbers above.
-- `src/main/ipc/docs.ts`: the channels, `docsSource`, which picks the root by the mode, `syncHandoffNode`, and the documents kept
-  for the active and the held Projects.
+- `src/main/ipc/docs.ts`: the channels, `docsSource`, which picks the root by the mode, `syncHandoffNode`, the documents kept
+  for the active and the held Projects, and `followFolder`, which opens them anew when `onProjectFolder` of
+  `src/main/workflow/watch.ts` says that the folder is there.
 - `src/main/watch-gone.ts`, `src/main/remote-links.ts`: a root that is gone, and links that lead to a share.
 - `src/shared/ipc/docs.ts`: the channels and the names and sizes of the files and the Node.
   `src/shared/workflow/doc-headings.ts`: the status label. `src/main/layout/place.ts`: the place of a new Node.
@@ -839,6 +862,8 @@ starts the watcher and answers with the state. Each change sends `docs.changed` 
 - `test/unit/adr-section.test.tsx`: palette requests, "Open in Editor", and the window on a Linked machine.
 - `test/contract/docs-watch-root.test.ts`, `test/unit/docs-watch-root-gone.test.ts`: a root that is removed and comes back;
   the unit file also holds the watch of the root and its folders under Windows paths.
+- `test/contract/docs-folder-later.test.ts`: a Project folder, or a Workflow folder, that comes after worfy started or comes
+  back; no watch and no timer left.
 - `test/contract/docs-watch-ignored.test.ts`: 10 000 files written into `node_modules`, `.git` and `out` give no event in
   JavaScript, and a documents folder that appears later is followed.
 - `test/contract/product-watch.test.ts`: Product Session topics followed in both modes, two quick writes, the Product Session

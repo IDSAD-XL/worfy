@@ -129,6 +129,8 @@ const MODEL = {
 const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let answers: Record<string, (input: unknown) => unknown>
+/** What a channel refuses with, instead of its answer. */
+let refusals: Record<string, string>
 let list: AskList
 let revision = 10
 
@@ -137,6 +139,7 @@ const listOf = (asks: Ask[]): AskList => ({ projectId: 'alpha', revision: (revis
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   asked.length = 0
+  refusals = {}
   // The handlers stay: the window subscribes to asks.changed and agent.event once (asks-store.ts, session/store.ts).
   screenState.readOnly = null
   screenState.collapsed = false
@@ -160,6 +163,8 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
       const answer = answers[channel]
+      const refused = refusals[channel]
+      if (refused !== undefined) return Promise.resolve({ ok: false, error: refused })
       return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
@@ -467,6 +472,17 @@ describe('Answer to a Ticket of Waits for you', () => {
     await mount([ticketAsk()])
     await answer('The data folder.')
     expect(screen.getByRole('alert').textContent).toBe('The answer did not go: no agent.send')
+    expect(sent('asks.answerSent')).toEqual([])
+    expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
+  })
+
+  // worfy-polish ticket 319.
+  it.each(['agent.send: Mini is unreachable', 'agent.send: Mini did not answer in time'])('the link lost the answer («%s»): the line does not say it did not go, the words stay, and nothing reads «Sent»', async (error) => {
+    refusals['agent.send'] = error
+    await mount([ticketAsk()])
+    await answer('The data folder.')
+    expect(screen.getByRole('alert').textContent).toBe('May have been sent: check the transcript before sending again')
+    expect((screen.getByTestId('ticket-answer-field') as HTMLTextAreaElement).value).toBe('The data folder.')
     expect(sent('asks.answerSent')).toEqual([])
     expect(screen.queryByTestId('ticket-answer-sent')).toBeNull()
   })

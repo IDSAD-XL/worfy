@@ -34,6 +34,19 @@ export const LINK_UNREACHABLE = /^[\w.]+: (.+) is unreachable$/
 /** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
 export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
 
+/** What a field says of a message whose answer the link lost (worfy-polish ticket 319). */
+export const MAY_HAVE_BEEN_SENT = 'May have been sent: check the transcript before sending again'
+/** The same, over a field that holds another text by then. */
+export const PREVIOUS_MAY_HAVE_BEEN_SENT = `Previous message: ${MAY_HAVE_BEEN_SENT}`
+/**
+ * The message may have reached its Session, though the send failed with `error`: the link lost the answer to `agent.send`
+ * itself. A step before it that lost its answer (a start of the Session, a check of an attachment) sent nothing.
+ * shortcut: a call made while the Machine is known to be away reads so too, redo when main tells the two apart.
+ */
+export const mayHaveBeenSent = (error: string): boolean => error.startsWith('agent.send: ') && LINK_LOST_ANSWER.test(error)
+/** What to say of a send that failed with `error`: `refused` (the error, unless given) of a message that was not sent. */
+export const sendProblem = (error: string, refused: string = error): string => (mayHaveBeenSent(error) ? MAY_HAVE_BEEN_SENT : refused)
+
 const channelName = z.string().min(1).max(200)
 
 /**

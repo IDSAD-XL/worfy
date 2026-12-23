@@ -1022,7 +1022,8 @@ export function Transcript(props: TranscriptProps) {
   // question cards show the real values as the messages do (worfy-polish ticket 290).
   const placeholders = useMemo(() => {
     const texts = items.flatMap((item): string[] => {
-      if (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking') return [item.text]
+      if (item.kind === 'prompt') return [item.text, ...item.attachments.map(({ name }) => name)]
+      if (item.kind === 'text' || item.kind === 'thinking') return [item.text]
       // The questions answered before Resume that a Product Session's chat draws.
       const read = inProduct && item.kind === 'tools' ? item.calls.map(answeredQuestion).filter((each) => each !== null) : []
       return read.flatMap(({ questions, answers }) => questionTexts(questions, answers))

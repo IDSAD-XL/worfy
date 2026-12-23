@@ -99,6 +99,8 @@ let commits: { sha: string; short: string; author: string; date: string; subject
 let fileDiff: (input: Record<string, unknown>) => FileDiff
 /** Channels whose answer waits for the test: the promise the bridge waits on, by channel. */
 let held: Map<string, Promise<void>>
+/** What a channel refuses with, instead of its answer. */
+let refusals: Record<string, string>
 
 /** Holds the answers of a channel until the function returned is called. */
 function hold(channel: string): () => Promise<void> {
@@ -152,6 +154,7 @@ beforeEach(() => {
   commits = []
   fileDiff = () => CART_DIFF
   held = new Map()
+  refusals = {}
   globalThis.localStorage.clear()
   forgetQuotesInMemory()
   forgetSentLinesInMemory()
@@ -161,7 +164,10 @@ beforeEach(() => {
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: Record<string, unknown>) => {
       calls.push({ channel, input })
-      return (held.get(channel) ?? Promise.resolve()).then(() => ({ ok: true, value: answer(channel, input) }))
+      return (held.get(channel) ?? Promise.resolve()).then(() => {
+        const refused = refusals[channel]
+        return refused === undefined ? { ok: true, value: answer(channel, input) } : { ok: false, error: refused }
+      })
     },
     on: () => 1,
     off: () => undefined,
@@ -545,6 +551,24 @@ describe('while Send runs', () => {
     expect(readQuotes(KEY_A).drafts).toEqual([])
     expect(readQuotes(KEY_ORCH).drafts).toEqual([])
     expect(to().disabled).toBe(false)
+  })
+
+  // worfy-polish ticket 319.
+  it.each([
+    ['the link lost the answer', 'agent.send', 'agent.send: Mini is unreachable', 'May have been sent: check the transcript before sending again'],
+    ['the answer came too late', 'agent.send', 'agent.send: Mini did not answer in time', 'May have been sent: check the transcript before sending again'],
+    ['main refused it', 'agent.send', 'agent.send failed: The Session is closed', 'agent.send failed: The Session is closed'],
+    ['the link lost the answer to the start before it', 'sessions.start', 'sessions.start: Mini is unreachable', 'sessions.start: Mini is unreachable'],
+  ])('%s: the comments and the field stay, and the tray says what is known', async (_name, channel, error, line) => {
+    addDraft(KEY_A, codeComment())
+    refusals[channel] = error
+    await open()
+    fireEvent.change(screen.getByTestId('changes-tray-text'), { target: { value: 'Fix it' } })
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    expect(screen.getByTestId('changes-tray-error').textContent).toBe(line)
+    expect((screen.getByTestId('changes-tray-text') as HTMLTextAreaElement).value).toBe('Fix it')
+    expect(readQuotes(KEY_A).drafts.map((each) => each.id)).toEqual(['c-old'])
   })
 
   it('Edit and Delete under a line wait; a popover open before Send does not change the comment', async () => {

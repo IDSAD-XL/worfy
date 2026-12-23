@@ -13,6 +13,7 @@
 // main is a fake preload bridge; every owner, repository, login and text is invented. Nothing here reaches GitHub.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SearchResultsProps } from '../../src/renderer/pr-inbox/SearchResults'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PrApprovals, PrInboxRow, PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
 import type { PrSearchNotice, PrSearchPull, PrSearchResult, PrSearchRow, SavedSearch } from '../../src/shared/ipc/pr-search'
@@ -507,11 +508,33 @@ describe('the notices of the search (spec, implementation decisions 10)', () => 
   it('a refused sign-in offers Open Health check; a failed call says why', async () => {
     await view(failing([{ kind: 'sign-in', text: 'GitHub refused the sign-in: no token', url: null }]))
     await search('retry')
-    expect(within(screen.getByTestId('pr-search-notice')).getByRole('button', { name: 'Open Health check' })).toBeDefined()
+    const { useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
+    fireEvent.click(within(screen.getByTestId('pr-search-notice')).getByRole('button', { name: 'Open Health check' }))
+    expect(useSettingsWindow.getState()).toEqual({ open: true, section: 'HealthSection' })
     cleanup()
     await view({ 'prSearch.run': () => ({ ok: false, error: 'the Project machine is not reachable' }) })
     await search('retry')
     expect(screen.getByTestId('pr-search-notice').textContent).toBe('The search failed: the Project machine is not reachable')
+  })
+
+  // worfy-polish ticket 321: in a window on a Linked machine the refusal is of that Machine's gh, and Settings → Health is this one's.
+  it('a refused sign-in in a window on a Linked machine names that Machine in place of Open Health check', async () => {
+    window.history.replaceState(null, '', '/?machine=machine-mini')
+    try {
+      const { SearchResults } = await import('../../src/renderer/pr-inbox/SearchResults')
+      const { acceptLinkState } = await import('../../src/renderer/machines/useMachines')
+      preload()
+      const refused = result([], { notices: [{ kind: 'sign-in', text: 'GitHub refused the sign-in: no token', url: null }] })
+      const shown = { result: refused, running: false, failure: null } as unknown as SearchResultsProps['search']
+      render(<SearchResults search={shown} rows={[]} savedHit={null} pullNotices={[]} renderRow={() => null} now={NOW} />)
+      act(() => acceptLinkState({ revision: 1, linked: [{ id: 'machine-mini', name: 'Mini' }] } as never))
+      const notice = screen.getByTestId('pr-search-notice')
+      expect(notice.textContent).toBe('GitHub refused the sign-in: no token Check the gh sign-in on Mini, in its Health check')
+      expect(within(notice).queryByRole('button', { name: 'Open Health check' })).toBeNull()
+    } finally {
+      cleanup()
+      window.history.replaceState(null, '', '/')
+    }
   })
 })
 

@@ -6,13 +6,14 @@
 // with its name instead of a broken picture. In a message with several images ← and → go from one to
 // the next at full size (ImageGallery, worfy-polish ticket 223); the input field shows the images
 // attached to it the same way (MessageInput.tsx, AttachmentChips).
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { IMAGE_EXTENSIONS, type MessageAttachment } from '../../shared/agent/attachments'
 import { machineLabel } from '../../shared/cards/bridge'
 import { attachmentImageUrl } from '../../shared/images'
 import { windowMachine } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
 import { documentKind, formatLabel, formatSize, type DocumentKind } from './attachment-format'
+import { MaskingContext, unmask } from './transcript-view'
 
 const DOCUMENT_PATHS: Readonly<Record<DocumentKind, string>> = {
   pdf: 'M4 1.75h5L12.5 5.25v9H4zM9 1.75v3.5h3.5M6 9.5h4.5M6 11.75h3',
@@ -172,12 +173,15 @@ function ImagePreview({ image, src, onOpen, onBroken }: { image: ImageAttachment
  * The attachments of a sent message; nothing when it has none. Its images that show open at full size
  * one after another (ImageGallery): documents and images shown as chips are not among them.
  */
-export function MessageAttachments({ attachments }: { attachments: readonly MessageAttachment[] }) {
+export function MessageAttachments({ attachments: sent }: { attachments: readonly MessageAttachment[] }) {
+  // A name read back from the history is the one of the masked copy the agent got (worfy-polish ticket 311).
+  const { shown: values } = useContext(MaskingContext)
   // The images whose copy did not load, by the key of their place: another image in this place is tried afresh.
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set())
   // Which of the shown images is open at full size.
   const [open, setOpen] = useState<number | null>(null)
-  if (attachments.length === 0) return null
+  if (sent.length === 0) return null
+  const attachments = sent.map((each) => ({ ...each, name: unmask(each.name, values) }))
   const shown: ShownImage[] = []
   const items = attachments.map((each, at) => {
     // Keyed by the image's copy too: another image in this place is tried afresh.
