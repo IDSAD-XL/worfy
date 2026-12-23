@@ -53,7 +53,8 @@ export const RESTART_REFUSED_KEY = 'update-restart-refused'
 export const RESTART_SHOWN_ITEM = 'worfy.update.lastRestartShown'
 /** The version of the failed build last told, in localStorage (worfy-polish ticket 48). */
 export const FAILED_SHOWN_ITEM = 'worfy.update.failedShown'
-
+/** When the restart last told as given up was refused, in localStorage (worfy-polish ticket 335). */
+export const REFUSED_SHOWN_ITEM = 'worfy.update.refusedShown'
 
 /** The calls the toasts make; installUpdateToasts gives the app's, a test its fakes. */
 export interface UpdateToastActions {
@@ -290,8 +291,10 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
       dismissToast(RESTART_REFUSED_KEY)
       return
     }
-    if (refusedFor === refused.at) return
+    // Main keeps it for its whole run, and a window may load again in it.
+    if (refusedFor === refused.at || stored(REFUSED_SHOWN_ITEM) === refused.at) return
     refusedFor = refused.at
+    store(REFUSED_SHOWN_ITEM, refused.at)
     showToast({ kind: 'error', key: RESTART_REFUSED_KEY, testId: RESTART_REFUSED_KEY, text: `worfy did not restart: ${refused.reason}` })
   }
 

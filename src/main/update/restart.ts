@@ -189,7 +189,9 @@ export function settleLastRestart({
     const done = record.action === 'install' ? record.sha : record.from.sha
     if (next.build.sha !== undefined && sameCommit(next.build.sha, done)) next = { ...next, build: { phase: 'idle' } }
     if (record.action === 'install' && !noEffect) {
-      return { ...next, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
+      // The Projects told of it get their continuation from restart.json: they are not told of the next Update by this one's record.
+      const waveBoundary = next.waveBoundary !== null && sameCommit(next.waveBoundary.sha, record.sha) ? null : next.waveBoundary
+      return { ...next, waveBoundary, rolledBackFrom: null, available: next.available !== null && sameCommit(next.available.sha, record.sha) ? null : next.available }
     }
     // Spec R8: the commit rolled back from, or the one that did not take effect, is quiet until the next one.
     const available = next.available !== null && sameCommit(next.available.sha, done) ? { ...next.available, quiet: true } : next.available
@@ -315,8 +317,9 @@ export class Restarts {
     return this.told
   }
 
-  /** Tells the windows that worfy does not restart by itself any more, and why. */
+  /** Tells the windows that worfy does not restart by itself any more, and why; a reason told since the last request stays. */
   tellRefused(reason: string): void {
+    if (this.told !== undefined) return
     this.noteRefused(reason)
     this.options.onChange?.()
   }
@@ -643,8 +646,9 @@ export class RestartIntent {
   }
 
   /**
-   * Why the last quiet the wish met did not restart worfy, temporary or not; null when it met none. Kept after the end
-   * of the wish until the next one: the wait for a Wave boundary knows by it that the Wave did end.
+   * Why the last quiet the wish met did not restart worfy, temporary or not; null when it met none, or when its pause
+   * ended and work holds the restart since. Kept after the end of the wish until the next one: the wait for a Wave
+   * boundary knows by it that the Wave did end.
    */
   get refusal(): string | null {
     return this.refusedAtQuiet
@@ -740,6 +744,7 @@ export class RestartIntent {
     this.pause = (this.options.timer ?? defaultTimer)(() => {
       this.pause = null
       if (this.options.idle.idle) void this.fire()
+      else this.refusedAtQuiet = null
     }, ms)
   }
 }

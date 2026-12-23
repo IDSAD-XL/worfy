@@ -187,7 +187,14 @@ describe('appUpdate()', { shuffle: false }, () => {
     it('its wish is worfy\'s own: a refusal nobody pressed for is told, and the end of the wait asks Restarts and the idle watch (worfy-polish ticket 335)', async () => {
       const { restart, refusal, quiet, tell, pending } = waveBoundaryOptions()
       const restarts = seen.made[0] as Restarts
-      // The look of the idle watch is taken anew: a quiet refuses at once.
+      // The look of the idle watch is taken anew: work keeps the wish, a quiet refuses at once.
+      seen.runs.set('alpha', WAVE)
+      expect(quiet?.()).toBe(false)
+      expect(await restart('idle')).toEqual({ outcome: 'waiting' })
+      await restart('cancel')
+      tell?.('told by the wait')
+      expect(restarts.refused?.reason).toBe('told by the wait')
+      seen.runs.clear()
       expect(quiet?.()).toBe(true)
       // No Update was built in the data folder of this test: the clone has no helper.
       const reason = expect.stringContaining('the clone of Update has no ') as unknown as string
@@ -195,10 +202,9 @@ describe('appUpdate()', { shuffle: false }, () => {
       expect(restarts.refused?.reason).toEqual(reason)
       expect(refusal?.()).toEqual(reason)
       expect(pending?.()).toBe(false)
+      // The wait's end does not say it a second time.
       tell?.('told by the wait')
-      expect(restarts.refused?.reason).toBe('told by the wait')
-      seen.runs.set('alpha', WAVE)
-      expect(quiet?.()).toBe(false)
+      expect(restarts.refused?.reason).toEqual(reason)
     })
 
     it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {

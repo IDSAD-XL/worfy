@@ -103,8 +103,8 @@ export function restartWhens(when: 'now' | 'idle'): readonly ('now' | 'idle')[] 
   return when === 'idle' ? ['idle', 'now'] : ['now']
 }
 
-/** What "Restart when idle" waits for, as the toast and Settings say it. */
-export const WAITING_TEXT = 'worfy restarts when no Session is working and no Autopilot Wave is under way'
+/** What "Restart when idle" waits for, as the toast and Settings say it; GitHub is asked whether the Update is still the newer one. */
+export const WAITING_TEXT = 'worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers'
 
 /**
  * Builds the Available update (`update.install`) and takes the snapshot with the build begun; the

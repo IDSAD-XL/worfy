@@ -707,6 +707,42 @@ describe('"Restart when idle" that meets a refusal at the quiet (worfy-polish ti
     expect(subject.refused?.reason).toBe(NODE_MISSING)
   })
 
+  it('a press answered `waiting` heard no reason: the refusal its wish ends with later is told', async () => {
+    readyBuild()
+    const { state, client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject } = restarts(new FakeIdle(true), { client, timer })
+    expect(await subject.restart('idle')).toEqual({ outcome: 'waiting' })
+    state.offline = false
+    removeTestTree(join(dir, 'repo', 'scripts'))
+    elapse()
+    await settle()
+    expect(subject.pending).toBe(false)
+    expect(subject.refused?.reason).toContain('the clone of Update has no ')
+  })
+
+  it('`refusal` is of this wish and of this moment: a new wish has none, and neither has one that work holds after its pause', async () => {
+    readyBuild()
+    const idle = new FakeIdle(true)
+    const { client } = github()
+    const { timer, elapse } = clock()
+    const { restarts: subject } = restarts(idle, { client, timer })
+    await subject.restart('idle')
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    idle.set(false)
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    await subject.restart('cancel')
+    await subject.restart('idle')
+    expect(subject.intent.refusal).toBeNull()
+
+    idle.set(true)
+    await settle()
+    expect(subject.intent.refusal).toBe(REFUSED_OFFLINE)
+    idle.set(false)
+    elapse()
+    expect(subject.intent.refusal).toBeNull()
+  })
+
   it('cancelled in the pause: nothing is tried again', async () => {
     readyBuild()
     const idle = new FakeIdle(true)
@@ -942,7 +978,8 @@ describe('At the start', () => {
 
   it('a result file gives lastRestart and is removed; restart.json stays', () => {
     readyBuild()
-    changeUpdateState((state) => ({ ...state, available: { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', quiet: false } }), stateFile)
+    const waveBoundary = { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', at: '2026-10-31T09:00:00.000Z', projects: [{ projectId: 'demo-00000007', epic: 'demo-epic' }], expired: false }
+    changeUpdateState((state) => ({ ...state, available: { sha: BUILT_SHA, version: '0.6.0+bbbbbbb', quiet: false }, waveBoundary }), stateFile)
     previousCopy(RUNNING_SHA)
     writeFileSync(restartFile(dir), JSON.stringify({ action: 'install', version: '0.6.0+bbbbbbb', sha: BUILT_SHA, from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' }, harness: true, at: '2026-10-31T10:00:00.000Z' }))
     writeFileSync(resultFile(dir), JSON.stringify({ ok: true, action: 'install', commit: BUILT_SHA, previous: previousPaths(process.platform, target).copy, notes: [] }))
@@ -954,6 +991,8 @@ describe('At the start', () => {
     expect(state.previous).toEqual({ version: '0.5.0+aaaaaaa' })
     // The build installed is no Update to restart into any more.
     expect(state.build).toEqual({ phase: 'idle' })
+    // Nor does the next Update take over the Projects told of it: restart.json has them.
+    expect(state.waveBoundary).toBeNull()
     expect(state.available).toBeNull()
     expect(existsSync(resultFile(dir))).toBe(false)
     expect(existsSync(restartFile(dir))).toBe(true)

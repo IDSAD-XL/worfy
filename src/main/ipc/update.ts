@@ -120,12 +120,14 @@ export class UpdateService {
   }
 
   /** "Restart now", "Restart when idle" or the cancel of that wish. */
-  restart(when: 'now' | 'idle' | 'cancel'): Promise<RestartAnswer> {
-    const { restarts } = this.options
-    if (!this.options.enabled || restarts === undefined) return Promise.resolve(OFF)
+  async restart(when: 'now' | 'idle' | 'cancel'): Promise<RestartAnswer> {
+    const { restarts, waveBoundary } = this.options
+    if (!this.options.enabled || restarts === undefined) return OFF
     // The owner's press: a wish of "Restart when idle" is not the Wave boundary's any more (worfy-dev-speed ticket 07).
-    this.options.waveBoundary?.ownerAsked(when)
-    return restarts.restart(when)
+    waveBoundary?.ownerAsked(when)
+    const answer = await restarts.restart(when)
+    if (when === 'now' && answer.outcome === 'refused') waveBoundary?.pressRefused()
+    return answer
   }
 
   /** The roll back to the previous copy, once `confirm` said yes. */
@@ -138,10 +140,12 @@ export class UpdateService {
   /**
    * The restart helper started and worfy quits for it (the `quit` of Restarts, for "Restart now",
    * "Restart when idle" once quiet, and the roll back): the windows hear `restarting` first, so the
-   * chip says "Restarting…" until the window closes (ticket 16).
+   * chip says "Restarting…" until the window closes (ticket 16). No build begins any more: it would clean the `dist` the
+   * helper takes the new copy from once worfy is gone (worfy-polish ticket 336).
    */
   restartBegan(quit: () => void): void {
     this.restarting = true
+    this.options.builder?.stop()
     this.options.broadcast(this.snapshot())
     quit()
   }
@@ -166,7 +170,8 @@ export class UpdateService {
   /**
    * Builds the Available update ("Update worfy"); answers the snapshot with the build begun, or with
    * the Update built already. Off, only the snapshot. Refuses with the reason, which the window shows
-   * (ticket 16), when there is no Available update or the same one builds already.
+   * (ticket 16), when there is no Available update, the same one builds already, or the build cannot begin and another
+   * one stays ready.
    */
   install(): UpdateSnapshot {
     const { builder } = this.options

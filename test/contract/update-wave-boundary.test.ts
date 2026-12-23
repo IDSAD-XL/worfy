@@ -67,8 +67,8 @@ function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void
   }
 }
 
-/** The Update side with a ready build, Restarts over `idle`, and the wait for a Wave boundary over them. */
-function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { offline: false }) {
+/** The Update side with a ready build, Restarts over `idle`, the wait for a Wave boundary over them, and the service the buttons call. */
+function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { offline: false }, projects: () => readonly WaveBoundaryProject[] = () => TOLD) {
   const dir = join(scratch, 'update')
   const stateFile = join(dir, 'state.json')
   const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
@@ -110,7 +110,7 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { off
   const boundary = new WaveBoundary({
     stateFile: () => stateFile,
     enabled: () => true,
-    projects: () => Promise.resolve(TOLD),
+    projects: () => Promise.resolve(projects()),
     send: (_projectId, text) => {
       sent.push(text)
       return Promise.resolve()
@@ -127,7 +127,16 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { off
     },
     log: () => undefined,
   })
-  return { dir, stateFile, restarts, boundary, spawned, quits, timers, sent, pauses }
+  const service = new UpdateService({
+    enabled: true,
+    running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }),
+    client: {} as UpdateGitHub,
+    stateFile: () => stateFile,
+    broadcast: () => undefined,
+    restarts,
+    waveBoundary: boundary,
+  })
+  return { dir, stateFile, restarts, boundary, service, spawned, quits, timers, sent, pauses }
 }
 
 /** Lets the restart's awaits (the environment, the comparison) run. */
@@ -208,17 +217,157 @@ describe('the restart at a Wave boundary', () => {
     expect(update.restarts.pending).toBe(false)
   })
 
-  it('a refused "Restart now" dropped the wish, and nothing works at the end of the 3 h: the Wave is not blamed (worfy-polish ticket 335)', async () => {
+  it('a short quiet without a network, then a Wave that runs for the 3 h: the end names the Wave, not the old refusal (worfy-polish ticket 335)', async () => {
     const idle = quietSignal(false)
     const update = updateAtBoundary(idle, { offline: true })
     await update.boundary.check()
-    expect(await update.restarts.restart('now')).toMatchObject({ outcome: 'refused' })
     idle.set(true)
+    await settle()
+    idle.set(false)
+    update.pauses.at(-1)?.()
+    update.timers[0]?.run()
+    await settle()
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true })
+    expect(readUpdateState(update.stateFile).waveBoundary?.failed).toBeUndefined()
+    expect(update.restarts.refused).toBeUndefined()
+  })
+
+  it('a refused "Restart now" leaves the wait its wish: the end of the Wave restarts, and the Projects told get their continue (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const github = { offline: true }
+    const update = updateAtBoundary(idle, github)
+    await update.boundary.check()
+    expect(await update.service.restart('now')).toMatchObject({ outcome: 'refused' })
+    await settle()
+    expect(update.restarts.pending).toBe(true)
+    github.offline = false
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+    expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toEqual(TOLD)
+    // One message to the Orchestrator, not a second one.
+    expect(update.sent).toHaveLength(1)
+  })
+
+  it('a refused "Restart now", and GitHub out of reach for the 3 h: the end tells that reason (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: true })
+    await update.boundary.check()
+    await update.service.restart('now')
+    await settle()
+    idle.set(true)
+    await settle()
     update.timers[0]?.run()
     await settle()
     expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
-    // The press was answered with the reason.
+    expect(update.restarts.refused?.reason).toBe(`whether ${VERSION} is newer than the copy that runs is not known (offline)`)
+  })
+
+  it('a refusal that ended the wish asked for again is final: no later look asks once more (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const github = { offline: true }
+    const update = updateAtBoundary(idle, github)
+    await update.boundary.check()
+    await update.service.restart('now')
+    await settle()
+    github.offline = false
+    removeTestTree(join(update.dir, 'repo', 'scripts'))
+    idle.set(true)
+    await settle()
+    const told = update.restarts.refused
+    expect(told?.reason).toContain('the clone of Update has no ')
+    idle.set(false)
+    await update.boundary.check()
+    expect(update.restarts.pending).toBe(false)
+    expect(update.restarts.refused).toEqual(told)
+  })
+
+  it('a "Restart when idle" of the owner that is refused at once has its answer: the end of the 3 h tells the reason, nothing before it (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    await update.service.restart('cancel')
+    removeTestTree(join(update.dir, 'repo', 'scripts'))
+    idle.set(true)
+    const answer = await update.service.restart('idle')
+    expect(answer.outcome).toBe('refused')
+    await settle()
     expect(update.restarts.refused).toBeUndefined()
+    update.timers[0]?.run()
+    await settle()
+    expect(update.restarts.refused?.reason).toContain('the clone of Update has no ')
+  })
+
+  it('the wish the owner cancelled is not asked for again, by a refused "Restart now" neither, and the end of the 3 h says it was cancelled (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: true })
+    await update.boundary.check()
+    await update.service.restart('cancel')
+    await update.service.restart('now')
+    await settle()
+    expect(update.restarts.pending).toBe(false)
+    idle.set(true)
+    await update.boundary.check()
+    await settle()
+    expect(update.spawned).toEqual([])
+    update.timers[0]?.run()
+    await settle()
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
+    expect(update.restarts.refused?.reason).toBe('"Restart when idle" was cancelled')
+  })
+
+  it("the owner's own wish still waits at the end of the 3 h: nothing is told as given up (worfy-polish ticket 335)", async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: true })
+    await update.boundary.check()
+    await update.service.restart('idle')
+    idle.set(true)
+    await settle()
+    update.timers[0]?.run()
+    await settle()
+    expect(update.restarts.pending).toBe(true)
+    expect(update.restarts.refused).toBeUndefined()
+    // A Wave that ended is not blamed all the same.
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true, failed: true })
+  })
+
+  it('the next Update becomes ready after the Wave ended: the Project told for the one before gets its continue after the restart (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    let inWork: WaveBoundaryProject[] = [...TOLD, { projectId: 'demo-00000008', epic: 'old-epic' }]
+    const update = updateAtBoundary(idle, { offline: false }, () => inWork)
+    await update.boundary.check()
+    const { build } = readUpdateState(update.stateFile)
+    const NEXT_SHA = 'd'.repeat(40)
+    changeUpdateState((state) => ({ ...state, build: { phase: 'building', sha: NEXT_SHA, version: '0.7.0+ddddddd' } }), update.stateFile)
+    await update.boundary.check()
+    // Meanwhile the first Project has merged its Wave and has no Ticket in work; the second one has gone on to another Epic.
+    inWork = [{ projectId: 'demo-00000008', epic: 'new-epic' }]
+    changeUpdateState((state) => ({ ...state, build: { ...build, sha: NEXT_SHA, version: '0.7.0+ddddddd' } }), update.stateFile)
+    await update.boundary.check()
+    // The message goes to the one with an Epic in work alone.
+    expect(update.sent).toHaveLength(3)
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+    const record = restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8')))
+    expect(record).toMatchObject({ sha: NEXT_SHA, waveBoundary: [...TOLD, { projectId: 'demo-00000008', epic: 'new-epic' }] })
+  })
+
+  it('a cancel is for the Update it was pressed at: the next one waits for its Wave boundary again (worfy-polish ticket 335)', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    await update.service.restart('cancel')
+    changeUpdateState((state) => ({ ...state, build: { ...state.build, sha: 'd'.repeat(40), version: '0.7.0+ddddddd' } }), update.stateFile)
+    await update.boundary.check()
+    expect(update.restarts.pending).toBe(true)
+  })
+
+  it('a wait that was over leaves no Project to the next Update (worfy-polish ticket 335)', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle, { offline: false }, () => [])
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: 'c'.repeat(40), version: '0.5.9+ccccccc', at: new Date().toISOString(), projects: TOLD, expired: true } }), update.stateFile)
+    await update.boundary.check()
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: BUILT_SHA, projects: [], expired: false })
   })
 
   it('a refusal that ended the wish was told then: the end of the 3 h tells nothing more and does not blame the Wave (worfy-polish ticket 335)', async () => {
@@ -284,22 +433,22 @@ describe('the restart at a Wave boundary', () => {
     expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: BUILT_SHA, expired: true, failed: true })
   })
 
+  it('a "Restart when idle" the owner pressed before the wait began outlives the 3 h too', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.service.restart('idle')
+    await update.boundary.check()
+    update.timers[0]?.run()
+    await settle()
+    expect(update.restarts.pending).toBe(true)
+  })
+
   it('the owner\'s own "Restart when idle" outlives the 3 h of the wait', async () => {
     const idle = quietSignal(false)
     const update = updateAtBoundary(idle)
     await update.boundary.check()
     // The owner presses "Restart when idle" while the wait runs, through the service the buttons call: the wish is the
     // owner's from now on.
-    const service = new UpdateService({
-      enabled: true,
-      running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }),
-      client: {} as UpdateGitHub,
-      stateFile: () => update.stateFile,
-      broadcast: () => undefined,
-      restarts: update.restarts,
-      waveBoundary: update.boundary,
-    })
-    expect(await service.restart('idle')).toEqual({ outcome: 'waiting' })
+    expect(await update.service.restart('idle')).toEqual({ outcome: 'waiting' })
     update.timers[0]?.run()
     await settle()
     expect(update.restarts.pending).toBe(true)

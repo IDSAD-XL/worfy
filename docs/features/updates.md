@@ -49,7 +49,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 |---|---|---|
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
-| "worfy restarts when no Session is working and no Autopilot Wave is under way" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
+| "worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
 | "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
@@ -58,7 +58,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |
 | "worfy <version> did not restart: the Wave did not end within 3 h" | Restart now, Later | "Install updates at a Wave boundary" waited 3 hours for nothing to work; worfy does not restart by itself after that. Once per build |
-| "worfy did not restart: <reason>" | None | worfy gave up a restart it was to make by itself: "Restart when idle" met a refusal that does not pass by itself, or a Wave ended and the restart could not be made within the 3 hours. It goes with the next press of a restart button |
+| "worfy did not restart: <reason>" | None | worfy gave up a restart it was to make by itself: "Restart when idle" met a refusal that does not pass by itself, or a Wave ended and the restart could not be made within the 3 hours. It goes with the next restart asked for, by a press or by the wait for a Wave boundary, and a closed one does not come back when the window loads again |
 | The reason of a refusal | None | "Restart now" or "Restart when idle" of a toast, the version popover or "What's new" was refused. Settings shows the reason under the line |
 
 "Later", or any other way of closing a toast, keeps it closed until the next start; the toast "available" comes once per
@@ -70,8 +70,8 @@ available.", "Building worfy <version>…" or "worfy <version> is ready.". Its b
 or, for a built Update, "Restart now", and while something works "Restart when idle" next to it. While it builds, the line adds the step and the time since
 the build began, for example "Building worfy <version>… 2/3 Installing dependencies · 3:12", and "Show log" opens the log
 of the build so far. A check that "Check now" ran and that was skipped shows
-its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session is working and
-no Autopilot Wave is under way" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
+its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session is working, no
+Autopilot Wave is under way and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
 holds the switch, and "Roll back to previous version" the button "Roll back" (see below). Where Update is off, the block
 is not there.
 
@@ -98,14 +98,18 @@ new implementer and no new Wave, takes the Wave in work to merge and its report,
 Once all is quiet worfy restarts into the Update. When nothing has been quiet for 3 hours after the message, worfy
 stops waiting and shows the toast "worfy <version> did not restart: the Wave did not end within 3 h". After that it does not restart by
 itself. A Wave that ended is not blamed: when all was quiet and the restart was refused for the moment (GitHub did not answer), worfy
-tries again as "Restart when idle" does, and the end of the 3 hours shows "worfy did not restart: <reason>" instead. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
+tries again as "Restart when idle" does, and the end of the 3 hours shows "worfy did not restart: <reason>" instead. When that pause is over and
+something works again, it is the work that holds the restart, and the end names the Wave. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
 the 3 hours, without a second message. When the install of that build failed (the swap was refused and the old copy
 started again, with the toast "worfy was not updated to <version>: <reason>"), the wait ends at once: worfy does not
 try again by itself. Turning the switch off, the build going (installed, set aside or replaced by a newer one) and the
 end of the 3 hours drop only the "Restart when idle" the wait itself asked for. A "Restart when idle" the owner pressed,
 before the build was ready or during the wait, stays and restarts at the next quiet. "Restart now" pressed during the
 wait restarts as always, and counts as the restart at a Wave boundary: the Orchestrators told get their continue after
-it. A restart after the end of the wait is an ordinary one.
+it. When it is refused, the wait asks for its restart again. The cancel of the owner is final: nothing asks again, and the end of the 3
+hours says "worfy did not restart: "Restart when idle" was cancelled", unless the Wave still runs then. When the next Update
+becomes ready before the restart and before the end of the 3 hours, the wait begins anew for that one, and the Projects told for the one before
+get their continue after its restart too, though their Waves have ended. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
 <epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
@@ -153,9 +157,11 @@ failed" with the last line of the log, or with the reason when worfy itself has 
 "Updates need git, node and pnpm: <missing> not found. See Settings → Health.", and Health names the tool with the
 command that installs it. A git step that runs longer than 30 minutes is stopped and fails the build. A full disk is a
 failed build like any other: there is no check of free space before. A failed build removes the app it left in `dist` of
-the clone. When there is still no room to write that it failed, worfy keeps the end of the build in memory: every window
+the clone. The hash of the dependencies that found no room does not fail a build: the next one installs them again. When there is still no room to write that it failed, worfy keeps the end of the build in memory: every window
 shows it, "Update worfy" works again, and the next write of `state.json` carries it into the file. A build that could not even
-begin, because the log or the state could not be written, is a failed one too, with the reason and without a log. After a restart of
+begin, because the log or the state could not be written, is a failed one too, with the reason and without a log. When another build is ready then, that one stays ready:
+"Update worfy" is refused with the reason, and a build that "Update automatically" begins says it only in the log of worfy. No build
+begins once a restart into an Update does. After a restart of
 worfy a build the file still calls running is none: the commit counts as never built. worfy does not build a failed commit
 again by itself: the next new commit of `main` is built as usual, and "Update worfy" builds the same one again.
 

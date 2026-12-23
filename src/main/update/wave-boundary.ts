@@ -9,7 +9,8 @@
 // 3. Then the wish of "Restart when idle" (restart.ts): the restart comes once nothing works (idle.ts), so a Wave in
 //    work holds it. WAVE_BOUNDARY_LIMIT_MS after the message the wish is dropped and `expired` tells the owner (the
 //    toast of src/renderer/update/toasts.ts); nothing restarts by itself after that. When the Wave did end and the
-//    restart was refused (no network), the end says that reason instead (worfy-polish ticket 335).
+//    restart was refused (no network), the end says that reason instead (worfy-polish ticket 335). A refused "Restart
+//    now" takes the wish with it, so the wait asks for it again; the owner's cancel is not overruled.
 // 4. The restart record (restart.json) of any install of that build while the wait runs ("Restart now" too) carries the
 //    Projects told; the start
 //    after continues their Orchestrators with "worfy updated to <version>; continue <epic>" and the Epic's
@@ -71,9 +72,9 @@ export interface WaveBoundaryOptions {
   pending?: () => boolean
   /** Whether nothing works now (IdleSignal.recheck). */
   quiet?: () => boolean
-  /** Why a quiet the wish met did not restart worfy (RestartIntent.refusal); null when it met none. */
+  /** Why the last quiet did not restart worfy (RestartIntent.refusal); null when there was none, or work holds the restart since. */
   refusal?: () => string | null
-  /** Tells the owner that worfy does not restart by itself any more, and why (Restarts.tellRefused). */
+  /** Tells the owner that worfy does not restart by itself any more, and why, unless a reason is told already (Restarts.tellRefused). */
   tell?: (reason: string) => void
   /** Hears a change of the state's `waveBoundary` (the snapshot goes to the windows). */
   onChange?: () => void
@@ -97,6 +98,10 @@ export class WaveBoundary {
    * or its cancel since. Only such a wish is dropped by the end of the wait, the switch turned off or the build going.
    */
   private ours = false
+  /** The owner cancelled the wish of this wait: it is not asked for again. */
+  private cancelled = false
+  /** A refused "Restart now" dropped the wish: the next look asks for it again. */
+  private again = false
   private checking: Promise<void> = Promise.resolve()
   private stopped = false
 
@@ -111,7 +116,15 @@ export class WaveBoundary {
 
   /** The owner pressed a restart button (UpdateService.restart): a wish of "Restart when idle" is the owner's from now on. */
   ownerAsked(when: 'now' | 'idle' | 'cancel'): void {
-    if (when !== 'now') this.ours = false
+    if (when === 'now') return
+    this.ours = false
+    this.cancelled = when === 'cancel'
+  }
+
+  /** "Restart now" was refused, and the wish went with that press. The Orchestrators told still wait for this restart: it is asked for again. */
+  pressRefused(): void {
+    this.again = true
+    void this.check()
   }
 
   /** worfy quits: no wait goes on and no message is sent. */
@@ -122,6 +135,8 @@ export class WaveBoundary {
   }
 
   private async look(): Promise<void> {
+    const { again } = this
+    this.again = false
     if (this.stopped) return
     if (!this.options.enabled()) {
       this.drop()
@@ -145,7 +160,10 @@ export class WaveBoundary {
       }
       return
     }
-    if (this.waiting !== null && sameCommit(this.waiting.sha, ready.sha)) return
+    if (this.waiting !== null && sameCommit(this.waiting.sha, ready.sha)) {
+      if (again) this.arm()
+      return
+    }
     this.drop()
     if (told !== null && sameCommit(told.sha, ready.sha)) {
       if (told.expired) return
@@ -158,12 +176,14 @@ export class WaveBoundary {
 
   /**
    * The record first, then the message to each Orchestrator with an Epic in work, each Project added once its message
-   * went (a crash in between sends no second message), then the wish of "Restart when idle".
+   * went (a crash in between sends no second message), then the wish of "Restart when idle". The Projects told for the
+   * Update before this one stay in the record while its wait was not over: their Waves may have ended, and they stand
+   * still until the continuation after the restart.
    */
   private async begin(ready: { sha: string; version: string }): Promise<void> {
     const at = this.now()
     const file = this.options.stateFile()
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: [], expired: false } }), file)
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: state.waveBoundary?.expired === false ? state.waveBoundary.projects : [], expired: false } }), file)
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
@@ -173,7 +193,7 @@ export class WaveBoundary {
         continue
       }
       changeUpdateState(
-        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects, project] } } : state),
+        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects.filter((told) => told.projectId !== project.projectId), project] } } : state),
         file,
       )
     }
@@ -193,7 +213,12 @@ export class WaveBoundary {
       this.expire(sha)
     }, ms)
     this.waiting = { sha, cancel }
-    if (this.options.pending?.() === true) return
+    this.cancelled = false
+    this.arm()
+  }
+
+  private arm(): void {
+    if (this.cancelled || this.options.pending?.() === true) return
     this.ours = true
     void this.options.restart('idle').then(
       (answer) => {
@@ -205,19 +230,18 @@ export class WaveBoundary {
 
   /**
    * The limit passed: the wait's own wish goes, and the owner is told (`expired`). A Wave that ended is not blamed
-   * (`failed`): nothing works now, or a quiet came before and the restart was refused. The reason is told when the wish
-   * still tried; a refusal that ended the wish was told then.
+   * (`failed`): nothing works now, or the last quiet met a refusal. The reason is told then, unless a "Restart when
+   * idle" of the owner still waits: that one restarts, or tells its own end.
    */
   private expire(sha: string): void {
     const refusal = this.options.refusal?.() ?? null
     const waveEnded = refusal !== null || this.options.quiet?.() === true
-    const tried = this.ours && this.options.pending?.() === true
     this.cancelOurs()
     const end = waveEnded ? { expired: true, failed: true } : { expired: true }
     changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, ...end } } : state), this.options.stateFile())
     const hours = WAVE_BOUNDARY_LIMIT_MS / 3_600_000
     this.log(`${waveEnded ? `worfy could not restart (${refusal ?? 'the quiet came at the end'})` : 'nothing was quiet'} within ${hours} h of the message: worfy does not restart by itself`)
-    if (waveEnded && tried) this.options.tell?.(refusal ?? `all was quiet only at the end of the ${hours} h`)
+    if (waveEnded && this.options.pending?.() !== true) this.options.tell?.(this.cancelled ? '"Restart when idle" was cancelled' : (refusal ?? `all was quiet only at the end of the ${hours} h`))
     this.options.onChange?.()
   }
 

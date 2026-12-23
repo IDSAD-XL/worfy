@@ -37,14 +37,14 @@ let answers: Record<string, Answer>
 let openHealth: ReturnType<typeof vi.fn<() => void>>
 let stored: Map<string, string>
 
-function make(autoUpdate = false) {
+function make(autoUpdate = false, storage = true) {
   const actions: UpdateToastActions = {
     invoke: ((channel: string, input?: unknown) => {
       calls.push({ channel, input })
       return Promise.resolve(answers[channel] ?? { ok: false, error: `${channel}: not in this test` })
     }) as UpdateToastActions['invoke'],
     openHealth,
-    storage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) },
+    storage: storage ? { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) } : undefined,
   }
   const made = createUpdateToasts(actions)
   made.autoUpdate(autoUpdate)
@@ -114,7 +114,7 @@ describe('ready', () => {
     press(READY_KEY, 'Restart when idle')
     await settle()
     expect(calls).toEqual([{ channel: 'update.restart', input: { when: 'idle' } }])
-    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session is working and no Autopilot Wave is under way' })
+    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session is working, no Autopilot Wave is under way and GitHub answers' })
   })
 
   it('a refused restart shows its reason', async () => {
@@ -139,7 +139,22 @@ describe('ready', () => {
     expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
     update.update(refused('2026-12-23T11:00:00.000Z'))
     expect(toast(RESTART_REFUSED_KEY)).toBeDefined()
+    // Nor does it come back when the window loads again in the same run of worfy.
+    dismissToast(RESTART_REFUSED_KEY)
+    make().update(refused('2026-12-23T11:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+    update.update(refused('2026-12-23T12:00:00.000Z'))
+    expect(toast(RESTART_REFUSED_KEY)).toBeDefined()
     update.update(ready(false, { restartWhenIdle: true }))
+    expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
+  })
+
+  it('a restart worfy gave up is told once per window load where nothing can be stored (worfy-polish ticket 335)', () => {
+    const update = make(false, false)
+    const refused = ready(true, { restartRefused: { reason: 'node was not found', at: '2026-12-23T10:00:00.000Z' } })
+    update.update(refused)
+    dismissToast(RESTART_REFUSED_KEY)
+    update.update(refused)
     expect(toast(RESTART_REFUSED_KEY)).toBeUndefined()
   })
 

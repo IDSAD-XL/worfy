@@ -225,6 +225,7 @@ export interface UpdateBuilderOptions {
 
 /** What the service of src/main/ipc/update.ts needs of a builder; tests pass a fake. */
 export interface UpdateBuilds {
+  /** Throws when the build cannot begin (a full disk) and the one that is ready stays. */
   install(update: AvailableUpdate): void
   readonly building: boolean
   /** A build the state file says runs, while none does (worfy quit during it), is idle again. */
@@ -241,6 +242,8 @@ export class UpdateBuilder implements UpdateBuilds {
   private stopped = false
   /** The state of the build that runs, which each step writes again with its own fields. */
   private progress: UpdateBuild | null = null
+  /** Why the last build did not begin, when that left another one ready. */
+  private notBegun: Error | null = null
 
   constructor(private readonly options: UpdateBuilderOptions) {}
 
@@ -260,6 +263,7 @@ export class UpdateBuilder implements UpdateBuilds {
       return
     }
     this.begin(update)
+    if (this.notBegun !== null) throw this.notBegun
   }
 
   /** Resolves when no build runs and none waits. */
@@ -327,6 +331,7 @@ export class UpdateBuilder implements UpdateBuilds {
     const startedAt = this.now().toISOString()
     const progress: UpdateBuild = { phase: 'building', sha, version, startedAt }
     this.progress = progress
+    this.notBegun = null
     let begun = false
     let end: UpdateBuild
     try {
@@ -339,6 +344,11 @@ export class UpdateBuilder implements UpdateBuilds {
       // A step that threw (the login shell's environment did not come, the state could not be
       // written) fails the build all the same: the state never stays `building`.
       console.error(`[update] the build of ${sha} failed`, error)
+      // The state names another build still, so this one did not begin.
+      if (readUpdateState(this.options.stateFile()).build.phase === 'ready') {
+        this.notBegun = new Error(why(error), { cause: error })
+        return
+      }
       end = { phase: 'failed', sha, version, ...(begun ? { log } : {}), reason: why(error) }
       if (!begun) {
         // The windows hear the start too, so that a second press is seen to fail again. The end waits
@@ -350,9 +360,8 @@ export class UpdateBuilder implements UpdateBuilds {
     // Stopped at quit: left `building`, and recover() makes it idle at the next start, so the
     // SHA is built again by itself rather than counted as failed.
     if (this.stopped) return
-    // The room its app took goes first: the state needs some. One that did not begin has no app of its
-    // own there, and the file may still name the one that is ready.
-    if (end.phase === 'failed' && begun) {
+    // The room its app took goes first: the state needs some.
+    if (end.phase === 'failed') {
       await removeTreeAsync(join(this.options.dir, 'repo', 'dist')).catch((error: unknown) => console.error('[update] the dist of the failed build could not be removed', error))
       if (this.stopped) return
     }
@@ -469,7 +478,12 @@ export class UpdateBuilder implements UpdateBuilds {
       note(this.platform === 'win32' ? 'Expected dist\\win-unpacked after the build, and it is not there.' : 'Expected exactly one dist/mac*/worfy.app after the build.')
       return failed()
     }
-    this.keepDependencies(dependencies)
+    try {
+      this.keepDependencies(dependencies)
+    } catch (error) {
+      // The build is ready without it; the next one installs the dependencies again.
+      console.error('[update] the hash of the dependencies could not be kept', error)
+    }
     note('Ready.')
     return { phase: 'ready', sha: update.sha, version: update.version, appPath, log }
   }
