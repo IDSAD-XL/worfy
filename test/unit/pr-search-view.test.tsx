@@ -356,6 +356,53 @@ describe('the results', () => {
     await waitFor(() => expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('77'))
   })
 
+  it('a comment typed in Review mode of a result and not saved: the search run again and cleared leave it where it is (worfy-polish 327)', async () => {
+    const HEAD = '3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d'
+    const mine = { ...searchRow(RETRY, false), headRefOid: HEAD, baseRefOid: 'b0b0b0b', baseRefName: 'main' }
+    const draft = { schema: 1, repo: WEB, pr: 77, startedOn: HEAD, payload: { body: '', comments: [] }, anchors: [], viewed: {}, state: 'draft' }
+    const file = { path: 'src/a.ts', oldPath: null, status: 'A', additions: 1, deletions: 0, binary: false, oldMode: null, newMode: '100644', oldBlob: null, newBlob: 'b1', untracked: false, workflow: false, fold: null }
+    let release: (() => void) | null = null
+    let runs = 0
+    const run = (): IpcResult<unknown> | Promise<IpcResult<unknown>> => {
+      runs += 1
+      if (runs === 1) return { ok: true, value: result([mine]) }
+      return new Promise((done) => {
+        release = () => done({ ok: true, value: result([mine]) })
+      })
+    }
+    await view({
+      'prSearch.run': run as Answer,
+      'prSearch.pull': () => ({ ok: true, value: { row: mine, readAt: new Date(NOW).toISOString(), notices: [] } }),
+      'changes.list': () => ({ ok: true, value: { repos: [{ repo: WEB, kind: 'pr', branch: '#77', scope: 'all', base: null, headSha: HEAD, workTree: false, files: [file], additions: 1, deletions: 0, error: null, source: 'github', truncatedAt: null }] } }),
+      'changes.file': () => ({
+        ok: true,
+        value: { file: { kind: 'hunks', path: 'src/a.ts', oldPath: null, oldMode: null, newMode: null, whole: false, hunks: [{ header: '@@ -0,0 +1 @@', oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, section: '', lines: [{ kind: 'add', text: 'export const A = 1', oldLine: null, newLine: 1, crlf: false, noNewline: false }] }] } },
+      }),
+      'prReview.draft': () => ({ ok: true, value: { repo: WEB, pr: 77, draft, problem: null } }),
+      'prReview.start': () => ({ ok: true, value: { repo: WEB, pr: 77, draft, problem: null } }),
+      'prReview.drafts': () => ({ ok: true, value: { drafts: [], problem: null } }),
+    })
+    await search('retry')
+    fireEvent.keyDown(within(screen.getAllByTestId('pr-inbox-row')[0]!).getByRole('button'), { key: 'Enter' })
+    fireEvent.click(await screen.findByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    const text = (): string => (screen.getByTestId('changes-comment-text') as HTMLTextAreaElement).value
+    fireEvent.change(screen.getByTestId('changes-comment-text'), { target: { value: 'A long careful comment' } })
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    await waitFor(() => expect(release).not.toBeNull())
+    await act(async () => Promise.resolve())
+    expect(text()).toBe('A long careful comment')
+    await act(async () => release!())
+    expect(text()).toBe('A long careful comment')
+    fireEvent.click(screen.getByTestId('pr-search-clear'))
+    await act(async () => Promise.resolve())
+    expect(screen.getByTestId('pr-review-mode').dataset.number).toBe('77')
+    expect(text()).toBe('A long careful comment')
+    fireEvent.click(screen.getByTestId('changes-comment-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('pr-review-mode')).toBeNull())
+    expect(screen.getAllByTestId('pr-inbox-group').length).toBeGreaterThan(0)
+  })
+
   it('Enter on a result opens Review mode (worfy-pr-review ticket 09), but not on a PR of my own; Clear closes it with the result', async () => {
     const mine = searchRow(INBOX.answer, true)
     const answer = (input: unknown) => {

@@ -28,6 +28,8 @@ const PRESSED = { buttons: 1 }
 const REPO = 'example-org/web'
 const NUMBER = 77
 const HEAD = '3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d'
+/** The head after a push of the author. */
+const NEW_HEAD = '7d0e4b2c1a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d'
 const BASE = 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'
 const RETRY = 'src/net/retry.ts'
 
@@ -166,8 +168,11 @@ function preload(start: { draft?: ReviewDraft | null; answers?: Answers } = {}):
         return draftAnswer()
       case 'prReview.start':
         fake.draft ??= draftOf({ startedOn: input.head as string })
+        // As main: a draft with nothing in it starts again on the head, when the view asks.
+        if (input.restart === true && fake.draft.payload.comments.length === 0 && fake.draft.payload.body === '' && fake.draft.agent === undefined) fake.draft = { ...fake.draft, startedOn: input.head as string }
         return draftAnswer()
       case 'prReview.saveComment': {
+        if (fake.draft !== null && fake.draft.startedOn !== input.head) return { ok: false, error: `The review draft is on ${fake.draft.startedOn.slice(0, 7)} now` }
         const draft = structuredClone(fake.draft ?? draftOf({ startedOn: input.head as string }))
         fake.draft = draft
         const ref = input.ref as { index: number; path: string; body: string } | undefined
@@ -818,6 +823,237 @@ describe('the summary typed in Finish review and the end of the review (worfy-po
     broken = false
     await mountReview()
     expect(await openedSummary()).toBe('The old review.')
+  })
+})
+
+describe('a push of the author while the review is open (worfy-polish 327)', () => {
+  type Mounted = Awaited<ReturnType<typeof mountReview>>
+  /** «+» on line 2 and a text typed into its popover. */
+  const typeOn2 = async (text = 'A long careful comment') => {
+    fireEvent.click(within(line(2)).getByTestId('changes-line-plus'))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: text } })
+  }
+  /** The read every 2 minutes brings a new head. */
+  const push = async ({ mode, view }: Mounted, head = NEW_HEAD) => {
+    view.rerender(<mode.ReviewMode projectId={PROJECT} row={row({ headRefOid: head })} readOnly={null} onRefresh={vi.fn()} />)
+    await screen.findAllByTestId('changes-line')
+    await settle()
+  }
+  const plus = (): number => screen.queryAllByTestId('changes-line-plus').length
+  const told = (): string => screen.queryByTestId('changes-comment-error')?.textContent ?? ''
+  const saveButton = () => fireEvent.click(within(popover()).getByTestId('changes-comment-save'))
+  const cancelButton = () => fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
+  const checked: Answers = { 'prReview.check': () => ({ ok: true, value: { findings: [], reason: null } }) }
+  const submitAnswer = (): IpcResult<unknown> => ({ ok: true, value: { outcome: 'submitted', reason: null, reviewUrl: null, head: null, draft: { ...main.draft, state: 'submitted' } } })
+  const restarts = (): Record<string, unknown>[] => calls('prReview.start').filter((input) => input.head === NEW_HEAD)
+
+  it('a comment typed before the push is saved on the commit of the draft, and Submit sends it on its line there', async () => {
+    preload({ answers: { ...checked, 'prReview.submit': submitAnswer } })
+    const mounted = await mountReview()
+    await typeOn2()
+    await push(mounted)
+    expect(field().value).toBe('A long careful comment')
+    saveKey()
+    await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+    expect(calls('prReview.saveComment')).toEqual([{ projectId: PROJECT, repo: REPO, number: NUMBER, head: HEAD, comment: on(2, 'A long careful comment'), anchor: 'const WAIT = [100, 400]' }])
+    expect(main.draft).toMatchObject({ startedOn: HEAD, payload: { comments: [on(2, 'A long careful comment')] } })
+    expect(screen.getByTestId('pr-review-off-lines').textContent).toContain('A long careful comment')
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
+    expect(calls('prReview.submit')[0]).toMatchObject({ commit: HEAD, comments: [on(2, 'A long careful comment')] })
+  })
+
+  it('an edit typed before the push is saved too', async () => {
+    preload({ draft: withComments([{ comment: on(2, 'One.'), by: 'person' }]) })
+    const mounted = await mountReview()
+    fireEvent.click(within(boxes()[0]!).getByRole('button', { name: 'Edit' }))
+    await screen.findByTestId('changes-comment-popover')
+    fireEvent.change(field(), { target: { value: 'One, and two.' } })
+    await push(mounted)
+    saveButton()
+    await waitFor(() => expect(main.draft?.payload.comments).toEqual([on(2, 'One, and two.')]))
+  })
+
+  it.each<[string, () => ReviewDraft | null, string]>([
+    ['the draft is gone', () => null, 'The review draft is gone'],
+    ['a Submit of the draft is on its way', () => withComments([{ comment: on(1, 'One.'), by: 'person' }], { state: 'submitting' }), UNCONFIRMED],
+    ['the review is submitted', () => withComments([{ comment: on(1, 'One.'), by: 'person' }], { state: 'submitted' }), 'submitted already'],
+    ['the draft started again on another commit', () => draftOf({ startedOn: NEW_HEAD, payload: { body: 'Mine.', comments: [] } }), 'The review is on 7d0e4b2 now'],
+  ])('it cannot be saved: %s — the popover says why and keeps the text', async (_name, now, why) => {
+    preload()
+    await mountReview()
+    await typeOn2()
+    main.draft = now()
+    fireEvent.click(screen.getByTestId('pr-review-refresh'))
+    await settle()
+    saveButton()
+    await waitFor(() => expect(told()).toContain(why))
+    expect(field().value).toBe('A long careful comment')
+    expect(calls('prReview.saveComment')).toEqual([])
+  })
+
+  it('main refuses it (another window started the draft again): the reason is in the popover, with the text', async () => {
+    preload()
+    await mountReview()
+    await typeOn2()
+    main.draft = draftOf({ startedOn: NEW_HEAD })
+    saveButton()
+    await waitFor(() => expect(told()).toContain('The review draft is on 7d0e4b2 now'))
+    expect(field().value).toBe('A long careful comment')
+  })
+
+  it('Close keeps a comment typed and not saved, as Escape does, and says so; after Cancel it closes', async () => {
+    preload()
+    const { mode } = await mountReview()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await typeOn2()
+    fireEvent.click(screen.getByTestId('pr-review-close'))
+    await settle()
+    expect(mode.useReviewMode.getState().open).not.toBeNull()
+    expect(field().value).toBe('A long careful comment')
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['Save or cancel the comment you are writing first'])
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await settle()
+    expect(mode.useReviewMode.getState().open).not.toBeNull()
+    expect(field().value).toBe('A long careful comment')
+    cancelButton()
+    fireEvent.click(screen.getByTestId('pr-review-close'))
+    expect(mode.useReviewMode.getState().open).toBeNull()
+  })
+
+  it('Close with a popover nothing was typed into closes at once', async () => {
+    preload()
+    const { mode } = await mountReview()
+    await typeOn2('')
+    fireEvent.click(screen.getByTestId('pr-review-close'))
+    expect(mode.useReviewMode.getState().open).toBeNull()
+  })
+
+  it.each<['Submit' | 'Discard']>([['Submit'], ['Discard']])('%s ends the review with a comment typed: Review mode stays with the text and closes once it is cancelled', async (how) => {
+    preload({ draft: withComments([{ comment: on(1, 'One.'), by: 'person' }]), answers: { ...checked, 'prReview.submit': submitAnswer } })
+    const { mode } = await mountReview()
+    await typeOn2()
+    if (how === 'Submit') {
+      fireEvent.click(screen.getByTestId('pr-review-finish'))
+      fireEvent.click(await screen.findByTestId('pr-review-submit'))
+    } else {
+      fireEvent.click(screen.getByTestId('pr-review-discard'))
+      fireEvent.click(await screen.findByTestId('pr-review-discard-ok'))
+    }
+    await waitFor(() => expect(calls(how === 'Submit' ? 'prReview.submit' : 'prReview.discard')).toHaveLength(1))
+    await settle()
+    expect(mode.useReviewMode.getState().open).not.toBeNull()
+    expect(field().value).toBe('A long careful comment')
+    saveButton()
+    await waitFor(() => expect(told()).toContain(how === 'Submit' ? 'submitted already' : 'The review draft is gone'))
+    cancelButton()
+    await waitFor(() => expect(mode.useReviewMode.getState().open).toBeNull())
+  })
+
+  it('a draft with nothing in it starts again on the new head by itself: «+» is back, no strip of new commits', async () => {
+    preload()
+    const mounted = await mountReview()
+    expect(plus()).toBeGreaterThan(0)
+    await push(mounted)
+    await waitFor(() => expect(plus()).toBeGreaterThan(0))
+    expect(restarts()).toHaveLength(1)
+    expect(restarts()[0]).toMatchObject({ restart: true })
+    expect(main.draft?.startedOn).toBe(NEW_HEAD)
+    expect(screen.queryByTestId('pr-review-new-commits')).toBeNull()
+    expect(screen.getByTestId('pr-review-discard').hasAttribute('disabled')).toBe(true)
+    await typeOn2()
+    saveButton()
+    await waitFor(() => expect(calls('prReview.saveComment')[0]).toMatchObject({ head: NEW_HEAD }))
+  })
+
+  it('so does one left from an earlier head, when Review mode opens on the new one', async () => {
+    preload({ draft: draftOf({ startedOn: NEW_HEAD }) })
+    await mountReview()
+    await waitFor(() => expect(plus()).toBeGreaterThan(0))
+    expect(main.draft?.startedOn).toBe(HEAD)
+  })
+
+  it.each<[string, Partial<ReviewDraft>]>([
+    ['a comment', { payload: { body: '', comments: [on(2, 'One.')] }, anchors: [{ text: 'x', by: 'person' }] }],
+    ['a summary', { payload: { body: 'Mine.', comments: [] } }],
+    ['an agent at work', { agent: { sessionId: 's-1', state: 'writing' } }],
+    ['an agent that was stopped', { agent: { sessionId: 's-1', state: 'stopped' } }],
+    ['a Submit GitHub did not confirm', { error: `${UNCONFIRMED}: gh timed out` }],
+  ])('a draft with %s does not start again by itself', async (_name, over) => {
+    preload({ draft: draftOf(over) })
+    await push(await mountReview())
+    await screen.findByTestId('pr-review-new-commits')
+    expect(restarts()).toEqual([])
+    expect(main.draft?.startedOn).toBe(HEAD)
+  })
+
+  it('nor one with a summary typed in Finish review and not submitted, there or on opening again: Discard is the way on', async () => {
+    preload({ answers: checked })
+    const mounted = await mountReview()
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    fireEvent.change(await screen.findByTestId('pr-review-summary'), { target: { value: 'Typed.' } })
+    await push(mounted)
+    expect(restarts()).toEqual([])
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    await settle()
+    expect(restarts()).toEqual([])
+    mounted.view.unmount()
+    render(<mounted.mode.ReviewMode projectId={PROJECT} row={row({ headRefOid: NEW_HEAD })} readOnly={null} onRefresh={vi.fn()} />)
+    await screen.findByTestId('pr-review-new-commits')
+    await settle()
+    expect(restarts().every((input) => input.restart === false)).toBe(true)
+    expect(main.draft?.startedOn).toBe(HEAD)
+    expect(screen.getByTestId('pr-review-discard').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('a popover open on its lines holds it back, and its comment lands on the old commit; cancelled, the draft starts again', async () => {
+    preload()
+    const mounted = await mountReview()
+    await typeOn2('')
+    await push(mounted)
+    expect(restarts()).toEqual([])
+    fireEvent.change(field(), { target: { value: 'Typed after the push' } })
+    cancelButton()
+    await waitFor(() => expect(main.draft?.startedOn).toBe(NEW_HEAD))
+    expect(restarts()).toHaveLength(1)
+  })
+
+  it('the Finish review dialog open holds it back, so what it shows is what goes; closed, the draft starts again', async () => {
+    preload({ answers: checked })
+    const mounted = await mountReview()
+    fireEvent.click(screen.getByTestId('pr-review-finish'))
+    await screen.findByTestId('pr-review-finish-dialog')
+    await push(mounted)
+    expect(restarts()).toEqual([])
+    fireEvent.click(screen.getByTestId('pr-review-dialog-cancel'))
+    await waitFor(() => expect(main.draft?.startedOn).toBe(NEW_HEAD))
+  })
+
+  it('it did not start again: Discard is active and asks «Discard this review?», the bar says what to do, and it is not tried in a loop', async () => {
+    let refuse = false
+    preload({
+      answers: {
+        'prReview.start': (input) => {
+          if (refuse) return { ok: false, error: 'The disk is full' }
+          main.draft ??= draftOf({ startedOn: input.head as string })
+          return { ok: true, value: { repo: REPO, pr: NUMBER, draft: main.draft, problem: null } }
+        },
+      },
+    })
+    const mounted = await mountReview()
+    refuse = true
+    await push(mounted)
+    await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('The disk is full'))
+    await settle()
+    expect(restarts()).toHaveLength(1)
+    expect(screen.getByTestId('pr-review-bar-count').textContent).toContain('Discard')
+    fireEvent.click(screen.getByTestId('pr-review-discard'))
+    const ask = await screen.findByTestId('pr-review-discard-confirm')
+    expect(ask.textContent).toContain('Discard this review?')
+    fireEvent.click(within(ask).getByTestId('pr-review-discard-ok'))
+    await waitFor(() => expect(main.draft).toBeNull())
   })
 })
 

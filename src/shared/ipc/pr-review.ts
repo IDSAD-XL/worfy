@@ -96,6 +96,12 @@ export const reviewDraftSchema = z
   .refine((draft) => draft.anchors.length === draft.payload.comments.length, { message: 'anchors must have one entry for each comment of payload.comments' })
 export type ReviewDraft = z.infer<typeof reviewDraftSchema>
 
+/** The commit the draft's comments are numbered on and Submit sends them with: where they were placed last, else where the review started. */
+export const draftCommitOf = (draft: Pick<ReviewDraft, 'anchoredOn' | 'startedOn'>): string => draft.anchoredOn ?? draft.startedOn
+
+/** Two commits are one when one is a prefix of the other (a short sha of a draft against a full one). */
+export const sameCommit = (a: string, b: string): boolean => a.toLowerCase().startsWith(b.toLowerCase()) || b.toLowerCase().startsWith(a.toLowerCase())
+
 /** The words every reason of a Submit GitHub did not confirm carries: the next Submit looks on GitHub first. */
 export const UNCONFIRMED = 'GitHub did not confirm the review'
 
@@ -104,6 +110,13 @@ export const UNCONFIRMED = 'GitHub did not confirm the review'
  * confirm it. Its texts are the ones that went and stay as they are until the next Submit looks on GitHub (ADR-0112).
  */
 export const submitPending = (draft: Pick<ReviewDraft, 'state' | 'error'>): boolean => draft.state === 'submitting' || (draft.state === 'draft' && (draft.error?.includes(UNCONFIRMED) ?? false))
+
+/**
+ * A draft with nothing in it: no comment, no summary, no work of an agent, no Submit that may be on GitHub. Only such a
+ * draft may start again on a later head by itself (`prReview.start` with `restart`, worfy-polish ticket 327).
+ */
+export const emptyReview = (draft: ReviewDraft): boolean =>
+  draft.state === 'draft' && !submitPending(draft) && draft.payload.comments.length === 0 && draft.payload.body.trim() === '' && draft.agent === undefined
 
 /** Why main refuses to change the texts of a draft whose Submit may be on GitHub (submitPending). */
 export const TEXTS_LOCKED = `${UNCONFIRMED} yet: its texts stay as they went until worfy finds it on GitHub, a Submit of them posts it, or you Discard the review`
@@ -149,7 +162,8 @@ export const prReviewDraft = invokeChannel('prReview.draft', pullInput, prReview
 
 /**
  * A comment of the person: a new one (no `ref`), or a change of `ref`, which then counts as the person's. `anchor` — the
- * text of the commented lines; `head` — the head of the PR the view shows, which a draft created now starts on.
+ * text of the commented lines; `head` — the commit those lines are of: a draft created now starts on it, and a draft on
+ * another commit (discarded and started again in another window meanwhile) refuses the comment.
  */
 export const prReviewSaveComment = invokeChannel(
   'prReview.saveComment',
@@ -199,9 +213,11 @@ export const REVIEW_FILES_MAX = 3_000
  * Start review (worfy-pr-review ticket 09): Review mode opens on the PR. A PR without a draft gets one on `head`, with
  * the files the account marked Viewed on github.com — read once, by one GraphQL query (`viewerViewedState`), never
  * written back (Q3 (a)); a mark is set at the blob `files` gives for its path. A PR with a draft keeps it as it is, and
- * nothing is read. Local, as the whole draft.
+ * nothing is read. `restart` — a draft on another commit with nothing in it (emptyReview) starts again on `head`, its
+ * Viewed marks kept: main decides under the lock of the file, so a comment written meanwhile keeps it where it is.
+ * Local, as the whole draft.
  */
-export const prReviewStart = invokeChannel('prReview.start', pullInput.extend({ head: shaSchema, files: z.array(reviewFileSchema).max(REVIEW_FILES_MAX) }), prReviewDraftAnswerSchema, 'local')
+export const prReviewStart = invokeChannel('prReview.start', pullInput.extend({ head: shaSchema, files: z.array(reviewFileSchema).max(REVIEW_FILES_MAX), restart: z.boolean().optional() }), prReviewDraftAnswerSchema, 'local')
 
 /** Stop and Take over: the Session of the Agent review stops, the draft keeps what it wrote, `agent.state` is `stopped`. */
 export const prReviewStopAgent = invokeChannel('prReview.stopAgent', pullInput, prReviewDraftAnswerSchema, 'local')

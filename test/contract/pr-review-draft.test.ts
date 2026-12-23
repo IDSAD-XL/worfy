@@ -193,6 +193,79 @@ describe('Start review: the files Viewed on github.com, read once and only read'
     readsOnly(gh.calls())
   })
 
+  describe('`restart`: a draft with nothing in it starts again on a later head (worfy-polish 327)', () => {
+    const LATER = 'ffeeddccbbaa'
+    const again = { ...start, head: LATER, restart: true }
+
+    it('nothing is read of GitHub again; the marks Viewed stay', async () => {
+      const gh = world()
+      const s = await setup({}, gh)
+      ok(await s.call('prReview.start', start))
+      const answer = ok(await s.call<PrReviewDraftAnswer>('prReview.start', again))
+      expect(answer.draft).toEqual({ schema: 1, repo: API, pr: PR, startedOn: LATER, payload: { body: '', comments: [] }, anchors: [], viewed: { 'src/upload.ts': 'b10b5a' }, state: 'draft' })
+      expect(s.onDisk()).toEqual(answer.draft)
+      expect(gh.calls()).toHaveLength(1)
+    })
+
+    it('not without `restart`, and not when the draft is on that head already (a short sha of it too)', async () => {
+      const s = await setup()
+      ok(await s.call('prReview.start', start))
+      const before = s.writes.length
+      expect(ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...start, head: LATER })).draft?.startedOn).toBe(HEAD)
+      expect(ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...start, head: `${HEAD}00aa`, restart: true })).draft?.startedOn).toBe(HEAD)
+      expect(s.writes).toHaveLength(before)
+    })
+
+    it.each<[string, Partial<ReviewDraft>]>([
+      ['a comment', { payload: { body: '', comments: [{ path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why?' }] }, anchors: [{ text: 'line 12', by: 'person' }] }],
+      ['a summary', { payload: { body: 'Mine.', comments: [] } }],
+      ['an Agent review', { agent: { sessionId: 's-1', state: 'writing' } }],
+      ['a Submit that may be on GitHub', { state: 'submitting' }],
+      ['a Submit GitHub did not confirm', { error: `${UNCONFIRMED}: gh timed out` }],
+      ['a review submitted', { state: 'submitted' }],
+    ])('a draft with %s stays as it is, on its commit', async (_name, over) => {
+      const s = await setup()
+      ok(await s.call('prReview.start', start))
+      writeFileSync(s.file, JSON.stringify({ ...s.onDisk(), ...over }))
+      const before = readFileSync(s.file, 'utf8')
+      expect(ok(await s.call<PrReviewDraftAnswer>('prReview.start', again)).draft?.startedOn).toBe(HEAD)
+      expect(readFileSync(s.file, 'utf8')).toBe(before)
+    })
+
+    it('an agent that wrote the file between the look and the write keeps its draft: the draft stays on its commit', async () => {
+      const s = await setup()
+      ok(await s.call('prReview.start', start))
+      const look = s.drafts.draft.bind(s.drafts)
+      vi.spyOn(s.drafts, 'draft').mockImplementationOnce(async (...args) => {
+        const seen = await look(...args)
+        writeFileSync(s.file, JSON.stringify({ ...s.onDisk(), agent: { sessionId: 's-1', state: 'writing' } }))
+        return seen
+      })
+      const answer = ok(await s.call<PrReviewDraftAnswer>('prReview.start', again))
+      expect(answer.draft).toMatchObject({ startedOn: HEAD, agent: { state: 'writing' } })
+      expect(s.onDisk()).toMatchObject({ startedOn: HEAD, agent: { state: 'writing' } })
+    })
+
+    it('a comment saved at the same moment is not lost: whichever comes first, the draft holds it on the lines of its commit', async () => {
+      const s = await setup()
+      ok(await s.call('prReview.start', start))
+      const [saved, restarted] = await Promise.all([s.call<PrReviewDraftAnswer>('prReview.saveComment', save(12, 'Why three tries?')), s.call<PrReviewDraftAnswer>('prReview.start', again)])
+      const now = ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft
+      expect(restarted.ok).toBe(true)
+      expect([now?.startedOn, now?.payload.comments.length]).toEqual(saved.ok ? [HEAD, 1] : [LATER, 0])
+    })
+  })
+
+  it('a comment on the lines of another commit than the draft is on is refused: its line there is another one', async () => {
+    const s = await setup()
+    ok(await s.call('prReview.start', start))
+    expect(await s.call('prReview.saveComment', { ...save(12, 'Why three tries?'), head: 'ffeeddccbbaa' })).toEqual({
+      ok: false,
+      error: 'prReview.saveComment failed: The review draft is on a1b2c3d now, not on ffeeddc whose lines this comment is on: copy its text and write it on the lines of the review',
+    })
+    expect(s.onDisk()?.payload.comments).toEqual([])
+  })
+
   it('GitHub does not answer: the draft starts without marks, and the read is not tried again', async () => {
     const gh = world()
     writeFileSync(join(gh.dir, 'offline'), '')

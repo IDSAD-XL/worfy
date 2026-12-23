@@ -12,6 +12,10 @@
 //   else `startedOn`: draftCommitOf). The head moved past it — «N new commits since you started · Show new commits»;
 //   the comments are then listed above the diff with their lines, and Show new commits shows the diff since that commit
 //   (Since my review). Submit sends that same commit (ticket 11), so a comment's line and the commit it goes on agree.
+//   A draft with nothing in it (emptyReview, and no summary typed) starts again on the new head by itself; one that did
+//   not leaves Discard active (worfy-polish ticket 327).
+// - A comment typed and not saved keeps Review mode open: Close and Escape say so (leaveReviewMode), and a review
+//   submitted or discarded with one closes it once the comment is saved or cancelled (endReviewMode).
 // - Read again on entering, by Refresh, at the window's focus when the last read is older than REVIEW_STALE_MS, and
 //   every REVIEW_REFRESH_MS while Review mode is shown and the window has the focus (`onRefresh` reads the PR).
 // - Agent review (ticket 08): Start review → Agent review starts the Session at once (`prReview.agentReview`); its
@@ -29,14 +33,14 @@
 // - A Linked machine (read-only access or not): the draft lives on the Machine of the Project, so Review mode shows the
 //   diff and the threads only — no Viewed, no draft, no bar.
 // - Which PR, its file and Show new commits live in the store of the view (useReviewMode): another tab and back keeps them.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ChangesPrRef, ChangesScope } from '../../shared/changes/types'
 import { failureReason } from '../../shared/ipc/channels'
 // The channels must be declared in this window too: a `project` channel goes to the Machine of the Project (ipc.ts).
 import '../../shared/ipc/changes'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
 import '../../shared/ipc/pr-review'
-import { REVIEW_FILES_MAX, submitPending, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
+import { emptyReview, REVIEW_FILES_MAX, submitPending, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { type DiffPaneHandle } from '../changes/DiffPane'
 import { DiffScreen } from '../changes/DiffScreen'
 import { orderedFiles, toggledWith, type DiffLayout, type FileEntry, type RepoFiles } from '../changes/diff-window'
@@ -49,11 +53,14 @@ import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
 import { FINISH_WAITS, ReviewBar } from './ReviewBar'
 import { useReviewComments } from './review-comments'
-import { closeReviewMode, draftChanged, draftCommitOf, EVENT_WORDS, forgetSummary, isViewed, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, useReviewMode, viewedBlobOf } from './review-store'
+import { closeReviewMode, draftChanged, draftCommitOf, endReviewMode, EVENT_WORDS, forgetSummary, isViewed, leaveReviewMode, plural, REVIEW_REFRESH_MS, REVIEW_STALE_MS, reviewOpenOn, sameCommit, short, typedSummary, useReviewMode, viewedBlobOf } from './review-store'
 import './pr-review.css'
 
 /** Input types that take no text: a key pressed on one (Viewed, Wrap, Hide whitespace) is Review mode's. */
 const NO_TEXT = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'])
+
+/** After the toast of a review that ended while a comment was being written. */
+const UNSAVED_LEFT = 'The comment you were writing is not in it: copy its text, then Cancel'
 
 /** Whether the keys belong to a field the person types in. */
 function typingIn(target: HTMLElement): boolean {
@@ -79,6 +86,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const open = useReviewMode((store) => store.open)
   const chosen = useReviewMode((store) => store.file)
   const since = useReviewMode((store) => store.since)
+  const over = useReviewMode((store) => store.over)
   const local = readOnly === null && open?.readOnly !== true
   const { repo, number } = row
   const subject = useMemo<ChangesPrRef | null>(
@@ -163,7 +171,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     started.current = true
     // A draft keeps marks for at most REVIEW_FILES_MAX files (GitHub lists no more; local git may).
     const files = allEntries.slice(0, REVIEW_FILES_MAX).map((entry) => ({ path: entry.file.path, blob: viewedBlobOf(entry) }))
-    void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files }).then((answer) => {
+    void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files, restart: typedSummary(projectId, repo, number) === undefined }).then((answer) => {
       if (!answer.ok) {
         setNotice(failureReason('prReview.start', answer.error))
         return
@@ -227,7 +235,15 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     onAnswer: takeAnswer,
     onNotice: setNotice,
   })
-  const { comments } = lineComments
+  const { comments, unsaved } = lineComments
+  // Before the next click: the ways out of Review mode ask it.
+  useLayoutEffect(() => {
+    useReviewMode.setState({ unsaved })
+    return () => useReviewMode.setState({ unsaved: false })
+  }, [unsaved])
+  useEffect(() => {
+    if (over && !unsaved) closeReviewMode()
+  }, [over, unsaved])
   const select = useCallback((key: string) => {
     useReviewMode.setState({ file: key })
     pane.current?.scrollToFile(key)
@@ -256,6 +272,26 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   // ── Finish review (ticket 11) ──
   /** The draft as Finish review found it: the dialog keeps its texts. Null while the dialog is closed. */
   const [finishing, setFinishing] = useState<ReviewDraft | null>(null)
+  // ── a draft with nothing in it, on an older head ──
+  // Nothing can be written on it (its lines are not in the diff), and nothing is lost: it starts again on the head. Not
+  // under a popover open on its lines or the dialog, and once per head: a refusal leaves Discard.
+  const stale = local && draft !== null && moved && emptyReview(draft) && !lineComments.open && finishing === null
+  const restarted = useRef<string | null>(null)
+  useEffect(() => {
+    if (!stale || subject === null || typedSummary(projectId, repo, number) !== undefined) return
+    const of = JSON.stringify([draftCommit, subject.headOid, generation])
+    if (restarted.current === of) return
+    restarted.current = of
+    void invoke('prReview.start', { projectId, repo, number, head: subject.headOid, files: [], restart: true }).then((answer) => {
+      if (!answer.ok) {
+        setNotice(failureReason('prReview.start', answer.error))
+        return
+      }
+      takeAnswer(answer.value)
+      draftChanged()
+    })
+  }, [stale, subject, draftCommit, generation, projectId, repo, number, takeAnswer])
+
   const finishWhy =
     draft === null || subject === null
       ? 'Reading the draft…'
@@ -278,9 +314,9 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       answer.outcome === 'already-submitted'
         ? `GitHub had this review of ${repo}#${number} already: it is marked submitted, nothing was posted again`
         : `Review sent to ${repo}#${number} · ${EVENT_WORDS[event]} · ${plural(posted, 'comment')}`
-    showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text })
+    showToast({ kind: 'success', key: `pr-review-submitted:${repo}#${number}`, text: unsaved ? `${text}. ${UNSAVED_LEFT}` : text })
     refreshNow()
-    closeReviewMode()
+    endReviewMode()
   }
   /** Start a new review of a PR whose review is submitted: the submitted draft goes, Start review makes a new one. */
   const newReview = (): void => {
@@ -317,7 +353,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       if (event.key === 'Escape') {
         event.preventDefault()
         // The lines picked go first (worfy-changes-view ticket 09), then Review mode.
-        if (!clearPick()) closeReviewMode()
+        if (!clearPick()) leaveReviewMode()
         return
       }
       if (event.shiftKey) return
@@ -435,8 +471,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       }
       takeAnswer(answer.value)
       draftChanged()
-      showToast({ kind: 'success', key: `pr-review-discarded:${repo}#${number}`, text: 'Review draft discarded' })
-      closeReviewMode()
+      showToast({ kind: 'success', key: `pr-review-discarded:${repo}#${number}`, text: unsaved ? `Review draft discarded. ${UNSAVED_LEFT}` : 'Review draft discarded' })
+      endReviewMode()
     })
   }
 
@@ -446,6 +482,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         draft={draft}
         count={count}
         canChange={canChange}
+        moved={moved}
         finishWhy={finishWhy}
         onStop={() => callAgent('stop')}
         onAsk={() => callAgent('add')}
@@ -541,7 +578,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
         <button type="button" className="w-pr-inbox-button" data-testid="pr-review-refresh" title="Read the pull request again" onClick={refresh}>
           Refresh
         </button>
-        <button type="button" className="w-pr-inbox-button" data-testid="pr-review-close" title="Close Review mode (Escape). The draft stays." onClick={closeReviewMode}>
+        <button type="button" className="w-pr-inbox-button" data-testid="pr-review-close" title="Close Review mode (Escape). The draft stays." onClick={() => void leaveReviewMode()}>
           Close
         </button>
       </header>

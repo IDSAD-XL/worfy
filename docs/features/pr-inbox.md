@@ -208,6 +208,12 @@ marks the file Viewed or takes the mark off, **c** comments on the lines picked.
 draft stays. Another tab and back keeps the PR, its file and Show new commits. A PR that leaves the list (it left
 the inbox on a read, or the search was cleared) closes Review mode, and the list takes its keys again.
 
+A comment typed and not saved keeps Review mode open: **Escape**, **Close**, **← Inbox** and another PR of the column
+leave it as it is and say "Save or cancel the comment you are writing first". A PR that leaves the list meanwhile stays
+in Review mode too: "example-org/web#41 left the list. Save or cancel the comment you are writing: Review mode closes
+then". So does a review that ends by Submit or Discard: the text stays to be copied, and Review mode closes on
+**Cancel**. Another Project shows its own pull requests at once, and a comment typed and not saved is lost there.
+
 **The draft.** Start review creates the review draft of the PR on its head when there is none: a file on
 this machine, in the Project's Profile folder, never on GitHub. That first time main reads which files the account marked Viewed on github.com — one
 GraphQL query, `viewerViewedState`, read only — and marks them Viewed in the draft, for at most the first 3,000
@@ -227,13 +233,16 @@ generated or too large file too). A popover with text not saved stays open on **
 closes it. A comment stands under its last line: "Pending · Edit · Delete", or "Written by the agent · Edit · Delete" for
 the agent's; an edit makes the comment the person's. New comments are made only while the diff shows All changes of the
 commit the draft is on: when the head moved past it, the comments are listed above the diff and stay on that commit's
-lines. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
+lines. A popover opened before the head moved keeps its lines and saves on that commit. When its comment cannot be
+saved — the draft was discarded, submitted, is being submitted, or is on another commit now — the popover says why and
+keeps the text. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
 above the diff — GitHub would refuse it — with **Move to line** (the comment goes on the next line whose **+** is
 clicked, or the lines picked with **c**) and **Delete**.
 
 **The bar Your review** at the bottom: "Your review · 3 pending comments on 2 files", or "5 comments (5 by the agent) on
-3 files" when the agent wrote some. **Discard**, inactive while the draft has no comment, asks "Discard 3 pending comments?" and then deletes the draft file and
-closes Review mode; nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
+3 files" when the agent wrote some. **Discard** asks "Discard 3 pending comments?" and then deletes the draft file and
+closes Review mode. It is inactive while the draft has no comment and is on the head of the PR; on an older commit it is active
+without one too, and asks "Discard this review?". After a Discard nothing was on GitHub, so nothing changes there. **Finish review** (or ⌘⇧↵) opens the dialog of
 Submit review below; it is inactive while the Session of an Agent review writes ("Waits until the agent finishes or you
 stop it").
 
@@ -277,6 +286,10 @@ read is over a minute old, and every 2 minutes while it is shown and the window 
 commit of the draft, a strip says "2 new commits since you started · you started on 3f2a9c1, the head is 7d0e4b2. Your
 comments stay on the lines of 3f2a9c1." ("The head moved since you started" when the count of new commits is not
 known.) Its comments are then listed above the diff with their lines.
+A draft with nothing in it — no comment, no summary in it or typed in Finish review, no Agent review — starts again on
+the new head by itself, with its Viewed marks, so **+** works at once; an open comment popover or the Finish review
+dialog holds that back until it is closed. When it could not start again, the reason stands above the diff, and
+**Discard** is the way to a new review.
 **Show new commits** shows the diff since that commit (Since my review); **Show all changes** goes back. The commit of
 the strip is the one the comments' lines are numbered on (`anchoredOn`, else `startedOn` of the draft).
 
@@ -461,7 +474,9 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Review mode: the rows carry the PR's base branch and commit (`baseRefName`, `baseRefOid`), the subject of the diff
   with the head. Start review is `prReview.start` (`local`): a PR without a draft gets one on its head, and main reads
   the files the account marked Viewed on github.com once, with gh as the Project's account; a PR with a draft reads
-  nothing. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
+  nothing. With `restart` a draft with nothing in it (`emptyReview`) starts again on the head given; main decides it
+  under the lock of the draft file, so a comment written meanwhile keeps the draft where it is. `prReview.saveComment`
+  names the commit the commented lines are of, and a draft on another commit refuses it. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
   `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)
