@@ -879,6 +879,22 @@ describe('the status line', () => {
     expect(useSettingsWindow.getState()).toEqual({ open: true, section: 'HealthSection' })
   })
 
+  // worfy-polish ticket 321: in a window on a Linked machine the refusal is of that Machine's gh, and Settings → Health is this one's.
+  it('a refused sign-in in a window on a Linked machine names that Machine in place of "Open Health check"', async () => {
+    window.history.replaceState(null, '', '/?machine=machine-mini')
+    try {
+      const { acceptLinkState } = await import('../../src/renderer/machines/useMachines')
+      await body(snapshotOf('web-00000001', { error: 'no gh login for dev-me', signInFailed: true }))
+      const row = screen.getByTestId('pr-inbox-error')
+      act(() => acceptLinkState({ revision: 1, linked: [{ id: 'machine-mini', name: 'Mini' }] } as never))
+      expect(row.textContent).toBe('GitHub refused the sign-in: no gh login for dev-me Check the gh sign-in on Mini, in its Health check')
+      expect(within(row).queryByRole('button', { name: 'Open Health check' })).toBeNull()
+    } finally {
+      cleanup()
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('a failure that is not the sign-in has no Health check link', async () => {
     await body(snapshotOf('web-00000001', { error: 'error connecting to api.github.com', signInFailed: false }))
     expect(screen.queryByTestId('pr-inbox-health')).toBeNull()

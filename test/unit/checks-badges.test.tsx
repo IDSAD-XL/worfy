@@ -130,6 +130,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/')
   vi.useRealTimers()
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
@@ -230,6 +231,35 @@ describe('ChecksBadges on a Ticket', () => {
     expect(within(card).getByTestId('checks-sign-in-reason').textContent).toBe(reason)
     fireEvent.click(within(card).getByRole('button', { name: 'Open Health check' }))
     expect(useSettingsWindow.getState()).toEqual({ open: true, section: 'HealthSection' })
+    await vi.waitFor(() => expect(screen.queryByTestId('checks-sign-in-card')).toBeNull())
+  })
+
+  // worfy-polish ticket 321: in a window on a Linked machine the refusal is of that Machine's gh, and Settings → Health is this one's.
+  it('in a window on a Linked machine the card names that Machine in place of «Open Health check»', async () => {
+    window.history.replaceState(null, '', '/?machine=machine-mini')
+    // That Machine answers its `project` channels as this one does, through `linked.invoke`.
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const here = bridge.invoke.bind(bridge)
+    let named = () => {}
+    const link = new Promise((done) => {
+      named = () => done({ ok: true, value: { revision: 1, linked: [{ id: 'machine-mini', name: 'Mini' }] } })
+    })
+    snapshot = { ...snapshot, pulls: [], gh: { available: false, error: 'no gh login for dev-me', intervalMs: 120_000, signInFailed: true } }
+    bridge.invoke = ((channel: string, input: { channel: string; input: unknown }) => {
+      if (channel === 'link.state') return link
+      return channel === 'linked.invoke' ? here(input.channel, input.input).then((value) => ({ ok: true, value })) : here(channel, input)
+    }) as typeof bridge.invoke
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    const chip = await screen.findByTestId('checks-gh-unavailable')
+    act(() => chip.focus())
+    const card = await screen.findByTestId('checks-sign-in-card')
+    expect(within(card).getByTestId('checks-sign-in-reason').textContent).toBe('no gh login for dev-me')
+    expect(within(card).queryByRole('button', { name: 'Open Health check' })).toBeNull()
+    // Before this Machine's link state names it.
+    expect(within(card).getByTestId('health-elsewhere').textContent).toBe('Check the gh sign-in on the Linked machine, in its Health check')
+    named()
+    await vi.waitFor(() => expect(within(card).getByTestId('health-elsewhere').textContent).toBe('Check the gh sign-in on Mini, in its Health check'))
   })
 
   it('gh failing for another reason stays «gh unavailable» with its reason as the tooltip, no card', async () => {

@@ -194,7 +194,9 @@ machine is "Certificate changed" or while the secrets file was set aside as unre
 the file it was set aside as (`secrets.json.unreadable-<time>`), and never a token. Its step is to link again by code,
 and "Link a machine…" opens that dialog over Health check. A connection that opens to the Machine, linking it again or
 removing it takes its part off the row. The part about the secrets file goes once a Machine is linked again or
-connected. The row never opens First run by itself.
+connected. The row never opens First run by itself. Settings → Health is of this Machine in a window on a Linked machine
+too, so where that Machine's GitHub sign-in was refused the window names the Machine to check in place of
+**Open Health check** ([Gate and GitHub](gate-and-github.md#pr-and-ci-badges)).
 
 #### Access to the Projects of this Machine
 
