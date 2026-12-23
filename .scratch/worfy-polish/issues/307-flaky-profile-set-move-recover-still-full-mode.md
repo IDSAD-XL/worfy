@@ -1,7 +1,8 @@
 # 307 — Flaky shell test Harness-а: `profile-set-move-recover`, «still Full mode» под нагрузкой
 
 Type: task
-Status: claimed 2026-12-22T23:38Z
+Status: done 2026-12-23T00:30Z
+PR: #3300
 Branch: worfy-polish/307
 Blocked by: —
 Source: проверка batch 11 (PR #3296) на Mac Orchestrator-а, 2026-12-23
@@ -36,6 +37,7 @@ lint: одна проверка из 215 красная —
 - [ ] Прежние 215 проверок не изменены по смыслу, все зелёные, на bash 3.2 и на bash 5.2.
   - evidence: test-run pass · `bash harness/bin/tests/profile-set-move-recover.test.sh` exit 0, 215 of 215 on bash 3.2 and on bash 5.2 (docker, no network) · mac - · 55744dfb813dec9e0fdef29d329a72167b930f1a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3298 · - - · 591a234b9e9b768eee6abbf4bc7a7bdb79850d3c
 
 ## Где в коде
 

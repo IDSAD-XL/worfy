@@ -1,7 +1,8 @@
 # 17 — последняя выбранная строка Code story подсвечена
 
 Type: task
-Status: claimed 2026-12-22T23:39Z
+Status: done 2026-12-23T00:30Z
+PR: #3300
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S27-M11
 
@@ -43,6 +44,7 @@ selected lines…» (`test/unit/line-question.test.tsx:128`) выбирает с
       test-ы файла, `test/unit/story-view.test.tsx` и `test/unit/markdown.test.tsx` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-view.test.tsx test/unit/markdown.test.tsx` 116 passed; only a new test added · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3297 · - - · 591a234b9e9b768eee6abbf4bc7a7bdb79850d3c
 
 ## Тесты
 

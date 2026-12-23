@@ -1,7 +1,8 @@
 # 13 — запрос из трёх символов в Command palette ищет в transcript-ах
 
 Type: task
-Status: claimed 2026-12-22T23:39Z
+Status: done 2026-12-23T00:30Z
+PR: #3300
 Blocked by: —
 Source: [spec.md](../spec.md), раздел «Выжившие — MED», находка S22-M6
 
@@ -43,6 +44,7 @@ transcript-ах, хотя main его принимает. Test-ы `test/unit/pal
 - [ ] Ни один существующий test не изменён; остальные test-ы файла зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette-transcripts.test.tsx` exit 0; only a new test added · mac - · 3cffd3fbe08f499bd59b9dd5c60497cca35b5a3e
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3297 · - - · 591a234b9e9b768eee6abbf4bc7a7bdb79850d3c
 
 ## Тесты
 
