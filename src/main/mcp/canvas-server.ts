@@ -10,6 +10,11 @@
 // hide, a Ticket that does not exist) is a tool error with a message, never an exception. There
 // is no tool that removes a Node.
 //
+// update_node replaces a note's whole text, so it takes the `textVersion` of the text it replaces, which
+// list_nodes gives only with a whole text: a text the agent has not read, or one the user has changed
+// since, is refused with the text as it is now (worfy-polish ticket 337). ⌘Z does not take back an agent's
+// change (ADR-0016), so the answer holds the replaced text.
+//
 // `autopilot_start` (worfy-flight-recorder ticket 23, ADR-0091) changes no Layout: it asks a person to
 // confirm a start of Autopilot and then starts it as the command typed in a chat does
 // (src/main/autopilot/chat-confirm.ts). A Session that runs unattended is refused without a dialog.
@@ -24,7 +29,7 @@
 // canvasForSession() binds a server to the Project a Session works in and watches the Session's
 // messages for file writes into a Card's folder: the last Session that wrote there is kept in the
 // Card Node's data (`lastEditor`), so it survives a restart (ticket 26 reads it).
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync } from 'node:fs'
 import * as nativePath from 'node:path'
 import { basename, dirname, join } from 'node:path'
@@ -39,7 +44,9 @@ import {
   CARD_KIND,
   CARD_SIZE,
   NOTE_KIND,
+  NOTE_LIST_TEXT_MAX,
   NOTE_SIZE,
+  NOTE_TEXT_MAX,
   autopilotStartTarget,
   canvasToolDescriptions,
   canvasToolShapes,
@@ -236,6 +243,18 @@ const listed = (node: LayoutNode): ListedNode => ({
   locked: node.locked,
 })
 
+const noteTextOf = (node: LayoutNode): string => (typeof node.data.text === 'string' ? node.data.text : '')
+const versionOf = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 12)
+
+/** A Node as list_nodes gives it: a note with up to `max` characters of its text, and the text's version when that is all of it. */
+const read = (node: LayoutNode, max: number): ListedNode => {
+  if (node.kind !== NOTE_KIND) return listed(node)
+  const whole = noteTextOf(node)
+  if (whole.length <= max) return { ...listed(node), text: whole, textVersion: versionOf(whole) }
+  // Not half of a surrogate pair at the cut.
+  return { ...listed(node), text: whole.slice(0, max).replace(/[\uD800-\uDBFF]$/u, ''), textCut: true, textLength: whole.length }
+}
+
 const linksOf = (node: LayoutNode): LinkTarget[] => z.array(linkTargetSchema).catch([]).parse(node.data.links)
 const formatLink = (link: LinkTarget): string => (link.num === null ? link.epic : `${link.epic}/${String(link.num).padStart(2, '0')}`)
 
@@ -291,7 +310,7 @@ function handlers(context: CanvasContext): Handlers {
   }
 
   return {
-    list_nodes: () => nodes().map(listed),
+    list_nodes: (args) => (args.id === undefined ? nodes().map((node) => read(node, NOTE_LIST_TEXT_MAX)) : [read(nodeOf(args.id), NOTE_TEXT_MAX)]),
 
     create_card: (args) => {
       if (cardsFolderAway(context.cardsDir)) throw new ToolError("The folder of this Project's Cards leads off this machine, or cannot be checked: a Card cannot be made there.")
@@ -313,7 +332,8 @@ function handlers(context: CanvasContext): Handlers {
       const id = freshId(NOTE_KIND)
       const w = args.w ?? NOTE_SIZE.w
       const h = args.h ?? NOTE_SIZE.h
-      return apply({ op: 'create', node: { id, kind: NOTE_KIND, ...place(args, w, h), w, h, data: { text: args.text } } }, id)
+      const node = apply({ op: 'create', node: { id, kind: NOTE_KIND, ...place(args, w, h), w, h, data: { text: args.text } } }, id)
+      return { ...node, textVersion: versionOf(args.text) }
     },
 
     update_node: (args) => {
@@ -326,7 +346,19 @@ function handlers(context: CanvasContext): Handlers {
       if (node.kind === NOTE_KIND) {
         if (args.title !== undefined) throw new ToolError(`${node.id} is a note: it has text, not a title.`)
         if (args.text === undefined) throw new ToolError('Nothing to update: give text.')
-        return apply({ op: 'patchData', id: node.id, data: { text: args.text } }, node.id)
+        const before = noteTextOf(node)
+        if (before.length > NOTE_TEXT_MAX) {
+          throw new ToolError(`Not written: note ${node.id} has ${before.length} characters, more than the ${NOTE_TEXT_MAX} a tool reads or writes, so only the user can change it.`)
+        }
+        // An empty note has nothing to lose.
+        if (before !== '' && args.textVersion !== versionOf(before)) {
+          throw new ToolError(
+            `Not written: text replaces the whole note, and ${args.textVersion === undefined ? 'no textVersion was given' : 'the textVersion given is not of its current text'}. ` +
+              `Keep what the user wrote and give textVersion ${versionOf(before)}, which is of the current text:\n\n${before}`,
+          )
+        }
+        const written = apply({ op: 'patchData', id: node.id, data: { text: args.text } }, node.id)
+        return { ...written, textVersion: versionOf(args.text), ...(before === '' ? {} : { replacedText: before }) }
       }
       throw new ToolError(`Only Cards and notes can be updated; ${node.id} is a ${node.kind}.`)
     },

@@ -43,6 +43,13 @@ Tickets are laid out from the workflow: the tools do not list or move them; `lin
 Card to them. Subagent Nodes are laid out from their Session's transcript: the tools do not list,
 move or link them.
 
+`update_node` replaces the whole text of a note, and the text may be the user's. Read it first:
+`list_nodes` gives each note's `text` with its `textVersion`; a long text is cut (`textCut`), and
+`list_nodes` with the note's `id` gives up to 20 000 characters of it. Send the full new text, with the user's lines you
+were not asked to change, and that `textVersion`. When the user has changed the note since, the call
+is refused and shows the text as it is now: work your change into that text. The user cannot undo your
+change with ⌘Z; the answer's `replacedText` is what you replaced, so you can put it back.
+
 Nodes never overlap. When `create_card`, `create_note` or `move_node` asks for a place another Node
 takes (or one closer than 16 px to it), the Node goes to the nearest free place instead; a
 `resize_node` edge that runs into another Node stops 16 px short of it. The other Nodes do not
