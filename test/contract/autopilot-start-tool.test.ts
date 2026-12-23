@@ -26,8 +26,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStarts, chatRunningHint, WAIT_MESSAGE, type ChatStartDeps } from '../../src/main/autopilot/chat-start'
 import type { AutopilotPrompt } from '../../src/main/autopilot/chat-confirm'
 import type { AutopilotStartOptions } from '../../src/main/autopilot/run'
+import type { WorfyAppDeps } from '../../src/main/mcp/app-server'
 import type { CanvasContext, ToolResult } from '../../src/main/mcp/canvas-server'
 import type { LimitsState } from '../../src/shared/agent/limits'
+import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import type { RunMode } from '../../src/shared/autopilot/run-mode'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
@@ -1030,6 +1032,105 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
     await answerFrom(main, asksOf(main)[0]!.id, 'cancel')
     expect(textOf(await first)).toBe(confirm.CANCELED_MESSAGE)
     expect(w.out.starts).toEqual([])
+  })
+
+  // worfy-polish ticket 350: the Assistant's Session starts past the Session registry (src/main/vendors/claude/assistant-session.ts).
+  describe("asked by the Assistant (worfy-app's action_run autopilot-start), whose Session the registry does not hold", () => {
+    const ASSISTANT = 'assistant-session'
+
+    /** The Assistant's call over the app's own starter, and the lines of its journal. */
+    async function assistant(sessionId: string | null = ASSISTANT) {
+      const { worfyAppToolCaller, publicItemId } = await import('../../src/main/mcp/app-server')
+      const item = { id: 'run-1', projectId: PROJECT, source: 'autopilot', kind: 'run-stopped', state: 'new', duty: 'work-stalled', startedAt: 0, lastAt: 0, events: 1, subject: { kind: 'run', id: 'run-1', label: 'Run' }, text: 'The run stopped' } as unknown as AttentionItem
+      const journal: { outcome: string; text: string }[] = []
+      const call = worfyAppToolCaller({
+        now: () => NOW,
+        machines: () => Promise.resolve([]),
+        projects: () => [{ id: PROJECT, name: PROJECT_NAME }],
+        items: () => [item],
+        duties: { look: () => ({ shown: [{ item, duty: 'work-stalled', proposals: [{ action: 'autopilot-start', mode: 'pre-approved', text: 'Start Autopilot again' }] }], duties: [] }) },
+        autopilotStart: confirm.appAutopilotStarter(),
+        sessionId: () => sessionId,
+        journal: ({ outcome, text }: { outcome: string; text: string }) => void journal.push({ outcome, text }),
+      } as unknown as WorfyAppDeps)
+      return { journal, start: () => call('action_run', { action: 'autopilot-start', item: publicItemId('run-1'), epic: EPIC }) }
+    }
+
+    /** Waits for the one ask in `main` and answers it as the person. */
+    async function answerAsk(main: LocalWindow, answer: AutopilotConfirmAnswer): Promise<AutopilotConfirmAsk> {
+      await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+      const [ask] = asksOf(main)
+      await answerFrom(main, ask!.id, answer)
+      return ask!
+    }
+
+    it('opens the window and starts nothing before the person confirms; then the run starts', async () => {
+      const { w } = appWorld()
+      const main = localWindow('main')
+      app.windows = [main]
+      const { start, journal } = await assistant()
+      const answer = start()
+      await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+      await settle()
+      expect(w.startFromChat).not.toHaveBeenCalled()
+      expect(await answerAsk(main, 'fastest')).toMatchObject({ projectId: PROJECT, epic: EPIC, session: ASSISTANT })
+      expect((await answer).isError).toBeFalsy()
+      expect(w.out.starts).toEqual([[PROJECT, EPIC, { override: false, by: 'tool', mode: 'fastest' }]])
+      expect(journal).toEqual([{ outcome: 'done', text: `Autopilot started Epic ${EPIC}.` }])
+    })
+
+    it('Cancel starts nothing', async () => {
+      const { w } = appWorld()
+      const main = localWindow('main')
+      app.windows = [main]
+      const { start, journal } = await assistant()
+      const answer = start()
+      await answerAsk(main, 'cancel')
+      expect(textOf((await answer) as ToolResult)).toBe(confirm.CANCELED_MESSAGE)
+      expect(w.startFromChat).not.toHaveBeenCalled()
+      expect(journal).toEqual([{ outcome: 'refused', text: confirm.CANCELED_MESSAGE }])
+    })
+
+    it("while the Project's Orchestrator is busy with its own turn: the confirmed run waits for it, and the answer says so", async () => {
+      const w = world({ orchestratorBusy: true })
+      app.chat = w.chat
+      const main = localWindow('main')
+      app.windows = [main]
+      const { start, journal } = await assistant()
+      const answer = start()
+      await answerAsk(main, 'budget-aware')
+      expect((await answer).isError).toBeFalsy()
+      expect(w.out.starts).toHaveLength(1)
+      expect(journal).toEqual([{ outcome: 'done', text: WAIT_MESSAGE }])
+    })
+
+    it('a call before the Session id is known is refused without an ask', async () => {
+      const { w } = appWorld()
+      const main = localWindow('main')
+      app.windows = [main]
+      const { start } = await assistant(null)
+      expect(textOf((await start()) as ToolResult)).toBe(confirm.UNKNOWN_SESSION_MESSAGE)
+      expect(asksOf(main)).toEqual([])
+      expect(w.startFromChat).not.toHaveBeenCalled()
+    })
+
+    it('is refused while the ask of a Session of the same Project waits: one ask in all', async () => {
+      const { starter, w } = appWorld()
+      const main = localWindow('main')
+      app.windows = [main]
+      const first = (await connect(ORCHESTRATOR, starter)).call('autopilot_start', { epic: EPIC })
+      await vi.waitFor(() => expect(asksOf(main)).toHaveLength(1))
+      // A second window has the focus now: without one starter for all, the ask would open there too.
+      const other = localWindow('other')
+      app.windows = [main, other]
+      app.focused = other
+      const { start } = await assistant()
+      expect(textOf((await start()) as ToolResult)).toBe(confirm.CONFIRM_PENDING_MESSAGE)
+      expect(asksOf(other)).toEqual([])
+      await answerAsk(main, 'cancel')
+      expect(textOf(await first)).toBe(confirm.CANCELED_MESSAGE)
+      expect(w.out.starts).toEqual([])
+    })
   })
 
   it('no native message box is left on the way of autopilot_start: none of its modules calls showMessageBox', () => {

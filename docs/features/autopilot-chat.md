@@ -72,7 +72,8 @@ waits for it as described under "While the Orchestrator is busy" ([Autopilot, St
   stopped run that still waits for its turn or background tasks is not refused: it gets the window;
 - a Product Session: its canvas server is built without the tool's starter, and the tool answers "A Product Session
   does not start Autopilot: …" (`src/main/mcp/canvas-server.ts`);
-- a Session worfy cannot find;
+- a Session worfy cannot find. The Assistant's Session is not on the Canvas, but worfy knows it: its action **Start
+  Autopilot again** ([Assistant](assistant.md#duties)) opens the same window, with the same refusals below;
 - a Project with a run under way: the same refusal as the command's, with the hint to stop it or use "Add to queue…"; the
   tool never adds an Epic to a running queue, and the journal gets nothing;
 - an Epic (of the queue too) or a Ticket the Project does not have, or a workflow that cannot be read;
@@ -95,7 +96,7 @@ A run started from a chat is the run the Autopilot button starts. How that run w
 | `src/shared/autopilot/chat-command.ts` | `parseChatCommand`: which typed messages are a command, with what Epic and Tickets; the toast of its answer. |
 | `src/shared/workflow/wave-plan.ts` | `parseWavePlan`, `waveTickets`: the Waves table of an Epic's `spec.md`, and the Tickets of Wave N not done yet. |
 | `src/main/ipc/agent.ts` | `agent.send`: a command does not reach the agent; it starts the run through `startFromChat` and answers what became of it. |
-| `src/main/autopilot/chat-confirm.ts` | The tool `autopilot_start` behind the canvas server: the refusals without an ask, the ask in the Start Autopilot window of this Machine (`WindowAsks`) and its 10 minutes. |
+| `src/main/autopilot/chat-confirm.ts` | The tool `autopilot_start` behind the canvas server, and the Assistant's Start Autopilot again: the refusals without an ask, the ask in the Start Autopilot window of this Machine (`WindowAsks`) and its 10 minutes. |
 | `src/main/ipc/autopilot-confirm.ts` | The handler of `autopilot.confirm.answer`: an answer counts only from the window asked. |
 
 The modules of the run itself are listed on the [Autopilot](autopilot.md#modules) page.
@@ -108,6 +109,6 @@ The modules of the run itself are listed on the [Autopilot](autopilot.md#modules
 | `test/unit/wave-plan.test.ts` | Both shapes of the Waves table, ranges, done Tickets, and the refusals. |
 | `test/contract/agent-send-autopilot.test.ts` | `agent.send` with a command: the start, the refusal while a run goes on, and what still reaches the agent. |
 | `test/e2e/autopilot-chat.spec.ts` | The command typed in the Session view and in a Session Node: the toasts and the status line. |
-| `test/contract/autopilot-start-tool.test.ts` | The tool `autopilot_start`: the ask in the window and its answers, its 10 minutes, the window it goes to, the refusals without it, the answer of a run that waits for the Orchestrator. |
+| `test/contract/autopilot-start-tool.test.ts` | The tool `autopilot_start`: the ask in the window and its answers, its 10 minutes, the window it goes to, the refusals without it, the answer of a run that waits for the Orchestrator; the same for the Assistant's Session. |
 | `test/unit/autopilot-chat-start.test.ts` | `startFromChat` for the command and the tool: the checks, the refusal while a run goes on, the answer of a run that waits. |
 | `test/contract/canvas-tools.test.ts` | The canvas server of a Product Session: `autopilot_start` refuses with `isError`, the starter is never asked. |

@@ -308,7 +308,11 @@ four modes.
 - **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
   asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
   lifted both start again as before.
-- **Start Autopilot again** only opens the Start Autopilot dialog; the user confirms or cancels it.
+- **Start Autopilot again** only opens the Start Autopilot dialog, the one an agent's ask opens ([Starting Autopilot from a
+  chat](autopilot-chat.md#asking-the-agent)); the user confirms or cancels it, and no mode starts a run without that. While
+  a run of the Project goes on, or another ask of the Project waits, it is refused. When the Orchestrator is busy, the
+  confirmed run waits for it. Should such a run be refused later, the Assistant's Session gets no notice, since it has
+  ended by then: the run's stop is an item of its own.
 - **Prepare a Session that fixes the CI** gives the item a Prepare with a text worfy wrote. It starts only on Start.
 
 **Settings → Assistant → Duties.** Each duty has its switch, its sources, its threshold ("After 15 min"), its counters
@@ -472,7 +476,10 @@ tools are those of the MCP server `worfy-app`: reading what waits (Projects, ite
 of a Session, Autopilot Runs, the Limits, the Schedules of this Machine), searching and reading the feature pages,
 proposals (among them the cards of Schedules: `schedule_propose` and `schedule_change_propose`, whose answers carry the
 rule in words and the dates main counts, on the rule's wall clock with its time zone), `action_run` for the closed list and Start Autopilot, and notes in its memory.
-No tool writes a Schedule. Its first message, written by main, names the reason, the
+No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
+or Schedules — is refused and names the Linked machine the Project is on, if there is one. When the PR inbox holds no
+such PR, the read of its threads says why: the inbox is off, was not read yet, its last read failed (with the error), or
+the PR's details did not come; only an inbox read without the PR says that the PR is not open. Its first message, written by main, names the reason, the
 short record of each item handed over (at most 20; the others by id), its memory and the user's message.
 
 **Reading the items.** `items_list` answers one page at a time: 20 short records by default, at most 50, urgent first,

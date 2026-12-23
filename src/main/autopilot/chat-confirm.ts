@@ -6,6 +6,9 @@
 //   Orchestrator's Session whose run has stopped and which only waits to be given back (for its turn
 //   or its background tasks) is no longer driven by a run: it gets the dialog, and the new run takes
 //   it over as it is (Orchestrators.awaitsGiveBack, worfy-polish ticket 50).
+// - The Assistant's Session is not in the Session registry (src/main/vendors/claude/assistant-session.ts
+//   starts it past it): its server worfy-app says who asks (`assistant`), and it gets the dialog — no
+//   Autopilot run ever drives it, and the person confirms as for any other Session (worfy-polish ticket 350).
 // - While a run of the Project goes on, starts or waits for its Orchestrator, the refusal is
 //   ChatStarts' own (chatRunningHint), also before any dialog, and nothing reaches the journal. An Epic or a Ticket the Project does not have is refused before
 //   the dialog too (startRefusal): no one is asked about a start that cannot happen.
@@ -247,6 +250,8 @@ export interface AutopilotToolRequest {
   tickets?: readonly number[] | undefined
   /** The calling Session's id (the SDK id, which the Session registry keys it by); null before it is known. */
   session: string | null
+  /** The calling Session is the Assistant's, as its own server worfy-app says: the Session registry does not hold it, and no run drives it. */
+  assistant?: true
 }
 
 export interface AutopilotToolDeps {
@@ -309,9 +314,9 @@ export type AutopilotStarter = (request: AutopilotToolRequest) => Promise<string
 /** The tool over `deps`; one dialog per Project at a time. */
 export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
   const asking = new Set<string>()
-  return async ({ projectId, epic, epics, tickets, session }) => {
+  return async ({ projectId, epic, epics, tickets, session, assistant }) => {
     if (session === null) throw new Error(UNKNOWN_SESSION_MESSAGE)
-    const unattended = deps.unattended(session)
+    const unattended = assistant === true ? false : deps.unattended(session)
     if (unattended === null) throw new Error(UNKNOWN_SESSION_MESSAGE)
     if (unattended && !deps.awaitsGiveBack(session)) throw new Error(UNATTENDED_MESSAGE)
     const busy = deps.busy(projectId)
@@ -351,12 +356,19 @@ export function autopilotStarter(deps: AutopilotToolDeps): AutopilotStarter {
   }
 }
 
+let appStarter: AutopilotStarter | undefined
+
 /**
  * The app's tool: the Session registry, the app's starts from a chat, the Project list, the run
  * journals, Limits and Settings of the forecast, and the Start Autopilot window of this Machine. The Autopilot module and the registry are loaded on the
- * first call: they load the canvas server, which loads this module.
+ * first call: they load the canvas server, which loads this module. One for the canvas servers and the Assistant's
+ * worfy-app alike, so a Project has one dialog at a time whoever asks.
  */
 export function appAutopilotStarter(): AutopilotStarter {
+  return (appStarter ??= makeAppStarter())
+}
+
+function makeAppStarter(): AutopilotStarter {
   let tool: Promise<AutopilotStarter> | null = null
   const load = async (): Promise<AutopilotStarter> => {
     const [{ sharedChatStarts }, { sharedRegistry }, { sharedOrchestrators }, { appProjectLimits }, { appSettingsStore }, { readRecentRuns }] = await Promise.all([

@@ -85,7 +85,7 @@ const INBOX = {
       ],
     },
   ],
-  readAt: null,
+  readAt: '2026-11-25T09:58:00.000Z',
   nextSearchAt: null,
   error: null,
 } as unknown as PrInboxSnapshot
@@ -256,7 +256,8 @@ async function world(options: { confirm?: 'cancel' | 'budget-aware'; language?: 
   const confirm = vi.fn(() => Promise.resolve(options.confirm ?? 'cancel'))
   const startFromChat = vi.fn(() => Promise.resolve({ kind: 'started' as const, state: {} as never }))
   const autopilotStart = autopilotStarter({
-    unattended: () => false,
+    // The Session registry of the app does not hold the Assistant's Session (worfy-polish ticket 350).
+    unattended: () => null,
     awaitsGiveBack: () => false,
     busy: () => null,
     workflow: () => Promise.resolve(MODEL),
@@ -378,6 +379,22 @@ describe('worfy-app: the reading tools', () => {
     expect(pr.comments).toHaveLength(1)
     const missing = await rpc.call('pr_threads_read', { projectId: PROJECT, repo: 'acme/app', number: 99 })
     expect(missing.isError).toBe(true)
+  })
+
+  // worfy-polish ticket 350: only an inbox read without the PR says that the PR is not open.
+  it.each<[string, Partial<PrInboxSnapshot>, RegExp]>([
+    ['is off', { enabled: false, readAt: null }, /PR inbox of alpha-0a1b2c3d is off, so worfy cannot tell whether Acme\/App#99 is open/u],
+    ['was never read', { readAt: null }, /is not read yet, so worfy cannot tell whether Acme\/App#99 is open/u],
+    ['failed its first read', { readAt: null, error: 'error connecting to api.github.com' }, /could not be read last time, so worfy cannot tell whether Acme\/App#99 is open: error connecting to api\.github\.com$/u],
+    ['failed its last read after a good one', { error: 'error connecting to api.github.com' }, /could not be read last time.*error connecting to api\.github\.com$/u],
+    ['found the PR but not its details', { search: { complete: true, found: ['acme/app#99'] } }, /Acme\/App#99 is an open PR .* threads and comments could not be read/u],
+    ['was read without the PR', { search: { complete: true, found: ['acme/app#12'] } }, /^Acme\/App#99 is not an open PR of the PR inbox of alpha-0a1b2c3d$/u],
+  ])('pr_threads_read names why it has no such PR when the PR inbox %s', async (_when, change, reason) => {
+    const { rpcWith } = await world()
+    const rpc = await rpcWith({ prInbox: () => ({ ...INBOX, groups: [], ...change }) })
+    const answer = await rpc.call('pr_threads_read', { projectId: PROJECT, repo: 'Acme/App', number: 99 })
+    expect(answer.isError).toBe(true)
+    expect(textOf(answer)).toMatch(reason)
   })
 
   it('reads the tail of a Session, the Autopilot runs and Limits', async () => {
