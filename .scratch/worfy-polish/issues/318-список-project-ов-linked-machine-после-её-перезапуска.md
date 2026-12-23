@@ -1,7 +1,8 @@
 # 318 — Linked machine: свежий список Project-ов после её перезапуска; ключи Changes различают Machine
 
 Type: task
-Status: claimed 2026-12-23T01:57Z
+Status: done 2026-12-23T02:35Z
+PR: #3309
 Branch: worfy-polish/318
 Blocked by: —
 Source: чтение Linked machines на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; test на первый пункт красный, второй найден чтением
@@ -33,6 +34,7 @@ Source: чтение Linked machines на main `f936f05b8` агентом Orches
 - [ ] Mutant-ы красные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the test file>` over 10 mutants, each exit 1 · mac - · 0dec22db32c272382c39920364de62e5848094ab
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3305 · - - · 0d38a3bc8c7d061bb1c8b41159665a475eb8176b
 
 ## Где в коде
 

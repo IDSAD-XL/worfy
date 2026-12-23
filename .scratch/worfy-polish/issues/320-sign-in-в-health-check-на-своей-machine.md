@@ -1,7 +1,8 @@
 # 320 — «Sign in…» в Health check входит в gh на той Machine, которую проверила строка
 
 Type: task
-Status: claimed 2026-12-23T01:58Z
+Status: done 2026-12-23T02:35Z
+PR: #3309
 Branch: worfy-polish/320
 Blocked by: —
 Source: чтение Linked machines на main `f936f05b8` агентом Orchestrator-а, 2026-12-23; записано раньше в worfy-feature-docs/16 как невоспроизведённое, теперь test красный
@@ -29,6 +30,7 @@ Source: чтение Linked machines на main `f936f05b8` агентом Orches
 - [ ] `docs/features/onboarding.md` говорит, что происходит в окне на Linked machine.
   - evidence: commit pass · worfy-polish/320: Health check sign-ins never start on the Linked machine a window shows · - - · 2c6314bdacf74a3ea75857bf318423fe94d776f2
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3304 · - - · 0d38a3bc8c7d061bb1c8b41159665a475eb8176b
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 314 — `getting-started-state.test.ts` висит на Mac: test читает настоящий путь `/home/…`
 
 Type: task
-Status: claimed 2026-12-23T01:42Z
+Status: done 2026-12-23T02:35Z
+PR: #3309
 Branch: worfy-polish/314
 Blocked by: —
 Source: запуски агентов worfy-polish/304 и 306 на Mac Orchestrator-а, 2026-12-22 и 2026-12-23
@@ -33,6 +34,7 @@ Source: запуски агентов worfy-polish/304 и 306 на Mac Orchestra
 - [ ] Условия test-ов не изменены, все зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/getting-started-state.test.ts test/contract/guard-policy-parity.test.ts test/unit/auto-approve-roots.test.ts --repeats 9` exit 0 · mac - · 7f62622ab45e4bc266de542b07ee3cf04e7306d5
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3306 · - - · 0d38a3bc8c7d061bb1c8b41159665a475eb8176b
 
 ## Где в коде
 

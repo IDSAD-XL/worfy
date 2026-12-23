@@ -1,7 +1,8 @@
 # 308 — Черновик и очередь, попавшие в другую Session, не теряют значения Masking
 
 Type: task
-Status: claimed 2026-12-23T01:38Z
+Status: done 2026-12-23T02:35Z
+PR: #3309
 Branch: worfy-polish/308
 Blocked by: 306
 Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-а, 2026-12-23; test, который это показывает, красный
@@ -45,6 +46,7 @@ Source: чтение Masking на main `8bd2248ac` агентом Orchestrator-�
 - [ ] `docs/features/masking.md` говорит, что происходит с черновиком и очередью при смене Session.
   - evidence: commit pass · worfy-polish/308: the next Session of a Node takes over the Masking table of the last one · - - · 72672ac04ad756ee6213e79144712efd031834e6
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3302 · - - · 0d38a3bc8c7d061bb1c8b41159665a475eb8176b
 
 ## Где в коде
 
