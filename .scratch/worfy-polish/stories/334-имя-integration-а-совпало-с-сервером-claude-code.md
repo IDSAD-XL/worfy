@@ -11,14 +11,18 @@ Kind: pr · Epic: worfy-polish · Ticket: 334 · PR: - · Language: ru
 
 ## 2. Имена серверов Claude Code — из его файлов
 
-Code: `src/main/vendors/claude/project-mcp.ts:174-194` · key lines: 185, 192
+Code: `src/main/vendors/claude/project-mcp.ts:183-207` · key lines: 189, 198, 205
 
 ```ts
-export async function configuredServerNames(folder: string, env: Env): Promise<string[]> {
+export async function configuredServerNames(folder: string, env: Env, { limitMs = CONFIGURED_NAMES_MS, textOf = regularFile }: { limitMs?: number; textOf?: (file: string) => Promise<string> } = {}): Promise<string[]> {
   const path = process.platform === 'win32' ? win32 : posix
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), limitMs)))
   const read = async (file: string): Promise<Record<string, unknown> | null> => {
     try {
-      const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
+      const text = await Promise.race([textOf(file), late])
+      // Windows PowerShell 5 starts a UTF-8 file with a byte order mark, which JSON.parse refuses.
+      const parsed: unknown = text === null ? null : JSON.parse(text.replace(/^\uFEFF/u, ''))
       return isRecord(parsed) ? parsed : null
     } catch {
       return null
@@ -31,17 +35,17 @@ export async function configuredServerNames(folder: string, env: Env): Promise<s
       if (path.dirname(at) === at) break
     }
   }
-  const [claudeJson, ...shared] = await Promise.all([claudeJsonPath(env), ...above].map(read))
+  const [claudeJson, ...shared] = await Promise.all([claudeJsonPath(env), ...above].map(read)).finally(() => clearTimeout(timer))
   const holders = [claudeJson, projectRecord(claudeJson ?? null, folder), ...shared]
   return [...new Set(holders.flatMap((holder) => (isRecord(holder?.mcpServers) ? Object.keys(holder.mcpServers) : [])))]
 }
 ```
 
-- Что делает: собирает имена серверов человека, записи Project-а и каждого `.mcp.json` от папки вверх, по обоим путям папки.
+- Что делает: собирает имена серверов человека, записи Project-а и каждого `.mcp.json` от папки вверх, по обоим путям папки. Все файлы вместе ждёт не дольше двух секунд, BOM убирает.
 - Почему здесь: Ticket просит узнать имена до первой Session, если это дёшево; файлы `.claude.json` этот модуль уже читал.
 - Без него: первая Session снова дала бы Integration-у чужое имя.
 - Требование: [Что делаем](../issues/334-имя-integration-а-совпало-с-сервером-claude-code.md#что-делаем)
-- Риски и пробелы test-ов: файлы Claude Code на настоящей машине не проверены; чего нет в файлах, по-прежнему знает только inventory.
+- Риски и пробелы test-ов: файлы Claude Code на настоящей машине не проверены; чего нет в файлах или что не ответило за две секунды, по-прежнему знает только inventory.
 
 ## 3. Старт Session складывает оба источника
 
@@ -100,7 +104,7 @@ Code: `src/main/agent/permissions.ts:131-136` · key lines: 132, 136
 - Почему здесь: ответы «Always allow» хранит этот класс.
 - Без него: вызов к чужому аккаунту прошёл бы молча.
 - Требование: [Что делаем](../issues/334-имя-integration-а-совпало-с-сервером-claude-code.md#что-делаем)
-- Риски и пробелы test-ов: правило `mcp__jira__*` в settings.json человека применяет сам Claude Code, сюда такой вызов не приходит.
+- Риски и пробелы test-ов: правило `mcp__jira__*` в settings.json человека применяет сам Claude Code, сюда такой вызов не приходит. Два сервера самого Claude Code под одним именем не различаются: предел назван в docs.
 
 ## 6. Имя забыто целиком, человеку одна строка
 
@@ -158,7 +162,7 @@ function namesInOrder(slugs: readonly string[]): string[] {
 ## 9. Как проверено
 
 - `integrations-claude-session.test.ts` с настоящим Restart-ом Session на stub-ах: на прежнем коде красный, exit 1; на новом exit 0, с `--repeats 9` тоже.
-- 17 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
+- 20 mutant-ов, все красные. `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался: полный run — CI.
 
 ## Проверить себя
 
