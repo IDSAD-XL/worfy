@@ -708,8 +708,16 @@ function git(cwd: string, args: string[]): Promise<string> {
  * `withMain`: the checkout itself is listed too, when its branch names a Ticket. So it is when the workflow is read
  * from the main branch (ADR-0107): the checkout's read is then main's, not the folder's, and a Ticket claimed on the
  * folder's own branch (`parallel: single` works there) would otherwise read as open.
+ *
+ * `names` tells which branches name a Ticket: `<epic>/<NN>` by default. Changes asks for one Ticket, whose `Branch:`
+ * line may name any branch (src/main/changes/subjects.ts).
  */
-export async function ticketWorktrees(root: string, run: GitRunner = git, withMain = false): Promise<TicketWorktree[]> {
+export async function ticketWorktrees(
+  root: string,
+  run: GitRunner = git,
+  withMain = false,
+  names: (branch: string) => boolean = (branch) => parseTicketBranch(branch) !== null,
+): Promise<TicketWorktree[]> {
   let output: string
   try {
     output = await run(root, ['worktree', 'list', '--porcelain'])
@@ -727,7 +735,7 @@ export async function ticketWorktrees(root: string, run: GitRunner = git, withMa
     const ref = field('branch')
     if (!path || !head || !ref) continue
     const branch = ref.replace(/^refs\/heads\//, '')
-    if (parseTicketBranch(branch)) result.push({ path, branch, head })
+    if (names(branch)) result.push({ path, branch, head })
   }
   return result
 }

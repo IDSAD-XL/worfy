@@ -11,6 +11,7 @@
 // - The default (Q2): the bound Session whose transcript's last record is the newest; without one, the Orchestrator.
 //
 // Reading only: the Layout, the stored Bindings, the transcripts' times and the live Sessions; nothing is started.
+import { within } from '../agent/session/process'
 import type { BindingTarget } from '../../shared/binding/resolve'
 import { isLaunchBinding, type ManualBinding } from '../../shared/ipc/bindings'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
@@ -39,7 +40,7 @@ export interface TargetsDeps {
   nodes(projectId: string): readonly LayoutNode[]
   /** The Project's stored Bindings (bindings.json): manual ones and launch ones. */
   stored(projectId: string): readonly ManualBinding[]
-  /** The time of the last record of each of these Sessions' transcripts, in ms; a Session without one is absent. */
+  /** The time of the last record of each of these Sessions' transcripts, in ms; a Session without one is absent (lastRecords). */
   lastAt(projectId: string, sessionIds: readonly string[]): Promise<ReadonlyMap<string, number>>
   /**
    * The id the Session behind the Node runs under now, once its agent reported it (not a temporary `pending-…` one);
@@ -48,6 +49,37 @@ export interface TargetsDeps {
   live(projectId: string, nodeId: string): string | null
   /** Autopilot runs in the Project now. */
   autopilot(projectId: string): boolean
+}
+
+/** How long the list waits for Codex, which may take 30 s to answer or never do; then the last answer main keeps counts. */
+export const CODEX_RECORDS_WAIT_MS = 2_000
+
+/** Where lastRecords reads the times: the history of Claude Code, and the Codex threads main keeps (CodexSessionsOnCanvas). */
+export interface RecordSources {
+  claude(root: string): Promise<readonly { sessionId: string; lastAt?: string | undefined }[]>
+  codex: {
+    settled(root: string): Promise<unknown>
+    cached(root: string): readonly { id: string; updatedAt: number | null }[]
+  }
+}
+
+/**
+ * The time of the last record of each of `sessionIds` in the Project at `root`, in ms, whichever Vendor runs it; one
+ * without a time is absent. Codex is asked only for the ids Claude Code has no time for, and waited for `waitMs` at most.
+ */
+export async function lastRecords(sources: RecordSources, root: string, sessionIds: readonly string[], waitMs = CODEX_RECORDS_WAIT_MS): Promise<Map<string, number>> {
+  const wanted = new Set(sessionIds)
+  const times = new Map<string, number>()
+  for (const { sessionId, lastAt } of await sources.claude(root)) {
+    const at = lastAt === undefined ? Number.NaN : Date.parse(lastAt)
+    if (wanted.has(sessionId) && !Number.isNaN(at)) times.set(sessionId, at)
+  }
+  if (times.size === wanted.size) return times
+  await within(sources.codex.settled(root), waitMs).catch(() => false)
+  for (const { id, updatedAt } of sources.codex.cached(root)) {
+    if (wanted.has(id) && updatedAt !== null) times.set(id, updatedAt)
+  }
+  return times
 }
 
 /** The Ticket the comments are on. */

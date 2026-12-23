@@ -53,6 +53,7 @@ import {
   type BrowserToolArgs,
   type BrowserToolName,
   SIGN_IN_EXPIRED,
+  TAKEN_OVER,
 } from '../../shared/browser/tools'
 import { placeNear } from '../../shared/canvas/tools'
 import { autopilotEpicAtWork } from '../../shared/ipc/autopilot'
@@ -60,7 +61,7 @@ import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode } from '../../shared/layout/types'
-import { PageError, type CdpPage, type PageOutcome, type PageTarget } from '../browser/cdp'
+import { PageError, StillLoading, type CdpPage, type PageOutcome, type PageTarget } from '../browser/cdp'
 import { ControlError, liveBrowsers, type LiveBrowsers } from '../browser/live'
 import { originOf, originRefusal, sessionMayGo } from '../browser/origins'
 import { browserProfileStore } from '../browser/profiles'
@@ -178,13 +179,27 @@ export interface BrowserToolResult {
   isError?: boolean
 }
 
-/** A refusal the agent should read. */
-class ToolError extends Error {}
+/** A refusal the agent should read; `gone` — its words when the Browser it speaks of is off the Canvas again (openFailed). */
+class ToolError extends Error {
+  constructor(
+    message: string,
+    readonly gone: string = message,
+  ) {
+    super(message)
+  }
+}
+
+/** In Autopilot, the sign-in expired: the Session reports it and goes on without the check (ADR-0078, item 10). */
+class SignInError extends ToolError {}
 
 const text = (value: unknown, isError = false): BrowserToolResult => ({
   content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }],
   ...(isError ? { isError: true } : {}),
 })
+
+/** The answer of a call that failed with `error`. */
+const failure = (error: unknown): string =>
+  error instanceof ToolError || error instanceof ControlError || error instanceof PageError ? error.message : `The Browser could not do it: ${error instanceof Error ? error.message : String(error)}`
 
 type Handlers = { [Name in BrowserToolName]: (args: BrowserToolArgs[Name]) => unknown }
 
@@ -199,7 +214,7 @@ function targetOf(args: { selector?: string | undefined; ref?: number | undefine
 /** Where the page is after a call; a refusal of the origin wall during the call is the call's error. */
 function outcome(result: PageOutcome): { url: string; title: string } {
   const [refusal] = result.refused
-  if (refusal !== undefined) throw new ToolError(`${refusal} The page was not changed: it is still ${result.url}.`)
+  if (refusal !== undefined) throw new ToolError(`${refusal} The page was not changed: it is still ${result.url}.`, refusal)
   return { url: result.url, title: result.title }
 }
 
@@ -254,7 +269,7 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
       return answer
     }
     context.signIns?.expired(profile, id, expired)
-    if (autopilot) throw new ToolError(`${expired} Do not sign in yourself: stop the checks under this profile and report "sign-in expired in Browser profile ${profile.name}". Browser ${id} is at ${answer.url}.`)
+    if (autopilot) throw new SignInError(`${expired} Do not sign in yourself: stop the checks under this profile and report "sign-in expired in Browser profile ${profile.name}". Browser ${id} is at ${answer.url}.`)
     return { ...answer, signIn: `${expired} Do not sign in yourself: ask the user to sign in in this Browser.` }
   }
   /**
@@ -340,8 +355,17 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
     // An Asleep Browser wakes for the call; while every Live Browser is busy it stays Asleep and the
     // call is refused (ControlError), before the Session takes anything.
     await live.wake(projectId, id, 'session')
-    const page = await live.whenLive(projectId, id, context.liveWaitMs ?? LIVE_WAIT_MS)
-    if (page === undefined) throw new ToolError(`Browser ${id} has no live page: no window of worfy on this Machine shows this Project's canvas. Ask the user to open it.`)
+    const waitMs = context.liveWaitMs ?? LIVE_WAIT_MS
+    const page = await live.whenLive(projectId, id, waitMs)
+    // A window tells main of a page once its document is there: a slow site keeps the call waiting.
+    if (page === undefined && live.shownHere(projectId)) {
+      const within = `within ${waitMs / 1000} s.`
+      throw new ToolError(`Browser ${id} has no live page yet: its page has not loaded ${within} Call again later.`, `The new Browser got no live page ${within}`)
+    }
+    if (page === undefined) {
+      const why = "no window of worfy on this Machine shows this Project's canvas. Ask the user to open it."
+      throw new ToolError(`Browser ${id} has no live page: ${why}`, `The new Browser has no live page: ${why}`)
+    }
     const offList = (): void => {
       const here = page.contents.getURL()
       if (!leaves && here !== '' && here !== 'about:blank' && !sessionMayGo(here, profile.origins)) {
@@ -371,8 +395,37 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
     if (refusal !== null) throw new ToolError(refusal)
     const result = await page.navigate(url)
     const where = outcome(result)
-    if (result.error !== null) throw new ToolError(`The page could not be opened: ${result.error}. It is at ${where.url}.`)
+    if (result.error !== null) throw new ToolError(`The page could not be opened: ${result.error}. It is at ${where.url}.`, `The page could not be opened: ${result.error}.`)
     return arrived(id, page, profile, where)
+  }
+
+  /**
+   * The error of a browser_open that failed after it made Browser `id`. An attempt that ended with no page
+   * of a site in it takes the Browser off the Canvas and gives its Live place back. It stays, and the
+   * error names it, while its page still loads, once a page of a site loaded, and when the user has it by
+   * now (taken over, locked, Keep).
+   */
+  const openFailed = async (id: string, error: unknown): Promise<ToolError> => {
+    // Nothing is added: the Session stops here, and any advice to go on would send it back to the sign-in.
+    if (error instanceof SignInError) return error
+    const node = layout.get(projectId).layout.nodes.find((each) => each.id === id)
+    const page = live.page(projectId, id)
+    const here = page?.contents.getURL() ?? ''
+    // The address alone does not tell: while a page loads, and on Chromium's error page, it is the
+    // address that did not answer. The window writes the address of a page that loaded into the Node.
+    const loaded = typeof node?.data.url === 'string' || (here !== '' && here !== 'about:blank' && page?.documentStatus() !== null)
+    if (node !== undefined && live.control(projectId, id)?.mode === 'user') {
+      return new ToolError(`${failure(error)} ${TAKEN_OVER}, ${id}, while it was being opened, and it stays on the Canvas. Wait until they press «Return control to Claude» in it, or ask them in the chat.`)
+    }
+    if (node !== undefined && error instanceof StillLoading) {
+      return new ToolError(`${error.message} Browser ${id} stays on the Canvas: look again later with browser_read or browser_screenshot. Use browser_navigate only to go to another address.`)
+    }
+    if (node !== undefined && (loaded || node.locked || node.keep === true || live.staysWithUser(projectId, id))) {
+      return new ToolError(`${failure(error)} Browser ${id} stays on the Canvas: go on in it with browser_navigate instead of opening another one.`)
+    }
+    if (node !== undefined) layout.apply(projectId, { op: 'remove', id })
+    await live.forget(projectId, id)
+    return new ToolError(`No Browser was opened. ${error instanceof ToolError ? error.gone : failure(error)} To try again, call browser_open.`)
   }
 
   return {
@@ -421,7 +474,9 @@ function handlers(context: BrowserContext, hold: (id: string) => void): Handlers
       // redirect of the first page is checked as any other.
       layout.apply(projectId, { op: 'create', node: { id, kind: BROWSER_KIND, ...spot, ...BROWSER_SIZE, data: { profile: profile.id, openedBy: sessionId, ...(ticket === null ? {} : { ticket }) } } })
       // The Session drives it from the start: the frame shows so, and the origin wall stands before the first page.
-      const where = args.url === undefined ? (await drive(id), null) : await go(id, args.url)
+      const where = await (args.url === undefined ? drive(id).then(() => null) : go(id, args.url)).catch(async (error: unknown) => {
+        throw await openFailed(id, error)
+      })
       const node = layout.get(projectId).layout.nodes.find((each) => each.id === id)
       return {
         id,
@@ -497,8 +552,7 @@ export function browserToolCaller(context: BrowserContext): BrowserToolCaller {
       const answer = await context.live.asSession(context.sessionId(), () => Promise.resolve(handler(parsed.data)))
       return typeof answer === 'object' && answer !== null && 'content' in answer ? (answer as BrowserToolResult) : text(answer)
     } catch (error) {
-      if (error instanceof ToolError || error instanceof ControlError || error instanceof PageError) return text(error.message, true)
-      return text(`The Browser could not do it: ${error instanceof Error ? error.message : String(error)}`, true)
+      return text(failure(error), true)
     } finally {
       for (const id of held) context.live.sessionReleases(context.projectId, id)
     }

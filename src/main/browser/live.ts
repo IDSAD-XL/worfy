@@ -782,6 +782,22 @@ export class LiveBrowsers {
   }
 
   /**
+   * Browser `nodeId` is off the Canvas right after it was opened, by the call that opened it and failed:
+   * main forgets it, and its Live place is free at once instead of at the next check of the rules.
+   */
+  forget(projectId: string, nodeId: string): Promise<void> {
+    return this.serial(() => {
+      const key = keyOf(projectId, nodeId)
+      this.release(projectId, nodeId)
+      this.lifes.delete(key)
+      this.pages.delete(key)
+      this.drawn.delete(key)
+      this.owners.delete(key)
+      this.announce(projectId)
+    })
+  }
+
+  /**
    * Browser `nodeId` is Live from now on, woken or opened by `by`: a click of the user on its frame, a
    * Session's call or its browser_open. Answers whether it is Live over the limit. A Session's call
    * throws ControlError and changes nothing while every Live Browser is busy (ALL_LIVE_BUSY), or while

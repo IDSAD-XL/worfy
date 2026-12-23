@@ -185,7 +185,7 @@ const message = (value: string) => ({ text: value, attachments: [] })
 
 /**
  * The Live Browsers of a Machine whose window shows no page: a Browser opens — its Node is made — and
- * the call then says it has no live page. Enough for the tools to show whom they act for.
+ * the call then says it has no live page and takes the Node off again. Enough for the tools to show whom they act for.
  */
 const pagelessLive = {
   asSession: (_session: string | null, run: () => Promise<unknown>) => run(),
@@ -196,6 +196,9 @@ const pagelessLive = {
   page: () => undefined,
   whenLive: () => Promise.resolve(undefined),
   control: () => null,
+  shownHere: () => false,
+  staysWithUser: () => false,
+  forget: () => Promise.resolve(),
 } as unknown as LiveBrowsers
 
 interface Mcp {
@@ -344,11 +347,15 @@ describe('a Codex Session: worfy\'s MCP servers', () => {
     // Each turn's init names the thread the tools act for.
     await session.handle.send(message('Check the site'))
     await session.until(isResult, 'the result')
+    const made: unknown[] = []
+    mcp.store.onChange(({ op }) => {
+      if (op.op === 'create') made.push(op.node)
+    })
     const opened = await call(serversOf(withMcp.requests('thread/start')[0])['worfy-browser']!.url, withMcp.launches[0]?.env.WORFY_MCP_TOKEN, 'tools/call', { name: 'browser_open', arguments: { profile: ADMIN.id } })
-    // No window draws it in this test, so the call ends there; the Node was made first.
+    // No window draws it in this test, so the call ends there; the Node was made first, and is gone after.
     expect(toolText(opened)).toMatch(/has no live page/)
-    const browsers = mcp.store.get(PROJECT).layout.nodes.filter((node) => node.kind === 'browser')
-    expect(browsers).toMatchObject([{ data: { profile: ADMIN.id, openedBy: THREAD } }])
+    expect(made).toMatchObject([{ kind: 'browser', data: { profile: ADMIN.id, openedBy: THREAD } }])
+    expect(mcp.store.get(PROJECT).layout.nodes.filter((node) => node.kind === 'browser')).toEqual([])
   })
 
   it('an unattended Session knows only the Browser profiles marked for Autopilot (ADR-0078): browser_open of another is refused', async () => {

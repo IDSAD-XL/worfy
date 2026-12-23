@@ -500,6 +500,25 @@ describe('workflow reader', () => {
     expect(ticketOf(after, 2)).toMatchObject({ state: 'work', statusRaw: 'claimed 2026-10-05', fromBranch: null })
   })
 
+  // worfy-polish ticket 346: Changes finds a worktree by the `Branch:` line too; the Board and the watch do not.
+  it('lists only worktrees on `<epic>/<NN>` branches, one with a deleted folder too, and takes no status from the branch of a `Branch:` line', async () => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    const file = join(repo, '.scratch', 'demo', 'issues', '03-third.md')
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^Status: .*$/m, (line) => `${line}\nBranch: fix/third`))
+    git(repo, 'commit', '-qam', 'name the branch')
+    const gone = claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    claimInWorktree(repo, 'fix/third', 'third', '03-third.md')
+    removeTestTree(gone)
+
+    const model = (await readWorkflow({ root: repo, claudeHome: home, env: ownEnv })).model
+    expect(ticketOf(model, 3)).toMatchObject({ state: 'open', branch: 'fix/third', fromBranch: null })
+    expect(ticketOf(model, 2)).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+    expect((await ticketWorktrees(repo)).map((each) => each.branch)).toEqual(['demo/02'])
+    git(repo, 'checkout', '-q', '-b', 'fix/main-checkout')
+    expect((await ticketWorktrees(repo, undefined, true)).map((each) => each.branch)).toEqual(['demo/02'])
+  })
+
   /** A runner whose `--ref` reads fail while `failing()` says so; every `--ref` it is asked goes into `refs`. */
   function flakyBranches(home: string, failing: () => boolean, refs: string[]): EpicStatusRunner {
     const real = epicStatusRunner(home, ownEnv)

@@ -110,7 +110,8 @@ shows first, and the rest are Asleep without a picture. Such a Browser wakes by 
 readable zoom and a place is free.
 
 A Session's call needs a window of this Machine that shows the Project, because only such a window can draw the page.
-Without one, a call on a Browser with no page is refused and asks for the Project to be opened.
+Without one, a call on a Browser with no page is refused and asks for the Project to be opened. While a window shows the
+Project and only the page is slow, the call says that the page has not loaded in time and to call again later.
 
 #### Who drives
 
@@ -141,7 +142,7 @@ or `worfy-canvas`. A Codex Session gets the same server over HTTP on `127.0.0.1`
 | `browser_click` | Scrolls an element into view and clicks its middle; an element not shown is refused |
 | `browser_type` | Up to 10,000 characters into a field, after what it holds; `submit` presses Enter after them |
 | `browser_screenshot` | A PNG of the page as it is now |
-| `browser_read` | The accessibility tree as text, with a `[ref=…]` per element, cut at 60,000 characters |
+| `browser_read` | The accessibility tree as text, with a `[ref=…]` per element, at most 60,000 characters; a longer page is cut and ends with a note that says so |
 | `browser_console` | The last 200 console messages and uncaught errors, oldest first |
 | `browser_network` | The last 200 requests, oldest first: method, URL, type, status; no bodies |
 
@@ -149,6 +150,18 @@ An element is a CSS selector or a ref from `browser_read`, exactly one of them. 
 logs start at the Session's first call on a page, and a woken or moved page starts them anew. A call waits at most 15
 seconds for a window to draw the page. A click or a typing waits 300 ms for a navigation it may have started. A load is
 waited for at most 20 seconds, and one command to the page gets 20 seconds.
+
+**A `browser_open` that fails.** What becomes of the new Browser depends on how far it got:
+
+- The attempt ended with an error and no page of a site, for example because the address refused the connection, or no
+  window drew the page in time: the Browser leaves the Canvas, its Live place is free at once, and the answer says that no
+  Browser was opened.
+- The address has not answered within 20 seconds and the page is still loading: the Browser stays and keeps its Live
+  place. The answer names it and says to look again later with `browser_read` or `browser_screenshot`.
+- A page of a site loaded, and the call failed after that: the Browser stays, and the answer names it and points to
+  `browser_navigate`. A refusal over an expired sign-in in Autopilot carries no such advice.
+- The user took it over, locked it or marked it Keep meanwhile: it stays. After a takeover the answer says to wait until
+  the user gives it back.
 
 **Origins.** A Session stays on the origins of the Browser's profile, matched whole: another port of localhost is
 another site.
@@ -211,7 +224,11 @@ while it has a `beforeunload` handler or does not answer, while a Session drives
 window then keeps the frames, and its next input tries again. When the drawing window closes or reloads, the page goes
 to the window worked in most recently, otherwise to the one that has shown the Project longest.
 
-Frames are JPEGs of quality 60, at most 1280 × 1280 and at most one per 100 ms, sent only while a screen watches.
+Frames are JPEGs of quality 60, at most 1280 × 1280 and at most one per 100 ms, sent only while a screen watches. A page
+that does not change sends no new frame, so main keeps the last one while a screen watches and sends it to each screen
+that begins to watch. A frame that came before the page went to another document is not sent this way; one of the earlier
+page that comes late, just after the navigation, may be, until the new page's first frame. The copy of a frame
+in a Focus mode tile watches on its own, beside the one on the Canvas.
 
 On macOS, ⌘A, ⌘C, ⌘V, ⌘X, ⌘Z and ⌘⇧Z from the frames go with their editing command, because Chromium runs them from
 the app's menu and a key alone does nothing. Copy and paste use the clipboard of the Machine of the Project.

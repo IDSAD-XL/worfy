@@ -12,8 +12,12 @@ an agent that commits in the same worktree at the same moment. New to the terms:
 
 The subject is a Ticket, or a pull request ([A pull request](#a-pull-request)). In each repository of the Project,
 Changes reads the Ticket's worktree: the worktree whose branch names the Ticket (`<epic>/<NN>`, or the branch of its `Branch:` line). It may be the checkout itself, when the
-Ticket's branch is checked out there (`parallel: single`). Without a worktree, Changes reads the Ticket's branch: a
-local branch that names the Ticket and is checked out nowhere. A Project over several repositories gives one answer
+Ticket's branch is checked out there (`parallel: single`). When both kinds of branch are checked out, the one of the
+`Branch:` line is read. Without a worktree, Changes reads the Ticket's branch: a
+local branch that names the Ticket and is checked out nowhere. A worktree whose folder was deleted by hand counts as no
+worktree, though git lists it until `git worktree prune`: its branch is read, with the commits. A folder that cannot be
+read stays the Ticket's worktree, and the answer carries the error. A checkout whose git directory lies elsewhere (a
+submodule, `git init --separate-git-dir`) is read as any other. A Project over several repositories gives one answer
 per repository, and the repository is the top level of every answer. A repository where the Ticket has neither a
 worktree nor a branch is left out.
 
@@ -118,7 +122,9 @@ Tests: `test/unit/changes-parse.test.ts` (the reading of git's output), `test/un
 the base), `test/unit/changes-git.test.ts` (the commands the runner refuses, the settings of every run, the output and
 time limits; a refused command starts no process), `test/contract/changes-read.test.ts` (the scopes over real
 repositories in a temporary folder, a Ticket in two repositories, a Ticket on the checkout itself with the edge cases
-— a staged file, Hide whitespace, type changes, a merge commit, a patch past 1 MB, paths outside the repository —, the same answers whatever those settings of the user's git are, and
+— a staged file, Hide whitespace, type changes, a merge commit, a patch past 1 MB, paths outside the repository —, the
+branch of a `Branch:` line in a worktree and in the checkout, a worktree whose folder is gone or cannot be
+read, a submodule, a checkout made with `--separate-git-dir`, the same answers whatever those settings of the user's git are, and
 the check that the files of `.git` are the same after every read). The contract test runs on the Windows runner of
 CI too; the type changes are skipped there, as making a link on Windows needs a privilege the runner does not have.
 
@@ -330,7 +336,9 @@ on its messages too), a chip per comment that scrolls to its line, Clear, the li
 message and **Send**.
 
 «To» lists the Sessions of worfy bound to the Ticket (a manual Binding wins over the one a launch made), newest record
-first, then the Orchestrator. A Session of any Vendor may be there. The default is the bound Session with the newest
+first, then the Orchestrator. A Session of any Vendor may be there, and the records of Claude Code and of Codex count
+alike. When Codex does not answer within 2 seconds, or cannot be asked, the list comes with the times worfy knew
+before; a Codex Session it has no time for stands after the others. The default is the bound Session with the newest
 record, however old it is; without a bound Session, the Orchestrator. Once the Session shown holds comments, a message
 or a comment is being written for it, or it has taken a Send, «To» keeps it until you pick another: a later default
 (after a Refresh, or the list read again after a Send) does not move «To» away. After a visit to another Ticket, «To»
@@ -378,7 +386,9 @@ with its lines and takes the new commit, or says «Line changed» and keeps the 
 ### How it works
 
 `changes.targets` reads the list «To» in main: the Session Nodes of the Layout, the stored Bindings, the time of each
-transcript's last record and whether Autopilot runs. A Session that runs is named by its live id. A Session that has not
+Session's last record and whether Autopilot runs. The time comes from the transcripts of Claude Code and, for a Session
+that has none there, from the list of Codex threads main keeps for the Canvas, asked again when it is older than 30
+seconds. A Session that runs is named by its live id. A Session that has not
 reported its id yet keeps its comments under a placeholder; they move to its id once it reports one. Only the Orchestrator
 can be in the list without an id, and the id of its Node is made on its own Machine, so the comments under the placeholder
 are never those of the same Project on another Machine.
@@ -425,7 +435,8 @@ comment's own scope and after the agent's commit, a changed popover stays, Read 
 Ticket is shown, a popover saved on the lines it was opened on after another scope and after a Refresh, an edit of a comment sent or deleted meanwhile,
 what «To» keeps and when it follows the default, two Tickets that write to one Session, an image pasted while the Session starts), `test/contract/changes-read.test.ts`
 (`uncommitted` of a file committed, edited, staged, new, on a branch), `test/contract/changes-targets.test.ts` (who is
-in «To» and the default), `test/e2e/changes-comments.spec.ts` (two comments, a reload, one message to the fake agent, the
+in «To» and the default, the times of both Vendors), `test/contract/changes-targets-app.test.ts` (the default between a
+Session of Claude Code and one of Codex, a Codex that cannot be read), `test/e2e/changes-comments.spec.ts` (two comments, a reload, one message to the fake agent, the
 block in the chat opens the view on its line; on the Ticket's checkout a range by dragging «+», the hint, the commit HEAD
 and «uncommitted» in the message).
 
