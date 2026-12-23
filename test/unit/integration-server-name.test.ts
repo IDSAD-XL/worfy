@@ -41,22 +41,36 @@ describe('the names given on a Machine', () => {
   it('a list from before names: the only owner of a slug keeps it, and a slug of two goes to neither, nor does a number of it', () => {
     expect(withServerNames([A, { id: 'c0c0c0c0c0c0c0c0', label: 'Linear' }, B])).toMatchObject({
       integrations: [{ serverName: 'jira-a-a1b2c3' }, { serverName: 'linear' }, { serverName: 'jira-a-b7c8d9' }],
-      retired: ['jira-a', 'jira-a-2'],
+      retired: ['jira-a', 'jira-a-2', 'jira-a-3', 'linear-2'],
     })
-    expect(withServerNames(labelled('Jira', 'Jira.', 'Jira!')).retired).toEqual(['jira', 'jira-2', 'jira-3'])
-    expect(withServerNames([A, B], ['tracker']).retired).toEqual(['tracker', 'jira-a', 'jira-a-2'])
-    expect(withServerNames(labelled('Linear'))).toMatchObject({ integrations: [{ serverName: 'linear' }], retired: [] })
+    expect(withServerNames(labelled('Jira', 'Jira.', 'Jira!')).retired).toEqual(['jira', 'jira-2', 'jira-3', 'jira-4'])
+    expect(withServerNames([A, B], ['tracker']).retired).toEqual(['tracker', 'jira-a', 'jira-a-2', 'jira-a-3'])
+  })
+
+  it('a list from before names does not tell of Claude Code`s servers: next to one called `jira`, «Jira» was `jira-2`', () => {
+    // So `jira-2` may have led to either of the two, and goes to neither (worfy-polish ticket 334).
+    for (const labels of [['Jira', 'Jira 2'], ['Jira 2', 'Jira']]) {
+      const { integrations, retired } = withServerNames(labelled(...labels))
+      expect(integrations.find((each) => each.label === 'Jira')?.serverName).toBe('jira')
+      expect(integrations.find((each) => each.label === 'Jira 2')?.serverName).toMatch(/^jira-2-[ab]{6}$/u)
+      expect([...retired].sort()).toEqual(['jira-2', 'jira-2-2', 'jira-3'])
+    }
+    // Nor does a number that follows it: «Jira» was `jira-4` where all three slugs were taken. Without «Jira 2» it was never `jira-3`.
+    expect(names(labelled('Jira', 'Jira 2', 'Jira 3'))).toEqual(['jira', 'jira-2-bbbbbb', 'jira-3-cccccc'])
+    expect(names(labelled('Jira', 'Jira 3'))).toEqual(['jira', 'jira-3'])
+    // Nor to one added later; a slug with one owner stays its own.
+    expect(withServerNames(labelled('Linear'))).toMatchObject({ integrations: [{ serverName: 'linear' }], retired: ['linear-2'] })
   })
 
   it('a slug that may have been a number of another one goes to nobody either: «Jira 2» next to two «Jira»', () => {
     // The two were `jira` and `jira-2`, or `jira-3` where «Jira 2» had taken its slug; «Jira 2» then was `jira-2-2`.
     const { integrations, retired } = withServerNames(labelled('Jira', 'Jira.', 'Jira 2'))
     expect(integrations.map((each) => each.serverName)).toEqual(['jira-aaaaaa', 'jira-bbbbbb', 'jira-2-cccccc'])
-    expect([...retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3'])
+    expect([...retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3', 'jira-4'])
     // Wherever it stands in the list.
-    expect([...withServerNames(labelled('Jira 2', 'Jira', 'Jira.')).retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3'])
-    // A number no two of them could reach stays its owner's.
-    expect(names(labelled('Jira', 'Jira.', 'Jira 3'))).toEqual(['jira-aaaaaa', 'jira-bbbbbb', 'jira-3'])
+    expect([...withServerNames(labelled('Jira 2', 'Jira', 'Jira.')).retired].sort()).toEqual(['jira', 'jira-2', 'jira-2-2', 'jira-3', 'jira-4'])
+    // A number they could not reach stays its owner's.
+    expect(names(labelled('Jira', 'Jira.', 'Jira 4'))).toEqual(['jira-aaaaaa', 'jira-bbbbbb', 'jira-4'])
   })
 
   it('a slug under worfy`s prefix had a number even alone: that number goes to nobody', () => {
@@ -66,7 +80,7 @@ describe('the names given on a Machine', () => {
 
   it('a number is cut into 24 characters as it was then', () => {
     const long = 'abcdefghijklmnopqrstuvwx'
-    expect(withServerNames(labelled(long, `${long}y`)).retired).toEqual([long, 'abcdefghijklmnopqrstuv-2'])
+    expect(withServerNames(labelled(long, `${long}y`)).retired).toEqual([long, 'abcdefghijklmnopqrstuv-2', 'abcdefghijklmnopqrstuv-3'])
   })
 
   it('a name kept stays, whoever else is there; a name nobody has any more is given to nobody', () => {

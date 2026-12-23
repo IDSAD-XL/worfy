@@ -21,13 +21,14 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { PermissionGate } from '../../src/main/agent/permissions'
-import type { QueryHandle, QueryRequest } from '../../src/main/agent/session'
+import { SessionRegistry, type QueryFactory, type QueryHandle, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import type { CanvasSession } from '../../src/main/mcp/canvas-server'
 import { writeProjectIntegrations } from '../../src/main/projects/settings'
 import { claudeMcpStatus, INTEGRATION_JOINED } from '../../src/main/vendors/claude/mcp'
-import { claudeCanUseTool } from '../../src/main/vendors/claude/session'
+import { claudeCanUseTool, claudeSessions } from '../../src/main/vendors/claude/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { signInNeeded } from '../../src/main/integrations/proxy'
@@ -114,9 +115,9 @@ interface Started {
  * query is the fake agent's, whose mcpServerStatus() answers the servers its options handed to Claude Code, connected,
  * as Claude Code would; `taken` — the servers of Claude Code from the inventory's last answer.
  */
-async function start(input: { project?: boolean; unattended?: boolean; mcpOff?: string[]; taken?: string[]; limits?: boolean } = {}): Promise<Started> {
+async function start(input: StartInput = {}): Promise<Started> {
   const listed: (readonly string[] | null)[] = []
-  const request: QueryRequest = {
+  return startWith(input, listed, {
     prompt: (async function* () {})(),
     cwd,
     resume: undefined,
@@ -126,7 +127,19 @@ async function start(input: { project?: boolean; unattended?: boolean; mcpOff?: 
     unattended: input.unattended === true,
     mcpListed: (list) => listed.push(list),
     ...(input.mcpOff === undefined ? {} : { mcpOff: input.mcpOff }),
-  }
+  })
+}
+
+interface StartInput {
+  project?: boolean
+  unattended?: boolean
+  mcpOff?: string[]
+  taken?: string[]
+  limits?: boolean
+}
+
+/** start() of `request`: what sdkQueryFactory hands to Claude Code for it. */
+async function startWith(input: StartInput, listed: Started['listed'], request: QueryRequest): Promise<Started> {
   // The fake agent tells its own (lack of a) list: only what sdkQueryFactory tells is kept here.
   const handle = await fakeQueryFactory({ scriptsDir: AGENT_SCRIPTS, script: 'turn' })({ ...request, mcpListed: undefined })
   let options: Started['options'] | undefined
@@ -510,5 +523,126 @@ describe('two Integrations whose labels have one slug', () => {
     writeProjectIntegrations(projectData, [entry(a), entry(b)])
     const rows = await claudeMcpStatus(running.handle, null, 'test', { attended: true, pickUp: false })
     expect(rows?.find((row) => row.integrationId === a)).toMatchObject({ status: 'not-started', actions: ['restart'] })
+  })
+})
+
+// worfy-polish ticket 334: an Integration yields its name to a server of the user's Claude Code, so after a Restart that
+// name leads to another account. Whenever worfy learns of the server, no «Always allow» goes over with the name.
+describe('a server of Claude Code with the name of an Integration', () => {
+  let registry: SessionRegistry
+  let session: Session
+  let events: AgentEvent[]
+  /** The starts of the Session's process: what Claude Code got, and the canUseTool worfy gave it. */
+  let starts: { servers: string[]; canUseTool: QueryRequest['canUseTool'] }[]
+  /** The servers of Claude Code by the inventory's last answer. */
+  let inventory: string[]
+  let ofLinear: string
+
+  beforeEach(() => {
+    events = []
+    starts = []
+    inventory = []
+    ofLinear = `linear-${ids.linear.slice(0, 6)}`
+    const factory: QueryFactory = async (request) => {
+      const started = await startWith({ taken: inventory }, [], request)
+      starts.push({ servers: serverNames(started).filter((name) => name.startsWith('linear')), canUseTool: request.canUseTool })
+      return started.handle
+    }
+    registry = new SessionRegistry(claudeSessions(factory, { model: () => null, effort: () => null }))
+  })
+  afterEach(() => registry.closeAll())
+
+  const open = async (): Promise<void> => {
+    session = registry.start(cwd, undefined, (_id, event) => void events.push(event), { ...DEFAULT_SETTINGS, permissionMode: 'default' })
+    await vi.waitFor(() => expect(starts).toHaveLength(1), { timeout: ms(5000) })
+  }
+  /** Restart with the same conversation, as the chip's row does it. */
+  const restart = async (): Promise<void> => {
+    const had = starts.length
+    // The Session has its process once its driver has answered.
+    await vi.waitFor(async () => expect((await session.mcpAction('linear', 'restart')).error).toBeNull(), { timeout: ms(5000) })
+    expect(starts.length).toBeGreaterThan(had)
+  }
+  const servers = (): string[] | undefined => starts.at(-1)?.servers
+  /** Whether a call of `tool` in the process that runs is asked about; `answer` — the option the person picks. */
+  const isAsked = async (tool: string, answer: string): Promise<boolean> => {
+    const requests = (): string[] => events.flatMap((event) => (event.type === 'permission_request' ? [event.requestId] : []))
+    const had = requests().length
+    const settled = starts.at(-1)?.canUseTool(tool, {}, { signal: new AbortController().signal, toolUseID: 'tool-1' })
+    await Promise.resolve()
+    const requestId = requests()[had]
+    if (requestId !== undefined) session.answerPermission(requestId, answer)
+    expect(await settled).toMatchObject({ behavior: answer === 'deny' && requestId !== undefined ? 'deny' : 'allow' })
+    return requestId !== undefined
+  }
+  const notices = (): string[] => events.flatMap((event) => (event.type === 'notice' ? [event.text] : []))
+  /** A server `linear` of the user's own in the files of Claude Code. */
+  const configure = (file: 'user' | 'project'): void => {
+    const at = file === 'user' ? join(scratch, 'home') : cwd
+    mkdirSync(at, { recursive: true })
+    writeFileSync(join(at, file === 'user' ? '.claude.json' : '.mcp.json'), JSON.stringify({ mcpServers: { linear: { type: 'http', url: 'https://linear.example.com/mcp' } } }))
+  }
+
+  it('without one, «Always allow» survives a Restart, and nothing is said', async () => {
+    await open()
+    expect(await isAsked('mcp__linear__create_issue', 'always_allow')).toBe(true)
+    await restart()
+    expect(servers()).toEqual(['linear'])
+    expect(await isAsked('mcp__linear__create_issue', 'deny')).toBe(false)
+    expect(notices()).toEqual([])
+  })
+
+  it.each(['user', 'project'] as const)('in the files of Claude Code (%s) before the first Session: the Integration never has the name, and its «Always allow» stays its own', async (file) => {
+    configure(file)
+    await open()
+    expect(servers()).toEqual([ofLinear])
+    expect(await isAsked(`mcp__${ofLinear}__create_issue`, 'always_allow')).toBe(true)
+    expect(await isAsked('mcp__linear__create_issue', 'deny')).toBe(true)
+    // The inventory`s answer changes nothing any more.
+    inventory = ['linear']
+    await restart()
+    expect(servers()).toEqual([ofLinear])
+    expect(await isAsked(`mcp__${ofLinear}__create_issue`, 'deny')).toBe(false)
+    expect(await isAsked('mcp__linear__create_issue', 'deny')).toBe(true)
+    expect(notices()).toEqual([])
+  })
+
+  it.each([
+    ['the inventory names it only after the start', () => void (inventory = ['linear'])],
+    ['the person adds it to Claude Code while the Session runs', () => configure('user')],
+  ])('%s: after a Restart its tools are asked about, and one line says why', async (_when, learn) => {
+    await open()
+    expect(servers()).toEqual(['linear'])
+    expect(await isAsked('mcp__linear__create_issue', 'always_allow')).toBe(true)
+    expect(await isAsked('mcp__linear__delete_issue', 'always_allow')).toBe(true)
+    learn()
+    await restart()
+    expect(servers()).toEqual([ofLinear])
+    // Allowed to the server the name leads to now, before any call the old answer would have let through.
+    expect(await isAsked('mcp__linear__list_issues', 'always_allow')).toBe(true)
+    expect(notices()).toEqual([])
+    expect(await isAsked('mcp__linear__create_issue', 'deny')).toBe(true)
+    expect(notices()).toEqual(['worfy asks again about the tools of linear: that name now leads to a server of Claude Code. "Always allow" was given for the Integration "Linear".'])
+    // The line comes before the request it explains.
+    expect(events.findIndex((event) => event.type === 'notice')).toBeLessThan(events.findLastIndex((event) => event.type === 'permission_request'))
+    // Every tool of the name is forgotten with it, but what was allowed since, and the line is said once.
+    expect(await isAsked('mcp__linear__list_issues', 'deny')).toBe(false)
+    expect(await isAsked('mcp__linear__delete_issue', 'deny')).toBe(true)
+    expect(await isAsked(`mcp__${ofLinear}__create_issue`, 'deny')).toBe(true)
+    expect(notices()).toHaveLength(1)
+  })
+
+  it('the server is gone from Claude Code: what was allowed to it does not reach the Integration that has its name back', async () => {
+    inventory = ['linear']
+    await open()
+    expect(await isAsked('mcp__linear__create_issue', 'always_allow')).toBe(true)
+    inventory = []
+    await restart()
+    expect(servers()).toEqual(['linear'])
+    expect(await isAsked('mcp__linear__create_issue', 'always_allow')).toBe(true)
+    expect(notices()).toEqual(['worfy asks again about the tools of linear: that name now leads to the Integration "Linear". "Always allow" was given for a server of Claude Code.'])
+    // The new answer is for the Integration, and holds.
+    await restart()
+    expect(await isAsked('mcp__linear__create_issue', 'deny')).toBe(false)
   })
 })

@@ -204,7 +204,7 @@ describe('the server names in integrations.json (worfy-polish ticket 329)', () =
     const given = [`jira-${a.id.slice(0, 6)}`, 'linear', `jira-${b.id.slice(0, 6)}`]
     expect(names(new IntegrationStore(dir))).toEqual(given)
     expect(file().integrations.map((entry) => entry.serverName)).toEqual(given)
-    expect(file().retiredNames).toEqual(['jira', 'jira-2'])
+    expect(file().retiredNames).toEqual(['jira', 'jira-2', 'jira-3', 'linear-2'])
     const written = readFileSync(join(dir, 'integrations.json'), 'utf8')
     expect(names(new IntegrationStore(dir))).toEqual(given)
     expect(readFileSync(join(dir, 'integrations.json'), 'utf8')).toBe(written)

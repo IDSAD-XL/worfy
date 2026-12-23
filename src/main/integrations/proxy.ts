@@ -66,8 +66,8 @@ export interface IntegrationServerName {
 
 /**
  * The server names of `integrations`, in their order: each the name the Machine's store gave it (server-name.ts), so what
- * else the Project has on changes no name. Only a name of `taken` — the servers of Claude Code from the MCP inventory's
- * last answer, compared without case — is not used: the Integration's server is then its slug with a part of its id. A
+ * else the Project has on changes no name. Only a name of `taken` — the servers of Claude Code from its files and the MCP
+ * inventory's last answer, compared without case — is not used: the Integration's server is then its slug with a part of its id. A
  * name that is not the slug has a warning.
  */
 export function integrationServerNames(integrations: readonly { id: string; label: string; serverName?: string | undefined }[], taken: readonly string[]): IntegrationServerName[] {
@@ -702,7 +702,7 @@ export interface SessionIntegrationsInput {
   proxy: Pick<IntegrationProxy, 'sessionServer'>
   /** No person is at the Session (Autopilot): only the Integrations «Available to Autopilot» (ADR-0111 item 7). */
   unattended: boolean
-  /** The servers of Claude Code from the MCP inventory's last answer: no Integration takes their names. */
+  /** The servers of Claude Code from its files (a Claude Session's start) and the MCP inventory's last answer: no Integration takes their names. */
   taken: readonly string[]
 }
 

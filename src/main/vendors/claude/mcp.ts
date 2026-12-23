@@ -101,6 +101,11 @@ function integrationsOf(query: QueryHandle): IntegrationMarks | undefined {
   return (query as Partial<Record<typeof INTEGRATION_LABELS, IntegrationMarks>>)[INTEGRATION_LABELS]
 }
 
+/** The Integrations' servers `query` started with, by server name (labelIntegrations); any other name is not worfy's to know. */
+export function integrationServersOf(query: QueryHandle): ReadonlyMap<string, { label: string; id?: string | undefined }> {
+  return integrationsOf(query)?.labels ?? new Map()
+}
+
 /** An Integration's server as the query's marks know it: its label and, when the Session's start told it, its id. */
 export interface IntegrationMark {
   name: string

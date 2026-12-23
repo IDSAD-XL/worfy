@@ -71,11 +71,11 @@ import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questio
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
 import { contextUsageOf, initMcpServers, isCompactBoundary, sdkMessageToEvents } from '../../../shared/vendors/claude/events'
-import type { ApprovalWhere, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
+import type { ApprovalWhere, AskServer, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
 import { claudeSignedIn } from './account'
 import { mcpToolName } from './connector-check'
 import { harnessLoadProblems, harnessNotice } from './harness-hooks'
-import { claudeMcpStatus, type ClaudeMcpLive } from './mcp'
+import { claudeMcpStatus, integrationServersOf, type ClaudeMcpLive } from './mcp'
 import type { McpAddresses } from './mcp-addresses'
 import { McpInventory, notAllowedRows, notStartedRows } from './mcp-inventory'
 import { claudeSettings, type ToolUseGuard } from './options'
@@ -237,6 +237,20 @@ export function claudeAlwaysScope(toolName: string, input: Record<string, unknow
   return NAMED_TOOLS.has(toolName) || toolName.startsWith('mcp__') ? { key: toolName, label: 'Always allow this tool' } : null
 }
 
+/** The Integrations' servers of one process, by server name (integrationServersOf, mcp.ts). */
+type IntegrationServers = ReturnType<typeof integrationServersOf>
+
+/**
+ * The server the MCP tool `toolName` leads to in a process with the Integrations `integrations` (worfy-polish ticket
+ * 334); undefined for a tool of no MCP server. An Integration's name has no `_`, so the tool's name tells it apart.
+ */
+function askServer(toolName: string, integrations: IntegrationServers): AskServer | undefined {
+  if (!toolName.startsWith('mcp__')) return undefined
+  const name = toolName.split('__', 2)[1] ?? ''
+  const own = integrations.get(name)
+  return own === undefined ? { name, integration: null, title: 'a server of Claude Code' } : { name, integration: own.id ?? own.label, title: `the Integration "${own.label}"` }
+}
+
 const CANCELLED: PermissionAnswer = { behavior: 'deny', message: CANCELLED_MESSAGE, interrupt: true }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)
@@ -259,8 +273,9 @@ function suggestionSummaries(suggestions: readonly unknown[] | undefined): { typ
  * call has nothing to remember — such a call is not answered from memory either; AskUserQuestion with questions worfy can read becomes questions.
  * No answer passes `updatedPermissions`: the suggestions Claude Code offers write to settings files
  * or switch the mode, so worfy applies none of them and keeps its own list on the gate instead.
+ * `integrations`: those of the process that asks, read at each call; none by default.
  */
-export function claudeCanUseTool(asker: PermissionAsker): CanUseToolHandler {
+export function claudeCanUseTool(asker: PermissionAsker, integrations: () => IntegrationServers = () => new Map()): CanUseToolHandler {
   return async (toolName, input, options) => {
     const questions = toolName === ASK_USER_QUESTION ? parseQuestions(input) : null
     if (questions !== null) {
@@ -271,9 +286,11 @@ export function claudeCanUseTool(asker: PermissionAsker): CanUseToolHandler {
     }
     const scope = options.suppressAlwaysAllowRule === true ? null : claudeAlwaysScope(toolName, input)
     const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
+    const server = askServer(toolName, integrations())
     const picked = await asker.ask({
       subject: toolName,
       remember: scope?.key ?? null,
+      ...(server === undefined ? {} : { server }),
       toolName,
       toolUseId: text(options.toolUseID),
       input,
@@ -407,9 +424,9 @@ export const PROFILE_PROPOSE_CALL = mcpToolName(CANVAS_SERVER_NAME, 'profile_pro
  * worfy-autopilot-queue ticket 08). A call of profile_propose passes in both: one card per proposal, and an unattended
  * Session's agent reads the tool's own refusal, which tells it to put the change into its report.
  */
-function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined): CanUseToolHandler {
+function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined, integrations: () => IntegrationServers): CanUseToolHandler {
   const unattended = unattendedCanUseTool(opts.refused, opts.approval, folders, createParker(opts.permissions))
-  const attended = claudeCanUseTool(opts.permissions)
+  const attended = claudeCanUseTool(opts.permissions, integrations)
   return (toolName, input, options) => {
     if (toolName === PROFILE_PROPOSE_CALL) return Promise.resolve({ behavior: 'allow', updatedInput: input })
     return (opts.unattended ? unattended : attended)(toolName, input, options)
@@ -509,6 +526,8 @@ export function claudeLive(session: SessionHandle): ClaudeLiveSession | null {
 /** One query() of Claude Code behind worfy's SessionHandle. */
 class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
   private queryValue: QueryHandle | null = null
+  /** The Integrations' servers the query started with: which server a tool's name leads to in this process (ticket 334 of worfy-polish). */
+  integrations: IntegrationServers = new Map()
   private readonly input = new InputQueue<ClaudeUserMessage>()
   private readonly out = new InputQueue<AgentEvent>()
   /** Set once the events ended or the handle was closed: nothing more goes out. */
@@ -583,6 +602,7 @@ class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
       this.input.end()
       throw error
     }
+    this.integrations = integrationServersOf(this.queryValue)
     this.takeInventory()
   }
 
@@ -857,7 +877,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       stderr: opts.stderr,
       ...(opts.mcpOff === undefined || opts.mcpOff.length === 0 ? {} : { mcpOff: [...opts.mcpOff] }),
       settings: handle.startSettings(opts.settings),
-      canUseTool: liveCanUseTool(opts, folders),
+      canUseTool: liveCanUseTool(opts, folders, () => handle.integrations),
       unattended: opts.unattended,
       // Read at each tool call by the memory guard (worfy-memory ticket 02): becomeAttended turns it true in this process.
       attended: () => !opts.unattended,
