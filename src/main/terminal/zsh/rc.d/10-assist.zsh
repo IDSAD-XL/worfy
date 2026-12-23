@@ -39,7 +39,9 @@
 #
 #   _worfy_assist_ask <feature> <line>   asks worfy; the id of the ask is in REPLY. The ask before it
 #                                        is cancelled. Fails without a link, for a feature the
-#                                        settings turned off and for a line that starts with a space.
+#                                        settings turned off and for a line that stays in the shell.
+#   _worfy_assist_private <line>         whether the line stays in the shell: it, or the command it
+#                                        goes on (PS2), starts with a space.
 #   _worfy_assist_cancel                 cancels the ask that is open, if any.
 #   _worfy_assist_show <text>            shows a Suggestion: grey, taken with → and Alt+→.
 #   _worfy_assist_status <text>          shows a grey note instead: not taken by any key.
@@ -233,10 +235,17 @@ _worfy_assist_cancel() {
   builtin return 0
 }
 
+# A command that starts with a space never leaves the shell (zsh's HIST_IGNORE_SPACE convention), and
+# neither do its next lines: the body of a here-doc, the rest of a quote. PREBUFFER is the lines of
+# the command before the one that is edited, as they were typed; it is empty on the first line.
+_worfy_assist_private() {
+  builtin emulate -L zsh
+  [[ $1 == ' '* || $PREBUFFER == ' '* ]]
+}
+
 _worfy_assist_ask() {
   builtin emulate -L zsh
-  # A line that starts with a space never leaves the shell (zsh's HIST_IGNORE_SPACE convention).
-  [[ $2 != ' '* ]] || builtin return 1
+  ! _worfy_assist_private "$2" || builtin return 1
   _worfy_assist_enabled "$1" || builtin return 1
   _worfy_assist_cancel
   __worfy_assist_id+=1

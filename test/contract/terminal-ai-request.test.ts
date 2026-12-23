@@ -536,6 +536,42 @@ describe('a line that starts with `# ` and Enter', () => {
     expect(s.asks).toEqual([])
   })
 
+  it('inside a here-doc and an open quote `# …` is text of the command: it stays there and nothing is asked; the next first line asks', async () => {
+    const w = world()
+    w.answers(answering(0))
+    const s = await start({ world: w })
+    /** Types a line, and waits for the prompt of the next one (PS2). */
+    const goOn = async (line: string) => {
+      const from = s.t.text().length
+      s.t.type(`${line}\r`)
+      await vi.waitFor(() => expect(s.t.since(from)).toMatch(/(?:heredoc|quote)> /), WAIT)
+    }
+    await goOn('cat > notes.md <<END')
+    await goOn(REQUEST_LINE)
+    await s.t.run('END')
+    expect(readFileSync(join(root, 'notes.md'), 'utf8')).toBe(`${REQUEST_LINE}\n`)
+    await goOn("echo '")
+    await goOn(REQUEST_LINE)
+    expect(await s.t.run("'")).toContain(REQUEST_LINE)
+    expect(s.asks).toEqual([])
+    s.t.type(`${REQUEST_LINE}\r`)
+    await vi.waitFor(async () => expect((await s.probe()).line).toBe(ANSWER), WAIT)
+    expect(s.asks.map((ask) => ask.line)).toEqual([REQUEST_LINE])
+  })
+
+  it('with hist_reduce_blanks a command that starts with a space is not in the context the model gets', async () => {
+    await writeFile(join(home, '.zshrc'), "PS1='zle%# '\nHISTSIZE=1000\nSAVEHIST=1000\nsetopt hist_reduce_blanks\n")
+    const w = world()
+    w.answers(answering(0))
+    const s = await start({ world: w })
+    await s.t.run(' echo made-up-passphrase')
+    await s.t.run('echo public')
+    s.t.type(`${REQUEST_LINE}\r`)
+    await vi.waitFor(() => expect(w.requests()).toHaveLength(1), WAIT)
+    expect(w.requests()[0]).toMatchObject({ context: { commands: ['echo public'] } })
+    expect(JSON.stringify(w.requests()[0])).not.toContain('made-up-passphrase')
+  })
+
   it('a widget of the user on accept-line still gets every other line; the line `# …` asks', async () => {
     const accepted = join(scratch, 'accepted.txt')
     await writeFile(

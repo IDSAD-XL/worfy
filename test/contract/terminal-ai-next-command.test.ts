@@ -666,6 +666,22 @@ describe('Next command on a real zsh', () => {
     await askNumber(1)
   })
 
+  it('with hist_reduce_blanks nothing is asked after a command that starts with a space either, one with a here-doc too; the next command is asked after', async () => {
+    await writeFile(join(home, '.zshrc'), "PS1='zle%# '\nPS2='more> '\nHISTSIZE=1000\nSAVEHIST=1000\nsetopt hist_reduce_blanks\n")
+    const { t, answers, asks, askNumber, requests } = await start()
+    answers([{ feature: 'next', answer: ANSWER }])
+    await t.run(' echo worfy-next-private')
+    t.type(' cat <<END\r')
+    await vi.waitFor(() => expect(shown(t.text())).toContain('more> '), WAIT)
+    await t.run('worfy-next-private\rEND')
+    await sleep(SEVERAL_PAUSES_MS)
+    expect(asks).toEqual([])
+    await t.run('echo worfy-next-1')
+    await askNumber(1)
+    await vi.waitFor(() => expect(requests()).toHaveLength(1), WAIT)
+    expect(requests()[0]).toMatchObject({ feature: 'next', context: { commands: ['echo worfy-next-1'] } })
+  })
+
   it('a prompt that comes with a line already in it (print -z) asks nothing', async () => {
     const { t, answers, asks, askNumber } = await start()
     answers([{ feature: 'next', answer: ANSWER }])

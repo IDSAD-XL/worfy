@@ -10,7 +10,8 @@
 # main (the Limits, the settings, no process) is silence.
 #
 # No ask goes out for:
-#   - an empty line, and a line that starts with a space (it never leaves the shell);
+#   - an empty line, a line that starts with a space, and the next lines of a command that starts
+#     with one (they never leave the shell);
 #   - a line that starts with `# `: those are the words of a Command request, not a command;
 #   - a line the user did not type: one worfy put there (`insert`), or one taken from a Suggestion
 #     with → or Alt+→. While such a line stands as it was given it is in __worfy_suggest_given; a
@@ -41,7 +42,7 @@ builtin typeset -g __worfy_suggest_given=''   # the line as it was given, not ty
 # True for a line the model may be asked about: for any other no timer is started.
 _worfy_suggest_wanted() {
   builtin emulate -L zsh
-  [[ -n $BUFFER && $BUFFER != ' '* && $BUFFER != '# '* && $BUFFER != "$__worfy_suggest_given" ]] && _worfy_assist_enabled suggest
+  [[ -n $BUFFER && $BUFFER != '# '* && $BUFFER != "$__worfy_suggest_given" ]] && ! _worfy_assist_private "$BUFFER" && _worfy_assist_enabled suggest
 }
 
 # Ends the timer and its subshell; nothing is asked after it.

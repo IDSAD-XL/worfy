@@ -26,10 +26,12 @@
 
 builtin typeset -gi __worfy_next_ran=0   # 1 from a command the shell ran to the prompt after it
 
-# preexec: $1 is the line as it was typed.
+# preexec: $1 is the command as the history has it, maybe without the space it was typed with;
+# __worfy_private (integration.zsh) knows of that space.
 _worfy_next_preexec() {
   builtin emulate -L zsh
-  [[ $1 == [[:blank:]]* ]] && __worfy_next_ran=0 || __worfy_next_ran=1
+  __worfy_next_ran=1
+  if (( __worfy_private )) || [[ $1 == [[:blank:]]* ]]; then __worfy_next_ran=0; fi
 }
 
 # The line changed (__worfy_assist_line_hooks). The first call after a command is the one of the new

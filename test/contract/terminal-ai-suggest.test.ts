@@ -777,6 +777,40 @@ describe('the Suggestion from the model on a real zsh', () => {
     expect(lines()).toEqual(['#!docker'])
   })
 
+  it('no line of a command that starts with a space is asked about, whatever goes on; the lines of the next command are', async () => {
+    const { t, answers, lines, askAbout, probe } = await start()
+    answers([{ feature: 'suggest', answer: 'nothing of use' }])
+    /** Types a line, and waits for the prompt of the next one (PS2). */
+    const goOn = async (line: string) => {
+      const from = t.text().length
+      t.type(`${line}\r`)
+      await vi.waitFor(() => expect(shown(t.text().slice(from))).toMatch(/(?:heredoc|quote)> /), WAIT)
+      await t.settle()
+    }
+    /** Types a line of a private command and looks: no ask, and no timer that waits to ask. */
+    const kept = async (line: string) => {
+      t.type(line)
+      expect((await probe()).timer).toBe('')
+      await sleep(SEVERAL_PAUSES_MS)
+      expect(lines()).toEqual([])
+    }
+    await goOn(' cat > made-up.env <<END')
+    await kept('made-up passphrase 1')
+    await goOn('')
+    await kept('made-up passphrase 2')
+    await t.run('\rEND')
+    await goOn(" echo '")
+    await kept('made-up passphrase 3')
+    // Left with Ctrl+C, the command takes its space with it.
+    const prompts = t.events().filter((event) => event.type === 'prompt').length
+    t.type('\x03')
+    await t.prompt(prompts + 1)
+    await goOn('cat > notes.txt <<END')
+    t.type('a public line')
+    await askAbout('a public line')
+    expect(lines()).toEqual(['a public line'])
+  })
+
   it('a line main put there with insert is not asked about until the user changes it', async () => {
     const { t, answers, lines, askAbout, link, service, probe } = await start()
     answers([])
