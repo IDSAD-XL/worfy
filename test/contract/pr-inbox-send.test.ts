@@ -19,7 +19,7 @@ import { draftFilePath, EARLIER_TEXT, IN_FLIGHT, NO_ACCOUNT, POSTS_PER_MINUTE, P
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prInboxHandlers, type PrReplyDraftsAccess } from '../../src/main/ipc/pr-inbox'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
-import { runHarnessScript } from '../../src/main/workflow/profile'
+import { readGithubAccount, runHarnessScript, type ProfileRun } from '../../src/main/workflow/profile'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { prInboxDiscard, prInboxDrafts, prInboxSaveDraft, prInboxSend, prReplyDraftsSchema, type PrReplyDrafts, type PrReplySendResult } from '../../src/shared/ipc/pr-inbox'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -119,6 +119,25 @@ function lintRunner(base: string): PrReplySenderOptions['lint'] {
   return (draft, root, rules) => runHarnessScript(LINT, ['--reply', '-', '-C', root, ...(rules === null ? [] : ['--rules', rules])], env, { stdin: draft, timeoutMs: ms(30_000) })
 }
 
+/** What bin/profile answers when it could not be read, and what the refusal then says. */
+const UNREAD: [string, ProfileRun, string][] = [
+  ['no node on the PATH', { code: 127, stdout: '', stderr: 'env: node: No such file or directory\n' }, 'the profile script failed with exit code 127: env: node: No such file or directory'],
+  ['no answer in time', { code: null, stdout: '', stderr: '' }, 'the profile script did not answer within 15 s'],
+  ['a broken Profile whose error quotes the field', { code: 1, stdout: '', stderr: 'profile.json: the github.account field is broken\n' }, 'exit code 1: profile.json: the github.account field is broken'],
+  ['a value that is no login', { code: 0, stdout: 'two words\n', stderr: '' }, 'github.account is not a GitHub login: "two words"'],
+]
+/** What bin/profile answers for a Profile that was read and sets no account. */
+const UNSET: [string, ProfileRun][] = [
+  ['no such field', { code: 4, stdout: '', stderr: 'profile: field "github.account" is absent\n' }],
+  ['null', { code: 0, stdout: 'null\n', stderr: '' }],
+  ['an empty value', { code: 0, stdout: '\n', stderr: '' }],
+]
+/** The account as the app reads it, with bin/profile answering `answer`. */
+const accountOf = (answer: ProfileRun) => (root: string) => readGithubAccount({ root, claudeHome: root, env: {}, run: () => Promise.resolve(answer), log: () => undefined })
+
+/** The Project's Profile gives no account, for `reason` of readGithubAccount. */
+const noAccount = (reason: string): PrReplySenderOptions['account'] => async () => ({ account: null, reason })
+
 async function setup(items: Record<string, unknown>[], options: { replies?: Record<string, unknown>; over?: Partial<PrReplySenderOptions> } = {}): Promise<Setup> {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-send-')))
   temps.push(base)
@@ -133,7 +152,7 @@ async function setup(items: Record<string, unknown>[], options: { replies?: Reco
   writeFileSync(file, `${JSON.stringify({ schema: 1, repo: API, pr: PR, headOid: HEAD, items }, null, 2)}\n`)
   const sender = new PrReplySender({
     run: gh.run,
-    account: async () => ME,
+    account: async () => ({ account: ME, reason: null }),
     profileDir: async () => ({ dir: profileDir, reason: null }),
     repos: async () => [API],
     lint: lintRunner(base),
@@ -716,7 +735,7 @@ describe('which reply, and where it goes', () => {
   })
 
   it('a Profile that names no GitHub account: Send refused before any gh call, with what to set', async () => {
-    const s = await setup([threadItem('ok')], { over: { account: async () => null } })
+    const s = await setup([threadItem('ok')], { over: { account: noAccount('the Profile has no github.account field (profile exit code 4)') } })
     expect(await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })).toEqual({ ok: false, error: `prInbox.send failed: ${NO_ACCOUNT}` })
     expect(NO_ACCOUNT).toMatch(/github\.account/u)
     expect(s.gh.calls()).toEqual([])
@@ -776,7 +795,7 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
 
   it('no gh login for the account: the row names it, and nothing is posted', async () => {
     const { calls, health } = recorder()
-    const s = await setup([threadItem('ok')], { over: { health, account: async () => 'dev-nobody' } })
+    const s = await setup([threadItem('ok')], { over: { health, account: async () => ({ account: 'dev-nobody', reason: null }) } })
     const answer = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] }))
     expect(answer.results[0]!.outcome).toBe('failed')
     expect(writes(s.gh)).toEqual([])
@@ -786,9 +805,53 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
 
   it('a Profile without github.account: the refusal goes to Health check too', async () => {
     const { calls, health } = recorder()
-    const s = await setup([threadItem('ok')], { over: { health, account: async () => null } })
+    const s = await setup([threadItem('ok')], { over: { health, account: noAccount('the Profile has no github.account field (profile exit code 4)') } })
     expect(await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })).toEqual({ ok: false, error: `prInbox.send failed: ${NO_ACCOUNT}` })
     expect(calls).toEqual([`fail github-access ${PROJECT} Send of replies: ${NO_ACCOUNT}`])
+  })
+
+  // worfy-polish ticket 351: the advice to set a field that is set sent the user the wrong way.
+  it.each(UNREAD)('a Profile that could not be read (%s): nothing is posted, the refusal and Health check name the reason', async (_case, answer, reason) => {
+    const { calls, health } = recorder()
+    const s = await setup([threadItem('ok')], { over: { health, account: accountOf(answer) } })
+    const sent = await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })
+    const error = sent.ok ? '' : sent.error
+    expect(error).toContain('prInbox.send failed: Not sent: ')
+    expect(error).toContain(reason)
+    expect(error).not.toContain('names no GitHub account')
+    expect(calls).toEqual([`fail github-access ${PROJECT} Send of replies: ${error.replace('prInbox.send failed: ', '')}`])
+    expect(s.gh.calls()).toEqual([])
+  })
+
+  it.each(UNSET)('a Profile that was read and sets no account (%s): the refusal says what to set', async (_case, answer) => {
+    const s = await setup([threadItem('ok')], { over: { account: accountOf(answer) } })
+    expect(await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })).toEqual({ ok: false, error: `prInbox.send failed: ${NO_ACCOUNT}` })
+  })
+
+  it('a token in the output of bin/profile does not reach the refusal', async () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`
+    const s = await setup([threadItem('ok')], { over: { account: accountOf({ code: 1, stdout: '', stderr: `profile: bad value ${token}\n` }) } })
+    const sent = await s.call('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] })
+    expect(sent.ok ? '' : sent.error).toContain('exit code 1: profile: bad value')
+    expect(JSON.stringify(sent)).not.toContain(token)
+  })
+
+  it("the app's Send gets the reason with the account", async () => {
+    vi.resetModules()
+    vi.doMock('electron', () => ({ app: { on: () => undefined }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
+    vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
+    vi.doMock('../../src/main/workflow/profile', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/workflow/profile')>()),
+      readGithubAccount: (options: { root: string }) => accountOf(UNREAD[0]![1])(options.root),
+    }))
+    try {
+      const { sharedPrReplySender } = await import('../../src/main/ipc/pr-inbox')
+      const { options } = sharedPrReplySender() as unknown as { options: PrReplySenderOptions }
+      expect(await options.account('/p')).toEqual({ account: null, reason: UNREAD[0]![2] })
+    } finally {
+      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
+      vi.resetModules()
+    }
   })
 
   it('a 500 of GitHub is not the sign-in: nothing is reported', async () => {

@@ -32,6 +32,8 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { PR_REPLY_STATES, type PrReplyDrafts, type PrReplyItem, type PrReplyRef, type PrReplySendResult } from '../../shared/ipc/pr-inbox'
+import { redactSecrets } from '../../shared/terminal-ai/redact'
+import { accountUnset, type GithubAccount } from '../workflow/profile'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
 
@@ -95,6 +97,15 @@ export const EARLIER_TEXT = 'GitHub has the text of your earlier Send: your chan
 /** The reason of a refused Send of a Project whose Profile names no account. */
 export const NO_ACCOUNT =
   "Not sent: the Project's Profile names no GitHub account (github.account). Set it to the account replies go from; worfy never posts as the gh login of the machine"
+
+/**
+ * What a refused Send or Submit says when readGithubAccount gave no account: `unset` for a Profile that names none,
+ * else why the account could not be read — a field that is set needs no setting.
+ */
+export function noAccountReason(outcome: 'Not sent' | 'Not submitted', unset: string, reason: string | null): string {
+  if (reason === null || accountUnset(reason)) return unset
+  return `${outcome}: the Project's GitHub account could not be read from its Profile: ${redactSecrets(reason)}. worfy never posts as the gh login of the machine`
+}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const firstLine = (text: string): string => text.trim().split('\n')[0]?.trim() ?? ''
@@ -164,8 +175,8 @@ export interface LintRun {
 export interface PrReplySenderOptions {
   /** gh, as the PR inbox runs it; WORFY_GH points it at a stand-in in tests. */
   run: GhRunner
-  /** The GitHub account the Project's Profile names (`github.account`); null when it names none, and then nothing is sent. */
-  account: (root: string) => Promise<string | null>
+  /** The GitHub account the Project's Profile names (`github.account`); null, with the reason, when there is none, and then nothing is sent. */
+  account: (root: string) => Promise<GithubAccount>
   /** The Project's Profile folder (readProfileFolder): null, with the reason, when it has none. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
   /** The Project's repositories on GitHub, `owner/name` (remoteRepos): a reply goes to one of them only. */
@@ -177,7 +188,7 @@ export interface PrReplySenderOptions {
   /** For tests: runs between the last read of the draft file and the check of its stat before a rename, as a Session writing then would. */
   beforeRename?: (file: string) => Promise<void>
   /**
-   * What a Send tells Health check (worfy-auth-check ticket 07): no `github.account`, no gh login for it or a sign-in
+   * What a Send tells Health check (worfy-auth-check ticket 07): no `github.account` or one that could not be read, no gh login for it or a sign-in
    * GitHub refused put the Project's GitHub access row out of `ok`; a post GitHub took takes it back. Nothing by default.
    */
   health?: GithubHealth
@@ -263,10 +274,11 @@ export class PrReplySender {
     const projectRepos = await this.options.repos(root)
     if (!projectRepos.some((each) => each.toLowerCase() === repo.toLowerCase())) throw new DraftRefusal(`${repo} is not a repository of this Project: nothing is sent`)
     // Without an account named, gh would post as whoever is signed in on the machine: never.
-    const account = await this.options.account(root)
+    const { account, reason: missing } = await this.options.account(root)
     if (account === null) {
-      this.health.signInFailed(root, NO_ACCOUNT)
-      throw new DraftRefusal(NO_ACCOUNT)
+      const refusal = noAccountReason('Not sent', NO_ACCOUNT, missing)
+      this.health.signInFailed(root, refusal)
+      throw new DraftRefusal(refusal)
     }
     let token: Promise<GhEnv> | undefined
     const auth = (): Promise<GhEnv> => (token ??= accountAuth({ account: () => Promise.resolve(account), run: this.options.run })(root))

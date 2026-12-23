@@ -95,8 +95,11 @@ export function accountOncePerProject(read: (root: string) => Promise<GithubAcco
   }
 }
 
-/** The Project's GitHub account from its Profile, read again on each call; the reason for none is logged once per Project. */
-const projectAccount = accountOncePerProject(async (root) => readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }))
+/** The Project's GitHub account from its Profile, or the reason for none, read again on each call. */
+const readAccount = async (root: string): Promise<GithubAccount> => readGithubAccount({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined })
+
+/** The account the PR inbox reads with; the reason for none is logged once per Project. */
+const projectAccount = accountOncePerProject(readAccount)
 
 /** Those who follow the changes of the app's reader in main: the PR inbox notifications (src/main/notify.ts). */
 const changeListeners = new Set<(projectId: string) => void>()
@@ -140,7 +143,8 @@ export function sharedPrReplySender(): PrReplySender {
   const run = appGh()
   sharedSender = new PrReplySender({
     run,
-    account: projectAccount,
+    // With the reason for none: the refusal of Send says it.
+    account: readAccount,
     health: appGithubHealth('Send of replies'),
     // The reason for no folder goes to the view with the drafts, not to the log on each look.
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),

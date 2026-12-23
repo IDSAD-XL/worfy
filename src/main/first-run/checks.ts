@@ -74,7 +74,7 @@ import { DEPENDENCY_MARKETPLACE_SOURCE, unorderedWhy } from '../harness/install'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { claudeSignedIn } from '../vendors/claude/account'
-import { environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
+import { accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
 import { hasLegacyHarness, type PlanOptions } from '../harness/migrate/plan'
 import { MIN_NODE_MAJOR, modelPlan, profileDocsLanguages, QMD_NODE_NEED, QMD_VERSION, qmdState, type QmdHomes } from '../harness/qmd'
 import { programStart } from '../program'
@@ -611,9 +611,6 @@ export interface GithubAccessDeps {
   platform?: NodeJS.Platform
 }
 
-/** The reasons of readGithubAccount for a Profile that reads but sets no account. */
-const ACCOUNT_UNSET = /\bgithub\.account (?:field|is null|is empty)\b/u
-
 const messageOf = (error: unknown): string => redactSecrets(error instanceof Error ? error.message : String(error))
 
 /** What GitHub answered to `gh api -i repos/<slug>` with `extra` (the account's GH_TOKEN, or nothing). */
@@ -669,7 +666,7 @@ async function githubAccess(project: GithubProject, deps: GithubAccessDeps, plat
   const login = profile.account
   const variable = environmentToken(await deps.ghEnv(), platform)
   // A Profile that does not read: gh goes as without an account, and nothing can be written to it.
-  const unread = login === null && profile.reason !== null && !ACCOUNT_UNSET.test(profile.reason) ? `the Profile could not be read (${redactSecrets(profile.reason)})` : null
+  const unread = login === null && profile.reason !== null && !accountUnset(profile.reason) ? `the Profile could not be read (${redactSecrets(profile.reason)})` : null
   let extra: GhEnv = {}
   if (login !== null) {
     try {

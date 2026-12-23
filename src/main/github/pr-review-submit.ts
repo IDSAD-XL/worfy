@@ -41,8 +41,9 @@ import { z } from 'zod'
 import type { ChangesPrRef, DiffHunk } from '../../shared/changes/types'
 import { LISTING_WAIT_MS, markAge, submitPending, UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { PrDiffs, patchHunks, type GhReader } from '../changes/github'
+import type { GithubAccount } from '../workflow/profile'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
-import { lintRulesPath, type LintRun } from './pr-reply-send'
+import { lintRulesPath, noAccountReason, type LintRun } from './pr-reply-send'
 import { reviewPayloadOf, type PrReviewDrafts } from './pr-review-draft'
 import { accountAuth, GhExitError, type GhEnv, type GhRunner } from './prs'
 
@@ -88,8 +89,8 @@ export interface SubmittedTexts {
 export interface PrReviewSubmitterOptions {
   /** gh, as the PR inbox runs it; WORFY_GH points it at a stand-in in tests. */
   run: GhRunner
-  /** The GitHub account the Project's Profile names (`github.account`); null when it names none, and then nothing is posted. */
-  account: (root: string) => Promise<string | null>
+  /** The GitHub account the Project's Profile names (`github.account`); null, with the reason, when there is none, and then nothing is posted. */
+  account: (root: string) => Promise<GithubAccount>
   drafts: Pick<PrReviewDrafts, 'draft' | 'changeNow'>
   /** The Project's Profile folder: the Team reviewer's lint.json lies there. */
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
@@ -153,10 +154,11 @@ export class PrReviewSubmitter {
       const draft = await this.read(root, repo, pr)
       const texts = textsOf(draft, input)
       // 2. As the Project's account, and no other.
-      const account = await this.options.account(root)
+      const { account, reason: missing } = await this.options.account(root)
       if (account === null) {
-        this.health.signInFailed(root, NO_ACCOUNT)
-        throw new Refusal(NO_ACCOUNT)
+        const refusal = noAccountReason('Not submitted', NO_ACCOUNT, missing)
+        this.health.signInFailed(root, refusal)
+        throw new Refusal(refusal)
       }
       let env: GhEnv
       try {
