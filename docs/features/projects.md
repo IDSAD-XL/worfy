@@ -593,7 +593,9 @@ it is refused.
   Project's data folder. The hash is of the root as git or the Harness spells it, so on Windows the `C:/…` spelling keeps ids
   stable, while the stored path is `C:\…`.
 - **A list has a revision.** Every change raises it, and a client keeps the state with the highest revision, so a late answer
-  does not roll the list back. An equal revision is taken, as it may carry a fresher branch.
+  does not roll the list back. An equal revision is taken, as it may carry a fresher branch. The revision counts from 0
+  after each start of worfy, so the sidebar takes the first list of a Linked machine over a new connection, an answer or an
+  event, at any revision; the highest one stays from there on.
 - **A fresh renderer per Machine.** The modules of the renderer keep their state by Project id, and the same folder on two
   Machines has one id. So moving to another Machine reloads the window ([ADR-0053](../adr/0053-several-screens-on-one-project.md)).
 - **A screen holds a Project.** While a screen of a Linked machine shows a Project with full access, the Project's Machine keeps

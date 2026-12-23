@@ -12,8 +12,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangesView } from '../../src/renderer/changes/ChangesView'
 import { useChangesView } from '../../src/renderer/changes/open'
-import { forgetSeenHeadsInMemory } from '../../src/renderer/changes/seen-heads'
-import { forgetSentLinesInMemory } from '../../src/renderer/changes/sent-lines'
+import { addSeenHeads, forgetSeenHeadsInMemory, seenHead, seenHeadsKey } from '../../src/renderer/changes/seen-heads'
+import { addSentLines, forgetSentLinesInMemory, readSentLines, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
 import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { addDraft, forgetQuotesInMemory, quoteKey, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
@@ -422,6 +422,70 @@ describe('the tray', () => {
     expect(readQuotes(KEY_A).pending).toHaveLength(1)
     expect(screen.queryByTestId('changes-comment')).toBeNull()
     expect(screen.getByTestId('changes-comment-sent').textContent).toContain('Why 0.5?')
+  })
+})
+
+// One folder at one path on two Machines is one Project id (worfy-polish ticket 318). A window shows one Machine, named in
+// its address, and is loaded again for another one: memory is empty then.
+describe('what the view keeps per Ticket, with the same Project on two Machines', () => {
+  const MINI = '22222222-2222-4222-8222-222222222222'
+  const ATTIC = '33333333-3333-4333-8333-333333333333'
+  const SENT: SentLine = { id: 'c-sent', repository: ROOT, path: PATH, side: 'new', startLine: 3, endLine: 3, text: 'Why 0.5?', images: 0, to: 'Session sdk-a', at: 1 }
+  const loadOn = (machine: string | null) => {
+    cleanup()
+    window.history.replaceState(null, '', machine === null ? '/' : `/?machine=${machine}`)
+    forgetSentLinesInMemory()
+    forgetSeenHeadsInMemory()
+  }
+  beforeEach(() => {
+    // A Linked machine has the same Project and answers its channels as this one does.
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const here = bridge.invoke.bind(bridge)
+    bridge.invoke = ((channel: string, input: { channel: string; input: unknown }) =>
+      channel === 'linked.invoke' ? here(input.channel, input.input).then((value) => ({ ok: true, value })) : here(channel, input)) as typeof bridge.invoke
+  })
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  const sentHere = () => readSentLines(sentLinesKey(PROJECT, 'demo', 3)).map(({ id }) => id)
+  const headSeenHere = () => seenHead(seenHeadsKey(PROJECT, 'demo', 3), 'demo', 'c0ffee1')
+
+  it('a comment that went in a window on this Machine is dim here and not in a window on a Linked machine', async () => {
+    addDraft(KEY_A, codeComment())
+    await open()
+    fireEvent.click(screen.getByTestId('changes-tray-send'))
+    await settle()
+    expect(screen.getByTestId('changes-comment-sent').textContent).toContain('Why 0.5?')
+    loadOn(MINI)
+    await open()
+    expect(screen.queryByTestId('changes-comment-sent')).toBeNull()
+    loadOn(null)
+    await open()
+    expect(screen.getByTestId('changes-comment-sent').textContent).toContain('Why 0.5?')
+  })
+
+  it('what is kept in a window on a Linked machine is read there only: not here, not on another Linked machine', () => {
+    loadOn(MINI)
+    addSentLines(sentLinesKey(PROJECT, 'demo', 3), [SENT])
+    addSeenHeads(seenHeadsKey(PROJECT, 'demo', 3), [{ repo: 'demo', sha: 'c0ffee1' }])
+    for (const other of [null, ATTIC]) {
+      loadOn(other)
+      expect(sentHere()).toEqual([])
+      expect(headSeenHere()).toBe(false)
+    }
+    loadOn(MINI)
+    expect(sentHere()).toEqual(['c-sent'])
+    expect(headSeenHere()).toBe(true)
+  })
+
+  it('what was kept before the keys named a Machine is this Machine\'s: read here, not in a window on a Linked one', () => {
+    globalThis.localStorage.setItem(`worfy.changes-sent:${PROJECT}/demo/3`, JSON.stringify([SENT]))
+    globalThis.localStorage.setItem(`worfy.changes-heads:${PROJECT}/demo/3`, JSON.stringify(['demo\u0000c0ffee1']))
+    loadOn(null)
+    expect(sentHere()).toEqual(['c-sent'])
+    expect(headSeenHere()).toBe(true)
+    loadOn(MINI)
+    expect(sentHere()).toEqual([])
+    expect(headSeenHere()).toBe(false)
   })
 })
 

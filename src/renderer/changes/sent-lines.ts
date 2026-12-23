@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
+import { ticketKey } from './ticket-key'
 
 // The comments on lines that went to a Session (worfy-changes-view ticket 05): they stay dim on their lines in the
 // Changes Node (the spec's walk through the screen, step 8). The Session's own store keeps no sent comment on code
@@ -31,8 +32,8 @@ export type SentLine = z.infer<typeof sentSchema>
 
 const entrySchema = z.array(z.unknown())
 
-/** The key of a Ticket's sent comments: `<Project>/<epic>/<number>`. */
-export const sentLinesKey = (projectId: string, epic: string, num: number): string => `${projectId}/${epic}/${num}`
+/** The key of a Ticket's sent comments, on the window's Machine. */
+export const sentLinesKey = ticketKey
 
 const EMPTY: readonly SentLine[] = []
 const memory = new Map<string, readonly SentLine[]>()
