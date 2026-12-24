@@ -33,19 +33,19 @@ Source: сообщение владельца и его согласие с оп
 ## Готово, когда
 
 - [x] Test: второе сообщение и сообщение после перезапуска продолжают ту же Session; «New chat» начинает новую.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-query.test.ts test/contract/assistant-session-claude.test.ts test/contract/assistant-new-chat.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-query.test.ts test/contract/assistant-session-claude.test.ts test/contract/assistant-new-chat.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] Test: сжатие один раз в срок; нет его у короткого разговора, при новом сообщении до срока, после сна машины и при Limits; сбой сжатия разговор не теряет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-chat-app.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-chat-app.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] Test: автоматическое пробуждение идёт в своей Session; его итог приходит в чат-Session со следующим сообщением как данные.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] Test: resume не удался — новая Session, одна строка человеку, сообщение ушло один раз.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-window.test.ts test/unit/assistant-no-answer.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-chat.test.ts test/unit/assistant-window.test.ts test/unit/assistant-no-answer.test.ts test/contract/assistant-session-claude.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] Test: набор tools, запреты и подтверждения чата те же, что до изменения.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-session-options.test.ts test/unit/assistant-query.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-session-options.test.ts test/unit/assistant-query.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] Test: transcript не виден в Project-ах; расход, предел и остановка действуют.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/claude-home-registry.test.ts test/contract/work-track-service.test.ts test/contract/work-track-transcripts.test.ts test/contract/usage-service.test.ts test/contract/ledger-app-signals.test.ts test/unit/agent-cost.test.ts test/unit/own-sessions.test.ts test/unit/assistant-chat.test.ts` exit 0 · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/claude-home-registry.test.ts test/contract/work-track-service.test.ts test/contract/work-track-transcripts.test.ts test/contract/usage-service.test.ts test/contract/ledger-app-signals.test.ts test/unit/agent-cost.test.ts test/unit/own-sessions.test.ts test/unit/assistant-chat.test.ts` exit 0 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [x] `docs/features/assistant.md` и Amendment к ADR-0114 говорят то же. Mutant-ы красные.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 103 mutants red · mac - · 300a12ee2eb06ae5e1f1df237a0c048ac31ab6f5
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 103 mutants red, 7 more in review round 3 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Mac Stable: разговор помнит сказанное раньше, после перезапуска worfy тоже.
   - needs: mac stable

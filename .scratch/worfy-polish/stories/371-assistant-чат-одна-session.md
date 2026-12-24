@@ -255,7 +255,7 @@ Code: `src/main/assistant/session/trouble.ts:56-69` · key lines: 58, 60, 63, 64
 
 ## 14. Как проверено
 
-- Test-ы модуля и его прямых пользователей: 158 файлов, exit 0, уже после merge main. Изменённые test-ы — с `--repeats 9`: exit 0, кроме двух старых случаев `assistant-window-app.test.ts`, которые копят состояние между повторами. `pnpm lint` и `pnpm typecheck` — exit 0. 103 mutant-а красные.
+- Test-ы модуля и его прямых пользователей: 158 файлов, exit 0, уже после merge main. Изменённые test-ы — с `--repeats 9`: exit 0, кроме двух старых случаев `assistant-window-app.test.ts`, которые копят состояние между повторами. `pnpm lint` и `pnpm typecheck` — exit 0. 103 mutant-а красные. После review (круг 3): 13 файлов test-ов затронутых модулей, exit 0, и ещё 7 красных mutant-ов.
 - `resume`, отказ `resume`, `/compact`, `@путь` и отказы сервиса — с настоящим binary Claude Code против stand-in-а Messages API, во временной папке, без сети и входа.
 - gate fast не запускался: полный run — CI. Запросов к настоящей модели не было, поэтому срок prompt cache и цена сжатия взяты из документации.
 
