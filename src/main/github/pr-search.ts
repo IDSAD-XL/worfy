@@ -13,6 +13,7 @@
 //   search has a limit of its own (30 a minute for REST; GraphQL's is not documented). Only an answer with every row and
 //   none of the notices of a failure or of missing results is kept (worfy-polish 339): the user who searches again after
 //   one asks GitHub again.
+// - The name of one PR, `owner/name#N`, is no search of GitHub's: it is read as a PR of the results (`one`; worfy-polish 372).
 // - Rows: a PR the Project's inbox holds takes the inbox's row, a PR read before with the same `updatedAt` takes the
 //   one in memory, and only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
 //   a row by its rowOf: one PR is never read twice. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
@@ -240,6 +241,9 @@ export interface PrPullInput {
   refresh?: boolean
 }
 
+/** A search that is the name of one PR: `owner/name#N`. */
+const ONE_PULL = /^([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#([1-9]\d{0,8})$/u
+
 interface KeptPull {
   row: PrInboxRow
   readAt: number
@@ -271,9 +275,11 @@ export class PrSearch {
     this.now = options.now ?? (() => Date.now())
   }
 
-  /** One page of a search: the first, or the next of `cursor`. */
+  /** One page of a search: the first, or the next of `cursor`. The name of one PR alone is that PR (one). */
   async run(project: PrSearchProject, input: PrSearchInput): Promise<PrSearchResult> {
     const now = this.now()
+    const [, repo, number] = ONE_PULL.exec(input.text.trim()) ?? []
+    if (repo !== undefined && number !== undefined) return this.one(project, { repo, number: Number(number) })
     const repos = input.scope === 'github' ? [] : [...(await this.options.repos(project.root).catch(() => []))]
     const built = buildSearch({ text: input.text, scope: input.scope, repos })
     const pages = pagesOf(input.cursor, built.queries)
@@ -364,6 +370,25 @@ export class PrSearch {
     }
     if (rows.length === unique.length && notices.every((each) => WHOLE_NOTICES.has(each.kind))) this.memory.set(memoryKey, { result, at: now })
     return result
+  }
+
+  /** The search for `owner/name#N`: that PR, read as one of the results is, whatever the scope: GitHub's search has no qualifier for a PR's number. */
+  private async one(project: PrSearchProject, pull: { repo: string; number: number }): Promise<PrSearchResult> {
+    const { row, notices } = await this.pull(project, pull)
+    const account = await this.options.account(project.root)
+    const paused = notices.some(({ kind }) => kind === 'rate-limit') ? this.options.rates.accountPause(account) : null
+    return {
+      queries: [`${pull.repo}#${pull.number}`],
+      rows: row === null ? [] : [row],
+      issueCount: row === null ? 0 : 1,
+      cursor: null,
+      viewer: this.viewers.get(account ?? '') ?? null,
+      rate: null,
+      pausedUntil: paused === null ? null : new Date(paused.until).toISOString(),
+      searchedAt: new Date(this.now()).toISOString(),
+      fromMemory: false,
+      notices,
+    }
   }
 
   /** One PR of the results: the inbox's row, the one in memory, or a read of it. */

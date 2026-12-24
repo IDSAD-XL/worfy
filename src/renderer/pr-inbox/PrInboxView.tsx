@@ -1038,7 +1038,7 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
     const first = focus.pr === null && focus.group !== null ? listedGroups(snapshot).find(({ group }) => group === focus.group)?.rows[0] : undefined
     if (found !== null) pick = rowKey(found.row)
     else if (first !== undefined) pick = rowKey(first)
-    setLate(focus.pr !== null && found === null ? { seq: focus.seq, found: false } : null)
+    setLate(focus.pr !== null && focus.pr.search !== true && found === null ? { seq: focus.seq, found: false } : null)
   } else if (shown && late !== null && !late.found && late.seq === taken?.seq && taken.pr !== null && snapshot !== undefined) {
     // The asked PR the snapshot lacked, found by a later read (worfy-polish 233): selected as on opening — only while
     // the view is shown, so a hidden view marks nothing seen, and only until the user chooses a PR (select clears it).
@@ -1054,7 +1054,7 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   if (snapshot !== undefined && snapshot.enabled) pick = shownKey(snapshot, pick)
   if (pick !== selected) setSelected(pick)
   const takenRow = taken?.pr == null || snapshot === undefined ? null : findRow(snapshot, taken.pr)
-  const missing = taken?.pr != null && snapshot !== undefined && takenRow === null ? taken.pr : null
+  const missing = taken?.pr != null && taken.pr.search !== true && snapshot !== undefined && takenRow === null ? taken.pr : null
   const focusedGroup = taken !== null && taken.pr === null ? taken.group : null
 
   // ── the search (worfy-pr-review ticket 05) ──
@@ -1160,8 +1160,14 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   useEffect(() => {
     if (taken === null) return
     if (usePrInboxFocus.getState().focus?.seq === taken.seq) usePrInboxFocus.setState({ focus: null })
+    if (takenRow === null && taken.pr?.search === true) {
+      // Not in the inbox, and it need not be: the search for this one PR, where its row leads to the draft.
+      const text = `${taken.pr.repo}#${taken.pr.number}`
+      search.setText(text)
+      search.run(text, 'project')
+    }
     // An entry opens the inbox: a search shown gives way to it.
-    if (search.shown !== null) search.clear()
+    else if (search.shown !== null) search.clear()
     if (takenRow !== null) markSeen(takenRow.row)
     const selector =
       takenRow !== null

@@ -882,6 +882,10 @@ describe('the private skills folder of a Session', () => {
     const told = (more: object): string => JSON.stringify(sessionOptions(input({ canvas, ...more })).systemPrompt)
     expect(sessionOptions(input({ canvas, unattended: true, pushGuard })).systemPrompt).toEqual({ type: 'preset', preset: 'claude_code', append: `${canvas.instructions}\n${SCHEDULED_RUN_INSTRUCTIONS}` })
     expect(SCHEDULED_RUN_INSTRUCTIONS).toMatch(/last message must hold the full text.*pull request.*file.*line.*whole text/)
+    // True of a run handed over as well (worfy-polish ticket 372): the text stays in the Session the person goes on in.
+    expect(SCHEDULED_RUN_INSTRUCTIONS).toMatch(/nobody answers in it while the run goes on/)
+    expect(SCHEDULED_RUN_INSTRUCTIONS).toMatch(/needs the user.*they go on with you in this Session and its worktree.*start no more reviews/)
+    expect(SCHEDULED_RUN_INSTRUCTIONS).toMatch(/when the run ends by itself.*cannot be continued/)
     for (const other of [{ unattended: true }, { unattended: false, pushGuard }, {}]) expect(told(other)).not.toContain('worfy Schedule')
   })
 

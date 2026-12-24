@@ -9,7 +9,8 @@
 // Project over several are those its Profile names at the start of the run (projectRepositories), and a PR of such a run
 // goes on the repository whose `origin` it was opened in. worfy-polish 343: an Accept asks where a run would work
 // (placeOfProject) of the same parts. worfy-polish 369: a run on Claude Code gets the Project's private skills
-// (skills.ts), and an Accept is told their names.
+// (skills.ts), and an Accept is told their names. worfy-polish 372: and starts review drafts in Review mode (reviews.ts), over
+// the drafts of the app and the repositories the PR inbox reads.
 import { join, resolve } from 'node:path'
 import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
@@ -23,7 +24,8 @@ import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
 import { KeepAwake, electronPowerDeps } from '../autopilot/power'
 import { appNow } from '../clock'
-import { appPrInboxSource } from '../ipc/pr-inbox'
+import { appPrInboxSource, projectRemotes } from '../ipc/pr-inbox'
+import { projectGithub, sharedPrReviewAgent } from '../ipc/pr-review'
 import { remoteRepos } from '../github/inbox'
 import { harnessScriptEnv } from '../harness/script-env'
 import { notifySchedule } from '../notify'
@@ -51,6 +53,7 @@ import {
   type RunResume,
 } from './run'
 import { followPower, ScheduleScheduler, type PowerEvents } from './scheduler'
+import { RunReviews } from './reviews'
 import { projectSkills, type ProjectSkills } from './skills'
 import { consentHolds, scheduleStore } from './store'
 
@@ -108,6 +111,7 @@ export function appScheduledRuns(): ScheduledRuns {
       openScheduleApproval({ ...run, dataDir: dataRoot(), harnessHome: harnessHome(), shellEnv: (await agentEnv()).env, sessions: sharedRegistry(), mode: () => autoApprovalMode(projectId) }),
     skills: appSkills,
     startSession: canvasRunSessions(sharedNodeSessions()),
+    reviews: (run, known) => new RunReviews({ agent: sharedPrReviewAgent(), repos: projectRemotes, github: projectGithub }, run, known),
     attention: {
       raise: (item) => {
         const core = appAttentionCore()

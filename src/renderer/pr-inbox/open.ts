@@ -7,15 +7,15 @@ import type { PrInboxGroup } from '../../shared/ipc/pr-inbox'
 import { windowMachine } from '../ipc'
 import { openProject } from '../projects/useProjects'
 import { setView } from '../session/navigation'
-import { focusPrInbox, type PullRef } from './usePrInbox'
+import { focusPrInbox, type AskedPull } from './usePrInbox'
 
 /**
  * Opens the Pull requests view of a Project of the window's Machine: at once for the active one, after
  * selecting it for another. With `pr` the view selects that PR and scrolls its row into sight, or says
- * "This pull request is not in the inbox"; with `group` it scrolls to that group and selects its first PR.
+ * "This pull request is not in the inbox", or with its `search` shows the search for it; with `group` it scrolls to that group and selects its first PR.
  * Answers why it could not be opened.
  */
-export async function openPrInboxOf(projectId: string, activeId: string | undefined, pr?: PullRef, group?: PrInboxGroup): Promise<string | undefined> {
+export async function openPrInboxOf(projectId: string, activeId: string | undefined, pr?: AskedPull, group?: PrInboxGroup): Promise<string | undefined> {
   if (projectId !== activeId) {
     const refused = await openProject(windowMachine(), projectId)
     if (refused !== undefined) return refused

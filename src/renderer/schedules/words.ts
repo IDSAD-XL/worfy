@@ -1,7 +1,7 @@
 // What the Schedules view says of a Schedule and of its runs (worfy-schedules ticket 07; spec.md,
 // its sections on the view and on a scheduled run): the words, without a component.
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { pauseReasonText, type RunRepositoryLine, type ScheduledRun } from '../../shared/schedules/schedule'
+import { pauseReasonText, type RunRepositoryLine, type RunReview, type ScheduledRun } from '../../shared/schedules/schedule'
 
 const PARTS = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
 
@@ -96,6 +96,30 @@ export function kindWords({ kind, plannedAt }: ScheduledRun, timeZone: string): 
 export function repositoryWords({ worktree, branch }: RunRepositoryLine): string {
   if (worktree !== null) return 'worktree kept'
   return branch === null ? 'nothing left' : 'branch kept'
+}
+
+/** How many pull requests a run reviewed in Review mode (worfy-polish ticket 372); while it goes on, only that it does. */
+export function reviewsWords(reviews: readonly RunReview[], running: boolean): string {
+  if (running) return 'Reviewing'
+  const done = reviews.filter(({ state }) => state === 'done' || state === 'past').length
+  return done === 0 ? 'No review finished' : `Reviewed ${done} ${done === 1 ? 'pull request' : 'pull requests'}`
+}
+
+/** What a review draft of a run came to, unless the run finished it; null then, and while it is written. */
+export function reviewWords({ state }: RunReview): string | null {
+  switch (state) {
+    case 'stopped':
+      return 'not finished'
+    case 'person':
+      return 'handled by you'
+    case 'empty':
+      return 'not reviewed'
+    case 'starting':
+    case 'writing':
+    case 'done':
+    case 'past':
+      return null
+  }
 }
 
 /** `PR #41` of a pull request's address; `PR` when the address has no number. */

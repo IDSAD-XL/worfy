@@ -87,8 +87,8 @@ a comment, and asks for a "yes" to the changed draft again. These Sessions never
 - an Autopilot Session and any other Session that runs without a person: nobody there can say "yes". The one exception
   is a run of a [Schedule](schedules.md#the-projects-own-skills) on Claude Code, because the person named the skill in
   the prompt they accepted. The skill stops at the draft there, and worfy holds it to that: a comment, a review
-  or any other write to GitHub from the run waits for the person's Allow. The drafts are in the last message of the
-  run's Session, which cannot be continued once its worktree is gone: the person posts them by hand;
+  or any other write to GitHub from the run waits for the person's Allow. The run puts its reviews into worfy's
+  [Review mode](schedules.md#reviews-of-pull-requests), where the person reads, changes and submits them;
 - the draft Session of "Add project";
 - a Codex Session: the private folder is attached only by the Claude Code driver;
 - a Session started outside a Project, or one whose Canvas did not connect.
