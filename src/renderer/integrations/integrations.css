@@ -236,9 +236,6 @@
   gap: var(--space-1);
   padding: 0;
 }
-.w-int__accounts > .w-int__note {
-  text-wrap: balance;
-}
 .w-int__vendor {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);

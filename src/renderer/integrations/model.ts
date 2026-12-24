@@ -143,6 +143,18 @@ export function nextAccounts(current: IntegrationAccounts, ofVendor: readonly st
 /** The hint at «Accounts» (spec, «Risks»): shown once a Vendor has two accounts or more on the Machine. */
 export const accountsHintNeeded = (accounts: readonly { vendor: VendorId }[]): boolean => VENDOR_IDS.some((vendor) => accounts.filter((account) => account.vendor === vendor).length >= 2)
 
+/** The hint at «Accounts», once above the rows (worfy-polish ticket 365). */
+export const ACCOUNTS_HINT =
+  'Under Accounts, All lets every account of the Vendor use an Integration: a work one reaches a personal account too. Tick the accounts it is for.'
+
+/** Whether «Accounts» leaves the Integration to nobody: none of the accounts the Machine has now is allowed. */
+export const noAccountAllowed = (integration: Pick<Integration, 'accounts'>, accounts: readonly { id: string; vendor: VendorId }[]): boolean =>
+  accounts.length > 0 &&
+  accounts.every(({ id, vendor }) => {
+    const allowed = integrationAccounts(integration, vendor)
+    return allowed !== 'all' && !allowed.includes(id)
+  })
+
 /**
  * The Vendors whose accounts «Accounts» shows (worfy-polish ticket 363): one with two accounts or more on the Machine, and
  * one the Integration is already limited in, whatever accounts are left. With a single account and All there is no choice.
