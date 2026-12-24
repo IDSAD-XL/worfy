@@ -20,9 +20,9 @@ Source: review 402 (2026-12-24), вне diff-а; прочитано в коде
 
 ## Готово, когда
 
-- [ ] Test-ы на оба пункта, красные без исправления.
+- [x] Test-ы на оба пункта, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-windows.test.tsx test/unit/project-settings-masking.test.tsx test/unit/getting-started-panel.test.tsx --repeats 9` exit 0; без исправления 6 красных · mac - · bf397851a859c915faa5ef0143a79e929d19851e
-- [ ] Прежние test-ы Projects, Getting started и shell зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
+- [x] Прежние test-ы Projects, Getting started и shell зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` на 140 соседних файлах exit 0; 9 mutant-ов из 9 красные · mac - · bf397851a859c915faa5ef0143a79e929d19851e
 - [ ] CI PR-а зелёный.
 

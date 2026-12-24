@@ -21,9 +21,9 @@ Source: review 401 и 404 (2026-12-24), вне diff-ов; прочитано в 
 
 ## Готово, когда
 
-- [ ] Test-ы на три пункта, красные без исправления.
+- [x] Test-ы на три пункта, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on note-unsaved (in two parts), history, linked-read-only, trash and canvas-tools tests: exit 0 · mac - · 57c67b365a17c4cbf02bc7a0c0587b1f54aeee64
-- [ ] Прежние test-ы Canvas, Layout и Note зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
+- [x] Прежние test-ы Canvas, Layout и Note зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 303 test files of the Canvas, the Layout, Notes, the Trash and the fakes of src/renderer/ipc: exit 0, 27 mutants red, `pnpm lint` exit 0 · mac - · 57c67b365a17c4cbf02bc7a0c0587b1f54aeee64
 - [ ] CI PR-а зелёный.
 
