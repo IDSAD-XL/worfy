@@ -663,7 +663,8 @@ function ServiceForm({ entry, project, labels, onClose, onAdded, onLate, call, s
           {problem}
         </p>
       )}
-      {signing === null ? null : <SignInLines id={signing} signIns={signIns} machine={null} onUseWindow={() => undefined} />}
+      {/* There before the sign-in too: its live region tells what changes in it. */}
+      <SignInLines id={signing ?? ''} signIns={signIns} machine={null} onUseWindow={() => undefined} />
       <div className="w-int-dialog__foot">
         {/* The sign-in has a Cancel of its own; closed, the window leaves it to the Integration's row. */}
         <Button onClick={onClose}>{signing === null ? 'Cancel' : 'Close'}</Button>

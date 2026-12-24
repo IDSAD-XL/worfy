@@ -260,14 +260,19 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     }
   }, [])
 
+  /** The questions for the tools of each Integration, counted: an older answer never replaces a newer one. */
+  const tests = useRef(new Map<string, number>())
   /** Asks the service for the tools of Integration `id` (Test, and the count of every enabled row). */
   const test = useCallback(
     async (id: string): Promise<void> => {
+      const number = (tests.current.get(id) ?? 0) + 1
+      tests.current.set(id, number)
       setTools((was) => ({ ...was, [id]: { state: 'checking' } }))
       const asked = Date.now()
       let result = await call('integrations.tools', { projectId: project.id, id })
       // The link stopped waiting before the check did: asked again, it joins the one under way there (IntegrationProxy.serviceToolsOf).
-      while (!result.ok && LINK_NO_ANSWER.test(result.error) && shown.current && Date.now() - asked < TOOLS_CHECK_MS) result = await call('integrations.tools', { projectId: project.id, id })
+      while (!result.ok && LINK_NO_ANSWER.test(result.error) && shown.current && tests.current.get(id) === number && Date.now() - asked < TOOLS_CHECK_MS) result = await call('integrations.tools', { projectId: project.id, id })
+      if (tests.current.get(id) !== number) return
       const answer: ToolsAnswer = result.ok
         ? { state: 'known', ...result.value }
         : { state: 'known', status: { state: 'error', message: integrationReason('integrations.tools', result.error) }, tools: null, hidden: [], unanswered: true }
@@ -289,7 +294,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
 
   /** The Machine is back: what the link cut short is read anew. */
   const reread = (): void => {
-    signIns.forgetProblems()
+    signIns.forgetLost()
     setTools({})
     reload()
   }
@@ -340,6 +345,12 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
       active = false
     }
   }, [call, project.id, remote, test, followSignIn, generation])
+
+  /** Integration `id` is not signed in: what the service said of its tools goes, and an answer still on its way with it. */
+  const dropTools = (id: string): void => {
+    tests.current.set(id, (tests.current.get(id) ?? 0) + 1)
+    setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
+  }
 
   /** A change of the Project's entry, shown when main took it. */
   const change = async (id: string, apply: () => Promise<IpcResult<{ project: ProjectIntegration }>>): Promise<void> => {
@@ -392,7 +403,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     if (now === undefined) return
     setStatuses((was) => ({ ...was, [id]: now.status }))
     noteKept(id, now.kept)
-    if (now.status.state === 'needs-sign-in') setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
+    if (now.status.state === 'needs-sign-in') dropTools(id)
     // Ended by another screen that chose another way: that one goes on.
     if (now.signingIn !== undefined && shown.current) followSignIn(id, now.signingIn)
   }
@@ -409,7 +420,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     if (!result.ok) return setProblem(result.error)
     setStatuses((was) => ({ ...was, [id]: result.value.status }))
     noteKept(id, false)
-    setTools((was) => Object.fromEntries(Object.entries(was).filter(([key]) => key !== id)))
+    dropTools(id)
   }
 
   const remove = async (id: string, confirmed: boolean): Promise<void> => {

@@ -26,9 +26,9 @@
 //   the transport's `fetch` has: there one refresh request per Integration goes out at a time, every other one gets
 //   a copy of its answer, and a refresh with a refresh token that is no longer the kept one — or while the kept access
 //   token was never refused — is answered with the kept tokens without asking the service. So a refresh token is
-//   never sent twice.
+//   never sent twice. A refresh the service answers after a new sign-in or a Sign out is over keeps and removes nothing.
 // - Sign out: the tokens revoked at the revocation endpoint when the service has one (RFC 7009), every `<id>:*` key
-//   removed, the partition's cookies and storage cleared.
+//   removed, the partition's cookies and storage cleared. A sign-in asked for meanwhile starts after it.
 // - the way to sign in of a catalogue row that does not say (signInWayOf; worfy-connector-catalogue ticket 02): asked of
 //   the server before Add, by the same discovery the sign-in runs, so OAuth is offered only where it can work; a server
 //   that answers `initialize` without a token needs no sign-in (ticket 06).
@@ -42,14 +42,14 @@ import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { catalogueEntry } from '../../../shared/integrations/catalogue'
 import type { Integration, IntegrationSecretPart, IntegrationSignIn } from '../../../shared/integrations/types'
-import type { SignInVia, SignInWay } from '../../../shared/ipc/integrations'
+import { SIGN_IN_REPLACED, type SignInVia, type SignInWay } from '../../../shared/ipc/integrations'
 import type { OAuthTransport } from '../proxy'
 import { integrationStore, type IntegrationSecrets } from '../store'
 import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
 export type { SignInVia, SignInWay }
 
-/** How long a sign-in waits for the person: the window or the system browser. */
+/** How long a sign-in may take, the time of the person in the window or the browser included. */
 export const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000
 /** How long Sign out waits for each request to the service. */
 const SIGN_OUT_TIMEOUT_MS = 15_000
@@ -96,7 +96,8 @@ export function redirectOutcome(url: string, id: string, state: string, port?: n
   if (parsed.searchParams.get('state') !== state) return null
   const code = parsed.searchParams.get('code')
   if (code !== null && code !== '') return { code }
-  return { error: parsed.searchParams.get('error_description') ?? parsed.searchParams.get('error') ?? 'the service sent no code' }
+  const error = parsed.searchParams.get('error')
+  return { error: parsed.searchParams.get('error_description') ?? (error === 'access_denied' ? 'the sign-in was cancelled or refused on its page' : error) ?? 'the service sent no code' }
 }
 
 /** How a sign-in ended, for the page the browser came back to: signed in, not completed, or ended in worfy. */
@@ -116,7 +117,6 @@ export interface WindowRequest {
   state: string
   partition: string
   title: string
-  timeoutMs: number
 }
 
 /** Opens the sign-in window; the app's is windowOpener(Electron). */
@@ -148,11 +148,12 @@ export interface WindowElectron {
 /**
  * The sign-in window: a BrowserWindow on the Integration's partition, with no preload and no Node. Every request of its
  * pages to a worfy redirect is cancelled, so none reaches 127.0.0.1; the one of this sign-in — its id and its state —
- * ends the wait with its code. Closing the window, or 10 minutes, ends the wait with an error. `prepare` lets main
- * fit the window into its walls (src/main/window.ts) before the first page loads.
+ * ends the wait with its code. Closing the window ends the wait with an error; the time limit is the sign-in's
+ * (IntegrationOAuth.run). `prepare` lets main fit the window into its walls (src/main/window.ts) before the first page
+ * loads.
  */
 export function windowOpener(electron: WindowElectron, prepare: (contents: unknown, partition: string) => void = () => undefined): OpenWindow {
-  return ({ authorizationUrl, id, state, partition, title, timeoutMs }) => {
+  return ({ authorizationUrl, id, state, partition, title }) => {
     const hooks = electron.session.fromPartition(partition).webRequest
     const win = new electron.BrowserWindow({
       width: 960,
@@ -172,11 +173,9 @@ export function windowOpener(electron: WindowElectron, prepare: (contents: unkno
     const end = (value: RedirectOutcome | Error | null): void => {
       if (ended) return
       ended = true
-      clearTimeout(timer)
       hooks.onBeforeRequest(null)
       if (value !== null) settle?.(value)
     }
-    const timer = setTimeout(() => end(new Error('The sign-in did not finish in 10 minutes.')), timeoutMs)
     hooks.onBeforeRequest((details, callback) => {
       if (!isSignInRedirect(details.url)) return callback({})
       callback({ cancel: true })
@@ -241,9 +240,9 @@ function showPage(response: ServerResponse, page: keyof typeof PAGES): void {
  * Listens on 127.0.0.1 for the redirect of Integration `id`'s sign-in with `state` (RFC 8252), on `port` when it is free
  * and on a random port otherwise. The first GET that is that redirect ends the wait and the listener; any other request,
  * a second answer among them, gets 404. The page waits for close(), which knows how the sign-in ended; a refusal of the
- * service gets its page at once. After `timeoutMs` the wait ends with an error and the listener closes.
+ * service gets its page at once. The time limit is the sign-in's (IntegrationOAuth.run), which closes the listener.
  */
-export async function listenLoopback(request: { id: string; state: string; timeoutMs: number; port?: number }): Promise<LoopbackWait> {
+export async function listenLoopback(request: { id: string; state: string; port?: number }): Promise<LoopbackWait> {
   let settle: ((outcome: RedirectOutcome | Error) => void) | null = null
   const outcome = new Promise<RedirectOutcome>((resolve, reject) => {
     settle = (value) => (value instanceof Error ? reject(value) : resolve(value))
@@ -268,7 +267,6 @@ export async function listenLoopback(request: { id: string; state: string; timeo
   const end = (value: RedirectOutcome | Error): void => {
     if (!open) return
     open = false
-    clearTimeout(timer)
     server.close()
     server.closeIdleConnections()
     settle?.(value)
@@ -285,8 +283,6 @@ export async function listenLoopback(request: { id: string; state: string; timeo
   if (request.port === undefined) await listen(0)
   else await listen(request.port).catch(() => listen(0))
   port = (server.address() as AddressInfo).port
-  // Declared after the listen: no request comes before this line runs.
-  const timer = setTimeout(() => end(new Error('The sign-in did not finish in 10 minutes.')), request.timeoutMs)
   return {
     redirectUrl: redirectUrlOf(request.id, port),
     outcome,
@@ -369,13 +365,15 @@ function clientMetadataOf(id: string, scope: string | undefined, redirectUrl: st
  * to `redirect`. Without it — the proxy's: it never registers a client and never redirects, so a sign-in it would need
  * ends as UnauthorizedError. `save` keeps the client and the tokens given, together. A sign-in that has `ended` keeps
  * nothing more: what the service answers to it after that throws. `newClient` — the kept client is not registered with the
- * address this sign-in comes back to, so it registers another.
+ * address this sign-in comes back to, so it registers another. `overtaken` — for the proxy's: whether the kept tokens are
+ * no longer those its last refresh began with, so a refusal of that refresh is not theirs.
  */
 function providerOf(
   store: TokenStore,
   id: string,
   save: (secrets: IntegrationSecrets) => void,
-  signIn?: { redirectUrl: string; state: string; scope: string | undefined; redirect: (url: URL) => void; ended: AbortSignal; newClient: boolean },
+  signIn?: { redirectUrl: string; state: string; scope: string | undefined; redirect: (url: URL) => void; ended: AbortSignal; newClient: boolean; secret: (value: string) => void },
+  overtaken: () => boolean = () => false,
 ): OAuthClientProvider {
   let verifier: string | undefined
   /** The client a sign-in registered while it may not use the kept one: earlier tokens are the kept client's, so it is saved only with the new ones. */
@@ -425,7 +423,9 @@ function providerOf(
       signIn?.redirect(url)
     },
     saveCodeVerifier: (value) => {
-      if (signIn !== undefined) verifier = value
+      if (signIn === undefined) return
+      verifier = value
+      signIn.secret(value)
     },
     codeVerifier: () => {
       if (verifier === undefined) throw new Error('no sign-in is running')
@@ -433,6 +433,7 @@ function providerOf(
     },
     invalidateCredentials: (scope) => {
       signIn?.ended.throwIfAborted()
+      if (overtaken()) return
       if (scope === 'verifier') verifier = undefined
       else if (scope === 'discovery') return
       else if (scope === 'tokens') {
@@ -458,13 +459,13 @@ interface Captured {
 
 const replay = (answer: Captured): Response => new Response(answer.body, { status: answer.status, headers: answer.headers })
 
-/** Whether a token endpoint's answer carries an access token: a 200 with an HTML page or an empty body does not. */
-function carriesAccessToken(body: string): boolean {
+/** The access token a token endpoint's answer carries; null for none: a 200 with an HTML page or an empty body. */
+function accessTokenIn(body: string): string | null {
   try {
-    const parsed = JSON.parse(body) as { access_token?: unknown } | null
-    return typeof parsed?.access_token === 'string' && parsed.access_token !== ''
+    const token = (JSON.parse(body) as { access_token?: unknown } | null)?.access_token
+    return typeof token === 'string' && token !== '' ? token : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -485,7 +486,7 @@ const REFUSALS = ['invalid_grant', 'invalid_client', 'unauthorized_client']
  * 403 page of a proxy or a VPN, a 2xx with no access token — or null for tokens and for a refusal (REFUSALS).
  */
 function refreshTrouble({ status, body }: Captured): string | null {
-  if (status >= 200 && status < 300) return carriesAccessToken(body) ? null : 'the service answered without a token'
+  if (status >= 200 && status < 300) return accessTokenIn(body) !== null ? null : 'the service answered without a token'
   let error: unknown
   try {
     error = (JSON.parse(body) as { error?: unknown } | null)?.error
@@ -545,9 +546,9 @@ interface LockState {
   /**
    * The last refresh that went to the service: its refresh token, its answer, and whether that answer is still on its
    * way into the store (`pending`: from the request until the tokens it gave are saved, or it failed). Dropped when it
-   * failed for no reason of the token's (refreshFailed).
+   * failed for no reason of the token's (refreshFailed). `gave` — the access token of its answer.
    */
-  last: { from: string; answer: Promise<Captured>; pending: boolean } | null
+  last: { from: string; answer: Promise<Captured>; pending: boolean; gave: string | null } | null
 }
 
 // ── the way to sign in of a row that does not say ────────────────────────────
@@ -636,7 +637,7 @@ export interface IntegrationOAuthOptions {
   clearPartition?: (partition: string) => Promise<void>
   /** The scopes to ask for; the catalogue's by default — none, the service's metadata decides. */
   scopes?: (integration: Integration) => readonly string[]
-  /** How long a sign-in waits for the person; SIGN_IN_TIMEOUT_MS by default. */
+  /** How long a whole sign-in may take; SIGN_IN_TIMEOUT_MS by default. */
   timeoutMs?: number
   now?: () => Date
 }
@@ -693,7 +694,7 @@ function signInPage(url: URL): string {
 /** Why a sign-in in the browser that the service would not send back to this computer did not start (RFC 7591 3.2.2). */
 export const ADDRESS_REFUSED = 'the service does not accept the address your browser would come back to on this computer. Use a worfy window.'
 const CANCELLED = 'The sign-in was cancelled.'
-const REPLACED = 'The sign-in was ended: another way to sign in was chosen.'
+const OUT_OF_TIME = 'The sign-in did not finish in 10 minutes.'
 
 /** A sign-in that goes on. */
 interface Attempt {
@@ -716,6 +717,8 @@ export class IntegrationOAuth {
   private readonly running = new Map<string, Attempt>()
   /** How the last sign-in of an Integration ended, for a screen that asks after its end (follow). */
   private readonly ended = new Map<string, Promise<IntegrationSignIn>>()
+  /** The Sign outs that go on: a sign-in asked for meanwhile waits, or Sign out would erase it. */
+  private readonly signingOut = new Map<string, Promise<unknown>>()
 
   constructor(private readonly options: IntegrationOAuthOptions = {}) {}
 
@@ -772,26 +775,36 @@ export class IntegrationOAuth {
       const last = state.last
       // The refresh of this token on its way, or done and its access token not refused since: its answer. A service that
       // does not rotate the refresh token gets a new refresh with it once the access token it gave was refused.
-      if (last?.from === spent && (last.pending || kept.access === undefined || !state.refused.has(kept.access))) return replay(await last.answer)
+      if (last?.from === spent && (last.pending || kept.access === undefined || !state.refused.has(kept.access))) return this.refreshAnswer(id, spent, await last.answer)
       if (kept.refresh !== spent) {
         // Spent by a refresh before this one, or signed out since: never sent again.
         return kept.access === undefined ? jsonAnswer(400, { error: 'invalid_grant', error_description: 'signed out' }) : this.keptAnswer(kept)
       }
       if (kept.access !== undefined && !state.refused.has(kept.access)) return this.keptAnswer(kept)
       const answer = sendRefresh(() => base(input, init))
-      const current = { from: spent, answer, pending: true }
+      const current: NonNullable<LockState['last']> = { from: spent, answer, pending: true, gave: null }
       state.last = current
       try {
         const captured = await answer
+        current.gave = accessTokenIn(captured.body)
         // A refusal (invalid_grant) stays the answer to this token.
         if (captured.status >= 300) current.pending = false
-        return replay(captured)
+        return this.refreshAnswer(id, spent, captured)
       } catch (error) {
         // A failure of the service: a later refresh tries again.
         if (state.last === current) state.last = null
         throw error
       }
     }
+  }
+
+  /**
+   * The answer to a refresh with `spent`: the service's, but a refusal of a token that is no longer the kept one is
+   * answered with the kept tokens: a sign-in ended meanwhile, and the package would throw it away.
+   */
+  private refreshAnswer(id: string, spent: string, captured: Captured): Response {
+    const kept = keptOf(this.store, id)
+    return captured.status >= 300 && kept.access !== undefined && kept.refresh !== spent ? this.keptAnswer(kept) : replay(captured)
   }
 
   /** The kept tokens as a token endpoint's answer, for a refresh that needs none. */
@@ -823,12 +836,24 @@ export class IntegrationOAuth {
   transport(integration: Integration): OAuthTransport | undefined {
     if (integration.auth !== 'oauth' || integration.transport.kind !== 'http') return undefined
     if (keptOf(this.store, integration.id).access === undefined) throw new MissingSecretError('access')
-    const save = (secrets: IntegrationSecrets): void => {
-      // The service has ended the refresh token before this one: tokens the disk refuses are used from memory.
-      this.store.replaceOrHoldSecrets(integration.id, secrets)
-      this.saved(integration.id)
+    const { id } = integration
+    /**
+     * Whether `access` is what the last refresh gave for the refresh token still kept. A sign-in or a Sign out that ended
+     * while the service answered the refresh has the last word: the tokens of the sign-in before it must not come back,
+     * least of all with the client of the new one.
+     */
+    const ofKept = (access: string | undefined): boolean => {
+      const { last } = this.lock(id)
+      return last !== null && access !== undefined && last.gave === access && last.from === keptOf(this.store, id).refresh
     }
-    return { authProvider: providerOf(this.store, integration.id, save), fetch: this.fetchOf(integration.id) }
+    const save = (secrets: IntegrationSecrets): void => {
+      if (secrets.access !== keptOf(this.store, id).access && !ofKept(secrets.access)) return
+      // The service has ended the refresh token before this one: tokens the disk refuses are used from memory.
+      this.store.replaceOrHoldSecrets(id, secrets)
+      this.saved(id)
+    }
+    const overtaken = (): boolean => this.lock(id).last?.from !== keptOf(this.store, id).refresh
+    return { authProvider: providerOf(this.store, id, save, undefined, overtaken), fetch: this.fetchOf(id) }
   }
 
   /**
@@ -867,13 +892,15 @@ export class IntegrationOAuth {
     const integration = this.integration(id)
     const before = this.running.get(id)
     if (before !== undefined && before.via === request.via) {
-      // A browser that does not open now does not end the sign-in in the page opened before.
-      await before.openAgain?.().catch(() => undefined)
+      // A browser that does not open now does not end the sign-in in the page opened before, and one that hangs does not
+      // hold its answer.
+      void before.openAgain?.().catch(() => undefined)
       return before.outcome
     }
-    before?.end(REPLACED)
+    before?.end(SIGN_IN_REPLACED)
     const control = new AbortController()
     let kept = false
+    const aborted = new Promise<void>((resolve) => control.signal.addEventListener('abort', () => resolve(), { once: true }))
     const attempt: Attempt = {
       via: request.via,
       end: (reason) => {
@@ -882,6 +909,7 @@ export class IntegrationOAuth {
       openAgain: null,
       // The one before is closed whole first: its clean-up must not touch the client this one registers.
       outcome: Promise.resolve(before?.outcome.catch(() => undefined))
+        .then(() => Promise.race([this.signingOut.get(id), aborted]))
         .then(() => this.run(integration, attempt, control.signal, () => (kept = true)))
         .finally(() => {
           if (this.running.get(id) === attempt) this.running.delete(id)
@@ -921,10 +949,16 @@ export class IntegrationOAuth {
     return true
   }
 
-  /** The sign-in itself, for signIn(): `signal` ends it, and `onKept` is told the moment its tokens are kept. */
+  /**
+   * The sign-in itself, for signIn(): `signal` ends it, and `onKept` is told the moment its tokens are kept. Its time limit
+   * covers all of it: the service's discovery, the browser that opens, the person, and the exchange of the code.
+   */
   private async run(integration: Integration & { transport: { kind: 'http'; url: string } }, attempt: Attempt, signal: AbortSignal, onKept: () => void): Promise<IntegrationSignIn> {
     const id = integration.id
-    const timeoutMs = this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS
+    const timer = setTimeout(() => attempt.end(OUT_OF_TIME), this.options.timeoutMs ?? SIGN_IN_TIMEOUT_MS)
+    /** What no message may carry, though a service may quote the request in its answer: the state, the verifier, the code. */
+    const secrets: string[] = []
+    const scrub = (text: string): string => scrubServiceText(text, [...secrets, ...secrets.map(encodeURIComponent)])
     const stopped = new Promise<never>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason as Error))
     })
@@ -938,19 +972,20 @@ export class IntegrationOAuth {
       signal.throwIfAborted()
       const { auth } = await authSdk()
       const state = randomBytes(16).toString('base64url')
+      secrets.push(state)
       const scopes = (this.options.scopes ?? ((each: Integration) => catalogueEntry(each.service)?.scopes ?? []))(integration)
       const scope = scopes.length === 0 ? undefined : scopes.join(' ')
       const { client } = keptOf(this.store, id)
       const port = registeredPort(client, id)
-      const loopback = attempt.via === 'browser' ? await (this.options.listen ?? listenLoopback)({ id, state, timeoutMs, ...(port === undefined ? {} : { port }) }) : null
+      const loopback = attempt.via === 'browser' ? await (this.options.listen ?? listenLoopback)({ id, state, ...(port === undefined ? {} : { port }) }) : null
       wait = loopback
       signal.throwIfAborted()
       const redirectUrl = loopback?.redirectUrl ?? redirectUrlOf(id)
       let authorizationUrl: URL | null = null
-      const save = (secrets: IntegrationSecrets): void => {
+      const save = (tokens: IntegrationSecrets): void => {
         signal.throwIfAborted()
         const made: IntegrationSignIn = { account: null, site: null, at: (this.options.now ?? (() => new Date()))().toISOString() }
-        this.keepSignIn(id, made, secrets)
+        this.keepSignIn(id, made, tokens)
         signIn = made
         onKept()
       }
@@ -963,6 +998,7 @@ export class IntegrationOAuth {
         },
         ended: signal,
         newClient: registeredByWorfy(client, id) && (client as { redirect_uris: string[] }).redirect_uris.includes(redirectUrl) === false,
+        secret: (value) => void secrets.push(value),
       })
       const serverUrl = integration.transport.url
       const base = this.fetchOf(id)
@@ -989,7 +1025,7 @@ export class IntegrationOAuth {
         await unlessEnded(open())
         attempt.openAgain = open
       } else {
-        current = (this.options.openWindow ?? appWindow)({ authorizationUrl: url, id, state, partition: partitionOf(id), title: `Sign in — ${integration.label}`, timeoutMs })
+        current = (this.options.openWindow ?? appWindow)({ authorizationUrl: url, id, state, partition: partitionOf(id), title: `Sign in — ${integration.label}` })
         wait = current
       }
       const outcome = await unlessEnded(current.outcome).catch((error: unknown) => {
@@ -1005,20 +1041,39 @@ export class IntegrationOAuth {
         throw error
       })
       attempt.openAgain = null
-      if ('error' in outcome) throw new Error(`${integration.label}: the service did not sign you in: ${scrubServiceText(outcome.error, [])}`)
+      if ('error' in outcome) throw new Error(`${integration.label}: the service did not sign you in: ${scrub(outcome.error)}`)
+      secrets.push(outcome.code)
       await unlessEnded(auth(provider, { serverUrl, fetchFn, authorizationCode: outcome.code, ...(scope === undefined ? {} : { scope }) }))
       const kept = signIn as IntegrationSignIn | null
       if (kept === null) throw new Error(`${integration.label}: the service gave no tokens`)
       if (loopback !== null) void (this.options.toFront ?? appToFront)().catch(() => undefined)
       return kept
     } catch (error) {
-      if (addressRefused && !signal.aborted) throw new Error(`${integration.label}: ${ADDRESS_REFUSED}`, { cause: error })
-      // The package's errors may quote an answer of the service; the tokens are never in them, the verifier stays here.
+      // Without the error as its `cause`, which the log of the channels would print whole (src/main/ipc/index.ts): the
+      // package's errors quote the service's answer, and that may quote the request.
       const message = error instanceof Error ? error.message : String(error)
-      throw new Error(message.startsWith(integration.label) ? message : `${integration.label}: ${scrubServiceText(message, [])}`, { cause: error })
+      throw this.failed(integration, addressRefused && !signal.aborted ? ADDRESS_REFUSED : scrub(message))
     } finally {
+      clearTimeout(timer)
       attempt.openAgain = null
       wait?.close(signIn !== null ? 'signed-in' : signal.aborted ? 'ended' : 'failed')
+    }
+  }
+
+  /** The error of a sign-in that ended with `reason`, under its Integration's label. */
+  private failed(integration: Integration, reason: string): Error {
+    return new Error(reason.startsWith(`${integration.label}: `) ? reason : `${integration.label}: ${reason}`)
+  }
+
+  /** Signs Integration `id` out (signOutNow); a sign-in asked for meanwhile starts after it. */
+  async signOut(id: string): Promise<{ revoked: boolean }> {
+    const work = this.signOutNow(id)
+    const over = work.catch(() => undefined)
+    this.signingOut.set(id, over)
+    try {
+      return await work
+    } finally {
+      if (this.signingOut.get(id) === over) this.signingOut.delete(id)
     }
   }
 
@@ -1028,7 +1083,7 @@ export class IntegrationOAuth {
    * sign-in forgotten, and the cookies and storage of its partition cleared. Answers whether the service took the
    * revocation.
    */
-  async signOut(id: string): Promise<{ revoked: boolean }> {
+  private async signOutNow(id: string): Promise<{ revoked: boolean }> {
     const integration = this.integration(id)
     // A sign-in that goes on would sign it in again once the person finishes.
     await this.cancel(id)

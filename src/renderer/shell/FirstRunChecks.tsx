@@ -22,6 +22,7 @@ import { checkState, type Check, type CheckGroup, type CheckStatus, type FirstRu
 import { applyLayoutOp } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
 import MigrationForm from '../harness/MigrationForm'
+import { useSignIns } from '../integrations/sign-in'
 import { invoke, invokeOn } from '../ipc'
 import { LinkMachineDialog } from '../machines/LinkMachineDialog'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
@@ -440,6 +441,9 @@ export interface FirstRunChecksProps {
   children: (parts: FirstRunChecksParts) => ReactNode
 }
 
+/** The channels of this Machine, whichever Machine the window shows: the Integrations of the rows are its own. */
+const here: typeof invoke = (channel, ...args) => invokeOn(null, channel, ...args)
+
 /** The checks and their actions; `children` lays the parts out. */
 export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children }: FirstRunChecksProps) {
   const report = useFirstRun((state) => state.report)
@@ -449,7 +453,9 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
   const pressedRow = useAction((state) => state.row)
   const since = useAction((state) => state.since)
   const project = activeProject(useProjects())
-  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
+  /** `integration` — the message is of the sign-in of that Integration. */
+  const [message, setMessage] = useState<{ error: boolean; text: string; integration?: string } | null>(null)
+  const signIns = useSignIns(here)
   const [migrating, setMigrating] = useState(false)
   const [linking, setLinking] = useState(false)
   const shown = useRef(false)
@@ -473,6 +479,15 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
   useEffect(() => {
     if (checkOnShow && report === null && !checking && failure === null && running === null) void checkAgain()
   }, [checkOnShow, report, checking, failure, running])
+
+  // Signed in by now, on whatever screen: no row offers its Sign in any more, so why an earlier one failed is over.
+  const [seen, setSeen] = useState(report)
+  if (report !== seen) {
+    setSeen(report)
+    const failedOne = message?.error === true ? message.integration : undefined
+    const offered = report?.checks.some((check) => check.actions.some((each) => each.id === 'integration-sign-in' && each.integration === failedOne)) ?? true
+    if (failedOne !== undefined && !offered) setMessage(null)
+  }
 
   const act = async (action: FirstRunAction, check: Check): Promise<void> => {
     const row = rowKey(check)
@@ -542,9 +557,9 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       const integration = check.actions.find((each) => each.id === 'integration-sign-in')?.integration
       const target = check.project
       if (integration === undefined || target === undefined) return
-      setMessage({ error: false, text: 'Finish signing in in your browser. To cancel or to use a worfy window: Settings → Integrations' })
-      const result = await invokeOn(null, 'integrations.signIn', { projectId: target.id, id: integration, via: 'browser' })
-      if (!result.ok) setMessage({ error: true, text: failureReason('integrations.signIn', result.error) })
+      setMessage({ error: false, text: 'Finish signing in in your browser. To cancel or to use a worfy window: Settings → Integrations', integration })
+      const outcome = await signIns.signIn(target.id, integration, 'browser')
+      if (outcome.state === 'failed') setMessage({ error: true, text: outcome.reason, integration })
       else {
         setMessage(null)
         void checkAgain()
@@ -630,6 +645,8 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
   const summary = checking || report === null ? '' : failed + warned + unchecked === 0 ? 'Everything is ready' : counts.filter(Boolean).join(' · ')
   const locked = running !== null || checking
   const isError = message?.error || failure !== null
+  // Another screen chose the worfy window for the sign-in started here: this one follows it (integrations/sign-in.ts).
+  const inWindow = message?.integration !== undefined && signIns.running[message.integration] === 'window'
 
   const form = migrating ? (
     <MigrationForm
@@ -673,7 +690,7 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
         }),
         message: (
           <span style={isError ? styles.error : styles.message} role={isError ? 'alert' : undefined}>
-            {message?.text ?? failure ?? ''}
+            {inWindow ? 'Finish signing in in the worfy window. To cancel: Settings → Integrations' : (message?.text ?? failure ?? '')}
           </span>
         ),
         checkAgain: (

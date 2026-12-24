@@ -96,6 +96,9 @@ const keptField = z.boolean().optional()
 export const signInViaSchema = z.enum(['window', 'browser'])
 export type SignInVia = z.infer<typeof signInViaSchema>
 
+/** Why a sign-in ended when another screen asked for the other way: that one goes on, and a screen follows it. */
+export const SIGN_IN_REPLACED = 'The sign-in was ended: another way to sign in was chosen.'
+
 /**
  * How long a check of the tools may take: a connection's `initialize` and its `tools/list`, 60 seconds each, the default
  * limit of the MCP SDK. A screen that asks over the link, which waits less, asks again until then (worfy-polish ticket 376).

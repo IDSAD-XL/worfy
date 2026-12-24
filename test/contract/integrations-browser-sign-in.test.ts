@@ -8,8 +8,9 @@ import { rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ADDRESS_REFUSED, IntegrationOAuth, listenLoopback, type IntegrationOAuthOptions, type LoopbackWait, type RedirectOutcome, type WindowRequest } from '../../src/main/integrations/auth/oauth'
+import { ADDRESS_REFUSED, IntegrationOAuth, listenLoopback, SIGN_IN_TIMEOUT_MS, type IntegrationOAuthOptions, type LoopbackWait, type RedirectOutcome, type WindowRequest } from '../../src/main/integrations/auth/oauth'
 import { INTEGRATION_SECRETS_FILE, IntegrationStore } from '../../src/main/integrations/store'
 import { startOAuthStub, type OAuthStub, type OAuthStubOptions } from '../fixtures/integrations/oauth-stub'
 
@@ -160,7 +161,7 @@ describe('a sign-in in the default browser', () => {
     await signInWhole(id)
     const before = { signIn: store.get(id)?.signIn, secrets: secrets() }
     const done = oauth.signIn(id, { via: 'browser' })
-    const refused = expect(done).rejects.toThrow('Acme: the service did not sign you in: access_denied')
+    const refused = expect(done).rejects.toThrow('Acme: the service did not sign you in: the sign-in was cancelled or refused on its page')
     const { searchParams } = new URL(await page(2))
     const shown = await comeBack(`${searchParams.get('redirect_uri')}?error=access_denied&state=${searchParams.get('state')}`)
     expect(shown.html).toContain('cancelled or refused on the page of the service')
@@ -194,16 +195,17 @@ describe('a sign-in in the default browser', () => {
     expect(stub.tokenRequests).toHaveLength(1)
   })
 
-  it('does not open a page the service names that is not https://', async () => {
+  it.each(['http://signin.example.test/authorize', 'file:///etc/hosts', 'ms-settings:privacy'])('does not open a page the service names that is not https://: %s', async (address) => {
     const id = add()
     const plain: typeof fetch = async (input, init) => {
       const answer = await fetch(input, init)
       if (!String(input).includes('oauth-authorization-server')) return answer
-      return Response.json({ ...((await answer.json()) as object), authorization_endpoint: 'http://signin.example.test/authorize' })
+      return Response.json({ ...((await answer.json()) as object), authorization_endpoint: address })
     }
     oauth = make({ fetch: plain })
-    await expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow(/not https:\/\//u)
-    await expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow(/not https:\/\//u)
+    // The package refuses some of them itself, before signInPage does.
+    await expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow(/^Acme: /u)
+    await expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow(/^Acme: /u)
     expect(opened).toEqual([])
     expect(windows).toEqual([])
     expect(listeners[0]!.listening()).toBe(false)
@@ -214,8 +216,64 @@ describe('a sign-in in the default browser', () => {
     browserError = new Error('no application for https://service.example.test/?state=secret-state')
     const failed = oauth.signIn(id, { via: 'browser' })
     await expect(failed).rejects.toThrow(/^Acme: your browser did not open\. Use a worfy window\.$/u)
+    // What the log of the channels prints of the error (src/main/ipc/index.ts), its causes included.
+    expect(inspect(await failed.catch((error: unknown) => error), { depth: 10 })).not.toContain('secret-state')
     expect(listeners[0]!.listening()).toBe(false)
     expect(oauth.signingIn(id)).toBeNull()
+  })
+
+  it('a service that quotes the request in its refusal: neither the code nor the verifier nor the state is in the error or the log', async () => {
+    const id = add()
+    let sent = ''
+    oauth = make({
+      fetch: async (input, init) => {
+        if (!String(input).endsWith('/token')) return fetch(input, init)
+        sent = String(init?.body)
+        return Response.json({ error: 'invalid_request', error_description: `cannot take ${sent} (${[...new URLSearchParams(sent).values()].join(' ')})` }, { status: 400 })
+      },
+    })
+    const failed = oauth.signIn(id, { via: 'browser' }).catch((error: unknown) => error)
+    const url = await page()
+    await comeBack(await approve(url))
+    const text = `${inspect(await failed, { depth: 10 })}${logged.join('')}`
+    expect(text).toContain('Acme: ')
+    expect(text).toContain('cannot take')
+    const form = new URLSearchParams(sent)
+    for (const value of [form.get('code')!, form.get('code_verifier')!, new URL(url).searchParams.get('state')!]) {
+      expect(value.length).toBeGreaterThan(10)
+      expect(text).not.toContain(value)
+      expect(text).not.toContain(new URLSearchParams([['v', value]]).toString().slice(2))
+    }
+  })
+
+  it.each([
+    ['the browser does not answer worfy', { openExternal: () => new Promise<void>(() => undefined) }],
+    ['the service does not answer the exchange of the code', { fetch: ((input, init) => (String(input).endsWith('/token') ? new Promise(() => undefined) : fetch(input, init))) as typeof fetch }],
+  ])('its time limit covers the whole of it: %s', async (name, stalled) => {
+    const id = add()
+    oauth = make({ ...stalled, timeoutMs: 400 })
+    const ended = expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow('Acme: The sign-in did not finish in 10 minutes.')
+    if (!name.includes('browser')) void page().then(approve).then(comeBack)
+    await ended
+    expect(listeners[0]!.listening()).toBe(false)
+    expect(oauth.signingIn(id)).toBeNull()
+  })
+
+  it('has 10 minutes', async () => {
+    const id = add()
+    oauth = make({ fetch: () => new Promise(() => undefined) })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const ended = expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow('did not finish in 10 minutes')
+      expect(SIGN_IN_TIMEOUT_MS).toBe(10 * 60 * 1000)
+      await vi.advanceTimersByTimeAsync(SIGN_IN_TIMEOUT_MS - 1)
+      expect(oauth.signingIn(id)).toBe('window')
+      await vi.advanceTimersByTimeAsync(1)
+      await ended
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ends at its time limit: the listener closes, and the sign-in says so', async () => {
@@ -323,6 +381,65 @@ describe('what ends a sign-in that goes on', () => {
     expect(secrets()).toEqual({})
   })
 
+  it('Cancel that comes after the tokens were kept ends nothing: the person is signed in', async () => {
+    const id = add()
+    const keep = store.replaceSecrets.bind(store)
+    let cancelled: Promise<boolean> | undefined
+    vi.spyOn(store, 'replaceSecrets').mockImplementation((...args) => {
+      keep(...args)
+      queueMicrotask(() => (cancelled = oauth.cancel(id)))
+    })
+    const shown = await signInWhole(id)
+    expect(cancelled).toBeDefined()
+    await cancelled
+    expect(shown.html).toContain('You can close this tab')
+    expect(store.get(id)?.signIn).not.toBeNull()
+    expect(secrets()[`${id}:access`]).toMatch(/^at-/u)
+  })
+
+  it('a sign-in asked for while Sign out waits for the service begins after it, and is not erased', async () => {
+    const id = add()
+    await signInWhole(id)
+    let release = (): void => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let revoking = (): void => undefined
+    const reached = new Promise<void>((resolve) => (revoking = resolve))
+    oauth = make({
+      fetch: async (input, init) => {
+        if (String(input).includes('revo')) {
+          revoking()
+          await held
+        }
+        return fetch(input, init)
+      },
+    })
+    const out = oauth.signOut(id)
+    await reached
+    const done = oauth.signIn(id, { via: 'browser' })
+    // Time enough to open the page, were it not waiting.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(opened).toHaveLength(1)
+    release()
+    await out
+    expect(secrets()).toEqual({})
+    await page(2).then(approve).then(comeBack)
+    await done
+    expect(store.get(id)?.signIn).not.toBeNull()
+    expect(secrets()[`${id}:access`]).toMatch(/^at-/u)
+  })
+
+  it('Sign out ends a sign-in that still waits for the one before it to close', async () => {
+    const id = add()
+    const first = expect(oauth.signIn(id, { via: 'browser' })).rejects.toThrow('another way to sign in was chosen')
+    await page()
+    const second = expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow('The sign-in was cancelled.')
+    await oauth.signOut(id)
+    await first
+    await second
+    expect(windows).toEqual([])
+    await expect(oauth.follow(id)).rejects.toThrow('Acme: no sign-in is open.')
+  })
+
   it('of one Integration does not touch the sign-in of another', async () => {
     const [a, b] = [add('A'), add('B')]
     const first = expect(oauth.signIn(a, { via: 'browser' })).rejects.toThrow('A: The sign-in was cancelled.')
@@ -375,6 +492,20 @@ describe('asked again while it goes on', () => {
     expect(await oauth.openAgain(id)).toBe(false)
     expect(opened).toHaveLength(2)
   })
+
+  it('«Open again» while the code is exchanged opens nothing: the page has done its part', async () => {
+    const id = add()
+    let again: boolean | undefined
+    oauth = make({
+      fetch: async (input, init) => {
+        if (String(input).endsWith('/token')) again = await oauth.openAgain(id)
+        return fetch(input, init)
+      },
+    })
+    await signInWhole(id)
+    expect(again).toBe(false)
+    expect(opened).toHaveLength(1)
+  })
 })
 
 describe('the address the browser comes back to', () => {
@@ -406,6 +537,20 @@ describe('the address the browser comes back to', () => {
     expect(stub.registrations).toHaveLength(3)
     expect(client()).toBe('client-3')
     await new Promise((resolve) => taken.close(resolve))
+  })
+
+  it('a window`s client kept without tokens is replaced too', async () => {
+    await startStub({ loopback: 'exact' })
+    const id = add()
+    const refused = expect(oauth.signIn(id, { via: 'window' })).rejects.toThrow('did not sign you in')
+    await vi.waitFor(() => expect(windows).toHaveLength(1))
+    windows[0]!.settle({ error: 'not now' })
+    await refused
+    expect(Object.keys(secrets())).toEqual([`${id}:client`])
+    await signInWhole(id)
+    expect(stub.registrations).toHaveLength(2)
+    expect((JSON.parse(secrets()[`${id}:client`]!) as { client_id: string }).client_id).toBe('client-2')
+    expect(secrets()[`${id}:access`]).toMatch(/^at-/u)
   })
 
   it('another client not finished with leaves the kept one and its tokens as they were', async () => {

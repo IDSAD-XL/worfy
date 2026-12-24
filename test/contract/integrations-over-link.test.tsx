@@ -113,12 +113,18 @@ it('a sign-in longer than the link waits: the row names the Machine and waits, o
   await until(() => expect(within(row()).getByTestId('integration-cost').textContent).toContain('2 tools'))
 })
 
-it('refused there: the row says why, and is as before', async () => {
+it('refused there: the row says why, and is as before; the reason outlives a break of the link', async () => {
   await openSection()
   await signInPastTheLink()
   await machines.refuse()
   await until(() => expect(row().dataset.status).toBe('needs-sign-in'))
-  expect(within(row()).getByRole('alert').textContent).toBe('Jira: the service did not sign you in: access_denied')
+  expect(within(row()).getByRole('alert').textContent).toBe('Jira: the service did not sign you in: the sign-in was cancelled or refused on its page')
+  // The link drops and comes back: why the sign-in was refused is as true as before.
+  await machines.dropLink()
+  await machines.restoreLink()
+  const read = count('integrations.status')
+  await until(() => expect(count('integrations.status')).toBeGreaterThanOrEqual(read))
+  expect(within(row()).getByRole('alert').textContent).toContain('cancelled or refused on its page')
 })
 
 it('cancelled on that Machine: the row says so; cancelled here: it needs no reason', async () => {

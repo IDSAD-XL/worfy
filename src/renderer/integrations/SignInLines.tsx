@@ -1,7 +1,7 @@
 // The lines of a sign-in with OAuth under the head of its row (worfy-polish ticket 364): where to finish the one that
 // goes on, with Open again, Use a worfy window and Cancel, or why it failed. The same in a Project's Integrations, in
 // Settings → Integrations, in Add integration and in the popover of the chip «MCP n/m»; the sign-in itself is sign-in.ts.
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { SignInVia } from '../../shared/ipc/integrations'
 import { Button } from '../theme/Button'
 import type { SignIns } from './sign-in'
@@ -25,53 +25,66 @@ export interface SignInLinesProps {
   reason?: boolean
 }
 
-/** The lines of a sign-in under the head of its row: where to finish it with its three buttons, or why it failed. */
+/**
+ * The lines of a sign-in under the head of its row: where to finish it with its three buttons, or why it failed. The box
+ * and its live region stand there at all times, empty and out of the layout while there is nothing to say: a screen reader
+ * tells only what changes in a region it knows already.
+ */
 export function SignInLines({ id, signIns, machine, disabled = false, onUseWindow, reason = true }: SignInLinesProps): ReactNode {
   const via = signIns.running[id]
   const problem = signIns.problems[id]
-  const why =
-    problem === undefined || !reason ? null : (
-      <span role="alert" className="w-signing__problem" data-testid="integration-sign-in-problem">
-        {problem.reason}
-      </span>
-    )
-  if (via === undefined) {
-    if (problem === undefined || (why === null && problem.via === 'window')) return null
-    return (
-      <div className="w-signing" data-testid="integration-sign-in-failed">
-        {why}
-        {problem.via === 'browser' ? (
-          <span className="w-signing__acts">
-            <Button disabled={disabled} onClick={onUseWindow} data-testid="integration-use-window">
-              Use a worfy window
-            </Button>
-          </span>
-        ) : null}
-      </div>
-    )
-  }
+  const why = problem === undefined || !reason ? null : problem.reason
+  const failed = via === undefined && problem !== undefined && (why !== null || problem.via === 'browser')
+  const state = via ?? (failed ? 'failed' : 'idle')
+
+  // The button that had the focus goes away with its lines, or with the row's own Sign in: the focus then falls to the
+  // page. It moves to this box instead, so Tab goes on from here. The focus of a person who is elsewhere stays there.
+  const box = useRef<HTMLDivElement>(null)
+  const inside = useRef(false)
+  const { own } = signIns
+  useLayoutEffect(() => {
+    if (document.activeElement !== document.body || !(inside.current || (state !== 'idle' && own(id)))) return
+    box.current?.focus({ preventScroll: true })
+  }, [state, own, id])
+
   return (
-    <div className="w-signing" data-testid="integration-signing-in" data-via={via}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      className={state === 'idle' ? 'w-signing w-signing--idle' : 'w-signing'}
+      data-testid={state === 'idle' ? undefined : failed ? 'integration-sign-in-failed' : 'integration-signing-in'}
+      data-via={via}
+      onFocus={() => (inside.current = true)}
+      onBlur={() => (inside.current = false)}
+    >
       <span role="status" className="w-signing__text">
-        {signingInText(via, machine)}
+        {via === undefined ? null : signingInText(via, machine)}
       </span>
       {via === 'browser' ? <span className="w-signing__note">If it shows an error instead of the sign-in page, use a worfy window.</span> : null}
-      {why}
-      <span className="w-signing__acts">
-        {via === 'browser' ? (
-          <>
+      {why === null ? null : (
+        <span role="alert" className="w-signing__problem" data-testid="integration-sign-in-problem">
+          {why}
+        </span>
+      )}
+      {via === undefined && !(failed && problem?.via === 'browser') ? null : (
+        <span className="w-signing__acts">
+          {via === 'browser' ? (
             <Button disabled={disabled} onClick={() => void signIns.openAgain(id)} data-testid="integration-open-again">
               Open again
             </Button>
-            <Button disabled={disabled} onClick={() => signIns.useWindow(id)} data-testid="integration-use-window">
+          ) : null}
+          {via === 'window' ? null : (
+            <Button disabled={disabled} onClick={via === undefined ? onUseWindow : () => signIns.useWindow(id)} data-testid="integration-use-window">
               Use a worfy window
             </Button>
-          </>
-        ) : null}
-        <Button disabled={disabled} onClick={() => void signIns.cancel(id)} data-testid="integration-sign-in-cancel">
-          Cancel
-        </Button>
-      </span>
+          )}
+          {via === undefined ? null : (
+            <Button disabled={disabled} onClick={() => void signIns.cancel(id)} data-testid="integration-sign-in-cancel">
+              Cancel
+            </Button>
+          )}
+        </span>
+      )}
     </div>
   )
 }

@@ -187,8 +187,10 @@ over the row says «Finish signing in in your browser» and has three buttons:
 
 The browser's tab ends on a page of worfy's own that says whether the sign-in is finished, and worfy comes to the
 front. A sign-in that failed says why in its row, with Use a worfy window beside the reason. The same lines stand in
-Add integration, in Settings → Integrations and in the chip «MCP n/m»; a screen opened while a sign-in goes on shows it
-too. One sign-in per Integration goes on at a time, and one not over in 10 minutes fails.
+Add integration, in Settings → Integrations and in the chip «MCP n/m». The section and Settings opened while a sign-in
+goes on show it too; the chip shows only the ones started in it. One sign-in per Integration goes on at a time, on
+whatever screen: when another screen chooses the other way, the one that started it follows the new one. The whole
+sign-in has 10 minutes; one not over by then fails. A sign-in started while Sign out goes on begins once that is over.
 
 #### From Claude Code
 

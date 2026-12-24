@@ -14,7 +14,7 @@ import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { StatusChip, type Status } from '../theme/primitives'
-import { showToast } from '../toast/toasts'
+import { dismissToast, showToast } from '../toast/toasts'
 import { useSessionNodeViews } from './node-sessions'
 import { mcpCount } from './header-facts'
 import { acceptMcpServers, pickUpMcp, useLatestMcp, useSessionMcp } from './store'
@@ -230,15 +230,11 @@ function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signI
               ? { onClick: () => undefined, 'aria-disabled': 'true' as const, title: `${ACTION_LABELS[running]} ${row.name}…` }
               : writeAction(readOnly, () => onAction(row, action))),
           }
-          // Allow is the secondary Button (ticket 10): the one primary button of the popover is «Allow all».
-          return action === 'allow' ? (
-            <Button key={action} className="w-mcp__allow" {...props}>
+          // Each is the secondary Button (ticket 10): the one primary button of the popover is «Allow all».
+          return (
+            <Button key={action} className="w-mcp__act" {...props}>
               {ACTION_LABELS[action]}
             </Button>
-          ) : (
-            <button key={action} type="button" className="w-action" {...props}>
-              {ACTION_LABELS[action]}
-            </button>
           )
         })}
       </div>
@@ -372,6 +368,22 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   const elsewhere = windowMachine() === null ? null : (machineName ?? "the Project's Machine")
   const chip = useRef<HTMLButtonElement>(null)
   const popover = useRef<HTMLDivElement>(null)
+
+  // Signed in by now, on whatever screen: why an earlier sign-in here failed is over, and its toast with it.
+  const [seen, setSeen] = useState(rows)
+  if (rows !== seen) {
+    setSeen(rows)
+    const over = new Set((rows ?? []).filter((row) => row.integrationId !== undefined && row.status === 'connected').map((row) => row.name))
+    if (Object.keys(failures).some((name) => over.has(name))) setFailures(Object.fromEntries(Object.entries(failures).filter(([name]) => !over.has(name))))
+  }
+  const { forget } = signIns
+  useEffect(() => {
+    for (const row of rows ?? []) {
+      if (row.integrationId === undefined || row.status !== 'connected') continue
+      forget(row.integrationId)
+      dismissToast(`mcp:${sessionId}:${row.name}`)
+    }
+  }, [rows, sessionId, forget])
 
   const close = useCallback((focus: boolean) => {
     setPlace(null)

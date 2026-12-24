@@ -400,7 +400,7 @@ test('the sign-in window ends with a refusal, with a success and by the person c
 
     const refused = await signIn()
     expect(refused.ok).toBe(false)
-    expect(refused.error).toContain('the service did not sign you in: access_denied')
+    expect(refused.error).toContain('the service did not sign you in: the sign-in was cancelled or refused on its page')
     await expect.poll(counts).toEqual({ opened: 1, destroyed: 1, late: 1, left: 1 })
 
     expect(await signIn()).toMatchObject({ ok: true })

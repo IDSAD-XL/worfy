@@ -14,12 +14,15 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
+import { SIGN_IN_REPLACED } from '../../src/shared/ipc/integrations'
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 const main = vi.hoisted(() => ({
   calls: [] as { channel: string; input: unknown }[],
   answers: {} as Record<string, (input: unknown) => Answer | Promise<Answer>>,
   toasts: [] as { kind: string; text: string }[],
+  dismissed: [] as string[],
+  readOnly: null as string | null,
 }))
 vi.mock('../../src/renderer/ipc', () => ({
   invoke: (channel: string, input?: unknown) => {
@@ -29,13 +32,15 @@ vi.mock('../../src/renderer/ipc', () => ({
   },
   subscribe: () => () => undefined,
   windowMachine: () => null,
+  readableReason: (reason: string) => reason,
 }))
-vi.mock('../../src/renderer/projects/useProjects', () => ({ useReadOnly: () => null }))
+vi.mock('../../src/renderer/projects/useProjects', () => ({ useReadOnly: () => main.readOnly }))
 vi.mock('../../src/renderer/toast/toasts', () => ({
   showToast: (toast: { kind: string; text: string }) => {
     main.toasts.push(toast)
     return 'toast'
   },
+  dismissToast: (id: string) => void main.dismissed.push(id),
 }))
 
 const { ALLOW_ALL_LABEL, CONNECTOR_HINT, McpChip, SessionMcpChip } = await import('../../src/renderer/session/McpChip')
@@ -68,6 +73,8 @@ const ROWS: McpServerRow[] = [
 beforeEach(() => {
   main.calls.length = 0
   main.toasts.length = 0
+  main.dismissed.length = 0
+  main.readOnly = null
   main.answers = {}
 })
 afterEach(cleanup)
@@ -749,6 +756,84 @@ describe('the rows of Integrations', () => {
     expect(main.calls.filter((call) => call.channel === 'integrations.signIn').map((call) => (call.input as { via: string }).via)).toEqual(['browser', 'window'])
     expect(within(rowOf(popover, 'jira-client-a')).queryByRole('alert')).toBeNull()
     expect(within(rowOf(popover, 'jira-client-a')).queryByRole('button', { name: 'Use a worfy window' })).toBeNull()
+  })
+
+  // worfy-polish ticket 364, review round 1.
+  const replaced: Answer = { ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` }
+
+  it('one another screen started again the other way is followed: no failure, and the row says where it goes on', async () => {
+    main.answers['integrations.signIn'] = () => replaced
+    const following = later()
+    main.answers['integrations.signInFollow'] = following.answer
+    main.answers['agent.mcp'] = () => ({ ok: true, value: { servers: [{ ...jira, status: 'connected', error: null, tools: 6, actions: [] }] } })
+    render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira]} autopilot={false} />)
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })))
+    expect(within(rowOf(popover, 'jira-client-a')).getByRole('status').textContent).toBe('Finish signing in in the worfy window')
+    await act(async () => following.settle({ ok: true, value: { signIn: { account: null, site: null, at: '2026-11-22T10:00:00.000Z' } } }))
+    expect(main.calls.filter((call) => call.channel.startsWith('integrations.')).map((call) => call.channel)).toEqual(['integrations.signIn', 'integrations.signInFollow'])
+    expect(main.calls.some((call) => call.channel === 'agent.mcp')).toBe(true)
+    expect(within(rowOf(popover, 'jira-client-a')).queryByRole('alert')).toBeNull()
+    expect(main.toasts).toEqual([])
+  })
+
+  it('why a sign-in failed goes, with its toast, once the Integration is connected from another screen', async () => {
+    main.answers['integrations.signIn'] = () => ({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in was cancelled.' })
+    const { rerender } = render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira]} autopilot={false} />)
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })))
+    expect(main.toasts).toHaveLength(1)
+    // The rows told again with the row as it was change nothing.
+    rerender(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[{ ...jira }]} autopilot={false} />)
+    expect(within(rowOf(popover, 'jira-client-a')).getByRole('alert').textContent).toContain('The sign-in was cancelled.')
+    expect(main.dismissed).toEqual([])
+    const connected = { ...jira, status: 'connected' as const, error: null, tools: 6, actions: [] }
+    rerender(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[connected]} autopilot={false} />)
+    expect(within(rowOf(popover, 'jira-client-a')).queryByRole('alert')).toBeNull()
+    expect(within(rowOf(popover, 'jira-client-a')).queryByRole('button', { name: 'Use a worfy window' })).toBeNull()
+    expect(main.dismissed).toEqual(['mcp:s:jira-client-a'])
+  })
+
+  it('a chip gone while the sign-in goes on over the link asks no more and tells no failure', async () => {
+    const asking = later()
+    main.answers['integrations.signIn'] = asking.answer
+    main.answers['integrations.signInFollow'] = () => ({ ok: false, error: 'integrations.signInFollow: Beta did not answer in time' })
+    const { unmount } = render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira]} autopilot={false} />)
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })))
+    unmount()
+    await act(async () => asking.settle({ ok: false, error: 'integrations.signIn: Beta did not answer in time' }))
+    expect(main.calls.filter((call) => call.channel === 'integrations.signInFollow')).toEqual([])
+    expect(main.toasts).toEqual([])
+  })
+
+  it('a read-only Session has the lines of a sign-in with their buttons off', async () => {
+    const signing = later()
+    main.answers['integrations.signIn'] = signing.answer
+    const { rerender } = render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[jira]} autopilot={false} />)
+    const popover = open()
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })))
+    const offAll = (): boolean[] => [...rowOf(popover, 'jira-client-a').querySelectorAll<HTMLButtonElement>('.w-signing button')].map((button) => button.disabled)
+    expect(offAll()).toEqual([false, false, false])
+    main.readOnly = 'Shared read-only by Beta.'
+    rerender(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[{ ...jira }]} autopilot={false} />)
+    expect(offAll()).toEqual([true, true, true])
+    await act(async () => signing.settle({ ok: false, error: 'integrations.signIn failed: Jira — client A: refused' }))
+    expect(offAll()).toEqual([true])
+  })
+
+  it('every action of a row is the Button of the theme, busy and waiting too', async () => {
+    main.answers['integrations.signIn'] = later().answer
+    render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[...ROWS, jira]} autopilot={false} />)
+    const popover = open()
+    const all = (): HTMLElement[] => [...popover.querySelectorAll<HTMLElement>('.w-mcp__line button')]
+    const isButton = (button: HTMLElement): boolean => button.classList.contains('w-button') && button.classList.contains('w-button--secondary')
+    expect(all().length).toBeGreaterThan(4)
+    expect(all().every(isButton)).toBe(true)
+    await act(async () => fireEvent.click(within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })))
+    const busy = within(rowOf(popover, 'jira-client-a')).getByRole('button', { name: 'Sign in' })
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    expect(isButton(busy)).toBe(true)
   })
 
   it('a refused sign-in is a toast and stays written in the row', async () => {

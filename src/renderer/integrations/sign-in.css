@@ -8,6 +8,15 @@
   font-size: var(--text-12);
   line-height: 18px;
 }
+/* Nothing to say: in the page for the screen reader, out of the row's grid and its gaps. */
+.w-signing--idle {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.w-signing__text:empty {
+  position: absolute;
+}
 .w-signing__text {
   font-weight: 600;
 }

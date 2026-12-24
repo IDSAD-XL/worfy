@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Check, FirstRunReport } from '../../src/shared/ipc/first-run'
 import type { MigrationPlan } from '../../src/shared/ipc/harness-migration'
+import { SIGN_IN_REPLACED } from '../../src/shared/ipc/integrations'
 import type { ProjectsState } from '../../src/shared/ipc/projects'
 import { useCanvasRequests } from '../../src/renderer/find/canvas-requests'
 import { acceptProjectsState, openProject } from '../../src/renderer/projects/useProjects'
@@ -558,6 +559,38 @@ describe('Settings → Health: actions', () => {
     expect(callsOf('integrations.signIn')).toEqual([{ projectId: 'alpha-1', id: 'int-jira', via: 'browser' }])
     expect(callsOf('firstRun.run')).toEqual([])
     expect(callsOf('firstRun.checks').length).toBeGreaterThan(checksBefore)
+  })
+
+  // worfy-polish ticket 364, review round 1.
+  it('a sign-in another screen started again in the worfy window is followed; one that failed is no news once the Integration is signed in', async () => {
+    const refused = report()
+    const project = { id: 'alpha-1', name: 'alpha' }
+    refused.checks.push(
+      check('integration', 'Projects', 'Integration', { status: 'fail', project, subject: { id: 'int-jira', label: 'Jira — client A' }, detail: 'Jira — client A: sign-in needed', actions: [{ id: 'integration-sign-in', label: 'Sign in', integration: 'int-jira' }], opensFirstRun: false }),
+    )
+    let now = refused
+    handlers['firstRun.checks'] = () => ({ ok: true, value: now })
+    handlers['integrations.signIn'] = () => ({ ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` })
+    let end: (answer: Answer) => void = () => undefined
+    handlers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    renderApp()
+    const health = await openHealth()
+    const jira = (): HTMLElement => [...health.querySelectorAll<HTMLElement>('[data-check="integration"]')].find((each) => each.textContent?.includes('Jira — client A') === true)!
+    fireEvent.click(within(jira()).getByRole('button', { name: 'Sign in' }))
+    await flush()
+    await flush()
+    expect(health.textContent).toContain('Finish signing in in the worfy window')
+    expect(health.textContent).not.toContain('another way to sign in was chosen')
+    end({ ok: false, error: 'integrations.signInFollow failed: Jira — client A: The sign-in was cancelled.' })
+    await flush()
+    await flush()
+    expect(health.textContent).toContain('Jira — client A: The sign-in was cancelled.')
+    // Signed in from another screen: the checks read again have no such row.
+    now = report()
+    fireEvent.click(within(health).getByRole('button', { name: 'Check again' }))
+    await flush()
+    await flush()
+    expect(health.textContent).not.toContain('The sign-in was cancelled.')
   })
 
   it('without a Project the GitHub sign-in is a command to copy, as in First run', async () => {

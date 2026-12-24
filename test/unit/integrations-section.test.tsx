@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration, IntegrationStatus, ProjectIntegration } from '../../src/shared/integrations/types'
-import { TOOLS_CHECK_MS, type IntegrationToolInfo } from '../../src/shared/ipc/integrations'
+import { SIGN_IN_REPLACED, TOOLS_CHECK_MS, type IntegrationToolInfo } from '../../src/shared/ipc/integrations'
 import { flush } from './kit-window'
 
 // Project settings → Integrations (worfy-integrations ticket 08): the rows of «worfy integrations» in every status,
@@ -839,6 +839,136 @@ describe('Sign in with OAuth', () => {
     expect(asked('integrations.tools')).toHaveLength(4)
     expect(row(O.id).dataset.status).toBe('error')
     expect(within(row(O.id)).getByTestId('integration-sub').textContent).toBe('Jira and Confluence · Beta did not answer in time.')
+  })
+
+  // worfy-polish ticket 364, review round 1.
+  it('a section gone while the link gives no answer asks neither after the sign-in nor for the tools again', async () => {
+    const { end } = await signingIn({ machine: 'mac-b' })
+    main.answers['integrations.signInFollow'] = { ok: false, error: 'integrations.signInFollow: Beta did not answer in time' }
+    cleanup()
+    await end({ ok: false, error: 'integrations.signIn: Beta did not answer in time' })
+    expect(asked('integrations.signInFollow')).toEqual([])
+
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    let answerTools: (answer: Answer) => void = () => undefined
+    main.answers['integrations.tools'] = () => new Promise<Answer>((resolve) => (answerTools = resolve))
+    await open({ machine: 'mac-b' })
+    main.calls.length = 0
+    cleanup()
+    answerTools({ ok: false, error: 'integrations.tools: Beta did not answer in time' })
+    await flush()
+    expect(asked('integrations.tools')).toEqual([])
+  })
+
+  it('one replaced more than once is followed to the last one, and a replaced one whose end was asked for here is not', async () => {
+    const { end } = await signingIn()
+    const follows: Answer[] = [{ ok: false, error: `integrations.signInFollow failed: Jira — client A: ${SIGN_IN_REPLACED}` }, signedIn]
+    main.answers['integrations.signInFollow'] = () => follows.shift()!
+    await end({ ok: false, error: `integrations.signIn failed: Jira — client A: ${SIGN_IN_REPLACED}` })
+    expect(asked('integrations.signInFollow')).toHaveLength(2)
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(within(row(O.id)).queryByRole('alert')).toBeNull()
+  })
+
+  it('an earlier answer with the tools does not take the place of a later one', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'signed-in' } }])
+    const answers: ((answer: Answer) => void)[] = []
+    main.answers['integrations.tools'] = () => new Promise<Answer>((resolve) => void answers.push(resolve))
+    const choose = async (name: string): Promise<void> => {
+      fireEvent.click(within(row(O.id)).getByTestId('integration-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name }))
+      await flush()
+    }
+    await open()
+    await choose('Test')
+    expect(answers).toHaveLength(2)
+    answers[1]!(AFTER)
+    await flush()
+    answers[0]!({ ok: true, value: { status: { state: 'needs-sign-in' }, tools: null, hidden: [] } })
+    await flush()
+    expect(row(O.id).dataset.status).toBe('signed-in')
+    expect(within(row(O.id)).getByTestId('integration-cost').textContent).toContain('3 tools')
+
+    // Nor does one that comes after Sign out: the row needs a sign-in.
+    main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await choose('Test')
+    await choose('Sign out')
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+    answers[2]!(AFTER)
+    await flush()
+    expect(row(O.id).dataset.status).toBe('needs-sign-in')
+  })
+
+  it('the live region stands in the row before there is anything to say, and stays the same one', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    await open()
+    const region = within(row(O.id)).getByRole('status')
+    expect(region.textContent).toBe('')
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    await press('Sign in')
+    expect(within(row(O.id)).getByRole('status')).toBe(region)
+    expect(region.textContent).toBe('Finish signing in in your browser')
+    end(signedIn)
+    await flush()
+    expect(within(row(O.id)).getByRole('status')).toBe(region)
+    expect(region.textContent).toBe('')
+  })
+
+  it('the focus stays in the row when the button that had it goes away, and is not taken from a person who is elsewhere', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    const ends: ((answer: Answer) => void)[] = []
+    main.answers['integrations.signIn'] = () => new Promise<Answer>((resolve) => void ends.push(resolve))
+    await open()
+    const box = within(row(O.id)).getByRole('status').parentElement!
+    const pressFocused = async (name: string): Promise<void> => {
+      within(row(O.id)).getByRole('button', { name }).focus()
+      await press(name)
+    }
+    await pressFocused('Sign in')
+    expect(document.activeElement).toBe(box)
+    await pressFocused('Use a worfy window')
+    expect(document.activeElement).toBe(box)
+    ends[1]!({ ok: false, error: 'integrations.signIn failed: Jira — client A: The sign-in window was closed before the sign-in finished.' })
+    await flush()
+    expect(document.activeElement).toBe(box)
+
+    await pressFocused('Sign in')
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    ends[2]!(signedIn)
+    await flush()
+    expect(document.activeElement).toBe(elsewhere)
+    elsewhere.remove()
+  })
+
+  it('one that goes on from elsewhere does not take the focus when it shows', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>(() => undefined)
+    await open()
+    expect(lines()).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('with read-only access a sign-in that goes on there is shown with its buttons off', async () => {
+    project([{ integration: O, project: entry(O.id), status: { state: 'needs-sign-in' }, tools: AFTER }])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' }, signingIn: 'browser' }] } }
+    let end: (answer: Answer) => void = () => undefined
+    main.answers['integrations.signInFollow'] = () => new Promise<Answer>((resolve) => (end = resolve))
+    main.readOnly['mac-b'] = 'Shared read-only by mac-b.'
+    await open({ machine: 'mac-b' })
+    const buttons = (): { name: string | null; off: boolean }[] => [...row(O.id).querySelectorAll<HTMLButtonElement>('.w-signing button')].map((button) => ({ name: button.textContent, off: button.disabled }))
+    expect(buttons()).toEqual([
+      { name: 'Open again', off: true },
+      { name: 'Use a worfy window', off: true },
+      { name: 'Cancel', off: true },
+    ])
+    main.answers['integrations.status'] = { ok: true, value: { statuses: [{ id: O.id, status: { state: 'needs-sign-in' } }] } }
+    end({ ok: false, error: 'integrations.signInFollow failed: Jira — client A: refused' })
+    await flush()
+    expect(buttons()).toEqual([{ name: 'Use a worfy window', off: true }])
   })
 
   it('a token Integration has no Re-sign in: its Sign in takes a token', async () => {
