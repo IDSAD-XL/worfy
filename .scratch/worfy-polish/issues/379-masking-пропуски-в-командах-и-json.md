@@ -1,7 +1,8 @@
 # 379 — Masking видит пароль в curl, в diff и в дважды экранированном JSON
 
 Type: task
-Status: claimed 2026-12-24T05:17Z
+Status: done 2026-12-24T06:17Z
+PR: #3375
 Branch: worfy-polish/379
 Blocked by: None — can start immediately
 Source: находки review тикетов 353, 361, собраны Orchestrator-ом
@@ -32,6 +33,7 @@ Masking прячет секреты перед показом на Linked machin
 - [x] Mutant-ы красные. Документ Masking называет новые случаи, если перечисляет такие.
   - evidence: commit pass · worfy-polish/379: Masking and redaction see curl -U, a line of a diff and escaped JSON; a bare password ends before its marks · - - · aeac4b222ed628aa703e1b706e3c1fd7cdf2beb0
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3374 · - - · 5bde8a747d3a97ede0e461dd31f6a3ecabce7f49
 
 ## Где в коде
 

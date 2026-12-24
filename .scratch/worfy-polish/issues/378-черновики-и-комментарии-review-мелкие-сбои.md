@@ -1,7 +1,8 @@
 # 378 — Черновики review и комментарии к diff переживают сбой записи
 
 Type: task
-Status: claimed 2026-12-24T05:17Z
+Status: done 2026-12-24T06:17Z
+PR: #3375
 Branch: worfy-polish/378
 Blocked by: 372
 Source: находки review тикетов 348, 356, 359 и просмотра кода 2026-12-23, собраны Orchestrator-ом
@@ -38,6 +39,7 @@ Source: находки review тикетов 348, 356, 359 и просмотра
   - evidence: test-run pass · 23 mutants red; `node scripts/check-feature-docs.mjs` exit 0 · mac - · cb18230465f7bfe5e9be9088459264260ee1ff07
   - evidence: test-run pass · 9 more mutants red after the review; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 780f984d369ea05d43ca1a4833aea25af9ca9b75
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3373 · - - · 5bde8a747d3a97ede0e461dd31f6a3ecabce7f49
 
 ## Где в коде
 
