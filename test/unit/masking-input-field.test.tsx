@@ -410,6 +410,7 @@ describe('a masked piece and a selection', () => {
 
 /** The level at 2 of the slider, as a message carries it. */
 const CONTACTS = { level: 'secretsContacts', mode: 'mask' }
+const ALL = { level: 'allPersonal', mode: 'mask' } as const
 const BY_PROJECT = 'Masking: 0 masked, Secrets'
 const BY_CHOICE = 'Masking: 0 masked, Secrets + contacts'
 const MASKING_STORED = `worfy.draftMasking:${DRAFT_KEY}`
@@ -878,7 +879,7 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
   })
 
   it.each([
-    ['this Project', 'p-00000001', undefined],
+    ['this Project', 'p-00000001', { override: ALL, reveal: [] }],
     ['another Project', 'p-00000002', { override: CONTACTS, reveal: [] }],
   ])('goes by the settings just saved for %s before main answers the field again', async (_name, id, expected) => {
     const { until, settle } = held()
@@ -975,7 +976,64 @@ describe('a send that fails never weakens the Masking of what stands in the fiel
     await settle()
     expect(shield()).toBe('Masking: 0 masked, All personal')
     await send()
-    expect(sent[1]?.masking).toBeUndefined()
+    expect(sent[1]?.masking).toEqual({ override: ALL, reveal: [] })
+  })
+
+  // worfy-polish ticket 377.
+  it.each([
+    ['a file sent', 'saved with the field open'],
+    ['a file sent', 'saved with the view closed'],
+    ['the text typed meanwhile', 'saved with the field open'],
+    ['the text typed meanwhile', 'saved with the view closed'],
+  ])('a level chosen for %s stays, though the Project hides more: weaker settings %s later open nothing', async (chosenFor, saved) => {
+    project = { level: 'allPersonal', mode: 'mask' }
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { until })
+    if (chosenFor === 'a file sent') await one.choose(2)
+    await pasteImage(one.field)
+    await one.send()
+    if (chosenFor !== 'a file sent') await one.choose(2)
+    await one.type(`ask ${EMAIL}`)
+    await settle()
+    const weaker = { level: 'off', mode: 'mask' } as const
+    if (saved.endsWith('closed')) one.view.unmount()
+    project = weaker
+    await settingsSaved(weaker)
+    const now = saved.endsWith('closed') ? await mount() : one
+    expect(now.field.value).toBe(`ask ${EMAIL}`)
+    await now.send()
+    expect(sent[1]?.masking).toEqual({ override: ALL, reveal: [] })
+  })
+
+  it('a message that waits beside a command keeps its level there, and brings it back: the command goes by the Project', async () => {
+    const { until, settle } = held()
+    const { field, type, send, choose, shield } = await mount(['Session is not running'], { until })
+    await choose(2)
+    await type(`ask ${EMAIL}`)
+    await send()
+    await type('/compact')
+    await settle()
+    expect(shield()).toBe(BY_PROJECT)
+    await send()
+    await type('and Anna')
+    await act(async () => void fireEvent.click(screen.getByTestId('apart-message-back')))
+    expect(field.value).toBe(`ask ${EMAIL}\n\nand Anna`)
+    await send()
+    expect(masking()).toEqual([{ override: CONTACTS, reveal: [] }, undefined, { override: CONTACTS, reveal: [] }])
+  })
+
+  it('and its Send as is, into an empty field alone', async () => {
+    const { until, settle } = held()
+    const { type, send, paste, asIs } = await mount(['Session is not running'], { until })
+    await paste(LOG)
+    await asIs('‹API_KEY_1›')
+    await send()
+    await type('/compact')
+    await settle()
+    await send()
+    await act(async () => void fireEvent.click(screen.getByTestId('apart-message-back')))
+    await send()
+    expect(masking()).toEqual([{ reveal: ['‹API_KEY_1›'] }, undefined, { reveal: ['‹API_KEY_1›'] }])
   })
 })
 
@@ -1283,6 +1341,31 @@ describe('a paste main has not answered yet', () => {
     expect(field.value).toBe('the first\n\nsee ')
     await pasted.settle()
     await vi.waitFor(() => expect(field.value).toBe(`the first\n\nsee ${LOG.replace(KEY, '‹API_KEY_1›')}`))
+  })
+
+  // worfy-polish ticket 377: the message was sent from a field that is gone.
+  it.each([
+    ['the field made again', 'see ', false],
+    ['a field left before main answered', 'see ', true],
+    ['an empty field: parted from the message', '', false],
+  ])('and so in %s', async (_name, typed, leaves) => {
+    const { until, settle } = held()
+    const one = await mount(['Session is not running'], { recipient: 'one', until })
+    await one.type('the first')
+    await one.send()
+    await act(async () => one.view.unmount())
+    const again = await mount([], { recipient: 'again' })
+    if (typed !== '') await again.type(typed)
+    again.field.setSelectionRange(typed.length, typed.length)
+    const pasted = held()
+    pasteHeld = pasted.until
+    await again.paste(LOG)
+    if (leaves) await act(async () => again.view.unmount())
+    await settle()
+    await pasted.settle()
+    const { readDraft } = await import('../../src/renderer/session/drafts')
+    await vi.waitFor(() => expect(readDraft(DRAFT_KEY)).toBe(`the first\n\n${typed}${LOG.replace(KEY, '‹API_KEY_1›')}`))
+    if (!leaves) expect(again.field.selectionStart).toBe(again.field.value.length)
   })
 })
 

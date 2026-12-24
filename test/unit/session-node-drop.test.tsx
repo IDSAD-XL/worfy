@@ -726,6 +726,76 @@ describe('a send while Resume is on its way', () => {
     expect(screen.getByTestId('session-node-error').textContent).toBe('The Session is closed')
   })
 
+  // worfy-polish ticket 377.
+  describe('and what was typed meanwhile', () => {
+    const line = () => screen.queryByTestId('session-node-error')?.textContent ?? null
+    /** Holds the answers of main to the sends; `answer(index, error)` gives one. */
+    const holdSends = () => {
+      const waiting: ((error: string) => void)[] = []
+      sendAnswer = () => new Promise((resolve) => waiting.push((error) => resolve({ ok: false, error })))
+      return async (index: number, error: string) => {
+        await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(index))
+        await act(async () => waiting[index]?.(error))
+      }
+    }
+
+    it('two refused messages come back in the order they were sent', async () => {
+      const answer = holdSends()
+      await mountRunning()
+      await submit('the first')
+      cleanup()
+      await mountRunning()
+      await submit('the second')
+      fireEvent.change(input(), { target: { value: 'typed' } })
+      await answer(0, 'The Session is closed')
+      await answer(1, 'The Session is closed')
+      expect(input().value).toBe('the first the second typed')
+    })
+
+    it('files of a message that may have been sent are marked beside another text, also when the Node is made again', async () => {
+      const MAY = 'May have been sent: check the transcript before sending again'
+      const answer = holdSends()
+      const node = await mountRunning()
+      await drop(node, [text('a.txt')])
+      await vi.waitFor(() => expect(chips()).toHaveLength(1))
+      await submit('deploy it')
+      fireEvent.change(input(), { target: { value: 'typed' } })
+      await answer(0, 'agent.send: Mini is unreachable')
+      expect(input().value).toBe('typed')
+      expect(chips()).toHaveLength(1)
+      expect(line()).toBe(`Previous message: ${MAY}`)
+      cleanup()
+      await mountRunning()
+      expect(line()).toBe(MAY)
+      fireEvent.click(screen.getByRole('button', { name: 'Remove a.txt' }))
+      expect(line()).toBeNull()
+    })
+
+    it('a command goes alone: the message and its files wait on the Node, and come back by one button', async () => {
+      const answer = holdSends()
+      const node = await mountRunning()
+      await drop(node, [text('a.txt')])
+      await vi.waitFor(() => expect(chips()).toHaveLength(1))
+      await submit('deploy it')
+      fireEvent.change(input(), { target: { value: '/compact' } })
+      await answer(0, 'The Session is closed')
+      expect(input().value).toBe('/compact')
+      expect(chips()).toHaveLength(0)
+      expect(line()).toBe('The Session is closed')
+      expect(screen.getByTestId('apart-message-text').textContent).toBe('deploy it')
+      expect(screen.getByTestId('apart-message-files').textContent).toBe('a.txt')
+      sendAnswer = () => Promise.resolve({ ok: true, value: undefined })
+      await submit()
+      await vi.waitFor(() => expect(sentTexts()).toEqual(['deploy it', '/compact']))
+      expect(sentNames(1)).toEqual([])
+      fireEvent.change(input(), { target: { value: 'and the tests' } })
+      fireEvent.click(screen.getByTestId('apart-message-back'))
+      expect(input().value).toBe('deploy it and the tests')
+      expect(chips()).toHaveLength(1)
+      expect(screen.queryByTestId('apart-message')).toBeNull()
+    })
+  })
+
   it('a Node deleted meanwhile: neither the text nor a file main still checks comes to its draft', async () => {
     const module = await import('../../src/renderer/session/drafts')
     const key = `node:${PROJECT.id}/${NODE}`

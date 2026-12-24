@@ -52,6 +52,14 @@ import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf,
 //   attachments count as its words do: a message of files alone is marked by them.
 //   worfy does not take the text out by itself: the transcript names no message by the send it came from, so an equal
 //   prompt there may be another one.
+// - A message that was not sent comes back before what was typed meanwhile, after the ones sent before it that are back
+//   already (whereBack, giveBack; worfy-polish ticket 377). One that may have been sent does not join another text; its
+//   files do, and the mark knows them. A command goes alone, so nothing joins it, and it joins no text: the message then
+//   waits beside the field as a draft of its own, under the field's key, APART and a number, until the person puts it
+//   back (putApartBack). It has all a draft has: it is stored, and goes with its Node. Two that wait are two drafts, so
+//   they never join there either.
+// - A place in a draft kept while something is awaited (a paste main masks, or one in the review sheet) moves with the
+//   text that comes back before it, whichever field of the key it was kept in (keepPlace, putAt; ticket 377).
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
 //   window alone, for as long as it is open, and a toast says so once until a write of it goes through. Another window
 //   sees a draft the next time its field opens.
@@ -102,6 +110,14 @@ const mayBeSent = new Map<string, readonly string[]>()
 /** The attachments of the drafts, by key; read with the drafts. */
 const attachments = new Map<string, readonly Chip[]>()
 const NO_CHIPS: readonly Chip[] = []
+/** What a message that came back stands apart from the rest by, in a field of several lines. */
+const EMPTY_LINE = '\n\n'
+/** The messages back in a draft, by key, as they stand in it: `turn` tells which was sent first. In memory alone. */
+const backs = new Map<string, readonly { turn: number; text: string }[]>()
+/** Every text that came back into a draft, by key, oldest first: `by` characters at `at`. */
+const moves = new Map<string, readonly { at: number; by: number }[]>()
+/** How many messages were taken out of a field to be sent. */
+let turns = 0
 /** The attachments of the messages on their way, with the key they were sent from; `gone`: its Node went meanwhile. */
 const underWay = new Set<{ key: string; chips: readonly Chip[]; gone: boolean }>()
 /** What is being attached and main has not answered yet, with the key it is for; `gone`: its Node went meanwhile. */
@@ -174,9 +190,9 @@ function known(): Map<string, string> {
   return drafts
 }
 
-/** Tells every field shown under `key` that its draft changed. */
+/** Tells every field shown under `key` that its draft changed; a field hears of the messages that wait beside it too. */
 function notify(key: string): void {
-  for (const listener of [...(listeners.get(key) ?? [])]) listener()
+  for (const each of new Set([key, fieldOf(key)])) for (const listener of [...(listeners.get(each) ?? [])]) listener()
 }
 
 /** A key's draft changed in memory: the storage is written after DRAFT_DELAY_MS, and its fields are told. */
@@ -300,8 +316,142 @@ export function readAttachments(key: string): readonly Chip[] {
  * A field's text once a refused message is back in it: before what was typed meanwhile, so neither is lost, with an empty
  * line between; `between`: what stands there in a field of one line.
  */
-export function withReturned(message: string, typed: string, between = '\n\n'): string {
+export function withReturned(message: string, typed: string, between = EMPTY_LINE): string {
   return message === '' || typed === '' ? message + typed : message + between + typed
+}
+
+/** A message that waits beside a field is a draft of its own: under the field's key, this and a number. */
+const APART = '#apart-'
+/** The key of the field a message waits beside; of a field, its own. */
+const fieldOf = (key: string): string => key.split(APART)[0] ?? key
+/** The keys of the messages that wait beside the field of `key`, the first to wait first. */
+function apartKeys(key: string): string[] {
+  const keys = new Set([...known().keys(), ...attachments.keys()])
+  const number = (each: string) => Number(each.slice(key.length + APART.length))
+  return [...keys].filter((each) => each.startsWith(key + APART)).sort((one, other) => number(one) - number(other))
+}
+/** A key for one more. */
+const nextApart = (key: string): string => `${key}${APART}${Number(apartKeys(key).at(-1)?.slice(key.length + APART.length) ?? 0) + 1}`
+
+const isCommand = (text: string): boolean => text.trimStart().startsWith('/')
+/** Whether a message may join what is typed in a field: a command goes alone. */
+export const mayJoin = (message: string, typed: string): boolean => typed.trim() === '' || (!isCommand(message) && !isCommand(typed))
+
+/** Where a message that was not sent, or not known to be, goes back to. */
+export interface Back {
+  /** The draft it goes to: the field's, or a new one beside it. */
+  key: string
+  apart: boolean
+  /** Its text comes back: all but one that may have been sent, beside another text. */
+  text: boolean
+  /** A text is there already. */
+  typed: boolean
+  /** A text or a file is there already, or a file is being attached to it. */
+  stands: boolean
+}
+
+/** Where the message `text`, taken out of the field of `key`, goes back to; `lost`: it may have been sent. */
+export function whereBack(key: string, text: string, lost: boolean): Back {
+  const apart = !mayJoin(text, readDraft(key))
+  const to = apart ? nextApart(key) : key
+  const typed = readDraft(to) !== ''
+  return { key: to, apart, text: text !== '' && (!typed || !lost), typed, stands: !nothingIn(to) || [...arriving].some((each) => each.key === to) }
+}
+
+/** A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have reached main. */
+export interface Unsent {
+  text: string
+  chips: readonly Chip[]
+  turn: number
+  lost: boolean
+  earlier: readonly string[] | undefined
+  /** What parts two texts in a field of one line; none: an empty line. */
+  between?: string
+}
+
+/** Puts a message back where whereBack says. True: the draft there says that it may have been sent. */
+export function giveBack(to: Back, { text, chips, turn, lost, earlier, between = EMPTY_LINE }: Unsent): boolean {
+  if (to.text) returnText(to.key, text, turn, between)
+  returnChips(to.key, chips)
+  return (lost || earlier !== undefined) && markMayBeSent(to.key, to.text ? text : '', chips, lost ? undefined : earlier)
+}
+
+/** Puts the message that waits under `from` back into its field, with its files and its mark; its Masking choices are the field's to join (InputMasking.putBack). */
+export function putApartBack(from: string, between = EMPTY_LINE): void {
+  const key = fieldOf(from)
+  const [text, chips, words] = [readDraft(from), readAttachments(from), readMayBeSent(from)]
+  returnText(key, text, backs.get(from)?.[0]?.turn ?? 0, between)
+  returnChips(key, chips)
+  if (words !== undefined) markMayBeSent(key, text, chips, words)
+  // The storage has it in its new place before it leaves the old one.
+  flushDrafts()
+  clearDraft(from)
+}
+
+/** Puts `message` before the text of a draft, after the messages sent before it that are back and stand there as they came. */
+function returnText(key: string, message: string, turn: number, between: string): void {
+  if (message === '') return
+  const now = readDraft(key)
+  const back = backs.get(key) ?? []
+  let [count, end] = [0, 0]
+  for (const each of back) {
+    const from = count === 0 ? 0 : end + between.length
+    const to = from + each.text.length
+    if (each.turn > turn || !now.startsWith(each.text, from) || (to < now.length && !now.startsWith(between, to))) break
+    count += 1
+    end = to
+  }
+  const at = count === 0 ? 0 : Math.min(end + between.length, now.length)
+  const next = withReturned(withReturned(now.slice(0, end), message, between), now.slice(at), between)
+  backs.set(key, [...back.slice(0, count), { turn, text: message }, ...back.slice(count)])
+  moves.set(key, [...(moves.get(key) ?? []), { at, by: next.length - now.length }])
+  keepDraft(key, next)
+}
+
+/** Puts attachments back into a draft, in the order they were attached: so those of a message sent before stand first. */
+function returnChips(key: string, chips: readonly Chip[]): void {
+  if (chips.length > 0) keepAttachments(key, [...readAttachments(key), ...chips].sort((one, other) => one.key - other.key))
+}
+
+/** A place in a draft's text, from `start` to `end`, as it was when `since` texts had come back into it. */
+export interface KeptPlace {
+  start: number
+  end: number
+  since: number
+}
+
+/** Keeps a place in the draft under `key` for what comes later (placeNow, putAt). */
+export const keepPlace = (key: string, start: number, end = start): KeptPlace => ({ start, end, since: moves.get(key)?.length ?? 0 })
+
+/** Where a kept place is now. `edge`: the end of the texts that came back before it, -1 for none; `cut`: one came back into the middle of it. */
+export function placeNow(key: string, { start, end, since }: KeptPlace): { start: number; end: number; edge: number; cut: boolean } {
+  const now = { start, end, edge: -1, cut: false }
+  for (const { at, by } of (moves.get(key) ?? []).slice(since)) {
+    if (at <= now.start) {
+      now.start += by
+      now.end += by
+      now.edge = Math.max(now.edge, at) + by
+    } else if (at < now.end) {
+      // What replaces a selection never takes a message out that came back into the middle of it.
+      now.end = at
+      now.cut = true
+    }
+  }
+  return now
+}
+
+/**
+ * Puts `inserted` in place of a kept place of the draft; answers where it stands now. An empty line parts it from a
+ * message that came back right before it, or into the middle of it.
+ */
+export function putAt(key: string, place: KeptPlace, inserted: string): { start: number; end: number } {
+  const text = readDraft(key)
+  const now = placeNow(key, place)
+  const start = Math.min(now.start, text.length)
+  const before = text.slice(0, start)
+  const put = (before !== '' && start <= now.edge && !before.endsWith(EMPTY_LINE) ? EMPTY_LINE : '') + inserted + (now.cut ? EMPTY_LINE : '')
+  keepDraft(key, before + put + text.slice(Math.max(start, now.end)))
+  return { start, end: start + put.length }
 }
 
 /** Keeps the attachments of a field's draft as keepDraft keeps its text. */
@@ -334,13 +484,13 @@ export function readMayBeSent(key: string): readonly string[] | undefined {
 }
 
 /**
- * Marks the draft under `key` as one whose message may have been sent, when it is that message: `text` and its
- * attachments, put back after the send failed. `earlier`: the mark it had before this send, when only an earlier one may
- * have gone. False, and no mark, for a field that does not start with that text by now.
+ * Marks the draft under `key` as one with a message in it that may have been sent: `text` and its attachments, or what
+ * of the two came back. `earlier`: the mark it had before this send, when only an earlier one may have gone. False, and
+ * no mark, when nothing came back. The mark of another message in the draft stays beside it.
  */
-export function markMayBeSent(key: string, text: string, earlier?: readonly string[], chips: readonly Chip[] = NO_CHIPS): boolean {
-  if (text === '' ? chips.length === 0 : !readDraft(key).startsWith(text)) return false
-  mayBeSent.set(key, earlier ?? tokensOf(text, chips))
+function markMayBeSent(key: string, text: string, chips: readonly Chip[], earlier?: readonly string[]): boolean {
+  if (text === '' && chips.length === 0) return false
+  mayBeSent.set(key, [...new Set([...(mayBeSent.get(key) ?? []), ...(earlier ?? tokensOf(text, chips))])])
   changed(key)
   return true
 }
@@ -376,6 +526,7 @@ export function draftMaskingRenamed(from: string, to: string): void {
 export function clearDraft(key: string): void {
   const hadText = known().delete(key)
   mayBeSent.delete(key)
+  backs.delete(key)
   noteImagesLeft(readAttachments(key), NO_CHIPS)
   const hadFiles = attachments.delete(key)
   const had = maskings.delete(key) || hadText || hadFiles
@@ -398,7 +549,7 @@ export function dropGoneDrafts(projectId: string, before: Layout | undefined, af
   for (const key of keys) {
     const prefix = prefixes.find((each) => key.startsWith(each))
     if (prefix === undefined) continue
-    const nodeId = key.slice(prefix.length)
+    const nodeId = fieldOf(key).slice(prefix.length)
     const node = now.get(nodeId)
     if (node === undefined ? !had.has(nodeId) : !isArchived(node)) continue
     clearDraft(key)
@@ -406,15 +557,15 @@ export function dropGoneDrafts(projectId: string, before: Layout | undefined, af
   }
 }
 
-/** Tells `listener` of every change of the draft under `key`, until the function answered is called. */
-function listen(key: string, listener: () => void): () => void {
+/** Tells `listener` of every change of the draft under `key`, before its fields show it, until the function answered is called. */
+export function listen(key: string, listener: () => void): () => void {
   const shown = listeners.get(key) ?? new Set()
   listeners.set(key, shown.add(listener))
   return () => {
     shown.delete(listener)
     if (shown.size > 0) return
     listeners.delete(key)
-    if (key.startsWith(OWN)) attachments.delete(key)
+    if (key.startsWith(OWN)) for (const kept of [known(), attachments, maskings, mayBeSent, backs, moves]) kept.delete(key)
     // The last field went with nothing in it: choices of no draft.
     if (nothingIn(key)) maskings.delete(key)
   }
@@ -435,12 +586,22 @@ function useKept<T>(key: string | undefined, none: T, read: (key: string) => T, 
   return [key === undefined ? plain : kept, set]
 }
 
+/** The key of a field with no draft: what is in it is its own, in memory, and goes with it. */
+const OWN = 'own:'
+let ownKeys = 0
+
+/** The key a field keeps its message under: its draft's, or one of its own. */
+export function useFieldKey(draft: string | undefined): string {
+  const [own] = useState(() => `${OWN}${ownKeys++}`)
+  return draft ?? own
+}
+
 /**
- * A field's text kept as its draft under `key` (none: a plain state). Opens with the draft there is,
+ * A field's text kept as its draft under `key`. Opens with the draft there is,
  * and keeps every change. A new key shows its own draft. Every field under one key shows the same
  * text: the draft in memory, not a copy of it.
  */
-export function useDraft(key: string | undefined): [string, Dispatch<SetStateAction<string>>] {
+export function useDraft(key: string): [string, Dispatch<SetStateAction<string>>] {
   return useKept(key, '', readDraft, keepDraft)
 }
 
@@ -451,35 +612,30 @@ export interface FieldAttachments {
   now: () => readonly Chip[]
   /** Something is being attached: `add` puts in what main took, unless the Node is gone by then; `end`: no more of it comes. */
   attach: () => { add: (chips: readonly Chip[]) => void; end: () => void }
-  /** Whether something is being attached to the message, from any field of its draft, one that is gone too. */
-  awaited: () => boolean
   remove: (key: number) => void
   /** An image did not load from main's copy (goneChip). */
   gone: (key: number) => void
-  /** How many more the message takes, counting those of a message on its way. */
+  /** How many more the message takes, counting those of a message on its way, and of the ones that wait beside the field. */
   room: () => number
   /** Asks main for what the draft was read back with: the images' bytes, and whether each file is still there (readChips). */
   check: (sessionId: string) => Promise<void>
-  /** Takes them out of the field, for a message on its way; `settle` says what comes back: null, sent, or the ones to try again with. */
+  /** Takes them out of the field, for a message on its way. */
   take: () => TakenAttachments
 }
 
 /** The attachments of a message on its way. */
 export interface TakenAttachments {
   chips: readonly Chip[]
+  /** Which of the messages taken it is: a later one has a greater number. */
+  turn: number
   /** Its Node went meanwhile, its drafts with it: nothing of the message has a field to come back to. */
   gone: () => boolean
-  settle: (back: readonly Chip[] | null) => void
+  /** The message is on its way no more: sent, or back in a draft (giveBack). */
+  settle: () => void
 }
 
-/** The key of a field with no draft: its attachments are its own, in memory, and go with it. */
-const OWN = 'own:'
-let ownKeys = 0
-
-/** The attachments of the draft under `key`, kept and shared as its text is (useDraft); of this field alone without one. */
-export function useAttachments(key: string | undefined): FieldAttachments {
-  const [own] = useState(() => `${OWN}${ownKeys++}`)
-  const id = key ?? own
+/** The attachments of the draft under `id`, kept and shared as its text is (useDraft). */
+export function useAttachments(id: string): FieldAttachments {
   const subscribe = useCallback((listener: () => void) => listen(id, listener), [id])
   const chips = useSyncExternalStore(subscribe, () => readAttachments(id))
   const act = useMemo(() => {
@@ -498,10 +654,9 @@ export function useAttachments(key: string | undefined): FieldAttachments {
           end: () => void arriving.delete(one),
         }
       },
-      awaited: () => [...arriving].some((each) => each.key === id),
       remove: (chip: number) => keepAttachments(id, now().filter((other) => other.key !== chip)),
       gone: (chip: number) => each((other) => (other.key === chip ? goneChip(other) : other)),
-      room: () => roomFor([...underWay].reduce((sum, message) => sum + (message.key === id ? message.chips.length : 0), now().length)),
+      room: () => roomFor([...underWay].reduce((sum, message) => sum + (message.key === id ? message.chips.length : 0), [id, ...apartKeys(id)].reduce((sum, each) => sum + readAttachments(each).length, 0))),
       check: async (sessionId: string) => {
         const read = await readChips(now(), sessionId, invoke)
         each((chip) => read.get(chip.key) ?? chip)
@@ -510,13 +665,14 @@ export function useAttachments(key: string | undefined): FieldAttachments {
         const message = { key: id, chips: now(), gone: false }
         underWay.add(message)
         keepAttachments(id, NO_CHIPS)
+        turns += 1
         return {
           chips: message.chips,
+          turn: turns,
           gone: () => message.gone,
-          settle: (back: readonly Chip[] | null) => {
+          settle: () => {
             underWay.delete(message)
             if (message.gone) letGo(message.chips)
-            else if (back !== null && back.length > 0) keepAttachments(id, [...back, ...now()])
           },
         }
       },
@@ -530,10 +686,17 @@ export function useDraftMasking(key: string | undefined): [DraftMasking | null, 
   return useKept<DraftMasking | null>(key, null, readDraftMasking, keepDraftMasking)
 }
 
+/** The keys of the messages that wait beside the field of `key` (putApartBack), the first to wait first. */
+export function useApart(key: string): string[] {
+  const subscribe = useCallback((listener: () => void) => listen(key, listener), [key])
+  const keys = useSyncExternalStore(subscribe, () => apartKeys(key).join('\n'))
+  return keys === '' ? [] : keys.split('\n')
+}
+
 /** Whether the message of the draft under `key` may have been sent already; every field of the key is told. */
-export function useMayBeSent(key: string | undefined): boolean {
-  const subscribe = useCallback((listener: () => void) => (key === undefined ? () => undefined : listen(key, listener)), [key])
-  return useSyncExternalStore(subscribe, () => key !== undefined && readMayBeSent(key) !== undefined)
+export function useMayBeSent(key: string): boolean {
+  const subscribe = useCallback((listener: () => void) => listen(key, listener), [key])
+  return useSyncExternalStore(subscribe, () => readMayBeSent(key) !== undefined)
 }
 
 /**

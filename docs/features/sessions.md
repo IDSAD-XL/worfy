@@ -204,8 +204,20 @@ interrupts a quiet turn by itself. On a read-only screen both buttons show and d
 **Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
 attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
-a space in the one-line field of a Session Node on the Canvas. A message that may have been sent (the link to the Linked
-machine lost the answer) does not join another text: that text stays alone, and a line speaks of the previous message. "/" at the start of the field or after a space or a line break opens the menu of
+a space in the one-line field of a Session Node on the Canvas. Two refused messages come back in the order they were sent,
+while the first one stands in the field as it came; once it was edited, the second one comes before it. A message that may
+have been sent (the link to the Linked machine lost the answer) does not join another text: that text stays alone, and a
+line speaks of the previous message. Its files come back beside that text, and the field says "May have been sent: check
+the transcript before sending again", also after another view or a restart, until they are sent or removed.
+
+A command goes alone. When a text that starts with "/" was typed meanwhile, or the refused message starts with it, the
+message does not join the field: it waits under it, or on the Session Node, in a box with its text and the names of its
+files, "Not sent" or "May have been sent…", and the button "Put back". The button puts it before what is in the field; it
+is off, with the reason in its tooltip, while the field holds a text and one of the two is a command. Two messages that
+wait stand in two boxes, each with its own button. A waiting message
+is kept as a draft is: it is there after another view and a restart, and goes with its Node. Its files count against the 20 of the next message.
+
+"/" at the start of the field or after a space or a line break opens the menu of
 the slash commands and skills that the Session's Vendor reports. The menu opens and closes as the caret enters or
 leaves such a word, and stays closed while text in the field is selected. The whole word filters the menu, and a picked
 command replaces only that word: the text around it stays. Escape closes the menu until the caret leaves the word. A
@@ -488,6 +500,8 @@ pixels on the longer side, and they open the same way, with the same arrows.
 **Masking in the input field.** In a window on this Machine, a pasted text is masked before it reaches the field: main
 replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) in the Session's table, so the field and its
 draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
+A refused message that comes back meanwhile, or while the review sheet is open, moves the place of the paste along, also
+in a field made again since the send; an empty line parts the paste from a message that came back right before it.
 A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
 masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
 categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
@@ -497,7 +511,9 @@ the send on, the field goes by the Project's settings again, and a level chosen 
 next message's. A send that fails brings the choices back with the text or the files that come back, and none when neither
 does. When a text or a file stands in the field already, or a level was chosen in it meanwhile, the level after it
 hides what either of the two hides; a file still being attached counts, also from a field that is gone. Send as is of the
-message comes back only with a text that finds none typed there. The shield
+message comes back only with a text that finds none typed there. A level the person chose for either of the two stays
+chosen, also when the Project hides as much at that time: the Project's settings changed later do not weaken it. A message
+that waits beside a command keeps its choices there, and "Put back" joins them the same way. The shield
 reads the Project's settings again when they are saved with the field open. The level and the
 placeholders sent as is live with the draft: they are there again after another view, another Project or a restart of
 worfy, and go when the draft does; the storage holds a level and placeholders, never a value. The level goes with the
@@ -934,6 +950,7 @@ for a process also asks the system.
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
 | Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
+| A message not sent that waits beside its field | `src/renderer/session/ApartMessage.tsx` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
